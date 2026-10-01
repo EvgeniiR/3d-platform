@@ -222,11 +222,11 @@ describe('the trace method builds what the coordinate method answers', () => {
   it('writes the school construction of a line and of a projection as three and two steps of a plane', () => {
     const pyramid = figure('pyramid', { n: '4', a: '6', h: '6' }, [{ name: 'K', a: 'S', b: 'B', m: '1', n: '2' }]);
     const line = solve('construct-parallel-line', { ...pyramid.input({ point: [pyramid.pick('K')], line: [pyramid.pick('S'), pyramid.pick('C')] }), method: 'traces' });
-    expect(line.ok && line.solution.steps.map((step) => step.title)).toEqual(['Плоскость через K и прямую SC', 'Прямая через K параллельно SC']);
+    expect(line.ok && line.solution.steps.map((step) => step.title)).toEqual(['Плоскость грани BCS', 'Прямая через K параллельно SC']);
     const cube = figure('cube', { a: '4' }, [{ name: 'M', a: 'A1', b: 'B1' }]);
     const projection = solve('construct-projection', { ...cube.input({ point: [cube.pick('M')], direction: [cube.pick('A'), cube.pick('B')], plane: [cube.pick('B'), cube.pick('C'), cube.pick('C1')] }), method: 'traces' });
     expect(projection.ok && projection.solution.steps.map((step) => step.title)).toEqual([
-      'Плоскость через M и прямую AB', 'След на плоскости проекции', 'Прямая через M параллельно AB',
+      'Плоскость грани ABB₁A₁', 'След на плоскости проекции', 'Прямая через M параллельно AB',
     ]);
   });
 });

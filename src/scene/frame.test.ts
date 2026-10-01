@@ -11,6 +11,7 @@ import {
   reframeScale,
   stripFrame,
 } from './frame';
+import { applyScreenShift } from './flight';
 import { PROJECTIONS } from './view';
 
 /**
@@ -304,5 +305,56 @@ describe('the frame in both projections', () => {
       const edge = new THREE.Vector3(0, 0, parallelHalfHeight(distance, FOV)).project(rig);
       expect(edge.y).toBeCloseTo(1, 12);
     }
+  });
+});
+
+/**
+ * The opening frame and the explicit fit stand the figure in what an open drawer leaves
+ * (`Viewport.setStandardView`): the fit distance times the strip's scale, the orbit centre
+ * drawn at the middle of the strip. Whatever the viewing direction, the figure's bounding
+ * sphere must land inside the strip — swept over canvases, drawer widths on either side,
+ * radii, viewing directions and the points of the sphere, with the real camera.
+ */
+describe('the fit beside an open drawer', () => {
+  it('keeps the whole bounding sphere inside the strip the drawer leaves, from every direction', () => {
+    const canvases: [number, number][] = [[1244, 479], [1244, 588], [1798, 900], [900, 900], [800, 1000]];
+    let checked = 0;
+    const outside: string[] = [];
+    for (const [width, height] of canvases) {
+      for (const share of [0.15, 0.3, 0.37, 0.5, 0]) for (const side of ['right', 'left'] as const) for (const bottom of [0, 60, 130, 200]) {
+        const sides = side === 'right' ? { left: 0, right: width * share } : { left: width * share, right: 0 };
+        const cover = { ...sides, bottom };
+        const strip = stripFrame(FOV, width, height, cover);
+        if (!strip) continue;
+        for (const radius of [1, 3.5, 12]) {
+          const distance = fitDistance(radius, FOV, width / height) * strip.scale;
+          for (let i = 0; i < 12; i += 1) for (const lift of [-0.95, -0.5, 0, 0.4, 0.9]) {
+            const turn = (2 * Math.PI * i) / 12;
+            const flat = Math.sqrt(1 - lift * lift);
+            const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.05, 2000);
+            camera.up.set(0, 0, 1);
+            camera.position.set(flat * Math.cos(turn) * distance, flat * Math.sin(turn) * distance, lift * distance);
+            camera.lookAt(0, 0, 0);
+            camera.updateMatrixWorld();
+            applyScreenShift(camera, strip.shift, width, height, strip.shiftY);
+            for (let a = 0; a < 16; a += 1) for (const b of [-0.9, -0.4, 0, 0.5, 0.95]) {
+              const round = Math.sqrt(1 - b * b);
+              const spot = new THREE.Vector3(
+                radius * round * Math.cos((2 * Math.PI * a) / 16),
+                radius * round * Math.sin((2 * Math.PI * a) / 16),
+                radius * b,
+              ).project(camera);
+              const x = (spot.x * 0.5 + 0.5) * width;
+              const y = (-spot.y * 0.5 + 0.5) * height;
+              const inside = x >= cover.left - 1e-6 && x <= width - cover.right + 1e-6 && y >= -1e-6 && y <= height - cover.bottom + 1e-6;
+              if (!inside && outside.length < 5) outside.push(`${width}x${height} ${side} ${share} r${radius} turn ${i} lift ${lift} at ${a},${b}: ${x},${y}`);
+              checked += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(outside).toEqual([]);
+    expect(checked).toBeGreaterThan(10000);
   });
 });

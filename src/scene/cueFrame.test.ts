@@ -7,7 +7,7 @@ import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { solve } from '../solve/solvers';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
-import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame';
+import { cueFramePoints, cueFrameRadius, CueFramePreparation, OPENING_REACH, openingFramePoints } from './cueFrame';
 import { fitDistance } from './frame';
 
  describe('prepared explanation camera bounds', () => {
@@ -50,6 +50,22 @@ import { fitDistance } from './frame';
       }
     }
   });
+  it('prepares the view again only for a later solution that reaches farther, and never over a teacher view', () => {
+    const preparation = new CueFramePreparation();
+    expect(preparation.prepare(true, 10)).toBe(true);
+    // The same or a smaller solution — a reveal, another method that fits — keeps the camera.
+    expect(preparation.prepare(true, 10)).toBe(false);
+    expect(preparation.prepare(true, 7)).toBe(false);
+    // One that draws farther out (a copy of the solid attached by an edge) widens the frame once.
+    expect(preparation.prepare(true, 18)).toBe(true);
+    expect(preparation.prepare(true, 18)).toBe(false);
+    expect(preparation.prepare(true, 12)).toBe(false);
+    // The teacher's own view is never taken back.
+    preparation.chooseView();
+    expect(preparation.prepare(true, 40)).toBe(false);
+    preparation.reset();
+    expect(preparation.prepare(true, 40)).toBe(true);
+  });
   it('prepares only an untouched initial view and never overrides a teacher view or disclosure', () => {
     for (const action of ['orbit', 'zoom', 'pan', 'preset', 'fit']) {
       const preparation = new CueFramePreparation();
@@ -60,5 +76,39 @@ import { fitDistance } from './frame';
       expect(preparation.prepare(true)).toBe(true);
       for (const update of ['reveal', 'collapse', 'method', 'scale', 'repeat solve']) expect(preparation.prepare(true), update).toBe(false);
     }
+  });
+  it('keeps the figure readable in the opening frame of every library solution, and widens for each far step in turn', () => {
+    let far = 0, solutions = 0;
+    for (const task of LIBRARY) {
+      const loaded = loadLibraryTask(task); if (!loaded.ok) continue;
+      const scene = loaded.loaded.scene, geometry = computeFigure(scene, resolveScene(scene));
+      const points = toSolvePoints(geometry), { slots } = slotsToPoints(loaded.loaded.slots, points);
+      const native = points.map(point => new THREE.Vector3(...vApprox(point.position)));
+      const box = new THREE.Box3().setFromPoints(native);
+      const centre = box.getCenter(new THREE.Vector3()).toArray() as [number, number, number];
+      const figure = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
+      for (const method of task.methods ?? ['coordinate']) {
+        const outcome = solve(task.kind, { scene, slots, allPoints: points, method, faces: geometry.faces.map(face => face.positions) });
+        if (!outcome.ok) continue;
+        solutions++;
+        const own = cueFramePoints(outcome.solution.cues), steps = outcome.solution.steps.map(step => cueFramePoints(step.cues));
+        const opening = cueFrameRadius(centre, figure, openingFramePoints(centre, figure, own, steps));
+        // The figure fills at least two thirds of the frame, unless the solution's own cues ask for more.
+        expect(opening, task.id + '/' + method).toBeLessThanOrEqual(Math.max(figure * OPENING_REACH, cueFrameRadius(centre, figure, own)) * (1 + 1e-9));
+        // Reveal the steps in order the way the viewport does: each far one widens, none shrinks, all fit when shown.
+        let reached = opening;
+        for (const step of steps) {
+          const need = cueFrameRadius(centre, figure, step);
+          if (need > reached * (1 + 1e-6)) far++;
+          const next = Math.max(reached, need);
+          expect(next).toBeGreaterThanOrEqual(reached);
+          expect(need).toBeLessThanOrEqual(next * (1 + 1e-9));
+          reached = next;
+        }
+      }
+    }
+    expect(solutions).toBeGreaterThan(40);
+    // The library does contain solutions with a step far outside the figure; the sweep is not vacuous.
+    expect(far).toBeGreaterThan(5);
   });
 });

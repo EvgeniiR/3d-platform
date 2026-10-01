@@ -244,7 +244,12 @@ test('an edge menu offers everything a line offers, and nothing that removes it'
     // What it can do together with another object stands after everything it does alone,
     // in its own group, and each entry ends in the ellipsis of a request to be answered.
     'Построить сечение через эту прямую и точку…',
+    'Построить сечение через эту прямую параллельно другой прямой…',
+    'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…',
     'Построить точку пересечения с другой прямой…',
+    'Провести через точку прямую, параллельную этой…',
+    'Спроектировать отрезок на плоскость вдоль прямой…',
+    'Построить отрезок между этой и другой прямой параллельно прямой…',
     'Свойства…',
   ]);
   // There is one rule here, and it sets off the group of actions over several objects.

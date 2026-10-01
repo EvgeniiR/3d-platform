@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseScale, nextFrames, waitForScene, openTaskFields } from './helpers';
+import { chooseMethod, chooseScale, nextFrames, waitForScene, openTaskFields } from './helpers';
 
 /**
  * Показ решения классом. Проверяется то, чего не видит модуль: что раскрытые шаги
@@ -89,6 +89,8 @@ async function showFinalCues(page: Page): Promise<void> {
 
 test('solution labels join point and axis collision layout', async ({ page }) => {
   await openLibraryTask(page, 'Куб: расстояние от A до плоскости BDC₁');
+  // The task opens with its school method; this check reads the coordinate method's own drawing.
+  await chooseMethod(page, 'coordinate');
   await showFinalCues(page);
 
   const cues = page.locator('.viewport-labels .scene-label--cue');
@@ -202,6 +204,8 @@ test('a task field token wears the accent its own object has in the drawing', as
  */
 test('the reveal control holds one place and brings every opened step into view', async ({ page }) => {
   await openLibraryTask(page, 'Куб: расстояние от A до плоскости BDC₁');
+  // The task opens with its school method; this check reads the coordinate method's own drawing.
+  await chooseMethod(page, 'coordinate');
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
 
   const scroll = page.locator('.column--right .column__scroll');

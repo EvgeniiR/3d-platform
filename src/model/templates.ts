@@ -7,10 +7,10 @@
  * ровно те, у которых угол 360°/n кратен 15° и координаты записываются точно.
  */
 
-import { RAD_ZERO, type Rad, radAdd, radFromRat, radMul, radNeg, radSign, radSqrtRat } from '../math/rad';
+import { RAD_ZERO, type Rad, radAdd, radDiv, radFromRat, radMul, radMulRat, radNeg, radSign, radSqrtRat, radSub } from '../math/rad';
 import { cosDeg, sinDeg } from '../math/parse';
 import { rat } from '../math/rational';
-import { type V3, v3, vAdd, vCentroid, vSub } from '../math/vec3';
+import { type V3, v3, vAdd, vCentroid, vMid, vSub } from '../math/vec3';
 import { radToPlain } from '../math/format';
 import type { NewBody } from './types';
 
@@ -22,9 +22,60 @@ function radSqrtInt(n: number): Rad {
 const ONE_THIRD = radFromRat(rat(1n, 3n));
 const HALF = radFromRat(rat(1n, 2n));
 
+export type ChoiceParamDef = {
+  key: string;
+  label: string;
+  kind: 'choice';
+  default: string;
+  options: { value: string; label: string; stated?: string }[];
+  /**
+   * A choice that is itself a given of the figure, stated in a generated statement:
+   * 'equals' → «∠BAD = 60°», 'phrase' → «вершина A₁ проектируется в середину AB» (`statedClause`).
+   * Absent for a choice that only shapes the drawing (side count, coordinate origin).
+   */
+  given?: 'equals' | 'phrase';
+};
+
 export type ParamDef =
   | { key: string; label: string; kind: 'expr'; default: string; hint?: string }
-  | { key: string; label: string; kind: 'choice'; default: string; options: { value: string; label: string }[] };
+  | ChoiceParamDef;
+
+/** The label of a stored choice; the stored value itself only for an unknown option. */
+export function choiceLabel(param: ChoiceParamDef, value: string): string {
+  return param.options.find((option) => option.value === value)?.label ?? value;
+}
+
+/** Parameters a statement states, in declared order: every 'expr', and every choice with `given`. */
+export function statedParams(template: TemplateDef): ParamDef[] {
+  return template.params.filter((param) => param.kind === 'expr' || param.given !== undefined);
+}
+
+/** Lowercases the first letter only when the label opens with a Russian word («Высота» → «высота»; «AB» stays). */
+export function lowerFirstWord(label: string): string {
+  return /^[А-ЯЁ][а-яё]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
+}
+
+/**
+ * «AB = », «∠BAD = », «длина ребра = », «вершина A₁ проектируется в » — the words before
+ * the value. The label stands in the middle of a sentence, so a label that is a common
+ * noun loses its capital and a point-name label keeps its letters.
+ */
+export function statedPrefix(param: ParamDef): string {
+  // A phrase is stated whole by `statedClause`, so there are no words to put before it.
+  if (param.kind === 'choice' && param.given === 'phrase') return '';
+  return `${lowerFirstWord(param.label)} = `;
+}
+
+/**
+ * The whole sentence part a `given: 'phrase'` choice states: «вершина A₁ проектируется в
+ * середину AB», and for an option that has its own wording (`stated`) that wording instead,
+ * because some options read better as another sentence than as the label's accusative
+ * («боковое ребро AA₁ перпендикулярно плоскости основания» over «…проектируется в вершину A»).
+ */
+export function statedClause(param: ChoiceParamDef, value: string): string {
+  const option = param.options.find((candidate) => candidate.value === value);
+  return option?.stated ?? `${lowerFirstWord(param.label)} ${choiceLabel(param, value)}`;
+}
 
 /**
  * A point a template supplies. Vertices go into the convex hull and become the
@@ -64,6 +115,8 @@ export interface BuildContext {
 export interface TemplateDef {
   id: string;
   title: string;
+  /** The picker's group heading (interface text, never stored). */
+  group: string;
   note: string;
   params: ParamDef[];
   build(ctx: BuildContext): BuiltFigure;
@@ -152,10 +205,182 @@ function roundFigure(names: readonly string[], positions: readonly V3[], body: N
   };
 }
 
+/**
+ * Angles between the two given base sides. cos and sin of these lie in the radical
+ * field, so every coordinate stays exact (D-003). The angle is a choice, not a second
+ * symbolic parameter (D-004): «Другие числа» varies lengths only.
+ */
+export const BASE_ANGLES = ['30', '45', '60', '90', '120', '135', '150'];
+
+/**
+ * Where the top vertex projects, by the base kind. Each option is a sentence a statement
+ * can state, which is why this is a closed list and not a free shift. Labels are
+ * accusative: they read after «проектируется в». The option that puts the top vertex over
+ * the base vertex A also carries the sentence a teacher writes for it, the edge
+ * perpendicular to the base (`stated`).
+ */
+export function parallelogramFeet(stated: string) {
+  return [
+    { value: 'A', label: 'вершину A', stated },
+    { value: 'mid-AB', label: 'середину AB' },
+    { value: 'mid-AD', label: 'середину AD' },
+    { value: 'center', label: 'точку пересечения диагоналей ABCD' },
+  ];
+}
+
+export function triangleFeet(stated: string) {
+  return [
+    { value: 'A', label: 'вершину A', stated },
+    { value: 'mid-AB', label: 'середину AB' },
+    { value: 'mid-AC', label: 'середину AC' },
+    { value: 'centroid', label: 'точку пересечения медиан треугольника ABC' },
+    { value: 'circumcenter', label: 'центр окружности, описанной около треугольника ABC' },
+  ];
+}
+
+interface GeneralBodySpec {
+  id: string;
+  title: string;
+  group: string;
+  note: string;
+  base: 'parallelogram' | 'triangle';
+  /** The top vertex the projection is stated for: «Вершина A₁ проектируется в». */
+  topVertex: string;
+  /** What «the top vertex projects into A» says as a sentence: the edge from A is perpendicular to the base. */
+  perpendicular: string;
+  /** Side labels: «AB / AD» over a parallelogram, «AB / AC» over a triangle. */
+  sideB: string;
+  angleLabel: string;
+  shape: 'prism' | 'pyramid';
+  names: string[];
+  defaultH: string;
+  defaultFoot: string;
+}
+
+function generalBodyParams(spec: GeneralBodySpec): ParamDef[] {
+  const parallelogram = spec.base === 'parallelogram';
+  return [
+    { key: 'a', label: 'AB', kind: 'expr', default: '4' },
+    { key: 'b', label: spec.sideB, kind: 'expr', default: '3' },
+    { key: 'angle', label: spec.angleLabel, kind: 'choice', default: '60', given: 'equals', options: BASE_ANGLES.map((value) => ({ value, label: `${value}°` })) },
+    { key: 'h', label: 'Высота', kind: 'expr', default: spec.defaultH },
+    {
+      key: 'foot',
+      label: `Вершина ${spec.topVertex} проектируется в`,
+      kind: 'choice',
+      default: spec.defaultFoot,
+      given: 'phrase',
+      options: parallelogram ? parallelogramFeet(spec.perpendicular) : triangleFeet(spec.perpendicular),
+    },
+  ];
+}
+
+/** The base ring counter-clockwise from A = (0, 0, 0), AB along Ox, in the plane z = 0. */
+function generalBase(base: 'parallelogram' | 'triangle', a: Rad, b: Rad, angle: string): V3[] {
+  const o = zero();
+  const cosine = cosDeg(rat(BigInt(angle)));
+  const sine = sinDeg(rat(BigInt(angle)));
+  const A = v3(o, o, o);
+  const B = v3(a, o, o);
+  const D = v3(radMul(b, cosine), radMul(b, sine), o);
+  return base === 'triangle' ? [A, B, D] : [A, B, vAdd(B, D), D];
+}
+
+/** The foot of the top vertex in the base plane, by its stored code. */
+function generalFoot(ring: readonly V3[], code: string, a: Rad, b: Rad, angle: string): V3 {
+  const [A, B] = ring;
+  const last = ring[ring.length - 1];
+  switch (code) {
+    case 'A':
+      return A;
+    case 'mid-AB':
+      return vMid(A, B);
+    // The last ring vertex is the second given side's end: D over a parallelogram, C over a triangle.
+    case 'mid-AD':
+    case 'mid-AC':
+      return vMid(A, last);
+    case 'center':
+      return vMid(A, ring[2]);
+    case 'centroid':
+      return vCentroid(ring);
+    case 'circumcenter': {
+      // y = (C.x² + C.y² − a·C.x) / (2·C.y) with C = (b·cos, b·sin), which is (b − a·cos) / (2·sin).
+      const cosine = cosDeg(rat(BigInt(angle)));
+      const sine = sinDeg(rat(BigInt(angle)));
+      const y = radDiv(radSub(b, radMul(a, cosine)), radMulRat(sine, rat(2n)));
+      if (y === null) throw new Error('Центр описанной окружности не выражается точно');
+      return v3(radMulRat(a, rat(1n, 2n)), y, zero());
+    }
+    default:
+      throw new Error(`Неизвестная точка проекции: ${code}`);
+  }
+}
+
+function generalBodyTemplate(spec: GeneralBodySpec): TemplateDef {
+  return {
+    id: spec.id,
+    title: spec.title,
+    group: spec.group,
+    note: spec.note,
+    params: generalBodyParams(spec),
+    build: (ctx) => {
+      const a = requirePositive(ctx.value('a'), 'Ребро AB');
+      const b = requirePositive(ctx.value('b'), `Ребро ${spec.sideB}`);
+      const h = requirePositive(ctx.value('h'), 'Высота');
+      const angle = ctx.choice('angle');
+      const ring = generalBase(spec.base, a, b, angle);
+      const foot = generalFoot(ring, ctx.choice('foot'), a, b, angle);
+      // The order is load-bearing: `figureParallels.ts` and `SchoolProof` index the base
+      // ring first and the top ring (or the apex) after it.
+      if (spec.shape === 'prism') {
+        const shift = v3(foot.x, foot.y, h);
+        return { points: vertices(spec.names, [...ring, ...ring.map((p) => vAdd(p, shift))]) };
+      }
+      return { points: vertices(spec.names, [...ring, vAdd(foot, v3(zero(), zero(), h))]) };
+    },
+  };
+}
+
+const GENERAL_BODIES: Record<string, TemplateDef> = Object.fromEntries(
+  ([
+    {
+      id: 'parallelepiped', title: 'Параллелепипед', group: 'Призмы и параллелепипеды',
+      note: 'ABCDA₁B₁C₁D₁, в основании параллелограмм ABCD. Если A₁ проектируется в вершину A, параллелепипед прямой.',
+      base: 'parallelogram', topVertex: 'A₁', perpendicular: 'боковое ребро AA₁ перпендикулярно плоскости основания', sideB: 'AD', angleLabel: '∠BAD', shape: 'prism',
+      names: ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'], defaultH: '4', defaultFoot: 'mid-AB',
+    },
+    {
+      id: 'general-prism', title: 'Произвольная треугольная призма', group: 'Призмы и параллелепипеды',
+      note: 'ABCA₁B₁C₁, основание задано сторонами AB, AC и углом между ними. Если A₁ проектируется в вершину A, призма прямая.',
+      base: 'triangle', topVertex: 'A₁', perpendicular: 'боковое ребро AA₁ перпендикулярно плоскости основания', sideB: 'AC', angleLabel: '∠BAC', shape: 'prism',
+      names: ['A', 'B', 'C', 'A1', 'B1', 'C1'], defaultH: '5', defaultFoot: 'mid-AB',
+    },
+    {
+      id: 'parallelogram-pyramid', title: 'Пирамида с параллелограммом в основании', group: 'Пирамиды и тетраэдры',
+      note: 'SABCD, в основании параллелограмм ABCD, S — над выбранной точкой основания.',
+      base: 'parallelogram', topVertex: 'S', perpendicular: 'боковое ребро SA перпендикулярно плоскости основания', sideB: 'AD', angleLabel: '∠BAD', shape: 'pyramid',
+      names: ['A', 'B', 'C', 'D', 'S'], defaultH: '4', defaultFoot: 'center',
+    },
+    {
+      id: 'general-triangular-pyramid', title: 'Произвольная треугольная пирамида', group: 'Пирамиды и тетраэдры',
+      note: 'SABC, основание задано сторонами AB, AC и углом между ними.',
+      base: 'triangle', topVertex: 'S', perpendicular: 'боковое ребро SA перпендикулярно плоскости основания', sideB: 'AC', angleLabel: '∠BAC', shape: 'pyramid',
+      names: ['A', 'B', 'C', 'S'], defaultH: '4', defaultFoot: 'centroid',
+    },
+    {
+      id: 'general-tetrahedron', title: 'Произвольный тетраэдр', group: 'Пирамиды и тетраэдры',
+      note: 'ABCD, грань ABC задана сторонами AB, AC и углом между ними, вершина D — над выбранной точкой этой грани.',
+      base: 'triangle', topVertex: 'D', perpendicular: 'ребро DA перпендикулярно плоскости ABC', sideB: 'AC', angleLabel: '∠BAC', shape: 'pyramid',
+      names: ['A', 'B', 'C', 'D'], defaultH: '4', defaultFoot: 'centroid',
+    },
+  ] as GeneralBodySpec[]).map((spec) => [spec.id, generalBodyTemplate(spec)]),
+);
+
 export const TEMPLATES: TemplateDef[] = [
   {
     id: 'cube',
     title: 'Куб',
+    group: 'Призмы и параллелепипеды',
     note: 'ABCDA₁B₁C₁D₁, вершина A в начале координат',
     params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '4' }],
     build: (ctx) => {
@@ -166,6 +391,7 @@ export const TEMPLATES: TemplateDef[] = [
   {
     id: 'box',
     title: 'Прямоугольный параллелепипед',
+    group: 'Призмы и параллелепипеды',
     note: 'AB = a, AD = b, AA₁ = c',
     params: [
       { key: 'a', label: 'AB', kind: 'expr', default: '4' },
@@ -179,9 +405,11 @@ export const TEMPLATES: TemplateDef[] = [
         requirePositive(ctx.value('c'), 'Ребро AA₁'),
       ),
   },
+  GENERAL_BODIES['parallelepiped'],
   {
     id: 'prism',
     title: 'Правильная призма',
+    group: 'Призмы и параллелепипеды',
     note: 'Сторона основания a, боковое ребро h',
     params: [
       ngonParam(),
@@ -203,9 +431,11 @@ export const TEMPLATES: TemplateDef[] = [
       return { points: vertices(names, positions) };
     },
   },
+  GENERAL_BODIES['general-prism'],
   {
     id: 'pyramid',
     title: 'Правильная пирамида',
+    group: 'Пирамиды и тетраэдры',
     note: 'Основание — правильный n-угольник, вершина S над его центром',
     params: [
       ngonParam(),
@@ -224,9 +454,12 @@ export const TEMPLATES: TemplateDef[] = [
       return { points: vertices(names, positions) };
     },
   },
+  GENERAL_BODIES['parallelogram-pyramid'],
+  GENERAL_BODIES['general-triangular-pyramid'],
   {
     id: 'tetrahedron',
     title: 'Правильный тетраэдр',
+    group: 'Пирамиды и тетраэдры',
     note: 'ABCD, все рёбра равны a',
     params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '4' }],
     build: (ctx) => {
@@ -238,9 +471,11 @@ export const TEMPLATES: TemplateDef[] = [
       return { points: vertices(['A', 'B', 'C', 'D'], [...base, apex]) };
     },
   },
+  GENERAL_BODIES['general-tetrahedron'],
   {
     id: 'octahedron',
     title: 'Правильный октаэдр',
+    group: 'Другие многогранники',
     note: 'Две пирамиды SABCD и S₁ABCD с общим квадратом ABCD',
     params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '2' }],
     build: (ctx) => {
@@ -262,6 +497,7 @@ export const TEMPLATES: TemplateDef[] = [
   {
     id: 'cylinder',
     title: 'Цилиндр',
+    group: 'Круглые тела',
     note: 'Основания с центрами O и O₁, радиус r',
     params: [
       { key: 'r', label: 'Радиус основания', kind: 'expr', default: '2' },
@@ -280,6 +516,7 @@ export const TEMPLATES: TemplateDef[] = [
   {
     id: 'cone',
     title: 'Конус',
+    group: 'Круглые тела',
     note: 'Основание с центром O, вершина S, радиус r',
     params: [
       { key: 'r', label: 'Радиус основания', kind: 'expr', default: '2' },
@@ -298,6 +535,7 @@ export const TEMPLATES: TemplateDef[] = [
   {
     id: 'sphere',
     title: 'Шар',
+    group: 'Круглые тела',
     note: 'Центр O, радиус R',
     params: [{ key: 'r', label: 'Радиус', kind: 'expr', default: '3' }],
     build: (ctx) => {
@@ -312,6 +550,7 @@ export const TEMPLATES: TemplateDef[] = [
   {
     id: 'empty',
     title: 'Пустая сцена',
+    group: 'Своя фигура',
     note: 'Ввести координаты вершин вручную',
     params: [],
     build: () => ({ points: [] }),

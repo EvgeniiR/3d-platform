@@ -97,7 +97,6 @@
      read through the words. */
   --overlay: rgb(255 255 255 / 0.93);
   --overlay-shadow: 0 2px 8px rgb(16 24 40 / 0.12);
-  --capture-surface: rgb(248 251 255 / 0.96);
   /* The toast is the one chip that must stand apart from any panel: the page's own ink
      inverted, dark on the light theme and light on the dark one. */
   --toast: #16202e;
@@ -118,6 +117,12 @@
   --fs-caption: 12px;
   /* Только заглавные шапки разделов. */
   --fs-micro: 11px;
+  /* The text of a solution step: its title and the reason that justifies it. It is the main
+     text of a school argument and is read from the class, so it stands on the scale, never
+     below --fs-secondary, and the classroom presentation enlarges it (.workspace--presentation).
+     A coarse pointer raises it with the scale. */
+  --fs-step-title: var(--fs-body);
+  --fs-step-note: var(--fs-secondary);
   /* Минимальная зона касания. Она не обязана совпадать с тем, насколько крупно
      элемент нарисован: плотность рабочего места на ПК сохраняется, а промахнуться
      пальцем всё равно нельзя. */
@@ -246,7 +251,6 @@
   --label-measure-border: #4d7c0f;
   --overlay: rgb(20 27 44 / 0.93);
   --overlay-shadow: 0 2px 8px rgb(0 0 0 / 0.5);
-  --capture-surface: rgb(19 37 66 / 0.96);
   --toast: #e6ebf5;
   --toast-text: #0b1220;
   --swatch-ring: rgb(255 255 255 / 0.28);
@@ -572,7 +576,71 @@ kbd {
   color: var(--text);
 }
 
+/*
+ * A scroller says that it scrolls: its text fades out on the side that has more, and the
+ * fade is gone at the end. A browser draws no scrollbar on a touch screen or an
+ * overlay-scrollbar system, so «there is more below» was invisible until something was cut
+ * mid-line. The fade follows the scroll position itself (scroll-driven animation, no
+ * script); where the browser lacks that, the rule does not apply and nothing changes.
+ */
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade {
+  0% { --fade-top: 0px; --fade-bottom: 28px; }
+  2% { --fade-top: 28px; --fade-bottom: 28px; }
+  98% { --fade-top: 28px; --fade-bottom: 28px; }
+  100% { --fade-top: 28px; --fade-bottom: 0px; }
+}
+/*
+ * A mask makes its element the containing block of fixed descendants, so a dialog opened
+ * from inside a drawer would be clipped to the drawer's scroller: the drawer's own scroller
+ * takes a sticky fade at its foot instead, which touches nothing it holds.
+ */
+@keyframes scroll-fade-out {
+  0%, 98% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@supports (animation-timeline: scroll()) {
+  .column__scroll::after {
+    content: "";
+    position: sticky;
+    bottom: 0;
+    display: block;
+    flex: none;
+    height: 28px;
+    margin-top: -28px;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--panel));
+    /* Shown only while the scroller can scroll: the animation is what lifts it. */
+    opacity: 0;
+    animation: scroll-fade-out linear both;
+    animation-timeline: scroll(nearest block);
+  }
+  .tasks-browser__list,
+  .tasks-detail,
+  .help-article,
+  .help-navigation,
+  .toolrail,
+  .razbor__scroll {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--text) var(--fade-top), var(--text) calc(100% - var(--fade-bottom)), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, var(--text) var(--fade-top), var(--text) calc(100% - var(--fade-bottom)), transparent 100%);
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self block);
+  }
+}
+
+/* It fills the column: sized by its content it ended mid-column with few steps open, and a
+   row pinned to its bottom edge stood a hundred pixels above where it stands later. */
 .column__scroll {
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1384,6 +1452,32 @@ kbd {
   outline: none;
 }
 
+/*
+ * Read mode — the statement after «Решить» and in presentation. There the objects are
+ * highlights that point at the drawing, not the primary action, and 40 px boxes made a
+ * two-sentence statement 210–280 px tall. With a fine pointer they are set inline at the
+ * height of the text, so the statement reads like text; the editor, where the same tokens are
+ * what is being edited, and a coarse pointer (the board) keep the full target.
+ */
+@media (pointer: fine) {
+  .statement--linked-view {
+    line-height: 1.7;
+  }
+
+  .statement--linked-view .statement-token {
+    margin: 0 1px;
+    border-radius: 5px;
+    vertical-align: baseline;
+  }
+
+  .statement--linked-view .statement-token__value {
+    min-height: 0;
+    min-width: 0;
+    padding: 0 6px;
+    line-height: 1.5;
+  }
+}
+
 .statement-mode,
 .statement-editor {
   display: flex;
@@ -2154,6 +2248,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
   gap: 8px;
 }
 
+/* A field whose options are whole phrases needs the full row to be readable. */
+.params__wide {
+  grid-column: 1 / -1;
+}
+
+.params__wide select {
+  width: 100%;
+}
+
 .switch {
   display: inline-flex;
   align-items: center;
@@ -2838,61 +2941,41 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * The capture prompt sits below the top row of the canvas rather than on top of it: it
- * stays up for a long time — the whole while the teacher keeps clicking the drawing —
- * and the coordinate readout in that corner has to stay readable throughout.
- *
- * Под указатель полоса не попадает вовсе — как и остальные накладки холста
- * (`.canvas-overlay`): она висит над чертежом, а просит указать объект *на* чертеже, и
- * верхнее ребро параллелепипеда приходится ровно под неё. Проглоченное нажатие у доски
- * означает, что до объекта не добраться совсем; поставить же полосу в поток нельзя — от
- * её появления чертёж сдвинется под рукой, которая как раз в него целится. Нажатия
- * принимает только кнопка «Остановить выбор».
- *
- * По ширине полоса стоит посреди видимой части чертежа, а не посреди всей центральной
- * колонки: накладная створка закрывает край области, и полоса, отцентрованная по всей
- * ширине, уезжала под створку вместе с кнопкой «Остановить выбор» — выйти из выбора
- * оставалось только клавишей Esc. Поля по 84px с каждой стороны оставляют угловые
- * показания читаемыми; `margin-inline: auto` ставит полосу посередине того, что
- * осталось между ними.
+ * The request for the next object — which object, how many are named, «Готово» and «Остановить
+ * выбор» — stands in the status strip under the drawing, in place of its hint, and not over
+ * the drawing. It stays up the whole while the teacher keeps clicking the figure, and a bar
+ * over the top of the drawing hid the very labels the teacher had to pick (C₁ and D₁ at
+ * 1366 px). The strip is the one band that already answers «что от меня сейчас хотят» and
+ * its height is fixed, so the request neither covers a vertex nor moves the canvas under the
+ * hand that is aiming at it. The text gives way and scrolls (the strip's own rule); the
+ * buttons keep their target height and never shrink.
  */
 .capture-bar {
-  position: absolute;
-  top: calc(var(--target) + 30px);
-  left: calc(var(--drawer-left-inset) + 84px);
-  right: calc(var(--drawer-right-inset) + 84px);
-  z-index: var(--z-capture-bar);
-  width: auto;
-  max-width: 520px;
-  margin-inline: auto;
-  pointer-events: none;
-  min-height: var(--target);
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
-  padding: 7px 8px 7px 12px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius);
-  background: var(--capture-surface);
-  box-shadow: var(--shadow);
 }
 
 .capture-bar__copy {
+  flex: 1;
   min-width: 0;
-  flex: 1 1 260px;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  font-size: var(--fs-body);
+  padding-block: 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  font-size: var(--fs-secondary);
+  line-height: 1.25;
 }
 
 .capture-bar__copy strong,
 .capture-bar__copy span {
-  overflow: visible;
-  text-overflow: clip;
   white-space: normal;
-  line-height: 1.35;
 }
 
 .capture-bar__progress {
@@ -2903,33 +2986,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--accent-strong);
   font-size: var(--fs-caption);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .capture-bar .btn {
   flex: none;
   min-height: var(--target);
-  pointer-events: auto;
-}
-
-/* В тесном центре угловым показаниям всё равно негде поместиться рядом: полоса
-   забирает полосу целиком, оставляя только поле от края. */
-@container center (max-width: 560px) {
-  .capture-bar {
-    left: calc(var(--drawer-left-inset) + 10px);
-    right: calc(var(--drawer-right-inset) + 10px);
-  }
-
-  .capture-bar__copy {
-    flex-basis: 100%;
-  }
-
-  .capture-bar__copy span {
-    display: block;
-  }
-
-  .capture-bar__progress {
-    margin-left: auto;
-  }
+  white-space: nowrap;
 }
 
 /*
@@ -3017,6 +3080,100 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--target);
 }
 
+/*
+ * The step remote: the lesson's next step and the answer, in the strip itself while the task
+ * drawer is closed. Its buttons stand at `--target` like every other press in this row, and
+ * it never wraps or shrinks — it is the text beside it that gives way and scrolls.
+ */
+.step-remote {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-remote .btn {
+  flex: none;
+  min-height: var(--target);
+  white-space: nowrap;
+}
+
+/*
+ * A narrow centre (a phone; not a classroom screen) cannot hold the whole remote, the settings
+ * button and a line of text in the strip's one fixed row, and the row's height is fixed so the
+ * canvas never moves under a hand. There the remote keeps only its step button, in two lines
+ * of small text inside the target height; the counter is left to the caption over the drawing
+ * («N/M»), and the answer and the status line — which only that answer would have replaced —
+ * stay in the drawer, where they were before the remote existed.
+ */
+@container centercol (max-width: 640px) {
+  .step-remote .btn {
+    padding-inline: 8px;
+    font-size: var(--fs-caption);
+    line-height: 1.1;
+    white-space: normal;
+    max-width: 112px;
+  }
+
+  .step-remote__counter,
+  .step-remote .btn:last-child { display: none; }
+
+  .center-status:has(.step-remote) .center-status__text { display: none; }
+}
+
+.step-remote__counter,
+.step-remote__done {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/*
+ * The step in focus, over the drawing, sized for the back row: twice the body text, on the
+ * overlay surface and the primary text colour so it reads on both themes. It is a layer,
+ * not a control: no presses, so the drawing under it stays as grabbable as without it.
+ * It lies above the bottom overlay row (fold slider, segment end) and between the drawers'
+ * insets, like the capture prompt, and stays clear of the top corners where the readout,
+ * «Пометки» and the view buttons live.
+ */
+.step-caption {
+  position: absolute;
+  left: calc(var(--drawer-left-inset) + 12px);
+  right: calc(var(--drawer-right-inset) + 12px);
+  bottom: calc(var(--target) + 20px);
+  z-index: var(--z-capture-bar);
+  margin-inline: auto;
+  width: fit-content;
+  max-width: min(100%, 960px);
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--overlay);
+  box-shadow: var(--overlay-shadow);
+  color: var(--text);
+  font-size: calc(var(--fs-body) * 2);
+  line-height: 1.25;
+  pointer-events: none;
+}
+
+.step-caption__number {
+  flex: none;
+  color: var(--accent-strong);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.step-caption__title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* ──────────────────────── рельс инструментов ──────────────────────── */
 
 .toolrail {
@@ -3056,6 +3213,21 @@ body:has(.modal-backdrop) .storage-warning--actions {
    */
   hyphens: manual;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+/* The sketch's nine tools do not fit a notebook screen's height at the usual padding. A
+   tool stays at least 40 px tall (an icon, one or two label lines); the rest of the rail
+   scrolls, and its edge fades where more is hidden. */
+@media (max-height: 820px) {
+  .toolrail {
+    gap: 0;
+    padding: 4px;
+  }
+  .tool {
+    min-height: 40px;
+    padding: 3px 2px;
+    gap: 1px;
+  }
 }
 
 /*
@@ -3268,6 +3440,32 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--shadow);
+  /* A long list tells that it scrolls: a soft edge appears on the side that has more, and
+     goes once the end is reached. The two covers move with the text (`local`), the two
+     shadows stay on the frame. */
+  background:
+    linear-gradient(var(--panel) 30%, transparent) 0 0 / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--panel) 70%) 0 100% / 100% 24px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--text) 16%, transparent), transparent) 0 0 / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--text) 16%, transparent)) 0 100% / 100% 10px no-repeat scroll,
+    var(--panel);
+}
+
+/* Several short columns instead of one tall one; a group is never split between two. */
+.popover__panel--wide .display-settings {
+  display: block;
+  column-width: 270px;
+  column-gap: 20px;
+  column-rule: 1px solid var(--border);
+}
+.popover__panel--wide .display-settings__group {
+  break-inside: avoid;
+  padding: 0 0 8px;
+  border-top: 0;
+}
+.popover__panel--wide .display-settings__group + .display-settings__group {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .popover__list {
@@ -4713,13 +4911,69 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .solution-method__options {
   display: grid;
   gap: 12px;
-  padding-left: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: var(--fs-secondary);
   line-height: 1.5;
 }
 
 .solution-method__options p {
   margin: 3px 0 0;
+}
+
+/*
+ * Solved or presented, the choice of a method is one line the class can read, and the
+ * control that changes it stands beside it as a full-size button.
+ */
+.solution-method--line {
+  padding-top: 8px;
+  gap: 8px;
+}
+
+.method-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.method-line__text {
+  flex: 1 1 10em;
+  min-width: 0;
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+
+.method-line__label {
+  margin-right: 8px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.method-line__route {
+  color: var(--text-secondary);
+}
+
+.route-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.method-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.method-body > .btn {
+  align-self: flex-end;
 }
 
 .solution-method__available {
@@ -5016,7 +5270,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  margin: 2px -12px 0;
+  /* With few steps open the content is shorter than the column, and a row left in the flow
+     would stand mid-column and then jump to the bottom edge once the steps overflow. The
+     auto top margin pushes it to the bottom of the (column-filling) solution section, and
+     the bottom margin cancels the section's padding so both places are the same pixel. */
+  margin: auto -12px -14px;
   padding: 8px 12px;
   border-top: 1px solid var(--border);
   background: var(--panel);
@@ -5121,7 +5379,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .step__title {
-  font-size: 12.5px;
+  font-size: var(--fs-step-title);
   font-weight: 650;
 }
 
@@ -5160,12 +5418,21 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .step__note {
   display: block;
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--fs-step-note);
   line-height: 1.45;
-  color: var(--text-secondary);
+  color: var(--text);
   border-left: 2px solid var(--border-strong);
   padding-left: 8px;
 }
+
+.column__scroll:has(> .task-panel) { display: flex; flex-direction: column; }
+
+.task-panel { flex: 1 0 auto; }
+
+/* The solution fills what the task panel leaves of the column, so its step row can stand at
+   the column's bottom edge from the first step on (`.steps-controls`). */
+.task-panel > .section:last-child { flex: 1; display: flex; flex-direction: column; }
+.task-panel > .section:last-child > .section__body { flex: 1; }
 
 .task-panel .btn,
 .task-panel .segmented__item,
@@ -5500,6 +5767,50 @@ body:has(.modal-backdrop) .storage-warning--actions {
     .workspace--panel-right {
       --drawer-right-inset: calc(var(--drawer-width) + 20px);
     }
+
+    /* The fit and the standard views sit in the drawing's header row, which the task drawer
+       comes over: they keep to what it leaves, as in presentation (below). Beside the four
+       drawing tabs there is room for the list only (the same control the narrow centre
+       uses), not for the five buttons. */
+    .workspace--panel-right .center-tabs__camera {
+      transform: translateX(calc(0px - var(--drawer-right-inset)));
+    }
+
+    /* The task drawer comes over the right half of a pair, and the net, the projection or
+       the sketch stood there unseen, under it. The drawer leaves the drawing alone: a flat
+       drawing fits itself to the strip the drawer leaves (`drawerCover.ts`), and the figure
+       beside it comes back when the drawer closes. A presentation keeps its own layout. */
+    .workspace--panel-right:not(.workspace--presentation) .center-views--both > .scene-panel {
+      display: none;
+    }
+
+    /* The top corner groups («Пометки» and the readout) keep to the strip the drawers leave,
+       as in presentation. */
+    .workspace--panel-left .scene-panel .canvas-overlay--top {
+      padding-left: calc(8px + var(--drawer-left-inset));
+    }
+
+    .workspace--panel-right .scene-panel .canvas-overlay--top {
+      padding-right: calc(8px + var(--drawer-right-inset));
+    }
+
+    .workspace--panel-right .center-tabs__camera-buttons {
+      display: none;
+    }
+
+    .workspace--panel-right .center-tabs__camera-select {
+      display: block;
+    }
+
+    /* The construction drawer comes over the drawing tabs as well: the first of them sat
+       under it and the last was cut mid-word. Where the centre is wide enough, the tabs
+       start where the drawer ends, and the camera group still has its place to the right
+       of them. A narrower centre keeps the old order: the drawer closes to reach them. */
+    @container centercol (min-width: 1200px) {
+      .workspace--panel-left .center-tabs__views {
+        margin-left: calc(var(--drawer-left-inset) - 20px);
+      }
+    }
   }
 
   /* A closed column does not vanish here but slides past the edge: its content stays
@@ -5514,6 +5825,42 @@ body:has(.modal-backdrop) .storage-warning--actions {
     display: none;
   }
 
+  /*
+   * The task drawer hangs under its own tab in the «Панели» row, which names it and closes it,
+   * so a title row of its own repeated the tab and took 59 px of the panel's height (the guided
+ * first drawing has no such tab, and keeps the row). The
+   * column's «Скрыть» stays for the keyboard: it is the first stop inside the drawer, and
+   * appears in the corner while it has focus. Unfocused it takes no presses, so the corner of
+   * the drawer is not an invisible active area.
+   */
+  .column--right.column--tabbed > .column__head {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    padding: 0;
+    border: 0;
+    background: none;
+    /* Its corner lies over the panel's own top-right control («Изменить»). */
+    pointer-events: none;
+  }
+
+  .column--right.column--tabbed > .column__head > span:first-child {
+    display: none;
+  }
+
+  .column--right.column--tabbed .column__collapse {
+    opacity: 0;
+    pointer-events: none;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+
+  .column--right.column--tabbed .column__collapse:focus {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
 }
 
 /* Presentation uses drawers at every width. They overlay the drawing, ending above
@@ -5524,6 +5871,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .workspace--presentation {
+  /* The class reads the steps from the screen: the text of a step grows by two points
+     (the drawer is 460 px wide, which is as far as it can grow without the answer and the
+     step ceasing to share one screen). */
+  --fs-step-title: calc(var(--fs-body) + 2px);
+  --fs-step-note: calc(var(--fs-secondary) + 2px);
   position: relative;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -5572,6 +5924,42 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .workspace--presentation .column-stub {
   display: none;
+}
+
+/*
+ * The task drawer hangs under its own tab in the «Панели» row, which names it and closes it,
+ * so a title row of its own repeated the tab and took 59 px of the panel's height (the guided
+ * first drawing has no such tab, and keeps the row). The
+ * column's «Скрыть» stays for the keyboard: it is the first stop inside the drawer, and
+ * appears in the corner while it has focus. Unfocused it takes no presses, so the corner of
+ * the drawer is not an invisible active area.
+ */
+.workspace--presentation .column--right.column--tabbed > .column__head {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  /* Its corner lies over the panel's own top-right control («Изменить»). */
+  pointer-events: none;
+}
+
+.workspace--presentation .column--right.column--tabbed > .column__head > span:first-child {
+  display: none;
+}
+
+.workspace--presentation .column--right.column--tabbed .column__collapse {
+  opacity: 0;
+  pointer-events: none;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.workspace--presentation .column--right.column--tabbed .column__collapse:focus {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /*
@@ -5632,6 +6020,216 @@ body:has(.modal-backdrop) .storage-warning--actions {
      opening the task drawer cannot resize the canvas or refit the camera. */
   .workspace--presentation.workspace--panel-right .center-tabs__camera {
     transform: translateX(calc(0px - var(--drawer-right-inset)));
+  }
+}
+
+/*
+ * «Разбор»: the drawing keeps about three fifths of the workspace and the step in focus
+ * takes the rest (`StepReview`). Both drawers are put away, so nothing overlays the drawing
+ * and its canvas simply has the width it is given; the camera is fitted once for it
+ * (`ScenePanel` `layout`). The card is a real column of the grid, mounted only in this
+ * layout, so a hidden card leaves no active area behind.
+ *
+ * `--razbor-scale` is the chosen «Подписи → Размер» over the default one (1 by default), so
+ * the default sizes are the designed ones: a title of 24 px, formulas of about 28 px (KaTeX
+ * draws a formula at 1.21 of the size set here), a note of 22 px.
+ */
+.workspace--presentation.workspace--razbor {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.workspace--razbor .workspace__tabs {
+  grid-column: 1 / -1;
+}
+
+.workspace--razbor .column--center {
+  grid-column: 1;
+}
+
+.razbor {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  --razbor-scale: 1;
+}
+
+.razbor__card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.razbor__counter {
+  flex: none;
+  margin: 0;
+  padding: 10px 18px 0;
+  color: var(--accent-strong);
+  font-size: var(--fs-secondary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A step too long for the card scrolls here, inside it. */
+.razbor__scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 18px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-decorative) var(--panel);
+}
+
+.razbor__title {
+  margin: 0 0 12px;
+  font-size: calc(24px * var(--razbor-scale));
+  line-height: 1.25;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.razbor__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.razbor__lines .formula {
+  font-size: calc(23px * var(--razbor-scale));
+}
+
+.razbor__note {
+  margin: 14px 0 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--border-strong);
+  font-size: calc(22px * var(--razbor-scale));
+  line-height: 1.4;
+}
+
+.razbor__closed {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: calc(20px * var(--razbor-scale));
+  font-style: italic;
+}
+
+.razbor__views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.razbor__views .btn {
+  min-height: var(--target);
+  white-space: normal;
+  text-align: left;
+}
+
+/* The answer stands under the scrolling step, so a long step never pushes it away. */
+.razbor__answer {
+  flex: none;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  font-size: calc(22px * var(--razbor-scale));
+  max-height: 40%;
+  overflow: auto;
+}
+
+.razbor__answer-label {
+  font-size: var(--fs-secondary);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
+}
+
+.razbor__answer .formula {
+  font-size: calc(23px * var(--razbor-scale));
+}
+
+/*
+ * Two stable rows, so the controls never jump as labels change: back, the indicator and the
+ * next step on the first; the answer across the second. A column this narrow (a 1366 screen)
+ * has no room for four presses and the indicator in one row.
+ */
+.razbor__bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-soft);
+}
+
+.razbor__bar .btn {
+  min-height: var(--target);
+  white-space: nowrap;
+}
+
+.razbor__bar > :last-child {
+  grid-column: 1 / -1;
+}
+
+/* The step indicator: «●●○○», for the eye only — it takes no press. */
+.razbor__dots {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.razbor__dot {
+  flex: 0 1 11px;
+  aspect-ratio: 1;
+  min-width: 4px;
+  box-sizing: border-box;
+  border: 2px solid var(--text-secondary);
+  border-radius: 50%;
+}
+
+.razbor__dot.is-open {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.razbor__dot.is-current {
+  box-shadow: 0 0 0 2px var(--panel-soft), 0 0 0 4px var(--accent);
+}
+
+/* A phone has no room for two columns: the step goes under the drawing. */
+@media (max-width: 760px) {
+  .workspace--presentation.workspace--razbor {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .razbor {
+    grid-column: 1;
+    grid-row: 3;
   }
 }
 
@@ -6170,6 +6768,32 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .tasks-publication-card > .tasks-card-secondary {
   padding: 0;
 }
+/* The mark stands on the card's last line, on the right, instead of in a row of its own
+   under it: that row cost a card a third of its height, and a notebook screen showed two
+   cards of the taskbook. It stays a labelled 40 px button beside the card, never inside
+   the card's own button. */
+.tasks-publication-card:has(> .tasks-card-favorite) {
+  position: relative;
+}
+.tasks-publication-card > .tasks-card-favorite {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 0;
+}
+.tasks-publication-card > .tasks-card-favorite .btn {
+  min-height: 40px;
+}
+.tasks-publication-card:has(> .tasks-card-favorite) > .tasks-result {
+  padding-bottom: 8px;
+}
+.tasks-publication-card:has(> .tasks-card-favorite) > .tasks-result > :last-child {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding-right: 140px;
+}
 .tasks-workspace .device-library {
   border-top: 0;
   padding-top: 0;
@@ -6411,6 +7035,56 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
   .tasks-rail__subtitle {
     display: none;
+  }
+}
+/* At notebook width the preview does not need 440 px to be readable, and the 100 px it
+   gives back let the cards stand in two columns instead of one. */
+@media (min-width: 851px) and (max-width: 1500px) {
+  .tasks-browser {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 360px);
+  }
+  .tasks-results {
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  }
+}
+/* A notebook screen: the dialog's own chrome is a third of its height. Trimming it leaves
+   the taskbook three cards in view instead of two. */
+@media (max-height: 820px) {
+  .modal-backdrop:has(.tasks-workspace) {
+    padding: 8px 16px;
+  }
+  .modal:has(.tasks-workspace) .modal__header {
+    padding: 8px 24px;
+  }
+  .modal:has(.tasks-workspace) .modal__header h2 {
+    font-size: 18px;
+  }
+  .modal:has(.tasks-workspace) .modal__body {
+    padding-bottom: 8px;
+  }
+  .tasks-workspace .tasks-footer {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  .tasks-toolbar {
+    margin-bottom: 6px;
+  }
+  .tasks-filters {
+    margin-bottom: 8px;
+  }
+  .tasks-results {
+    gap: 8px;
+  }
+  .tasks-publication-card:has(> .tasks-card-favorite) > .tasks-result {
+    padding-top: 9px;
+    padding-bottom: 6px;
+    gap: 3px;
+  }
+  .tasks-publication-card > .tasks-card-favorite {
+    bottom: 6px;
+  }
+  .tasks-result::after {
+    top: 13px;
   }
 }
 @media (max-width: 850px) {

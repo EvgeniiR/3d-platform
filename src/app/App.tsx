@@ -69,6 +69,7 @@ import { bodyColor, segmentColor } from '../scene/palette';
 import { LABEL_SCALES, type LabelScale, type ViewportFlags } from '../scene/view';
 import type { BodyPreview, FacePickHit, FacePreview, RenderFigure, ScenePickHit } from '../scene/viewport';
 import { solve, type SolveInput } from '../solve/solvers';
+import { planeNamingSources } from '../tasks/planeNaming';
 import { getMethodOptions } from '../solve/methods';
 import { stepPlaneLabel } from '../solve/stepViews';
 import { reconcileProgress } from '../solve/steps';
@@ -97,8 +98,9 @@ import { ScenePanel, type SceneController, type SceneReport } from '../ui/SceneP
 import { NotesToolbar, type NotesController } from '../ui/SceneInk';
 import { EMPTY_INK_SESSION, type InkSession } from '../ui/sceneInk';
 import { TaskPanel } from '../ui/TaskPanel';
+import { StepCaption, StepRemote, StepReview } from '../ui/PresentationSteps';
 import { ToolRail, presentationKeeps, toolOrderFor } from '../ui/ToolRail';
-import { Button, Popover, Segmented, Switch } from '../ui/atoms';
+import { Button, Formula, Popover, Segmented, Switch } from '../ui/atoms';
 import { placeMenu, type MenuPlacement } from '../ui/menuPlacement';
 import {
   describeIssues,
@@ -862,7 +864,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [compactShell, setCompactShell] = useState(isCompactShell);
   const [leftOpen, setLeftOpen] = useState(() => !isCompactShell());
   const [rightOpen, setRightOpen] = useState(() => !isCompactShell());
+  /*
+   * A drawer a press on the drawing opened (a selection, a new object) must not move the
+   * camera: the next press — Ctrl-click on a second edge — is aimed at where the figure
+   * stood, and a refit under the hand made it miss. A drawer the teacher asked for with its
+   * tab or button still refits an untouched automatic frame.
+   */
+  const [drawerOpenedByPress, setDrawerOpenedByPress] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
+  // «Разбор», the presentation's third layout. Which layout the class is looking at is the
+  // lesson's moment, not its content: nothing of it is saved, and it ends with the
+  // presentation (see `razborShown` for the one condition that makes it real).
+  const [razborOpen, setRazborOpen] = useState(false);
   // Temporary live notes belong to this workspace, above the conditionally mounted scene.
   const [sceneNotes, setSceneNotes] = useState<InkSession>(EMPTY_INK_SESSION);
   const sceneNotesController = useRef<NotesController | null>(null);
@@ -895,6 +908,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [state.pendingSegmentPointIds]);
   const [sceneHoverPointId, setSceneHoverPointId] = useState<string | null>(null);
   const [selectedObjects, setSelectedObjects] = useState<SceneObjectSelections>([]);
+  // A solved task answers the strip: an object picked before the press is no longer what the
+  // teacher is working with, and «Выбрано ребро …» under a finished solution read as stale.
+  useEffect(() => {
+    if (state.solved) setSelectedObjects((current) => (current.length === 0 ? current : []));
+  }, [state.solved]);
   const selectedObject = selectedObjects[0] ?? null;
   const secondarySelectedObject = selectedObjects[1] ?? null;
   /**
@@ -1445,7 +1463,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // In the fixed introduction the column belongs to the chapter: a step answered by a
     // button in the object's properties pulls the drawer out and the next step puts it
     // back. Opening it here as well made it slide twice after every construction.
-    if (!practice) setLeftOpen(true);
+    if (!practice) {
+      if (!leftOpen) setDrawerOpenedByPress(true);
+      setLeftOpen(true);
+      // Where the two drawers cannot stand side by side the new object's column takes the
+      // screen, as it does when the object is picked on the drawing (`selectObject`): both
+      // open at once left the drawing a strip of about four hundred pixels at 1366.
+      if (isolatedPanels) {
+        setRightOpen(false);
+        setStatementPickActive(false);
+        setPickedStatementReference(null);
+      }
+    }
   }, [state.created]);
   /**
    * The size of the selected object on the drawing itself: length of a line, area of a face.
@@ -2153,6 +2182,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     });
   };
 
+  // The faces the statement, the plane fields and the point definitions name, in their order: the letters a solution writes a face with.
+  const planeNames = useMemo(() => planeNamingSources(state.scene, state.taskKind, state.slots,
+    state.statement.mode === 'scene' ? state.statement.nodes : [], points), [state.scene, state.taskKind, state.slots, state.statement, points]);
   // Capability discovery and the selected explanation receive the same exact task.
   // Scene definitions supply the provenance needed for school-theorem proofs.
   const solveInput = useMemo<SolveInput>(() => {
@@ -2175,22 +2207,24 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       unresolved,
       allPoints: points,
       scene: state.scene,
+      planeNames,
     };
-  }, [state.slots, state.taskKind, state.scene, points, resolved, geometry, sectionBlocked, solveBodies, solvePolyhedra]);
+  }, [state.slots, state.taskKind, state.scene, planeNames, points, resolved, geometry, sectionBlocked, solveBodies, solvePolyhedra]);
   // Solver identity follows exact premises, not scene object identity. Styling,
   // visibility, titles, and sketch ink cannot rebuild three complete school proofs.
-  const taskKey = useMemo(() => JSON.stringify([state.taskKind, state.slots, questionScene(state.scene)]),
-    [state.taskKind, state.slots, state.scene]);
+  // The naming sources are part of the task: editing a face token in the statement renames the face in the solution.
+  const taskKey = useMemo(() => JSON.stringify([state.taskKind, state.slots, questionScene(state.scene), planeNames.map((source) => source.map((point) => point.id))]),
+    [state.taskKind, state.slots, state.scene, planeNames]);
   const computations = useRef(createTaskComputationCache());
   const methodOptions = computations.current.methods(taskKey,
     () => getMethodOptions(state.taskKind, solveInput), state.dragging);
-  const explanationKey = JSON.stringify([taskKey, state.solutionMethod, state.scale, solveBodies.map((body) => body.label)]);
+  const explanationKey = JSON.stringify([taskKey, state.solutionMethod, state.solutionRoute ?? null, state.scale, solveBodies.map((body) => body.label)]);
   // A drag hides the intermediate explanations — except while the teacher follows the
   // answer, which is exactly what exploration asks for (D-024). The drag commits one
   // position per snapped step, already coalesced to one per animation frame, and a library
   // solution recomputes in milliseconds, so the answer needs no coalescing of its own.
   const outcome = computations.current.explanation(explanationKey,
-    () => solve(state.taskKind, { ...solveInput, method: state.solutionMethod, scale: state.scale }),
+    () => solve(state.taskKind, { ...solveInput, method: state.solutionMethod, route: state.solutionRoute, scale: state.scale }),
     state.solved, state.dragging && !state.exploring);
 
   // Opening a lesson intentionally forgets reveal progress. Presentation can prepare
@@ -2213,8 +2247,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
   const solution = outcome?.ok ? outcome.solution : null;
 
-  const framingCues = useMemo<readonly Cue[]>(() => solution
-    ? [...solution.cues, ...solution.steps.flatMap(step => step.cues)] : [], [solution]);
+  const framingCues = useMemo<readonly Cue[]>(() => solution ? solution.cues : [], [solution]);
+  const revealedCues = useMemo<readonly Cue[]>(() => solution
+    ? solution.steps.slice(0, state.revealed).flatMap(step => step.cues) : [], [solution, state.revealed]);
+  const framingSteps = useMemo<readonly (readonly Cue[])[]>(() => solution ? solution.steps.map(step => step.cues) : [], [solution]);
 
   const cues = useMemo<readonly Cue[]>(() => {
     if (!solution) return [];
@@ -2801,10 +2837,37 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const taskPanelHint = (action: string): string => rightOpen
     ? `${action} ${taskPanelOverlay ? 'в панели «Задача и решение»' : 'в правой колонке'}`
     : `«${taskPanelEntry}» → ${action}`;
+  // The steps and the answer are in the panel; once it is open the strip does not send the
+  // teacher there again.
+  //
+  // With the drawer closed the strip drives the steps itself (`StepRemote`), so it neither
+  // sends the teacher to the panel nor leaves the answer there: the answer it reveals is
+  // written in the strip, the one place a closed drawer leaves for it.
+  // «Разбор» needs a solution to read; without one (a followed answer the solver refuses
+  // for a moment) the workspace falls back to the ordinary presentation and comes back
+  // to «Разбор» when the solution does.
+  const razborShown = presentationMode && razborOpen && !practice && solution !== null;
+  const stepRemoteShown = presentationMode && !rightOpen && solution !== null && !razborShown;
+  // The step caption stands over the figure's bottom edge, so the automatic frame reserves
+  // room for it (`sceneCover`): the key changes when it appears, goes or names another step,
+  // whose title may wrap differently.
+  const captionIndex = stepRemoteShown && solution && !sceneNotes.editing
+    ? solution.steps.findIndex((step) => step.id === state.activeStepId) : -1;
+  const captionKey = captionIndex >= 0 && captionIndex < state.revealed ? captionIndex : '';
+  const solvedStatus: ReactNode = stepRemoteShown && solution
+    ? (state.hideAnswer
+      ? 'Задача решена'
+      : (
+        <span data-testid="strip-answer">
+          Ответ: {solution.answerText !== undefined ? `${solution.answerText} ` : null}
+          <Formula tex={solution.answerTex} />
+        </span>
+      ))
+    : rightOpen || razborShown ? 'Задача решена' : `Задача решена — ${taskPanelHint('шаги и ответ')}`;
   const presentationStatus: ReactNode = selectedMethodUnavailable
     ? sceneStatus('Метод решения', taskPanelHint('Выберите доступный метод'), 'warning')
     : solution
-      ? sceneStatus(null, `Задача решена — ${taskPanelHint('шаги и ответ')}`)
+      ? sceneStatus(null, solvedStatus)
       : sceneStatus(
         'Показ',
         state.centerView === 'figure'
@@ -2984,6 +3047,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       const contextual = selectionContextStatus(
         { state, faces: geometry.faces, projectionBase: standingBase },
         selectedObjects,
+        { open: leftOpen, entry: 'Построение' },
       );
       if (contextual) return sceneStatus(contextual.mode, contextual.message, 'action');
     }
@@ -2996,7 +3060,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       // `solved` with it, so the strip falls to the «нажмите „Решить"» line below and the
       // right column adds «Задача изменилась — решите заново» beside the button it names.
       if (solution) {
-        return sceneStatus(null, `Задача решена — ${taskPanelHint('шаги и ответ')}`);
+        return sceneStatus(null, solvedStatus);
       }
       return sceneStatus(null, taskPanelHint('«Решить»'));
     }
@@ -3473,6 +3537,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       setSelectedObjects((current) => updateSelections(current, selection, additive));
     }
     if (!selection || !revealInspector) return;
+    if (!leftOpen) setDrawerOpenedByPress(true);
     setLeftOpen(true);
     if (isolatedPanels) {
       setRightOpen(false);
@@ -3673,6 +3738,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   };
   const toggleLeftPanel = (): void => {
     const next = !leftOpen;
+    setDrawerOpenedByPress(false);
+    setRazborOpen(false);
     setLeftOpen(next);
     if (next && isolatedPanels) {
       setRightOpen(false);
@@ -3682,6 +3749,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   };
   const toggleRightPanel = (): void => {
     const next = !rightOpen;
+    setDrawerOpenedByPress(false);
+    setRazborOpen(false);
     setRightOpen(next);
     if (next && isolatedPanels) setLeftOpen(false);
     if (!next) {
@@ -3917,6 +3986,23 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setRightOpen(false);
     setStatementPickActive(false);
     setPickedStatementReference(null);
+  };
+  // Every way out of presentation (the button, a replaced document, a crash recovery) ends
+  // «Разбор» with it, so a second presentation opens in the ordinary layout.
+  useEffect(() => {
+    if (!presentationMode) setRazborOpen(false);
+  }, [presentationMode]);
+  /** «Разбор» tab: the drawing and the step side by side, every drawer put away. */
+  const toggleRazbor = (): void => {
+    if (razborOpen) {
+      setRazborOpen(false);
+      return;
+    }
+    setLeftOpen(false);
+    setRightOpen(false);
+    setStatementPickActive(false);
+    setPickedStatementReference(null);
+    setRazborOpen(true);
   };
   const leavePresentation = (): void => {
     setPresentationMode(false);
@@ -4287,6 +4373,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           leftOpen ? 'workspace--panel-left' : 'workspace--left-closed',
           rightOpen ? 'workspace--panel-right' : 'workspace--right-closed',
           presentationMode ? 'workspace--presentation' : '',
+          razborShown ? 'workspace--razbor' : '',
         ].join(' ')}
       >
         {/* На узком экране колонки становятся выдвижными, и открывает их эта лента.
@@ -4312,6 +4399,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             ariaControls="column-task"
           >
             Задача и решение
+          </Button> : null}
+          {presentationMode && !practice ? <Button
+            active={razborShown}
+            disabled={Boolean(sketchRelationPick) || solution === null}
+            onClick={toggleRazbor}
+            title={solution === null ? 'Сначала решите задачу' : 'Чертёж слева, текущий шаг справа крупно'}
+          >
+            Разбор
           </Button> : null}
           {presentationMode ? (
             <span className="workspace__presentation-exit">
@@ -4344,7 +4439,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             <button
               type="button"
               className="column__collapse hit-target"
-              onClick={() => setLeftOpen(false)}
+              onClick={() => { setDrawerOpenedByPress(false); setLeftOpen(false); }}
               aria-label={focusView === 'sketch' ? 'Скрыть колонку «Набросок»' : 'Скрыть колонку «Построение»'}
             >
               <span aria-hidden="true">‹</span>
@@ -4405,7 +4500,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           ref={leftStubRef}
           type="button"
           className="column-stub column-stub--left hit-target"
-          onClick={() => setLeftOpen(true)}
+          onClick={() => { setDrawerOpenedByPress(false); setLeftOpen(true); }}
           title={focusView === 'sketch' ? 'Показать колонку «Набросок»' : 'Показать колонку «Построение»'}
         >
           {focusView === 'sketch' ? 'Набросок' : 'Построение'} ›
@@ -4542,41 +4637,19 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             />
 
             <div className="center-stage">
-          {captureRequest && !practice ? (
-            <div className="capture-bar" role="status" aria-live="polite">
-              <span className="capture-bar__copy">
-                <strong>{captureRequest.title}</strong>
-                <span>{captureRequest.message}</span>
-              </span>
-              {captureRequest.progress ? <span className="capture-bar__progress">{captureRequest.progress}</span> : null}
-              {collectingActionId && collecting?.request.atLeast !== undefined
-                && selectedObjects.length >= collecting.request.atLeast ? (
-                <Button size="sm" variant="primary" onClick={finishCollecting}>
-                  Готово
-                </Button>
-              ) : null}
-              <Button
-                size="sm"
-                onClick={() => {
-                  if (statementPickActive) {
-                    cancelStatementScenePick();
-                  } else if (collectingActionId) {
-                    setCollectingActionId(null);
-                  } else {
-                    dispatch({ type: 'set-active-slot', key: null });
-                  }
-                }}
-              >
-                Остановить выбор
-              </Button>
-            </div>
-          ) : null}
+          {/* Over the drawing, never in front of a press: the layer is inert. It stays away from
+              the notes' own tools, which take that corner, and from a drawer, whose panel already
+              shows the step in full. */}
+          {stepRemoteShown && solution && !sceneNotes.editing ? <StepCaption state={state} solution={solution} /> : null}
           <div className={`center-views center-views--${layout}`}>
             {/* Виден только когда центру не хватает ширины на два чертежа сразу. */}
             <p className="center-views__note">Фигура рядом не помещается — она вернётся на широком экране.</p>
             {withFigure ? (
               <ScenePanel
                   active={active}
+                  drawers={`${leftOpen}|${rightOpen}|${presentationMode}|${captionKey}`}
+                  followDrawers={!drawerOpenedByPress}
+                  layout={razborShown ? 'razbor' : 'full'}
                 controller={sceneController}
                 onReport={setSceneReport}
                 notes={sceneNotes}
@@ -4594,6 +4667,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 foldPlan={foldPlan}
                 cues={sceneCues}
                 framingCues={framingCues}
+                framingSteps={framingSteps}
+                revealedCues={revealedCues}
                 selection={selection}
                 practiceTarget={lessonWait && (lessonWait.kind === 'point' || lessonWait.kind === 'line') ? lessonWait : null}
                 allowPracticePick={practice ? (hit) => practicePickAllowed(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId }, hit) : undefined}
@@ -4891,6 +4966,35 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 посреди перетаскивания, сдвинуло бы холст, и точка уехала бы из-под пальца.
               */}
               <div className="center-status">
+                {captureRequest && !practice ? (
+                  <span className="capture-bar" role="status" aria-live="polite">
+                    <span className="capture-bar__copy">
+                      <strong>{captureRequest.title}</strong>
+                      <span>{captureRequest.message}</span>
+                    </span>
+                    {captureRequest.progress ? <span className="capture-bar__progress">{captureRequest.progress}</span> : null}
+                    {collectingActionId && collecting?.request.atLeast !== undefined
+                      && selectedObjects.length >= collecting.request.atLeast ? (
+                      <Button size="sm" variant="primary" onClick={finishCollecting}>
+                        Готово
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (statementPickActive) {
+                          cancelStatementScenePick();
+                        } else if (collectingActionId) {
+                          setCollectingActionId(null);
+                        } else {
+                          dispatch({ type: 'set-active-slot', key: null });
+                        }
+                      }}
+                    >
+                      Остановить выбор
+                    </Button>
+                  </span>
+                ) : (
                 <span className="center-status__text" tabIndex={0} aria-label="Подсказка для чертежа">
                 {removalNotice ? (
                   <span
@@ -4916,6 +5020,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   practice ? sceneStatus('Знакомство', 'Учебный чертёж', 'action') : status
                 )}
                 </span>
+                )}
 
                 {/* The way back stands beside the reason, not behind the fold of the left
                     column: one movement of the mouse is enough to break the figure and
@@ -4956,13 +5061,17 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   </span>
                 ) : null}
 
+                {stepRemoteShown && solution ? (
+                  <StepRemote state={state} solution={solution} dispatch={dispatch} />
+                ) : null}
+
                 {/* Что рисовать на чертеже, настраивают раз в урок. Постоянной полосы
                     это не заслуживает — кнопка со списком стоит здесь же, в подсказке.
                     Без объёмной фигуры на экране («фигура рядом» выключена) часть флагов
                     не имеет к чему относиться — их скрываем, а не показываем всплывающими
                     впустую: подписи, координаты и пунктир плоские чертежи используют
                     независимо от того, стоит ли рядом сцена. */}
-                <Popover label="Оформление ▾" title="Оформление чертежа" closeRequested={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}>
+                <Popover label="Оформление ▾" title="Оформление чертежа" wide closeRequested={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}>
                   <div className="display-settings">
                     {withFigure ? (
                       <div className="display-settings__group">
@@ -5138,7 +5247,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           revealFigure={(open) => { if (open) setLeftOpen(true); else setFigureRoute('overview'); if (compactShell) { if (!lessonTaskColumn) setRightOpen(false); if (!open) setLeftOpen(false); } }}
           revealTask={(open) => { if (!open) return; setRightOpen(true); if (compactShell) setLeftOpen(false); }}
           onHelp={(topic) => { if (topic) helpSession.selectTopic(topic); setHelpOpen(true); }} /> : null}
-        {!practice || lessonTaskColumn ? <aside ref={rightColumnRef} className="column column--right" id="column-task" inert={!rightOpen}>
+        {!practice || lessonTaskColumn ? <aside ref={rightColumnRef} className={`column column--right${practice ? '' : ' column--tabbed'}`} id="column-task" aria-label="Задача и решение" inert={!rightOpen}>
             <div className="column__head">
               <span>Задача и решение</span>
               <button type="button" className="column__collapse hit-target" onClick={() => {
@@ -5189,11 +5298,20 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           ref={rightStubRef}
           type="button"
           className="column-stub column-stub--right hit-target"
-          onClick={() => setRightOpen(true)}
+          onClick={() => { setDrawerOpenedByPress(false); setRightOpen(true); }}
           title="Показать колонку «Задача»"
         >
           ‹ Задача
         </button>
+        {razborShown && solution ? (
+          <StepReview
+            state={state}
+            solution={solution}
+            dispatch={dispatch}
+            onLookAlong={lookAlong}
+            onFlatten={flatten}
+          />
+        ) : null}
       </main>
 
       <input

@@ -931,3 +931,23 @@ export async function chooseCameraView(page: Page, name: string): Promise<void> 
   }
   await page.getByRole('button', { name, exact: true }).click();
 }
+
+/**
+ * The method list of the task panel. A solved or presented task shows the choice as one line,
+ * «Метод · … [Сменить ▾]», and the list stands behind that button; the list that is already
+ * open (a task being prepared) is used as it is.
+ */
+export async function openMethodChoice(page: Page): Promise<Locator> {
+  const select = page.getByLabel('Метод решения', { exact: true });
+  const change = page.getByRole('button', { name: /^Сменить/ });
+  // Either is on the screen; a panel that has just switched between the two forms settles on one.
+  await expect(select.or(change).first()).toBeVisible();
+  if (!(await select.isVisible())) await change.click({ timeout: 3000 }).catch(() => undefined);
+  await expect(select).toBeVisible();
+  return select;
+}
+
+/** Chooses a solution method through the list, opening the one-line choice first if it is folded. */
+export async function chooseMethod(page: Page, value: string): Promise<void> {
+  await (await openMethodChoice(page)).selectOption(value);
+}

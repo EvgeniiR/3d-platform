@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { createInitialState, reducer } from '../app/store';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/scene';
@@ -25,7 +26,7 @@ describe('complete authored task statements', () => {
     }
 
     // Dimensions are actual linked givens, not numbers accidentally found in a point name.
-    const explicit = [...task.statement.matchAll(/\{param:([^}]+)\}/g)].map((match) => match[1]);
+    const explicit = [...task.statement.matchAll(/\{(?:param|given):([^}]+)\}/g)].map((match) => match[1]);
     for (const parameter of getTemplate(task.template.id)!.params.filter((parameter) => parameter.kind === 'expr')) {
       if (explicit.includes(parameter.key)) continue;
       if (parameter.key === 'r' && task.statement.includes('{body:')) continue;
@@ -36,14 +37,51 @@ describe('complete authored task statements', () => {
       expect(Object.values(state.slots).flatMap(slotIds).every((id) => baseIds.includes(id))).toBe(true);
     }
 
+    // A given choice (∠BAD, the projection point of a general body) is a stated datum like a length.
+    for (const parameter of getTemplate(task.template.id)!.params) {
+      if (parameter.kind === 'choice' && parameter.given) expect(explicit, `${task.id}: ${parameter.key}`).toContain(parameter.key);
+    }
+
     const givens = task.statement.split(/Найдите|Постройте|Составьте/)[0];
     for (const extra of task.extras ?? []) {
       expect(givens).toContain(`{point:${extra.name}}`);
       if (extra.def.kind === 'midpoint' || extra.def.kind === 'ratio') {
         expect(givens).toContain(`{line:${extra.def.a},${extra.def.b}}`);
+      } else if (extra.def.kind === 'face-center' || extra.def.kind === 'face-incenter' || extra.def.kind === 'face-circumcenter' || extra.def.kind === 'on-face') {
+        // The statement names the face by the same vertex set the definition uses.
+        const faces = [...givens.matchAll(/\{face:([^}]+)\}/g)].map((match) => [...match[1].split(',')].sort().join());
+        expect(faces, `${task.id}: ${extra.name}`).toContain([...extra.def.refs].sort().join());
+      } else if (extra.def.kind === 'on-line') {
+        expect(givens).toContain(`{line:${extra.def.a},${extra.def.b}}`);
+      } else if (extra.def.kind === 'cross-lines') {
+        // The first line is either through two points or through `a` along a named direction.
+        const first = extra.def.along ? extra.def.along : [extra.def.a, extra.def.b];
+        for (const [a, b] of [first, [extra.def.c, extra.def.d]]) expect(givens).toContain(`{line:${a},${b}}`);
       } else if (extra.def.kind === 'on-body') {
         expect(givens).toContain('середины трёх различных образующих');
         expect(extra.def.t).toBe('1/2');
+      }
+    }
+  });
+
+  /*
+   * The panel warns «Условие не называет …» about a field the statement leaves out. A task
+   * opened from the library must never meet that warning: the teacher changed nothing, and
+   * was shown a fault in data they have not touched.
+   */
+  it('names every task field in every opened task, so the panel raises no warning about it', () => {
+    for (const task of LIBRARY) {
+      expect(taskFieldsMissingFromStatement(opened(task)).map((slot) => slot.key), task.id).toEqual([]);
+    }
+  });
+
+  it('states every vertex of a polyhedron given by coordinates', () => {
+    const byCoordinates = LIBRARY.filter((task) => task.vertices);
+    expect(byCoordinates.length).toBeGreaterThan(0);
+    for (const task of byCoordinates) {
+      const text = libraryStatementText(task).replace(/-/g, '−');
+      for (const vertex of task.vertices!) {
+        expect(text, `${task.id}: ${vertex.name}`).toContain(`${vertex.name}(${[vertex.x, vertex.y, vertex.z].map((v) => v.replace('-', '−')).join('; ')})`);
       }
     }
   });

@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, waitForScene } from './helpers';
+import { chooseMethod, nextFrames, openMethodChoice, waitForScene } from './helpers';
 import { createInitialState, reducer, toDocumentState, type Action, type AppState } from '../src/app/store';
 
 /*
@@ -63,7 +63,7 @@ test.beforeEach(async ({ page }) => {
 test('the trace method builds the hexagonal section step by step and answers like the geometric argument', async ({ page }) => {
   await openTask(page, 'Куб: сечение через середины рёбер');
   await expect(method(page).locator('option', { hasText: 'Метод следов' })).not.toContainText('недоступен');
-  await method(page).selectOption('traces');
+  await chooseMethod(page, 'traces');
   await expect(method(page)).toHaveValue('traces');
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
   await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -101,7 +101,7 @@ test('the trace method builds the hexagonal section step by step and answers lik
   expect(traced).toContain('12');
 
   // The geometric argument reaches the very same exact answer.
-  await method(page).selectOption('synthetic');
+  await chooseMethod(page, 'synthetic');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.scene-label--cue')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
@@ -111,7 +111,7 @@ test('the trace method builds the hexagonal section step by step and answers lik
 test('the trace method builds a diagonal section with a parallel trace', async ({ page }) => {
   await openTask(page, 'Параллелепипед: диагональное сечение');
   await expect(method(page).locator('option', { hasText: 'Метод следов' })).not.toContainText('недоступен');
-  await method(page).selectOption('traces');
+  await chooseMethod(page, 'traces');
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   await expect(page.locator('.step__title').filter({ hasText: 'След на грани A₁B₁C₁D₁ параллелен AC' })).toHaveCount(1);
@@ -121,7 +121,7 @@ test('the trace method builds a diagonal section with a parallel trace', async (
 
 test('the trace method stays listed with its reason where a parallel would need a proof', async ({ page }) => {
   await openTask(page, 'Четырёхугольная пирамида: сечение через середины боковых рёбер');
-  await method(page).selectOption('traces');
+  await chooseMethod(page, 'traces');
   await expect(method(page)).toHaveValue('traces');
   await expect(page.locator('.solution-method__reason')).toContainText('только одна точка секущей плоскости — M');
   await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeDisabled();
@@ -132,7 +132,7 @@ test('the trace method stays listed with its reason where a parallel would need 
 test('the trace method builds a section through two points parallel to a line from that line itself', async ({ page }) => {
   await openDocument(page, pyramidThroughKLParallelToSC());
   await expect(method(page).locator('option', { hasText: 'Метод следов' })).not.toContainText('недоступен');
-  await method(page).selectOption('traces');
+  await chooseMethod(page, 'traces');
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
 
   // K and L share the face ABS: the first trace is the side KL.
@@ -162,8 +162,9 @@ test('the trace method builds a section through two points parallel to a line fr
   const traced = await page.locator('.answer__value').textContent();
 
   // The coordinate argument reaches the very same exact answer; the geometric one argues from three points only.
-  await expect(method(page).locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');
-  await method(page).selectOption('coordinate');
+  const choice = await openMethodChoice(page);
+  await expect(choice.locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');
+  await chooseMethod(page, 'coordinate');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   expect(await page.locator('.answer__value').textContent()).toBe(traced);

@@ -476,7 +476,9 @@ test('presentation task drawer keeps camera and drawing fit controls in the visi
     expect(drawer).not.toBeNull();
     expectSameBox(sceneBefore, await canvas(page).boundingBox(), `${width}px scene canvas`);
     expectSameBox(netBefore, await page.getByTestId('net').boundingBox(), `${width}px net drawing`);
-    expect(await labelPositions()).toEqual(labelsBefore);
+    // The scene's camera here is the untouched automatic frame, which follows the drawer
+    // (`AutoFrame`); that it stays put once the teacher has moved it is checked in solution-panel.spec.ts.
+    expect(await labelPositions()).toHaveLength(labelsBefore.length);
     await expectOutsideDrawer(
       '.center-tabs__camera :is(.btn, .center-tabs__camera-select):visible',
       drawer!,
@@ -1054,7 +1056,7 @@ test('solve stays visible while task fields and method comparisons scroll', asyn
     await expect(solve).toBeInViewport({ ratio: 1 });
     await openTaskFields(page);
     await expect(solve).toBeInViewport({ ratio: 1 });
-    await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+    await page.getByText('Сравнить методы', { exact: true }).click();
     const methods = page.locator('.solution-method__options button');
     for (const method of await methods.all()) {
       await method.scrollIntoViewIfNeeded();
@@ -1062,7 +1064,7 @@ test('solve stays visible while task fields and method comparisons scroll', asyn
       await expect(solve).toBeInViewport({ ratio: 1 });
       await method.click({ trial: true });
     }
-    await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+    await page.getByText('Сравнить методы', { exact: true }).click();
     await page.getByRole('button', { name: 'Скрыть поля', exact: true }).click();
   }
 });

@@ -60,6 +60,8 @@ export interface CameraPose {
    * the left). Absent means the middle, where every camera but a flight's draws it.
    */
   shift?: number;
+  /** The same below the canvas middle (negative above it): the room a caption takes at the bottom. */
+  shiftY?: number;
 }
 
 export interface Flight {
@@ -85,7 +87,7 @@ export interface FlightOptions {
    * the orbit centre drawn `shift` pixels off the canvas middle, at the middle of that
    * part, and the camera `scale` times farther so the figure fits it.
    */
-  strip?: { shift: number; scale: number } | null;
+  strip?: { shift: number; shiftY?: number; scale: number } | null;
 }
 
 /** Slow out of the start and into the end: nothing jerks at either end of the turn. */
@@ -156,13 +158,15 @@ export function planFlight(from: CameraPose, direction: Triple, options: FlightO
   const farther = (figure && aim ? Math.max(1, reach(target) / reach(from.target)) : 1) * Math.max(1, options.strip?.scale ?? 1);
   const shift0 = from.shift ?? 0;
   const shift1 = options.strip?.shift ?? 0;
+  const shiftY0 = from.shiftY ?? 0;
+  const shiftY1 = options.strip?.shiftY ?? 0;
   const duration = options.reducedMotion ? 0 : FLIGHT_MS;
 
   return {
     duration,
     poseAt(elapsed) {
       const share = duration > 0 ? easeInOut(elapsed / duration) : 1;
-      if (share <= 0) return { position: from.position, target: from.target, shift: shift0 };
+      if (share <= 0) return { position: from.position, target: from.target, shift: shift0, shiftY: shiftY0 };
       const theta = theta0 + turn * share;
       const phi = phi0 + rise * share;
       const at = along(from.target, minus(target, from.target), share);
@@ -175,6 +179,7 @@ export function planFlight(from: CameraPose, direction: Triple, options: FlightO
           at[2] + radius * Math.cos(phi),
         ],
         shift: shift0 + (shift1 - shift0) * share,
+        shiftY: shiftY0 + (shiftY1 - shiftY0) * share,
       };
     },
     done(elapsed) {
@@ -184,12 +189,12 @@ export function planFlight(from: CameraPose, direction: Triple, options: FlightO
 }
 
 /**
- * Draw the camera's orbit centre `shift` CSS pixels right of the middle of a `width` ×
+ * Draw the camera's orbit centre `shift` CSS pixels right of and `shiftY` below the middle of a `width` ×
  * `height` canvas — the principal point moves, the camera does not. Zero clears it. The
  * projection matrix is rebuilt either way, so a caller that changed the aspect gets it
  * applied with the offset.
  */
-export function applyScreenShift(camera: PerspectiveCamera, shift: number, width: number, height: number): void {
-  if (Math.abs(shift) < 1e-3 || width <= 0 || height <= 0) camera.clearViewOffset();
-  else camera.setViewOffset(width, height, -shift, 0, width, height);
+export function applyScreenShift(camera: PerspectiveCamera, shift: number, width: number, height: number, shiftY = 0): void {
+  if ((Math.abs(shift) < 1e-3 && Math.abs(shiftY) < 1e-3) || width <= 0 || height <= 0) camera.clearViewOffset();
+  else camera.setViewOffset(width, height, -shift, -shiftY, width, height);
 }

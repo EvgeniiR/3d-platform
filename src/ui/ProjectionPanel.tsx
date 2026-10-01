@@ -37,7 +37,7 @@ import {
 import { Button, Select, Switch } from './atoms';
 import { FlatSegment, flatBoldClass, screenSegmentDistance, svgScreenPoint, type FlatStyle } from './flat';
 import { useNativePointerStream } from './nativePointer';
-import { useFlatView, type ViewBox } from './flatFrame';
+import { useFlatView, useReadableFont, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/scene';
 import { polyhedronOfEdgeId } from '../model/polyhedra';
 import { pickCircleOnScreen } from '../scene/circlePicking';
@@ -173,7 +173,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   // Сменили базу или фигуру — показываем чертёж целиком: кадр от прежнего к нему
   // не относится.
-  const { box, setBox, fit } = useFlatView(svgRef, content);
+  const view = useFlatView(svgRef, content);
+  const { box, setBox, fit } = view;
 
   /**
    * Единица оформления — размер всего чертежа. У развёртки подписи меряются гранью,
@@ -184,6 +185,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     const { min, max } = projection.bounds;
     return Math.max(max[0] - min[0], max[1] - min[1], 1e-6);
   }, [projection]);
+
+  // Ступень размера идёт в величины, из которых выведено всё читаемое: подпись, ореол,
+  // точка, стрелка и отметка. The smallest text — at 0.66 of the font — never draws under a
+  // readable size on screen, and the fit is redone when that raises the font.
+  const step = labelScaleFactor(props.labelScale);
+  const font = useReadableFont(svgRef, view, unit * 0.042 * step, 0.66);
 
   /**
    * Точки, попавшие на чертеже в одно место. Проекция склеивает их неизбежно —
@@ -632,8 +639,6 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   // Ступень размера идёт в две величины, из которых выведено всё читаемое: подпись
   // с ореолом и размер отметки угла.
-  const step = labelScaleFactor(props.labelScale);
-  const font = unit * 0.042 * step;
   /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
   const halo = font * 0.22;
   const mark = unit * 0.03 * step;

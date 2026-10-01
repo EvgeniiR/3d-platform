@@ -115,7 +115,7 @@ function roundState(body: 'cone' | 'cylinder' | 'sphere', axial = false): AppSta
 const disclosureCases: { id: string; state: AppState; conclusion: RegExp }[] = [
   ...(['cone', 'cylinder', 'sphere'] as const).map(body => ({ id: `${body}-circle`, state: roundState(body), conclusion: /круг|основани/ })),
   ...(['cone', 'cylinder'] as const).map(body => ({ id: `${body}-axial`, state: roundState(body, true), conclusion: body === 'cone' ? /треугольник/ : /прямоугольник/ })),
-  { id: 'polyhedron-triangle', state: reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY.find(task => task.id === 'cube-section-triangle')! }), conclusion: /Сечение — треугольник/ },
+  { id: 'polyhedron-triangle', state: { ...reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY.find(task => task.id === 'cube-section-triangle')! }), solutionMethod: 'coordinate' as const }, conclusion: /Сечение — треугольник/ },
   ...([
     ['distance-point-plane', { point: ['D'], plane: ['A', 'B', 'C'] }, /расстояние равно нулю/],
     ['distance-skew-lines', { l1: ['A', 'C'], l2: ['B', 'D'] }, /пересекаются/],

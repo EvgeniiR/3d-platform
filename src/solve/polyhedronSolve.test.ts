@@ -180,19 +180,18 @@ describe('the answers the platform is asked for', () => {
     expect(named.ok && named.solution.answerText).toMatch(/ — правильная четырёхугольная пирамида$/);
   });
 
-  it('answers only by coordinates, and says why the other arguments do not', () => {
+  it('answers by coordinates and by the geometric method, and says why the other arguments do not', () => {
     const scene = withPolyhedron(cubeWithCentres(), ['K', 'L', 'M', 'N', 'P', 'Q']);
     const id = scene.polyhedra[0].id;
     const options = (kind: TaskKind) => getMethodOptions(kind, inputFor(scene, kind, id));
     expect(options('polyhedron-kind').map((option) => [option.method, option.available])).toEqual([
-      ['synthetic', false], ['traces', false], ['volume', false], ['coordinate', true],
+      ['synthetic', true], ['traces', false], ['volume', false], ['coordinate', true],
     ]);
-    const geometric = options('polyhedron-kind')[0];
-    expect(geometric.reason).toBe('Геометрический метод не определяет вид многогранника: его находят по координатам вершин. Выберите координатно-векторный метод.');
+    expect(options('polyhedron-kind')[2].reason).toBe('Метод объёмов не определяет вид многогранника: его находят по координатам вершин. Выберите геометрический или координатно-векторный метод.');
     for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
       const available = options(kind).filter((option) => option.available).map((option) => option.method);
-      expect(available, kind).toEqual(['coordinate']);
-      expect(options(kind)[0].reason, kind).toBe('Этот метод не находит объём и площадь многогранника на выбранных точках: их считают по координатам вершин. Выберите координатно-векторный метод.');
+      expect(available, kind).toEqual(['synthetic', 'coordinate']);
+      expect(options(kind).find((option) => option.method === 'volume')?.reason, kind).toBe('Этот метод не находит объём и площадь многогранника на выбранных точках: их считают по координатам вершин. Выберите координатно-векторный метод.');
     }
     // The figure keeps the ordinary list of arguments.
     const figure = inputFor(scene, 'solid-volume', null);

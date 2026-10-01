@@ -18,7 +18,7 @@ import {
   type StatementReference,
 } from './document';
 
-const PLACEHOLDER = /\{(figure|body|field|param|point|line|face)(?::([^}]+))?\}/g;
+const PLACEHOLDER = /\{(figure|body|field|param|given|point|line|face)(?::([^}]+))?\}/g;
 
 export type CompileOutcome =
   | { ok: true; nodes: StatementNode[] }
@@ -45,6 +45,8 @@ export function compileStatementTemplate(
     if (kind === 'body' && value) reference = { kind: 'body', bodyId: value };
     if (kind === 'field' && value) reference = { kind: 'taskField', key: value };
     if (kind === 'param' && value) reference = { kind: 'parameter', key: value };
+    // «{given:foot}» is the whole clause of a phrase choice, see `StatementReference`.
+    if (kind === 'given' && value) reference = { kind: 'parameter', key: value, clause: true };
     if (kind === 'point') {
       const id = resolvePoint(value);
       if (id) reference = { kind: 'point', pointId: id };

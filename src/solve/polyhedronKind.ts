@@ -10,11 +10,11 @@
 
 import { classifyPolyhedron, polyhedronKindLabel, type PolyhedronKind } from '../geometry/polyhedronKind';
 import { classifyPolygon } from '../geometry/polygonKind';
-import { vecToTex, radToTex } from '../math/format';
+import { displayName, vecToTex, radToTex } from '../math/format';
 import { type Rad, radEq, radIsZero } from '../math/rad';
 import { type V3, vDot, vEq, vLenSq, vSub } from '../math/vec3';
-import { abbreviatedLabel, abbreviatedName, dotSubstitutionLines, relationChain, type PolygonLabel } from './helpers';
-import type { Cue, SolutionStep } from './types';
+import { abbreviatedLabel, abbreviatedName, dotSubstitutionLines, relationChain, sectionLabels, type PolygonLabel } from './helpers';
+import type { Cue, Pt, SolutionStep } from './types';
 
 export interface PolyhedronKindSolution {
   /** «Грани многогранника» and «Признаки вида». */
@@ -263,4 +263,77 @@ export function polyhedronKindSteps(
     cues: faceCues('result'),
     kind,
   };
+}
+
+/**
+ * Distinct vertices of the hull, with one label apiece.
+ *
+ * `sectionLabels` numbers its unnamed points from one, so it must see every vertex of the
+ * figure at once: called face by face it would hand out `P₁` twice over and the steps
+ * would name two different corners the same way.
+ */
+export function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefined): {
+  positions: V3[];
+  points: Pt[];
+  labelAt: (position: V3) => PolygonLabel;
+} {
+  const positions: V3[] = [];
+  for (const face of faces) {
+    for (const corner of face) if (!positions.some((seen) => vEq(seen, corner))) positions.push(corner);
+  }
+  // The figure is read out in the order the scene lists its points — A, B, C, D, A₁ … —
+  // and not in the order the hull happened to report its faces. The rest keep the order
+  // they were found in; `sort` is stable, so that order survives.
+  if (known) {
+    const rank = (position: V3) => {
+      const index = known.findIndex((point) => vEq(point.position, position));
+      return index === -1 ? known.length : index;
+    };
+    positions.sort((one, other) => rank(one) - rank(other));
+  }
+  const labels = sectionLabels(positions, known);
+  const points = positions.map((position, index) =>
+    known?.find((point) => vEq(point.position, position))
+      ?? { id: `figure-vertex-${index}`, name: labels[index].display, position });
+  return {
+    positions,
+    points,
+    labelAt: (position) => labels[positions.findIndex((seen) => vEq(seen, position))],
+  };
+}
+
+/**
+ * The kind of the polyhedron bounded by `faces`, argued by `polyhedronKindSteps`, with the
+ * vertices in the order the argument reads them and the name the question calls it by.
+ *
+ * The coordinate argument and the geometric one both start here, so the two name one
+ * polyhedron by one vertex order and state one answer: they differ only in how the
+ * deciding facts are established.
+ */
+export function namedPolyhedronKind(faces: readonly V3[][], known: Pt[] | undefined, name: string | null): {
+  kind: PolyhedronKindSolution;
+  points: Pt[];
+  name: string;
+} {
+  const order = polyhedronVertices(faces, known);
+  const indexed = faces.map((face) => face.map((corner) => order.positions.findIndex((seen) => vEq(seen, corner))));
+  const labels = order.positions.map((position) => order.labelAt(position));
+  // The figure is named by its vertices in scene order, and only when every corner is a named point.
+  let called = name;
+  if (called === null) {
+    const named = (known ?? []).filter((point, index, all) =>
+      order.positions.some((position) => vEq(position, point.position))
+      && all.findIndex((other) => vEq(other.position, point.position)) === index);
+    called = named.length === order.positions.length ? named.map((point) => displayName(point.name)).join('') : '';
+  }
+  return { kind: polyhedronKindSteps(order.positions, indexed, labels, called), points: order.points, name: called };
+}
+
+/**
+ * The points a polyhedron on points is read by: its own, in the order the teacher chose them.
+ * Neither the storage order of the scene nor another point that happens to stand on a vertex
+ * changes how its vertices are named and listed.
+ */
+export function polyhedronPoints(polyhedron: { refs: readonly string[] }, known: readonly Pt[] | undefined): Pt[] {
+  return polyhedron.refs.flatMap((id) => known?.filter((point) => point.id === id) ?? []);
 }

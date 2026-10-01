@@ -573,17 +573,26 @@ function popoverTabStops(container: HTMLElement): HTMLElement[] {
     && element.getClientRects().length > 0);
 }
 
+/** Widest a `wide` popover grows: three columns of the settings list. */
+const WIDE_POPOVER = 960;
+
 /** Settings open above the drawing without changing its size or trapping keyboard focus. */
 export function Popover({
   label,
   title,
   children,
   closeRequested = false,
+  wide = false,
 }: {
   label: ReactNode;
   title?: string;
   children: ReactNode;
   closeRequested?: boolean;
+  /**
+   * A long list of settings flows into up to three columns, where one column would be taller
+   * than the room above the trigger (a notebook screen) and the workspace has the width.
+   */
+  wide?: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -605,8 +614,15 @@ export function Popover({
       const left = Math.max(8, (area?.left ?? 0) + 8);
       const right = Math.min(window.innerWidth - 8, (area?.right ?? window.innerWidth) - 8);
       const top = Math.max(8, area?.top ?? 0, ribbon?.height ? ribbon.bottom + 8 : 0);
-      menu.style.width = `${Math.max(0, Math.min(360, right - left))}px`;
       menu.style.maxHeight = `${Math.max(40, anchor.top - top - 8)}px`;
+      // One column while the list fits above the trigger, columns only when it would
+      // otherwise scroll: a tall screen keeps the narrow list that covers least of the drawing.
+      menu.classList.remove('popover__panel--wide');
+      menu.style.width = `${Math.max(0, Math.min(360, right - left))}px`;
+      if (wide && menu.scrollHeight > menu.clientHeight + 1) {
+        menu.classList.add('popover__panel--wide');
+        menu.style.width = `${Math.max(0, Math.min(WIDE_POPOVER, right - left))}px`;
+      }
       const size = menu.getBoundingClientRect();
       menu.style.left = `${Math.max(left, Math.min(anchor.right - size.width, right - size.width))}px`;
       menu.style.top = `${Math.max(top, anchor.top - size.height - 8)}px`;
@@ -623,7 +639,7 @@ export function Popover({
     if (workspace) observer?.observe(workspace);
     window.addEventListener('resize', position);
     return () => { observer?.disconnect(); window.removeEventListener('resize', position); };
-  }, [open]);
+  }, [open, wide]);
 
   useEffect(() => {
     if (!closeRequested) return;

@@ -17,6 +17,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
 import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
+import { AutoFrame } from './autoFrame';
 import { acceptsDelta, refitDecision, worldPerPixelAt, worldPerPixelParallel } from './dragGuard';
 import {
   fitDistance as frameFitDistance,
@@ -28,7 +29,7 @@ import {
 } from './frame';
 import { eyeOf, sameEye, syncParallelCamera } from './parallelCamera';
 import { standingReach } from '../geometry/continuation';
-import { cueFramePoints, cueFrameRadius, CueFramePreparation } from './cueFrame';
+import { cueFramePoints, cueFrameRadius, CueFramePreparation, openingFramePoints } from './cueFrame';
 import { applyScreenShift, planFlight, type Flight } from './flight';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
@@ -66,6 +67,7 @@ import { centroid, scale as scaleVec, type Vec } from '../geometry/vec';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator } from '../geometry/quadric';
 import { axisSpan, resolveFigureBox, type AxisFrame } from './axes';
 import { frontViewOffset } from './frontView';
+import { isometricDirection } from './isoView';
 import {
   edgeKey,
   frontFaces,
@@ -292,6 +294,12 @@ function shareAlong(a: readonly [number, number], b: readonly [number, number], 
 }
 
 export interface ViewportCallbacks {
+  /**
+   * What the open overlay drawers cover of the canvas now. The opening frame and the explicit
+   * fit aim into what they leave (`setStandardView`); opening or closing a drawer never
+   * moves the camera by itself.
+   */
+  fitCover?: () => SideCover;
   /** Optional guided-workspace filter shared by tap and hover; camera gestures stay untouched. */
   allowPracticePick?: (hit: { kind: string; id?: string; pointIds?: readonly string[] }) => boolean;
   onPracticeMiss?: () => void;
@@ -653,7 +661,11 @@ export class Viewport {
   private strayIsMiss = false;
   private sceneRadius = 5;
   private framingPoints: ReturnType<typeof cueFramePoints> = [];
+  /** What the steps revealed so far added to the frame beyond the opening one; only grows. */
+  private widenedPoints: ReturnType<typeof cueFramePoints> = [];
   private readonly framePreparation = new CueFramePreparation();
+  /** Whether the camera is still the automatic framing, and for which drawer cover (`refitToDrawers`). */
+  private readonly autoFrame = new AutoFrame();
   private cameraGesture: {position: THREE.Vector3; target: THREE.Vector3} | null = null;
   private readonly beginCameraGesture = () => {
     // A hand on the orbit takes the camera over: a flight in progress stops where it is.
@@ -671,6 +683,7 @@ export class Viewport {
    * only after a flight that aimed beside an overlay drawer (`flyAlong`).
    */
   private screenShift = 0;
+  private screenShiftY = 0;
   /**
    * What the drawers cover of the canvas, read afresh, for as long as the camera stays aimed
    * into what they leave: a canvas that changes shape is aimed again (`resize`).
@@ -678,10 +691,11 @@ export class Viewport {
   private aimCover: (() => SideCover) | null = null;
   private readonly trackCameraGesture = () => {
     if (this.cameraGesture && (this.camera.position.distanceToSquared(this.cameraGesture.position) > 1e-16
-      || this.controls.target.distanceToSquared(this.cameraGesture.target) > 1e-16)) this.framePreparation.chooseView();
+      || this.controls.target.distanceToSquared(this.cameraGesture.target) > 1e-16)) { this.framePreparation.chooseView(); this.autoFrame.touched(); }
   };
   private readonly endCameraGesture = () => { this.trackCameraGesture(); this.cameraGesture = null; };
   private sceneCentre = new THREE.Vector3();
+  private sceneBox = new THREE.Box3();
   /** Клетка и масштаб, под которые построены сетка с осями. */
   private gridSpan = 0;
   private gridUnit = 1;
@@ -893,6 +907,7 @@ export class Viewport {
       return;
     }
     this.framingPoints = [];
+    this.widenedPoints = [];
     this.framePreparation.reset();
     // A new figure arriving while the old one is still folding back: the view recorded
     // for the old figure must not be restored over this fresh fit when the fold clears.
@@ -900,11 +915,16 @@ export class Viewport {
     this.resetView();
   }
 
-  /** Prepare an untouched default view once, before any step is revealed. */
-  setFramingCues(cues: readonly Cue[]): void {
+  /**
+   * Prepare an untouched default view before any step is revealed: the figure, the
+   * solution's own cues and the steps that stay near the figure (`openingFramePoints`). A
+   * step that reaches farther widens it when it is revealed (`widenFor`).
+   */
+  setFramingCues(cues: readonly Cue[], steps: readonly (readonly Cue[])[] = []): void {
     this.invalidate();
-    this.framingPoints = cueFramePoints(cues);
-    if (!this.fold && this.framePreparation.prepare(this.framingPoints.length > 0)) this.resetView();
+    this.framingPoints = openingFramePoints(
+      toTriple(this.sceneCentre), this.sceneRadius, cueFramePoints(cues), steps.map(cueFramePoints));
+    if (!this.fold && this.framePreparation.prepare(this.framingPoints.length > 0, this.framingRadius())) this.resetView();
   }
 
   setCues(cues: readonly Cue[]): void {
@@ -971,6 +991,9 @@ export class Viewport {
     this.invalidate();
     this.flight = null;
     this.aimAtWholeCanvas();
+    // «Вписать» is the teacher asking for everything on screen: the cues shown now count
+    // even where a camera of theirs kept `widenFor` from making room for them.
+    this.widenedPoints = [...this.widenedPoints, ...cueFramePoints(this.cues)];
     if (this.fold) this.fitFoldView();
     else this.resetView();
     this.framePreparation.chooseView();
@@ -1115,6 +1138,24 @@ export class Viewport {
     host.style.setProperty('--scene-label-veil', String(step.veil));
   }
 
+  /**
+   * Steps are revealed that draw farther out than the frame reaches: the frame widens for
+   * them, once, and never back. Only an automatic camera is widened (`AutoFrame`): a view the
+   * teacher chose, a step's flight or a folded figure stay where they are, so a far copy may
+   * then be cut by the canvas — «вписать» (`fitView`) counts the cues on screen.
+   */
+  widenFor(cues: readonly Cue[]): void {
+    this.invalidate();
+    const points = cueFramePoints(cues);
+    if (points.length === 0) return;
+    const before = this.framingSphere().radius;
+    const grown = this.framingSphere([...this.widenedPoints, ...points]).radius;
+    if (grown <= before * (1 + 1e-6)) return;
+    this.widenedPoints = [...this.widenedPoints, ...points];
+    const prepared = this.framePreparation.prepare(true, this.framingRadius());
+    if (prepared && this.autoFrame.isAutomatic && !this.fold && !this.drag) this.resetView();
+  }
+
   resetView(): void {
     this.invalidate();
     const radius = Math.max(this.framingRadius(), 1);
@@ -1122,12 +1163,35 @@ export class Viewport {
     this.camera.far = radius * 60;
     this.camera.updateProjectionMatrix();
     this.fittedRadius = this.sceneRadius;
-    this.setStandardView('iso', true);
+    this.setStandardView('iso', true, true);
+  }
+
+  /**
+   * The sphere the automatic frame fits: the figure and the cues. Before any step reached past
+   * the opening frame it is the figure's own sphere with the near cues inside it. Once steps
+   * have widened it, it is centred on the box round the figure and everything they drew, not
+   * on the figure: one far construction then costs the room on its own side only, and the
+   * figure keeps about a quarter more of the canvas.
+   */
+  private framingSphere(widened: readonly (readonly [number, number, number])[] = this.widenedPoints): { centre: THREE.Vector3; radius: number } {
+    if (widened.length === 0) {
+      const centre = this.sceneCentre.clone();
+      return { centre, radius: cueFrameRadius(toTriple(centre), this.sceneRadius, this.framingPoints) };
+    }
+    const box = this.sceneBox.clone();
+    for (const point of [...this.framingPoints, ...widened]) box.expandByPoint(new THREE.Vector3(...point));
+    const centre = box.getCenter(new THREE.Vector3());
+    const { min, max } = this.sceneBox;
+    const corners = [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => [x, y, z] as const)));
+    // The farthest of the figure's corners and the cue points from that centre.
+    const reach = [...corners, ...this.framingPoints, ...widened]
+      .reduce((far, point) => Math.max(far, centre.distanceTo(new THREE.Vector3(...point))), 0);
+    return { centre, radius: Math.max(reach, 1e-6) };
   }
 
   /** Расстояние, при котором фигура целиком помещается в кадр с небольшим полем. */
   private framingRadius(): number {
-    return cueFrameRadius(toTriple(this.sceneCentre), this.sceneRadius, this.framingPoints);
+    return this.framingSphere().radius;
   }
 
   private fitDistance(radius = this.framingRadius()): number {
@@ -1144,21 +1208,39 @@ export class Viewport {
    * it decides the rotation: the bottom view comes out an exact mirror of the top one
    * instead of a random turn of it.
    */
-  setStandardView(view: StandardView, automatic = false): void {
+  setStandardView(view: StandardView, automatic = false, intoDrawers = false): void {
     this.invalidate();
     this.flight = null;
     this.aimAtWholeCanvas();
     if (!automatic) this.framePreparation.chooseView();
-    const distance = this.fitDistance();
+    /*
+     * The opening frame and the explicit fit (`intoDrawers`) stand the figure in what the
+     * overlay drawers leave of the canvas, the way a flat drawing is fitted and a step's
+     * flight is aimed (`stripFrame`): on a notebook screen the open task drawer takes a third
+     * of the canvas, and a figure fitted to the whole of it had its right third under the
+     * panel. The cover is kept as the aim, so a canvas that changes shape is aimed again; a
+     * drawer that opens or closes afterwards moves nothing. The standard views the teacher
+     * picks keep aiming at the whole canvas, as before.
+     */
+    const cover = intoDrawers && this.callbacks.fitCover ? this.callbacks.fitCover() : null;
+    const strip = cover ? stripFrame(this.camera.fov, this.width, this.height, cover, this.projection) : null;
+    if (cover) this.autoFrame.framed(cover); else this.autoFrame.touched();
+    if (strip) {
+      this.aimCover = this.callbacks.fitCover ?? null;
+      this.setScreenShift(strip.shift, strip.shiftY);
+    }
+    const distance = this.fitDistance() * (strip?.scale ?? 1);
     const directions: Record<StandardView, THREE.Vector3> = {
-      iso: new THREE.Vector3(0.95, -1.35, 0.85).normalize(),
+      // Turned about the vertical when the standard direction leaves a face edge-on (`isoView.ts`).
+      iso: new THREE.Vector3(...isometricDirection(this.figure.faces.map((face) => face.corners))),
       top: new THREE.Vector3(0.0001, -0.0001, 1),
       bottom: new THREE.Vector3(0.0001, -0.0001, -1),
       front: new THREE.Vector3(0, -1, 0.0001),
       side: new THREE.Vector3(1, 0.0001, 0.0001),
     };
-    this.camera.position.copy(this.sceneCentre).addScaledVector(directions[view], distance);
-    this.controls.target.copy(this.sceneCentre);
+    const target = this.framingSphere().centre;
+    this.camera.position.copy(target).addScaledVector(directions[view], distance);
+    this.controls.target.copy(target);
     this.controls.update();
   }
 
@@ -1183,6 +1265,7 @@ export class Viewport {
    */
   flyAlong(direction: Vec, options: { up?: Vec | null; aim?: Vec | null; cover?: (() => SideCover) | null } = {}): void {
     this.invalidate();
+    this.autoFrame.touched();
     this.framePreparation.chooseView();
     const reducedMotion = typeof window !== 'undefined'
       && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
@@ -1191,7 +1274,7 @@ export class Viewport {
       ? stripFrame(this.camera.fov, this.width, this.height, this.aimCover(), this.projection)
       : null;
     const plan = planFlight(
-      { position: this.camera.position.toArray(), target: this.controls.target.toArray(), shift: this.screenShift },
+      { position: this.camera.position.toArray(), target: this.controls.target.toArray(), shift: this.screenShift, shiftY: this.screenShiftY },
       direction,
       {
         up: options.up,
@@ -1225,15 +1308,46 @@ export class Viewport {
   }
 
   /**
-   * Draw the orbit centre `shift` CSS pixels right of the canvas middle (`applyScreenShift`).
+   * Draw the orbit centre `shift` CSS pixels right of and `shiftY` below the canvas middle (`applyScreenShift`).
    * Only a flight beside a drawer sets it; everything that frames the figure anew sets it
    * back to zero.
    */
-  private setScreenShift(shift: number): void {
-    if (shift === this.screenShift) return;
+  private setScreenShift(shift: number, shiftY = 0): void {
+    if (shift === this.screenShift && shiftY === this.screenShiftY) return;
     this.screenShift = shift;
-    applyScreenShift(this.camera, shift, this.width, this.height);
+    this.screenShiftY = shiftY;
+    applyScreenShift(this.camera, shift, this.width, this.height, shiftY);
     this.labelsDirty = true;
+  }
+
+  /**
+   * A drawer opened or closed by the teacher's own control (`follow`): an untouched automatic frame is made again for what the drawers
+   * now leave (the rule lives in `AutoFrame`). A camera the teacher moved, a folded figure and
+   * a point being dragged are left alone.
+   */
+  refitToDrawers(follow = true): void {
+    this.invalidate();
+    const cover = this.callbacks.fitCover?.();
+    if (!cover || this.fold || this.drag || !this.autoFrame.needsRefit(cover)) return;
+    // A drawer opened by a press on the drawing: the camera stays under the teacher's hand,
+    // and the cover it now has is taken as the one the frame was made for.
+    if (!follow) { this.autoFrame.adopt(cover); return; }
+    this.resetView();
+  }
+
+  /**
+   * The canvas changed shape on purpose — «Разбор» takes its right side or gives it back.
+   * An untouched automatic frame is made again once for the new shape; a camera the teacher
+   * has moved, a folded figure and a point being dragged are left alone, as for a drawer.
+   * Unlike a drawer this cannot ask `AutoFrame.needsRefit`: the cover does not change, the
+   * canvas does. The container is measured here, not left to its `ResizeObserver`, so the
+   * frame is fitted to the new aspect instead of to the old one and then rescaled.
+   */
+  refitToLayout(): void {
+    this.invalidate();
+    this.resize();
+    if (this.fold || this.drag || !this.autoFrame.isAutomatic) return;
+    this.resetView();
   }
 
   /** Back to the middle of the whole canvas, where everything but a flight aims. */
@@ -1252,7 +1366,7 @@ export class Viewport {
     if (!flight) return;
     const elapsed = now - flight.started;
     const pose = flight.plan.poseAt(elapsed);
-    this.setScreenShift(pose.shift ?? 0);
+    this.setScreenShift(pose.shift ?? 0, pose.shiftY ?? 0);
     this.controls.target.set(...pose.target);
     this.camera.position.set(...pose.position).sub(this.controls.target).multiplyScalar(flight.reach).add(this.controls.target);
     this.controls.update();
@@ -1288,6 +1402,7 @@ export class Viewport {
 
   private updateBounds(): void {
     const box = this.figureBox();
+    this.sceneBox = box;
     this.sceneCentre = box.getCenter(new THREE.Vector3());
     this.sceneRadius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
   }
@@ -3250,6 +3365,19 @@ export class Viewport {
       line.visible = false;
       return;
     }
+    /*
+     * A fat line whose number of pieces changes needs a geometry of its own for each number.
+     * three.js records how many instances a geometry may draw the first time it is drawn
+     * (`_maxInstanceCount`) and never raises it, so a line first drawn with 48 pieces and later
+     * given 96 draws 48: a hidden base circle of a cylinder, seen along its axis after an
+     * isometric view had hidden half of it, came out as half a circle with a stray stub. The
+     * old geometry is released with the replacement.
+     */
+    if (line.geometry.instanceCount !== spans.length) {
+      const old = line.geometry;
+      line.geometry = new LineSegmentsGeometry();
+      old.dispose();
+    }
     line.geometry.setPositions(spans.flatMap(([from, to]) => [...from, ...to]));
     line.visible = true;
     if (line.material.dashed) line.computeLineDistances();
@@ -4697,9 +4825,11 @@ export class Viewport {
     // changed shape is aimed again into what the drawers leave of it now — a figure put
     // beside a flat drawing, clear of the drawer, is drawn in the middle of its own half.
     if (this.aimCover && !this.flight) {
-      this.screenShift = stripFrame(this.camera.fov, width, height, this.aimCover(), this.projection)?.shift ?? 0;
+      const strip = stripFrame(this.camera.fov, width, height, this.aimCover(), this.projection);
+      this.screenShift = strip?.shift ?? 0;
+      this.screenShiftY = strip?.shiftY ?? 0;
     }
-    applyScreenShift(this.camera, this.screenShift, width, height);
+    applyScreenShift(this.camera, this.screenShift, width, height, this.screenShiftY);
     this.keepFrameReach(previousAspect);
     for (const material of this.lineMaterials) material.resolution.set(width, height);
     this.labelsDirty = true;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { statementReferenceNode, statementTextNode } from '../app/document';
 import { createInitialState, reducer } from '../app/store';
-import { defaultParams, TEMPLATES } from '../model/templates';
+import { choiceLabel, defaultParams, TEMPLATES } from '../model/templates';
 import { LIBRARY, libraryStatementText } from './library';
 import {
   resolveStatementReference,
@@ -37,13 +37,13 @@ describe('условие документа', () => {
     const text = statementText(state);
     // Размеры заготовки — отдельным предложением, само тело — полем: имя фигуры не
     // повторяется дважды, и вопрос начинается с прописной буквы.
-    expect(text).toBe('Дана фигура с параметрами Длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.');
+    expect(text).toBe('Дана фигура с параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.');
     expect(text).not.toContain('круглого тела');
     expect(text).not.toMatch(/\s\./);
 
     const surface = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-surface-area' });
     expect(statementText(surface))
-      .toBe('Дана фигура с параметрами Длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.');
+      .toBe('Дана фигура с параметрами длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.');
   });
 
   it('на сцене с многогранником и круглым телом условие следует за выбранным телом', () => {
@@ -250,7 +250,7 @@ describe('условие сцены без фигуры', () => {
 describe('параметр фигуры несёт подпись величины', () => {
   const scales = [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')];
 
-  it('expr-параметры несут подпись `dimensionalPlain`, choice-параметры остаются как есть', () => {
+  it('expr-параметры несут подпись `dimensionalPlain`, choice-параметры показывают подпись варианта', () => {
     for (const template of TEMPLATES) {
       const values = defaultParams(template);
       for (const scale of scales) {
@@ -262,16 +262,75 @@ describe('параметр фигуры несёт подпись величин
           const value = values[param.key];
           // The rule is read off the parameter's own `kind`, never a list of keys: an
           // `expr` length matches the answer's own labelling, a `choice` never gains one.
-          const expectedText = param.kind === 'expr' ? dimensionalPlain(value, 1, scale) : value;
+          const expectedText = param.kind === 'expr' ? dimensionalPlain(value, 1, scale) : choiceLabel(param, value);
           expect(result.text, where).toBe(expectedText);
           expect(result.label, where).toBe(`${param.label}: ${result.text}`);
           // Two properties `dimensionalPlain` composition alone would not catch if it
-          // were ever miswired: a choice never gains a label, and `plain` — which has
-          // none — must leave every value, choice or expr, exactly as typed.
-          if (param.kind === 'choice') expect(result.text, `${where} (choice stays bare)`).toBe(value);
-          if (scale.kind === 'plain') expect(result.text, `${where} (plain changes nothing)`).toBe(value);
+          // were ever miswired: a choice never gains a unit, and `plain` — which has
+          // none — must leave every length exactly as typed.
+          if (param.kind === 'choice') expect(result.text, `${where} (choice takes no unit)`).toBe(choiceLabel(param, value));
+          if (param.kind === 'expr' && scale.kind === 'plain') expect(result.text, `${where} (plain changes nothing)`).toBe(value);
         }
       }
     }
+  });
+});
+
+describe('заданные переключатели в условии', () => {
+  function textFor(id: string, params: Record<string, string>): string {
+    let state = reducer(createInitialState(), { type: 'set-template', id });
+    for (const [key, value] of Object.entries(params)) state = reducer(state, { type: 'set-template-param', key, value });
+    state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+    return statementText(state);
+  }
+
+  it('lists a given choice by its option label and never by its stored code', () => {
+    const text = textFor('parallelepiped', { a: '4', b: '3', angle: '60', h: '4', foot: 'mid-AB' });
+    expect(text).toContain('AB = 4, AD = 3, ∠BAD = 60°, высота = 4, вершина A₁ проектируется в середину AB');
+    expect(text).not.toContain('mid-AB');
+  });
+
+  it('states a projection into the base vertex A as the edge perpendicular to the base', () => {
+    const wanted: Record<string, string> = {
+      parallelepiped: 'высота = 4, боковое ребро AA₁ перпендикулярно плоскости основания',
+      'general-prism': 'высота = 4, боковое ребро AA₁ перпендикулярно плоскости основания',
+      'parallelogram-pyramid': 'высота = 4, боковое ребро SA перпендикулярно плоскости основания',
+      'general-triangular-pyramid': 'высота = 4, боковое ребро SA перпендикулярно плоскости основания',
+      'general-tetrahedron': 'высота = 4, ребро DA перпендикулярно плоскости ABC',
+    };
+    for (const [id, phrase] of Object.entries(wanted)) {
+      const text = textFor(id, { h: '4', foot: 'A' });
+      expect(text, id).toContain(phrase);
+      expect(text, id).not.toContain('проектируется');
+    }
+    // Another option keeps the projection wording, and the tetrahedron's own vertex D is named.
+    expect(textFor('general-tetrahedron', { h: '4', foot: 'centroid' })).toContain('вершина D проектируется в точку пересечения медиан треугольника ABC');
+  });
+
+  it('follows the foot when it changes under a generated statement', () => {
+    let state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'general-prism' }), { type: 'set-task-kind', kind: 'solid-volume' });
+    state = reducer(state, { type: 'set-template-param', key: 'foot', value: 'A' });
+    expect(statementText(state)).toContain('боковое ребро AA₁ перпендикулярно плоскости основания');
+    state = reducer(state, { type: 'set-template-param', key: 'foot', value: 'mid-AC' });
+    expect(statementText(state)).toContain('вершина A₁ проектируется в середину AC');
+  });
+
+  it('keeps a common-noun label lower-case inside the sentence and puts the comma before the clause', () => {
+    const state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'parallelepiped' }), { type: 'set-task-kind', kind: 'angle-lines' });
+    const text = statementText(state);
+    expect(text).toMatch(/с параметрами AB = 4, AD = 3, ∠BAD = \d+°, высота = 4, вершина A₁ проектируется в [^,]+, найдите угол/);
+    expect(text).not.toContain('Высота');
+    // A point-name label keeps its letters, and the same comma stands after a core template's sizes.
+    expect(textFor('cube', { a: '4' })).toContain('параметрами длина ребра = 4.');
+    const cube = reducer(reducer(createInitialState(), { type: 'set-template', id: 'cube' }), { type: 'set-task-kind', kind: 'angle-lines' });
+    expect(statementText(cube)).toContain('с параметрами длина ребра = ');
+    expect(statementText(cube)).toMatch(/длина ребра = [^,]+, найдите угол/);
+  });
+
+  it('does not state a choice that only shapes the drawing', () => {
+    const text = textFor('prism', { n: '6', origin: 'center' });
+    expect(text).toContain('сторона основания = ');
+    expect(text).not.toContain('Начало координат');
+    expect(text).not.toContain('Сторон в основании');
   });
 });

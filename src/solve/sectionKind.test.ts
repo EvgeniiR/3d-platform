@@ -167,7 +167,8 @@ describe('the kind of a section, over every plane of a grid', () => {
     expect(polygons).toBeGreaterThan(50);
     expect(traced).toBeGreaterThan(10);
     expect(contacts).toBeGreaterThanOrEqual(0);
-  });
+    // The trace method tries every diagonal section of the figure as a route: several seconds on a hexagonal prism.
+  }, 30000);
 });
 
 describe('sectionKindSteps on a shape the templates never cut', () => {

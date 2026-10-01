@@ -1750,3 +1750,58 @@ describe('a plane given by parallelism in the document', () => {
     expect(sections).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe('заготовки общих тел', () => {
+  const GENERAL: [string, Record<string, string>][] = [
+    ['parallelepiped', { a: '4', b: '3', angle: '120', h: '5', foot: 'center' }],
+    ['general-prism', { a: '6', b: '4', angle: '45', h: '4', foot: 'circumcenter' }],
+    ['parallelogram-pyramid', { a: '6', b: '4', angle: '60', h: '4', foot: 'mid-AD' }],
+    ['general-triangular-pyramid', { a: '6', b: '4', angle: '150', h: '4', foot: 'mid-AC' }],
+    ['general-tetrahedron', { a: '6', b: '4', angle: '90', h: '9', foot: 'A' }],
+  ];
+
+  it('round-trips through the written document with the choices intact', () => {
+    for (const [id, params] of GENERAL) {
+      const parsed = parseDocument(authored({ scene: { template: { id, params } }, taskKind: 'solid-volume', slots: {}, statement: 'Найдите объём {figure}.' }));
+      expect(parsed.ok, id).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.document.scene.template, id).toEqual({ id, params });
+      const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+      expect(again.ok, id).toBe(true);
+      if (again.ok) expect(again.document.scene.template, id).toEqual({ id, params });
+    }
+  });
+
+  it('rejects a choice the template does not list when the document is template-only', () => {
+    // A triangle base has no «center», and 50° is not in the angle list.
+    const wrongFoot = authored({ scene: { template: { id: 'general-prism', params: { foot: 'center' } } } });
+    expect(errorPaths(wrongFoot)).toContain('scene.template.params.foot');
+    const wrongAngle = authored({ scene: { template: { id: 'parallelepiped', params: { angle: '50' } } } });
+    expect(errorPaths(wrongAngle)).toContain('scene.template.params.angle');
+  });
+
+  it('falls back to the default with a warning when the document lists its points', () => {
+    const written = JSON.parse(JSON.stringify(canonicalDocument(base())));
+    written.scene.template = { id: 'general-prism', params: { a: '4', b: '3', angle: '50', h: '5', foot: 'center' } };
+    const parsed = parseDocument(written);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const paths = parsed.warnings.map((issue) => issue.path);
+    expect(paths).toContain('scene.template.params.angle');
+    expect(paths).toContain('scene.template.params.foot');
+    expect(parsed.document.scene.template?.params).toMatchObject({ angle: '60', foot: 'mid-AB' });
+  });
+
+  it('keeps the clause flag of a parameter reference through the document text', () => {
+    const parsed = parseDocument(authored({
+      scene: { template: { id: 'general-prism', params: { a: '6', b: '4', angle: '45', h: '4', foot: 'circumcenter' } } },
+      taskKind: 'solid-volume', slots: {}, statement: 'Высота призмы равна {param:h}, {given:foot}. Найдите объём {figure}.',
+    }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const flagged = (document: typeof parsed.document) => JSON.stringify(document.statement).includes('"clause":true');
+    expect(flagged(parsed.document)).toBe(true);
+    const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
+    expect(again.ok && flagged(again.document)).toBe(true);
+  });
+});

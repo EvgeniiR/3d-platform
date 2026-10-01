@@ -47,7 +47,6 @@ import {
   abbreviatedLabel,
   absTex,
   productSubstitutionTex,
-  nameAmong,
   sectionLabels,
   type PolygonLabel,
   angleFromValue,
@@ -56,8 +55,6 @@ import {
   divideByRoot,
   divideRoots,
   type ExactOrApprox,
-  freshPointName,
-  MEETING_POINT_NAMES,
   dotSubstitutionLines,
   factorTex,
   lengthDerivation,
@@ -77,7 +74,7 @@ import {
 import { FIGURE_TARGET, getTaskSpec, isPolyhedronId, threePointPlaneOnly, type Cue, type CueColor, type GivenPlane, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 import { constructedSection, contactPlace, sectionKindSteps } from './sectionKind';
 import { constructedPair, pairCues, pairLabels, pairPlaneStep, parallelPlanesStep, parallelSectionsGate, recoloured, retinted } from './parallelSections';
-import { meetingLines, meetingPlace, relateLines } from './lineMeeting';
+import { meetingLines, positionAnswer, relateLines } from './lineMeeting';
 import { divisionRatio, meetingDistance, meetingPointName, planeMeetingLines, segmentMeetsPlane, segmentPlaneRefusal } from './segmentPlane';
 import { coordinateSteps } from './constructedPoints';
 import { cuttingPlaneStep, normalOfPlane, planeOutline, vectorLine } from './planeSteps';
@@ -90,16 +87,23 @@ import { solveTraces } from './traces';
 import { withStepViews } from './stepViews';
 import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
 import { solutionQuestion } from './question';
-import { polyhedronKindSteps } from './polyhedronKind';
+import { namedPlane, sectionInNamedOrder, type PlaneNaming } from './planeNames';
+import { namedPolyhedronKind, polyhedronPoints, polyhedronVertices } from './polyhedronKind';
 import { cylinderLevelSectionPremises, sectionCenterName } from './roundSectionProof';
 import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionPlaneStep } from './roundSectionDerivation';
 import type { Scene } from '../model/types';
 import type { SolutionMethod } from './types';
+import type { RouteCode } from './routes';
 import type { MeasureScale } from '../math/dimension';
 import { applyMeasureScale, coordinateSymbols } from './dimensions';
 
 export interface SolveInput {
   method?: SolutionMethod;
+  /**
+   * The route the teacher chose (`routes.ts`). A route producer that gets a code it cannot
+   * honour solves the default route and sets `Solution.routeFallback` (`chooseRoute`).
+   */
+  route?: RouteCode;
   /** Semantic definitions and template parameters used as school-proof premises. */
   scene?: Scene;
   slots: Record<string, Pt[]>;
@@ -118,7 +122,7 @@ export interface SolveInput {
   /** Круглые тела сцены — их можно выбрать предметом сечения. */
   bodies?: { id: string; label: string; geometry: BodyGeometry }[];
   /** Polyhedra on chosen points (`polyhedronSolveInputs`): measured and named, never cut (D-001). */
-  polyhedra?: { id: string; label: string; /** The letters of its vertices in the order they were chosen. */ name: string; faces: V3[][]; error: string | null }[];
+  polyhedra?: { id: string; label: string; /** The letters of its vertices in the order they were chosen. */ name: string; /** Their ids, in the same order. */ refs: string[]; faces: V3[][]; error: string | null }[];
   /** Что именно сечём: `figure`, идентификатор тела или многогранника на точках. */
   targets?: Record<string, string>;
   /** Величина, в которой записаны длины сцены; координаты — её безразмерные коэффициенты. */
@@ -130,6 +134,11 @@ export interface SolveInput {
    * `planeOfSlot` reads it from `slots`, so an input built by hand needs nothing more.
    */
   planes?: Record<string, GivenPlane | string>;
+  /**
+   * The faces and planes the task itself names, as points in the order it writes them, most
+   * authoritative first (`src/solve/planeNames.ts`). Absent: every face keeps the platform's own name.
+   */
+  planeNames?: PlaneNaming;
 }
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
@@ -461,43 +470,6 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
 
 /* ─────────────────────── polyhedron volume and surface ─────────────────────── */
 
-/**
- * Distinct vertices of the hull, with one label apiece.
- *
- * `sectionLabels` numbers its unnamed points from one, so it must see every vertex of the
- * figure at once: called face by face it would hand out `P₁` twice over and the steps
- * would name two different corners the same way.
- */
-function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefined): {
-  positions: V3[];
-  points: Pt[];
-  labelAt: (position: V3) => PolygonLabel;
-} {
-  const positions: V3[] = [];
-  for (const face of faces) {
-    for (const corner of face) if (!positions.some((seen) => vEq(seen, corner))) positions.push(corner);
-  }
-  // The figure is read out in the order the scene lists its points — A, B, C, D, A₁ … —
-  // and not in the order the hull happened to report its faces. The rest keep the order
-  // they were found in; `sort` is stable, so that order survives.
-  if (known) {
-    const rank = (position: V3) => {
-      const index = known.findIndex((point) => vEq(point.position, position));
-      return index === -1 ? known.length : index;
-    };
-    positions.sort((one, other) => rank(one) - rank(other));
-  }
-  const labels = sectionLabels(positions, known);
-  const points = positions.map((position, index) =>
-    known?.find((point) => vEq(point.position, position))
-      ?? { id: `figure-vertex-${index}`, name: labels[index].display, position });
-  return {
-    positions,
-    points,
-    labelAt: (position) => labels[positions.findIndex((seen) => vEq(seen, position))],
-  };
-}
-
 /** Cue set naming the whole surface: every face of the figure, in one colour. */
 function polyhedronFaceCues(faces: readonly V3[][], color: CueColor): Cue[] {
   return faces.map((face) => ({ kind: 'polygon', points: [...face], color }));
@@ -540,12 +512,14 @@ function solvePolyhedronKind(input: SolveInput): SolveOutcome {
   const target = input.targets?.['polyhedron-kind'] ?? FIGURE_TARGET;
   let faces = input.faces ?? [];
   let name: string | null = null;
+  let known = input.allPoints;
   if (target !== FIGURE_TARGET) {
     if (!isPolyhedronId(target)) return { ok: false, error: 'Вид определяется у многогранника: выберите фигуру или многогранник на точках' };
     const found = polyhedronOf(input, target);
     if (typeof found === 'string') return { ok: false, error: found };
     faces = found.faces;
     name = found.name;
+    known = polyhedronPoints(found, input.allPoints);
   }
   if (faces.length === 0) {
     return {
@@ -553,22 +527,12 @@ function solvePolyhedronKind(input: SolveInput): SolveOutcome {
       error: input.surfaceError ?? 'Для определения вида нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин',
     };
   }
-  const order = polyhedronVertices(faces, input.allPoints);
-  const indexed = faces.map((face) => face.map((corner) => order.positions.findIndex((seen) => vEq(seen, corner))));
-  const labels = order.positions.map((position) => order.labelAt(position));
-  // The figure is named by its vertices in scene order, and only when every corner is a named point.
-  if (name === null) {
-    const named = (input.allPoints ?? []).filter((point, index, all) =>
-      order.positions.some((position) => vEq(position, point.position))
-      && all.findIndex((other) => vEq(other.position, point.position)) === index);
-    name = named.length === order.positions.length ? named.map((point) => displayName(point.name)).join('') : '';
-  }
-  const kind = polyhedronKindSteps(order.positions, indexed, labels, name);
+  const { kind, points, name: named } = namedPolyhedronKind(faces, known, name);
   return {
     ok: true,
     solution: {
-      question: `Вид многогранника${name ? ` ${name}` : ''}`,
-      steps: [...coordinateSteps(input, order.points), ...kind.steps],
+      question: `Вид многогранника${named ? ` ${named}` : ''}`,
+      steps: [...coordinateSteps(input, points), ...kind.steps],
       answerTex: kind.answerTex,
       answerText: kind.answerText,
       cues: kind.cues,
@@ -608,9 +572,12 @@ function solvePolyhedronMeasure(input: SolveInput, requested: 'volume' | 'surfac
    * A face is named the way the rest of the platform names it — the canonical traversal
    * `faceRefsForDisplay` chooses — so the face the inspector calls ABCD is not called
    * DCBA in the solution. The hull's contour order is kept only when a corner of the face
-   * is not a point of the scene, which that rule has no names for.
+   * is not a point of the scene, which that rule has no names for. A face the task itself
+   * names (`planeNames`) is written in the order the task gives.
    */
   const displayCycle = (face: readonly V3[]): readonly V3[] => {
+    const named = namedPlane(face, input.planeNames);
+    if (named) return named.map((point) => point.position);
     const ids = face.map((corner) => input.allPoints?.find((point) => vEq(point.position, corner)));
     if (!input.scene || !ids.every((point) => point !== undefined)) return face;
     const byId = new Map(ids.map((point) => [point.id, point]));
@@ -1807,8 +1774,6 @@ function solveLinesPosition(input: SolveInput): SolveOutcome {
 
   const first = segmentLabel(a1, a2);
   const second = segmentLabel(c1, c2);
-  const firstTex = segmentTex(a1, a2);
-  const secondTex = segmentTex(c1, c2);
   const relation = relateLines(a1.position, u, c1.position, v);
   if (relation.kind === 'inexpressible') {
     return { ok: false, error: `Точку пересечения прямых ${first} и ${second} не удаётся записать точно.` };
@@ -1843,8 +1808,8 @@ function solveLinesPosition(input: SolveInput): SolveOutcome {
     cues: lineCues,
   });
 
-  let answerText: string;
-  let answerTex: string;
+  const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
+  const answer = positionAnswer(a1, a2, c1, c2, relation, known);
   const resultCues: Cue[] = [...lineCues];
 
   if (relation.kind === 'coincident' || relation.kind === 'parallel') {
@@ -1859,8 +1824,6 @@ function solveLinesPosition(input: SolveInput): SolveOutcome {
         : `Произведение не равно нулю: точка ${displayName(c1.name)} не лежит на прямой ${first}, поэтому прямые ${first} и ${second} параллельны и различны.`,
       cues: [...lineCues, ...betweenCue('aux')],
     });
-    answerText = same ? `Прямые ${first} и ${second} совпадают` : `Прямые ${first} и ${second} параллельны`;
-    answerTex = same ? `${escapeName(c1.name)},${escapeName(c2.name)}\\in ${firstTex}` : `${firstTex}\\parallel ${secondTex}`;
   } else if (relation.kind === 'skew') {
     steps.push({
       id: 'mixed-product',
@@ -1872,8 +1835,6 @@ function solveLinesPosition(input: SolveInput): SolveOutcome {
       note: `Смешанное произведение не равно нулю: три вектора не лежат в одной плоскости, поэтому и прямые ${first} и ${second} не лежат в одной плоскости. Не параллельные и не пересекающиеся прямые скрещиваются.`,
       cues: [...lineCues, ...betweenCue('aux')],
     });
-    answerText = `Прямые ${first} и ${second} скрещиваются`;
-    answerTex = `\\left(${between},${vectorTex(a1, a2)},${vectorTex(c1, c2)}\\right)\\ne 0`;
   } else {
     steps.push({
       id: 'mixed-product',
@@ -1886,11 +1847,8 @@ function solveLinesPosition(input: SolveInput): SolveOutcome {
       cues: [...lineCues, ...betweenCue('aux')],
     });
     // The point the lines share is named the way the scene names it, or gets a fresh letter.
-    const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
-    const sceneName = nameAmong(known)(relation.point);
-    const name = sceneName ?? freshPointName(known, MEETING_POINT_NAMES);
+    const { name, sceneName } = answer.meeting!;
     const nameTex = escapeName(name);
-    const place = meetingPlace(relation.t);
     resultCues.push({ kind: 'point', at: relation.point, label: displayName(name), color: 'result' });
     steps.push({
       id: 'meeting-point',
@@ -1900,16 +1858,6 @@ function solveLinesPosition(input: SolveInput): SolveOutcome {
       cues: [...lineCues, { kind: 'point', at: relation.point, label: displayName(name), color: 'result' }],
       ...(sceneName === null ? { defines: displayName(name) } : {}),
     });
-    if (sceneName !== null) {
-      answerText = `Прямые ${first} и ${second} пересекаются в точке ${displayName(name)}`;
-      answerTex = `${firstTex}\\cap ${secondTex}=${nameTex}`;
-    } else {
-      const where = place === 'on-segment'
-        ? `на отрезке ${first}`
-        : `на продолжении отрезка ${first} за точкой ${displayName(place === 'beyond-b' ? a2.name : a1.name)}`;
-      answerText = `Прямые ${first} и ${second} пересекаются в точке ${displayName(name)} — ${where}`;
-      answerTex = `${firstTex}\\cap ${secondTex}=${nameTex},\\quad ${vectorTex(a1, { ...a1, name })}=${radToTex(relation.t)}\\,${vectorTex(a1, a2)}`;
-    }
   }
 
   return {
@@ -1917,8 +1865,8 @@ function solveLinesPosition(input: SolveInput): SolveOutcome {
     solution: {
       question: `Взаимное расположение прямых ${first} и ${second}`,
       steps,
-      answerText,
-      answerTex,
+      answerText: answer.text,
+      answerTex: answer.tex,
       cues: resultCues,
       warnings: [],
     },
@@ -2441,7 +2389,9 @@ function figureSectionHead(
   const plane = given.plane;
   const outcome = crossSection(input.faces ?? [], plane);
   if (!outcome.ok) return { ok: false, error: outcome.error };
-  const section = outcome.section;
+  const section = outcome.section.kind === 'polygon'
+    ? { ...outcome.section, polygon: sectionInNamedOrder(outcome.section.polygon, input.planeNames) }
+    : outcome.section;
   const cutting = cuttingPlaneStep(given, input.scale, section.kind === 'polygon' ? section.polygon : undefined, look?.step);
   const steps: SolutionStep[] = look?.coordinates === false
     ? []

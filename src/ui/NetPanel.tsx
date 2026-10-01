@@ -51,7 +51,7 @@ import {
 import { Button, Switch } from './atoms';
 import { baseSegmentId, FlatSegment, flatBoldClass, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
 import { useNativePointerStream } from './nativePointer';
-import { useFlatView, type ViewBox } from './flatFrame';
+import { useFlatView, useReadableFont, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey, canonicalFaceKey } from '../model/scene';
 import { pickCircleOnScreen } from '../scene/circlePicking';
 import { chooseFlatObject, segmentScreenHit } from './flatPicking';
@@ -276,7 +276,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
   // Фигуру поменяли — показываем развёртку целиком. Масштаб, выставленный руками,
   // при этом теряется намеренно: развёртка другая, и старый кадр к ней не относится.
-  const { box, setBox, fit } = useFlatView(svgRef, content);
+  const view = useFlatView(svgRef, content);
+  const { box, setBox, fit } = view;
 
   /**
    * Единица оформления — средняя длина ребра, а не размер всего чертежа: подписи
@@ -301,6 +302,12 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     const size = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1]);
     return Number.isFinite(size) && size > 0 ? size / 4 : 1;
   }, [unfolding, props.solidNets]);
+
+  // Ступень размера идёт в величины, из которых выведено всё читаемое: подпись, ореол,
+  // точка, стрелка и отметка. The smallest text — at 0.72 of the font — never draws under a
+  // readable size on screen, and the fit is redone when that raises the font.
+  const step = labelScaleFactor(props.labelScale);
+  const font = useReadableFont(svgRef, view, unit * 0.16 * step, 0.72);
 
   /**
    * Окружности граней. Развёртка грани — движение, поэтому окружность остаётся
@@ -787,8 +794,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
 
   // Всё читаемое на развёртке выведено из одного размера: подпись, точка, стрелка
   // вектора и ореол подписи. Поэтому ступень применяется здесь одна, а не к каждому.
-  const step = labelScaleFactor(props.labelScale);
-  const font = unit * 0.16 * step;
   /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
   const halo = font * 0.22;
   /** Толщина линий задана в стилях, в экранных пикселях: ступень идёт туда множителем. */

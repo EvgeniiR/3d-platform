@@ -114,6 +114,8 @@ const NO_VARIANT_REASON: Record<string, string> = {
   // AF lies in the base and is already perpendicular to AC, the horizontal projection of
   // AC1; by the three-perpendiculars theorem AF ⊥ AC1 for every side and every height.
   'school-prism6-three-perpendiculars': 'the three-perpendiculars theorem fixes this angle at 90° for every side and height',
+  // The figure is given by vertex coordinates: there is no template length to vary.
+  'supplement1-pentagonal-pyramid-sac': 'the figure is given by vertex coordinates; the entry has no template length to vary',
 };
 
 /**

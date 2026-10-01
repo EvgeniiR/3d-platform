@@ -52,3 +52,27 @@ export function drawerCover(element: Element | null): SideCover {
   if (insets.left === 0 && insets.right === 0) return NO_COVER;
   return coverOf(element.getBoundingClientRect(), workspace.getBoundingClientRect(), insets);
 }
+
+/**
+ * The air kept between the top of the step caption and the drawing: a vertex that the frame
+ * leaves just above the caption's edge still reads as clear of it.
+ */
+const CAPTION_AIR = 12;
+
+/**
+ * What covers the figure's canvas: the open drawers, and the step caption of a presentation
+ * standing over its bottom edge. The caption is a layer that takes no presses
+ * (`.step-caption`), so it is not an inset of the workspace; it is read where it stands, and
+ * only the part that overlaps this canvas counts — a caption centred over both drawings
+ * covers the figure beside a flat drawing only where they meet.
+ */
+export function sceneCover(element: Element | null): SideCover {
+  const sides = drawerCover(element);
+  const caption = element?.closest('.workspace')?.querySelector('.step-caption');
+  if (!element || !caption) return sides;
+  const box = element.getBoundingClientRect();
+  const over = caption.getBoundingClientRect();
+  if (over.width <= 0 || over.height <= 0 || over.right <= box.left || over.left >= box.right) return sides;
+  const bottom = Math.min(box.height, Math.max(0, box.bottom - over.top + CAPTION_AIR));
+  return bottom > 0 ? { ...sides, bottom } : sides;
+}

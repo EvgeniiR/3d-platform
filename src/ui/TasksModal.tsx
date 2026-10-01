@@ -436,7 +436,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
           {item.status === 'withdrawn' ? <span className="tasks-status">Снята с публикации</span> : null}
         </button>
         {/* An author's own list is about publishing, not about what they teach from. */}
-        <div className="tasks-card-secondary">{own
+        <div className={own ? 'tasks-card-secondary' : 'tasks-card-secondary tasks-card-favorite'}>{own
           ? <><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? 'Вернуть в задачник' : 'Убрать из задачника'}</Button></>
           : <FavoriteButton target={target} favorites={props.favorites} />}</div>
       </li>;
@@ -490,7 +490,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
         <span className="tasks-excerpt library-item__statement">{libraryStatementText(task)}</span>
         <span className="school-task-meta">{libraryMethods(task).map((method) => libraryMethodLabel(task, method)).join(' · ')}</span>
       </button>
-      <div className="tasks-card-secondary"><FavoriteButton target={target} favorites={props.favorites} /></div>
+      <div className="tasks-card-secondary tasks-card-favorite"><FavoriteButton target={target} favorites={props.favorites} /></div>
     </li>;
   };
   const builtinRest = builtinList.slice(builtinMarked, shown);

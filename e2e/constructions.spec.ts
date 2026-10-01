@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, findPointSpot, openObjectCatalog, openTaskFields, waitForScene } from './helpers';
+import { chooseMethod, clickScene, findPointSpot, openObjectCatalog, openTaskFields, waitForScene } from './helpers';
 
 /**
  * The construction tasks: the answer is the construction itself, and only the press
@@ -47,7 +47,7 @@ test('parallel sections through two lines: the answer names both, the press buil
   const words = await page.getByTestId('answer-words').textContent();
 
   // The school argument names the same pair.
-  await method.selectOption('traces');
+  await chooseMethod(page, 'traces');
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(words ?? '');
@@ -92,6 +92,27 @@ test('a section as a task: the answer is the polygon built, and the press puts i
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечение [A-Z0-9₀-₉]+ — треугольник$/);
 });
 
+test('on a notebook screen the press hands the screen to the section\'s own column instead of opening both drawers', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const tabs = page.locator('.workspace__tabs');
+  await tabs.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  const spots = await spotsOf(page, ['B', 'D', 'A1']);
+  await page.getByLabel('Что найти').selectOption('construct-section');
+  await expect(page.locator('.capture-bar')).toBeVisible();
+  for (const name of ['B', 'D', 'A1']) await clickScene(page, spots[name]);
+  await expect(slot(page, 'Секущая плоскость').locator('.chip')).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
+  // The new section's inspector takes the screen, as when a section is picked on the drawing:
+  // with the task drawer still open the drawing was left a strip the drawing tabs did not fit.
+  await expect(page.locator('.column--left')).toBeInViewport();
+  await expect(page.locator('.column--right')).not.toBeInViewport();
+  await expect(tabs.getByRole('button', { name: 'Задача и решение', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  // The task drawer is one press away, with the press already answered.
+  await tabs.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
+});
+
 /** A saved lesson of the given figure, with its task already asked: the fields hold the named points. */
 function askedLesson(
   template: { id: string; params: Record<string, string> },
@@ -133,8 +154,7 @@ test('a line through a point: both methods answer alike, and the press draws the
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Искомая прямая — KM: точка M на ребре BC$/);
 
-  const method = page.getByLabel('Метод решения', { exact: true });
-  await method.selectOption('traces');
+  await chooseMethod(page, 'traces');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Искомая прямая — KM: точка M на ребре BC$/);
 
@@ -166,9 +186,9 @@ test('a projection: the centre of a cube along AB onto a face lands in that face
   const words = await page.getByTestId('answer-words').textContent();
 
   // The school argument refuses this configuration in words and leaves the coordinate answer to stand.
-  await page.getByLabel('Метод решения', { exact: true }).selectOption('traces');
+  await chooseMethod(page, 'traces');
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
-  await page.getByLabel('Метод решения', { exact: true }).selectOption('coordinate');
+  await chooseMethod(page, 'coordinate');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(words ?? '');
 

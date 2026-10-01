@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import {chooseCameraView,nextFrames,openObjectCatalog,touchDrag,useCoarsePointer,waitForScene} from './helpers';
+import { chooseMethod, chooseCameraView,nextFrames,openObjectCatalog,touchDrag,useCoarsePointer,waitForScene} from './helpers';
 import {LABEL_SCALE_STEPS} from '../src/scene/view';
 // Label offsets are searched in rings of 28…80 px, times the drawing size, and a label moved
 // past the first ring gets a leader back to its marker (`viewport.ts`). The lesson here is at
@@ -73,7 +73,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
   test('tetrahedron proofs show the bisector and the base centre with readable formulas and step cues',async({page})=>{
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
     for(const [title,stepTitle,label] of [['Тетраэдр: медиана грани и её сторона','Медиана, высота и биссектриса','median-bisector'],['Тетраэдр: высота правильного тетраэдра','Радиус основания по медиане','base-centre']]){
-      await openTask(page,title);await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
+      await openTask(page,title);await chooseMethod(page, 'synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
       const step=page.locator('.step').filter({has:page.locator('.step__title',{hasText:stepTitle})});await step.click();
       await expect(page.locator('.katex-error')).toHaveCount(0);await expect.poll(()=>page.locator('.step .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);

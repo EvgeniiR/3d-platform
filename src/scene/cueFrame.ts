@@ -30,15 +30,50 @@ export function cueFrameRadius(centre: Point, figureRadius: number, points: read
   return points.reduce((radius, point) => Math.max(radius, Math.hypot(...point.map((x, i) => x - centre[i]))), figureRadius);
 }
 
-/** One preparation per figure; explicit teacher camera intent always wins. */
+/**
+ * How far from the figure's centre, in radii of its bounding sphere, a step may draw and still
+ * be part of the opening frame. Past it the step is a far construction — a dashed copy of the
+ * solid attached by an edge, a point at the end of a prolonged trace — and fitting it from
+ * the first moment would shrink the figure for every step that does not need the room: in the
+ * tetrahedron task of §8 пр. 5 the figure was a third of the canvas wide. Such a step widens
+ * the frame when it is revealed instead (`CueFramePreparation`, `Viewport.setCues`).
+ */
+export const OPENING_REACH = 1.5;
+
+/**
+ * The points the opening frame fits besides the figure: the solution's own cues, and every
+ * step that stays within `OPENING_REACH` figure radii of the centre.
+ */
+export function openingFramePoints(
+  centre: Point,
+  figureRadius: number,
+  own: readonly Point[],
+  steps: readonly (readonly Point[])[],
+): Point[] {
+  const near = steps.filter(points => cueFrameRadius(centre, figureRadius, points) <= figureRadius * OPENING_REACH);
+  return [...own, ...near.flat()];
+}
+
+/**
+ * One preparation per figure; explicit teacher camera intent always wins.
+ *
+ * A step, or a later solution of the same figure — another method, another route — may draw
+ * farther out than the opening frame does (a dashed copy of the solid attached by one of its
+ * edges, a point at the end of a prolonged trace). It prepares the view again when it is
+ * shown, but only to reach farther: `reach` is the largest frame so far, and what fits in it
+ * leaves the camera where it is.
+ */
 export class CueFramePreparation {
   private prepared = false;
   private teacherView = false;
-  reset(): void { this.prepared = false; this.teacherView = false; }
+  private reached = 0;
+  reset(): void { this.prepared = false; this.teacherView = false; this.reached = 0; }
   chooseView(): void { this.teacherView = true; }
-  prepare(hasGeometry: boolean): boolean {
-    if (!hasGeometry || this.prepared) return false;
+  prepare(hasGeometry: boolean, reach = 0): boolean {
+    if (!hasGeometry) return false;
+    if (this.prepared && reach <= this.reached * (1 + 1e-6)) return false;
     this.prepared = true;
+    this.reached = Math.max(this.reached, reach);
     return !this.teacherView;
   }
 }

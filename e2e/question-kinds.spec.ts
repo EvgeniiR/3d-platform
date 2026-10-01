@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, canvas, clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * The questions that measure and compare: the length of a segment and the mutual position
@@ -107,7 +107,7 @@ test('the kind of a section: three vertices, two arguments that answer, the geom
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечение [A-Z0-9₀-₉]+ — равносторонний треугольник$/);
   const words = await page.getByTestId('answer-words').textContent();
 
-  await method.selectOption('traces');
+  await chooseMethod(page, 'traces');
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(words ?? '');
@@ -135,6 +135,18 @@ test('the ratio in which a plane divides a segment: three vertices, two ends, th
   // The plane A₁DC₁ meets BD₁ at two thirds of the way from B: BK : KD₁ = 2 : 1.
   await expect(page.locator('.answer__value annotation')).toHaveText(/^BK:KD_\{1\} = 2:1/);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
+});
+
+test('the geometric method divides a segment that lies in a diagonal section: a trace in the section, then similarity', async ({ page }) => {
+  await askPlaneAndSegment(page, 'segment-plane-ratio', ['A1', 'D', 'C1'], ['B', 'D1']);
+  await page.getByRole('button', { name: 'Решить' }).click();
+  await chooseMethod(page, 'synthetic');
+  await page.getByRole('button', { name: 'Показать ответ' }).click();
+  // The same answer as the coordinates give, argued in a section that holds BD₁ (§8 пр. 4).
+  await expect(page.locator('.answer__value annotation')).toHaveText(/^BK:KD_\{1\} = 2:1/);
+  await page.getByRole('button', { name: 'Показать все шаги' }).click();
+  await expect(page.getByText(/След на диагональном сечении/).first()).toBeVisible();
+  await expect(page.getByText(/Отношение BK : KD₁/).first()).toBeVisible();
 });
 
 test('a plane parallel to the line of the segment is refused in words and no answer is shown', async ({ page }) => {

@@ -166,6 +166,13 @@ export function variantsOf(task: LibraryTask): LibraryTask[] {
     tried.add(signature);
 
     const candidate: LibraryTask = { ...task, template: { id: task.template.id, params } };
+    // Every method prints the same answer key, so the coordinate one — the cheapest, where the
+    // school arguments search — rejects an unchanged answer (a cube's `a` under a ratio) before
+    // the others run. Selecting such a task in the task book computes this list at once.
+    if (candidate.methods?.includes('coordinate') && task.method !== 'coordinate') {
+      const quick = solveWithMethod(candidate, 'coordinate');
+      if (!quick.ok || quick.answer === originalAnswer) continue;
+    }
     const answer = solvedEverywhere(candidate);
     if (answer === null || answer === originalAnswer) continue;
     variants.push(candidate);

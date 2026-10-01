@@ -123,7 +123,7 @@ test('the «Дополнение 1» collection lists its tasks and opens one on
   const dialog = await openSchoolBook(page);
   const railItem = dialog.locator('.tasks-rail__item').filter({ hasText: 'Дополнение 1' });
   await expect(railItem).toBeVisible();
-  await expect(railItem.locator('.tasks-rail__count')).toHaveText('98');
+  await expect(railItem.locator('.tasks-rail__count')).toHaveText('107');
   await railItem.click();
   const cards = dialog.locator('.library-item');
   // The list grows as it is scrolled to its end; reaching the end brings the whole collection.
@@ -131,8 +131,8 @@ test('the «Дополнение 1» collection lists its tasks and opens one on
   await expect.poll(async () => {
     await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
     return cards.count();
-  }).toBe(98);
-  for (let index = 0; index < 98; index += 1) {
+  }).toBe(107);
+  for (let index = 0; index < 107; index += 1) {
     await expect(cards.nth(index).locator('.tasks-collection-chip')).toHaveText('Дополнение 1');
   }
   await dialog.locator('.library-item').filter({ hasText: 'Пирамида: сечение ABK' }).click();

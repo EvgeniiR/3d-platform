@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseScale, nextFrames, openFigureEditor, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, chooseScale, openMethodChoice, nextFrames, openFigureEditor, waitForScene, waitForStoredWork } from './helpers';
 
 async function openTask(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 
 test('switching explanations preserves the question and camera while hiding the answer and every cue', async ({ page }) => {
   await openTask(page, 'Куб: угол между AB₁ и BC₁');
-  await method(page).selectOption('coordinate');
+  await chooseMethod(page, 'coordinate');
   await showSolution(page);
   const question = await page.locator('.solution__question').textContent();
   const answer = await page.locator('.answer__value').textContent();
@@ -41,7 +41,7 @@ test('switching explanations preserves the question and camera while hiding the 
   const vertex = await marker.boundingBox();
 
   for (const choice of ['synthetic', 'coordinate', 'synthetic']) {
-    await method(page).selectOption(choice);
+    await chooseMethod(page, choice);
     await expect(page.locator('.solution__question')).toHaveText(question!);
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await expect(page.locator('.step')).toHaveCount(0);
@@ -57,7 +57,7 @@ test('switching explanations preserves the question and camera while hiding the 
 
 test('the chosen volume proof survives storage and reload while class progress resets', async ({ page }) => {
   await openTask(page, 'Куб: расстояние от A до плоскости BDC₁');
-  await method(page).selectOption('volume');
+  await chooseMethod(page, 'volume');
   await showSolution(page);
   await expect(page.locator('.steps')).not.toContainText('Смешанное произведение');
   const title = await page.getByLabel('Название задачи', { exact: true }).inputValue();
@@ -76,7 +76,7 @@ test('the chosen volume proof survives storage and reload while class progress r
 
 test('an unsupported method explains its boundary and changes only by explicit choice', async ({ page }) => {
   await openTask(page, 'Куб: уравнение плоскости BDC₁');
-  await method(page).selectOption('synthetic');
+  await chooseMethod(page, 'synthetic');
   await expect(method(page)).toHaveValue('synthetic');
   await expect(page.locator('.solution-method__reason')).not.toBeEmpty();
   await expect(page.locator('.center-status')).toContainText('Выберите доступный метод');
@@ -92,12 +92,12 @@ test('an unsupported method explains its boundary and changes only by explicit c
 
 test('changing a scale preserves the selected explanation and the steps already discussed', async ({ page }) => {
   await openTask(page, 'Куб: угол между AB₁ и BC₁');
-  await method(page).selectOption('synthetic');
+  await chooseMethod(page, 'synthetic');
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   const first = await page.locator('.step__title').allTextContents();
   await chooseScale(page, 'масштаб a');
-  await expect(method(page)).toHaveValue('synthetic');
+  await expect(await openMethodChoice(page)).toHaveValue('synthetic');
   const after = await page.locator('.step__title').allTextContents();
   expect(after).toEqual(['Нормировка масштаба', ...first]);
   await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -106,7 +106,7 @@ test('changing a scale preserves the selected explanation and the steps already 
 
 test('an unavailable reopened lesson can recover its explanation inside presentation', async ({ page }) => {
   await openTask(page, 'Куб: уравнение плоскости BDC₁');
-  await method(page).selectOption('synthetic');
+  await chooseMethod(page, 'synthetic');
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
@@ -140,7 +140,7 @@ for (const title of ['Правильная четырёхугольная пир
     expect(geometric).toBeTruthy();
     await expect(page.locator('.step').first()).toContainText(/призм|пирамид/);
 
-    await method(page).selectOption('coordinate');
+    await chooseMethod(page, 'coordinate');
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await showSolution(page);
     expect(await page.locator('.answer__value').textContent()).toBe(geometric);
@@ -155,9 +155,9 @@ test('an octahedron measurement explains why the geometric argument is unavailab
   await openFigureEditor(page);
   await page.getByLabel('Заготовка фигуры').selectOption('octahedron');
   await page.getByLabel('Что найти').selectOption('solid-volume');
-  await method(page).selectOption('coordinate');
+  await chooseMethod(page, 'coordinate');
   await expect(method(page).locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');
-  await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+  await page.getByText('Сравнить методы', { exact: true }).click();
   // «Метод объёмов» also names the geometric one in its own reason, so anchor the match.
   await expect(page.locator('.solution-method__options li').filter({ hasText: /^Геометрический/ }))
     .toContainText('не призма и не пирамида');
@@ -170,7 +170,7 @@ for (const title of ['Цилиндр: объём по радиусу и высо
     await openTask(page, title);
     await expect(page.locator('.solution-method__name')).toHaveText('По формулам тела');
     await expect(method(page)).toHaveCount(0);
-    await expect(page.getByText('Выбрать и сравнить методы', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Сравнить методы', { exact: true })).toHaveCount(0);
     await waitForStoredWork(page);
     await page.reload();
     await page.waitForSelector('.viewport canvas');

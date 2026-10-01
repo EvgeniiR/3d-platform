@@ -33,7 +33,9 @@ test('reload waits for the current draft and preserves the prepared board', asyn
   const reload = page.getByRole('button', { name: 'Перезагрузить страницу', exact: true });
   await expect(reload).toBeEnabled();
   await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  // The pause time comes from the page's own clock: the test's `new Date()` is already in the
+  // page's past when a loaded machine took long to get here, and the clock refuses to rewind.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.getByLabel('Название задачи', { exact: true }).fill('Урок перед обновлением');
   await expect(reload).toBeDisabled();
   await page.clock.resume();

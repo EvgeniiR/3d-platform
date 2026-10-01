@@ -306,10 +306,10 @@ describe('a plane and a segment', () => {
     expect(same.ok).toBe(false);
   });
 
-  it('refuses the geometric method in its own words, with the way out', () => {
+  it('refuses the geometric method on a bare set of points, with the way out', () => {
     const result = solve('segment-plane-ratio', { method: 'synthetic', slots: { plane: [A1, D, C1], from: [B], to: [D1] } });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/параллельное проектирование.*Выберите метод следов или координатно-векторный\.$/);
+    if (!result.ok) expect(result.error).toMatch(/выберите координатно-векторный метод, а сечение можно построить и методом следов\.$/);
   });
 
   it('takes the next free letter when K is a point of the scene', () => {

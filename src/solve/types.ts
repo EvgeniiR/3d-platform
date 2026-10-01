@@ -1,6 +1,7 @@
 /** Типы задач, шаги решения и подсказки для 3D-сцены. */
 
 import type { Plane } from '../geometry/section';
+import type { RouteCode } from './routes';
 import type { Rad } from '../math/rad';
 import type { V3 } from '../math/vec3';
 import { readPlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
@@ -154,6 +155,16 @@ export interface SolutionStep {
 export type SolutionMethod = 'coordinate' | 'synthetic' | 'volume' | 'traces';
 
 export interface Solution {
+  /** The route the steps follow, when the method has more than one (`routes.ts`). */
+  route?: RouteCode;
+  /** Every route of the task, best first; present only when there are two or more. Labels are built at display time. */
+  routes?: { code: RouteCode; label: string; cost: number }[];
+  /**
+   * The route the teacher asked for no longer fits the data, and `route` is the default
+   * (`chooseRoute`). A flag of the preparation, not a warning of the solution: it is never
+   * added to `warnings`, which are shown over the answer.
+   */
+  routeFallback?: true;
   /** Stable preparation choice; display names are localized by the method registry. */
   method?: SolutionMethod;
   /** Что именно найдено — заголовок над решением. */

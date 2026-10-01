@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 import { LIBRARY } from '../src/tasks/library';
-import { nextFrames, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
+import { chooseCameraView, nextFrames, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
 
 const evidence = 'walkthrough/2026-09-13-school-methods-ui/footer-closure';
 async function capture(page: Page, name: string) {
@@ -59,8 +59,8 @@ async function footerClear(page: Page, side: 'left' | 'right') {
   const footer = page.locator('.center-status');
   const edge = (await footer.boundingBox())!.y;
   await expect.poll(async () => { const box = (await drawer.boundingBox())!; return box.y + box.height; }).toBeLessThanOrEqual(edge + 1);
-  const text = page.locator('.center-status__text');
-  expect(await text.evaluate((node) => {
+  // The strip as a whole, not its text: a narrow centre hands the row to the step remote.
+  expect(await footer.evaluate((node) => {
     const box = node.getBoundingClientRect();
     const hit = document.elementFromPoint(box.x + 10, box.y + Math.min(10, box.height / 2));
     return hit !== null && node.contains(hit);
@@ -127,6 +127,9 @@ for (const profile of [
       // The switch reshapes the centre column, the reshaping refits the camera, and every
       // label moves with it — a chain that outlasts a frame or two. A reading taken inside
       // it is of a camera that never stood there, and every comparison below is against it.
+      // An untouched automatic frame follows the drawers; the teacher's chosen view never does,
+      // and that is the camera this inspection must leave where it stands.
+      await chooseCameraView(page, 'изометрия');
       const before = await steadyReading(page, () => scenePosition(page), 'the camera after the switch to presentation');
       expect(before.points.length).toBeGreaterThanOrEqual(8);
       await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
@@ -136,7 +139,8 @@ for (const profile of [
       await expect(inspector).toBeVisible();
       await footerClear(page, 'left');
       expect(await scenePosition(page)).toEqual(before);
-      await expect(page.locator('.center-status__text')).toContainText('«Задача и решение»');
+      // The solved task's steps are driven from the strip itself while the right drawer is closed.
+      await expect(page.locator('.center-status__text')).toContainText('Задача решена');
       await capture(page, `${profile.id}-readonly`);
       await inspector.getByRole('button', { name: 'Показать размеры', exact: true }).tap();
       await expect(inspector).toContainText('2√2');
@@ -180,6 +184,7 @@ for (const width of [900, 390]) {
     for (const axis of ['x', 'y', 'z'] as const) state = reducer(state, { type: 'set-point-coord', id: 'A', axis, value: '2' });
     await importLesson(page, state);
     await page.getByRole('button', { name: 'Режим показа', exact: true }).click(); await nextFrames(page);
+    await chooseCameraView(page, 'изометрия'); await nextFrames(page);
     const before = await scenePosition(page);
     await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
     await footerClear(page, 'left');

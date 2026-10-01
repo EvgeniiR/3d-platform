@@ -15,8 +15,10 @@ import { resolvePolyhedra } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/scene';
 import { solve, type SolveInput } from '../solve/solvers';
-import { getTaskSpec, type GivenPlane, type Solution, type SolutionMethod } from '../solve/types';
+import { getTaskSpec, type GivenPlane, type SlotValue, type Solution, type SolutionMethod, type TaskKind } from '../solve/types';
+import type { Scene } from '../model/types';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from './library';
+import { planeNamingSources } from './planeNaming';
 import { slotIds } from '../solve/types';
 
 export interface LibraryCase {
@@ -36,6 +38,21 @@ export function givenPlanes(planes: Record<string, GivenPlane | string>): Record
   return Object.fromEntries(Object.entries(planes).filter((entry): entry is [string, GivenPlane] => typeof entry[1] !== 'string'));
 }
 
+/**
+ * What a task's object field hands the solver beside the points: the target of the kind's
+ * field (a polyhedron on points, a round body) and the polyhedra on points of the scene.
+ * A helper that builds its own solver input takes these too, or a question about a polyhedron
+ * on points silently turns into a question about the figure.
+ */
+export function objectFields(scene: Scene, slots: Record<string, SlotValue>, kind: TaskKind): Pick<SolveInput, 'targets' | 'polyhedra'> {
+  const targets: Record<string, string> = {};
+  for (const slot of getTaskSpec(kind).slots) {
+    const value = slot.target ? slotIds(slots[slot.key])[0] : undefined;
+    if (value) targets[kind] = value;
+  }
+  return { targets, polyhedra: polyhedronSolveInputs(scene, resolvePolyhedra(scene, resolveScene(scene))) };
+}
+
 /** The solver input and the drawing input of one library entry. */
 export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 'solution' | 'task'> {
   const loaded = loadLibraryTask(task);
@@ -45,11 +62,7 @@ export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 's
   const geometry = computeFigure(scene, resolved);
   const points = toSolvePoints(geometry);
   const { slots, planes } = slotsToPoints(loaded.loaded.slots, points);
-  const targets: Record<string, string> = {};
-  for (const slot of getTaskSpec(task.kind).slots) {
-    const value = slot.target ? slotIds(loaded.loaded.slots[slot.key])[0] : undefined;
-    if (value) targets[task.kind] = value;
-  }
+  const objects = objectFields(scene, loaded.loaded.slots, task.kind);
   const bodies = resolveBodies(scene, resolved).flatMap((body) => body.geometry ? [{ id: body.id, geometry: body.geometry, kind: body.kind }] : []);
   const faces = geometry.faces.map((face) => face.positions);
   const at = new Map(geometry.points.map((point) => [point.id, vApprox(point.position) as Vec]));
@@ -71,9 +84,9 @@ export function libraryInput(task: LibraryTask): Omit<LibraryCase, 'method' | 's
       scene,
       faces,
       allPoints: points,
-      targets,
+      ...objects,
       bodies: bodies.map((body) => ({ id: body.id, label: body.kind, geometry: body.geometry })),
-      polyhedra: polyhedronSolveInputs(scene, resolvePolyhedra(scene, resolved)),
+      planeNames: planeNamingSources(scene, task.kind, loaded.loaded.slots, loaded.loaded.statement, points),
     },
   };
 }

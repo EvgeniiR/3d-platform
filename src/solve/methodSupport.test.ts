@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './methodSupport';
+import { LIBRARY } from '../tasks/library';
+import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { getMethodOptions } from './methods';
 import { TASK_SPECS, answerKey, type SolutionMethod } from './types';
 
 describe('the method table', () => {
@@ -23,11 +26,11 @@ describe('the method table', () => {
     expect(otherMethodsSentence('section', 'synthetic')).toBe('Выберите метод следов или координатно-векторный.');
   });
 
-  it('offers the coordinate method and the traces for the plane-and-segment questions, and says so in a refusal', () => {
+  it('offers all three methods for the plane-and-segment questions, and says so in a refusal', () => {
     for (const kind of ['segment-plane-ratio', 'segment-plane-length'] as const) {
-      expect(KIND_METHODS[kind]).toEqual(['coordinate', 'traces']);
+      expect(KIND_METHODS[kind]).toEqual(['coordinate', 'synthetic', 'traces']);
       expect(otherMethodsSentence(kind, 'synthetic')).toBe('Выберите метод следов или координатно-векторный.');
-      expect(otherMethodsSentence(kind, 'traces')).toBe('Выберите координатно-векторный метод.');
+      expect(otherMethodsSentence(kind, 'traces')).toBe('Выберите геометрический или координатно-векторный метод.');
       expect(hasOriginalRefusals(kind)).toBe(false);
     }
   });
@@ -35,6 +38,35 @@ describe('the method table', () => {
   it('marks the kinds whose refusals keep their original wording', () => {
     expect(hasOriginalRefusals('section')).toBe(true);
     expect(hasOriginalRefusals('angle-lines')).toBe(true);
+  });
+});
+
+describe('a refusal names every method that does answer', () => {
+  it('the volume method refusing a section points at the trace method too', () => {
+    const task = LIBRARY.find((entry) => entry.kind === 'section')!;
+    const options = getMethodOptions('section', libraryInput(task).input);
+    expect(options.find((option) => option.method === 'traces')?.available).toBe(true);
+    const volume = options.find((option) => option.method === 'volume');
+    expect(volume?.available).toBe(false);
+    expect(volume?.reason).toContain('метод следов');
+  });
+
+  it('every refusal of a method lists the available methods of the kind and no other', () => {
+    const named: Record<string, SolutionMethod> = { 'геометрический': 'synthetic', 'метод следов': 'traces', 'координатно-векторный': 'coordinate' };
+    const seen = new Set<string>();
+    for (const task of LIBRARY) {
+      if (seen.has(task.kind)) continue;
+      seen.add(task.kind);
+      for (const option of getMethodOptions(task.kind, libraryInput(task).input)) {
+        if (option.available || !option.reason) continue;
+        const tail = /Выберите ([^.]*)\.\s*$/.exec(option.reason)?.[1];
+        if (!tail) continue;
+        for (const [name, method] of Object.entries(named)) {
+          if (tail.includes(name)) expect(KIND_METHODS[task.kind], `${task.kind}/${option.method}: ${option.reason}`).toContain(method);
+        }
+      }
+    }
+    expect(seen.size).toBeGreaterThan(10);
   });
 });
 

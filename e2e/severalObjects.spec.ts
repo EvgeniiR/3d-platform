@@ -45,9 +45,9 @@ const captureBar = (page: Page): Locator => page.locator('.capture-bar');
  * What the running request asks for, read where a teacher reads it.
  *
  * The wording lives in one place in the product, and this spec does not keep a second
- * copy of it: it takes the sentence from the bar above the drawing and demands that the
- * strip below the drawing and the answer to a miss say exactly the same. What is checked
- * is the rule — one request, one wording everywhere — and not today's phrasing of it.
+ * copy of it: it takes the sentence from the request in the strip under the drawing and
+ * demands that the answer to a miss say exactly the same. What is checked is the rule —
+ * one request, one wording everywhere — and not today's phrasing of it.
  */
 async function requestPrompt(page: Page): Promise<string> {
   const message = await captureBar(page).locator('.capture-bar__copy span').innerText();
@@ -197,13 +197,13 @@ for (const drawing of ['figure', 'net', 'projection'] as const) {
       .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
       .click();
 
-    // The bar above the drawing names the action, says where to look for the object and
-    // counts the steps; the strip below the drawing repeats the request word for word.
+    // The request in the strip below the drawing names the action, says where to look for the object and
+    // counts the steps; it stands in the strip, not over the figure.
     await expect(captureBar(page).locator('strong')).toHaveText('Точка пересечения прямых');
     const prompt = await requestPrompt(page);
     expect(prompt).toContain('прямую');
     await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
-    await expect(page.locator('.center-status')).toContainText(`${prompt} на любом видимом чертеже`);
+    await expect(page.locator('.center-status .capture-bar')).toContainText(prompt);
 
     await nameSecondLine[drawing](page, middle(a1, b1));
 

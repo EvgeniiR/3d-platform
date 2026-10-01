@@ -10,6 +10,15 @@
  * build on them: the geometric method (`src/solve/school.ts`) and the trace method
  * (`src/solve/traces.ts`).
  *
+ * The general bodies (a parallelepiped, an arbitrary triangular prism, a pyramid over a
+ * parallelogram, an arbitrary triangular pyramid and tetrahedron) state the parallels of
+ * their definitions and nothing else: the faces and bases of a parallelepiped and of a
+ * parallelogram-based pyramid are parallelograms, the lateral edges of a prism are parallel
+ * and its bases lie in parallel planes, and a triangular pyramid states none. Perpendicular
+ * or equal edges are never premises there, only data. These readings are used by the trace
+ * method alone: `nativeParallel` in `school.ts` serves `SchoolProof`, which does not admit
+ * the general bodies (D-091).
+ *
  * Only a figure that is still exactly its template qualifies: a polyhedron edited by hand
  * or built from free vertices has no definition to quote, and its reading is null.
  */
@@ -20,13 +29,23 @@ import type { Scene } from '../model/types';
 
 /** A template figure whose vertices are exactly the template's, in the template's order. */
 export interface FigureReading {
-  templateId: 'cube' | 'box' | 'prism' | 'pyramid' | 'tetrahedron' | 'octahedron';
-  /** Sides of the base polygon for a prism or a pyramid; 0 otherwise. */
+  templateId: 'cube' | 'box' | 'prism' | 'pyramid' | 'tetrahedron' | 'octahedron'
+    | 'parallelepiped' | 'general-prism' | 'parallelogram-pyramid' | 'general-triangular-pyramid' | 'general-tetrahedron';
+  /** Sides of the base polygon for a prism or a pyramid, general ones included; 0 otherwise. */
   n: number;
   vertices: V3[];
 }
 
-const TEMPLATES = ['cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron'] as const;
+const TEMPLATES = [
+  'cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron',
+  'parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron',
+] as const;
+
+export type TemplateId = FigureReading['templateId'];
+export const isPrismLike = (id: TemplateId): boolean => id === 'prism' || id === 'general-prism' || id === 'parallelepiped';
+export const isPyramidLike = (id: TemplateId): boolean => id === 'pyramid' || id === 'parallelogram-pyramid' || id === 'general-triangular-pyramid' || id === 'general-tetrahedron';
+/** The bodies whose base is a parallelogram, not a regular polygon. */
+const isParallelogramBased = (id: TemplateId): boolean => id === 'parallelepiped' || id === 'parallelogram-pyramid';
 
 /**
  * The template reading of the polyhedron bounded by `faces`, or null when the polyhedron is
@@ -49,7 +68,7 @@ export function readFigure(scene: Scene | undefined, faces: readonly V3[][]): Fi
   const corners: V3[] = [];
   for (const face of faces) for (const at of face) if (!corners.some((p) => vEq(p, at))) corners.push(at);
   if (corners.length !== vertices.length || !corners.every((p) => vertices.some((v) => vEq(v, p)))) return null;
-  const n = templateId === 'prism' ? vertices.length / 2 : templateId === 'pyramid' ? vertices.length - 1 : 0;
+  const n = isPrismLike(templateId) ? vertices.length / 2 : isPyramidLike(templateId) ? vertices.length - 1 : 0;
   return { templateId, n, vertices };
 }
 
@@ -75,7 +94,11 @@ export function parallelFaceIndices(templateId: string, vertexCount: number, lat
       for (let i = 0; i < n / 2; i += 1) pairs.push([face(i), face(i + n / 2)]);
     }
   }
-  if (templateId === 'cube' || templateId === 'box') {
+  if (templateId === 'general-prism') {
+    const n = vertexCount / 2;
+    pairs.push([Array.from({ length: n }, (_, i) => i), Array.from({ length: n }, (_, i) => n + i)]);
+  }
+  if (templateId === 'cube' || templateId === 'box' || templateId === 'parallelepiped') {
     pairs.push([[0, 1, 2, 3], [4, 5, 6, 7]], [[0, 1, 5, 4], [3, 2, 6, 7]], [[0, 3, 7, 4], [1, 2, 6, 5]]);
   }
   return pairs;
@@ -85,6 +108,7 @@ export function parallelFaceIndices(templateId: string, vertexCount: number, lat
 export function parallelFacesReason(figure: FigureReading, first: readonly number[]): string {
   if (figure.templateId === 'cube') return 'противоположные грани куба';
   if (figure.templateId === 'box') return 'противоположные грани прямоугольного параллелепипеда';
+  if (figure.templateId === 'parallelepiped') return 'противоположные грани параллелепипеда';
   const base = first.every((index) => index < figure.n) || first.every((index) => index >= figure.n);
   return base ? 'основания призмы' : 'противоположные боковые грани правильной призмы';
 }
@@ -121,32 +145,36 @@ export function parallelSegmentsReason(figure: FigureReading, first: readonly [n
     const square = squares.find((cycle) => [...first, ...second].every((index) => cycle.includes(index)));
     return square && isEdge(first) && isEdge(second) ? `${square.map(names).join('')} — квадрат` : null;
   }
-  if (templateId !== 'prism' && templateId !== 'pyramid') return null;
-  const ring = (index: number) => (templateId === 'prism' && index >= n ? 1 : 0);
-  const lateral = (segment: readonly [number, number]) => templateId === 'prism' && ring(segment[0]) !== ring(segment[1]);
-  if (lateral(first) || lateral(second)) return lateral(first) && lateral(second) && isEdge(first) && isEdge(second) ? 'боковые рёбра призмы' : null;
-  if (templateId === 'pyramid' && (first.includes(n) || second.includes(n))) return null;
+  const prismLike = isPrismLike(templateId);
+  if (!prismLike && !isPyramidLike(templateId)) return null;
+  // The solid in the genitive and the name of its base, as the reasons word them.
+  const solid = templateId === 'parallelepiped' ? 'параллелепипеда' : 'призмы';
+  const baseName = isParallelogramBased(templateId) ? 'параллелограмм' : ngonName(n);
+  const ring = (index: number) => (prismLike && index >= n ? 1 : 0);
+  const lateral = (segment: readonly [number, number]) => prismLike && ring(segment[0]) !== ring(segment[1]);
+  if (lateral(first) || lateral(second)) return lateral(first) && lateral(second) && isEdge(first) && isEdge(second) ? `боковые рёбра ${solid}` : null;
+  if (!prismLike && (first.includes(n) || second.includes(n))) return null;
   // Two chords of a regular polygon numbered around it are parallel exactly when the sums
   // of their vertex numbers agree modulo n: the axis of symmetry swapping the ends of one
   // swaps the ends of the other.
   const sum = (segment: readonly [number, number]) => ((segment[0] % n) + (segment[1] % n)) % n;
   if (sum(first) !== sum(second)) return null;
   const ringName = (segment: readonly [number, number]) => Array.from({ length: n }, (_, i) => names(i + ring(segment[0]) * n)).join('');
-  if (ring(first[0]) === ring(second[0])) return `${ringName(first)} — ${ngonName(n)}`;
+  if (ring(first[0]) === ring(second[0])) return `${ringName(first)} — ${baseName}`;
   const corresponding = (first[0] % n === second[0] % n && first[1] % n === second[1] % n) || (first[0] % n === second[1] % n && first[1] % n === second[0] % n);
-  if (corresponding) return 'соответственные отрезки оснований призмы';
-  return `${ringName(second)} — ${ngonName(n)}, а соответственные отрезки оснований призмы параллельны`;
+  if (corresponding) return `соответственные отрезки оснований ${solid}`;
+  return `${ringName(second)} — ${baseName}, а соответственные отрезки оснований ${solid} параллельны`;
 }
 
 /** The edges of the template figure as vertex index pairs. */
-function edgesOf(figure: FigureReading): [number, number][] {
+export function edgesOf(figure: FigureReading): [number, number][] {
   const { templateId, n } = figure;
-  if (templateId === 'cube' || templateId === 'box') {
+  if (templateId === 'cube' || templateId === 'box' || templateId === 'parallelepiped') {
     return [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
   }
   if (templateId === 'octahedron') return [[0, 1], [1, 2], [2, 3], [3, 0], ...[0, 1, 2, 3].flatMap((i): [number, number][] => [[i, 4], [i, 5]])];
   if (templateId === 'tetrahedron') return [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
   const ring = (offset: number) => Array.from({ length: n }, (_, i): [number, number] => [offset + i, offset + ((i + 1) % n)]);
-  if (templateId === 'pyramid') return [...ring(0), ...Array.from({ length: n }, (_, i): [number, number] => [i, n])];
+  if (isPyramidLike(templateId)) return [...ring(0), ...Array.from({ length: n }, (_, i): [number, number] => [i, n])];
   return [...ring(0), ...ring(n), ...Array.from({ length: n }, (_, i): [number, number] => [i, n + i])];
 }

@@ -1,17 +1,25 @@
 /** Independent school solutions, with coordinates used only to certify constructions. */
+import {sectionInNamedOrder} from './planeNames';
 import { crossSection, footOnLine, footOnPlane, planeFromPoints, polygonArea, type Plane } from '../geometry/section';
 import { displayName, escapeName, exactValue, lengthAnswer, plainName, radToTex, rootSumValue, rootValue, valueInContextTex, type RootSumTerm } from '../math/format';
-import { type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul, radMulRat, radNeg, radSign, radSqrt, radSub } from '../math/rad';
+import { type Rad, radToNumber, radAbs, radAdd, radDiv, radEq, radFromInt, radIsZero, radMul, radMulRat, radNeg, radSign, radSqrt, radSub } from '../math/rad';
 import { rat, ratCmp } from '../math/rational';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { vAdd, vCross, vDot, vEq, vIsZero, vMid, vParallel, vScale, vSub } from '../math/vec3';
 import { parallelFaceIndices } from './figureParallels';
-import { abbreviatedName, angleFromValue, divideByRoot, divideRoots, labelPolygon, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, ratioSubstitutionTex, relationChain, signedSumTex, substitutedTerm, substitutionLines, sumLines, sumOfPieces } from './helpers';
-import { SchoolProof, SchoolProofError, combineSteps, segmentCue, segmentTitle, texPoint, texSegment, type LengthFact } from './schoolProof';
+import { abbreviatedName, angleFromValue, type ExactOrApprox, divideByRoot, divideRoots, labelPolygon, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, ratioSubstitutionTex, relationChain, signedSumTex, substitutedTerm, substitutionLines, sumLines, sumOfPieces } from './helpers';
+import { GENERAL_PROOF_TEMPLATES, SchoolProof, SchoolProofError, combineSteps, segmentCue, segmentTitle, texPoint, texSegment, type LengthFact } from './schoolProof';
 import type { SolveInput } from './solvers';
 import { parallelPlaneSlot } from './givenPlane';
 import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './methodSupport';
+import { linesPositionSolution } from './linesPositionSchool';
+import { concurrencySolution } from './concurrencySchool';
+import { meetingRatio, type MeetingRatio } from './meetingRatioSchool';
+import { projectionRatio } from './projectionRatioSchool';
+import { solveSegmentPlaneSchool } from './segmentPlaneSchool';
 import { claimProof, isParallelClaimKind } from './parallelProof';
+import { similarityBodySolution } from './similarityBodySchool';
+import { pointBodyContext, pointBodyKind, pointBodySurface, pointBodyVolume } from './pointBodySchool';
 import { FIGURE_TARGET, getTaskSpec, isPolyhedronId, usesBodyFormulas, type Cue, type Pt, type Solution, type SolutionMethod, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
 
 const ZERO = radFromInt(0), TWO = radFromInt(2), MINUS_ONE = radFromInt(-1);
@@ -34,7 +42,7 @@ function planeOf(points: Pt[]): Plane {
   return plane;
 }
 function planeCue(points: Pt[],color: Cue['color']='b'): Cue {
-  return {kind:'plane',plane:planeOf(points),outline:points.map(p=>p.position),label:points.map(p=>displayName(p.name)).join(''),color};
+  return {kind:'plane',plane:planeOf(points),outline:points.map(p=>p.position),label:polygonPlain(points),color};
 }
 function certifyPerpendicular(point: Pt,foot: Pt,plane: Plane): void {
   const exact=footOnPlane(point.position,plane);
@@ -46,7 +54,7 @@ function verticalHeight(proof:SchoolProof,point:Pt):{foot:Pt;base:Pt[];height:Le
   if(!vertical)return null;
   const {foot,base}=vertical;
   const height=proof.length(point,foot);
-  const step=proof.step('Перпендикуляр к основанию',[`${texSegment(point,foot)}\\perp (${base.map(texPoint).join('')})`],'Боковое ребро прямой призмы или высота правильной пирамиды перпендикулярны основанию по определению. Основание этого перпендикуляра является ортогональной проекцией вершины.',[planeCue(base.slice(0,3)),segmentCue(point,foot)]);
+  const step=proof.step('Перпендикуляр к основанию',[`${texSegment(point,foot)}\\perp (${texPlane(base)})`],'Боковое ребро прямой призмы или высота правильной пирамиды перпендикулярны основанию по определению. Основание этого перпендикуляра является ортогональной проекцией вершины.',[planeCue(base.slice(0,3)),segmentCue(point,foot)]);
   return {foot,base,height,steps:combineSteps(vertical.steps,height.steps,[step])};
 }
 function basePerpendicular(proof:SchoolProof,origin:Pt,a:Pt,b:Pt):SolutionStep[]|null {
@@ -86,10 +94,10 @@ function orthogonalSectionProjection(proof:SchoolProof,point:Pt,planePoints:Pt[]
       const first=proof.footLine(c,a,b),second=proof.footLine(point,a,b);
       const height=proof.footLine(point,first.foot,c);
       const step=proof.step(radIsZero(height.height.sq)?'Точка в заданной плоскости':'Перпендикулярное сечение',radIsZero(height.height.sq)?[
-        `${texPoint(point)}\\in ${texSegment(first.foot,c)}\\subset (${planePoints.map(texPoint).join('')})`,
+        `${texPoint(point)}\\in ${texSegment(first.foot,c)}\\subset (${texPlane(planePoints)})`,
       ]:[
         `${texSegment(c,first.foot)}\\perp ${texSegment(a,b)},\\qquad ${texSegment(point,first.foot)}\\perp ${texSegment(a,b)}`,
-        `${texSegment(point,height.foot)}\\perp ${texSegment(first.foot,c)},\\qquad ${texSegment(point,height.foot)}\\perp (${planePoints.map(texPoint).join('')})`,
+        `${texSegment(point,height.foot)}\\perp ${texSegment(first.foot,c)},\\qquad ${texSegment(point,height.foot)}\\perp (${texPlane(planePoints)})`,
       ],radIsZero(height.height.sq)?'Найденные длины показывают, что точка лежит на прямой внутри заданной плоскости.':'Два перпендикуляра к опорной прямой имеют общее основание. Их плоскость перпендикулярна этой прямой. Опускаем в ней высоту к следу заданной плоскости: высота перпендикулярна и следу, и опорной прямой, значит, всей заданной плоскости.',[planeCue(planePoints),segmentCue(a,b),segmentCue(point,height.foot,'result'),segmentCue(first.foot,c)]);
       certifyPerpendicular(point,height.foot,planeOf(planePoints));
       return {point:height.foot,height:height.height,steps:combineSteps(first.positionSteps??[],first.steps,second.positionSteps??[],second.steps,height.steps,[step])};
@@ -106,7 +114,7 @@ function divisionProjection(proof:SchoolProof,point:Pt,planePoints:Pt[]):Project
     if(!planePoints.some(p=>p.id===ray.anchor.id)&&!sameNativeFace)continue;
     const previous=projection(proof,ray.other,planePoints);
     if(radIsZero(previous.height.sq)) {
-      const step=proof.step('Вся прямая лежит в плоскости',[`${texPoint(point)}\\in (${planePoints.map(texPoint).join('')}),\\qquad d=0`],'Оба конца определяющего отрезка лежат в плоскости. Поэтому вся прямая, включая её продолжения и заданную точку, лежит в этой плоскости.',[planeCue(planePoints),segmentCue(ray.anchor,ray.other),{kind:'point',at:point.position,label:displayName(point.name),color:'result'}]);
+      const step=proof.step('Вся прямая лежит в плоскости',[`${texPoint(point)}\\in (${texPlane(planePoints)}),\\qquad d=0`],'Оба конца определяющего отрезка лежат в плоскости. Поэтому вся прямая, включая её продолжения и заданную точку, лежит в этой плоскости.',[planeCue(planePoints),segmentCue(ray.anchor,ray.other),{kind:'point',at:point.position,label:displayName(point.name),color:'result'}]);
       return {point,height:{a:point,b:point,sq:ZERO,steps:[]},steps:combineSteps(previous.steps,division.steps,[step])};
     }
     const foot=proof.divide(ray.anchor,previous.point,ray.t,'H');
@@ -176,7 +184,7 @@ function parallelTemplateProjection(proof:SchoolProof,point:Pt,planePoints:Pt[])
     if(nativeIndex>=0){
       const foot=target[nativeIndex],height=proof.length(point,foot);
       const step=proof.step('Высота к основанию',[
-        `${texSegment(point,foot)}\\perp (${planePoints.map(texPoint).join('')}),\\qquad ${texSegment(point,foot)}=${rootValue(height.sq).tex}`,
+        `${texSegment(point,foot)}\\perp (${texPlane(planePoints)}),\\qquad ${texSegment(point,foot)}=${rootValue(height.sq).tex}`,
       ],proof.templateId==='prism'?'Боковое ребро прямой призмы перпендикулярно основанию и равно заданной высоте.':'Ребро прямоугольного параллелепипеда перпендикулярно двум пересекающимся рёбрам противоположной грани, поэтому перпендикулярно всей её плоскости.',[planeCue(planePoints),segmentCue(point,foot,'result')]);
       return {point:foot,height,steps:combineSteps(...targetMembership as SolutionStep[][],givenLength(height),[step])};
     }
@@ -186,7 +194,7 @@ function parallelTemplateProjection(proof:SchoolProof,point:Pt,planePoints:Pt[])
     const cues:Cue[]=[planeCue(source.slice(0,3),'a'),planeCue(target.slice(0,3),'b'),segmentCue(from,to),segmentCue(point,foot,'result'),{kind:'point',at:foot.position,label:displayName(foot.name),color:'result'}];
     const step=proof.step('Расстояние между параллельными плоскостями',[
       `(${source.map(texPoint).join('')})\\parallel (${target.map(texPoint).join('')})`,
-      `${texSegment(point,foot)}\\parallel ${texSegment(from,to)},\\qquad ${texSegment(point,foot)}\\perp (${planePoints.map(texPoint).join('')})`,
+      `${texSegment(point,foot)}\\parallel ${texSegment(from,to)},\\qquad ${texSegment(point,foot)}\\perp (${texPlane(planePoints)})`,
       `${texSegment(point,foot)}=${texSegment(from,to)}=${rootValue(height.sq).tex}`,
     ],'Противоположные грани прямоугольного параллелепипеда или основания прямой призмы параллельны. Через заданную точку проводим прямую, параллельную известному перпендикуляру, до второй плоскости. Перпендикуляры между двумя параллельными плоскостями равны: они образуют противоположные стороны прямоугольника. Это верно и вне самих граней.',cues);
     const steps=combineSteps(membership,...targetMembership as SolutionStep[][],height.steps,[step]);
@@ -211,7 +219,7 @@ function tetrahedronCentreProjection(proof:SchoolProof,point:Pt,base:Pt[]):Proje
     `${texSegment(a,center)}=\\dfrac23${texSegment(a,middle)}`,
   ],`${displayName(middle.name)} — середина стороны ${displayName(b.name)}${displayName(c.name)}. В равностороннем треугольнике медианы являются высотами и серединными перпендикулярами. Их точка пересечения ${displayName(center.name)} — центр описанной окружности; она делит медиану в отношении 2:1 от вершины.`,[planeCue(base),segmentCue(b,c),segmentCue(a,middle),{kind:'point',at:center.position,label:displayName(center.name),color:'aux'}]);
   const perpendicular=proof.step('Высота проходит через центр основания',[
-    `${texSegment(point,a)}=${texSegment(point,b)}=${texSegment(point,c)},\\qquad ${texSegment(point,center)}\\perp (${base.map(texPoint).join('')})`,
+    `${texSegment(point,a)}=${texSegment(point,b)}=${texSegment(point,c)},\\qquad ${texSegment(point,center)}\\perp (${texPlane(base)})`,
   ],'Вершина равноудалена от трёх вершин основания. Её ортогональная проекция на основание тоже равноудалена от них: по теореме Пифагора из равных квадратов наклонных вычитается один квадрат высоты. Такая точка единственна — это центр описанной окружности основания. Поэтому перпендикуляр проходит через построенный центр.',[planeCue(base),segmentCue(point,center,'result'),{kind:'point',at:center.position,label:displayName(center.name),color:'aux'}]);
   const radius=proof.step('Радиус основания по медиане',[
     `${texSegment(a,middle)}^2=${texSegment(a,b)}^2-\\left(\\dfrac{${texSegment(b,c)}}2\\right)^2`,
@@ -264,7 +272,7 @@ function projection(proof: SchoolProof,point: Pt,planePoints: Pt[]): Projection 
     const isBase=(proof.templateId==='prism'||proof.templateId==='pyramid')&&axis==='z';
     if(axis&&(isBox||isBase)&&proof.isNative(point)) {
       const height=proof.length(point,candidate);
-      const step=proof.step('Высота к основанию',[`${texSegment(point,candidate)}\\perp (${planePoints.map(texPoint).join('')}),\\qquad h=${rootValue(height.sq).tex}`],isBox?'В прямоугольном параллелепипеде рёбра, выходящие из вершины, попарно перпендикулярны. Ребро, не лежащее в грани, перпендикулярно двум её пересекающимся рёбрам и всей плоскости грани.':proof.templateId==='pyramid'?'Высота правильной пирамиды перпендикулярна плоскости основания и проходит через его центр по определению фигуры.':'Боковые рёбра правильной призмы перпендикулярны плоскости основания по определению фигуры.',[planeCue(planePoints),segmentCue(point,candidate,'result')]);
+      const step=proof.step('Высота к основанию',[`${texSegment(point,candidate)}\\perp (${texPlane(planePoints)}),\\qquad h=${rootValue(height.sq).tex}`],isBox?'В прямоугольном параллелепипеде рёбра, выходящие из вершины, попарно перпендикулярны. Ребро, не лежащее в грани, перпендикулярно двум её пересекающимся рёбрам и всей плоскости грани.':proof.templateId==='pyramid'?'Высота правильной пирамиды перпендикулярна плоскости основания и проходит через его центр по определению фигуры.':'Боковые рёбра правильной призмы перпендикулярны плоскости основания по определению фигуры.',[planeCue(planePoints),segmentCue(point,candidate,'result')]);
       return {point:candidate,height,steps:combineSteps(givenLength(height),[step])};
     }
   }
@@ -277,7 +285,7 @@ function projection(proof: SchoolProof,point: Pt,planePoints: Pt[]): Projection 
       const height=proof.length(point,candidate);
       const lengths=planePoints.filter(p=>!vEq(p.position,candidate!.position)).map(p=>({p,from:proof.length(point,p),to:proof.length(candidate!,p)}));
       if(!radIsZero(height.sq)&&lengths.every(f=>radEq(radAdd(height.sq,f.to.sq),f.from.sq))) {
-        const step=proof.step(`${texPointName(point)}${texPointName(candidate!)} ⊥ плоскости ${planePoints.map(p=>displayName(p.name)).join('')}`,lengths.map(f=>`${texSegment(point,candidate!)}^2+${texSegment(candidate!,f.p)}^2=${radToTex(height.sq)}+${radToTex(f.to.sq)}=${radToTex(f.from.sq)}=${texSegment(point,f.p)}^2`),'По обратной теореме Пифагора отрезок перпендикулярен прямым из его основания к точкам плоскости. Среди них есть две пересекающиеся прямые, поэтому отрезок перпендикулярен всей плоскости.',[planeCue(planePoints),segmentCue(point,candidate,'result')]);
+        const step=proof.step(`${texPointName(point)}${texPointName(candidate!)} ⊥ плоскости ${polygonPlain(planePoints)}`,lengths.map(f=>`${texSegment(point,candidate!)}^2+${texSegment(candidate!,f.p)}^2=${radToTex(height.sq)}+${radToTex(f.to.sq)}=${radToTex(f.from.sq)}=${texSegment(point,f.p)}^2`),'По обратной теореме Пифагора отрезок перпендикулярен прямым из его основания к точкам плоскости. Среди них есть две пересекающиеся прямые, поэтому отрезок перпендикулярен всей плоскости.',[planeCue(planePoints),segmentCue(point,candidate,'result')]);
         certifyPerpendicular(point,candidate,plane);
         return {point:candidate,height,steps:combineSteps(height.steps,...lengths.flatMap(f=>[f.from.steps,f.to.steps]),[step])};
       }
@@ -292,12 +300,12 @@ function projection(proof: SchoolProof,point: Pt,planePoints: Pt[]): Projection 
   const last=proof.footLine(point,second.foot,translated);
   certifyPerpendicular(point,last.foot,plane);
   if(radIsZero(last.height.sq)) {
-    const step=proof.step('Точка лежит в плоскости',[`${texPoint(point)}\\in (${planePoints.map(texPoint).join('')}),\\qquad d=0`],'Последнее построение показало, что точка лежит на проведённой в заданной плоскости прямой. Поэтому расстояние до плоскости равно нулю.',[planeCue(planePoints),{kind:'point',at:point.position,label:displayName(point.name),color:'result'}]);
+    const step=proof.step('Точка лежит в плоскости',[`${texPoint(point)}\\in (${texPlane(planePoints)}),\\qquad d=0`],'Последнее построение показало, что точка лежит на проведённой в заданной плоскости прямой. Поэтому расстояние до плоскости равно нулю.',[planeCue(planePoints),{kind:'point',at:point.position,label:displayName(point.name),color:'result'}]);
     return {point,height:last.height,steps:combineSteps(first.steps,second.steps,transfer,last.steps,[step])};
   }
   const step=proof.step('Два перпендикуляра к плоскости',[
     `${texSegment(second.foot,translated)}\\parallel ${texSegment(first.foot,c)},\\quad ${texSegment(second.foot,translated)}\\perp ${texSegment(a,b)}`,
-    `${texSegment(point,last.foot)}\\perp ${texSegment(second.foot,translated)},\\quad ${texSegment(point,last.foot)}\\perp (${planePoints.map(texPoint).join('')})`,
+    `${texSegment(point,last.foot)}\\perp ${texSegment(second.foot,translated)},\\quad ${texSegment(point,last.foot)}\\perp (${texPlane(planePoints)})`,
   ],'Через основание первого перпендикуляра проводим в заданной плоскости прямую, перпендикулярную её опорной прямой. Полученная плоскость двух перпендикуляров перпендикулярна опорной прямой. В ней опускаем второй перпендикуляр: он перпендикулярен двум пересекающимся прямым заданной плоскости, значит, является искомой высотой.',[planeCue(planePoints),segmentCue(a,b),segmentCue(second.foot,translated),segmentCue(point,last.foot,'result')]);
   return {point:last.foot,height:last.height,steps:combineSteps(first.steps,second.steps,transfer,last.steps,[step])};
 }
@@ -362,7 +370,8 @@ function heronFactors(squares:readonly Rad[],areaSq:Rad):HeronPairs|null {
   }
   return null;
 }
-function triangleArea(proof: SchoolProof,triangle: Pt[]): Area {
+function triangleArea(proof: SchoolProof,written: Pt[]): Area {
+  const triangle=proof.written(written);
   const axial=pyramidTriangleArea(proof,triangle);if(axial)return axial;
   const [a,b,c]=triangle,named=polygonTitle(triangle);
   const cues: Cue[]=[{kind:'polygon',points:triangle.map(p=>p.position),color:'result',filled:true}];
@@ -458,7 +467,7 @@ function volume(proof: SchoolProof,tetra: Pt[],forbiddenBase?: Pt[],depth=0): Vo
     // A flat tetrahedron says the fourth vertex is in the plane of the other three, rather
     // than measuring `AA`, a height whose two ends are one point, and multiplying by it.
     if(radIsZero(height.height.sq)) {
-      const step=proof.step(`Вершина ${displayName(apex.name)} в плоскости ${base.map(p=>displayName(p.name)).join('')}`,['V=0'],
+      const step=proof.step(`Вершина ${displayName(apex.name)} в плоскости ${polygonPlain(base)}`,['V=0'],
         'Четвёртая вершина лежит в плоскости основания: высота к нему равна нулю, тетраэдр вырождается в плоскую фигуру и его объём равен нулю.',
         [polygonCue(base,'a'),{kind:'point',at:apex.position,label:displayName(apex.name),color:'result'}]);
       return {sq:ZERO,steps:combineSteps(height.steps,[step]),cues:step.cues};
@@ -467,12 +476,12 @@ function volume(proof: SchoolProof,tetra: Pt[],forbiddenBase?: Pt[],depth=0): Vo
     const wholePrism=proof.templateId==='prism'&&proof.vertices.length===6;
     const cues:Cue[]=[...area.cues,segmentCue(apex,height.point,'result')];
     const partition=octaPartition?[proof.step('Разбиение октаэдра',[
-      `S_{${base.map(texPoint).join('')}}=\\dfrac12S_{${centralSquare!.map(texPoint).join('')}}`,
+      `S_{${texPlane(base)}}=\\dfrac12S_{${centralSquare!.map(texPoint).join('')}}`,
       'V=\\dfrac12V_1=\\dfrac14V_0',
     ],'Квадратное сечение через четыре вершины делит правильный октаэдр объёма V₀ на две равные квадратные пирамиды объёма V₁, а диагональ квадрата делит основание каждой пополам. При общей высоте объёмы относятся как площади оснований.',[...cues,{kind:'polygon',points:centralSquare!.map(p=>p.position),color:'aux'}])]:[];
     const step=proof.step(wholePrism?'Призма и пирамида с общим основанием':'Объём через основание фигуры',[
-      ...(wholePrism?[`V_0=S_{${base.map(texPoint).join('')}}\\cdot ${texSegment(apex,height.point)}`]:[]),
-      `V=\\dfrac13 S_{${base.map(texPoint).join('')}}\\cdot ${texSegment(apex,height.point)}`,
+      ...(wholePrism?[`V_0=S_{${texPlane(base)}}\\cdot ${texSegment(apex,height.point)}`]:[]),
+      `V=\\dfrac13 S_{${texPlane(base)}}\\cdot ${texSegment(apex,height.point)}`,
       `V=\\dfrac13\\cdot ${valueInContextTex(rootValue(area.sq), 'factor')}\\cdot ${valueInContextTex(rootValue(height.height.sq), 'factor')}=${rootValue(sq).tex}`,
       ...(wholePrism?['V=\\dfrac13V_0']:[]),
     ],wholePrism?'Обозначим объём призмы через V₀. Основание тетраэдра совпадает с основанием треугольной призмы. Их высоты равны расстоянию между основаниями призмы. Объём призмы равен Sh, а пирамиды с тем же основанием и высотой — Sh/3.':octaPartition?'Основание выбранного тетраэдра — половина центрального квадратного сечения октаэдра. Используем уже найденную перпендикулярную высоту; объём равен трети произведения площади этого основания на высоту.':'Берём основание в плоскости грани фигуры и уже известную перпендикулярную высоту. Объём пирамиды равен трети произведения площади основания на эту высоту.',cues);
@@ -519,7 +528,7 @@ function volume(proof: SchoolProof,tetra: Pt[],forbiddenBase?: Pt[],depth=0): Vo
        * class needs to read is that the fourth vertex lies in the plane of the other three.
        */
       if(radIsZero(flat.height.sq)) {
-        const named=base.map(p=>displayName(p.name)).join('');
+        const named=polygonPlain(base);
         const step=proof.step(`Вершина ${displayName(apex.name)} в плоскости ${named}`,['V=0'],
           'Четвёртая вершина лежит в плоскости основания: высота к нему равна нулю, тетраэдр вырождается в плоскую фигуру и его объём равен нулю.',
           [polygonCue(base,'a'),{kind:'point',at:apex.position,label:displayName(apex.name),color:'result'}]);
@@ -533,8 +542,8 @@ function volume(proof: SchoolProof,tetra: Pt[],forbiddenBase?: Pt[],depth=0): Vo
       // The step names the pyramid it measures and the base it measures it from: «Объём
       // через известную высоту» stands over one of two volume steps of the same solution
       // and says which neither of them is about.
-      const step=proof.step(`Объём пирамиды ${texPointName(apex)}${base.map(p=>displayName(p.name)).join('')} через основание ${base.map(p=>displayName(p.name)).join('')}`,[
-        `V=\\dfrac13 S_{${base.map(texPoint).join('')}}\\cdot ${texSegment(apex,height.point)}`,
+      const step=proof.step(`Объём пирамиды ${texPointName(apex)}${polygonPlain(base)} через основание ${polygonPlain(base)}`,[
+        `V=\\dfrac13 S_{${texPlane(base)}}\\cdot ${texSegment(apex,height.point)}`,
       `V=\\dfrac13\\cdot ${valueInContextTex(rootValue(area.sq), 'factor')}\\cdot ${valueInContextTex(rootValue(height.height.sq), 'factor')}=${rootValue(sq).tex}`,
       ],forbiddenBase?'Выбрано другое основание тетраэдра. Его площадь и соответствующая высота найдены независимо от искомого расстояния; поэтому объём не использует искомую величину.':'Объём тетраэдра равен трети произведения площади основания на перпендикулярную этому основанию высоту.',cues);
       const result={sq,steps:combineSteps(area.steps,height.steps,[step]),cues,supportingHeightSq:height.height.sq};
@@ -1209,7 +1218,7 @@ function sectionSolution(proof:SchoolProof,input:SolveInput):Solution {
   const selected=input.slots.plane,plane=planeOf(selected),cut=crossSection(input.faces??[],plane);
   if(!cut.ok)throw new SchoolProofError(cut.error);
   if(cut.section.kind!=='polygon')throw new SchoolProofError(`Плоскость касается многогранника ${cut.section.kind==='point'?'в точке':'по ребру'}: невырожденного многоугольника нет. Для объяснения этого случая выберите координатно-векторный метод.`);
-  const polygon=cut.section.polygon;
+  const polygon=sectionInNamedOrder(cut.section.polygon,input.planeNames);
   const vertices=proof.vertices;
   const ratios=[radMulRat(radFromInt(1),rat(1n,2n)),...selected.flatMap(p=>{const d=proof.divisionOf(p);return d?[d.t,radSub(radFromInt(1),d.t)]:[];})];
   /*
@@ -1244,7 +1253,7 @@ function sectionSolution(proof:SchoolProof,input:SolveInput):Solution {
         const result=radMul(square(t),area.value);
         const step=proof.step('Параллельное сечение пирамиды',[
           ...points.map(p=>`\\dfrac{${texSegment(apex,p)}}{${texSegment(apex,fromApex(p)!.base)}}=${radToTex(t)}`),
-          `S_{${points.map(texPoint).join('')}}=${valueInContextTex(square(t), 'factor')}\\,S_{${base.map(texPoint).join('')}}`,
+          `S_{${points.map(texPoint).join('')}}=${valueInContextTex(square(t), 'factor')}\\,S_{${texPlane(base)}}`,
           `S_{${points.map(texPoint).join('')}}=${productSubstitutionTex([square(t),area.value])}=${radToTex(result)}`,
         ],'На всех боковых рёбрах откладываем одну долю от вершины. По обратной теореме о пропорциональных отрезках стороны сечения параллельны сторонам основания; две пересекающиеся из них задают плоскость, параллельную основанию. Сечение подобно основанию, площади — как квадрат коэффициента подобия.',[{kind:'polygon',points:base.map(p=>p.position),color:'aux'},{kind:'polygon',points:polygon,color:'result',filled:true}]);
         return solution(getTaskSpec('section').title,combineSteps(area.steps,[step]),`S = ${lengthAnswer(rootValue(square(result)))}`,[{kind:'polygon',points:polygon,color:'result',filled:true}]);
@@ -1392,8 +1401,10 @@ interface SolidReading extends SolidFaces {
   apex: Pt;
 }
 
-const polygonName=(points:Pt[]):string=>abbreviatedName(points.map(texPoint));
-const polygonPlain=(points:Pt[]):string=>points.map(p=>displayName(p.name)).join('');
+// A polygon is written in the order the task names it when it names it (`SchoolProof.written`); `lastProof` is the solution in progress.
+const polygonName=(points:Pt[]):string=>abbreviatedName((lastProof?.written(points)??points).map(texPoint));
+const texPlane=(points:Pt[]):string=>(lastProof?.written(points)??points).map(texPoint).join('');
+const polygonPlain=(points:Pt[]):string=>(lastProof?.written(points)??points).map(p=>displayName(p.name)).join('');
 const polygonCue=(points:Pt[],color:Cue['color']='a'):Cue=>({kind:'polygon',points:points.map(p=>p.position),color});
 const faceCount=(shape:SolidFaces):number=>shape.groups.reduce((count,group)=>count+group.members.length,0);
 
@@ -1592,7 +1603,7 @@ function skewVolumeSteps(proof:SchoolProof,line1:[Pt,Pt],line2:[Pt,Pt],translate
   if(!perpendicular)throw new SchoolProofError('Перпендикуляр к построенной плоскости не определён.');
   const foot=proof.addPoint(perpendicular,'P');
   certifyPerpendicular(c,foot,plane);
-  const baseTex=base.map(texPoint).join(''),faceTex=face.map(texPoint).join('');
+  const baseTex=texPlane(base),faceTex=face.map(texPoint).join('');
   const basePlain=polygonPlain(base),facePlain=polygonPlain(face);
   const height:Cue[]=[{kind:'segment',from:c.position,to:foot.position,color:'result',label:'d'},{kind:'point',at:foot.position,label:displayName(foot.name),color:'aux'}];
   const sine=rootValue(sinSq),area=rootValue(radMulRat(radMul(radMul(abSq,cdSq),sinSq),rat(1n,4n)));
@@ -1638,21 +1649,19 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
   if(kind==='plane-equation')throw new SchoolProofError('Уравнение плоскости записывается в системе координат. Для этой задачи выберите координатно-векторный метод.');
   if(kind==='construct-section'||kind==='construct-parallel-sections'||kind==='construct-parallel-line'||kind==='construct-projection')throw new SchoolProofError('Геометрический метод не решает задачи на построение: он находит длины и углы. '+otherMethodsSentence(kind,'synthetic'));
   /*
-   * A polyhedron on chosen points has no figure in the school proof to argue on: the proof's
-   * constructor reads the scene's template, and the object's volume, surface and kind are
-   * found from the coordinates of its vertices (D-001). Refused before anything is built.
+   * A polyhedron on chosen points is argued on the figure its points are built on
+   * (`pointBodySchool.ts`): the hull is stated, the edges are segments, parts and midlines of
+   * the figure. The figure's own kind is its definition, and the volume argument answers two
+   * kinds of distance only; both are refused before anything is built.
    */
-  if(kind==='polyhedron-kind')throw new SchoolProofError((method==='volume'?'Метод объёмов':'Геометрический метод')+' не определяет вид многогранника: его находят по координатам вершин. '+otherMethodsSentence(kind,method));
-  {
+  if(kind==='polyhedron-kind'||kind==='solid-volume'||kind==='solid-surface-area') {
     const target=input.targets?.[kind];
-    if((kind==='solid-volume'||kind==='solid-surface-area')&&target!==undefined&&isPolyhedronId(target))
-      throw new SchoolProofError('Этот метод не находит объём и площадь многогранника на выбранных точках: их считают по координатам вершин. Выберите координатно-векторный метод.');
+    const onPoints=target!==undefined&&isPolyhedronId(target);
+    if(kind==='polyhedron-kind'&&(method==='volume'||!onPoints))throw new SchoolProofError((method==='volume'?'Метод объёмов':'Геометрический метод')+(method==='volume'?' не определяет вид многогранника: его находят по координатам вершин. ':' определяет вид многогранника на выбранных точках, а вид самой фигуры задан её построением. ')+otherMethodsSentence(kind,method));
+    if(onPoints&&method==='volume')throw new SchoolProofError('Этот метод не находит объём и площадь многогранника на выбранных точках: их считают по координатам вершин. Выберите координатно-векторный метод.');
+    if(onPoints)return pointBodySolution(kind,input,target);
   }
   if(kind==='section-kind')throw new SchoolProofError('Геометрический метод не определяет вид сечения: параллельность и равенство его сторон он из условия не выводит. '+otherMethodsSentence(kind,'synthetic'));
-  if(kind==='segment-plane-ratio'||kind==='segment-plane-length')throw new SchoolProofError('Геометрический метод не находит, где плоскость пересекает отрезок: для этого нужно параллельное проектирование, а его в этом методе нет. '+otherMethodsSentence(kind,'synthetic'));
-  // The concurrency of three segments has no school argument yet: medians and bimedians need midline chains.
-  if(kind==='prove-segments-concurrent')throw new SchoolProofError('Геометрический метод не доказывает, что три отрезка пересекаются в одной точке: школьного вывода для этого пока нет. '+otherMethodsSentence(kind,'synthetic'));
-  if(kind==='lines-position')throw new SchoolProofError('Геометрический метод не определяет взаимное расположение прямых: он находит длины и углы, а параллельность и скрещивание не доказывает. '+otherMethodsSentence(kind,'synthetic'));
   /*
    * A round body wears the same task kind and is answered by its own formula: there is
    * nothing for a school proof to add, and saying so is not the polyhedron's limit (D-069).
@@ -1667,7 +1676,7 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
     throw new SchoolProofError(kind==='section'
       ?'Площадь сечения круглого тела находится по формулам самого тела: школьное построение сечения здесь поддерживает только многогранники. Выберите доступный метод в списке.'
       :'Для круглого тела используется его формула объёма или площади поверхности. Выберите доступный метод в списке.');
-  if(method==='volume'&&!KIND_METHODS[kind].includes('volume'))throw new SchoolProofError('Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. '+(hasOriginalRefusals(kind)?'Для этой задачи выберите геометрический или координатно-векторный метод.':otherMethodsSentence(kind,'volume')));
+  if(method==='volume'&&!KIND_METHODS[kind].includes('volume'))throw new SchoolProofError('Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. '+(hasOriginalRefusals(kind)&&!KIND_METHODS[kind].includes('traces')?'Для этой задачи выберите геометрический или координатно-векторный метод.':otherMethodsSentence(kind,'volume')));
   /*
    * The synthetic section argument proves each new corner coplanar with three given points
    * by ratios on edges; a premise «α ∥ SC» needs the line–plane criterion and another corner
@@ -1675,10 +1684,22 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
    * the area it adds the other two methods already give.
    */
   if(kind==='section'&&parallelPlaneSlot(input,'plane'))throw new SchoolProofError('Геометрический метод строит сечение по трём точкам. Для плоскости, заданной параллельностью, выберите метод следов или координатно-векторный.');
-  const proof=new SchoolProof(input.scene,input.allPoints,allCandidates?undefined:new Set(Object.values(input.slots).flat().map(p=>p.id)));
+  /*
+   * The stage-4 bodies have no school argument in general (D-091); three bounded similarity
+   * patterns are answered on them (`similarityBodySchool.ts`), the rest keeps its refusal.
+   */
+  if((kind==='triangle-area'||kind==='tetrahedron-volume')&&input.scene?.template&&(GENERAL_PROOF_TEMPLATES as readonly string[]).includes(input.scene.template.id)) {
+    const built=similarityBodySolution(kind,input);
+    lastProof=built.proof;
+    return built.solution;
+  }
+  const proof=new SchoolProof(input.scene,input.allPoints,allCandidates?undefined:new Set(Object.values(input.slots).flat().map(p=>p.id)),input.planeNames);
   lastProof=proof;
   const s=input.slots;
+  if(kind==='segment-plane-ratio'||kind==='segment-plane-length')return solveSegmentPlaneSchool(kind,proof,input);
   if(isParallelClaimKind(kind))return claimProof(kind,proof,input).solution;
+  if(kind==='lines-position')return linesPositionSolution(proof,input);
+  if(kind==='prove-segments-concurrent')return concurrencySolution(proof,input);
   if(kind==='solid-volume')return solidVolumeSolution(proof,input);
   if(kind==='solid-surface-area')return solidSurfaceSolution(proof,input);
   if(kind==='angle-lines') {
@@ -1691,7 +1712,24 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
     return solution(getTaskSpec(kind).title,combineSteps(fact.steps,[conclusion]),`${texSegment(a,b)} = ${lengthAnswer(rootValue(fact.sq))}`,cues);
   }
   if(kind==='segment-ratio') {
-    const [p,q]=s.s1,[c,m]=s.s2,one=proof.length(p,q),two=proof.length(c,m);
+    const [p,q]=s.s1,[c,m]=s.s2;
+    let one:ReturnType<typeof proof.length>,two:ReturnType<typeof proof.length>;
+    try{one=proof.length(p,q);two=proof.length(c,m);}
+    catch(error){
+      // A ratio over a point a construction built has no length the figure gives: the textbook argues it in a plane.
+      if(!(error instanceof SchoolProofError))throw error;
+      let meeting:MeetingRatio;
+      try{meeting=meetingRatio(proof,input,[p,q],[c,m]);}
+      catch(refusal){
+        if(!(refusal instanceof SchoolProofError))throw refusal;
+        // Two parallel segments on lines a construction built: the textbook projects one onto the other's face (§8 пр. 5).
+        const projected=projectionRatio(proof,input,[p,q],[c,m]);
+        if(projected)return projected;
+        throw error;
+      }
+      const value:ExactOrApprox={exact:meeting.value,tex:radToTex(meeting.value),approx:radToNumber(meeting.value)};
+      return solution(getTaskSpec(kind).title,meeting.steps,ratioAnswerTex(texSegment(p,q),texSegment(c,m),value),meeting.cues);
+    }
     const value=divideRoots(rootValue(one.sq),rootValue(two.sq)),cues=[segmentCue(p,q,'a'),segmentCue(c,m,'b')];
     const conclusion=proof.step('Отношение длин',[`\\dfrac{${texSegment(p,q)}}{${texSegment(c,m)}}=\\dfrac{${rootValue(one.sq).tex}}{${rootValue(two.sq).tex}}=${value.tex}`],'Обе длины найдены школьными теоремами; отношение — их частное.',cues);
     return solution(getTaskSpec(kind).title,combineSteps(one.steps,two.steps,[conclusion]),ratioAnswerTex(texSegment(p,q),texSegment(c,m),value),cues);
@@ -1733,8 +1771,8 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
       if(!independent)throw new SchoolProofError('Высота, на которой держится объём, равна искомому расстоянию: ответ стоял бы в решении раньше, чем метод его выводит, и независимости, ради которой берут другое основание, здесь нет. Выберите геометрический метод.');
       const foot=footOnPlane(point.position,planeOf(base));
       const cues:Cue[]=[planeCue(base),...(foot?[{kind:'segment' as const,from:point.position,to:foot,color:'result' as const,label:'d'}]:[])];
-      const step=proof.step(`Тот же объём с основанием ${base.map(p=>displayName(p.name)).join('')}`,[
-        `V=\\dfrac13 S_{${base.map(texPoint).join('')}}\\,d,\\qquad d=\\dfrac{3V}{S_{${base.map(texPoint).join('')}}}`,
+      const step=proof.step(`Тот же объём с основанием ${polygonPlain(base)}`,[
+        `V=\\dfrac13 S_{${texPlane(base)}}\\,d,\\qquad d=\\dfrac{3V}{S_{${texPlane(base)}}}`,
         `d=${ratioSubstitutionTex([radFromInt(3),rootValue(v.sq)],rootValue(area.sq))}=${rootValue(squared).tex}`,
       ],'Объём одного и того же тетраэдра не зависит от выбора основания. Теперь берём основание в заданной плоскости и выражаем искомую высоту.',cues);
       return solution(getTaskSpec(kind).title,combineSteps(independent.steps,area.steps,[step]),`d = ${lengthAnswer(rootValue(squared))}`,cues);
@@ -1917,12 +1955,24 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
     const translated=proof.translate(a,c,d,'K'),transfer=proof.translationStep(a,c,d,translated);
     const base=[a,b,translated],height=projection(proof,c,base);
     const step=proof.step('Плоскость, параллельная второй прямой',[
-      `${texSegment(c,d)}\\parallel (${base.map(texPoint).join('')}),\\qquad d=${rootValue(height.height.sq).tex}`,
+      `${texSegment(c,d)}\\parallel (${texPlane(base)}),\\qquad d=${rootValue(height.height.sq).tex}`,
     ],'Плоскость содержит первую прямую и прямую, параллельную второй. Проекция второй прямой пересекает первую, поскольку их направления не параллельны. Через точку пересечения проходит общий перпендикуляр исходных прямых. Его длина равна расстоянию от второй прямой до построенной плоскости.',[planeCue(base),segmentCue(a,b,'a'),segmentCue(c,d,'b'),segmentCue(c,height.point,'result')]);
     return solution(getTaskSpec(kind).title,combineSteps(transfer,height.steps,[step]),`d = ${lengthAnswer(rootValue(height.height.sq))}`,step.cues);
   }
   if(kind==='section')return sectionSolution(proof,input);
   throw new SchoolProofError('Для этого вида задачи выбранный школьный метод пока недоступен.');
+}
+
+/** The kind, the volume or the surface of the polyhedron on points `id`, argued on its figure. */
+function pointBodySolution(kind:'polyhedron-kind'|'solid-volume'|'solid-surface-area',input:SolveInput,id:string):Solution {
+  const found=input.polyhedra?.find(candidate=>candidate.id===id);
+  if(!found)throw new SchoolProofError('Выбранный многогранник больше не существует');
+  if(found.error!==null)throw new SchoolProofError(found.error);
+  const proof=new SchoolProof(input.scene,input.allPoints,new Set(found.refs),input.planeNames);
+  lastProof=proof;
+  const context=pointBodyContext(proof,input);
+  if(kind==='polyhedron-kind')return pointBodyKind(context,input,found);
+  return kind==='solid-volume'?pointBodyVolume(context,input,found):pointBodySurface(context,input,found);
 }
 
 export function solveSchool(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMethod,'coordinate'>):SolveOutcome {

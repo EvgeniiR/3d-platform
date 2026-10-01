@@ -11,7 +11,7 @@ import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { SchoolProof } from './schoolProof';
 import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
 import { solve, type SolveInput } from './solvers';
-import { getTaskSpec, type Cue, type Pt, type SolutionMethod, type SolutionStep, type TaskKind } from './types';
+import { answerKey, getTaskSpec, type Cue, type Pt, type SolutionMethod, type SolutionStep, type TaskKind } from './types';
 import { slotIds, type SlotValue } from './types';
 
 function inputFor(id: string): {kind:typeof LIBRARY[number]['kind'];input:SolveInput} {
@@ -228,7 +228,7 @@ describe('school proof parameter invariants',()=>{
     expect(lengths).toBeGreaterThan(80);
     expect(ratios).toBeGreaterThan(620);
   });
-  it('proves four claims by the school criteria and refuses the concurrency of segments, offering the coordinate proof',()=>{
+  it('proves the five claims by the school criteria',()=>{
     const built=sceneFromTemplate('cube',{a:'4'});if(!built.ok)throw new Error(built.error);
     const claims:[TaskKind,Record<string,string[]>,string][]=[
       ['prove-lines-parallel',{l1:['A','B'],l2:['D','C']},'lines-parallel-conclusion'],
@@ -245,11 +245,15 @@ describe('school proof parameter invariants',()=>{
       expect(school.solution.answerText,kind).toBe(coordinate.solution.answerText);
       expect(school.solution.steps.flatMap(step=>step.lines).join(' '),kind).not.toMatch(/\\vec|\\overrightarrow|\\begin\{vmatrix\}/);
     }
+    // The diagonals of a cube: two diagonal sections are parallelograms whose diagonals bisect each other.
     const fields={s1:['A','C1'],s2:['B','D1'],s3:['C','A1']};
-    const refused=solve('prove-segments-concurrent',{...sceneInput(built.scene,fields),method:'synthetic'});
-    expect(refused.ok).toBe(false);
-    if(!refused.ok)expect(refused.error).toBe('Геометрический метод не доказывает, что три отрезка пересекаются в одной точке: школьного вывода для этого пока нет. Выберите координатно-векторный метод.');
-    expect(solve('prove-segments-concurrent',{...sceneInput(built.scene,fields),method:'coordinate'}).ok).toBe(true);
+    const school=solve('prove-segments-concurrent',{...sceneInput(built.scene,fields),method:'synthetic'});
+    const coordinate=solve('prove-segments-concurrent',{...sceneInput(built.scene,fields),method:'coordinate'});
+    expect(school.ok,school.ok?'':school.error).toBe(true);
+    expect(coordinate.ok).toBe(true);
+    if(!school.ok||!coordinate.ok)return;
+    expect(answerKey(school.solution)).toBe(answerKey(coordinate.solution));
+    expect(school.solution.steps.map(step=>step.title)).toEqual(['Точка пересечения AC₁ и BD₁','Диагонали параллелограмма ABC₁D₁','Точка пересечения AC₁ и CA₁','Диагонали параллелограмма ACC₁A₁','Три отрезка проходят через точку K']);
   });
   it('never takes a claimed parallelism of planes as its own premise',()=>{
     // A cube's opposite faces are the claim of §9 пр. 1, and a prism's bases are parallel by definition —
@@ -272,13 +276,12 @@ describe('school proof parameter invariants',()=>{
   it('refuses the arguments a kind does not have, naming the ones it does',()=>{
     const built=sceneFromTemplate('cube',{a:'4'});if(!built.ok)throw new Error(built.error);
     const lines=sceneInput(built.scene,{l1:['A','B'],l2:['C','C1']});
-    const geometric=solve('lines-position',{...lines,method:'synthetic'});
-    expect(geometric.ok).toBe(false);
-    if(!geometric.ok)expect(geometric.error).toMatch(/^Геометрический метод не определяет взаимное расположение прямых: .* Выберите координатно-векторный метод\.$/);
+    // The geometric method answers the mutual position of lines since stage 7; only the trace and volume arguments refuse it.
+    expect(solve('lines-position',{...lines,method:'synthetic'}).ok).toBe(true);
     for(const method of ['traces','volume'] as const) {
       const refused=solve('lines-position',{...lines,method});
       expect(refused.ok,method).toBe(false);
-      if(!refused.ok)expect(refused.error,method).toMatch(/Выберите координатно-векторный метод\.$/);
+      if(!refused.ok)expect(refused.error,method).toMatch(/Выберите геометрический или координатно-векторный метод\.$/);
     }
     const segment=sceneInput(built.scene,{segment:['A','C1']});
     const traces=solve('segment-length',{...segment,method:'traces'});

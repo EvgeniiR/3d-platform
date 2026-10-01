@@ -44,9 +44,11 @@ import { rat } from '../math/rational';
 import { type V3, vCross, vDot, vEq, vIsZero, vParallel, vSub } from '../math/vec3';
 import { parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, type FigureReading } from './figureParallels';
 import { planeOfSlot } from './givenPlane';
+import { nameLabel } from './helpers';
 import { otherMethodsSentence } from './methodSupport';
 import { SchoolProof, SchoolProofError, combineSteps, segmentCue, texPoint } from './schoolProof';
 import type { SolveInput } from './solvers';
+import { standardSections } from './standardSections';
 import type { Cue, Pt, Solution, SolutionStep, TaskKind } from './types';
 
 /** A fact a school proof asserts, in terms a test can check exactly. */
@@ -60,7 +62,9 @@ export type ProofFact =
   | { kind: 'on-line'; point: Pt; a: Pt; b: Pt }
   | { kind: 'not-on-line'; point: Pt; a: Pt; b: Pt }
   /** A premise, never a conclusion: the bases of a prism. */
-  | { kind: 'planes-parallel'; first: Pt[]; second: Pt[] };
+  | { kind: 'planes-parallel'; first: Pt[]; second: Pt[] }
+  /** The segments AB and CD of one plane meet, and their lines are not parallel: the chords of a convex face. */
+  | { kind: 'chords-meet'; a: Pt; b: Pt; c: Pt; d: Pt };
 
 /** The kinds this engine proves; the concurrency of three segments stays coordinate only. */
 export type ParallelClaimKind = 'prove-lines-parallel' | 'prove-line-plane-parallel' | 'prove-planes-parallel' | 'prove-lines-skew';
@@ -70,7 +74,7 @@ export function isParallelClaimKind(kind: TaskKind): kind is ParallelClaimKind {
 }
 
 /** The steps that prove something and the facts those steps assert. */
-interface Derivation { steps: SolutionStep[]; facts: ProofFact[] }
+export interface Derivation { steps: SolutionStep[]; facts: ProofFact[] }
 
 const NONE: Derivation = { steps: [], facts: [] };
 
@@ -132,7 +136,7 @@ const names = (points: readonly Pt[]): string => points.map(name).join('');
 const tex = (points: readonly Pt[]): string => points.map(texPoint).join('');
 
 /** A plane the argument talks about: by its points, as the class names it. */
-interface PlaneRef {
+export interface PlaneRef {
   /** Its points; the first three are not collinear. A face lists all its vertices in order. */
   pts: Pt[];
   key: string;
@@ -152,7 +156,7 @@ const samePlane = (p: PlaneRef, q: PlaneRef): boolean => vIsZero(vCross(p.normal
 const planeTex = (plane: PlaneRef): string => `(${tex(plane.pts)})`;
 const planeName = (plane: PlaneRef): string => names(plane.pts);
 
-function planeCue(plane: PlaneRef, color: Cue['color'] = 'aux'): Cue {
+export function planeCue(plane: PlaneRef, color: Cue['color'] = 'aux'): Cue {
   const exact = planeFromPoints(plane.pts[0].position, plane.pts[1].position, plane.pts[2].position)!;
   return { kind: 'plane', plane: exact, outline: plane.pts.map((p) => p.position), label: planeName(plane), color };
 }
@@ -173,7 +177,21 @@ function holds(fact: ProofFact): boolean {
       const two = planeRef(fact.second);
       return vIsZero(vCross(one.normal, two.normal)) && !onPlane(two.pts[0], one);
     }
+    case 'chords-meet': return chordsMeet(fact.a, fact.b, fact.c, fact.d);
   }
+}
+
+/**
+ * The segments AB and CD lie in one plane, their lines are not parallel, and each segment has
+ * the other's line cut by its ends (a touch at an end counts): so they have a common point.
+ */
+function chordsMeet(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const u = sub(b, a);
+  const w = sub(d, c);
+  const normal = vCross(u, w);
+  if (vIsZero(normal) || !radIsZero(vDot(sub(c, a), normal))) return false;
+  const side = (from: Pt, along: V3, x: Pt): number => radSign(vDot(vCross(along, sub(x, from)), normal));
+  return side(a, u, c) * side(a, u, d) <= 0 && side(c, w, a) * side(c, w, b) <= 0;
 }
 
 /** One segment of the translation graph, directed: the vector from `p` to `q`. */
@@ -264,6 +282,17 @@ export class ParallelEngine {
   /** The faces containing the line AB, as planes. */
   facesContaining(a: Pt, b: Pt): PlaneRef[] {
     return this.faces.filter((face) => onPlane(a, face) && onPlane(b, face));
+  }
+
+  /**
+   * The figure's diagonal sections (`standardSections`) as planes of the argument, each with the
+   * school reason that it is one. The corners are the figure's own vertices, written in the
+   * textbook's order: «BDD₁B₁», «ABC₁D₁», «SBD».
+   */
+  diagonalSections(): { plane: PlaneRef; reason: string }[] {
+    const labels = this.proof.vertices.map((p) => nameLabel(p.name));
+    return standardSections(this.figure, this.faces.map((face) => face.pts.map((p) => p.position)), (index) => labels[index])
+      .map((section) => ({ plane: planeRef(section.indices.map((index) => this.proof.vertices[index])), reason: section.reason }));
   }
 
   /** The faces of the figure that contain `x`, by position. */
@@ -379,6 +408,32 @@ export class ParallelEngine {
       }
       return shortest(options);
     });
+  }
+
+  /**
+   * The faces of the figure parallel to `plane` when `plane` is a face, each with the proof that
+   * `plane` is that face and whether the pair is parallel by the figure's definition (the bases
+   * of a prism) or has to be proved (the opposite faces of a box or a cube, the opposite side
+   * faces of a regular prism with an even base).
+   */
+  parallelFaces(plane: PlaneRef): { own: PlaneRef; other: PlaneRef; proof: Derivation; byDefinition: boolean }[] {
+    const id = this.figure.templateId;
+    if (id !== 'prism' && id !== 'cube' && id !== 'box') return [];
+    const face = this.faceOf(plane);
+    if (!face) return [];
+    const at = (indices: number[]): PlaneRef | undefined => this.faces.find((f) => f.pts.length === indices.length && indices.every((i) => f.pts.some((p) => p.id === this.proof.vertices[i].id)));
+    const out: { own: PlaneRef; other: PlaneRef; proof: Derivation; byDefinition: boolean }[] = [];
+    for (const [one, two] of parallelFaceIndices(id, this.proof.vertices.length, true)) {
+      const first = at(one);
+      const second = at(two);
+      if (!first || !second) continue;
+      // Only the bases of a prism are parallel by its definition; the opposite side faces of an even one are proved.
+      const byDefinition = id === 'prism' && parallelFacesReason(this.figure, one) === 'основания призмы';
+      for (const [own, other] of [[first, second], [second, first]]) {
+        if (samePlane(own, face.face)) out.push({ own, other, proof: face.proof, byDefinition });
+      }
+    }
+    return out;
   }
 
   /** A point of one base of a prism is off the other: the bases are parallel by definition. */
@@ -713,6 +768,20 @@ export class ParallelEngine {
     [{ kind: 'translation', a: p, b: q, c: r, d: s }, { kind: 'translation', a: p, b: r, c: q, d: s }, { kind: 'parallel', a: p, b: r, c: q, d: s }], [premise, ...(apart ? [apart] : [])]);
   }
 
+  /**
+   * The quadrilateral with these corners, in order, is a parallelogram: two opposite sides equal,
+   * parallel and equally directed by the figure's definition or a lemma, on different lines.
+   */
+  parallelogram(corners: Pt[]): Derivation | null {
+    if (corners.length !== 4) return null;
+    for (let k = 0; k < 4; k += 1) {
+      const [p, q, s, r] = [0, 1, 2, 3].map((i) => corners[(k + i) % 4]);
+      const found = this.translationPath(p, q, r, s);
+      if (found?.distinct) return this.parallelogramStep(p, q, s, r, found.proof);
+    }
+    return null;
+  }
+
   /** B − A = D − C through the graph: one fact, or a chain of them read by the theorem on three parallel lines. */
   private translationPath(a: Pt, b: Pt, c: Pt, d: Pt): { proof: Derivation; distinct: boolean } | null {
     const graph = this.translations();
@@ -996,7 +1065,11 @@ export function claimProof(kind: ParallelClaimKind, proof: SchoolProof, input: S
     case 'prove-lines-parallel': return linesParallel(engine, points('l1'), points('l2'));
     case 'prove-line-plane-parallel': {
       const { plane, display } = claimPlane(kind, engine, input, 'plane');
-      return linePlane(engine, points('line'), plane, display);
+      // The school method first tries with the task's own points (`solveSchool`); the parallel-plane
+      // route waits for the pass that sees every point, so a parallel line of criterion-7 that needs
+      // an auxiliary point of the scene is found before it.
+      const complete = (input.allPoints ?? []).every((p) => proof.points.some((q) => q.id === p.id));
+      return linePlane(engine, points('line'), plane, display, complete);
     }
     case 'prove-planes-parallel': {
       const one = claimPlane(kind, engine, input, 'plane1');
@@ -1014,7 +1087,7 @@ function finish(question: string, answerText: string, answerTex: string, proof: 
   };
 }
 
-function linesParallel(engine: ParallelEngine, [a, b]: Pt[], [c, d]: Pt[]): ClaimProof {
+export function linesParallel(engine: ParallelEngine, [a, b]: Pt[], [c, d]: Pt[]): ClaimProof {
   const first = names([a, b]);
   const second = names([c, d]);
   const found = engine.parallel(a, b, c, d);
@@ -1049,7 +1122,7 @@ function pointsIn(engine: ParallelEngine, plane: PlaneRef): { point: Pt; proof: 
   return out;
 }
 
-function linePlane(engine: ParallelEngine, [m, n]: Pt[], alpha: PlaneRef, display: string): ClaimProof {
+function linePlane(engine: ParallelEngine, [m, n]: Pt[], alpha: PlaneRef, display: string, complete: boolean): ClaimProof {
   const kind = 'prove-line-plane-parallel';
   const line = names([m, n]);
   const inside = pointsIn(engine, alpha);
@@ -1064,13 +1137,19 @@ function linePlane(engine: ParallelEngine, [m, n]: Pt[], alpha: PlaneRef, displa
       if (!best || proof.steps.length < best.proof.steps.length) best = { p: p.point, q: q.point, proof };
     }
   }
-  if (!best) refuse(kind, `Геометрический метод не доказывает параллельность прямой ${line} и плоскости ${display}: в этой плоскости он не нашёл прямую, параллельную ${line} по свойствам фигуры и условию.`);
-  const offM = engine.notInPlane(m, alpha);
-  const offN = engine.notInPlane(n, alpha);
+  const refusal = (what: string): never => refuse(kind, `Геометрический метод не доказывает параллельность прямой ${line} и плоскости ${display}: ${what}`);
+  const offM = best ? engine.notInPlane(m, alpha) : null;
+  const offN = best ? engine.notInPlane(n, alpha) : null;
   const off = shortest([offM, offN]);
-  if (!off) refuse(kind, `Геометрический метод не доказывает параллельность прямой ${line} и плоскости ${display}: он не вывел, что прямая не лежит в этой плоскости.`);
+  if (!best || !off) {
+    // The criterion of §7 found no parallel line in the plane: the line may lie in a plane parallel to it.
+    const inParallel = complete ? lineInParallelPlane(engine, [m, n], alpha, display) : null;
+    if (inParallel) return inParallel;
+    if (!best) refusal(`в этой плоскости он не нашёл прямую, параллельную ${line} по свойствам фигуры и условию.`);
+    refusal('он не вывел, что прямая не лежит в этой плоскости.');
+  }
   const outside = off === offM ? m : n;
-  const { p, q } = best;
+  const { p, q } = best!;
   const trace = tex([p, q]);
   const certificate = `${tex([m, n])}\\parallel ${trace},\\ ${trace}\\subset${planeTex(alpha)},\\ ${texPoint(outside)}\\notin${planeTex(alpha)}`;
   const cues: Cue[] = [planeCue(alpha, 'a'), segmentCue(m, n, 'b'), segmentCue(p, q, 'result')];
@@ -1079,7 +1158,50 @@ function linePlane(engine: ParallelEngine, [m, n]: Pt[], alpha: PlaneRef, displa
     `${texPoint(outside)}\\notin${planeTex(alpha)}\\ \\Rightarrow\\ ${tex([m, n])}\\parallel${planeTex(alpha)}`,
   ], `Прямая ${line} не лежит в плоскости ${display} и параллельна прямой ${names([p, q])} этой плоскости. Секущая плоскость через параллельные прямые ${line} и ${names([p, q])} пересекает ${display} по прямой ${names([p, q])}, а с этим следом ${line} общих точек не имеет, значит, не имеет их и с плоскостью.`,
   cues);
-  return finish(`Доказательство: прямая ${line} параллельна плоскости ${display}`, `Прямая ${line} параллельна плоскости ${display}`, certificate, join(best.proof, off), last, cues);
+  return finish(`Доказательство: прямая ${line} параллельна плоскости ${display}`, `Прямая ${line} параллельна плоскости ${display}`, certificate, join(best!.proof, off!), last, cues);
+}
+
+/**
+ * Two parallel faces as a premise: the bases of a prism are parallel by definition, the opposite
+ * faces of a box or a cube are not a premise and criterion-9 proves them first. Null when it cannot.
+ */
+function parallelPlanesPremise(engine: ParallelEngine, own: PlaneRef, other: PlaneRef, byDefinition: boolean): Derivation | null {
+  if (byDefinition) return { steps: [], facts: [{ kind: 'planes-parallel', first: own.pts, second: other.pts }] };
+  try {
+    const proved = planesParallel(engine, { plane: own, display: planeName(own) }, { plane: other, display: planeName(other) });
+    return { steps: proved.solution.steps, facts: proved.facts };
+  } catch (error) {
+    if (error instanceof SchoolProofError) return null;
+    throw error;
+  } finally {
+    engine.claimPlanes = [];
+  }
+}
+
+/**
+ * A line lying in the plane parallel to `alpha` is parallel to `alpha` (criterion-9-line): the
+ * planes are two opposite faces, parallel by the definition of a prism or proved for a box and a
+ * cube, and the line has two points in the other one. Null when there is no such face.
+ */
+function lineInParallelPlane(engine: ParallelEngine, [m, n]: Pt[], alpha: PlaneRef, display: string): ClaimProof | null {
+  const line = names([m, n]);
+  for (const { own, other, proof, byDefinition } of engine.parallelFaces(alpha)) {
+    const inM = engine.inPlane(m, other);
+    const inN = engine.inPlane(n, other);
+    if (!inM || !inN) continue;
+    const premise = parallelPlanesPremise(engine, own, other, byDefinition);
+    if (!premise) continue;
+    const certificate = `${tex([m, n])}\\subset${planeTex(other)},\\ ${planeTex(other)}\\parallel${planeTex(alpha)},\\ ${tex([m, n])}\\cap${planeTex(alpha)}=\\varnothing`;
+    const cues: Cue[] = [planeCue(alpha, 'a'), planeCue(other, 'b'), segmentCue(m, n, 'result')];
+    const reason = byDefinition ? 'Основания призмы параллельны по определению' : `Плоскости ${planeName(other)} и ${planeName(alpha)} параллельны (доказано выше)`;
+    const last = conclusion(engine.proof, 'criterion-9-line', 'Прямая в параллельной плоскости', [
+      `${tex([m, n])}\\subset${planeTex(other)}`,
+      `${planeTex(other)}\\parallel${planeTex(alpha)}`,
+      `${tex([m, n])}\\cap${planeTex(alpha)}=\\varnothing\\ \\Rightarrow\\ ${tex([m, n])}\\parallel${planeTex(alpha)}`,
+    ], `${reason}; прямая, лежащая в одной из двух параллельных плоскостей, не имеет общих точек с другой, значит, параллельна ей.`, cues);
+    return finish(`Доказательство: прямая ${line} параллельна плоскости ${display}`, `Прямая ${line} параллельна плоскости ${display}`, certificate, join(proof, inM, inN, premise), last, cues);
+  }
+  return null;
 }
 
 function planesParallel(engine: ParallelEngine, one: { plane: PlaneRef; display: string }, two: { plane: PlaneRef; display: string }): ClaimProof {
@@ -1168,7 +1290,73 @@ function crossingParallels(engine: ParallelEngine, o: Pt, x: Pt, y: Pt, first: {
   [segmentCue(o, x, 'result'), segmentCue(o, y, 'result'), segmentCue(common, u), segmentCue(common, v)], [{ kind: 'not-on-line', point: y, a: o, b: x }], [apart]);
 }
 
-function linesSkew(engine: ParallelEngine, l1: Pt[], l2: Pt[]): ClaimProof {
+/**
+ * Two lines in parallel planes that are not parallel are skew (the lines of two opposite faces:
+ * a diagonal of the top of a cube and a diagonal of its bottom). The planes are the opposite
+ * faces of the figure, parallel by definition or proved (`parallelPlanesPremise`), so the lines
+ * have no common point. They are not parallel because a chord of the second face parallel to the
+ * first line — proved by the parallel engine — meets the second line in that face: its ends are
+ * vertices of a convex face that alternate with the ends of the second line, or share one; were
+ * the lines parallel, two lines of one plane through one point would both be parallel to the first.
+ * Null when the figure has no such pair of faces or the chord is not found.
+ */
+function skewInParallelPlanes(engine: ParallelEngine, l1: Pt[], l2: Pt[]): ClaimProof | null {
+  let best: { line: Pt[]; other: Pt[]; own: PlaneRef; face: PlaneRef; p: Pt; q: Pt; off: Pt; proof: Derivation } | null = null;
+  for (const [line, far] of [[l1, l2], [l2, l1]]) {
+    const [a, b] = line;
+    const [c, d] = far;
+    for (const alpha of engine.facesContaining(a, b)) {
+      for (const { own, other, byDefinition } of engine.parallelFaces(alpha)) {
+        const ring = other.pts;
+        const at = (x: Pt): number => ring.findIndex((v) => v.id === x.id);
+        if (at(c) < 0 || at(d) < 0) continue;
+        const ends = [engine.inPlane(a, own), engine.inPlane(b, own), engine.inPlane(c, other), engine.inPlane(d, other)];
+        if (ends.some((e) => !e)) continue;
+        for (let i = 0; i < ring.length; i += 1) {
+          for (let j = i + 1; j < ring.length; j += 1) {
+            const [p, q] = [ring[i], ring[j]];
+            if ((p.id === c.id && q.id === d.id) || (p.id === d.id && q.id === c.id)) continue;
+            // The chords meet: one shared end, or the ends of one alternate around the face.
+            const between = (x: Pt): boolean => at(x) > i && at(x) < j;
+            const shared = [c, d].some((x) => x.id === p.id || x.id === q.id);
+            if (!shared && between(c) === between(d)) continue;
+            const off = [c, d].find((x) => x.id !== p.id && x.id !== q.id)!;
+            if (collinear(off, p, q)) continue;
+            const parallel = engine.parallel(a, b, p, q);
+            if (!parallel) continue;
+            const apart = engine.notOnLine(off, p, q);
+            if (!apart) continue;
+            const premise = parallelPlanesPremise(engine, own, other, byDefinition);
+            if (!premise) continue;
+            const proof = join(...(ends as Derivation[]), premise, parallel.proof, apart);
+            if (!best || proof.steps.length < best.proof.steps.length) best = { line, other: far, own, face: other, p, q, off, proof };
+          }
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  const { line, other, own, face, p, q, off } = best;
+  const [a, b] = line;
+  const [c, d] = other;
+  const first = names(line);
+  const second = names(other);
+  const meet = engine.lemma(`Прямые ${names([p, q])} и ${second} пересекаются`, [
+    `${tex([p, q])}\\parallel ${tex(line)},\\quad ${texPoint(off)}\\notin ${tex([p, q])}`,
+    `${tex([p, q])}\\cap ${tex(other)}\\ne\\varnothing`,
+  ], `Отрезки ${names([p, q])} и ${second} — хорды выпуклой грани ${planeName(face)}: ${[c, d].some((x) => x.id === p.id || x.id === q.id) ? 'у них общий конец' : 'концы одного лежат по разные стороны от другого'}, поэтому они пересекаются. Прямые различны: ${name(off)} не лежит на ${names([p, q])}. Значит, ${names([p, q])} не параллельна ${second}.`,
+  [planeCue(face, 'b'), segmentCue(p, q, 'result'), segmentCue(c, d, 'b')], [{ kind: 'chords-meet', a: p, b: q, c, d }]);
+  const certificate = `${tex(line)}\\subset${planeTex(own)},\\ ${tex(other)}\\subset${planeTex(face)},\\ ${planeTex(own)}\\parallel${planeTex(face)},\\ ${tex(line)}\\nparallel ${tex(other)}`;
+  const cues: Cue[] = [planeCue(own, 'a'), planeCue(face, 'b'), segmentCue(a, b, 'a'), segmentCue(c, d, 'b')];
+  const last = conclusion(engine.proof, 'skew-criterion', 'Скрещивающиеся прямые в параллельных плоскостях', [
+    `${tex(line)}\\subset${planeTex(own)},\\quad ${tex(other)}\\subset${planeTex(face)},\\quad ${planeTex(own)}\\parallel${planeTex(face)}`,
+    `${tex([p, q])}\\parallel ${tex(line)},\\quad ${tex([p, q])}\\cap ${tex(other)}\\ne\\varnothing\\ \\Rightarrow\\ ${tex(line)}\\nparallel ${tex(other)}`,
+  ], `Прямая ${first} лежит в плоскости ${planeName(own)}, а ${second} — в параллельной ей плоскости ${planeName(face)}, поэтому общих точек у прямых нет. Они не параллельны: ${names([p, q])} ∥ ${first} и пересекает ${second}. Непараллельные прямые без общих точек скрещиваются.`,
+  cues);
+  return finish(`Доказательство: прямые ${first} и ${second} скрещиваются`, `Прямые ${first} и ${second} скрещиваются`, certificate, join(best.proof, meet), last, cues);
+}
+
+export function linesSkew(engine: ParallelEngine, l1: Pt[], l2: Pt[]): ClaimProof {
   const kind = 'prove-lines-skew';
   let best: { a: Pt; b: Pt; c: Pt; d: Pt; plane: PlaneRef; x: Pt; y: Pt; proof: Derivation } | null = null;
   for (const [[a, b], [c, d]] of [[l1, l2], [l2, l1]]) {
@@ -1197,6 +1385,11 @@ function linesSkew(engine: ParallelEngine, l1: Pt[], l2: Pt[]): ClaimProof {
   }
   const first = names(l1);
   const second = names(l2);
+  if (!best) {
+    // No plane through one line that the other crosses: the lines of two opposite faces.
+    const opposite = skewInParallelPlanes(engine, l1, l2);
+    if (opposite) return opposite;
+  }
   if (!best) refuse(kind, `Геометрический метод не доказывает, что прямые ${first} и ${second} скрещиваются: плоскости через одну из них, которую другая пересекала бы в точке вне первой, он не нашёл.`);
   const { a, b, c, d, plane, x, y } = best;
   const certificate = `${tex([a, b])}\\subset${planeTex(plane)},\\ ${tex([c, d])}\\cap${planeTex(plane)}=${texPoint(x)},\\ ${texPoint(x)}\\notin ${tex([a, b])}`;

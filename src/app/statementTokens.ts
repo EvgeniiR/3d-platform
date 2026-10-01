@@ -47,6 +47,18 @@ const sameIds = (one: readonly string[], two: readonly string[]): boolean =>
   one.length === two.length && [...one].sort().join('|') === [...two].sort().join('|');
 
 /**
+ * «делит ребро BC, считая от вершины B»: one segment reference names both ends of the
+ * segment a task's «Начало» and «Конец» fields hold. A textbook sentence names the segment
+ * once, and the field it cuts from is the only one it writes out as a placeholder; the other
+ * end is stated by the segment itself, so it is not a field the statement has dropped.
+ */
+function namesSegmentEnds(state: AppState, slot: SlotSpec, reference: { a: string; b: string }): boolean {
+  if (slot.key !== 'from' && slot.key !== 'to') return false;
+  const ends = [...slotIds(state.slots.from), ...slotIds(state.slots.to)];
+  return ends.length === 2 && sameIds([reference.a, reference.b], ends);
+}
+
+/**
  * The statement names this field — either by its placeholder, or by naming the very object
  * the field holds.
  *
@@ -78,7 +90,7 @@ export function statementNamesTaskField(state: AppState, key: string): boolean {
     // no drawing object of its own to name it by — only its placeholder names it.
     if (ids.length === 0 || isPlaneSlotValue(value)) return false;
     if (reference.kind === 'point') return ids.length === 1 && reference.pointId === ids[0];
-    if (reference.kind === 'line') return sameIds([reference.a, reference.b], ids);
+    if (reference.kind === 'line') return sameIds([reference.a, reference.b], ids) || namesSegmentEnds(state, slot, reference);
     if (reference.kind === 'face') return sameIds(reference.refs, ids);
     return false;
   });

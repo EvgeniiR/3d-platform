@@ -16,7 +16,7 @@
 
 import { displayName, escapeName } from '../math/format';
 import { radIsZero, radSign } from '../math/rad';
-import { type V3, vCross, vDot, vIsZero, vSub } from '../math/vec3';
+import { type V3, vCross, vDot, vEq, vIsZero, vMid, vSub } from '../math/vec3';
 import type { Plane } from '../geometry/section';
 import type { FigureFace } from '../model/figure';
 import type { PointDef } from '../model/types';
@@ -29,12 +29,21 @@ import {
   projectionCues,
   type LineConstruction,
 } from './constructionTasks';
+import { edgesOf, readFigure } from './figureParallels';
 import { planeOfSlot } from './givenPlane';
-import { sectionLabels, type PolygonLabel } from './helpers';
+import { nameLabel, sectionLabels, type PolygonLabel } from './helpers';
+import { planeLabel } from './planeNames';
+import { standardSections, type StandardSection } from './standardSections';
 import { faceView } from './stepViews';
 import { traceConstruction } from './traces';
 import type { SolveInput } from './solvers';
-import { getTaskSpec, type Cue, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+import { getTaskSpec, NOTE_BUDGET, type Cue, type GivenPlane, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+
+/** The two points are neighbours on the face's boundary: the line through them is an edge of the face. */
+function isSide(face: FigureFace, a: Pt, b: Pt): boolean {
+  const n = face.ids.length;
+  return face.ids.some((id, i) => (id === a.id && face.ids[(i + 1) % n] === b.id) || (id === b.id && face.ids[(i + 1) % n] === a.id));
+}
 
 const CHOOSE_COORDINATE = 'Выберите координатно-векторный метод.';
 
@@ -75,6 +84,132 @@ function facePremise(input: SolveInput, face: FigureFace, point: Pt, faceName: s
   return null;
 }
 
+/** What the definitions say about a point of a diagonal section, in the words of the step. */
+interface SectionPremise {
+  /** The fact the step states, TeX: «K\in SB», «B\in(SBD)». */
+  tex: string;
+  /** The first clause of the note. */
+  reason: string;
+  /** The clause that finishes the note, after the line has been named. */
+  plane: string;
+}
+
+/**
+ * Why the point stands in the diagonal section by its own definition, without coordinates: it is
+ * a corner of the section, a point of a line through two corners of it (midpoint, ratio, on-line),
+ * or the centre of a parallelepiped or of an even regular prism that the section holds a diagonal of. `null` when the
+ * definition does not say so. `ids` and `labels` are the figure's corners by vertex index.
+ */
+function sectionPremise(
+  input: SolveInput,
+  section: StandardSection,
+  ids: readonly string[],
+  labels: readonly PolygonLabel[],
+  templateId: string,
+  point: Pt,
+  lineName: string,
+): SectionPremise | null {
+  const own = displayName(point.name);
+  const ownTex = escapeName(point.name);
+  const at = section.indices.map((index, i) => ({ id: ids[index], label: labels[index], index, position: section.vertices[i] }));
+  const corner = at.find((entry) => entry.id === point.id);
+  if (corner) {
+    return {
+      tex: `${ownTex}\\in(${section.name.tex})`,
+      reason: `${own} — вершина сечения ${section.name.display}`,
+      plane: `прямая ${lineName} лежит в нём; через точку и прямую проходит одна плоскость — плоскость диагонального сечения ${section.name.display}.`,
+    };
+  }
+  const def: PointDef | undefined = input.scene?.points.find((candidate) => candidate.id === point.id)?.def;
+  if (!def) return null;
+  if (def.kind === 'midpoint' || def.kind === 'ratio' || def.kind === 'on-line') {
+    const from = at.find((entry) => entry.id === def.a);
+    const to = at.find((entry) => entry.id === def.b);
+    if (!from || !to) return null;
+    const chord = `${from.label.display}${to.label.display}`;
+    const figure = input.scene && input.faces ? readFigure(input.scene, input.faces) : null;
+    const isEdge = figure ? edgesOf(figure).some(([p, q]) => (p === from.index && q === to.index) || (p === to.index && q === from.index)) : false;
+    return {
+      tex: `${ownTex}\\in ${from.label.tex}${to.label.tex}`,
+      reason: `${own} лежит на ${isEdge ? 'ребре' : 'прямой'} ${chord}`,
+      plane: `прямые ${chord} и ${lineName} задают плоскость диагонального сечения ${section.name.display}, а через точку и прямую проходит одна плоскость.`,
+    };
+  }
+  // The centre of a parallelepiped halves each of its four diagonals, and the centre of a regular prism
+  // with an even base (the centre of symmetry: it swaps the opposite vertices of a base with the
+  // vertices of the other base) halves each diagonal between such vertices; a section through two
+  // opposite lateral edges holds two of them.
+  const evenPrism = templateId === 'prism' && ids.length % 4 === 0;
+  if (def.kind === 'polyhedron-center' && (templateId === 'cube' || templateId === 'box' || templateId === 'parallelepiped' || evenPrism)) {
+    const pairs = at.flatMap((first, i) => at.slice(i + 1).map((second) => [first, second] as const));
+    const diagonal = pairs.find(([p, q]) => vEq(vMid(p.position, q.position), point.position));
+    if (!diagonal) return null;
+    const [first, second] = [...diagonal].sort((p, q) => p.index - q.index);
+    const chord = `${first.label.display}${second.label.display}`;
+    return {
+      tex: `${ownTex}\\in ${first.label.tex}${second.label.tex}`,
+      reason: evenPrism
+        ? `Центр призмы — центр симметрии: он переводит вершину ${first.label.display} в противоположную ${second.label.display}, то есть является серединой диагонали ${chord}`
+        : `${templateId === 'cube' ? 'Центр куба' : 'Центр параллелепипеда'} — середина диагонали ${chord} (диагонали параллелепипеда делятся точкой пересечения пополам)`,
+      plane: `${chord} и ${lineName} лежат в диагональном сечении ${section.name.display}.`,
+    };
+  }
+  return null;
+}
+
+/**
+ * The plane through the point and the line when it is one of the figure's diagonal sections and
+ * the definitions say so: the line's ends are corners of the section, and the point is justified
+ * by `sectionPremise`. One step names the section; the polygon is the catalogue's, so no
+ * construction by traces is needed. `null` otherwise — the caller builds the section as before.
+ */
+function diagonalSectionPlane(
+  input: SolveInput,
+  faces: readonly FigureFace[],
+  point: Pt,
+  line: readonly [Pt, Pt],
+  given: GivenPlane,
+  cues: { point: Cue; line: Cue },
+): AuxPlane | null {
+  const figure = input.scene && input.faces ? readFigure(input.scene, input.faces) : null;
+  if (!figure || !input.scene) return null;
+  const scene = input.scene;
+  // The figure's corners as points of the scene, by position; the statement's names are theirs.
+  const corners = figure.vertices.map((at) => input.allPoints?.find((candidate) => vEq(candidate.position, at) && scene.points.find((own) => own.id === candidate.id)?.role === 'vertex'));
+  if (corners.some((corner) => !corner)) return null;
+  const ids = corners.map((corner) => (corner as Pt).id);
+  const labels = corners.map((corner) => nameLabel((corner as Pt).name));
+  const [a, b] = line;
+  const lineName = `${displayName(a.name)}${displayName(b.name)}`;
+  const lineTex = `${escapeName(a.name)}${escapeName(b.name)}`;
+  const onPlane = (at: V3): boolean => radIsZero(vDot(given.plane.normal, vSub(at, given.plane.point)));
+  for (const section of standardSections(figure, faces.map((face) => face.positions), (index) => labels[index])) {
+    if (!section.indices.some((index) => ids[index] === a.id) || !section.indices.some((index) => ids[index] === b.id)) continue;
+    if (!section.vertices.every(onPlane) || !onPlane(point.position)) continue;
+    const premise = sectionPremise(input, section, ids, labels, figure.templateId, point, lineName);
+    if (!premise) continue;
+    const planeName = `(${section.name.tex})`;
+    const note = `${premise.reason}; ${premise.plane}`;
+    const withReason = `${note} ${section.reason}`;
+    return {
+      steps: [{
+        id: 'aux-plane',
+        title: `Диагональное сечение ${section.name.display}`,
+        lines: [`${premise.tex},\\quad ${lineTex}\\subset${planeName}`],
+        note: withReason.length <= NOTE_BUDGET ? withReason : note,
+        cues: [{ kind: 'plane', plane: given.plane, outline: [...section.vertices], color: 'aux' }, { kind: 'polygon', points: [...section.vertices], color: 'aux' }, cues.point, cues.line],
+        view: faceView(given.plane.normal, section.name.display, section.vertices[0]),
+      }],
+      polygon: [...section.vertices],
+      labels: section.indices.map((index) => labels[index]),
+      plane: given.plane,
+      name: section.name,
+      how: { tex: planeName, display: section.name.display },
+    };
+  }
+  return null;
+}
+
 /**
  * The plane through the point and the line, with its polygon: the face where the definitions
  * put all three (K, A and B are in it), else the section by that plane built by traces. The
@@ -102,15 +237,15 @@ function auxiliaryPlane(
   for (const face of faces) {
     if (!face.ids.includes(a.id) || !face.ids.includes(b.id)) continue;
     const labels = sectionLabels(face.positions, allPoints);
-    const name = joined(labels);
+    const name = planeLabel(face.positions, input) ?? joined(labels);
     const premise = facePremise(input, face, point, name.display);
     if (!premise) continue;
     return {
       steps: [{
         id: 'aux-plane',
-        title,
+        title: `Плоскость грани ${name.display}`,
         lines: [`${escapeName(point.name)}\\in(${name.tex}),\\quad ${lineTex}\\subset(${name.tex})`],
-        note: `${premise.reason}; прямая ${lineName} тоже лежит в этой грани. Через точку и прямую проходит одна плоскость — плоскость грани ${name.display}.`,
+        note: `${premise.reason}; прямая ${lineName} — ${isSide(face, a, b) ? 'ребро' : 'диагональ'} той же грани. Через точку и прямую проходит одна плоскость — плоскость грани ${name.display}.`,
         cues: [{ kind: 'plane', plane: given.plane, outline: [...face.positions], color: 'aux' }, { kind: 'polygon', points: [...face.positions], color: 'aux' }, pointCue, lineCue],
         view: faceView(given.plane.normal, name.display, face.positions[0]),
       }],
@@ -121,6 +256,9 @@ function auxiliaryPlane(
       how: { tex: `(${name.tex})`, display: name.display },
     };
   }
+
+  const diagonal = diagonalSectionPlane(input, faces, point, line, given, { point: pointCue, line: lineCue });
+  if (diagonal) return diagonal;
 
   const built = traceConstruction({ ...givenInput, allPoints, planes: { plane: given } });
   if (!built.ok) return { error: built.error.replace(/(?:\s*Для объяснения[^.]*\.)?\s*Выберите [^.]*\.$/, ` ${CHOOSE_COORDINATE}`) };

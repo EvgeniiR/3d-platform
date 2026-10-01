@@ -37,6 +37,20 @@ The computational core works with closed convex polyhedra.
 - Faces recorded in an old document define nothing: on import they are checked against
   the hull, any mismatch goes into the remarks, and the figure is built from the vertices.
 
+Templates cover the regular bodies and five general ones: a parallelepiped, a triangular
+prism, a pyramid over a parallelogram, a triangular pyramid and a tetrahedron. A general body
+is given by exactly what a statement can state: two base sides, the angle between them, the
+height, and the point the top vertex projects to (`src/model/templates.ts`). The angle comes
+from a closed list (30°, 45°, 60°, 90°, 120°, 135°, 150°) because the cosine and sine of
+those angles lie in the exact radical field (D-003); 60°, 90° and 120° also keep every
+length exact for rational sides, while the others may make a diagonal a nested radical,
+which is then shown as an approximation or refused by the solver that needs it (D-069). The
+projection point is likewise a closed list (a vertex, an edge midpoint, the centre of a
+parallelogram, the centroid or circumcentre of a triangle), each option being a sentence a
+statement can say; a figure outside these lists is entered by coordinates. The angle is a
+choice and not a second symbolic parameter (D-004), so «Другие числа» varies lengths only.
+The vertex order (base ring, then top ring or apex) is shared with the solvers that index it.
+
 The current exact section workflow supports planes perpendicular to a cylinder or cone
 axis and axial planes; every plane section of a sphere is circular. An unsupported
 oblique conic section is refused rather than drawn with a substitute curve (D-069).
@@ -71,7 +85,7 @@ derived `drawn` segments (`polyhedronEdges`, ids `polyhedron-edge|<id>|<edge key
 spatial and flat drawings and the hit test take them with the other lines; a press on one
 selects the polyhedron, and a side the figure or a drawn line already has is drawn once.
 It is built from the object catalogue's point list or from any point («Построить многогранник
-на точках…»): an open-ended request over points (`OperandRequest.atLeast`) that the request bar
+на точках…»): an open-ended request over points (`OperandRequest.atLeast`) that the request in the strip
 finishes with «Готово», or from four points chosen with Ctrl/Cmd. `planPolyhedron` is the one
 planner behind the button, the several-object entry and the reducer (D-072, D-093); a set that
 already is an object is selected, not duplicated. Deleting one of its points asks first and
@@ -106,11 +120,18 @@ before appending the common scale. This formatting layer preserves arithmetic pr
 without introducing symbolic algebra.
 
 `cueFrame.ts` extracts finite points from a prepared explanation, independently of visible
-cues. `ScenePanel` passes these bounds before disclosure. The first preparation can expand
-only an untouched default camera; an OrbitControls gesture, explicit preset or Fit records
-teacher intent. Reveals, method switches and later preparations never refit automatically.
-Explicit Fit includes prepared finite geometry, preserving mathematical endpoints and the
-figure-derived drawing scale. Infinite line/plane backgrounds do not define finite bounds.
+cues. `ScenePanel` passes these bounds before disclosure. The opening frame fits the figure,
+the solution's own cues and the steps that stay within `OPENING_REACH` (1.5) figure radii of
+its centre; a step that draws farther out (a dashed copy of the solid attached by an edge, a
+point at the end of a prolonged trace) is not part of it, so that one far construction does
+not shrink the figure for the whole solution. Such a step widens the frame when it is revealed
+(`Viewport.widenFor`), once and never back: `CueFramePreparation` keeps the largest reach so
+far, so a step or another method that fits in it leaves the camera alone. Only an automatic
+camera is prepared or widened (`AutoFrame`); an OrbitControls gesture, explicit preset, flight
+or Fit records teacher intent, and a far step revealed after it may then reach past the canvas
+— Fit counts the cues on screen. Explicit Fit includes prepared finite geometry, preserving
+mathematical endpoints and the figure-derived drawing scale. Infinite line/plane backgrounds
+do not define finite bounds.
 Camera position is transient Viewport state; documents preserve lesson view settings and
 method, not an arbitrary OrbitControls position.
 
@@ -700,6 +721,10 @@ The grid takes no part in the «вписать» measurement: it is marked `data
 the frame to the very grid it draws — which deliberately runs past the frame's edges so it
 does not cut off at the canvas boundary — and the frame would drift away from the drawing.
 
+The smallest text of a net or a projection — an edge length, a mark — is raised in the drawing's own
+units so that it never draws under 12 px on the screen (`readableFont`, `useScreenScale` in
+`flatFrame.ts`); a larger label size already clears the floor.
+
 The grid covers the SVG viewport rather than only its nominal `viewBox`. With
 `preserveAspectRatio="xMidYMid meet"`, changing from a narrow side-by-side panel to a wide
 single panel exposes coordinates outside that box. `visibleGridFrame` derives those
@@ -1119,11 +1144,17 @@ translation. The symbol `a` is language-independent and remains a mathematical v
 
 A given is stated in the same magnitude as the answer it leads to: the generated
 statement and the figure card label a template's own size the way the solution labels its
-result, so «Длина ребра = 4 см» stands beside «V = 48 см³» instead of a bare 4 beside a
+result, so «длина ребра = 4 см» stands beside «V = 48 см³» instead of a bare 4 beside a
 labelled answer. `ParamDef.kind` decides which parameters this reaches — `'expr'` is a
 length (`a`, `b`, `c`, `h`, `r`) and takes the label through `dimensionalPlain`; `'choice'`
 is not a magnitude at all, an n-gon's side count or the coordinate origin, and stays bare
-under every scale including `symbol`. `resolveStatementReference`'s `'parameter'` case
+under every scale including `symbol`. A choice may itself be a stated given (`given`: an
+angle, «вершина A₁ проектируется в середину AB»); it is then rendered by its option label,
+never by the stored code and never with a unit, and `statedParams` is the list the
+generated statement enumerates. A `'phrase'` choice is stated as a whole clause
+(`statedClause`), through a `parameter` reference flagged `clause`: an option may carry its
+own wording, so the projection into the base vertex A reads «боковое ребро AA₁
+перпендикулярно плоскости основания», and the clause follows the stored choice. `resolveStatementReference`'s `'parameter'` case
 (`src/tasks/statement.ts`) and `parameterSummary` (`src/ui/FigurePanel.tsx`) both branch on
 that `kind` rather than on a list of parameter keys, so a template adding another length
 parameter is labelled without teaching either place its name.
@@ -2399,7 +2430,9 @@ is titled Library and leads with the Task book, followed by Saved scenes and Pub
 Every section is one column: the rails above — destinations, then source and search, then
 filters — are single rows of fixed height, and the collection below them takes the whole
 remaining height and scrolls on its own. Cards are laid out as a grid, so a wide column
-carries a row of exercises rather than one. Saved scenes explicitly separates saved scenes,
+carries a row of exercises rather than one; on a notebook screen the dialog's chrome and
+the cards are tightened so that four cards are in view, with the favorite mark on the
+card's last line rather than in a row of its own. Saved scenes explicitly separates saved scenes,
 recovery, and device originals. Meaningful current work selects Saved scenes on entry; a
 clean first use selects the task book. File actions stay in the window footer, reachable
 from every section. Search and filters persist through subordinate dialogs as transient
@@ -2613,7 +2646,8 @@ laptop, and the step's whole business is pressing that edge; the card carries th
 words already, so what the strip adds there is an obstruction. The mark the lesson draws on
 the drawing sits above the floating strips for the same reason — it lives beside the label
 layer rather than inside it, since that layer is deliberately under everything a hand
-reaches for. The appearance popover is bounded to the remaining workspace.
+reaches for. The appearance popover is bounded to the remaining workspace, and where one column
+of its settings would scroll it flows into up to three, so every setting is in view at 1366×768.
 Camera controls, flat-view fit/zoom, Help, return, restart and pending-segment cancellation
 remain reachable. A step whose answer is a choice marks what there is to choose from
 rather than one control: every exercise card carries the mark until a task is chosen, and
@@ -3199,10 +3233,25 @@ Which arguments a task kind can be answered by at all is listed once, in `KIND_M
 refusals of the newer kinds with the other arguments that kind has (`otherMethodsSentence`).
 Whether a particular configuration is answerable stays with `solve`. Segment length and the
 ratio of two lengths have a coordinate and a geometric solution — the ratio of parallel
-segments is the factor between their vectors, otherwise a quotient of two lengths. The
-mutual position of two lines is coordinate only: the geometric argument would have to find the
-relation before proving it, and the school criteria (`parallelProof.ts`) prove a claim the task
-names rather than classify two lines; the refusal says so. Some answers are words — «Прямые AB и CC₁ скрещиваются» — and KaTeX has no Cyrillic,
+segments is the factor between their vectors, otherwise a quotient of two lengths. Where the two
+parts of a segment are cut by a point a construction built (the meeting of two lines) the geometric
+solution argues in one plane of the figure — a face, a diagonal section, or a tetrahedron's plane
+through an edge and the midpoint of the opposite edge — with the lemmas of `planarRatio.ts`
+(`meetingRatioSchool.ts` reads the task's points into them and refuses what it cannot). Two
+parallel segments on lines a construction built — PQ ∥ CM, Q found on a line BL by the parallel
+through P (§8 пр. 5) — are projected along Q's line onto a face that holds the other segment
+(`projectionRatioSchool.ts`, a `projection` route per such face): Q goes to the end of its line
+on the face, a vertex off the face by Thales in a face through the direction, a point of an edge
+with its share, and PQ to an equal parallel segment. The ratio on the face is planar; when its
+last relation is a sum along one line with the second segment as a part, the closing writes that
+sum as the textbook's equation in x = the image and y = the second segment. The
+mutual position of two lines has both: the coordinate solution reads the verdict from
+`lineMeeting.ts`, and the geometric one (`linesPositionSchool.ts`) decides the same verdict
+exactly and then proves it with the engine of the parallelism proofs (`parallelProof.ts`) —
+the parallel chain plus «не совпадают», the skew criterion, two points of one line on the
+other for coincident lines, and for intersecting lines a face or a diagonal section that holds
+both and a common point (a point of the task, or the middle of the two diagonals of a
+parallelogram). A pair those criteria do not reach is refused and names the coordinate method. Some answers are words — «Прямые AB и CC₁ скрещиваются» — and KaTeX has no Cyrillic,
 so `Solution.answerText` carries the sentence and `answerTex` the facts that decide it: the
 parallelism, the mixed product, the common point and its place on the segment. The words
 follow the answer's disclosure (D-024, D-059) and are never stored; `answerKey` compares
@@ -3261,15 +3310,20 @@ or «она сама» for a point already in the plane, the places decided from
 The coordinate argument lists the given points, finds each end or the image in a `derive-` step of the
 point (a copy of the point carrying its definition, D-091) and closes with the proportional vectors. The
 trace argument (`constructionTraces.ts`) is the textbook's construction in an auxiliary plane through the
-point and the line: a face when the definitions of the point put it, and the line, in one face; otherwise
-the section by that plane built by `traceConstruction`. The parallel through the point meets that
+point and the line: a face when the definitions of the point put it, and the line, in one face; one of the
+figure's diagonal sections (`standardSections.ts`: the plane through two parallel edges that share no face,
+or through a pyramid's apex and a base diagonal, named as the textbook names them — BDD₁B₁, ABC₁D₁, SBD)
+when the definitions put the point in it — a vertex, a point on a line through two of its corners, the
+centre of a parallelepiped or of a regular prism with an even base that the section holds a diagonal of — and the line's ends are its corners;
+otherwise the section by that plane built by `traceConstruction`. The parallel through the point meets that
 polygon's boundary in the ends; for a projection the side of the polygon lying in the plane of
 projection is the trace, and the parallel meets it in the image. It refuses, naming the coordinate
 method, where the plane of projection is not a face of the figure, the point is on the direction line,
 the auxiliary section cannot be built by traces, or the auxiliary plane has no trace on the face.
 
 «Вид многогранника» names a convex polyhedron — the figure or a polyhedron on chosen points — from
-the exact coordinates of its vertices, coordinate method only (`KIND_METHODS`). The name comes
+the exact coordinates of its vertices; the geometric method also names a polyhedron on points
+(below). The name comes
 from the exact classifier `classifyPolyhedron` (`src/geometry/polyhedronKind.ts`): equal lengths
 are `radEq` of squared lengths, parallelism and translation exact vector equality and right angles
 a zero scalar product, so no tolerance ever decides a name. The most specific name wins: a
@@ -3285,8 +3339,35 @@ coordinates, «Грани многогранника» (the faces of the hull) a
 classifier used: equal squared edges, the translation chain
 `\overrightarrow{AA_1}=\overrightarrow{BB_1}=…`, the zero scalar products of a right prism. The
 sentence is `answerText` («Многогранник MNKPQR — правильный октаэдр»), the certificate is
-`answerTex`, and the vertices' name stands where nothing but the name is true. The geometric
-argument refuses: the kind is not derived from a condition.
+`answerTex`, and the vertices' name stands where nothing but the name is true. Both methods take
+the vertex order, the name and the answer from one helper (`namedPolyhedronKind`), so their
+answers agree word for word.
+
+The geometric method argues a polyhedron on points built on a template figure
+(`src/solve/pointBodySchool.ts`). The hull's faces are stated as a construction fact, as the
+drawing shows them; every metric or parallel fact is proved. An edge is a segment of the figure,
+a given part of one, a midline of a triangle with its corners at vertices of the figure (the
+ends divide two of its sides in one ratio), or the segment joining the midpoints of opposite
+sides of a parallelogram of the figure; a face centre is the midpoint of either diagonal. The
+midline and the parallelogram are the planar ratio engine's lemmas (`planarRatio.ts`), shown
+once per kind of edge, with one step relating every edge to its segment. It then proves the
+facts the classifier's ranking used: equal or unequal edges for a tetrahedron or an octahedron;
+the base of a pyramid or prism by the figure's definition (a face rectangle, a regular base, or
+the polygon of midpoints of a regular base's sides); and for a prism, lateral edges equal and
+parallel to one edge of the figure that is perpendicular to the face holding the base. A school
+reading that disagrees with the classifier is a refusal. The figure's own kind is its
+definition, and the geometric method refuses it.
+
+The general bodies have no school argument in general: their oblique edges are not numbers of the
+statement (D-091). The geometric method answers three similarity questions on them
+(`src/solve/similarityBodySchool.ts`), each needing only the given sides, the angle and the height: the
+triangle on the centres of a prism's lateral faces (every side a midline, so a quarter of the base), the
+tetrahedron on the centroids of a tetrahedron's faces (each edge a third of its opposite, so a
+twenty-seventh of the volume) and the tetrahedron of four pairwise non-adjacent vertices of a
+parallelepiped (the volume less four corner tetrahedra of a sixth each). The midlines come from the point-body
+helper above (`midlineSegment`); the proof is built with `SchoolProof`'s `general` option, which admits the
+general templates and seeds no lengths, so the pattern states the few it needs. Any other question on these
+bodies keeps its refusal.
 
 «Отношение, в котором плоскость делит отрезок» and «Длина отрезка до точки пересечения с
 плоскостью» are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
@@ -3307,8 +3388,28 @@ length question — and answered by the length, whose note says where the point 
 intersection that cannot be written exactly is refused (D-069). The meeting point is named as
 the scene names it, or by the next free letter. Steps that draw the segment are looked at with
 the plane edge-on and the segment at true length (`segmentPlaneSituation`), aimed at the meeting
-point, which is not drawn before the step that finds it. The geometric argument refuses: the
-parallel-projection or similar-triangle proof of such a ratio is not built (D-091).
+point, which is not drawn before the step that finds it. The geometric argument
+(`segmentPlaneSchool.ts`) has three kinds of route, and the cheapest is the default
+(`routes.ts`, where a projection counts as an auxiliary object, so a tie goes to the figure's own
+planes):
+- `plane`: the segment lies in a face or a diagonal section; the trace of the plane there comes
+  from `tracesOnPlane` (the trace method's own steps, printed as they are), one route per way the
+  trace method reaches it (`via` names the other sections it draws through, as §7 пр. 5 does
+  through ABC₁D₁ to a point beyond B), and the ratio from `planarRatio.ts`. Two routes whose
+  similarity steps coincide are one argument, and only the cheaper is listed.
+- `projection` (§8, M2): onto a face along a line of α or a line α is parallel to, whether or not
+  the segment lies in a plane of the figure. Each end's image is built in a face or section
+  through it that holds a known parallel, or, across two parallel faces, by triangles with
+  parallel sides (§9 пр. 4's «замощение»); an image at a vertex of the figure moved by one edge is
+  drawn with a dashed copy of the figure, a cue and never a document object. The trace on the
+  face is the trace method's or passes through the images of α's own points; the planar ratio of
+  the images is carried back, since projection keeps ratios on a line. Per face the cheapest
+  direction is kept, and only the projections of least cost are offered.
+- `parallel-plane` (§10 пр. 1): for α through a line parallel to a skew line, the plane through
+  that line parallel to α, its traces, and α's trace parallel to it.
+
+The length is the ratio's share of the segment. Without a route the method refuses in words that
+say what is missing, and the exact meeting certifies every printed ratio (D-069, D-091).
 
 Proof tasks — «Доказать: прямые параллельны», «…прямая параллельна плоскости», «…плоскости
 параллельны», «…прямые скрещиваются», «…три отрезка пересекаются в одной точке» — are five
@@ -3335,7 +3436,9 @@ two lines are parallel by a chain of parallels; a line is parallel to a plane by
 through both lines meeting the plane along PQ (step `criterion-7`); two planes are parallel by the
 criterion of §9 — two lines of one through a common point, parallel to two lines of the other, and
 a point of one off the other (`criterion-9`); two lines are skew by the criterion of skew lines —
-one lies in a plane the other meets at a point off the first (`skew-criterion`). Every fact has a
+one lies in a plane the other meets at a point off the first, or they lie in two opposite faces, parallel
+planes, and are not parallel because a chord of the second face parallel to the first line meets the
+second (`skew-criterion`). Every fact has a
 reason from a closed list: a parallel the figure states by definition (`figureParallels.ts`);
 equal, parallel, equally directed segments by definition (the edges of a box, the lateral edges of
 a prism, the opposite sides of a square or a regular hexagon); a parallelogram from one pair of
@@ -3352,8 +3455,21 @@ parallelism of planes is ever its own premise. Coordinates choose the candidates
 fact exactly before it is asserted; each proof returns the facts it asserts beside its steps, and a
 sweep checks every one of them. The searches are bounded — the points the proof knows, a fixed depth
 of chains and lemmas — and where nothing is found the method refuses and names the coordinate one
-(D-091). A plane given by parallelism is refused by the school method for now, and so is the
-concurrency of three segments, whose school proof needs midline chains through medians.
+(D-091). A plane given by parallelism is refused by the school method for now.
+
+The school proof of three concurrent segments (`concurrencySchool.ts`) is the textbook's argument
+for the medians of a tetrahedron: two segments meet in K, and the ratio in which K divides the
+first of them — the hub — is derived; the third segment meets the hub in K₁ dividing it in the
+same ratio from the same end, so K₁ = K. Every segment is tried as the hub and the shortest
+argument is printed. Two segments meet by one of two arguments. Either both lie in a face, a
+diagonal section or a tetrahedron's plane through an edge and the midpoint of the opposite edge
+(the planes of `meetingRatioSchool.ts`), and one derivation of `planarRatio.ts` gives both
+divisions (its `also` target, so a shared lemma is one step). Or both join the midpoints of
+opposite edges of a tetrahedron: the four midpoints are a parallelogram whose sides are midlines
+of the faces, and its diagonals bisect each other. The answer is the coordinate method's, words
+and formula. A task point at the meeting is that point only by its definition as the crossing of
+two of the segments; defined otherwise (a face centre where three medians of the face meet) it is
+refused, as is every configuration the two arguments do not reach.
 
 A point the scene defines as an intersection is found inside the coordinate solution rather
 than listed with the given ones (`src/solve/constructedPoints.ts`): a `cross-plane` without
@@ -3633,8 +3749,6 @@ parallel to it (two parallel planes are cut by a third in parallel lines). The p
 figure states are read from its template in `src/solve/figureParallels.ts` — the parallel
 faces `parallelByFaces` uses and the edges and base chords `nativeParallel` accepts — and
 only while the polyhedron is still exactly its template: an edited or free-form
-polyhedron states none, and its sections are built from pairs of points alone, or from a
-premise lying in a face plane. The solver
 first closes this knowledge over all face planes (a plane's trace is known once two
 justified points lie in it, one point and a premise, or — on a crossed face — one point
 and a parallel from a plane known earlier; a
@@ -3660,16 +3774,37 @@ steps but never trades a parallel for a point outside the figure. Each step carr
 line, the parallel line it follows, its new point and the sides found so far (D-060), and
 a side two faces share is drawn once. Every meeting point is computed twice —
 `crossPlane` for the closure, `crossLines` for the step — and the polygon the walk closes
-is compared with `crossSection`: a disagreement is a refusal, never a step (D-069). The two plane-and-segment questions are answered by the same construction when the segment lies on an edge: the plane meets the edge at a corner of the section, the corner is named as the coordinate method names the meeting point, and its parameter along the segment is read from the corner's coordinates. A segment that is not on an edge has no such corner, and the method refuses it. The
-method draws no auxiliary plane of its own (a diagonal section through a point, an
-internal projection) and proves no parallel by similarity — the midline `MN ∥ AB` of a
-plane through the midpoints of a pyramid's lateral edges is such a proof — so where only
-those would reach a face plane it refuses by naming that face, the one point it had there
+is compared with `crossSection`: a disagreement is a refusal, never a step (D-069). The two plane-and-segment questions are answered by the same construction when the segment lies on an edge: the plane meets the edge at a corner of the section, the corner is named as the coordinate method names the meeting point, and its parameter along the segment is read from the corner's coordinates. A segment that is not on an edge has no such corner, and the method refuses it.
+
+The walk may also draw in the figure's diagonal sections (`standardSections.ts`, the only
+auxiliary planes a school argument uses). A section is a carrier like a face: its sides are
+figure edges or face diagonals, a given point stands in it as a corner or on a side's line,
+and its trace comes from two known points or from one point and a premise lying in it or
+parallel by definition to one of its sides — never from a parallel carried across the
+figure, since it is no side of the section. Points travel along the shared lines both ways:
+a face trace that meets a face diagonal gives the section a point («След … пересекает …»),
+and the section's trace, cut on its sides inside the section and on the line a face needs
+beyond it, gives the faces points on their edges and diagonals. The section's step
+(«След на диагональном сечении BDD₁B₁ параллелен BD₁») opens with the catalogue's reason,
+split into a step «Диагональное сечение …» of its own when one sentence would be too long.
+Each way through is a route (`routes.ts`): faces only, each single section, and two
+sections only where neither faces nor one section reach. A route counts only if its walk
+used every section it names, and it prices its steps by §4.2 kind — a trace 1, a section 2
+more, a point off the figure 1, a vertex read off a trace 0 — so the default is the
+cheapest, ties go to fewer auxiliary objects, fewer steps, then faces before sections;
+every route is listed on the solution when there are two or more, and a requested route
+that no longer fits falls back to the default. `traceOnPlane` draws only the trace on one
+face or section with the steps it depends on and hands each point on with its provenance
+in `planarRatio`'s terms, for an argument that continues inside that plane.
+
+The method proves no parallel by similarity — the midline `MN ∥ AB` of a
+plane through the midpoints of a pyramid's lateral edges is such a proof — and draws no
+auxiliary plane outside the catalogue, so where only those would reach a face plane it
+refuses by naming that face, the one point it had there
 and the constructions that would continue it, and the reason is what `getMethodOptions`
 shows for the greyed-out method (D-091). It also refuses when no pair of the given points
-shares a face plane and no premise reaches a face through one of them, since the first
-trace would then need an auxiliary plane — a plane through two points parallel to a space
-diagonal of a cube is one — and refuses contacts in the words the geometric method uses.
+shares a face plane and neither a premise nor a diagonal section reaches a face through
+one of them, and refuses contacts in the words the geometric method uses.
 A plane through three points that is a face plane is that face; a plane given by
 parallelism is argued to be one only for «∥ (β)» with β in the plane of a face the figure
 makes parallel to the face through the point (through a point there is one plane parallel
@@ -3684,8 +3819,10 @@ coordinate argument prints, so every method answers with one exact value; the sw
 construction either equals the exact section or refuses with the true one of its reasons,
 a second sweep does the same over the planes through an edge and over the planes
 through a face and the face parallel to it, and a third over planes given by parallelism
-in every form; in all three, every trace titled parallel to a line is drawn exactly
-parallel to it.
+in every form, and a fourth over planes through two points of edges parallel to a
+diagonal of the figure, where every route is checked and the refusals must be fewer than
+the faces alone left; in all of them, every trace titled parallel to a line is drawn
+exactly parallel to it, and every point's provenance holds exactly.
 
 The vertices of a section are named by one rule for both arguments, `labelPolygon`
 (`src/solve/helpers.ts`). A corner that is already a point of the scene keeps the teacher's
@@ -3850,15 +3987,45 @@ right («Показать все шаги» while something is still closed, «�
 everything is open). With everything open the left place holds a caption instead of a
 button, so the press a teacher repeats cannot land on collapsing the lesson.
 
-`TaskPanel` has one «Метод решения» control both during preparation and in the presentation
-drawer. A task whose field names a round body is formula-only and shows a static method
-name and description instead — the same kind of task over the polyhedron is not; an
-unsupported saved method exposes an explicit recovery action. Its description and «Выбрать и сравнить методы» disclosure explain the available
-approaches without opening another editor. The disclosure also provides full-size method
-buttons for a touch-only comparison without a keyboard or native-select automation. An unavailable selection remains visible with
-its reason and an explicit action to choose an available method; «Решить» stays disabled.
-The teacher can compare arguments by changing the method while retaining the same statement,
-construction and camera. Every change restarts the deliberate reveal flow.
+`TaskPanel` has one method choice (`MethodChooser`) both during preparation and in the
+presentation drawer. While the task is prepared it stands open: the «Метод решения» list, the
+chosen method's description, and a «Сравнить методы» disclosure. Once the task is solved, and
+in presentation, it is one line — «Метод · <name> [Сменить ▾]» — because the method is chosen
+at preparation and changed rarely, and the line is what the class reads; «Сменить ▾» (a full-size
+button) opens the same list and the comparison in place, and «Готово» folds it again. The
+folded body is not in the tree. The body is a column of blocks: the method list, then, when
+the solved task has two or more routes (`Solution.routes`), a second native list «Ход решения»
+(40 px, best route first, the default marked « — по умолчанию», one hint line that the answer is
+the same). The list is not capped — a task has up to seven routes, and a cap would hide a valid
+one — and a single route shows nothing. The route label is built at display time from the
+current point names; the line then reads «Метод · <name> · <route>». The chosen route is
+`solutionRoute`, a `RouteCode` over point ids in the document (v19, parsed with the same code
+by the server): absent means the default, and picking the default clears it so that it follows
+the cheapest route after an edit. A route belongs to its method, so a method change clears it;
+editing the task keeps it, and a code that no longer fits falls back to the default with the
+quiet note beside the list. Like a method change, a route change is saved but is not an undo
+step (`PRESENTATION_ACTIONS`) and restarts the reveal; it is available in presentation. A
+`LibraryTask` may pin a route by point names (`route`); opening the task applies it.
+Each text is said once: the chosen method's description under the list, the reason it is
+unavailable in one callout (the comparison says «причина выше»), and the comparison describes
+the other methods only. A task whose field names a round body is formula-only and shows a
+static method name and description instead — the same kind of task over the polyhedron is
+not; an unsupported saved method exposes an explicit recovery action. The comparison provides
+full-size method buttons for a touch-only comparison without a keyboard or native-select
+automation. An unavailable selection remains visible with its reason and an explicit action
+to choose an available method; «Решить» stays disabled. The teacher can compare arguments by
+changing the method while retaining the same statement, construction and camera. Every change
+restarts the deliberate reveal flow. A fallback to the default route (`Solution.routeFallback`)
+is a flag of the preparation, never a line of `warnings`, which are shown over the answer in
+front of the class.
+
+The text of a solution step stands on the type scale: `--fs-step-title` and `--fs-step-note`
+(the body and secondary steps, so never below the 13 px floor and raised with a coarse
+pointer), the reason in the primary text colour; the presentation adds two points to both.
+
+The statement objects in read mode (after «Решить» and in presentation) are highlights rather
+than the primary action: with a fine pointer they are inline and text-height, with a coarse
+pointer and in the editor they keep the 40 px target.
 
 A new task kind typically requires a specification in `src/solve/types.ts`, a solver in
 `src/solve/solvers.ts`, and exact-result tests. The renderer must never re-solve the
@@ -4064,7 +4231,7 @@ measured object through that field rather than in fixed words, so switching the 
 scene that holds both a polyhedron and a round body rewrites the sentence instead of
 leaving it asserting the wrong object. The figure is therefore not named a second time
 before the question: the template's sizes take a sentence of their own — «Дана фигура с
-параметрами Длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.» — and a figure without
+параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.» — and a figure without
 template sizes leaves the question standing alone. A scene with nothing to name at all
 falls back to «Найдите объём тела.» `taskTarget` and `usesBodyFormulas`
 (`src/solve/types.ts`) resolve that field once for every reader: the solver branch, the
@@ -4092,9 +4259,16 @@ A polyhedron on chosen points is measured by the figure's own argument over its 
 `SolveInput.polyhedra` (`polyhedronSolveInputs`, one helper for the workspace, the corpus and
 the variants) carries each object's faces or the sentence that says why it has none, and
 `solveSolidMeasure` hands those faces to `solvePolyhedronMeasure`, so the figure and an object
-are measured by one exact computation. Only the coordinate method answers for an object: the
-geometric proof reads a template's figure, and it and the volume method refuse with a sentence
-that names the coordinate one.
+are measured by one exact computation. The geometric method measures an object on a template
+figure where it splits into known pieces (`pointBodySchool.ts`): the octahedron of the face
+centres of a cube or a box is two pyramids on the middle section, whose diagonals are equal and
+parallel to two perpendicular edges of the base (`S = ½d₁d₂`, height half the lateral edge, so
+`V = abc/6`); a right prism on a triangle is `S·h`, the base a quarter of a regular triangle
+when its sides are that triangle's midlines; a pyramid over a face of the figure (or a right or an
+equilateral triangle of it, or the regular hexagonal base) whose apex stands on an edge the figure makes
+perpendicular to that face is `⅓·S·h`, the height that edge; a surface is summed when every face is an
+equilateral triangle with proved edges. The results are checked against `measuresOfPolyhedron`.
+Anything else refuses, naming the coordinate method, and so does the volume method.
 
 A regular octahedron is neither a prism nor a pyramid, so the geometric method refuses its
 volume by name and points at the coordinate one (D-069); `getMethodOptions` shows that
@@ -4275,7 +4449,7 @@ selection, but a miss costs a waiting request nothing, and silence after a press
 visibly landed on the drawing reads as a fault. While a request runs, a right press names an object too and opens no
 context menu: an interactive board has no second button, and the capture must behave the
 same for both. The capture is mutually exclusive with the task-slot and statement-reference
-captures, and Escape, presentation mode, «Остановить выбор» in the request bar and an
+captures, and Escape, presentation mode, «Остановить выбор» in the request and an
 emptied selection all cancel it. When the last object arrives the construction runs as one
 history step; when the completed action turns out to be refused after all, the objects stay
 chosen and the refusal is said out loud, so the inspector shows the very same sentence
@@ -4606,7 +4780,8 @@ camera reset, while the net and orthographic drawing each own only their local f
 Face-circle controls are semantic toggles keyed by the canonical
 circle id, so an existing construction is offered as removal rather than duplicate
 creation. Task and statement capture take precedence over ordinary selection and use one
-pinned capture bar above every drawing. Each capture mode supplies its own pick order, so
+request in the status strip under the drawings: it replaces the strip's hint, so it never
+covers a vertex the teacher has to pick and never moves the canvas under the aiming hand. Each capture mode supplies its own pick order, so
 an unrelated circle or round solid cannot intercept a requested point, line, or plane.
 
 Hovering a catalogue row and focusing a statement reference highlight the same semantic
@@ -4994,8 +5169,9 @@ leaving room for the buttons only when the drawing actually runs into them. Besi
 overlay drawer «the canvas» is the strip the drawer leaves: the fit takes the covered width
 from `drawerCover` and centres the drawing in the rest, so opening a step's plane in
 presentation does not put half its triangle under the task column. The canvas box does not
-change when a drawer opens or closes, so that alone refits nothing, as it refits no camera;
-the next fit — «вписать», a new drawing, a resize — takes the drawers as they are.
+change when a drawer opens or closes, so that alone refits no flat drawing; the scene's camera
+follows the drawers by the rule below; the next fit — «вписать», a new drawing, a resize — takes the drawers as they are, and so
+does the scene's own fit («вписать» and the opening frame of a task).
 
 Two things about this fitting are about position, not size, and both are mandatory.
 
@@ -5028,9 +5204,17 @@ path that opens a column and focuses something inside it in one update keeps wor
 because React removes the attribute before any effect of that commit runs; a focus
 scheduled for later has to wait for the commit that opens the column, as the sketch
 relation picker does when it reopens the drawer and returns focus to its trigger. A tab
-strip opens the drawers, and a drawer sits under it without covering its own button. Its
+strip opens the drawers, and a drawer sits under it without covering its own button. The
+tab names the task drawer and closes it, so the drawer has no title row of its own: its
+«Скрыть» stays in the tree as the first keyboard stop inside it and shows in the corner only
+while it has focus (a wide screen, which has no tab strip, keeps the row). Its
 lower edge ends above the fixed status strip, using the same `--center-status-height` as
-that strip. Both compact authoring and presentation
+that strip. While the task drawer is open, a flat drawing paired with the figure takes the
+whole centre (the figure is hidden until the drawer closes, outside presentation) and fits
+itself to the strip the drawer leaves; the construction drawer, on a wide enough centre,
+starts the drawing tabs where it ends. A scroller says that it scrolls: the drawers, the
+help article and the task book fade their text at the edge that has more
+(scroll-driven, in CSS only). Both compact authoring and presentation
 therefore preserve complete guidance and unique warnings below either drawer. Only the
 overlay changes height: the canvas bounds and camera do not change. «Режим показа» (presentation mode) is turned on with a
 button in the top bar, applies the same model at any width, hides the global top bar, and
@@ -5079,6 +5263,61 @@ build nothing must not keep one document-editing button within a tap of the clas
 reason itself stays on the strip: a broken drawing is news mid-lesson too, and the way to
 act on it is «Завершить показ» above the drawing. The removal notice goes with its button,
 because a report of an authoring step the class never saw is authoring as well.
+
+**The step remote in presentation.** In presentation, while a solution exists and the right
+drawer is closed, the bottom strip drives the steps itself instead of sending the class to the
+panel: «Следующий шаг» / «Показать первый шаг» / «Показать вычисление», «шаг N из M», and
+«Показать ответ» / «Скрыть ответ». They dispatch the panel's own `reveal-next` and
+`toggle-hide-answer`, and what the next press is called comes from one function
+(`stepProgress`, `src/ui/stepProgress.ts`) shared with the panel's row, so the two never say
+different things; the remote has no state of its own. «Показать все шаги» and «Свернуть шаги»
+are deliberately left in the panel, since one press of either rewrites the whole solution in
+front of the class. Once every step is open the next-step button gives way to a caption, not
+to another action, as in the panel, so the repeated press cannot land on something else.
+Because the answer is otherwise only in the drawer, a shown answer is written in the strip
+(«Ответ: …») and replaces the «Задача решена» line; the text is the part of the strip that
+scrolls, the remote keeps its size, and its buttons stand at `--target`.
+
+Over the drawing, in the same state, a caption names the step in focus — «N/M <title>» at
+twice the body size on the overlay surface. It follows `activeStepId` (so a step chosen in the
+panel is named too) and is absent when nothing is revealed or the final drawing is chosen. It
+is a layer with `pointer-events: none`, so it is no active area, like the capture prompt; it
+sits above the bottom overlay row and between the drawers' insets, clear of the top corners
+where the coordinate readout, «Пометки» and the camera views live. It gives way to the notes
+while they are edited, and to the drawer: with the right drawer open the strip and the caption
+return to what they were before (the panel shows the step in full and keeps its own
+controls), and closing the drawer returns both at the same step, since the state is one. The
+left drawer only narrows the strip the caption centres in.
+
+**«Разбор», the third presentation layout.** The presentation's «Панели» row carries a third
+tab beside «Построение» and «Задача и решение»; it is enabled while a solution exists. It
+puts both drawers away and gives the right side of the workspace (two fifths; the drawing
+keeps three fifths) to `StepReview` (`src/ui/PresentationSteps.tsx`): only the step in focus,
+large, with a bar under it — «‹ Шаг назад», an indicator of open steps (not a control),
+«Следующий шаг ›» and «Показать ответ» / «Скрыть ответ». Like the remote it has no state of
+its own and no field in the document: the step is `revealed` / `revealedStage` /
+`activeStepId` (the last open step when the final drawing is chosen), the answer is
+`hideAnswer`, and the only thing the layout itself remembers is a UI flag in `App`
+(`razborOpen`) that ends with presentation, however it ends. The shown answer is written
+under the scrolling step, not in the strip. The step remote and the caption over the drawing
+are not shown in it, since the step is already on the right. A step too long for the card
+scrolls inside the card; the bar and the page never scroll. On a phone-width screen the card
+goes under the drawing instead of beside it.
+
+Sizes follow «Оформление → Размер» (`labelScale`) rather than a setting of their own: the
+card's custom property `--razbor-scale` is the chosen factor over the default one, so the
+default is the designed 24 px title, formulas drawn at about 28 px and a 22 px note, and the
+larger steps grow from it. A step back is the reducer's `reveal-prev`, the exact inverse of one
+`reveal-next` — with «Шаг в два касания» a step open in full first goes back to its question.
+
+The canvas changes width on entering and leaving the layout, and the drawers' cover does not
+(there is none), so `refitToDrawers` would never fire. The workspace passes a `layout` key to
+the scene, and a change of it makes one `refitToLayout`: an untouched automatic frame
+(`AutoFrame.isAutomatic`) is fitted once to the new canvas, measured at that moment rather
+than left to the resize observer, which would rescale the old fit. A camera the teacher has
+moved, a folded figure and a point in a drag are left alone, as for a drawer. Revealing and
+stepping move no camera; a step's own cues and views («Взглянуть …», «Вынести на плоскость»,
+D-060) still drive the scene and are offered on the card.
 
 The strip describes the answer's freshness with one flag, not two. `solved` and
 `solutionStale` form exactly three states: no solution, a solution that exists and belongs
@@ -5130,7 +5369,11 @@ Presentation drawers overlay the drawing without resizing its camera. While a dr
 open, one workspace-level inset moves the corresponding controls into the still-visible
 canvas strip: the scene readout, camera and fit group, and the net/projection zoom, fit, and
 length switches all follow the same drawer edge. The inset changes overlay position only;
-the stage and canvas boxes remain unchanged, so opening a drawer cannot refit the camera.
+the stage and canvas boxes remain unchanged. The 3D camera follows a drawer only while it is still
+the automatic framing (`AutoFrame`): when a drawer opens or closes, or presentation starts with
+one open, a camera the teacher has not orbited, zoomed, panned, flown or set to a chosen view
+since the last automatic framing is framed again for what the drawers leave (`refitToDrawers`);
+once the teacher has moved it, opening a drawer never moves it.
 The net's and the projection's control rows take the right drawer's inset as padding, so
 their groups wrap onto a second row — the projection's base list shrinking first — rather
 than one group lying over another, which a transform of a single group cannot prevent, since
@@ -5421,13 +5664,42 @@ reads how much of the canvas the drawers cover (`drawerCover`, see «Layout»), 
 centre is drawn that many pixels off the middle by moving the camera's principal point — a
 view offset, `applyScreenShift` — rather than the camera, since only a camera on the line
 sees it end-on, and the camera stands farther where the strip is narrower than the frame's
-tighter side. The offset turns with the flight (`CameraPose.shift`) and stays until the fit,
-a standard view or the fold frames the figure anew; those always aim at the whole canvas, and
-a strip narrower than a quarter of the canvas is aimed past as if nothing covered it. A
+tighter side. The offset turns with the flight (`CameraPose.shift`) and stays until a
+standard view or the fold frames the figure anew; those aim at the whole canvas. The opening
+frame of a figure and «вписать» aim into the strip too (`setStandardView` with `intoDrawers`:
+the fit distance times the strip's scale, the same offset), so a drawer that is open when a
+task opens or when the teacher fits does not cover the figure's side; a strip narrower than a
+quarter of the canvas is aimed past as if nothing covered it. The same arithmetic
+reserves a band at the bottom (`SideCover.bottom`, `sceneCover`): the step caption of a
+presentation stands over the figure's lower edge, and the frame draws the orbit centre at the
+middle of what is left above it (`shiftY`) and stands farther to keep the figure in that
+window, so no vertex lies under the caption. The band is measured where the caption stands,
+so it follows its height (a title that wraps), and an untouched automatic frame is made again
+when the caption appears or names another step; a frame the teacher moved is never refit,
+and a band that would leave under a quarter of the height is ignored. A
 canvas that changes shape meanwhile is aimed again into what the drawers leave of it then —
 the figure put beside a flat drawing, clear of the drawer, stands in the middle of its own
-half. Opening or closing a drawer changes no canvas and moves no camera, so it leaves the
-offset where the flight put it.
+half. Opening or closing a drawer changes no canvas and does not move a camera the teacher or a
+flight has set, so it leaves the offset where the flight put it.
+
+A drawer a press on the drawing opened — a selection, a new object — leaves even an automatic
+camera where it is (`ScenePanel`'s `followDrawers`, `Viewport.refitToDrawers`): the next press,
+a Ctrl-click on a second edge aimed where the figure stood, must land where the teacher saw it,
+and the frame takes the new cover as the one it was made for. A drawer the teacher asked for with
+its tab or button refits an untouched automatic frame as described above. Once steps have
+widened the frame (see `cueFrame.ts`), it is centred on the box round the figure and the cues
+revealed together (`Viewport.framingSphere`), not on the figure, so a far construction costs
+room on its own side only.
+
+**The isometry** looks from one standard direction (`ISO_DIRECTION`, 27° up) unless a face would
+be drawn as a sliver: `isoView.ts` scores a view by its worst face — a face in front by its own
+cosine with the view, one behind by 0.2 more — and below 0.3 takes the least change of azimuth and
+elevation that clears it, never onto an axis or diagonal plane of the placement, where the height,
+the apothem and the axial section of a regular pyramid fall on one line. A tetrahedron is also
+turned, even with its faces readable, when the standard view lays one line from a vertex — an
+edge, a median, a line to an edge midpoint — within 5° of another on the screen (AM over AC,
+M the midpoint of BD: the planes of symmetry of a regular tetrahedron); where no readable view
+clears them the standard one stays. A sweep over the templates and the regular pyramids of every proportion pins it (`isoView.test.ts`).
 
 **The standard views** are the isometry, the four views along an axis — «сверху», «снизу»,
 «спереди», «сбоку» — and «вписать». Looking from below is a viewpoint of its own rather than a
@@ -5438,6 +5710,11 @@ orientation of the frame undefined — the deflection is invisible on screen, de
 rotation, and makes the bottom view an exact mirror of the top one. The letter of an axis
 that looks the camera in the eye is not drawn at all: it would stand in the middle of the
 figure and read as a label of whatever lies under it.
+
+**Hidden lines of a changing count.** A fat line (`LineSegments2`) whose number of pieces changes gets a new geometry for each count
+(`Viewport.setLineSegments`): three.js records the instance count the first time a geometry is
+drawn and never raises it, so a hidden circle of a round solid first drawn with half its pieces
+came out as half a circle after the view turned.
 
 ## Point picking
 

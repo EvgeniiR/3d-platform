@@ -117,6 +117,9 @@ along the edge of a dihedral angle, face on to a triangle.
 
 - cubes, cuboids, regular prisms and pyramids, a regular tetrahedron, and a regular
   octahedron;
+- general parallelepipeds (right or oblique), triangular prisms, pyramids over a
+  parallelogram or a triangle, and tetrahedra, given by two sides, the angle between
+  them, the height and the point the top vertex projects to;
 - manually entered closed convex polyhedra;
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
 - a polyhedron on chosen points — «многогранник с вершинами в центрах граней куба»: select a
@@ -257,7 +260,10 @@ computational components of Unified State Exam problems. Search and filters help
 figure, topic, learning level and supported solution method. Previewing a task leaves the
 working lesson intact and keeps the answer hidden.
 
-Geometric explanations use certified school-theorem arguments; the trace method builds a
+Geometric explanations use certified school-theorem arguments and cover the cube, boxes,
+regular prisms and pyramids and the regular tetrahedron and octahedron (general bodies are
+solved by coordinates, and their sections also by the trace method; three similarity tasks on them
+also have a geometric explanation); the trace method builds a
 section face by face, continuing edges to the trace of the cutting plane, where the pure
 construction reaches every face; volume explanations compute an independent volume before
 changing the base. The coordinate and vector method supports

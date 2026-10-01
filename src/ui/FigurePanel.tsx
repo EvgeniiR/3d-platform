@@ -33,7 +33,7 @@ import { recognizeFaceCenter } from '../model/faceCenter';
 import { recognizePolyhedronCenter } from '../model/polyhedronCenter';
 import { FACE_KINDS, faceSupport, type FaceKind } from '../model/faceCircles';
 import { bodyMeasures, circleMeasures, faceMeasures, figureMeasures, pointMeasures, sectionMeasures, segmentMeasures, type Measurement } from '../model/measures';
-import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
+import { TEMPLATES, choiceLabel, defaultParams, getTemplate, lowerFirstWord, statedClause } from '../model/templates';
 import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
 import { dimensionalPlain, measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
@@ -350,16 +350,21 @@ function FigureOverview({
   const onlyBody = roundOverview && scene.bodies.length === 1 ? scene.bodies[0] : null;
   const overviewTitle = roundOverview
     ? onlyBody ? `${bodyWord(onlyBody.kind).charAt(0).toUpperCase()}${bodyWord(onlyBody.kind).slice(1)}` : 'Круглые тела'
-    : template?.title ?? 'Ручной многогранник';
+    // A template that builds no vertices («Пустая сцена») is not a figure the teacher chose:
+    // once vertices were typed in, the polyhedron is a hand-made one.
+    : template && (template.id !== 'empty' || vertices === 0) ? template.title : 'Ручной многогранник';
   const parameterSummary = template?.params
     .map((parameter) => {
       const value = state.templateParams[parameter.key] ?? parameter.default;
       if (parameter.kind === 'choice') {
-        return parameter.options.find((option) => option.value === value)?.label ?? value;
+        const shown = choiceLabel(parameter, value);
+        if (parameter.given === 'equals') return `${parameter.label} ${shown}`;
+        if (parameter.given === 'phrase') return statedClause(parameter, value);
+        return shown;
       }
       // Only a length carries the magnitude's label — the same rule the generated
       // statement follows for this parameter (`src/tasks/statement.ts`, `case 'parameter'`).
-      return `${parameter.label.toLowerCase()} ${dimensionalPlain(value, 1, state.scale)}`;
+      return `${lowerFirstWord(parameter.label)} ${dimensionalPlain(value, 1, state.scale)}`;
     })
     .join(' · ');
 
@@ -636,7 +641,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
           <Select
             value={state.templateId}
             onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
-            options={TEMPLATES.map((t) => ({ value: t.id, label: t.title }))}
+            options={TEMPLATES.map((t) => ({ value: t.id, label: t.title, group: t.group }))}
             ariaLabel="Заготовка фигуры"
             taught={taughtTemplate}
           />
@@ -647,7 +652,8 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
           <div className="params">
             {template.params.map((param) =>
               param.kind === 'choice' ? (
-                <Field key={param.key} label={param.label}>
+                <div key={param.key} className={param.given === 'phrase' ? 'params__wide' : undefined}>
+                <Field label={param.label}>
                   <Select
                     value={state.templateParams[param.key] ?? param.default}
                     onChange={(value) =>
@@ -661,6 +667,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
                     ariaLabel={param.label}
                   />
                 </Field>
+                </div>
               ) : (
                 <Field key={param.key} label={measuredLabel(param.label, state.scale)}>
                   <TextInput

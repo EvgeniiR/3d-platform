@@ -3143,3 +3143,16 @@ describe('what a construction hands back', () => {
     expect(createInitialState().created).toBeNull();
   });
 });
+
+describe('a document whose scene has no template', () => {
+  it('names the empty template, not the figure that was open before it', () => {
+    const task = LIBRARY.find((entry) => entry.vertices)!;
+    const cubeBoard = createInitialState();
+    expect(cubeBoard.templateId).toBe('cube');
+    const opened = reducer(cubeBoard, { type: 'load-library-task', task });
+    const reopened = reducer(cubeBoard, { type: 'apply-document', document: toDocumentState(opened) });
+    expect(reopened.scene.template).toBeNull();
+    expect(reopened.templateId).toBe('empty');
+    expect(reopened.templateParams).toEqual({});
+  });
+});

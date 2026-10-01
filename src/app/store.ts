@@ -218,6 +218,7 @@ import { planTaskConstruction } from './taskConstruction';
 import { planParallelLine, planProjection, planSegmentAlong, type ConstructionPlan, type ProjectionSubject, type ProjectionTarget } from './parallelConstructions';
 import { shiftAllowed } from './sectionShift';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from './segmentNames';
+import { routeKey, type RouteCode } from '../solve/routes';
 import type { RevealStage } from '../solve/steps';
 
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
@@ -403,6 +404,8 @@ export interface AppState {
   sketchDrawKind: NonNullable<SketchLine['kind']>;
   taskKind: TaskKind;
   solutionMethod: SolutionMethod;
+  /** The teacher's route of that method (`DocumentState.solutionRoute`); absent means the default. */
+  solutionRoute?: RouteCode;
   slots: Record<string, SlotValue>;
   activeSlot: string | null;
   statement: StatementState;
@@ -812,6 +815,8 @@ export type Action =
   | { type: 'sketch-drag-cancel' }
   | { type: 'set-task-kind'; kind: TaskKind }
   | { type: 'set-solution-method'; method: SolutionMethod }
+  /** `null` returns to the default route. */
+  | { type: 'set-solution-route'; route: RouteCode | null }
   /** Build a supported task directly from the two transiently selected objects. */
   | { type: 'set-task-from-selection'; selections: SceneObjectSelections }
   | { type: 'set-active-slot'; key: string | null }
@@ -822,6 +827,8 @@ export type Action =
   | { type: 'clear-slots' }
   | { type: 'solve' }
   | { type: 'reveal-next'; stepIds: readonly string[] }
+  /** «‹ Шаг назад» of «Разбор»: the exact inverse of one `reveal-next`. */
+  | { type: 'reveal-prev'; stepIds: readonly string[] }
   | { type: 'reveal-all'; stepIds: readonly string[] }
   | { type: 'collapse-steps' }
   | { type: 'set-active-step'; id: string | null }
@@ -3572,11 +3579,29 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         solutionMethod: action.method,
+        // A route code belongs to its method: another method has other constructions.
+        solutionRoute: undefined,
         revealed: 0,
         activeStepId: null,
         hideAnswer: true,
         activeSlot: null,
       };
+
+    // A route changes the constructions, so the steps are others: the reveal restarts exactly
+    // as for a method. Changing the data of the task keeps the code; the solver falls back
+    // with `routeFallback` when it no longer fits, and the code is not erased from the lesson.
+    case 'set-solution-route': {
+      const next = action.route ?? undefined;
+      if ((next && state.solutionRoute ? routeKey(next) === routeKey(state.solutionRoute) : next === state.solutionRoute)) return state;
+      return {
+        ...state,
+        solutionRoute: next,
+        revealed: 0,
+        activeStepId: null,
+        hideAnswer: true,
+        activeSlot: null,
+      };
+    }
 
     case 'set-task-kind': {
       const next = armSlot({
@@ -3734,6 +3759,25 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
     }
 
+    // One press back undoes one press forward, so the two walk the same ladder: with
+    // «Шаг в два касания» a step open in full goes back to its question first, then the
+    // step before it is open in full. Without the option it is one whole step a press.
+    // The focus follows the step the class lands on; nothing revealed leaves none.
+    case 'reveal-prev': {
+      const revealed = Math.min(state.revealed, action.stepIds.length);
+      if (revealed === 0) return state;
+      if (state.stepReveal === 'question' && state.revealedStage === 'full') {
+        return { ...state, revealed, revealedStage: 'question', activeStepId: action.stepIds[revealed - 1] ?? null };
+      }
+      const previous = revealed - 1;
+      return {
+        ...state,
+        revealed: previous,
+        revealedStage: 'full',
+        activeStepId: previous > 0 ? action.stepIds[previous - 1] ?? null : null,
+      };
+    }
+
     case 'reveal-all':
       return { ...state, revealed: action.stepIds.length, revealedStage: 'full', activeStepId: null };
 
@@ -3883,6 +3927,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         templateError: null,
         taskKind: action.task.kind,
         solutionMethod: loaded.loaded.method,
+        // A task of the book may pin the route its textbook argument takes.
+        solutionRoute: loaded.loaded.route,
         slots,
         activeSlot: firstIncompleteSlot(action.task.kind, slots),
         statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false },
@@ -3919,10 +3965,13 @@ function baseReducer(state: AppState, action: Action): AppState {
         revision: 1,
         scene,
         solutionMethod: 'coordinate',
+        solutionRoute: undefined,
         slots: emptySlots(state.taskKind),
         activeSlot: null,
-        templateId: scene.template?.id ?? state.templateId,
-        templateParams: scene.template?.params ?? state.templateParams,
+        // A scene without a template (a polyhedron given by coordinates) is the empty template's
+        // figure; keeping the previous scene's template here named the wrong figure in the overview.
+        templateId: scene.template?.id ?? 'empty',
+        templateParams: scene.template?.params ?? {},
         solved: false,
         solutionStale: false,
         revealed: 0,
@@ -4211,6 +4260,7 @@ export function allowedWhilePresenting(action: Action): boolean {
 /** Presentation edits are saved, but do not create undo entries or invalidate a solution. */
 const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-solution-method',
+  'set-solution-route',
   'set-flag',
   'set-flags',
   'set-center-view',
@@ -4227,6 +4277,7 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
 
 function presentationChanged(one: AppState, two: AppState): boolean {
   return one.solutionMethod !== two.solutionMethod
+    || one.solutionRoute !== two.solutionRoute
     || one.centerView !== two.centerView
     || one.withFigure !== two.withFigure
     || one.sceneMeasures !== two.sceneMeasures
@@ -5066,6 +5117,7 @@ export function toDocumentState(state: AppState): DocumentState {
     scene: settled.scene,
     taskKind: settled.taskKind,
     solutionMethod: settled.solutionMethod,
+    ...(settled.solutionRoute ? { solutionRoute: settled.solutionRoute } : {}),
     slots: settled.slots,
     statement: settled.statement,
     scale: settled.scale,
@@ -5100,10 +5152,12 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     documentId: document.documentId,
     revision: document.revision,
     scene: document.scene,
-    templateId: document.scene.template?.id ?? state.templateId,
-    templateParams: document.scene.template?.params ?? state.templateParams,
+    // No template means the empty template, never the previous document's one.
+    templateId: document.scene.template?.id ?? 'empty',
+    templateParams: document.scene.template?.params ?? {},
     taskKind: kind,
     solutionMethod: document.solutionMethod,
+    solutionRoute: document.solutionRoute,
     slots,
     /**
      * Открытый документ не включает выбор данных задачи.

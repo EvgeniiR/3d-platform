@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, clickScene, findPointSpot, openMethodChoice, openTaskFields, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * A proof task is posed the way every task is — pick the kind, point at the drawing — and the
@@ -72,7 +72,7 @@ test('the geometric method proves it by the criterion of §7, through the parall
   await askLineAndPlane(page, ['A', 'A1'], ['D', 'D1', 'C1']);
   const method = page.getByLabel('Метод решения', { exact: true });
   await expect(method.locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
-  await method.selectOption('synthetic');
+  await chooseMethod(page, 'synthetic');
   await expect(method).toHaveValue('synthetic');
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
@@ -92,4 +92,27 @@ test('a false claim is refused in words as soon as the fields are filled, and no
   await expect(page.getByRole('button', { name: 'Решить' })).toBeDisabled();
   await expect(page.locator('.solution-method__reason')).toHaveText('Утверждение неверно: прямая AC₁ пересекает плоскость ABC в точке A.');
   await expect(page.locator('.answer__value')).toHaveCount(0);
+});
+
+test('three concurrent segments: the task-book entry opens with the geometric proof through the median plane', async ({ page }) => {
+  const title = 'Тетраэдр: отрезки из вершин в центры противоположных граней';
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Все задачи' }).click();
+  await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
+  await dialog.locator('.library-item').filter({ hasText: title }).click();
+  await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(await openMethodChoice(page)).toHaveValue('synthetic');
+  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+  await expect(page.locator('.step__title').first()).toHaveText('Сечение через ребро AB и середину L ребра CD');
+  await expect(page.locator('.step__title').last()).toHaveText('Три отрезка проходят через точку K');
+  await page.getByRole('button', { name: 'Показать ответ' }).click();
+  // The words are the coordinate proof's, whichever argument proved the claim.
+  await expect(page.getByTestId('answer-words')).toHaveText('Отрезки AM₁, BM₂ и CM₃ пересекаются в точке K и делятся ею в отношении 3 : 1, считая от A, B и C');
 });

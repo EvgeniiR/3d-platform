@@ -9,7 +9,7 @@
 import { type ReactNode, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import type { FoldPlan } from '../geometry/foldPlan';
 import type { Vec } from '../geometry/vec';
-import { drawerCover } from './drawerCover';
+import { sceneCover } from './drawerCover';
 import { measuredLabel, type MeasureScale } from '../math/dimension';
 import {
   Viewport,
@@ -71,6 +71,12 @@ export interface ScenePanelProps {
   onStopPracticeCapture?: (() => void) | null;
   onPracticeMiss?: () => void;
   active?: boolean;
+  /** Changes whenever a drawer opens or closes, or presentation starts or ends: an untouched automatic frame follows it. */
+  drawers?: string;
+  /** False while the drawer that changed was opened by a press on the drawing: the camera then stays where it is. */
+  followDrawers?: boolean;
+  /** What shape the workspace gives the canvas; a change of it fits an untouched camera once. */
+  layout?: string;
   /** Opens live, screen-fixed temporary notes without changing presentation mode. */
   onOpenNotes: (frame: { width: number; height: number }) => void;
   /** Notes session is workspace-owned and survives this panel being unmounted. */
@@ -88,6 +94,10 @@ export interface ScenePanelProps {
   cues: readonly Cue[];
   /** Non-disclosing extents of the prepared explanation. */
   framingCues: readonly Cue[];
+  /** The cues of each step, in order: those near the figure join the opening frame, the rest widen it when shown. */
+  framingSteps: readonly (readonly Cue[])[];
+  /** The cues of the steps revealed so far: one that reaches past the frame widens an automatic camera. */
+  revealedCues: readonly Cue[];
   selection: readonly string[];
   /**
    * Everything selected right now, in the order it was chosen: the drawing highlights
@@ -248,6 +258,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     const host = hostRef.current;
     if (!host) return undefined;
     const viewport = new Viewport(host, {
+      fitCover: () => sceneCover(host),
       allowPracticePick: (hit) => latest.current.allowPracticePick?.(hit) ?? true,
       onPracticeMiss: () => latest.current.onPracticeMiss?.(),
       onPickPoint: (id, additive) => latest.current.onPickPoint(id, additive),
@@ -298,6 +309,18 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.invalidate();
   });
 
+  // A drawer opened or closed: the automatic frame, if the teacher has not moved the camera,
+  // stands in what the drawers leave. On mount nothing is framed yet, so nothing happens.
+  useEffect(() => {
+    viewportRef.current?.refitToDrawers(props.followDrawers ?? true);
+  }, [props.drawers]);
+
+  // The workspace changed the canvas's own shape («Разбор» in or out): one fit, not a stream
+  // of them, so the frame is not chasing the canvas during an interaction.
+  useEffect(() => {
+    viewportRef.current?.refitToLayout();
+  }, [props.layout]);
+
   useEffect(() => {
     const refit = lastRefit.current !== props.refitToken;
     lastRefit.current = props.refitToken;
@@ -305,8 +328,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   }, [props.figure, props.refitToken]);
 
   useEffect(() => {
-    viewportRef.current?.setFramingCues(props.framingCues);
-  }, [props.framingCues, props.refitToken]);
+    viewportRef.current?.setFramingCues(props.framingCues, props.framingSteps);
+  }, [props.framingCues, props.framingSteps, props.refitToken]);
+
+  useEffect(() => {
+    viewportRef.current?.widenFor(props.revealedCues);
+  }, [props.revealedCues, props.framingCues, props.refitToken]);
 
   useEffect(() => {
     viewportRef.current?.setCues(props.cues);
@@ -482,10 +509,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     // The flight aims into what an overlay drawer leaves of the canvas, read off the page.
     flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => viewportRef.current?.flyAlong(direction, {
       ...options,
-      cover: () => drawerCover(hostRef.current),
+      cover: () => sceneCover(hostRef.current),
     }),
     turnToFace: (ids: readonly string[]) => viewportRef.current?.turnToFace(ids, {
-      cover: () => drawerCover(hostRef.current),
+      cover: () => sceneCover(hostRef.current),
     }),
     focusCanvas: () => viewportRef.current?.focus(),
   }));

@@ -5,7 +5,10 @@ import type { LibraryTask } from './library';
 
 export type LibraryMethodFilter = SolutionMethod | 'formula';
 export type LibraryLevel = NonNullable<LibraryTask['level']>;
-export type LibraryFigure = 'cube' | 'box' | 'triangular-prism' | 'polygonal-prism' | 'triangular-pyramid' | 'polygonal-pyramid' | 'tetrahedron' | 'octahedron' | 'round';
+export type LibraryFigure =
+  | 'cube' | 'box' | 'parallelepiped' | 'triangular-prism' | 'polygonal-prism' | 'general-prism'
+  | 'triangular-pyramid' | 'polygonal-pyramid' | 'parallelogram-pyramid'
+  | 'tetrahedron' | 'general-tetrahedron' | 'octahedron' | 'coordinates' | 'round';
 export type LibraryCollection = NonNullable<LibraryTask['collection']>;
 export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
   { id: 'foundation', label: 'Основы' },
@@ -28,20 +31,35 @@ export const LIBRARY_METHODS: { id: LibraryMethodFilter; label: string }[] = [
 export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [
   { id: 'cube', label: 'Куб' },
   { id: 'box', label: 'Прямоугольный параллелепипед' },
-  { id: 'triangular-prism', label: 'Треугольная призма' },
+  { id: 'parallelepiped', label: 'Параллелепипед' },
+  { id: 'triangular-prism', label: 'Правильная треугольная призма' },
   { id: 'polygonal-prism', label: 'Другие правильные призмы' },
-  { id: 'triangular-pyramid', label: 'Треугольная пирамида' },
+  { id: 'general-prism', label: 'Произвольная треугольная призма' },
+  { id: 'triangular-pyramid', label: 'Правильная треугольная пирамида' },
   { id: 'polygonal-pyramid', label: 'Другие правильные пирамиды' },
+  { id: 'parallelogram-pyramid', label: 'Пирамида с параллелограммом в основании' },
   { id: 'tetrahedron', label: 'Правильный тетраэдр' },
+  { id: 'general-tetrahedron', label: 'Произвольный тетраэдр' },
   { id: 'octahedron', label: 'Октаэдр' },
+  { id: 'coordinates', label: 'Многогранник по координатам' },
   { id: 'round', label: 'Круглые тела' },
 ];
+/**
+ * The filter family a task belongs to. Every template is listed on purpose: an id this
+ * switch does not know must fail to compile or be caught by the test that enumerates
+ * `TEMPLATES`, never be filed silently as a round body.
+ */
 export function libraryFigure(task: LibraryTask): LibraryFigure {
+  if (task.vertices) return 'coordinates';
   switch (task.template.id) {
-    case 'cube': case 'box': case 'tetrahedron': case 'octahedron': return task.template.id;
+    case 'cube': case 'box': case 'tetrahedron': case 'octahedron': case 'parallelepiped': case 'general-prism': case 'parallelogram-pyramid':
+      return task.template.id;
+    case 'general-triangular-pyramid': case 'general-tetrahedron': return 'general-tetrahedron';
     case 'prism': return task.template.params.n === '3' ? 'triangular-prism' : 'polygonal-prism';
     case 'pyramid': return task.template.params.n === '3' ? 'triangular-pyramid' : 'polygonal-pyramid';
-    default: return 'round';
+    case 'empty': return 'coordinates';
+    case 'cylinder': case 'cone': case 'sphere': return 'round';
+    default: throw new Error(`Unknown template «${task.template.id}» has no task-book figure family`);
   }
 }
 export function libraryMethods(task: LibraryTask): readonly SolutionMethod[] {

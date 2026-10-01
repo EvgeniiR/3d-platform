@@ -1,6 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {test,expect} from './fixtures';
-import {nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
 
 const evidence='walkthrough/2026-09-13-school-kernel3';
 for(const profile of ['desktop','touch-board'] as const){
@@ -25,7 +25,7 @@ for(const profile of ['desktop','touch-board'] as const){
       // and the steps that follow are then the other method's. The name is the task saying
       // it is on the board.
       await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(title);
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
+      await chooseMethod(page, 'synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
       // The step that answers the angle, by either route: where the figure itself gives a
@@ -46,10 +46,10 @@ for(const profile of ['desktop','touch-board'] as const){
       await nextFrames(page);await page.screenshot({path:`${evidence}/${profile}-${label}-answer.png`});
       await page.getByRole('button',{name:'Свернуть шаги',exact:true}).click();
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');
+      await chooseMethod(page, 'coordinate');
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await expect(page.locator('.answer__value')).toHaveCount(0);
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
+      await chooseMethod(page, 'synthetic');
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await waitForStoredWork(page);await page.reload();
       await page.waitForSelector('.viewport canvas');

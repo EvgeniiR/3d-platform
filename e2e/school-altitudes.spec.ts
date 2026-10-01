@@ -1,6 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {test,expect} from './fixtures';
-import {nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
 
 const evidence='walkthrough/2026-09-13-school-kernel4';
 for(const profile of ['desktop','touch-board'] as const){
@@ -20,7 +20,7 @@ for(const profile of ['desktop','touch-board'] as const){
       // The method the task carries lands with the task, and overwrites one chosen earlier
       // (see e2e/school-angles.spec.ts): wait for the name before answering the panel.
       await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(/расстояние до диагонали боковой грани/);
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
+      await chooseMethod(page, 'synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
       const altitude=page.locator('.step').filter({has:page.locator('.step__title',{hasText:'Высота через площадь равнобедренного треугольника'})});
@@ -41,9 +41,9 @@ for(const profile of ['desktop','touch-board'] as const){
       await expect(page.locator('.scene-label--cue').filter({hasText:/^M$/})).toBeVisible();
       await page.getByRole('button',{name:'Свернуть шаги',exact:true}).click();
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');
+      await chooseMethod(page, 'coordinate');
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');
+      await chooseMethod(page, 'synthetic');
       await waitForStoredWork(page);await page.reload();await page.waitForSelector('.viewport canvas');
       await expect(page.getByLabel('Метод решения',{exact:true})).toHaveValue('synthetic');
       await expect(page.locator('.answer__value')).toHaveCount(0);

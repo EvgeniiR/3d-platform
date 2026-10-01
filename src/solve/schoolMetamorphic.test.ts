@@ -1,5 +1,5 @@
 /** Metamorphic properties and independently computed angle/area certificates. */
-import {givenPlanes} from '../tasks/libraryCorpus.testSupport';
+import {givenPlanes,objectFields} from '../tasks/libraryCorpus.testSupport';
 import {describe,expect,it} from 'vitest';
 import {addPoint,resolveScene,sceneFromTemplate} from '../model/scene';
 import {computeFigure,slotsToPoints,toSolvePoints} from '../model/figure';
@@ -19,7 +19,7 @@ import { type SlotValue } from './types';
 /** A section's answer names its sides from the corner the traversal starts at, and that corner follows the point storage order; the kind itself is what must not move. */
 const answerOf=(kind:string,s:{answerTex:string;answerText?:string},own:ReadonlySet<string>):string=>kind==='section-kind'?(s.answerText??'').split('— ').pop()!:normalizedAnswer(kind,s,own);
 function make(id:string,params:Record<string,string>):Scene{const r=sceneFromTemplate(id,params);if(!r.ok)throw Error(r.error);return r.scene;}
-function data(scene:Scene,slots:Record<string, SlotValue>):SolveInput{const f=computeFigure(scene,resolveScene(scene)),p=toSolvePoints(f);return {scene,allPoints:p,slots:slotsToPoints(slots,p).slots,planes:givenPlanes(slotsToPoints(slots,p).planes),faces:f.faces.map(f=>f.positions)};}
+function data(scene:Scene,slots:Record<string, SlotValue>,kind?:TaskKind):SolveInput{const f=computeFigure(scene,resolveScene(scene)),p=toSolvePoints(f);return {...(kind?objectFields(scene,slots,kind):{}),scene,allPoints:p,slots:slotsToPoints(slots,p).slots,planes:givenPlanes(slotsToPoints(slots,p).planes),faces:f.faces.map(f=>f.positions)};}
 function get(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMethod,'coordinate'>='synthetic'):Solution{const r=solve(kind,{...input,method});expect(r.ok,r.ok?'':r.error).toBe(true);if(!r.ok)throw Error(r.error);return r.solution;}
 function expr(r:Rad):string{return r.terms.length?r.terms.map(t=>`(${t.c.n}/${t.c.d})*√${t.r}`).join('+'):'0';}
 const rendered=(s:Solution)=>s.steps.flatMap(s=>[...s.lines,s.note??'']).join('\n');
@@ -45,12 +45,12 @@ describe('unused-object monotonicity',()=>{
     const {task,method}=pairs.find(pair=>pair.task.id===id&&pair.method===methodName)!;
     {
       const loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
-      const scene=loaded.loaded.scene,own=new Set(scene.points.map(p=>plainName(p.name))),baseline=get(task.kind,data(scene,loaded.loaded.slots),method);
+      const scene=loaded.loaded.scene,own=new Set(scene.points.map(p=>plainName(p.name))),baseline=get(task.kind,data(scene,loaded.loaded.slots,task.kind),method);
       for(const def of additions(scene)){
         const added=addPoint(scene,{name:'UnusedQ',role:'aux',def}).scene;
         if(resolveScene(added).errors.length)continue;
         for(const points of [added.points,[...added.points].reverse()]){
-          const actual=get(task.kind,data({...added,points},loaded.loaded.slots),method);
+          const actual=get(task.kind,data({...added,points},loaded.loaded.slots,task.kind),method);
           expect(answerOf(task.kind,actual,own),`${task.id}/${def.kind}`).toBe(answerOf(task.kind,baseline,own));
           expect(actual.question).toBe(baseline.question);
         }
@@ -139,7 +139,7 @@ describe('elementary strategies and valid theorem domains',()=>{
     for(const task of LIBRARY)for(const method of task.methods??[]){
       if(method==='coordinate')continue;
       const loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);
-      const result=get(task.kind,data(loaded.loaded.scene,loaded.loaded.slots),method);
+      const result=get(task.kind,data(loaded.loaded.scene,loaded.loaded.slots,task.kind),method);
       for(const line of [...result.steps.flatMap(s=>s.lines),result.answerTex])expect(()=>katex.renderToString(line,{throwOnError:true,strict:'ignore'}),`${task.id}: ${line}`).not.toThrow();
       for(const angle of result.cues.filter(c=>c.kind==='angle')){
         const atStored=data(loaded.loaded.scene,loaded.loaded.slots).allPoints!.some(p=>vEq(p.position,angle.at));

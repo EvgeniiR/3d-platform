@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
+  chooseMethod,
   canvas,
   displaySwitch,
   findPointSpot,
@@ -496,9 +497,11 @@ test('the classroom board switches prepared methods with visible controls and re
   await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Куб: расстояние от A до плоскости BDC₁');
-  await page.getByLabel('Метод решения', { exact: true }).selectOption('volume');
+  await chooseMethod(page, 'volume');
   await page.getByRole('button', { name: 'Решить', exact: true }).tap();
-  await expect(page.getByLabel('Метод решения', { exact: true })).toHaveValue('volume');
+  // Solved, the choice is one line; the list stands behind «Сменить».
+  await expect(page.locator('.method-line')).toContainText('Метод объёмов');
+  await expect(page.getByLabel('Метод решения', { exact: true })).toHaveCount(0);
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
@@ -510,8 +513,10 @@ test('the classroom board switches prepared methods with visible controls and re
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).tap();
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).tap();
   const selector = page.getByLabel('Метод решения', { exact: true });
+  const change = page.getByRole('button', { name: /^Сменить/ });
+  expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await change.tap();
   expect((await selector.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-  await page.getByText('Выбрать и сравнить методы', { exact: true }).tap();
   await page.locator('.solution-method__options').getByRole('button', { name: 'Координатно-векторный', exact: true }).tap();
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.step')).toHaveCount(0);

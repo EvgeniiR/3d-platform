@@ -53,6 +53,21 @@ describe('contextual next-step status', () => {
     expect(offered).toContain(quoted);
   });
 
+  it('never sends the teacher to a closed column: it names the control that opens it', () => {
+    const state = createInitialState();
+    const [one, two, three] = context(state).faces[0].ids;
+    const first: SceneObjectSelection = { kind: 'edge', key: `${one}|${two}`, pointIds: [one, two] };
+    const second: SceneObjectSelection = { kind: 'edge', key: `${two}|${three}`, pointIds: [two, three] };
+    const closed = { open: false, entry: 'Построение' };
+    const pair = selectionContextStatus(context(state), [first, second], closed)!.message;
+    expect(pair).toContain('откройте «Построение» → «');
+    expect(pair).not.toContain('колонк');
+    const single = selectionContextStatus(context(state), [first], closed)!.message;
+    expect(single).not.toContain('колонк');
+    const opened = selectionContextStatus(context(state), [first, second])!.message;
+    expect(opened).toContain('в левой колонке «');
+  });
+
   it('recommends no button for two skew edges whose own construction is refused', () => {
     const base = run(createInitialState(), { type: 'set-template', id: 'tetrahedron' });
     const named = (name: string) => base.scene.points.find((point) => point.name === name)!.id;

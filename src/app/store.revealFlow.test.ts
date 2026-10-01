@@ -261,6 +261,40 @@ describe('«Шаг в два касания»: a step opens its question before 
     expect([open.revealed, open.revealedStage, open.activeStepId]).toEqual([2, 'full', 'second']);
   });
 
+  it('steps back through exactly the states stepping forward went through, in both modes', () => {
+    for (const mode of ['full', 'question'] as const) {
+      let state = run(createInitialState(), { type: 'set-step-reveal', value: mode });
+      const trail = [state];
+      // Forward until nothing more opens; every state on the way is recorded.
+      for (let press = 0; press < 10; press += 1) {
+        const next = run(state, { type: 'reveal-next', stepIds: THREE });
+        // Past the last step a press only drops the focus to the final drawing.
+        if (next.revealed === state.revealed && next.revealedStage === state.revealedStage) break;
+        state = next;
+        trail.push(state);
+      }
+      expect(state.revealed, mode).toBe(3);
+      const key = (value: AppState) => [value.revealed, value.revealedStage, value.activeStepId];
+      for (let index = trail.length - 2; index >= 0; index -= 1) {
+        state = run(state, { type: 'reveal-prev', stepIds: THREE });
+        expect(key(state), `${mode}: back to state ${index}`).toEqual(key(trail[index]));
+      }
+      // Before the first step there is nothing to go back to.
+      expect(run(state, { type: 'reveal-prev', stepIds: THREE })).toBe(state);
+    }
+  });
+
+  it('steps back from an all-open solution and keeps the answer and the final-drawing choice rules', () => {
+    const all = run(createInitialState(), { type: 'reveal-all', stepIds: THREE });
+    const one = run(all, { type: 'reveal-prev', stepIds: THREE });
+    expect([one.revealed, one.revealedStage, one.activeStepId]).toEqual([2, 'full', 'second']);
+    const twoPress = run(createInitialState(), { type: 'set-step-reveal', value: 'question' }, { type: 'reveal-all', stepIds: THREE }, { type: 'reveal-prev', stepIds: THREE });
+    expect([twoPress.revealed, twoPress.revealedStage, twoPress.activeStepId]).toEqual([3, 'question', 'third']);
+    // The answer is a separate state: stepping back neither hides nor shows it.
+    const shown = run(all, { type: 'toggle-hide-answer' });
+    expect(run(shown, { type: 'reveal-prev', stepIds: THREE }).hideAnswer).toBe(shown.hideAnswer);
+  });
+
   it('opens everything in full with «Показать все шаги» and closes everything with «Свернуть шаги»', () => {
     const waiting = run(createInitialState(),
       { type: 'set-step-reveal', value: 'question' },

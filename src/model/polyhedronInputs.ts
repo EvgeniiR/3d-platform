@@ -17,6 +17,8 @@ export interface PolyhedronSolveInput {
   label: string;
   /** «MNKPQR»: the points in the order the teacher chose them. */
   name: string;
+  /** The ids of those points, in the same order: the order the object's vertices are read in. */
+  refs: string[];
   /** The faces of the hull, outward; empty when the object cannot be built. */
   faces: V3[][];
   /** Why it cannot be built (D-069); null when it can. */
@@ -30,6 +32,7 @@ export function polyhedronSolveInputs(scene: Scene, resolved: readonly ResolvedP
       id: polyhedron.id,
       label: describePolyhedron(scene, polyhedron),
       name: polyhedron.refs.map((ref) => pointName(scene, ref)).join(''),
+      refs: [...polyhedron.refs],
       faces: found && found.error === null ? found.faces.map((face) => [...face.positions]) : [],
       error: found ? found.error : 'Многогранник не удалось построить',
     };

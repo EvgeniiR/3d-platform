@@ -35,6 +35,7 @@ import {
   sketchAreaIssue,
 } from '../model/sketch';
 import { getTemplate } from '../model/templates';
+import type { RouteCode } from '../solve/routes';
 import type { BodyRadius, EdgeStyleOverride, FaceStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, ScenePolyhedron, SceneSection, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import { LABEL_SCALES, PROJECTIONS, type LabelScale, type Projection, type ViewportFlags } from '../scene/view';
@@ -1835,7 +1836,7 @@ function parseStatementReference(
       return { kind: 'polyhedron', polyhedronId: value.polyhedronId };
     case 'parameter':
       if (!isString(value.key) || value.key === '') return issues.error(path, 'нужен ключ параметра');
-      return { kind: 'parameter', key: value.key };
+      return value.clause === true ? { kind: 'parameter', key: value.key, clause: true } : { kind: 'parameter', key: value.key };
     case 'taskField':
       if (!isString(value.key) || value.key === '') return issues.error(path, 'нужен ключ поля задачи');
       return { kind: 'taskField', key: value.key };
@@ -2200,8 +2201,16 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   //     absent in an older document means none.
   //   · a body task field or a statement reference holding a polyhedron's id (`polyhedron-…`),
   //     and the reference kind `polyhedron`.
+  //   · `solutionRoute` — the route of the chosen school method (stage 7), a code over point
+  //     ids: `plane` (a face or a diagonal section, with the sections it is reached through in
+  //     `via`), `projection` (the plane and the direction line), `parallel-plane` (the premise
+  //     line) or `traces` (the diagonal sections of a trace solution). Absent means the default
+  //     route, which is every older document.
   //   · `presentation.projection` — perspective or the textbook's parallel projection of the
   //     3D scene; absent means perspective.
+  //   · the optional `clause` flag of a statement's parameter reference — the reference stands for
+  //     the whole sentence part of a `given: 'phrase'` choice; absent means the option's own
+  //     label, as before.
   //   · the task kinds `segment-length`, `segment-ratio`, `lines-position`, `section-kind`,
   //     the five proof kinds `prove-lines-parallel`, `prove-line-plane-parallel`,
   //     `prove-planes-parallel`, `prove-lines-skew` and `prove-segments-concurrent`,
@@ -2257,6 +2266,8 @@ export function parseDocument(input: unknown): ParseOutcome {
     issues.error('solutionMethod', `неизвестный метод решения «${String(solutionMethod)}»`);
   }
 
+  const solutionRoute = raw.solutionRoute === undefined ? undefined : parseRoute(raw.solutionRoute, 'solutionRoute', ids, issues);
+
   const bodyIds = new Set(scene.bodies.map((body) => body.id));
   const slots = parseSlots(raw.slots, 'slots', taskKind, ids, bodyIds, new Set(scene.polyhedra.map((polyhedron) => polyhedron.id)), issues);
   const statement = raw.statement === undefined
@@ -2311,6 +2322,7 @@ export function parseDocument(input: unknown): ParseOutcome {
       scene,
       taskKind,
       solutionMethod: solutionMethod as SolutionMethod,
+      ...(solutionRoute ? { solutionRoute } : {}),
       slots,
       statement,
       scale,
@@ -2319,6 +2331,65 @@ export function parseDocument(input: unknown): ParseOutcome {
       presentation,
     },
   };
+}
+
+/**
+ * A route code of a school solution, by point ids. Every id must be a point of the scene: a
+ * code naming a point that is gone could never match a route the solver lists, and would only
+ * show as a permanent fallback. The numbers of ids are fixed by the kind (a projection's line is
+ * two points); the point lists of a plane are as long as the figure's faces and sections are,
+ * so only a minimum of three is demanded here. Whether the route still *fits* the task is the
+ * solver's business (`Solution.routeFallback`), not the document's.
+ */
+function parseRoute(value: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): RouteCode | undefined {
+  if (!isRecord(value)) {
+    issues.error(path, 'ход решения записывается объектом');
+    return undefined;
+  }
+  const idList = (item: unknown, at: string, least: number, exactly?: number): string[] | undefined => {
+    if (!Array.isArray(item) || !item.every(isString)
+      || (exactly !== undefined ? item.length !== exactly : item.length < least)) {
+      issues.error(at, exactly !== undefined ? `нужны ровно ${exactly} точки` : `нужно не меньше ${least} точек`);
+      return undefined;
+    }
+    const missing = item.find((id) => !ids.has(id));
+    if (missing !== undefined) {
+      issues.error(at, `в сцене нет точки «${missing}»`);
+      return undefined;
+    }
+    return [...item];
+  };
+  const idLists = (item: unknown, at: string): string[][] | undefined => {
+    if (!Array.isArray(item)) {
+      issues.error(at, 'нужен список плоскостей');
+      return undefined;
+    }
+    const lists = item.map((entry, index) => idList(entry, `${at}[${index}]`, 3));
+    return lists.every((list): list is string[] => list !== undefined) ? lists : undefined;
+  };
+  switch (value.kind) {
+    case 'plane': {
+      const points = idList(value.points, `${path}.points`, 3);
+      const via = value.via === undefined ? undefined : idLists(value.via, `${path}.via`);
+      return points && (value.via === undefined || via) ? { kind: 'plane', points, ...(via ? { via } : {}) } : undefined;
+    }
+    case 'projection': {
+      const points = idList(value.points, `${path}.points`, 3);
+      const along = idList(value.along, `${path}.along`, 2, 2);
+      return points && along ? { kind: 'projection', points, along: [along[0], along[1]] } : undefined;
+    }
+    case 'parallel-plane': {
+      const along = idList(value.along, `${path}.along`, 2, 2);
+      return along ? { kind: 'parallel-plane', along: [along[0], along[1]] } : undefined;
+    }
+    case 'traces': {
+      const sections = idLists(value.sections, `${path}.sections`);
+      return sections ? { kind: 'traces', sections } : undefined;
+    }
+    default:
+      issues.error(`${path}.kind`, `неизвестный вид хода решения «${String(value.kind)}»`);
+      return undefined;
+  }
 }
 
 /** Короткий ответ для мест, которым важен только факт пригодности записи. */

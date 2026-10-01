@@ -6,8 +6,8 @@ import {
   type StatementReference,
 } from '../app/document';
 import { displayName, plainName } from '../math/format';
-import { describePlane, lineEndsForDisplay } from '../model/scene';
-import { getTemplate } from '../model/templates';
+import { describePlane, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
+import { choiceLabel, getTemplate, statedParams } from '../model/templates';
 import { getTaskSpec, isPlaneSlotValue, slotIds, type PlaneSlotValue, type SlotSpec } from '../solve/types';
 import { fillSlotActions, slotAcceptsReference } from '../app/slotFill';
 import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
@@ -107,13 +107,16 @@ export function referenceOptions(
     });
   }
   const template = getTemplate(state.scene.template?.id ?? '');
-  for (const parameter of template?.params ?? []) {
-    if (parameter.kind !== 'expr' || state.scene.template?.params[parameter.key] === undefined) continue;
+  for (const parameter of template ? statedParams(template) : []) {
+    const stored = state.scene.template?.params[parameter.key];
+    if (stored === undefined) continue;
     options.push({
       key: `parameter:${parameter.key}`,
-      label: `${parameter.label} (${state.scene.template.params[parameter.key]})`,
+      label: `${parameter.label} (${parameter.kind === 'choice' ? choiceLabel(parameter, stored) : stored})`,
       group: 'Параметры фигуры',
-      reference: { kind: 'parameter', key: parameter.key },
+      reference: parameter.kind === 'choice' && parameter.given === 'phrase'
+        ? { kind: 'parameter', key: parameter.key, clause: true }
+        : { kind: 'parameter', key: parameter.key },
     });
   }
   for (const body of state.scene.bodies) {
@@ -669,8 +672,14 @@ function SceneStatementEditor({
 
   useEffect(() => () => cancelScenePickRef.current(), []);
 
-  const choose = (reference: StatementReference) => {
+  const choose = (picked: StatementReference) => {
     if (!statement) return;
+    // A click reaches a face in whatever traversal the hull gave it, which says nothing about
+    // how the face is called. The statement prints a token in its stored order and solutions
+    // follow it, so a token made by a click is stored in the platform's own name for the face.
+    const reference: StatementReference = picked.kind === 'face'
+      ? { ...picked, refs: faceRefsForDisplay(state.scene, picked.refs) }
+      : picked;
     if (pickSlot) {
       // Поле задачи заполняется теми же действиями, что и щелчком по чертежу: текст
       // условия называет поле, а не хранит вторую копию его значения.

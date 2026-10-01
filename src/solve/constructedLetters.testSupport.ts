@@ -7,7 +7,7 @@
 import { plainName } from '../math/format';
 
 const CYCLIC_KINDS = new Set(['construct-section', 'construct-parallel-sections']);
-const CONSTRUCTIONS = new Set(['construct-section', 'construct-parallel-sections', 'construct-parallel-line', 'construct-projection']);
+const CONSTRUCTIONS = new Set(['construct-section', 'construct-parallel-sections', 'construct-parallel-line', 'construct-projection', 'lines-position']);
 
 /**
  * The answer with the letters of constructed points (those not among `own`, the names of the task's own scene)

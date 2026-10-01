@@ -1,7 +1,7 @@
 import {mkdirSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import {addPointByCoords,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, addPointByCoords,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
 const evidence='walkthrough/2026-09-13-school-kernel6';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
@@ -26,15 +26,15 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       ['Параллелепипед: наклон плоскости через ребро','box','Косинус угла между плоскостями','−n₂','plane-angle'],
     ])test(`coordinate ${file} comparison draws the correct rays and resets disclosure`,async({page})=>{
       if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
-      await openTask(page,title,figure);await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');await page.getByRole('button',{name:'Решить',exact:true}).click();
+      await openTask(page,title,figure);await chooseMethod(page, 'coordinate');await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();const step=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:new RegExp(`^${stepTitle}$`)})});await step.click();
       await expect(step).toContainText('противоположн');await expect(page.locator('.scene-label--cue').filter({hasText:new RegExp(`^${label}$`)})).toBeVisible();
       await expect(page.locator('.scene-label--cue').filter({hasText:'φ'})).toBeVisible();await expect(page.locator('.answer__value')).toHaveCount(0);
       await snapshot(page,`${profile}-coordinate-${file}`);
       await page.getByRole('button',{name:'Показать ответ',exact:true}).click();const answer=await page.locator('.answer__value').textContent();
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');await expect(page.locator('.answer__value')).toHaveCount(0);await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+      await chooseMethod(page, 'synthetic');await expect(page.locator('.answer__value')).toHaveCount(0);await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await page.getByRole('button',{name:'Показать ответ',exact:true}).click();expect(await page.locator('.answer__value').textContent()).toBe(answer);
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');await waitForStoredWork(page);await page.reload();await page.waitForSelector('.viewport canvas');
+      await chooseMethod(page, 'coordinate');await waitForStoredWork(page);await page.reload();await page.waitForSelector('.viewport canvas');
       await expect(page.getByLabel('Метод решения',{exact:true})).toHaveValue('coordinate');await expect(page.locator('.answer__value')).toHaveCount(0);await expect(page.locator('.scene-label--cue')).toHaveCount(0);
   });
   /*
@@ -53,7 +53,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
       await openTask(page,title,figure);
       for(const name of names){await addPointByCoords(page,String([...names].indexOf(name)+1),'1','1');await page.getByTestId('point-row').last().click();const field=page.getByRole('textbox',{name:/^Имя точки /});await field.fill(name);await field.blur();}
-      await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
+      await chooseMethod(page, 'synthetic');await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
       const cue=(name:string)=>page.locator('.scene-label--cue').filter({hasText:new RegExp(`^${name}$`)});
       const titled=(base:string)=>page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:new RegExp(`^${base}(?: — .+)?$`)})});
       for(const [stepTitle,generated] of frames){

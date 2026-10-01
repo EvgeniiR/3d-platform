@@ -8,19 +8,15 @@
  */
 
 import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
-import { RAD_ONE, type Rad, radAsRat, radDiv, radIsOne, radIsZero, radSub, radToNumber } from '../math/rad';
+import { RAD_ONE, type Rad, radDiv, radIsOne, radIsZero, radSub, radToNumber } from '../math/rad';
 import { type V3, vCross, vDot, vEq, vScale, vSub, vTriple } from '../math/vec3';
-import { concurrency, type ClaimKind } from './claims';
+import { concurrency, concurrencyAnswer, concurrencyPointName, type ClaimKind } from './claims';
 import { coordinateSteps } from './constructedPoints';
 import { planeOfSlot } from './givenPlane';
 import {
-  MEETING_POINT_NAMES,
   dotSubstitutionLines,
   factorTex,
-  freshPointName,
-  nameAmong,
   quotientSubstitutionTex,
-  ratioAnswerTex,
   tripleDeterminantTex,
   vectorTex,
   type ExactOrApprox,
@@ -286,9 +282,7 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
   if (!found) return notExact('Точку пересечения отрезков');
   const [[a, a1], [b, b1], [c, c1]] = ['s1', 's2', 's3'].map((key) => input.slots[key]);
   const ends: [Pt, Pt][] = [[a, a1], [b, b1], [c, c1]];
-  const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
-  const sceneName = nameAmong(known)(found.point);
-  const name = sceneName ?? freshPointName(known, MEETING_POINT_NAMES);
+  const { name, fromScene } = concurrencyPointName(input, found.point);
   const nameTex = escapeName(name);
   const display = displayName(name);
   const g: Pt = { id: 'claim-common-point', name, position: found.point };
@@ -318,7 +312,7 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
       ],
       note: `Общая точка прямых ${labels[0]} и ${labels[1]}: умножив уравнение ${displayName(a.name)} + t·a = ${displayName(b.name)} + s·b векторно на b, находим t = t₁ (параметр на ${labels[0]}) и подставляем в уравнение первой прямой. Параметр на ${labels[1]} — t₂.`,
       cues: [segmentCues[0], segmentCues[1], pointCue],
-      ...(sceneName === null ? { defines: display } : {}),
+      ...(fromScene ? {} : { defines: display }),
     },
     {
       id: 'third-through',
@@ -346,30 +340,17 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
     },
   ];
 
-  const exact = values.map((value) => (value as ExactOrApprox).exact);
-  const rational = exact.map((value) => (value === null ? null : ratioText(value)));
-  const starts = ends.map(([from]) => displayName(from.name));
-  const all = labels.join(', ').replace(/, ([^,]*)$/, ' и $1');
-  let answerText: string;
-  if (rational.some((text) => text === null)) answerText = `Отрезки ${all} пересекаются в точке ${display}`;
-  else if (rational.every((text) => text === rational[0])) answerText = `Отрезки ${all} пересекаются в точке ${display} и делятся ею в отношении ${rational[0]}, считая от ${starts.join(', ').replace(/, ([^,]*)$/, ' и $1')}`;
-  else answerText = `Отрезки ${all} пересекаются в точке ${display} и делятся ею в отношениях ${rational.join(', ').replace(/, ([^,]*)$/, ' и $1')}, считая от ${starts.join(', ').replace(/, ([^,]*)$/, ' и $1')}`;
+  const answer = concurrencyAnswer(ends, name, values.map((value) => (value as ExactOrApprox).exact as Rad));
 
   return {
     ok: true,
     solution: {
       question: `Доказательство: отрезки ${labels.join(', ')} пересекаются в одной точке`,
       steps,
-      answerText,
-      answerTex: `${ends.map(([from, to]) => tex(from, to)).join('\\cap ')}=${nameTex},\\ ${ends.map((_, i) => ratioAnswerTex(parts[i].first, parts[i].second, values[i] as ExactOrApprox)).join(',\\ ')}`,
+      ...answer,
       cues: [...segmentCues, pointCue],
       warnings: [],
     },
   };
 }
 
-/** «3 : 1» for a positive rational value, null otherwise. */
-function ratioText(value: Rad): string | null {
-  const q = radAsRat(value);
-  return q !== null && q.n > 0n ? `${q.n} : ${q.d}` : null;
-}

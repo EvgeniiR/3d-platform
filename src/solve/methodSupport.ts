@@ -21,24 +21,26 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'distance-skew-lines': [...BOTH, 'volume'],
   'segment-length': BOTH,
   'segment-ratio': BOTH,
-  'lines-position': ['coordinate'],
+  // The school criteria of parallel, coincident, intersecting and skew lines (`linesPositionSchool.ts`).
+  'lines-position': BOTH,
   // Proofs: the school criteria of parallel lines and planes and of skew lines (`parallelProof.ts`);
-  // the concurrency of three segments has no school argument yet, and its refusal says so.
+  // the concurrency of three segments by two meetings on one of them (`concurrencySchool.ts`).
   'prove-lines-parallel': BOTH,
   'prove-line-plane-parallel': BOTH,
   'prove-planes-parallel': BOTH,
   'prove-lines-skew': BOTH,
-  'prove-segments-concurrent': ['coordinate'],
+  'prove-segments-concurrent': BOTH,
   // The trace method answers them where the segment lies on an edge: the meeting point is a vertex of the section.
-  'segment-plane-ratio': ['coordinate', 'traces'],
-  'segment-plane-length': ['coordinate', 'traces'],
+  // The geometric method answers them where the segment lies in a face or a diagonal section (`segmentPlaneSchool.ts`).
+  'segment-plane-ratio': ['coordinate', 'synthetic', 'traces'],
+  'segment-plane-length': ['coordinate', 'synthetic', 'traces'],
   'plane-equation': ['coordinate'],
   'triangle-area': BOTH,
   'tetrahedron-volume': BOTH,
   'solid-volume': BOTH,
   'solid-surface-area': BOTH,
-  // The kind is read from the coordinates of the vertices; no geometric argument derives it from the condition.
-  'polyhedron-kind': ['coordinate'],
+  // The geometric argument names a polyhedron on points built on a template figure (`pointBodySchool.ts`).
+  'polyhedron-kind': BOTH,
   section: [...BOTH, 'traces'],
   // No geometric argument: parallelism, equality and perpendicularity of sides are not derived from the condition.
   'section-kind': ['coordinate', 'traces'],

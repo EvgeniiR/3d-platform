@@ -10,7 +10,7 @@
  * a failure rather than as a quieter refusal.
  */
 import { describe, expect, it } from 'vitest';
-import { radIsZero } from '../math/rad';
+import { radIsZero, radSign } from '../math/rad';
 import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
@@ -58,6 +58,13 @@ function exactlyTrue(fact: ProofFact): boolean {
       const [s, t, u] = fact.second;
       return vIsZero(vCross(normal, vCross(d(s, t), d(s, u)))) && offPlane(s, fact.first);
     }
+    case 'chords-meet': {
+      // Coplanar, not parallel, and each segment's ends on opposite sides (or on) the other's line.
+      const normal = vCross(d(fact.a, fact.b), d(fact.c, fact.d));
+      if (vIsZero(normal) || !radIsZero(vDot(d(fact.a, fact.c), normal))) return false;
+      const side = (from: Pt, to: Pt, x: Pt): number => radSign(vDot(vCross(d(from, to), d(from, x)), normal));
+      return side(fact.a, fact.b, fact.c) * side(fact.a, fact.b, fact.d) <= 0 && side(fact.c, fact.d, fact.a) * side(fact.c, fact.d, fact.b) <= 0;
+    }
   }
 }
 
@@ -97,7 +104,7 @@ function trueClaims(kind: ClaimKind): Map<string, ReturnType<typeof claimCases>>
  * third below it, so a narrowing of the rules fails here instead of refusing more quietly.
  */
 const FLOOR: Record<ParallelClaimKind, number> = {
-  // Measured 87.5 %, 73.3 %, 27.6 % and 77.0 %. Most true plane pairs of the sweep have a plane
+  // Measured 87.5 %, 74.9 %, 27.6 % and 77.0 %. Most true plane pairs of the sweep have a plane
   // given by parallelism; among the planes given by three points the share is far higher.
   'prove-lines-parallel': 0.58,
   'prove-line-plane-parallel': 0.49,
@@ -137,7 +144,8 @@ describe('the school proofs of the claims, swept over five figures', () => {
           expect(solution.warnings, where).toEqual([]);
           expect(solution.answerTex, where).not.toMatch(/[\u0400-\u04FF]/);
           expect(solution.answerTex, where).not.toMatch(/\\vec|\\overrightarrow/);
-          expect(solution.steps.at(-1)?.id, where).toBe(CONCLUSION[kind]);
+          // A line of a base parallel to the other base ends in the criterion of the line in a parallel plane.
+          expect([CONCLUSION[kind], ...(kind === 'prove-line-plane-parallel' ? ['criterion-9-line'] : [])], where).toContain(solution.steps.at(-1)?.id);
           const ids = solution.steps.map((step) => step.id);
           expect(new Set(ids).size, where).toBe(ids.length);
           for (const step of solution.steps) {
@@ -330,4 +338,107 @@ describe('what the school method refuses, and what it never assumes', () => {
     const { facts } = proved('prove-line-plane-parallel', input(current, { line: ['M', 'N'], plane: ['A', 'B', 'C'] }));
     for (const fact of facts.filter((f) => f.kind === 'planes-parallel')) expect(exactlyTrue(fact)).toBe(true);
   });
+});
+
+describe('a line in a plane parallel to the given one (criterion-9-line)', () => {
+  const ENDS = ['A1', 'L'];
+
+  it('closes the task-book prism A₁L ∥ (ABC), where no parallel line of the base is known', () => {
+    const current = scene('prism', { n: '3', a: '6', h: '6' }, [{ name: 'L', def: ratio('B1', 'C1', '1', '2') }]);
+    const { solution, facts } = proved('prove-line-plane-parallel', input(current, { line: ENDS, plane: ['A', 'B', 'C'] }));
+    const last = solution.steps.at(-1)!;
+    expect(last.id).toBe('criterion-9-line');
+    expect(last.title).toBe('Прямая в параллельной плоскости');
+    expect(last.lines).toEqual([
+      'A_{1}L\\subset(A_{1}B_{1}C_{1})',
+      '(A_{1}B_{1}C_{1})\\parallel(ABC)',
+      'A_{1}L\\cap(ABC)=\\varnothing\\ \\Rightarrow\\ A_{1}L\\parallel(ABC)',
+    ]);
+    expect(facts.some((fact) => fact.kind === 'planes-parallel')).toBe(true);
+  });
+
+  it('holds at a point of the top base of every regular prism that has exact coordinates, n = 3, 4 and 6 (n = 5 has none), through the bases as a premise', () => {
+    for (const n of [3, 4, 6]) {
+      const current = scene('prism', { n: String(n), a: '6', h: '6' }, [{ name: 'L', def: ratio('B1', 'C1', '1', '2') }]);
+      const { solution, facts } = proved('prove-line-plane-parallel', input(current, { line: ENDS, plane: ['A', 'B', 'C'] }));
+      expect(solution.steps.at(-1)?.id, `n=${n}`).toBe('criterion-9-line');
+      expect(facts.length, `n=${n}`).toBeGreaterThan(0);
+      for (const fact of facts) expect(exactlyTrue(fact), `n=${n} ${describeFact(fact)}`).toBe(true);
+      for (const step of solution.steps) expect((step.note ?? '').length, `n=${n} ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
+    }
+  });
+
+  it('proves the opposite faces of a box first, since they are not a premise there', () => {
+    const current = scene('box', { a: '4', b: '3', c: '5' }, [{ name: 'L', def: ratio('B1', 'C1', '1', '2') }]);
+    const { solution, facts } = proved('prove-line-plane-parallel', input(current, { line: ENDS, plane: ['A', 'B', 'C'] }));
+    const ids = solution.steps.map((step) => step.id);
+    expect(ids.at(-1)).toBe('criterion-9-line');
+    expect(ids).toContain('criterion-9');
+    expect(ids.indexOf('criterion-9')).toBeLessThan(ids.indexOf('criterion-9-line'));
+    for (const fact of facts) expect(exactlyTrue(fact), describeFact(fact)).toBe(true);
+  });
+
+  it('refuses a line that leaves the parallel plane', () => {
+    const current = scene('prism', { n: '3', a: '6', h: '6' }, [{ name: 'L', def: ratio('B1', 'C1', '1', '2') }]);
+    expect(() => proved('prove-line-plane-parallel', input(current, { line: ['A', 'L'], plane: ['A', 'B', 'C'] }))).toThrow();
+  });
+});
+
+describe('skew lines in two opposite faces (the lines are in parallel planes and are not parallel)', () => {
+  const skewIds = (current: Scene, l1: string[], l2: string[]) => {
+    const { solution, facts } = proved('prove-lines-skew', input(current, { l1, l2 }));
+    for (const step of solution.steps) expect((step.note ?? '').length, `${l1}/${l2} ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
+    return { solution, facts };
+  };
+
+  it('proves the diagonals of the two bases of a cube and a box, the planes first', () => {
+    for (const current of [CUBE, BOX]) {
+      const { solution, facts } = skewIds(current, ['A', 'C'], ['B1', 'D1']);
+      const last = solution.steps.at(-1)!;
+      expect(last.id).toBe('skew-criterion');
+      expect(last.title).toBe('Скрещивающиеся прямые в параллельных плоскостях');
+      expect(solution.steps.map((step) => step.id)).toContain('criterion-9');
+      expect(facts.some((fact) => fact.kind === 'chords-meet')).toBe(true);
+    }
+  });
+
+  it('takes the bases of a prism as parallel by definition', () => {
+    const { facts } = skewIds(scene('prism', { n: '4', a: '6', h: '4' }), ['A', 'C'], ['B1', 'D1']);
+    expect(facts.some((fact) => fact.kind === 'planes-parallel')).toBe(true);
+  });
+
+  it('proves a base diagonal of a regular hexagonal prism against the other base, and the diagonals of two opposite side faces', () => {
+    const current = scene('prism', { n: '6', a: '2', h: '5' });
+    skewIds(current, ['A', 'C'], ['B1', 'E1']);
+    skewIds(current, ['A', 'B1'], ['D', 'E1']);
+  });
+
+  const figures: [string, Record<string, string>][] = [['cube', { a: '4' }], ['box', { a: '2', b: '3', c: '4' }], ['prism', { n: '3', a: '6', h: '4' }], ['prism', { n: '4', a: '6', h: '4' }]];
+  for (const [template, params] of figures) {
+    it(`answers every skew pair of vertex lines of the ${template} ${JSON.stringify(params)} that lies in two opposite faces, all facts exact`, () => {
+      const current = scene(template, params);
+      const vertices = current.points.filter((point) => point.role === 'vertex');
+      const lines = vertices.flatMap((p, i) => vertices.slice(i + 1).map((q) => [p, q] as const));
+      let skew = 0;
+      let refused = 0;
+      for (let i = 0; i < lines.length; i += 1) {
+        for (let j = i + 1; j < lines.length; j += 1) {
+          const [[a, b], [c, e]] = [lines[i], lines[j]];
+          const fields = input(current, { l1: [a.name, b.name], l2: [c.name, e.name] });
+          const [p, q, r, t] = [a, b, c, e].map((v) => fields.allPoints!.find((point) => point.id === v.id)!.position);
+          const triple = vDot(vSub(r, p), vCross(vSub(q, p), vSub(t, r)));
+          if (radIsZero(triple)) continue;
+          skew += 1;
+          const outcome = solve('prove-lines-skew', { ...fields, method: 'synthetic' });
+          if (!outcome.ok) { refused += 1; continue; }
+          const direct = schoolClaim('prove-lines-skew', fields);
+          if (typeof direct === 'string') throw new Error(direct);
+          for (const fact of direct.facts) expect(exactlyTrue(fact), `${template} ${a.name}${b.name}/${c.name}${e.name}: ${describeFact(fact)}`).toBe(true);
+        }
+      }
+      expect(skew, template).toBeGreaterThan(0);
+      // A space diagonal against an edge and the like are not in parallel planes; only the face pairs are promised here.
+      if (template === 'cube' || template === 'box') expect(refused, template).toBe(0);
+    }, 60000);
+  }
 });

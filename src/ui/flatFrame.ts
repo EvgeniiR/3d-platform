@@ -268,6 +268,13 @@ export interface FlatView {
   setBox: Dispatch<SetStateAction<ViewBox | null>>;
   /** Показать чертёж целиком. */
   fit: () => void;
+  /** The frame the last fit set, kept after the frame is moved by hand: the text size is read from it. */
+  fitted: ViewBox | null;
+  /**
+   * The drawn text changed size, so the drawing is measured again; a frame set by hand stays.
+   * `useReadableFont` calls it.
+   */
+  remeasure: (key: number) => void;
 }
 
 /**
@@ -284,6 +291,7 @@ export function useFlatView(
   const [box, setBox] = useState<ViewBox | null>(content);
   /** Кадр, выставленный последней посадкой: по нему видно, трогали ли кадр после неё. */
   const fitted = useRef<ViewBox | null>(null);
+  const [fittedBox, setFittedBox] = useState<ViewBox | null>(null);
   const shown = useRef<ViewBox | null>(box);
   shown.current = box;
   /**
@@ -292,18 +300,21 @@ export function useFlatView(
    * другой ответ: масштаб к тому времени уже другой, а очертания текста от масштаба
    * зависят.
    */
-  const measured = useRef<{ of: ViewBox | null; ink: ViewBox | null }>({ of: null, ink: null });
+  const measured = useRef<{ of: ViewBox | null; ink: ViewBox | null; key: number }>({ of: null, ink: null, key: 0 });
+  /** The size class of the text the drawing carries now; a measurement made at another one is stale. */
+  const textKey = useRef(0);
 
   const fit = useCallback(() => {
     const svg = svgRef.current;
     const stage = svg?.getBoundingClientRect();
     if (!content || !svg || !stage || stage.width <= 1 || stage.height <= 1) {
       fitted.current = content;
+      setFittedBox(content);
       setBox(content);
       return;
     }
-    if (measured.current.of !== content) {
-      measured.current = { of: content, ink: inkOf(svg, content) };
+    if (measured.current.of !== content || measured.current.key !== textKey.current) {
+      measured.current = { of: content, ink: inkOf(svg, content), key: textKey.current };
     }
     const frame = fitFrame(
       centreOf(content),
@@ -313,6 +324,7 @@ export function useFlatView(
       drawerCover(svg),
     );
     fitted.current = frame;
+    setFittedBox(frame);
     setBox(frame);
   }, [content, svgRef]);
 
@@ -333,10 +345,85 @@ export function useFlatView(
     return () => observer.disconnect();
   }, [fit, svgRef]);
 
-  return { box, setBox, fit };
+  const remeasure = useCallback((key: number) => {
+    if (textKey.current === key) return;
+    textKey.current = key;
+    if (sameBox(shown.current, fitted.current)) fit();
+  }, [fit]);
+
+  return { box, setBox, fit, fitted: fittedBox, remeasure };
 }
 
 function sameBox(a: ViewBox | null, b: ViewBox | null): boolean {
   if (!a || !b) return a === b;
   return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+}
+
+/**
+ * The least size, in screen pixels, of the smallest text on a flat drawing: an edge length, a
+ * ratio, a mark beside a vertex. The text is set in the drawing's own units, so a sheet that is
+ * fitted small on a notebook screen drew them at about nine pixels.
+ */
+export const MIN_ANNOTATION_PX = 12;
+
+/**
+ * How many screen pixels one unit of the drawing takes at the frame shown: the `meet` scale
+ * of the svg's box into its canvas. `null` until the canvas has been measured.
+ */
+export function useScreenScale(svgRef: RefObject<SVGSVGElement | null>, box: ViewBox | null): number | null {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return undefined;
+    const read = (): void => {
+      const rect = svg.getBoundingClientRect();
+      setSize((current) => (current && Math.abs(current.width - rect.width) < 0.5 && Math.abs(current.height - rect.height) < 0.5
+        ? current : { width: rect.width, height: rect.height }));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(read);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [svgRef]);
+  if (!size || !box || box.w <= 0 || box.h <= 0 || size.width <= 1 || size.height <= 1) return null;
+  return Math.min(size.width / box.w, size.height / box.h);
+}
+
+/**
+ * The font size, in drawing units, of text whose designed size is `font` and which stands at
+ * `ratio` of it: raised so that it is never under `MIN_ANNOTATION_PX` on the screen. A large
+ * label size already clears the floor and is left as it is.
+ */
+export function readableFont(font: number, ratio: number, screenScale: number | null): number {
+  if (!screenScale) return font;
+  return Math.max(font, MIN_ANNOTATION_PX / (ratio * screenScale));
+}
+
+/**
+ * The readable font of a flat drawing, and the refit its growth needs.
+ *
+ * The floor makes the font depend on the scale the frame is shown at, and the fit measures the
+ * ink with the labels at the font they have then: a fit made before the floor applied reserved
+ * room for labels of the designed size, and the raised ones reached under the floating
+ * controls. So each change of the font — quantised to a percent, so that the pass settles —
+ * measures the drawing again and fits it again, unless the frame was set by hand. The font only
+ * grows as the frame shrinks and the frame only shrinks as the font grows, so the passes end.
+ */
+export function useReadableFont(
+  svgRef: RefObject<SVGSVGElement | null>,
+  view: FlatView,
+  designed: number,
+  ratio: number,
+): number {
+  // The scale of the fitted frame, not of the one shown: a fit made after a zoom by hand has to
+  // see the same text as the fit before it, or the same drawing would be fitted differently
+  // from one press of «вписать» to the next.
+  const screenScale = useScreenScale(svgRef, view.fitted);
+  const font = readableFont(designed, ratio, screenScale);
+  const key = font > 0 ? Math.round(Math.log(font) * 100) : 0;
+  const { remeasure } = view;
+  // The labels are in the layout with the new size by the time this runs, so the measure sees them.
+  useLayoutEffect(() => remeasure(key), [remeasure, key]);
+  return font;
 }

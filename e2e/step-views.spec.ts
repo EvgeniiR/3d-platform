@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, nextFrames, pointLabelAnchors, setParallelProjection, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, drawerSettled, nextFrames, pointLabelAnchors, setParallelProjection, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * A solution step names where it is best read from, and the active step's card carries two
@@ -86,6 +86,8 @@ test.beforeEach(async ({ page }) => {
 for (const parallel of [false, true]) {
 test(`«Взглянуть вдоль ребра AB» makes the edge a point, «Вынести на плоскость» draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({ page }) => {
   await openTask(page, CUBE);
+  // The task opens with its school method; this check reads the coordinate method's own drawing.
+  await chooseMethod(page, 'coordinate');
   await setParallelProjection(page, parallel);
   const column = taskColumn(page);
   const solve = page.getByRole('button', { name: 'Решить', exact: true });

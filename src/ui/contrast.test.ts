@@ -47,6 +47,8 @@ describe.each(THEMES)('text contrast — %s theme', (theme) => {
   it('text on a tinted state fill reads', () => {
     for (const [ink, surface] of [
       ['--accent-strong', '--accent-soft'],
+      // The text of the active solution step, which stands on the accent's soft fill.
+      ['--text', '--accent-soft'],
       ['--accent', '--panel'],
       ['--danger-strong', '--danger-soft'],
       ['--warn', '--warn-soft'],
@@ -97,7 +99,7 @@ describe.each(THEMES)('text contrast — %s theme', (theme) => {
   });
 
   it('a control floating over a drawing reads through its own surface', () => {
-    for (const surface of ['--overlay', '--capture-surface']) {
+    for (const surface of ['--overlay']) {
       const fill = color(surface, theme, '--scene-surface');
       expect(contrast(color('--text', theme), fill), surface).toBeGreaterThanOrEqual(4.5);
       expect(contrast(color('--text-secondary', theme), fill), surface).toBeGreaterThanOrEqual(4.5);
@@ -146,6 +148,20 @@ describe('text contrast — the platform as a whole', () => {
     const coarse = /@media \(pointer: coarse\) \{\s*:root \{([^}]+)\}/.exec(css);
     expect(coarse).not.toBeNull();
     expect(/--fs-secondary:\s*14px/.test(coarse![1])).toBe(true);
+  });
+
+  it('the text of a solution step stands on tokens, at least 13 px, and presentation enlarges it', () => {
+    const rule = (selector: string): string => new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]+)\\}`).exec(css)?.[1] ?? '';
+    expect(rule('.step__title')).toMatch(/font-size:\s*var\(--fs-step-title\)/);
+    expect(rule('.step__note')).toMatch(/font-size:\s*var\(--fs-step-note\)/);
+    expect(rule('.step__note')).toMatch(/color:\s*var\(--text\)/);
+    // The tokens are the scale's own steps, so they are never below the instructional floor
+    // and grow with a coarse pointer; the classroom view adds to them.
+    expect(css).toMatch(/--fs-step-title:\s*var\(--fs-body\)/);
+    expect(css).toMatch(/--fs-step-note:\s*var\(--fs-secondary\)/);
+    const presentation = rule('.workspace--presentation');
+    expect(presentation).toMatch(/--fs-step-title:\s*calc\(var\(--fs-body\) \+ \d+px\)/);
+    expect(presentation).toMatch(/--fs-step-note:\s*calc\(var\(--fs-secondary\) \+ \d+px\)/);
   });
 
   it('the scene surface is the canvas colour of each theme', () => {

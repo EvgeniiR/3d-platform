@@ -8,9 +8,9 @@
  */
 
 import { type Rad, RAD_ONE, radCmp, radDiv, radIsZero, radSign } from '../math/rad';
-import { escapeName, radToTex, vecToTex } from '../math/format';
+import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
 import { type V3, vAdd, vCross, vDot, vIsZero, vLenSq, vScale, vSub, vTriple } from '../math/vec3';
-import { quotientSubstitutionTex, vectorTex } from './helpers';
+import { freshPointName, MEETING_POINT_NAMES, nameAmong, quotientSubstitutionTex, vectorTex } from './helpers';
 import type { Pt } from './types';
 
 export type LineRelation =
@@ -79,4 +79,59 @@ export function meetingLines(
     `t=${quotientSubstitutionTex([{ tex: radToTex(numerator) }], [radToTex(denominator)])}=${radToTex(meeting.t)}`,
     `${pointTex}=${escapeName(a1.name)}+t\\,${first}=${vecToTex(meeting.point)}`,
   ];
+}
+
+/** What a solution of «Взаимное расположение прямых» answers, the same in every method. */
+export interface PositionAnswer {
+  text: string;
+  tex: string;
+  /** For intersecting lines: the common point's letter and where it lies on the first segment. */
+  meeting?: { name: string; sceneName: string | null; place: MeetingPlace };
+}
+
+/**
+ * The verdict in words and in a formula. One place, so that the coordinate and the geometric
+ * solution of the same pair print the same sentence (the tests compare them). A common point
+ * the scene names keeps its name; any other gets a fresh letter and its place on the segment.
+ */
+export function positionAnswer(
+  a1: Pt,
+  a2: Pt,
+  c1: Pt,
+  c2: Pt,
+  relation: Exclude<LineRelation, { kind: 'inexpressible' }>,
+  known: readonly Pt[],
+): PositionAnswer {
+  const first = `${displayName(a1.name)}${displayName(a2.name)}`;
+  const second = `${displayName(c1.name)}${displayName(c2.name)}`;
+  const firstTex = `${escapeName(a1.name)}${escapeName(a2.name)}`;
+  const secondTex = `${escapeName(c1.name)}${escapeName(c2.name)}`;
+  switch (relation.kind) {
+    case 'coincident':
+      return { text: `Прямые ${first} и ${second} совпадают`, tex: `${escapeName(c1.name)},${escapeName(c2.name)}\\in ${firstTex}` };
+    case 'parallel':
+      return { text: `Прямые ${first} и ${second} параллельны`, tex: `${firstTex}\\parallel ${secondTex}` };
+    case 'skew':
+      return {
+        text: `Прямые ${first} и ${second} скрещиваются`,
+        tex: `\\left(${vectorTex(a1, c1)},${vectorTex(a1, a2)},${vectorTex(c1, c2)}\\right)\\ne 0`,
+      };
+    case 'intersect': {
+      const sceneName = nameAmong(known)(relation.point);
+      const name = sceneName ?? freshPointName(known, MEETING_POINT_NAMES);
+      const place = meetingPlace(relation.t);
+      const meeting = { name, sceneName, place };
+      if (sceneName !== null) {
+        return { text: `Прямые ${first} и ${second} пересекаются в точке ${displayName(name)}`, tex: `${firstTex}\\cap ${secondTex}=${escapeName(name)}`, meeting };
+      }
+      const where = place === 'on-segment'
+        ? `на отрезке ${first}`
+        : `на продолжении отрезка ${first} за точкой ${displayName(place === 'beyond-b' ? a2.name : a1.name)}`;
+      return {
+        text: `Прямые ${first} и ${second} пересекаются в точке ${displayName(name)} — ${where}`,
+        tex: `${firstTex}\\cap ${secondTex}=${escapeName(name)},\\quad ${vectorTex(a1, { ...a1, name })}=${radToTex(relation.t)}\\,${vectorTex(a1, a2)}`,
+        meeting,
+      };
+    }
+  }
 }

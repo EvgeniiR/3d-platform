@@ -117,7 +117,7 @@ describe('several-object selection operations', () => {
     expect(liveSelections([existing, selectedSegment], removed.scene, facesOf(removed.scene))).toEqual([existing]);
   });
 
-  it('maps two line-like objects to canonical angle slots in either order', () => {
+  it('maps two line-like objects to angle slots, each named in its own canonical traversal and in the order chosen', () => {
     const state = createInitialState();
     const byName = new Map(state.scene.points.map((candidate) => [candidate.name, candidate.id]));
     const ab: SceneObjectSelection = {
@@ -132,11 +132,14 @@ describe('several-object selection operations', () => {
     };
     const direct = pairTask([ab, cd], state.scene);
     const reversed = pairTask([cd, ab], state.scene);
-    expect(direct).toEqual(reversed);
     expect(direct).toMatchObject({
       kind: 'angle-lines',
       label: 'Найти угол между прямыми',
       slots: { l1: [byName.get('A'), byName.get('B')], l2: [byName.get('C'), byName.get('D')] },
+    });
+    // The statement follows the selection: the line picked first is the first one named.
+    expect(reversed).toMatchObject({
+      slots: { l1: [byName.get('C'), byName.get('D')], l2: [byName.get('A'), byName.get('B')] },
     });
   });
 

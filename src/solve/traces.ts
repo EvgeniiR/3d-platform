@@ -29,11 +29,16 @@
  * is compared with the exact section `crossSection` computes: the method refuses rather
  * than present a construction that reached a different polygon (D-069).
  *
- * What the method does not do is draw an auxiliary plane of its own — a diagonal section
- * through a point, an internal projection — or derive a parallel by similarity: where a
- * face plane can be reached only that way, the method says which face plane it could not
- * reach and what it had there, and the geometric or the coordinate argument stays
- * available (D-091).
+ * Where the faces alone give no start or get stuck, the walk may draw in a diagonal section
+ * of the figure (`standardSections.ts`): a plane the definition names, whose sides are edges
+ * and face diagonals, so its trace hands points to the faces along those lines and takes
+ * points from them. Each way through — faces only, or through one or two sections — is a
+ * route priced by `routes.ts`; the cheapest is shown and the others are listed.
+ *
+ * What the method does not do is draw any other auxiliary plane — an internal projection —
+ * or derive a parallel by similarity: where a face plane can be reached only that way, the
+ * method says which face plane it could not reach and what it had there, and the geometric
+ * or the coordinate argument stays available (D-091).
  */
 
 import { crossLines, crossPlane } from '../geometry/cross';
@@ -44,15 +49,19 @@ import { RAD_ONE, radAbs, radDiv, radEq, radIsZero, radSign, radSub } from '../m
 import { type V3, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { faceRefsForDisplay } from '../model/scene';
 import { parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
+import { namedPlane, planeLabel, sectionInNamedOrder } from './planeNames';
 import { labelPolygon, lengthDerivation, nameLabel, polygonAreaLines, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, sectionAreaNote, vectorTex, type PolygonLabel } from './helpers';
 import { divisionRatio, meetingDistance, meetingPointName, segmentMeetsPlane } from './segmentPlane';
 import { constructedSection, sectionKindSteps } from './sectionKind';
+import { carrierName, type CarrierRef, type KnownPoint, type PointHow } from './planarRatio';
+import { chooseRoute, compareRoutes, routeCost, routeKey, routeLabels, type RouteCode, type RouteOption, type StepKind } from './routes';
+import { standardSections } from './standardSections';
 import { alphaCorners, constructedPair, pairCues, pairLabels, pairPlaneTitle, parallelSectionsGate, retinted } from './parallelSections';
-import { faceView } from './stepViews';
+import { faceView, lookAcross } from './stepViews';
 import type { SolveInput } from './solvers';
 import { planeOfSlot } from './givenPlane';
 import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './methodSupport';
-import { FIGURE_TARGET, getTaskSpec, NOTE_BUDGET, usesBodyFormulas, type Cue, type GivenPlane, type Pt, type SolutionStep, type SolveOutcome, type StepView, type TaskKind } from './types';
+import { FIGURE_TARGET, getTaskSpec, NOTE_BUDGET, usesBodyFormulas, type Cue, type GivenPlane, type Pt, type Solution, type SolutionStep, type SolveOutcome, type StepView, type TaskKind } from './types';
 
 /** The refusals a caller can recognise (the sweep in `traces.test.ts` tells them apart). */
 export const TRACE_NO_START = 'Ни одна пара из точек';
@@ -84,16 +93,26 @@ interface FaceEdge {
   name: PolygonLabel;
   fromName: PolygonLabel;
   toName: PolygonLabel;
-  /** The face across this edge. */
+  /** The face across this edge; -1 for a side of a diagonal section. */
   other: number;
+  /** A diagonal of a face that is a side of a diagonal section: its line lies in that one face. */
+  diagonal?: boolean;
 }
 
+/**
+ * A plane the walk draws a trace in: a face of the figure, or one of its diagonal sections
+ * (`standardSections.ts`) — then `edges` are the section's sides, figure edges or face
+ * diagonals, and `section` says why the plane is one.
+ */
 interface Face {
   index: number;
   vertices: V3[];
   plane: Plane;
   edges: FaceEdge[];
   name: PolygonLabel;
+  /** The corners as points of the scene, in the order `name` writes them. */
+  refs: Pt[];
+  section?: { reason: string; parallelogram?: string; fact: string };
 }
 
 type Membership =
@@ -112,7 +131,16 @@ interface Introduced {
   /** The edge line this point was found on, when it is not a vertex and not a given point. */
   onEdge?: FaceEdge;
   given?: { point: Pt; memberships: Map<number, Membership> };
+  /** How the construction found it: the trace it lies on, and the line that trace was cut on. */
+  origin?: Origin;
 }
+
+/** A trace as drawn: through two known points, or through one parallel to the line `along`. */
+type TraceLine =
+  | { kind: 'join'; through: [Introduced, Introduced] }
+  | { kind: 'parallel'; through: Introduced; along: [V3, V3] };
+
+interface Origin { carrier: Face; on: FaceEdge; line: TraceLine }
 
 /** A segment between two vertices of the figure: an edge, or a diagonal of a face. */
 type Segment = Pick<FaceEdge, 'from' | 'to' | 'name'>;
@@ -156,12 +184,37 @@ interface PremiseDirection { kind: 'premise'; premise: Premise; along: FaceEdge 
 export interface BuiltPoint {
   at: V3;
   label: PolygonLabel;
+  /** The line it was found on: an edge, or a diagonal of a face that is a side of a diagonal section. */
   edge: [V3, V3];
   kind: 'vertex' | 'corner' | 'aux';
+  /** Its provenance in the terms of the planar ratio engine. */
+  how: PointHow;
 }
 
+/**
+ * One way the walk reaches the section (stage 7 routes): by the faces alone, or through
+ * diagonal sections it draws a trace in. `shape` prices it (§4.2 of `routes.ts`).
+ */
+export interface TraceRoute { code: RouteCode; label: string; shape: StepKind[]; steps: SolutionStep[]; built: BuiltPoint[] }
+
 export type TraceOutcome =
-  | { ok: true; steps: SolutionStep[]; polygon: V3[]; labels: PolygonLabel[]; built: BuiltPoint[] }
+  | {
+    ok: true; steps: SolutionStep[]; polygon: V3[]; labels: PolygonLabel[]; built: BuiltPoint[];
+    /** The default route, whose steps and points the fields above are. */
+    code: RouteCode; shape: StepKind[];
+    /** Every route that reaches the section, the default among them. */
+    routes: TraceRoute[];
+  }
+  | { ok: false; error: string };
+
+/** What one route's walk drew: its steps and points, its shape, the sections it used, and with a target the trace there. */
+interface RouteRun { steps: SolutionStep[]; built: BuiltPoint[]; shape: StepKind[]; used: Face[]; plane: { line: [Pt, Pt]; points: KnownPoint[] } | null }
+
+/** The trace on one plane by one route, with what `traceOnPlane` hands on. */
+interface PartialTrace { code: RouteCode; label: string; shape: StepKind[]; steps: SolutionStep[]; line: [Pt, Pt]; points: KnownPoint[]; carrier: CarrierRef }
+
+export type PlaneTrace =
+  | { ok: true; steps: SolutionStep[]; line: [Pt, Pt]; points: KnownPoint[]; shape: StepKind[]; carrier: CarrierRef; route: RouteCode; label: string }
   | { ok: false; error: string };
 
 function onLine(edge: { from: V3; to: V3 }, p: V3): boolean {
@@ -238,7 +291,8 @@ function readFaces(input: SolveInput, faces: readonly V3[][], chooseOther: strin
       const [a, b] = first ? [fromName, toName] : [toName, fromName];
       return { key, from, to, name: joinNames([nameLabel(a), nameLabel(b)]), fromName: nameLabel(fromName), toName: nameLabel(toName), other: -1 };
     });
-    built.push({ index, vertices, plane, edges, name: joinNames(cycle.map((id) => nameLabel(byId.get(id)!.name))) });
+    const refs = namedPlane(vertices, input.planeNames) ?? cycle.map((id) => byId.get(id)!);
+    built.push({ index, vertices, plane, edges, name: planeLabel(vertices, input) ?? joinNames(cycle.map((id) => nameLabel(byId.get(id)!.name))), refs });
   }
   for (const face of built) {
     for (const edge of face.edges) {
@@ -293,6 +347,57 @@ function measurementSteps(polygon: readonly V3[], labels: readonly PolygonLabel[
  * the same.
  */
 export function traceConstruction(input: SolveInput, names: readonly { at: V3; name: string }[] = []): TraceOutcome {
+  const work = traceWork(input, names, null);
+  if (!work.ok) return work;
+  if ('full' in work) return work.full;
+  return { ok: false, error: MISMATCH };
+}
+
+/**
+ * The trace of the cutting plane on one plane of the figure — a face or a diagonal section,
+ * `carrier` by its corners — with the minimal steps that draw it, for an argument that goes on
+ * inside that plane (the geometric method's ratio). `line` is two points of the trace;
+ * `points` are the points the steps found, each with its provenance in `planarRatio`'s terms,
+ * and the given points of the plane. The route is the requested one when it draws this trace,
+ * otherwise the cheapest that does (§4.2). `names` are the letters the caller has already given to
+ * points the trace may reach, as for `traceConstruction`: a corner there is called so, and no
+ * auxiliary point takes the letter.
+ */
+export function traceOnPlane(input: SolveInput, carrier: CarrierRef, route?: RouteCode, names: readonly { at: V3; name: string }[] = []): PlaneTrace {
+  const all = tracesOnPlane(input, carrier, names);
+  if (!all.ok) return all;
+  const options = all.traces;
+  const shaped = (option: (typeof options)[number]) => ({ ...option, code: option.route });
+  return (route && options.find((option) => routeKey(option.route) === routeKey(route))) || options.reduce((best, option) => (compareShapes(shaped(option), shaped(best)) < 0 ? option : best));
+}
+
+/**
+ * Every route by which the trace method draws the trace on `carrier`, as `traceOnPlane` hands
+ * one on: the faces alone, or through the diagonal sections a walk needs. The geometric method
+ * argues on each (stage 7, E): a trace that reaches the carrier through another section may put a
+ * different point on the drawing — the textbook's point beyond the figure in §7 пр. 5.
+ */
+export function tracesOnPlane(input: SolveInput, carrier: CarrierRef, names: readonly { at: V3; name: string }[] = []): { ok: true; traces: Extract<PlaneTrace, { ok: true }>[] } | { ok: false; error: string } {
+  const work = traceWork(input, names, carrier.points.map((point) => point.position));
+  if (!work.ok) return work;
+  // A plane through a face is that face: it has no trace to draw on another plane of the figure.
+  if (!('partial' in work)) return { ok: false, error: `Секущая плоскость совпадает с плоскостью грани, и следа на плоскости ${carrierName(carrier)} метод следов не строит.` };
+  return { ok: true, traces: work.partial.map((option) => ({ ok: true, steps: option.steps, line: option.line, points: option.points, shape: option.shape, carrier: option.carrier, route: option.code, label: option.label })) };
+}
+
+/** The route order of `routes.ts` over trace routes, which carry their steps rather than a solution. */
+function compareShapes(a: { code: RouteCode; label: string; shape: StepKind[]; steps: SolutionStep[] }, b: typeof a): number {
+  const option = (route: typeof a): RouteOption => ({ code: route.code, label: route.label, cost: routeCost(route.shape), shape: route.shape, solution: { question: '', answerTex: '', cues: [], warnings: [], steps: route.steps } });
+  return compareRoutes(option(a), option(b));
+}
+
+type Work =
+  | { ok: false; error: string }
+  | { ok: true; full: Extract<TraceOutcome, { ok: true }> }
+  | { ok: true; partial: PartialTrace[] };
+
+/** The trace method's work: the whole section by every route, or, with `target`, the trace on that one plane. */
+function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[], target: readonly V3[] | null): Work {
   const faces = input.faces ?? [];
   if (faces.length === 0) {
     return { ok: false, error: input.surfaceError ?? 'Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин' };
@@ -311,7 +416,7 @@ export function traceConstruction(input: SolveInput, names: readonly { at: V3; n
   }
   const read = readFaces(input, faces, chooseOther);
   if (!read.ok) return read;
-  const polygon = cut.section.polygon;
+  const polygon = sectionInNamedOrder(cut.section.polygon, input.planeNames);
 
   // ─── letters ───
   const known: Pt[] = [...(input.allPoints ?? [])];
@@ -362,7 +467,12 @@ export function traceConstruction(input: SolveInput, names: readonly { at: V3; n
     introduced.set(intro.key, intro);
     return intro;
   });
-  const faceOf = (index: number): Face => read.faces[index];
+
+  /** The one-step argument of a plane through a face: one route, by that face. */
+  const coincidence = (step: SolutionStep): Work => {
+    const route: TraceRoute = { code: { kind: 'traces', sections: [] }, label: routeLabels.tracesFaces(), shape: ['trace'], steps: [step], built: [] };
+    return { ok: true, full: { ok: true, steps: [step], polygon, labels: sectionLabels, built: [], code: route.code, shape: route.shape, routes: [route] } };
+  };
 
   // ─── the plane through a face: the section is that face ───
   // A plane given by parallelism that is a face plane is argued once the figure's parallel faces are read.
@@ -392,7 +502,7 @@ export function traceConstruction(input: SolveInput, names: readonly { at: V3; n
         ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: sectionLabels[index].display, color: 'result' })),
       ],
     };
-    return { ok: true, steps: [step], polygon, labels: sectionLabels, built: [] };
+    return coincidence(step);
   }
 
   // ─── where α meets the line of every edge ───
@@ -484,7 +594,7 @@ export function traceConstruction(input: SolveInput, names: readonly { at: V3; n
         ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: sectionLabels[index].display, color: 'result' })),
       ],
     };
-    return { ok: true, steps: [step], polygon, labels: sectionLabels, built: [] };
+    return coincidence(step);
   }
   const inAlpha = (p: V3): boolean => radIsZero(vDot(alpha.normal, vSub(p, alpha.point)));
   /**
@@ -549,59 +659,58 @@ export function traceConstruction(input: SolveInput, names: readonly { at: V3; n
     return found;
   };
 
-  // ─── the closure: which face planes the trace method can reach ───
-  const traceRound = new Map<number, number>();
-  const knownIn = (face: Face): Introduced[] => {
-    const found = new Map<string, Introduced>();
-    for (const intro of givenIntro) if (intro.given!.memberships.has(face.index)) found.set(intro.key, intro);
-    for (const source of read.faces) {
-      if (!traceRound.has(source.index)) continue;
-      for (const edge of source.edges) {
-        const at = edgePoints.get(edge.key);
-        if (!at) continue;
-        const key = pointKey(at);
-        const vertex = vertexKeys.has(key);
-        const reaches = vertex ? face.vertices.some((v) => vEq(v, at)) : edge.other === face.index || source.index === face.index;
-        if (!reaches || found.has(key)) continue;
-        found.set(key, introduced.get(key) ?? { at, key, label: labelAt.get(key) ?? nameLabel(''), vertex, onEdge: edge });
+  // ─── the diagonal sections a route may draw a trace in ───
+  // Only the figure's catalogue (owner's decision, stage 7): a plane the definition names,
+  // never one the coordinates suggest. A section parallel to α, or holding a line of α among
+  // its sides, has no trace to add.
+  const sections: Face[] = [];
+  const figureCorners = figure ? figure.vertices.map((at) => known.find((point) => vEq(point.position, at))) : [];
+  if (figure && figureCorners.every((point) => point !== undefined)) {
+    const cornerPts = figureCorners as Pt[];
+    const edgeByKey = new Map<string, FaceEdge>();
+    for (const face of read.faces) for (const edge of face.edges) if (!edgeByKey.has(edge.key)) edgeByKey.set(edge.key, edge);
+    for (const section of standardSections(figure, faces, (index) => nameLabel(cornerPts[index].name))) {
+      if (vIsZero(vCross(section.plane.normal, alpha.normal))) continue;
+      const edges = section.sides.map(({ from, to }): FaceEdge => {
+        const [p, q] = [figure.vertices[from], figure.vertices[to]];
+        const key = [pointKey(p), pointKey(q)].sort().join('#');
+        const edge = edgeByKey.get(key);
+        if (edge) return { ...edge, other: -1 };
+        const [first, second] = NAME_ORDER.compare(plainName(cornerPts[from].name), plainName(cornerPts[to].name)) <= 0 ? [cornerPts[from], cornerPts[to]] : [cornerPts[to], cornerPts[from]];
+        return { key, from: p, to: q, name: joinNames([nameLabel(first.name), nameLabel(second.name)]), fromName: nameLabel(cornerPts[from].name), toName: nameLabel(cornerPts[to].name), other: -1, diagonal: true };
+      });
+      if (edges.some((edge) => inAlpha(edge.from) && inAlpha(edge.to))) continue;
+      for (const edge of edges) {
+        if (edgePoints.has(edge.key)) continue;
+        const hit = crossPlane(edge.from, vSub(edge.to, edge.from), alpha);
+        edgePoints.set(edge.key, hit.ok ? hit.at : null);
       }
+      const refs = namedPlane(section.vertices, input.planeNames) ?? section.indices.map((index) => cornerPts[index]);
+      const name = planeLabel(section.vertices, input) ?? section.name;
+      // A section through two parallel edges is a parallelogram by its definition; a pyramid's
+      // holds a diagonal of the base.
+      const pair = edges.filter((edge) => !edge.diagonal).sort((p, q) => NAME_ORDER.compare(plainName(p.name.display), plainName(q.name.display)));
+      const parallelogram = edges.length === 4 && pair.length === 2 ? pair : null;
+      const diagonal = edges.find((edge) => edge.diagonal);
+      const fact = parallelogram
+        ? `${parallelogram[0].name.tex}\\parallel ${parallelogram[1].name.tex},\\ ${parallelogram[0].name.tex}=${parallelogram[1].name.tex}`
+        : `${diagonal?.name.tex ?? ''}\\subset(${name.tex})`;
+      sections.push({
+        index: read.faces.length + sections.length, vertices: section.vertices, plane: section.plane, edges, name, refs,
+        section: {
+          reason: section.reason, fact,
+          ...(parallelogram ? { parallelogram: `${parallelogram[0].name.display} ∥ ${parallelogram[1].name.display} и ${parallelogram[0].name.display} = ${parallelogram[1].name.display}` } : {}),
+        },
+      });
     }
-    return [...found.values()];
-  };
-  // A parallel carried from another trace fixes a trace only on a face the plane crosses:
-  // the trace is then drawn as a side of the section, and the side's ends name it. A premise
-  // fixes one on any face plane holding a known point — on a face the plane does not cross,
-  // the trace is drawn for its meetings with the lines of the edges, which reach the
-  // neighbours (a plane through A₁ parallel to AD₁ meets the plane of AA₁D₁D beyond D₁).
-  const directionsOn = (face: Face, usable: (carrier: Face) => boolean): Direction[] => (sideOf.has(face.index) ? directionsFor(face, usable) : premiseDirections(face));
-  const parallelReady = (face: Face): boolean => knownIn(face).length >= 1
-    && directionsOn(face, (carrier) => traceRound.has(carrier.index)).length > 0;
-  for (let round = 0; ; round += 1) {
-    const fresh = read.faces.filter((face) => !traceRound.has(face.index) && (knownIn(face).length >= 2 || parallelReady(face)));
-    if (fresh.length === 0) break;
-    for (const face of fresh) traceRound.set(face.index, round);
   }
-
-  // ─── refusals the closure decides ───
-  if (![...traceRound.values()].some((round) => round === 0)) {
-    if (byParallel) return { ok: false, error: `${TRACE_NO_PARALLEL_START}: ${missingStart(field, givenIntro.some((intro) => intro.given!.memberships.size > 0))}. ${chooseOther}` };
-    return { ok: false, error: `${TRACE_NO_START} ${alphaDisplay} не лежит в одной грани многогранника: методу следов не с чего начать — первый след нужно строить вспомогательной плоскостью (внутренним проектированием). ${chooseOther}` };
-  }
-  const chained = chainSides(sides);
-  if (!chained) return { ok: false, error: mismatch };
-  const unreachable = chained.find((side) => !side.faces.some((index) => traceRound.has(index)));
-  if (unreachable) {
-    const face = faceOf(unreachable.faces[0]);
-    const have = knownIn(face);
-    if (inexpressible) return { ok: false, error: INEXPRESSIBLE };
-    const lacking = `${TRACE_STUCK} ${face.name.display} не строится: в плоскости этой грани`;
-    const beyond = 'Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью, а этих построений метод следов не делает.';
-    if (have.length === 0) return { ok: false, error: `${lacking} не найдено ни одной точки секущей плоскости: построенные следы до неё не доходят. ${beyond} ${chooseOther}` };
-    const point = have[0].label.display || `точка на прямой ${have[0].onEdge?.name.display ?? ''}`.trim();
-    const noDirection = byParallel
-      ? 'ни одна прямая из условия не лежит в этой грани и не параллельна её ребру, и следа на параллельной грани тоже нет'
-      : 'в секущей плоскости не найдено ни ребра, параллельного по определению фигуры ребру этой грани, ни следа на грани, параллельной этой';
-    return { ok: false, error: `${lacking} известна только одна точка секущей плоскости — ${point}, а направления следа нет: ${noDirection}. ${beyond} ${chooseOther}` };
+  // A given point stands in a section as a corner or on the line of a side, never inside it:
+  // inside, only coordinates would say it lies there.
+  for (const intro of givenIntro) {
+    for (const section of sections) {
+      const where = membership(section, intro.at);
+      if (where && where.kind !== 'face') intro.given!.memberships.set(section.index, where);
+    }
   }
 
   /**
@@ -646,448 +755,796 @@ export function traceConstruction(input: SolveInput, names: readonly { at: V3; n
     return { lines, note, cues, reference };
   };
 
-  // ─── the walk ───
-  const pairs: [number, number][] = ([[0, 1], [0, 2], [1, 2]] as [number, number][]).filter(([, j]) => j < givenIntro.length);
-  const startIndex = pairs.map(([i, j]) => chained.findIndex((side) => side.faces.some((f) => givenIntro[i].given!.memberships.has(f) && givenIntro[j].given!.memberships.has(f)))).find((index) => index >= 0)
-    ?? Math.max(0, chained.findIndex((side) => side.faces.some((f) => traceRound.get(f) === 0)));
-  /** A walk's steps, and `merges`: how many continuations its steps mark instead of steps of their own. */
-  interface Walk { steps: SolutionStep[]; built: BuiltPoint[]; failure: string | null; outOfTurn: number; merges: number }
+  const chained = chainSides(sides);
+  /** How soon the faces alone reach each face plane: a section route must do better somewhere. */
+  let faceRounds: Map<number, number> | null = null;
   /**
-   * One walk around the section from the starting side, forward or backward along the
-   * cycle of sides. Each walk starts from a clean board: its own points, its own letters.
+   * One route: the faces, and the diagonal sections `route` lets the walk draw a trace in.
+   * With `target`, only the trace on that plane is drawn, with what it needs before it.
    */
-  const walk = (forward: boolean): Walk => {
-    const onBoard = new Map(introduced);
-    const allocateAux = auxLetters();
-    let outOfTurn = 0;
-    let merges = 0;
-    const steps: SolutionStep[] = [];
+  const runRoute = (route: readonly Face[], target: Face | null): { ok: true; run: RouteRun } | { ok: false; error: string } => {
+    const carriers = new Map([...read.faces, ...route].map((carrier) => [carrier.index, carrier]));
+    const faceOf = (index: number): Face => carriers.get(index)!;
     /**
-     * A trace drawn on the board: a point of it, its direction, its name and the points
-     * marked on it, and how another step refers to it — by the side of the section it gives
-     * inside its face, or by the whole stretch drawn when the face is not crossed.
+     * The lines of the route's sections, each with the carriers holding it and their own
+     * object for it: a figure edge in its two faces, a face diagonal in its face, a side in
+     * every section of the route that has it.
      */
-    interface Trace { at: V3; direction: V3; tex: string; display: string; extent: Introduced[]; shown: { tex: string; display: string; from: V3; to: V3 }; board: Board }
-    /**
-     * The step that drew a trace, and what it shows on it: a continuation of an edge to that
-     * trace is marked in this step when it fits (`MAX_MERGES`, `NOTE_BUDGET`), the way the board
-     * marks all the meetings of one drawn line at once. Shared by the two faces of a side.
-     */
-    interface Board { step: SolutionStep; merged: number; shown: Introduced[] }
-    const emitted = new Map<number, Trace>();
-    const foundSides: [V3, V3][] = [];
-    const built: BuiltPoint[] = [];
-    let first = true;
-    const outline = (face: Face): Cue => ({ kind: 'polygon', points: face.vertices, color: 'aux' });
-    const previousSides = (): Cue[] => foundSides.map(([from, to]) => ({ kind: 'segment', from, to, color: 'result' }));
-    const pointCue = (intro: Introduced, color: Cue['color']): Cue => ({ kind: 'point', at: intro.at, label: intro.label.display, color });
-    /** The farthest two of the points standing on one line — exactly, by the sign of a dot product. */
-    const extremes = (points: readonly Introduced[], direction: V3): [Introduced, Introduced] => {
-      let lo = points[0];
-      let hi = points[0];
-      for (const point of points) {
-        if (radSign(vDot(vSub(point.at, lo.at), direction)) < 0) lo = point;
-        if (radSign(vDot(vSub(point.at, hi.at), direction)) > 0) hi = point;
+    const lines = new Map<string, Map<number, FaceEdge>>();
+    for (const section of route) {
+      for (const edge of section.edges) {
+        const owners = lines.get(edge.key) ?? new Map<number, FaceEdge>();
+        owners.set(section.index, edge);
+        for (const face of read.faces) {
+          const own = face.edges.find((candidate) => candidate.key === edge.key);
+          if (own) owners.set(face.index, own);
+          else if (edge.diagonal && face.vertices.some((v) => vEq(v, edge.from)) && face.vertices.some((v) => vEq(v, edge.to))) owners.set(face.index, edge);
+        }
+        lines.set(edge.key, owners);
       }
-      return [lo, hi];
-    };
-    const introduce = (at: V3, onEdge: FaceEdge | undefined): Introduced => {
-      const key = pointKey(at);
-      const existing = onBoard.get(key);
-      if (existing) return existing;
-      const vertex = vertexKeys.has(key);
-      const scene = known.find((point) => vEq(point.position, at));
-      const label = scene ? nameLabel(scene.name) : labelAt.get(key) ?? allocateAux();
-      const intro: Introduced = { at, key, label, vertex, ...(vertex ? {} : { onEdge }) };
-      onBoard.set(key, intro);
-      if (onEdge) built.push({ at, label, edge: [onEdge.from, onEdge.to], kind: vertex ? 'vertex' : withinSegment(onEdge, at) ? 'corner' : 'aux' });
-      return intro;
-    };
-
+    }
     /**
-     * Marks the continuation of `edge` to the point `point` of a drawn trace in the step that
-     * drew it, instead of a step of its own: one more formula, one clause, the two dashed
-     * continuations and the point. Only while that step's sentence stays within the reading
-     * budget and holds at most `MAX_MERGES` such points; otherwise the continuation is a step.
-     * The point is not declared by the step (`defines` names what the step itself built),
-     * since it is marked where it is first shown.
+     * The points of α that reach `target` along a line of a section: from the section to a
+     * face or another section holding that line, or from a face to a section. `line` is the
+     * target's object for the line, `own` the source's. Face to face is the walk's own.
      */
-    const MAX_MERGES = 2;
-    const mergeInto = (recipe: Trace, edge: FaceEdge, point: Introduced, nearerEnd: { at: V3; name: PolygonLabel }): boolean => {
-      const { board } = recipe;
-      const clause = ` Продолжим ${edge.name.display} до пересечения со следом — точка ${point.label.display}.`;
-      const note = board.step.note ?? '';
-      if (board.merged >= MAX_MERGES || note.length + clause.length > NOTE_BUDGET) return false;
-      const [lo, hi] = extremes(board.shown, recipe.direction);
-      const nearest = radSign(vDot(vSub(point.at, lo.at), recipe.direction)) < 0 ? lo : hi;
-      board.step.lines.push(`${recipe.tex}\\cap ${edge.name.tex}=${point.label.tex}`);
-      board.step.note = note + clause;
-      board.step.cues.push(
-        { kind: 'segment', from: nearest.at, to: point.at, color: 'a', dashed: true },
-        { kind: 'segment', from: nearerEnd.at, to: point.at, color: 'b', dashed: true, label: `${nearerEnd.name.display}${point.label.display}` },
-        pointCue(point, 'result'),
-      );
-      board.merged += 1;
-      merges += 1;
-      board.shown.push(point);
-      return true;
-    };
-
-    /** The step that continues an edge of `source` to where its trace meets the edge's line. */
-    const continueEdge = (source: Face, edge: FaceEdge, at: V3): Introduced | null => {
-      const recipe = emitted.get(source.index)!;
-      const direction = recipe.direction;
-      const meet = crossLines(recipe.at, direction, edge.from, vSub(edge.to, edge.from));
-      if (!meet.ok || !vEq(meet.at, at)) return null;
-      // A point inside the edge is a vertex of the section, named by the step of the face
-      // whose side ends there; reaching this line with one is a defect, not a construction.
-      if (!vertexKeys.has(pointKey(at)) && withinSegment(edge, at)) return null;
-      const point = introduce(at, edge);
-      const other = faceOf(edge.other);
-      const trace = recipe.tex;
-      const traceDisplay = recipe.display;
-      const [lo, hi] = extremes(recipe.extent, direction);
-      const nearestOnTrace = radSign(vDot(vSub(at, lo.at), direction)) < 0 ? lo : hi;
-      const beyondTo = radSign(vDot(vSub(at, edge.to), vSub(edge.to, edge.from))) > 0;
-      const nearerEnd = beyondTo ? { at: edge.to, name: edge.toName } : { at: edge.from, name: edge.fromName };
-      const side = sideOf.get(source.index);
-      recipe.extent.push(point);
-      if (!point.vertex && mergeInto(recipe, edge, point, nearerEnd)) return point;
-      if (point.vertex) {
-        steps.push({
-          id: `traces-through-${plainName(point.label.display)}`,
-          title: `След ${traceDisplay} проходит через вершину ${point.label.display}`,
-          lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${point.label.tex}\\in\\alpha`],
-          note: `Прямая ${traceDisplay} — след секущей плоскости на плоскости грани ${source.name.display}, все её точки лежат в α. Она проходит через вершину ${point.label.display} на ребре ${edge.name.display}, поэтому ${point.label.display} принадлежит секущей плоскости.`,
-          cues: [outline(source), ...previousSides(), { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true }, pointCue(point, 'result')],
-          defines: point.label.display,
-          view: onFace(source),
-        });
-        return point;
+    const sectionReach = (target: Face): { at: V3; key: string; line: FaceEdge; source: Face; own: FaceEdge }[] => {
+      const found: { at: V3; key: string; line: FaceEdge; source: Face; own: FaceEdge }[] = [];
+      for (const [lineKey, owners] of lines) {
+        const line = owners.get(target.index);
+        const at = line ? edgePoints.get(lineKey) : null;
+        if (!line || !at) continue;
+        for (const [index, own] of owners) {
+          const source = faceOf(index);
+          if (index !== target.index && (source.section || target.section)) found.push({ at, key: pointKey(at), line, source, own });
+        }
       }
-      steps.push({
-        id: `traces-continue-${plainName(edge.fromName.display)}-${plainName(edge.toName.display)}`,
-        title: `Продолжаем ребро ${edge.name.display}`,
-        lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${point.label.tex}\\in ${edge.name.tex}\\subset(${other.name.tex})`],
-        note: `Прямые ${traceDisplay} и ${edge.name.display} лежат в плоскости грани ${source.name.display} и не параллельны, поэтому пересекаются: продолжаем ребро ${edge.name.display} за ${nearerEnd.name.display} до точки ${point.label.display}. Прямая ${edge.name.display} лежит и в плоскости грани ${other.name.display}, значит ${point.label.display} — точка секущей плоскости в плоскости этой грани.`,
-        cues: [
-          outline(source),
-          ...previousSides(),
-          ...(side ? [{ kind: 'segment', from: side[0], to: side[1], color: 'result' } as Cue] : [{ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true } as Cue]),
-          { kind: 'segment', from: nearestOnTrace.at, to: at, color: 'a', dashed: true },
-          { kind: 'segment', from: nearerEnd.at, to: at, color: 'b', dashed: true, label: `${nearerEnd.name.display}${point.label.display}` },
-          pointCue(point, 'result'),
-        ],
-        defines: point.label.display,
-        view: onFace(source),
-      });
-      return point;
+      return found;
     };
 
-    /**
-     * A candidate point for the trace on `face`, with what it would cost the class to reach
-     * it: nothing for a given point, 1 for a point already on the board, 3 for a point the
-     * trace of an emitted face still has to be continued to, and more than 10 for one on the
-     * trace of a face not drawn yet — except a corner on the side of a crossed face that a
-     * given point and a premise draw at once (`PREMISE_FIRST_COST`): that side is drawn
-     * anyway, from nothing before it, so drawing it first adds no step and no point off the
-     * figure, which is how the board takes both parallels of «через K и L ∥ SC» before the
-     * side between their ends.
-     */
-    const PREMISE_FIRST_COST = 2.5;
-    const premiseReady = (source: Face): boolean => sideOf.has(source.index)
-      && givenIntro.some((intro) => intro.given!.memberships.has(source.index)) && premiseDirections(source).length > 0;
-    interface Candidate { intro: Introduced; cost: number; source?: Face; edge?: FaceEdge }
-    const candidatesFor = (face: Face): Candidate[] => {
-      const found = new Map<string, Candidate>();
-      const offer = (candidate: Candidate) => {
-        const current = found.get(candidate.intro.key);
-        if (!current || candidate.cost < current.cost) found.set(candidate.intro.key, candidate);
-      };
-      for (const intro of givenIntro) if (intro.given!.memberships.has(face.index)) offer({ intro, cost: 0 });
+    // ─── the closure: which face planes the trace method can reach ───
+    const traceRound = new Map<number, number>();
+    const knownIn = (face: Face): Introduced[] => {
+      const found = new Map<string, Introduced>();
+      for (const intro of givenIntro) if (intro.given!.memberships.has(face.index)) found.set(intro.key, intro);
       for (const source of read.faces) {
-        const round = traceRound.get(source.index);
-        if (round === undefined) continue;
+        if (!traceRound.has(source.index)) continue;
         for (const edge of source.edges) {
           const at = edgePoints.get(edge.key);
           if (!at) continue;
           const key = pointKey(at);
           const vertex = vertexKeys.has(key);
           const reaches = vertex ? face.vertices.some((v) => vEq(v, at)) : edge.other === face.index || source.index === face.index;
-          if (!reaches) continue;
-          const already = onBoard.get(key);
-          if (already) { offer({ intro: already, cost: already.given ? 0 : 1 }); continue; }
-          const stub: Introduced = { at, key, label: labelAt.get(key) ?? nameLabel(''), vertex, onEdge: edge };
-          if (emitted.has(source.index)) offer({ intro: stub, cost: 3, source, edge });
-          else if (source.index !== face.index) offer({ intro: stub, cost: premiseReady(source) && withinSegment(edge, at) ? PREMISE_FIRST_COST : 10 + round + 1, source, edge });
+          if (!reaches || found.has(key)) continue;
+          found.set(key, introduced.get(key) ?? { at, key, label: labelAt.get(key) ?? nameLabel(''), vertex, onEdge: edge });
         }
       }
-      // Cheapest first; among the given points, the order of the statement, so the trace on
-      // the face of «M, N, K» is called MN and not NM.
-      const slot = (intro: Introduced) => (intro.given ? givenIntro.indexOf(intro) : givenIntro.length);
-      return [...found.values()].sort((left, right) => left.cost - right.cost || slot(left.intro) - slot(right.intro) || left.intro.label.display.localeCompare(right.intro.label.display));
-    };
-
-    /*
-     * Two points or one point and a parallel.
-     *
-     * A trace through two points already on the board needs no theorem and no new drawing,
-     * so it wins whenever it is available. Where the second point would have to be made —
-     * an edge continued outside the figure to an auxiliary point, or the trace of another face
-     * drawn out of turn — a parallel the figure states is shorter: one step, drawn inside the
-     * face, with no point off the figure. `PARALLEL_COST` sits between the two, and the edge
-     * of the plane is preferred to a parallel face at equal cost, because its parallel line
-     * is an edge of the face being drawn on rather than a line on the opposite side — but
-     * only when the two parallel lines share a face, whose drawing shows the parallelism
-     * plainly; across the figure, a parallel face reads better. Among the edges of the face,
-     * one not through the known point is taken: a line is not drawn «through C parallel
-     * to BC».
-     */
-    const PARALLEL_COST = 2;
-    // A premise is the statement's own reason and needs no trace before it: the line in the
-    // face's plane costs the parallel alone, one carried over by the figure a little more.
-    const directionCost = (direction: Direction, through: V3): number => {
-      if (direction.kind === 'premise') return PARALLEL_COST + (direction.along ? 0.1 : direction.parallelFace ? 0.2 : 0);
-      return (emitted.has(direction.carrier.index) ? 0 : 10 + traceRound.get(direction.carrier.index)!)
-        + PARALLEL_COST + (direction.kind === 'faces' ? 0.5
-          : (onLine(direction.along, through) ? 0.2 : 0) + (read.faces.some((f) => inPlane(f, direction.edge.from) && inPlane(f, direction.edge.to) && inPlane(f, direction.along.from) && inPlane(f, direction.along.to)) ? 0 : 0.6));
-    };
-
-    /**
-     * A side two faces share is an edge of both, and one trace step draws it: the second
-     * face takes that trace as its own, with nothing new to show. Checked again once the
-     * face's prerequisites are drawn, since drawing them may have drawn the twin.
-     */
-    const inheritTwin = (face: Face): boolean => {
-      const own = sideOf.get(face.index);
-      const twin = own && [...emitted.entries()].find(([index]) => {
-        const other = sideOf.get(index);
-        return other && ((vEq(other[0], own[0]) && vEq(other[1], own[1])) || (vEq(other[0], own[1]) && vEq(other[1], own[0])));
-      });
-      if (!twin) return false;
-      emitted.set(face.index, { ...twin[1], extent: [...twin[1].extent] });
-      return true;
-    };
-    let failure: string | null = null;
-    /**
-     * Draws the trace on `face`, first drawing what it needs. `wanted` is the edge of this
-     * face whose line a caller needs the trace's meeting with: a trace on a face plane the
-     * section does not cross has no side to be named by, and is named by that meeting.
-     */
-    const emitFace = (face: Face, visiting = new Set<number>(), wanted?: FaceEdge): void => {
-      if (emitted.has(face.index) || failure) return;
-      if (inheritTwin(face)) return;
-      if (visiting.has(face.index)) { failure = `Построение методом следов зациклилось на грани ${face.name.display}. ${chooseOther}`; return; }
-      if (visiting.size > 0) outOfTurn += 1;
-      visiting.add(face.index);
-      // A face not drawn yet may be drawn out of turn only from an earlier round of the
-      // closure, which is what made this face reachable: that keeps the recursion finite.
-      const round = traceRound.get(face.index) ?? Number.POSITIVE_INFINITY;
-      const usable = (source: Face): boolean => emitted.has(source.index)
-        || (!visiting.has(source.index) && (traceRound.get(source.index) ?? Number.POSITIVE_INFINITY) < round);
-      const points = candidatesFor(face).filter((candidate) => !candidate.source || usable(candidate.source));
-      let plan: { pair: [Candidate, Candidate]; cost: number } | { point: Candidate; direction: Direction; cost: number } | null = points.length >= 2
-        ? { pair: [points[0], points[1]], cost: points[0].cost + points[1].cost }
-        : null;
-      if (points.length >= 1) {
-        for (const direction of directionsOn(face, usable)) {
-          const cost = points[0].cost + directionCost(direction, points[0].intro.at);
-          if (!plan || cost < plan.cost) plan = { point: points[0], direction, cost };
-        }
+      for (const reach of sectionReach(face)) {
+        if (!traceRound.has(reach.source.index) || found.has(reach.key)) continue;
+        found.set(reach.key, introduced.get(reach.key) ?? { at: reach.at, key: reach.key, label: labelAt.get(reach.key) ?? nameLabel(''), vertex: vertexKeys.has(reach.key), onEdge: reach.line });
       }
-      if (!plan) { failure = `${TRACE_STUCK} ${face.name.display} не строится. ${chooseOther}`; return; }
-      const realize = (candidate: Candidate): Introduced | null => {
-        if (candidate.source && !emitted.has(candidate.source.index)) emitFace(candidate.source, visiting, candidate.edge);
-        if (failure) return null;
-        let intro = onBoard.get(candidate.intro.key);
-        if (!intro && candidate.source && candidate.edge) intro = continueEdge(candidate.source, candidate.edge, candidate.intro.at) ?? undefined;
-        if (!intro) { failure = mismatch; return null; }
+      return [...found.values()];
+    };
+    // A parallel carried from another trace fixes a trace only on a face the plane crosses:
+    // the trace is then drawn as a side of the section, and the side's ends name it. A premise
+    // fixes one on any face plane holding a known point — on a face the plane does not cross,
+    // the trace is drawn for its meetings with the lines of the edges, which reach the
+    // neighbours (a plane through A₁ parallel to AD₁ meets the plane of AA₁D₁D beyond D₁).
+    // A section is never a side of the section: only a premise fixes a direction in it.
+    const directionsOn = (face: Face, usable: (carrier: Face) => boolean): Direction[] => (sideOf.has(face.index) ? directionsFor(face, usable) : premiseDirections(face));
+    const parallelReady = (face: Face): boolean => knownIn(face).length >= 1
+      && directionsOn(face, (carrier) => traceRound.has(carrier.index)).length > 0;
+    for (let round = 0; ; round += 1) {
+      const fresh = [...carriers.values()].filter((face) => !traceRound.has(face.index) && (knownIn(face).length >= 2 || parallelReady(face)));
+      if (fresh.length === 0) break;
+      for (const face of fresh) traceRound.set(face.index, round);
+    }
+
+    // ─── refusals the closure decides ───
+    if (![...traceRound.values()].some((round) => round === 0)) {
+      if (byParallel) return { ok: false, error: `${TRACE_NO_PARALLEL_START}: ${missingStart(field, givenIntro.some((intro) => [...intro.given!.memberships.keys()].some((index) => index < read.faces.length)))}. ${chooseOther}` };
+      return { ok: false, error: `${TRACE_NO_START} ${alphaDisplay} не лежит в одной грани многогранника: методу следов не с чего начать — первый след нужно строить вспомогательной плоскостью (внутренним проектированием). ${chooseOther}` };
+    }
+    // A section the closure never reaches cannot be drawn in, and one that brings no face plane
+    // within reach sooner than the faces alone do adds nothing to argue with: either way the
+    // route is the face route again, and its walks are not worth drawing.
+    if (route.length === 0) faceRounds = new Map(traceRound);
+    else if (route.some((section) => !traceRound.has(section.index))
+      || (!target && faceRounds && read.faces.every((face) => (traceRound.get(face.index) ?? Infinity) >= (faceRounds!.get(face.index) ?? Infinity)))) {
+      return { ok: false, error: mismatch };
+    }
+    if (target && !traceRound.has(target.index)) {
+      return { ok: false, error: `След секущей плоскости на плоскости ${carrierWords(target)} методом следов не строится. ${chooseOther}` };
+    }
+    if (!chained) return { ok: false, error: mismatch };
+    const unreachable = target ? undefined : chained.find((side) => !side.faces.some((index) => traceRound.has(index)));
+    if (unreachable) {
+      const face = faceOf(unreachable.faces[0]);
+      const have = knownIn(face);
+      if (inexpressible) return { ok: false, error: INEXPRESSIBLE };
+      const lacking = `${TRACE_STUCK} ${face.name.display} не строится: в плоскости этой грани`;
+      const beyond = sections.length === 0
+        ? 'Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью, а этих построений метод следов не делает.'
+        : 'Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью; диагональные сечения фигуры здесь не помогают, а других построений метод следов не делает.';
+      if (have.length === 0) return { ok: false, error: `${lacking} не найдено ни одной точки секущей плоскости: построенные следы до неё не доходят. ${beyond} ${chooseOther}` };
+      const point = have[0].label.display || `точка на прямой ${have[0].onEdge?.name.display ?? ''}`.trim();
+      const noDirection = byParallel
+        ? 'ни одна прямая из условия не лежит в этой грани и не параллельна её ребру, и следа на параллельной грани тоже нет'
+        : 'в секущей плоскости не найдено ни ребра, параллельного по определению фигуры ребру этой грани, ни следа на грани, параллельной этой';
+      return { ok: false, error: `${lacking} известна только одна точка секущей плоскости — ${point}, а направления следа нет: ${noDirection}. ${beyond} ${chooseOther}` };
+    }
+
+    // ─── the walk ───
+    const pairs: [number, number][] = ([[0, 1], [0, 2], [1, 2]] as [number, number][]).filter(([, j]) => j < givenIntro.length);
+    const startIndex = pairs.map(([i, j]) => chained.findIndex((side) => side.faces.some((f) => givenIntro[i].given!.memberships.has(f) && givenIntro[j].given!.memberships.has(f)))).find((index) => index >= 0)
+      ?? Math.max(0, chained.findIndex((side) => side.faces.some((f) => traceRound.get(f) === 0)));
+    /** A walk's steps, and `merges`: how many continuations its steps mark instead of steps of their own. */
+    interface Walk {
+      steps: SolutionStep[]; built: BuiltPoint[]; failure: string | null; outOfTurn: number; merges: number;
+      /** The §4.2 kinds of what the walk drew, for the route's cost. */
+      shape: StepKind[];
+      /** The sections the walk drew a trace in. */
+      used: Face[];
+      /** With a target: two points of its trace, and every point on the board with its provenance. */
+      plane: { line: [Pt, Pt]; points: KnownPoint[] } | null;
+    }
+    /**
+     * One walk around the section from the starting side, forward or backward along the
+     * cycle of sides. Each walk starts from a clean board: its own points, its own letters.
+     */
+    const walk = (forward: boolean): Walk => {
+      const onBoard = new Map(introduced);
+      const allocateAux = auxLetters();
+      let outOfTurn = 0;
+      let merges = 0;
+      const steps: SolutionStep[] = [];
+      /**
+       * A trace drawn on the board: a point of it, its direction, its name and the points
+       * marked on it, and how another step refers to it — by the side of the section it gives
+       * inside its face, or by the whole stretch drawn when the face is not crossed.
+       */
+      interface Trace { at: V3; direction: V3; tex: string; display: string; extent: Introduced[]; shown: { tex: string; display: string; from: V3; to: V3 }; board: Board; line: TraceLine; ends: [Introduced, Introduced] }
+      /**
+       * The step that drew a trace, and what it shows on it: a continuation of an edge to that
+       * trace is marked in this step when it fits (`MAX_MERGES`, `NOTE_BUDGET`), the way the board
+       * marks all the meetings of one drawn line at once. Shared by the two faces of a side.
+       */
+      interface Board { step: SolutionStep; merged: number; shown: Introduced[] }
+      const emitted = new Map<number, Trace>();
+      const foundSides: [V3, V3][] = [];
+      const built: { point: Omit<BuiltPoint, 'how'>; intro: Introduced }[] = [];
+      const shape: StepKind[] = [];
+      let first = true;
+      const outline = (face: Face): Cue => ({ kind: 'polygon', points: face.vertices, color: 'aux' });
+      const previousSides = (): Cue[] => foundSides.map(([from, to]) => ({ kind: 'segment', from, to, color: 'result' }));
+      const pointCue = (intro: Introduced, color: Cue['color']): Cue => ({ kind: 'point', at: intro.at, label: intro.label.display, color });
+      /** The farthest two of the points standing on one line — exactly, by the sign of a dot product. */
+      const extremes = (points: readonly Introduced[], direction: V3): [Introduced, Introduced] => {
+        let lo = points[0];
+        let hi = points[0];
+        for (const point of points) {
+          if (radSign(vDot(vSub(point.at, lo.at), direction)) < 0) lo = point;
+          if (radSign(vDot(vSub(point.at, hi.at), direction)) > 0) hi = point;
+        }
+        return [lo, hi];
+      };
+      const introduce = (at: V3, onEdge: FaceEdge | undefined, origin?: Origin): Introduced => {
+        const key = pointKey(at);
+        const existing = onBoard.get(key);
+        if (existing) return existing;
+        const vertex = vertexKeys.has(key);
+        const scene = known.find((point) => vEq(point.position, at));
+        // A letter the caller has given to this place (the meeting point of a segment with α) is used wherever the walk reaches it.
+        const named = names.find((entry) => vEq(entry.at, at));
+        const label = scene ? nameLabel(scene.name) : labelAt.get(key) ?? (named ? nameLabel(named.name) : allocateAux());
+        const intro: Introduced = { at, key, label, vertex, ...(vertex ? {} : { onEdge }), ...(origin ? { origin } : {}) };
+        onBoard.set(key, intro);
+        // A point on a face diagonal is never a corner of the section: the corners lie on edges.
+        if (onEdge) built.push({ point: { at, label, edge: [onEdge.from, onEdge.to], kind: vertex ? 'vertex' : !onEdge.diagonal && withinSegment(onEdge, at) ? 'corner' : 'aux' }, intro });
         return intro;
       };
-      const parallel = 'direction' in plan ? plan.direction : null;
-      if (parallel && parallel.kind !== 'premise') emitFace(parallel.carrier, visiting);
-      if (failure) return;
-      const ready: Introduced[] = [];
-      for (const candidate of 'pair' in plan ? plan.pair : [plan.point]) {
-        const intro = realize(candidate);
-        if (!intro) return;
-        ready.push(intro);
-      }
-      if (inheritTwin(face)) return;
-      const [a, b] = ready;
-      const carrier = parallel && parallel.kind !== 'premise' ? emitted.get(parallel.carrier.index)! : null;
-      const direction = !parallel ? vSub(b.at, a.at)
-        : parallel.kind === 'premise' ? vSub(parallel.premise.to, parallel.premise.from)
-          : parallel.kind === 'line' ? vSub(parallel.edge.to, parallel.edge.from) : carrier!.direction;
-      const side = sideOf.get(face.index);
-      const endpoints: Introduced[] = [];
-      for (const edge of face.edges) {
-        // The construction's own operation — the trace against the edge's line — must land
-        // exactly where the closure put the point; anything else is a defect, not a step.
-        const at = edgePoints.get(edge.key) ?? null;
-        const meet = crossLines(a.at, direction, edge.from, vSub(edge.to, edge.from));
-        if (!meet.ok && meet.why === 'inexpressible') { failure = INEXPRESSIBLE; return; }
-        const agree = at === null ? !meet.ok && meet.why === 'parallel' : meet.ok && vEq(meet.at, at);
-        if (!agree) { failure = mismatch; return; }
-        if (at && side && withinSegment(edge, at) && !endpoints.some((p) => vEq(p.at, at))) endpoints.push(introduce(at, edge));
-      }
-      if (side && (endpoints.length !== 2 || !endpoints.every((p) => vEq(p.at, side[0]) || vEq(p.at, side[1])))) { failure = mismatch; return; }
-      // A parallel on a face plane the section does not cross is named by its meeting with the
-      // line of the edge a neighbour needs — or, drawn for no one in particular, the first.
-      let marked: Introduced | null = null;
-      if (parallel && !side) {
-        const pick = [wanted, ...face.edges].find((edge): edge is FaceEdge => {
-          const at = edge && face.edges.includes(edge) ? edgePoints.get(edge.key) : null;
-          return !!at && !vertexKeys.has(pointKey(at)) && !vEq(at, a.at);
-        });
-        if (!pick) { failure = mismatch; return; }
-        marked = introduce(edgePoints.get(pick.key)!, pick);
-      }
-      // The side is named from the trace's own points outward: the trace MN gives the side
-      // MN, and the side found from M and an auxiliary X is «MP₁», not «P₁M».
-      endpoints.sort((left, right) => {
-        const own = (p: Introduced) => (p === a ? 0 : p === b ? 1 : 2);
-        return own(left) - own(right) || radSign(vDot(vSub(left.at, right.at), direction));
-      });
-      const extent = [...ready, ...endpoints, ...(marked ? [marked] : [])];
-      const [lo, hi] = extremes(extent, direction);
-      const sideName = side ? `${endpoints[0].label.display}${endpoints[1].label.display}` : '';
-      // A parallel trace on a crossed face is named by the side's ends, elsewhere by its point and its meeting.
-      const [traceFrom, traceTo] = !parallel ? [a, b] : side ? endpoints : [a, marked!];
-      const trace = `${traceFrom.label.tex}${traceTo.label.tex}`;
-      const traceDisplay = `${traceFrom.label.display}${traceTo.label.display}`;
-      const fresh = marked ? [marked] : endpoints.filter((p) => !ready.includes(p));
-      const ends = fresh.map((p) => (p.vertex ? `${p.label.display} — вершина фигуры` : `${p.label.display} на ребре ${edgeIn(p, face)!.name.display}`)).join(', ');
-      const sideText = side ? ` Внутри грани след — сторона сечения ${sideName}.${ends ? ` Её концы — вершины сечения: ${ends}.` : ''}` : '';
-      const shortSideText = side ? ` Сторона сечения — ${sideName}${ends ? `; ${ends}` : ''}.` : '';
-      const cues: Cue[] = [outline(face), ...previousSides()];
-      let title: string;
-      let lines: string[];
-      let note: string;
-      if (!parallel) {
-        title = side ? `След на грани ${face.name.display}` : `След на плоскости грани ${face.name.display}`;
-        lines = [
-          ...(first ? [`\\alpha=${alphaTex}`] : []),
-          membershipLine(a, face),
-          membershipLine(b, face),
-          `\\alpha\\cap(${face.name.tex})=${trace}`,
-          ...fresh.map((p) => (p.vertex ? `${p.label.tex}\\in ${trace}` : `${trace}\\cap ${edgeIn(p, face)!.name.tex}=${p.label.tex}`)),
-        ];
-        note = `${reasonText(a, face)}, ${reasonText(b, face)}: обе точки лежат в секущей плоскости и в плоскости грани ${face.name.display}, поэтому прямая ${traceDisplay} — след α на этой грани.`
-          + (side ? sideText : ' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.');
-      } else if (parallel.kind === 'premise') {
-        const premised = premiseStep(parallel, face, a, trace);
-        title = `${side ? 'След на грани' : 'След на плоскости грани'} ${face.name.display} параллелен ${premised.reference.display}`;
-        lines = [
-          ...(first ? [`\\alpha=${alphaTex}`] : []),
-          membershipLine(a, face),
-          ...premised.lines,
-          ...fresh.filter((p) => !p.vertex).map((p) => `${p.label.tex}\\in ${edgeIn(p, face)!.name.tex}`),
-        ];
-        note = premised.note + (side ? shortSideText
-          : ` Стороны сечения этот след не даёт; он пересекает прямую ${edgeIn(marked!, face)!.name.display} в точке ${marked!.label.display}.`);
-        cues.push(...premised.cues);
-      } else {
-        // The line through the known point parallel to an edge through that point is the edge
-        // itself; the trace is then drawn parallel to the plane's own edge instead.
-        const reference = parallel.kind === 'faces' ? carrier!.shown
-          : onLine(parallel.along, a.at) ? parallel.edge.name : parallel.along.name;
-        title = `След на грани ${face.name.display} параллелен ${reference.display}`;
-        lines = [
-          ...(first ? [`\\alpha=${alphaTex}`] : []),
-          membershipLine(a, face),
-          // Each statement on its own line: joined by a comma they overflow the narrow column.
-          ...(parallel.kind === 'line'
-            ? [`${parallel.edge.name.tex}\\subset\\alpha`, `${parallel.edge.name.tex}\\parallel ${parallel.along.name.tex}`]
-            : [`(${parallel.carrier.name.tex})\\parallel(${face.name.tex})`, `\\alpha\\cap(${parallel.carrier.name.tex})=${carrier!.shown.tex}`]),
-          `\\alpha\\cap(${face.name.tex})=${trace}\\parallel ${reference.tex}`,
-          ...fresh.filter((p) => !p.vertex).map((p) => `${p.label.tex}\\in ${edgeIn(p, face)!.name.tex}`),
-        ];
-        note = (parallel.kind === 'line'
-          ? `Плоскость сечения проходит через прямую ${parallel.edge.name.display}, параллельную ${parallel.along.name.display} (${parallel.reason}), поэтому она пересекает плоскость грани ${face.name.display} по прямой, параллельной ${reference.display}, — проводим её через ${a.label.display}.`
-          : `Грани ${parallel.carrier.name.display} и ${face.name.display} параллельны (${parallel.reason}), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через ${a.label.display} параллельно ${reference.display}.`)
-          + shortSideText;
-        if (parallel.kind === 'line') {
-          cues.push({ kind: 'segment', from: parallel.edge.from, to: parallel.edge.to, color: 'b' }, { kind: 'segment', from: parallel.along.from, to: parallel.along.to, color: 'b' });
-        } else {
-          cues.push({ kind: 'segment', from: carrier!.shown.from, to: carrier!.shown.to, color: 'b', label: carrier!.shown.display });
-        }
-      }
-      const spans = side && ((vEq(lo.at, side[0]) && vEq(hi.at, side[1])) || (vEq(lo.at, side[1]) && vEq(hi.at, side[0])));
-      if (!spans) cues.push({ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true });
-      if (side) cues.push({ kind: 'segment', from: side[0], to: side[1], color: 'result', label: sideName });
-      cues.push(...ready.map((p) => pointCue(p, 'a')), ...fresh.map((p) => pointCue(p, 'result')));
-      const step: SolutionStep = {
-        id: `traces-face-${plainName(face.name.display)}`,
-        title,
-        lines,
-        note,
-        cues,
-        view: onFace(face),
-        ...(fresh.length > 0 && !fresh[0].given && !known.some((point) => vEq(point.position, fresh[0].at)) ? { defines: fresh[0].label.display } : {}),
+
+      /**
+       * Marks the continuation of `edge` to the point `point` of a drawn trace in the step that
+       * drew it, instead of a step of its own: one more formula, one clause, the two dashed
+       * continuations and the point. Only while that step's sentence stays within the reading
+       * budget and holds at most `MAX_MERGES` such points; otherwise the continuation is a step.
+       * The point is not declared by the step (`defines` names what the step itself built),
+       * since it is marked where it is first shown.
+       */
+      const MAX_MERGES = 2;
+      const mergeInto = (recipe: Trace, edge: FaceEdge, point: Introduced, nearerEnd: { at: V3; name: PolygonLabel }, inside = false): boolean => {
+        const { board } = recipe;
+        // A diagonal crossed inside the face needs no continuation, only its meeting with the trace.
+        const clause = inside
+          ? ` След пересекает ${edge.name.display} в точке ${point.label.display}.`
+          : ` Продолжим ${edge.name.display} до пересечения со следом — точка ${point.label.display}.`;
+        const note = board.step.note ?? '';
+        if (board.merged >= MAX_MERGES || note.length + clause.length > NOTE_BUDGET) return false;
+        const [lo, hi] = extremes(board.shown, recipe.direction);
+        const nearest = radSign(vDot(vSub(point.at, lo.at), recipe.direction)) < 0 ? lo : hi;
+        board.step.lines.push(`${recipe.tex}\\cap ${edge.name.tex}=${point.label.tex}`);
+        board.step.note = note + clause;
+        board.step.cues.push(
+          { kind: 'segment', from: nearest.at, to: point.at, color: 'a', dashed: true },
+          inside
+            ? { kind: 'segment', from: edge.from, to: edge.to, color: 'b', label: edge.name.display }
+            : { kind: 'segment', from: nearerEnd.at, to: point.at, color: 'b', dashed: true, label: `${nearerEnd.name.display}${point.label.display}` },
+          pointCue(point, 'result'),
+        );
+        board.merged += 1;
+        merges += 1;
+        if (!inside) shape.push('outside-point');
+        board.shown.push(point);
+        return true;
       };
-      steps.push(step);
-      first = false;
-      emitted.set(face.index, { at: a.at, direction, tex: trace, display: traceDisplay, extent, board: { step, merged: 0, shown: [...extent] },
-        shown: side
-          ? { tex: `${endpoints[0].label.tex}${endpoints[1].label.tex}`, display: sideName, from: endpoints[0].at, to: endpoints[1].at }
-          : { tex: trace, display: traceDisplay, from: lo.at, to: hi.at },
-      });
-      if (side) foundSides.push(side);
+
+      /**
+       * The step that continues an edge of `source` to where its trace meets the edge's line —
+       * the line reaching `into`, the neighbour across the edge unless a caller names it. The
+       * line may be a side of a diagonal section: a face diagonal, which a trace may also cross
+       * inside the face, with nothing to continue.
+       */
+      const continueEdge = (source: Face, edge: FaceEdge, at: V3, into?: Face): Introduced | null => {
+        const recipe = emitted.get(source.index)!;
+        const direction = recipe.direction;
+        const meet = crossLines(recipe.at, direction, edge.from, vSub(edge.to, edge.from));
+        if (!meet.ok || !vEq(meet.at, at)) return null;
+        // A point inside the edge is a vertex of the section, named by the step of the face
+        // whose side ends there; reaching this line with one is a defect, not a construction.
+        const inside = !vertexKeys.has(pointKey(at)) && withinSegment(edge, at);
+        if (inside && !edge.diagonal) return null;
+        const point = introduce(at, edge, { carrier: source, on: edge, line: recipe.line });
+        const other = into ?? faceOf(edge.other);
+        const trace = recipe.tex;
+        const traceDisplay = recipe.display;
+        const [lo, hi] = extremes(recipe.extent, direction);
+        const nearestOnTrace = radSign(vDot(vSub(at, lo.at), direction)) < 0 ? lo : hi;
+        const beyondTo = radSign(vDot(vSub(at, edge.to), vSub(edge.to, edge.from))) > 0;
+        const nearerEnd = beyondTo ? { at: edge.to, name: edge.toName } : { at: edge.from, name: edge.fromName };
+        const side = sideOf.get(source.index);
+        recipe.extent.push(point);
+        if (!point.vertex && mergeInto(recipe, edge, point, nearerEnd, inside)) return point;
+        if (point.vertex) {
+          shape.push('listing');
+          steps.push({
+            id: `traces-through-${plainName(point.label.display)}`,
+            title: `След ${traceDisplay} проходит через вершину ${point.label.display}`,
+            lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${point.label.tex}\\in\\alpha`],
+            note: `Прямая ${traceDisplay} — след секущей плоскости на плоскости ${carrierWords(source)}, все её точки лежат в α. Она проходит через вершину ${point.label.display} на ${edge.diagonal ? 'диагонали' : 'ребре'} ${edge.name.display}, поэтому ${point.label.display} принадлежит секущей плоскости.`,
+            cues: [outline(source), ...previousSides(), { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true }, pointCue(point, 'result')],
+            defines: point.label.display,
+            view: onFace(source),
+          });
+          return point;
+        }
+        shape.push(inside ? 'listing' : 'outside-point');
+        const line = edge.diagonal ? 'диагональ' : 'ребро';
+        const meeting = inside ? `пересекаются в точке ${point.label.display}` : `пересекаются: продолжаем ${line} ${edge.name.display} за ${nearerEnd.name.display} до точки ${point.label.display}`;
+        steps.push({
+          id: `traces-continue-${plainName(edge.fromName.display)}-${plainName(edge.toName.display)}`,
+          title: inside ? `След ${traceDisplay} пересекает ${edge.name.display}` : `Продолжаем ${line} ${edge.name.display}`,
+          lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${point.label.tex}\\in ${edge.name.tex}\\subset(${other.name.tex})`],
+          note: `Прямые ${traceDisplay} и ${edge.name.display} лежат в плоскости ${carrierWords(source)} и не параллельны, поэтому ${meeting}. Прямая ${edge.name.display} лежит и в плоскости ${carrierWords(other)}, значит ${point.label.display} — точка секущей плоскости в плоскости ${other.section ? 'этого сечения' : 'этой грани'}.`,
+          cues: [
+            outline(source),
+            ...previousSides(),
+            ...(side ? [{ kind: 'segment', from: side[0], to: side[1], color: 'result' } as Cue] : [{ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true } as Cue]),
+            { kind: 'segment', from: nearestOnTrace.at, to: at, color: 'a', dashed: true },
+            inside
+              ? { kind: 'segment', from: edge.from, to: edge.to, color: 'b', label: edge.name.display }
+              : { kind: 'segment', from: nearerEnd.at, to: at, color: 'b', dashed: true, label: `${nearerEnd.name.display}${point.label.display}` },
+            pointCue(point, 'result'),
+          ],
+          defines: point.label.display,
+          view: onFace(source),
+        });
+        return point;
+      };
+
+      /**
+       * A candidate point for the trace on `face`, with what it would cost the class to reach
+       * it: nothing for a given point, 1 for a point already on the board, 3 for a point the
+       * trace of an emitted face still has to be continued to, and more than 10 for one on the
+       * trace of a face not drawn yet — except a corner on the side of a crossed face that a
+       * given point and a premise draw at once (`PREMISE_FIRST_COST`): that side is drawn
+       * anyway, from nothing before it, so drawing it first adds no step and no point off the
+       * figure, which is how the board takes both parallels of «через K и L ∥ SC» before the
+       * side between their ends.
+       */
+      const PREMISE_FIRST_COST = 2.5;
+      const premiseReady = (source: Face): boolean => sideOf.has(source.index)
+        && givenIntro.some((intro) => intro.given!.memberships.has(source.index)) && premiseDirections(source).length > 0;
+      interface Candidate { intro: Introduced; cost: number; source?: Face; edge?: FaceEdge }
+      const candidatesFor = (face: Face): Candidate[] => {
+        const found = new Map<string, Candidate>();
+        const offer = (candidate: Candidate) => {
+          const current = found.get(candidate.intro.key);
+          if (!current || candidate.cost < current.cost) found.set(candidate.intro.key, candidate);
+        };
+        for (const intro of givenIntro) if (intro.given!.memberships.has(face.index)) offer({ intro, cost: 0 });
+        for (const source of read.faces) {
+          const round = traceRound.get(source.index);
+          if (round === undefined) continue;
+          for (const edge of source.edges) {
+            const at = edgePoints.get(edge.key);
+            if (!at) continue;
+            const key = pointKey(at);
+            const vertex = vertexKeys.has(key);
+            const reaches = vertex ? face.vertices.some((v) => vEq(v, at)) : edge.other === face.index || source.index === face.index;
+            if (!reaches) continue;
+            const already = onBoard.get(key);
+            if (already) { offer({ intro: already, cost: already.given ? 0 : 1 }); continue; }
+            const stub: Introduced = { at, key, label: labelAt.get(key) ?? nameLabel(''), vertex, onEdge: edge };
+            if (emitted.has(source.index)) offer({ intro: stub, cost: 3, source, edge });
+            else if (source.index !== face.index) offer({ intro: stub, cost: premiseReady(source) && withinSegment(edge, at) ? PREMISE_FIRST_COST : 10 + round + 1, source, edge });
+          }
+        }
+        // Along the lines of the route's sections, priced as between faces.
+        for (const reach of sectionReach(face)) {
+          const round = traceRound.get(reach.source.index);
+          if (round === undefined) continue;
+          const already = onBoard.get(reach.key);
+          if (already) { offer({ intro: already, cost: already.given ? 0 : 1 }); continue; }
+          const stub: Introduced = { at: reach.at, key: reach.key, label: labelAt.get(reach.key) ?? nameLabel(''), vertex: vertexKeys.has(reach.key), onEdge: reach.line };
+          offer({ intro: stub, cost: emitted.has(reach.source.index) ? 3 : 10 + round + 1, source: reach.source, edge: reach.own });
+        }
+        // Cheapest first; among the given points, the order of the statement, so the trace on
+        // the face of «M, N, K» is called MN and not NM.
+        const slot = (intro: Introduced) => (intro.given ? givenIntro.indexOf(intro) : givenIntro.length);
+        return [...found.values()].sort((left, right) => left.cost - right.cost || slot(left.intro) - slot(right.intro) || left.intro.label.display.localeCompare(right.intro.label.display));
+      };
+
+      /*
+       * Two points or one point and a parallel.
+       *
+       * A trace through two points already on the board needs no theorem and no new drawing,
+       * so it wins whenever it is available. Where the second point would have to be made —
+       * an edge continued outside the figure to an auxiliary point, or the trace of another face
+       * drawn out of turn — a parallel the figure states is shorter: one step, drawn inside the
+       * face, with no point off the figure. `PARALLEL_COST` sits between the two, and the edge
+       * of the plane is preferred to a parallel face at equal cost, because its parallel line
+       * is an edge of the face being drawn on rather than a line on the opposite side — but
+       * only when the two parallel lines share a face, whose drawing shows the parallelism
+       * plainly; across the figure, a parallel face reads better. Among the edges of the face,
+       * one not through the known point is taken: a line is not drawn «through C parallel
+       * to BC».
+       */
+      const PARALLEL_COST = 2;
+      // A premise is the statement's own reason and needs no trace before it: the line in the
+      // face's plane costs the parallel alone, one carried over by the figure a little more.
+      const directionCost = (direction: Direction, through: V3): number => {
+        if (direction.kind === 'premise') return PARALLEL_COST + (direction.along ? 0.1 : direction.parallelFace ? 0.2 : 0);
+        return (emitted.has(direction.carrier.index) ? 0 : 10 + traceRound.get(direction.carrier.index)!)
+          + PARALLEL_COST + (direction.kind === 'faces' ? 0.5
+            : (onLine(direction.along, through) ? 0.2 : 0) + (read.faces.some((f) => inPlane(f, direction.edge.from) && inPlane(f, direction.edge.to) && inPlane(f, direction.along.from) && inPlane(f, direction.along.to)) ? 0 : 0.6));
+      };
+
+      /**
+       * A side two faces share is an edge of both, and one trace step draws it: the second
+       * face takes that trace as its own, with nothing new to show. Checked again once the
+       * face's prerequisites are drawn, since drawing them may have drawn the twin.
+       */
+      const inheritTwin = (face: Face): boolean => {
+        const own = sideOf.get(face.index);
+        const twin = own && [...emitted.entries()].find(([index]) => {
+          const other = sideOf.get(index);
+          return other && ((vEq(other[0], own[0]) && vEq(other[1], own[1])) || (vEq(other[0], own[1]) && vEq(other[1], own[0])));
+        });
+        if (!twin) return false;
+        emitted.set(face.index, { ...twin[1], extent: [...twin[1].extent] });
+        return true;
+      };
+      /**
+       * The trace on a diagonal section: through its two known points, or through one along a
+       * premise, cut on the lines of its sides — every meeting inside the section, and the one a
+       * caller needs (`wanted`) beyond it. The section is new to the class, so the step first
+       * says why the plane is one, in a step of its own when one sentence would be too long.
+       */
+      const drawSection = (section: Face, ready: Introduced[], parallel: PremiseDirection | null, direction: V3, line: TraceLine, wanted?: FaceEdge): void => {
+        const [a, b] = ready;
+        // The trace lies in α: α holds the known points, and the premise is parallel to α.
+        if (!radIsZero(vDot(alpha.normal, direction)) || !ready.every((point) => inAlpha(point.at))) { failure = mismatch; return; }
+        const hits: { point: Introduced; edge: FaceEdge; inside: boolean }[] = [];
+        const mark = (edge: FaceEdge): void => {
+          const at = edgePoints.get(edge.key);
+          if (!at || ready.some((point) => vEq(point.at, at)) || hits.some((hit) => vEq(hit.point.at, at))) return;
+          hits.push({ point: introduce(at, edge, { carrier: section, on: edge, line }), edge, inside: withinSegment(edge, at) });
+        };
+        for (const edge of section.edges) {
+          const at = edgePoints.get(edge.key);
+          if (at && withinSegment(edge, at)) mark(edge);
+        }
+        const needed = wanted && section.edges.find((edge) => edge.key === wanted.key);
+        if (needed) mark(needed);
+        // A trace along a premise is named by the known point and a point it is cut in.
+        if (parallel && hits.length === 0) for (const edge of section.edges) if (hits.length === 0) mark(edge);
+        if (parallel && hits.length === 0) { failure = mismatch; return; }
+        const ends: [Introduced, Introduced] = parallel ? [a, hits[0].point] : [a, b];
+        const trace = `${ends[0].label.tex}${ends[1].label.tex}`;
+        const traceDisplay = `${ends[0].label.display}${ends[1].label.display}`;
+        const name = section.name;
+        const marks = hits.map((hit) => `${hit.point.label.tex}\\in ${hit.edge.name.tex}`);
+        const where = hits.map((hit) => `${hit.inside ? '' : 'прямой '}${hit.edge.name.display}`);
+        const letters = hits.map((hit) => hit.point.label.display);
+        const reach = hits.length === 0 ? '' : hits.length === 1 ? ` до ${where[0]} — точка ${letters[0]}` : ` до ${where.join(' и до ')} — точки ${letters.join(' и ')}`;
+        const lines = [...(first ? [`\\alpha=${alphaTex}`] : []), membershipLine(a, section)];
+        let reference: PolygonLabel | null = null;
+        let body: string;
+        const cues: Cue[] = [outline(section), ...previousSides()];
+        if (!parallel) {
+          lines.push(membershipLine(b, section));
+          body = `${reasonText(a, section)}, ${reasonText(b, section)}: обе точки лежат в секущей плоскости и в плоскости сечения, поэтому прямая ${traceDisplay} — след α на ней${hits.length ? `; продолжаем её${reach}` : ''}.`;
+        } else {
+          const { premise, along, reason } = parallel;
+          const premiseName = premise.name;
+          const beta = premise.plane;
+          reference = along && !onLine(along, a.at) ? along.name : premiseName;
+          if (along) {
+            lines.push(...(beta ? [`\\alpha\\parallel(${beta.tex})`, `${premiseName.tex}\\subset(${beta.tex}),\\ ${premiseName.tex}\\parallel ${along.name.tex}`] : [`${premiseName.tex}\\parallel\\alpha,\\ ${premiseName.tex}\\parallel ${along.name.tex}`]));
+            const words = beta ? `Плоскости α и (${beta.display}) параллельны по условию, прямая ${premiseName.display} лежит в (${beta.display})` : `Плоскость α параллельна ${premiseName.display} по условию`;
+            body = `${words}, а ${premiseName.display} ∥ ${along.name.display} (${reason}), поэтому след α на плоскости сечения параллелен ${reference.display}; проводим его через ${a.label.display}${reach}.`;
+            cues.push({ kind: 'segment', from: along.from, to: along.to, color: 'b' });
+          } else if (beta) {
+            lines.push(`\\alpha\\parallel(${beta.tex}),\\ (${name.tex})\\cap(${beta.tex})=${premiseName.tex}`);
+            body = `Плоскости α и (${beta.display}) параллельны по условию, а плоскость сечения пересекает (${beta.display}) по прямой ${premiseName.display}, значит, α — по прямой, параллельной ${premiseName.display}; проводим её через ${a.label.display}${reach}.`;
+          } else {
+            lines.push(`${premiseName.tex}\\subset(${name.tex}),\\ \\alpha\\parallel ${premiseName.tex}`);
+            body = `α ∥ ${premiseName.display} и ${premiseName.display} лежит в его плоскости, поэтому α пересекает её по прямой, параллельной ${premiseName.display}; проводим её через ${a.label.display}${reach}.`;
+          }
+          cues.push({ kind: 'segment', from: premise.from, to: premise.to, color: 'b', label: premiseName.display });
+        }
+        // The points on a line of their own: with them, the trace's line overflows a phone's column.
+        lines.push(`\\alpha\\cap(${name.tex})=${trace}${reference ? `\\parallel ${reference.tex}` : ''}`);
+        if (marks.length > 0) lines.push(marks.join(',\\ '));
+        const extent = [...ready, ...hits.map((hit) => hit.point)];
+        const [lo, hi] = extremes(extent, direction);
+        cues.push({ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true }, ...ready.map((point) => pointCue(point, 'a')), ...hits.map((hit) => pointCue(hit.point, 'result')));
+        const { reason, fact } = section.section!;
+        const whole = `${reason} ${body}`;
+        if (whole.length > NOTE_BUDGET) {
+          steps.push({
+            id: `traces-section-${plainName(name.display)}-plane`,
+            title: `Диагональное сечение ${name.display}`,
+            lines: [fact],
+            note: reason,
+            cues: [outline(section), ...previousSides()],
+            view: onFace(section),
+          });
+        }
+        const step: SolutionStep = {
+          id: `traces-section-${plainName(name.display)}`,
+          title: `След на диагональном сечении ${name.display}${reference ? ` параллелен ${reference.display}` : ''}`,
+          lines,
+          note: whole.length > NOTE_BUDGET ? body : whole,
+          cues,
+          view: onFace(section),
+          ...(hits.length > 0 && !known.some((point) => vEq(point.position, hits[0].point.at)) ? { defines: hits[0].point.label.display } : {}),
+        };
+        steps.push(step);
+        shape.push('diagonal-section', 'trace', ...hits.filter((hit) => !hit.inside).map((): StepKind => 'outside-point'));
+        first = false;
+        emitted.set(section.index, {
+          at: a.at, direction, tex: trace, display: traceDisplay, extent, board: { step, merged: 0, shown: [...extent] },
+          shown: { tex: trace, display: traceDisplay, from: lo.at, to: hi.at }, line, ends,
+        });
+      };
+
+      let failure: string | null = null;
+      /**
+       * Draws the trace on `face`, first drawing what it needs. `wanted` is the edge of this
+       * face whose line a caller needs the trace's meeting with: a trace on a face plane the
+       * section does not cross has no side to be named by, and is named by that meeting.
+       */
+      const emitFace = (face: Face, visiting = new Set<number>(), wanted?: FaceEdge): void => {
+        if (emitted.has(face.index) || failure) return;
+        if (inheritTwin(face)) return;
+        if (visiting.has(face.index)) { failure = `Построение методом следов зациклилось на грани ${face.name.display}. ${chooseOther}`; return; }
+        if (visiting.size > 0) outOfTurn += 1;
+        visiting.add(face.index);
+        // A face not drawn yet may be drawn out of turn only from an earlier round of the
+        // closure, which is what made this face reachable: that keeps the recursion finite.
+        const round = traceRound.get(face.index) ?? Number.POSITIVE_INFINITY;
+        const usable = (source: Face): boolean => emitted.has(source.index)
+          || (!visiting.has(source.index) && (traceRound.get(source.index) ?? Number.POSITIVE_INFINITY) < round);
+        const points = candidatesFor(face).filter((candidate) => !candidate.source || usable(candidate.source));
+        let plan: { pair: [Candidate, Candidate]; cost: number } | { point: Candidate; direction: Direction; cost: number } | null = points.length >= 2
+          ? { pair: [points[0], points[1]], cost: points[0].cost + points[1].cost }
+          : null;
+        if (points.length >= 1) {
+          for (const direction of directionsOn(face, usable)) {
+            const cost = points[0].cost + directionCost(direction, points[0].intro.at);
+            if (!plan || cost < plan.cost) plan = { point: points[0], direction, cost };
+          }
+        }
+        if (!plan) { failure = `${TRACE_STUCK} ${face.name.display} не строится. ${chooseOther}`; return; }
+        const realize = (candidate: Candidate): Introduced | null => {
+          if (candidate.source && !emitted.has(candidate.source.index)) emitFace(candidate.source, visiting, candidate.edge);
+          if (failure) return null;
+          let intro = onBoard.get(candidate.intro.key);
+          if (!intro && candidate.source && candidate.edge) intro = continueEdge(candidate.source, candidate.edge, candidate.intro.at, candidate.source.section || face.section ? face : undefined) ?? undefined;
+          if (!intro) { failure = mismatch; return null; }
+          return intro;
+        };
+        const parallel = 'direction' in plan ? plan.direction : null;
+        if (parallel && parallel.kind !== 'premise') emitFace(parallel.carrier, visiting);
+        if (failure) return;
+        const ready: Introduced[] = [];
+        for (const candidate of 'pair' in plan ? plan.pair : [plan.point]) {
+          const intro = realize(candidate);
+          if (!intro) return;
+          ready.push(intro);
+        }
+        if (inheritTwin(face)) return;
+        const [a, b] = ready;
+        const carrier = parallel && parallel.kind !== 'premise' ? emitted.get(parallel.carrier.index)! : null;
+        const direction = !parallel ? vSub(b.at, a.at)
+          : parallel.kind === 'premise' ? vSub(parallel.premise.to, parallel.premise.from)
+            : parallel.kind === 'line' ? vSub(parallel.edge.to, parallel.edge.from) : carrier!.direction;
+        const line: TraceLine = !parallel ? { kind: 'join', through: [a, b] } : {
+          kind: 'parallel', through: a,
+          along: parallel.kind === 'premise' ? [parallel.premise.from, parallel.premise.to]
+            : parallel.kind === 'line' ? [parallel.edge.from, parallel.edge.to] : [carrier!.shown.from, carrier!.shown.to],
+        };
+        const origin = (edge: FaceEdge): Origin => ({ carrier: face, on: edge, line });
+        const side = sideOf.get(face.index);
+        const endpoints: Introduced[] = [];
+        for (const edge of face.edges) {
+          // The construction's own operation — the trace against the edge's line — must land
+          // exactly where the closure put the point; anything else is a defect, not a step.
+          const at = edgePoints.get(edge.key) ?? null;
+          const meet = crossLines(a.at, direction, edge.from, vSub(edge.to, edge.from));
+          if (!meet.ok && meet.why === 'inexpressible') { failure = INEXPRESSIBLE; return; }
+          const agree = at === null ? !meet.ok && meet.why === 'parallel' : meet.ok && vEq(meet.at, at);
+          if (!agree) { failure = mismatch; return; }
+          if (at && side && withinSegment(edge, at) && !endpoints.some((p) => vEq(p.at, at))) endpoints.push(introduce(at, edge, origin(edge)));
+        }
+        if (side && (endpoints.length !== 2 || !endpoints.every((p) => vEq(p.at, side[0]) || vEq(p.at, side[1])))) { failure = mismatch; return; }
+        if (face.section) { drawSection(face, ready, parallel as PremiseDirection | null, direction, line, wanted); return; }
+        // A parallel on a face plane the section does not cross is named by its meeting with the
+        // line of the edge a neighbour needs — or, drawn for no one in particular, the first.
+        let marked: Introduced | null = null;
+        if (parallel && !side) {
+          const pick = [wanted, ...face.edges].find((edge): edge is FaceEdge => {
+            const at = edge && face.edges.includes(edge) ? edgePoints.get(edge.key) : null;
+            return !!at && !vertexKeys.has(pointKey(at)) && !vEq(at, a.at);
+          });
+          if (!pick) { failure = mismatch; return; }
+          marked = introduce(edgePoints.get(pick.key)!, pick, origin(pick));
+        }
+        // The side is named from the trace's own points outward: the trace MN gives the side
+        // MN, and the side found from M and an auxiliary X is «MP₁», not «P₁M».
+        endpoints.sort((left, right) => {
+          const own = (p: Introduced) => (p === a ? 0 : p === b ? 1 : 2);
+          return own(left) - own(right) || radSign(vDot(vSub(left.at, right.at), direction));
+        });
+        const extent = [...ready, ...endpoints, ...(marked ? [marked] : [])];
+        const [lo, hi] = extremes(extent, direction);
+        const sideName = side ? `${endpoints[0].label.display}${endpoints[1].label.display}` : '';
+        // A parallel trace on a crossed face is named by the side's ends, elsewhere by its point and its meeting.
+        const [traceFrom, traceTo] = !parallel ? [a, b] : side ? endpoints : [a, marked!];
+        const trace = `${traceFrom.label.tex}${traceTo.label.tex}`;
+        const traceDisplay = `${traceFrom.label.display}${traceTo.label.display}`;
+        const fresh = marked ? [marked] : endpoints.filter((p) => !ready.includes(p));
+        const ends = fresh.map((p) => (p.vertex ? `${p.label.display} — вершина фигуры` : `${p.label.display} на ребре ${edgeIn(p, face)!.name.display}`)).join(', ');
+        const sideText = side ? ` Внутри грани след — сторона сечения ${sideName}.${ends ? ` Её концы — вершины сечения: ${ends}.` : ''}` : '';
+        const shortSideText = side ? ` Сторона сечения — ${sideName}${ends ? `; ${ends}` : ''}.` : '';
+        const cues: Cue[] = [outline(face), ...previousSides()];
+        let title: string;
+        let lines: string[];
+        let note: string;
+        if (!parallel) {
+          title = side ? `След на грани ${face.name.display}` : `След на плоскости грани ${face.name.display}`;
+          lines = [
+            ...(first ? [`\\alpha=${alphaTex}`] : []),
+            membershipLine(a, face),
+            membershipLine(b, face),
+            `\\alpha\\cap(${face.name.tex})=${trace}`,
+            ...fresh.map((p) => (p.vertex ? `${p.label.tex}\\in ${trace}` : `${trace}\\cap ${edgeIn(p, face)!.name.tex}=${p.label.tex}`)),
+          ];
+          note = `${reasonText(a, face)}, ${reasonText(b, face)}: обе точки лежат в секущей плоскости и в плоскости грани ${face.name.display}, поэтому прямая ${traceDisplay} — след α на этой грани.`
+            + (side ? sideText : ' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.');
+        } else if (parallel.kind === 'premise') {
+          const premised = premiseStep(parallel, face, a, trace);
+          title = `${side ? 'След на грани' : 'След на плоскости грани'} ${face.name.display} параллелен ${premised.reference.display}`;
+          lines = [
+            ...(first ? [`\\alpha=${alphaTex}`] : []),
+            membershipLine(a, face),
+            ...premised.lines,
+            ...fresh.filter((p) => !p.vertex).map((p) => `${p.label.tex}\\in ${edgeIn(p, face)!.name.tex}`),
+          ];
+          note = premised.note + (side ? shortSideText
+            : ` Стороны сечения этот след не даёт; он пересекает прямую ${edgeIn(marked!, face)!.name.display} в точке ${marked!.label.display}.`);
+          cues.push(...premised.cues);
+        } else {
+          // The line through the known point parallel to an edge through that point is the edge
+          // itself; the trace is then drawn parallel to the plane's own edge instead.
+          const reference = parallel.kind === 'faces' ? carrier!.shown
+            : onLine(parallel.along, a.at) ? parallel.edge.name : parallel.along.name;
+          title = `След на грани ${face.name.display} параллелен ${reference.display}`;
+          lines = [
+            ...(first ? [`\\alpha=${alphaTex}`] : []),
+            membershipLine(a, face),
+            // Each statement on its own line: joined by a comma they overflow the narrow column.
+            ...(parallel.kind === 'line'
+              ? [`${parallel.edge.name.tex}\\subset\\alpha`, `${parallel.edge.name.tex}\\parallel ${parallel.along.name.tex}`]
+              : [`(${parallel.carrier.name.tex})\\parallel(${face.name.tex})`, `\\alpha\\cap(${parallel.carrier.name.tex})=${carrier!.shown.tex}`]),
+            `\\alpha\\cap(${face.name.tex})=${trace}\\parallel ${reference.tex}`,
+            ...fresh.filter((p) => !p.vertex).map((p) => `${p.label.tex}\\in ${edgeIn(p, face)!.name.tex}`),
+          ];
+          note = (parallel.kind === 'line'
+            ? `Плоскость сечения проходит через прямую ${parallel.edge.name.display}, параллельную ${parallel.along.name.display} (${parallel.reason}), поэтому она пересекает плоскость грани ${face.name.display} по прямой, параллельной ${reference.display}, — проводим её через ${a.label.display}.`
+            : `Грани ${parallel.carrier.name.display} и ${face.name.display} параллельны (${parallel.reason}), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через ${a.label.display} параллельно ${reference.display}.`)
+            + shortSideText;
+          if (parallel.kind === 'line') {
+            cues.push({ kind: 'segment', from: parallel.edge.from, to: parallel.edge.to, color: 'b' }, { kind: 'segment', from: parallel.along.from, to: parallel.along.to, color: 'b' });
+          } else {
+            cues.push({ kind: 'segment', from: carrier!.shown.from, to: carrier!.shown.to, color: 'b', label: carrier!.shown.display });
+          }
+        }
+        const spans = side && ((vEq(lo.at, side[0]) && vEq(hi.at, side[1])) || (vEq(lo.at, side[1]) && vEq(hi.at, side[0])));
+        if (!spans) cues.push({ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true });
+        if (side) cues.push({ kind: 'segment', from: side[0], to: side[1], color: 'result', label: sideName });
+        cues.push(...ready.map((p) => pointCue(p, 'a')), ...fresh.map((p) => pointCue(p, 'result')));
+        const step: SolutionStep = {
+          id: `traces-face-${plainName(face.name.display)}`,
+          title,
+          lines,
+          note,
+          cues,
+          view: onFace(face),
+          ...(fresh.length > 0 && !fresh[0].given && !known.some((point) => vEq(point.position, fresh[0].at)) ? { defines: fresh[0].label.display } : {}),
+        };
+        steps.push(step);
+        shape.push('trace');
+        first = false;
+        emitted.set(face.index, { at: a.at, direction, tex: trace, display: traceDisplay, extent, board: { step, merged: 0, shown: [...extent] }, line, ends: [traceFrom, traceTo],
+          shown: side
+            ? { tex: `${endpoints[0].label.tex}${endpoints[1].label.tex}`, display: sideName, from: endpoints[0].at, to: endpoints[1].at }
+            : { tex: trace, display: traceDisplay, from: lo.at, to: hi.at },
+        });
+        if (side) foundSides.push(side);
+      };
+
+      /*
+       * Why the walk closes.
+       *
+       * The section Q = α ∩ P of a convex polyhedron is a convex polygon, and its boundary is
+       * α ∩ ∂P. A face meets α in a point, a segment or the whole face; the last case was sent
+       * away above, so every side of Q is α ∩ (one face) — or an edge of P, which two faces
+       * share. Two sides of Q meet at every vertex of Q, and a straight angle is impossible:
+       * a vertex of Q lies on an edge of P or on a vertex of P, and a segment of α ∩ P through
+       * it in both directions would put an extreme point of P strictly inside a segment of P.
+       * So from the side we stand on, the vertex ahead belongs to exactly one other side, and
+       * stepping onto it never repeats a side until the first one comes back: the sides form
+       * one cycle, `chainSides` is that cycle, and the loop below runs once around it.
+       */
+      // With a target, only its trace and what it needs: the minimal steps before it.
+      for (let step = 0; !target && step < chained.length && !failure; step += 1) {
+        const side = chained[(startIndex + (forward ? step : chained.length - step)) % chained.length];
+        // A side two faces share is found once, by whichever of them was drawn first.
+        if (side.faces.some((index) => emitted.has(index))) continue;
+        const face = side.faces.map(faceOf).find((candidate) => traceRound.has(candidate.index)) ?? faceOf(side.faces[0]);
+        emitFace(face);
+      }
+      if (target) emitFace(target);
+      const drawn = target ? emitted.get(target.index) : undefined;
+      if (target && !drawn && !failure) failure = mismatch;
+
+      // ─── provenance, in the planar ratio engine's terms ───
+      const premisePoints = [...field.lines.flat(), ...(field.parallelTo ?? [])];
+      const ptAt = (at: V3): Pt => {
+        const named = known.find((point) => vEq(point.position, at)) ?? premisePoints.find((point) => vEq(point.position, at));
+        if (named) return named;
+        const name = plainName(onBoard.get(pointKey(at))?.label.display ?? '');
+        return { id: `trace-${name}`, name, position: at };
+      };
+      const ptOf = (intro: Introduced): Pt => intro.given?.point ?? ptAt(intro.at);
+      const howOf = (intro: Introduced): PointHow | null => {
+        if (intro.vertex) return { kind: 'vertex' };
+        if (intro.given) {
+          // A given point is the statement's point of an edge line; one inside a face is none.
+          const where = [...intro.given.memberships.values()].find((entry) => entry.kind === 'edge' || entry.kind === 'edge-line');
+          if (!where || !('edge' in where)) return null;
+          const { from, to } = where.edge;
+          const leg = vSub(to, from);
+          const axis = (['x', 'y', 'z'] as const).find((key) => !radIsZero(leg[key]))!;
+          const share = radDiv(vSub(intro.at, from)[axis], leg[axis]);
+          return share === null ? null : { kind: 'given', on: [ptAt(from), ptAt(to)], share };
+        }
+        const origin = intro.origin;
+        if (!origin) return null;
+        const on: [Pt, Pt] = [ptAt(origin.on.from), ptAt(origin.on.to)];
+        const carrier = carrierRef(origin.carrier);
+        return origin.line.kind === 'join'
+          ? { kind: 'join', through: [ptOf(origin.line.through[0]), ptOf(origin.line.through[1])], on, carrier }
+          : { kind: 'parallel', through: ptOf(origin.line.through), along: [ptAt(origin.line.along[0]), ptAt(origin.line.along[1])], on, carrier };
+      };
+      const plane = drawn ? {
+        line: [ptOf(drawn.ends[0]), ptOf(drawn.ends[1])] as [Pt, Pt],
+        points: [...onBoard.values()].flatMap((intro): KnownPoint[] => {
+          const how = howOf(intro);
+          return how ? [{ point: ptOf(intro), how }] : [];
+        }),
+      } : null;
+      return {
+        steps, failure, outOfTurn, merges, shape, plane,
+        built: built.map(({ point, intro }) => ({ ...point, how: howOf(intro) ?? { kind: 'vertex' } })),
+        used: route.filter((section) => emitted.has(section.index)),
+      };
     };
-
-    /*
-     * Why the walk closes.
-     *
-     * The section Q = α ∩ P of a convex polyhedron is a convex polygon, and its boundary is
-     * α ∩ ∂P. A face meets α in a point, a segment or the whole face; the last case was sent
-     * away above, so every side of Q is α ∩ (one face) — or an edge of P, which two faces
-     * share. Two sides of Q meet at every vertex of Q, and a straight angle is impossible:
-     * a vertex of Q lies on an edge of P or on a vertex of P, and a segment of α ∩ P through
-     * it in both directions would put an extreme point of P strictly inside a segment of P.
-     * So from the side we stand on, the vertex ahead belongs to exactly one other side, and
-     * stepping onto it never repeats a side until the first one comes back: the sides form
-     * one cycle, `chainSides` is that cycle, and the loop below runs once around it.
-     */
-    for (let step = 0; step < chained.length && !failure; step += 1) {
-      const side = chained[(startIndex + (forward ? step : chained.length - step)) % chained.length];
-      // A side two faces share is found once, by whichever of them was drawn first.
-      if (side.faces.some((index) => emitted.has(index))) continue;
-      const face = side.faces.map(faceOf).find((candidate) => traceRound.has(candidate.index)) ?? faceOf(side.faces[0]);
-      emitFace(face);
+    // The shorter walk is the one shown, and between two equally long ones the walk that
+    // draws fewer faces out of turn, so the section is read around its perimeter.
+    if (target) {
+      const only = walk(true);
+      if (only.failure) return { ok: false, error: only.failure };
+      return { ok: true, run: { steps: only.steps, built: only.built, shape: only.shape, used: only.used, plane: only.plane } };
     }
-    return { steps, built, failure, outOfTurn, merges };
-  };
-  // The shorter walk is the one shown, and between two equally long ones the walk that
-  // draws fewer faces out of turn, so the section is read around its perimeter.
-  const walks = [walk(true), walk(false)];
-  // Between walks equally short once their continuations are marked, the one that was shorter
-  // before stays: marking saves steps, it does not trade a parallel for an edge continued
-  // outside the figure.
-  const chosenWalk = walks.filter((candidate) => !candidate.failure)
-    .sort((left, right) => left.steps.length - right.steps.length || (left.steps.length + left.merges) - (right.steps.length + right.merges) || left.outOfTurn - right.outOfTurn)[0];
-  if (!chosenWalk) return { ok: false, error: walks[0].failure! };
-  const { steps, built } = chosenWalk;
+    const walks = [walk(true), walk(false)];
+    // Between walks equally short once their continuations are marked, the one that was shorter
+    // before stays: marking saves steps, it does not trade a parallel for an edge continued
+    // outside the figure.
+    const chosenWalk = walks.filter((candidate) => !candidate.failure)
+      .sort((left, right) => left.steps.length - right.steps.length || (left.steps.length + left.merges) - (right.steps.length + right.merges) || left.outOfTurn - right.outOfTurn)[0];
+    if (!chosenWalk) return { ok: false, error: walks[0].failure! };
+    const { steps, built, shape, used } = chosenWalk;
 
-  // ─── the polygon the construction reached, checked against the exact section ───
-  const corners = chained.map((side, index) => {
-    const next = chained[(index + 1) % chained.length];
-    return vEq(side.a, next.a) || vEq(side.a, next.b) ? side.a : side.b;
-  });
-  const sameSet = corners.length === polygon.length && corners.every((c) => polygon.some((p) => vEq(p, c))) && polygon.every((p) => corners.some((c) => vEq(p, c)));
-  if (!sameSet) return { ok: false, error: mismatch };
-  const name = sectionLabels.map((label) => label.display).join('');
-  steps.push({
-    id: 'traces-close',
-    title: 'Замыкаем многоугольник сечения',
-    lines: [`\\alpha\\cap\\mathcal P=${sectionLabels.map((label) => label.tex).join('')}`],
-    note: `На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — ${polygonName(polygon.length)} ${name}.`,
-    cues: [
-      { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
-      ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: sectionLabels[index].display, color: 'result' })),
-    ],
-  });
-  return { ok: true, steps, polygon, labels: sectionLabels, built };
+    // ─── the polygon the construction reached, checked against the exact section ───
+    const corners = chained.map((side, index) => {
+      const next = chained[(index + 1) % chained.length];
+      return vEq(side.a, next.a) || vEq(side.a, next.b) ? side.a : side.b;
+    });
+    const sameSet = corners.length === polygon.length && corners.every((c) => polygon.some((p) => vEq(p, c))) && polygon.every((p) => corners.some((c) => vEq(p, c)));
+    if (!sameSet) return { ok: false, error: mismatch };
+    const name = sectionLabels.map((label) => label.display).join('');
+    steps.push({
+      id: 'traces-close',
+      title: 'Замыкаем многоугольник сечения',
+      lines: [`\\alpha\\cap\\mathcal P=${sectionLabels.map((label) => label.tex).join('')}`],
+      note: `На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — ${polygonName(polygon.length)} ${name}.`,
+      cues: [
+        { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
+        ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: sectionLabels[index].display, color: 'result' })),
+      ],
+    });
+    return { ok: true, run: { steps, built, shape: [...shape, 'closing'], used, plane: null } };
+  };
+
+  // ─── the routes: faces only, one diagonal section, and two where one is not enough ───
+  const targetFace = target
+    ? [...read.faces, ...sections].find((carrier) => carrier.vertices.length === target.length && target.every((at) => carrier.vertices.some((v) => vEq(v, at)))) ?? null
+    : null;
+  if (target && !targetFace) {
+    return { ok: false, error: `Секущая плоскость не даёт следа, который метод следов строит на этой плоскости: она не грань и не диагональное сечение фигуры, или параллельна ей. ${chooseOther}` };
+  }
+  const runs: { route: Face[]; run: RouteRun }[] = [];
+  const attempt = (route: Face[]): string | null => {
+    const result = runRoute(route, targetFace);
+    if (!result.ok) return result.error;
+    // A route names the sections it draws in; one whose walk never needed them is the face route again.
+    if (result.run.used.length === route.length) runs.push({ route, run: result.run });
+    return null;
+  };
+  const faceError = attempt([]);
+  for (const section of sections) attempt([section]);
+  if (runs.length === 0) {
+    for (let i = 0; i < sections.length; i += 1) for (let j = i + 1; j < sections.length; j += 1) attempt([sections[i], sections[j]]);
+  }
+  if (runs.length === 0) return { ok: false, error: faceError ?? mismatch };
+  const described = runs.map(({ route, run }) => ({
+    run,
+    code: { kind: 'traces', sections: route.map((section) => section.refs.map((point) => point.id)) } as RouteCode,
+    label: route.length === 0 ? routeLabels.tracesFaces() : routeLabels.tracesSections(route.map((section) => section.name.display)),
+    shape: run.shape,
+    steps: run.steps,
+  }));
+  if (targetFace) {
+    const carrier = carrierRef(targetFace);
+    return { ok: true, partial: described.map(({ run, code, label, shape, steps }) => ({ code, label, shape, steps, line: run.plane!.line, points: run.plane!.points, carrier })) };
+  }
+  const routes: TraceRoute[] = described.map(({ run, code, label, shape, steps }) => ({ code, label, shape, steps, built: run.built }));
+  const best = routes.reduce((chosen, option) => (compareShapes(option, chosen) < 0 ? option : chosen));
+  return { ok: true, full: { ok: true, steps: best.steps, polygon, labels: sectionLabels, built: best.built, code: best.code, shape: best.shape, routes } };
 }
 
 /**
@@ -1110,7 +1567,22 @@ function missingStart(field: GivenPlane, onSurface: boolean): string {
  * step is read face on: the face in true shape, its trace a line of it (D-060).
  */
 function onFace(face: Face): StepView {
+  if (face.section) {
+    const name = face.name.display;
+    // «диагональное сечение», not «сечение»: a drawing of the section α is named that way.
+    return lookAcross(face.plane.normal, `на плоскость сечения ${name}`, face.vertices[0], { full: `диагональное сечение ${name}`, short: name });
+  }
   return faceView(face.plane.normal, face.name.display, face.vertices[0]);
+}
+
+/** The plane in a sentence, after «в плоскости»: «грани BCC₁B₁», «сечения BDD₁B₁». */
+function carrierWords(face: Face): string {
+  return `${face.section ? 'сечения' : 'грани'} ${face.name.display}`;
+}
+
+/** The plane as the planar ratio engine takes it; a diagonal section of a prism is a parallelogram by definition. */
+function carrierRef(face: Face): CarrierRef {
+  return { kind: face.section ? 'section' : 'face', points: face.refs, ...(face.section ? { diagonal: true as const } : {}), ...(face.section?.parallelogram ? { parallelogram: face.section.parallelogram } : {}) };
 }
 
 /**
@@ -1123,7 +1595,11 @@ function edgeIn(intro: Introduced, face: Face): FaceEdge | null {
   if (intro.vertex) return null;
   const where = intro.given?.memberships.get(face.index);
   if (where) return where.kind === 'edge' || where.kind === 'edge-line' ? where.edge : null;
-  return face.edges.find((candidate) => intro.onEdge?.key === candidate.key) ?? face.edges.find((candidate) => onLine(candidate, intro.at)) ?? null;
+  const own = face.edges.find((candidate) => intro.onEdge?.key === candidate.key) ?? face.edges.find((candidate) => onLine(candidate, intro.at));
+  if (own) return own;
+  // A point a diagonal section found on a diagonal of this face.
+  const diagonal = intro.onEdge?.diagonal ? intro.onEdge : null;
+  return diagonal && face.vertices.some((v) => vEq(v, diagonal.from)) && face.vertices.some((v) => vEq(v, diagonal.to)) ? diagonal : null;
 }
 
 /** `M ∈ AB ⊂ (ABCD)`: why this point lies in the plane of this face, as a formula. */
@@ -1136,10 +1612,10 @@ function membershipLine(intro: Introduced, face: Face): string {
 /** The same fact in words, for the note. */
 function reasonText(intro: Introduced, face: Face): string {
   const name = intro.label.display;
-  if (intro.vertex) return `${name} — вершина грани`;
+  if (intro.vertex) return `${name} — вершина ${face.section ? 'сечения' : 'грани'}`;
   const edge = edgeIn(intro, face);
   if (!edge) return `${name} лежит на грани ${face.name.display}`;
-  return withinSegment(edge, intro.at) ? `${name} лежит на ребре ${edge.name.display}` : `${name} лежит на прямой ${edge.name.display}`;
+  return withinSegment(edge, intro.at) ? `${name} лежит на ${edge.diagonal ? 'диагонали' : 'ребре'} ${edge.name.display}` : `${name} лежит на прямой ${edge.name.display}`;
 }
 
 /** The sides in one cycle, each sharing an endpoint with the next; null if they do not form one. */
@@ -1261,14 +1737,26 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
   }
   return {
     ok: true,
-    solution: {
+    solution: routed(construction, input, (steps) => ({
       question: getTaskSpec(kind).title,
-      steps: [...construction.steps, vertices, division],
+      steps: [...steps, vertices, division],
       answerTex,
       cues: [polygonCue, segmentCue, ...closing, ...corners],
       warnings: [],
-    },
+    })),
   };
+}
+
+/**
+ * The solution by the route the teacher chose, or by the cheapest (§4.2), listing every route
+ * when there are two or more. `build` finishes a route's construction steps into a solution;
+ * the finishing steps are the same for every route, since every route reaches the same polygon.
+ */
+function routed(construction: Extract<TraceOutcome, { ok: true }>, input: SolveInput, build: (steps: SolutionStep[]) => Solution): Solution {
+  const options: RouteOption[] = construction.routes.map((route) => ({ code: route.code, label: route.label, cost: routeCost(route.shape), shape: route.shape, solution: build(route.steps) }));
+  // One route and no choice to honour: the solution stays as it was before routes existed.
+  if (options.length === 1 && !input.route) return options[0].solution;
+  return chooseRoute(options, input.route);
 }
 
 /** The trace method as a solver: the construction, then the same measurement every method ends with. */
@@ -1291,13 +1779,13 @@ export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
     const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, 'Сечение построено: его вершины.');
     return {
       ok: true,
-      solution: {
+      solution: routed(construction, input, (steps) => ({
         question: getTaskSpec(kind).title,
-        steps: [...construction.steps, step],
+        steps: [...steps, step],
         ...constructedSection(construction.polygon, construction.labels),
         cues: [polygonCue, ...corners],
         warnings: [],
-      },
+      })),
     };
   }
   if (kind === 'section-kind') {
@@ -1308,26 +1796,26 @@ export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
       'По координатам вершин определяем вид сечения: найдём его стороны.');
     return {
       ok: true,
-      solution: {
+      solution: routed(construction, input, (steps) => ({
         question: getTaskSpec(kind).title,
-        steps: [...construction.steps, step, ...named.steps],
+        steps: [...steps, step, ...named.steps],
         answerTex: named.answerTex,
         answerText: named.answerText,
         cues: [polygonCue, ...corners],
         warnings: [],
-      },
+      })),
     };
   }
   const measured = measurementSteps(construction.polygon, construction.labels);
   return {
     ok: true,
-    solution: {
+    solution: routed(construction, input, (steps) => ({
       question: getTaskSpec('section').title,
-      steps: [...construction.steps, ...measured.steps],
+      steps: [...steps, ...measured.steps],
       answerTex: measured.answerTex,
       cues: measured.cues,
       warnings: [],
-    },
+    })),
   };
 }
 

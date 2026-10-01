@@ -118,7 +118,7 @@ test('смена режима и отредактированного типа �
   await expect(page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first()).toBeVisible();
 
   await expect(page.getByLabel('Метод решения', { exact: true })).toBeVisible();
-  await page.getByText('Выбрать и сравнить методы', { exact: true }).click();
+  await page.getByText('Сравнить методы', { exact: true }).click();
   await expect(page.locator('.solution-method__options')).toContainText('Метод объёмов');
 });
 
@@ -127,7 +127,7 @@ test('объект можно вставить непосредственным 
   await editor.click();
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре' }).click();
-  await expect(page.getByText('Выберите на чертеже точку, линию, грань или круглое тело для вставки')).toBeVisible();
+  await expect(page.locator('.capture-bar')).toContainText('Выберите точку, линию, грань или тело на любом чертеже');
 
   await clickScene(page, SPOT.topFace);
   await expect(page.locator('.statement-token--face')).toBeVisible();
@@ -220,9 +220,9 @@ test('picker управляется клавиатурой и не оставл�
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   const scenePick = page.getByRole('button', { name: 'Выбрать на фигуре' });
   await scenePick.click();
-  await expect(page.getByText(/Выберите на чертеже.*для вставки/)).toBeVisible();
+  await expect(page.locator('.capture-bar')).toContainText('Вставка в условие');
   await page.getByRole('button', { name: 'Остановить выбор' }).click();
-  await expect(page.getByText(/Выберите на чертеже.*для вставки/)).toHaveCount(0);
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(scenePick).toBeFocused();
   await expect(search).toBeVisible();
 

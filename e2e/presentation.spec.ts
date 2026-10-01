@@ -68,14 +68,16 @@ test('the status strip in presentation names the panel it can open, not the colu
 
 test('a solved task in presentation stops sending the class to the right column', async ({ page }) => {
   await solveAngleLines(page);
-  // At the desk the right column is on the screen, so naming it is the truth there.
+  // At the desk the right column is already open, so the strip does not send anyone to it.
   await expect(strip(page)).toContainText('Задача решена');
-  await expect(strip(page)).toContainText('правой колонке');
+  await expect(strip(page)).not.toContainText('правой колонке');
 
   await enterPresentation(page);
   await expect(strip(page)).toContainText('Задача решена');
   await expect(strip(page)).not.toContainText('правой колонке');
-  await expect(strip(page)).toContainText('«Задача и решение»');
+  // The strip drives the steps itself now (e2e/step-remote.spec.ts); the drawer stays one
+  // press away on the ribbon for the conditions and the method.
+  await expect(page.locator('.step-remote').getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
 
   const drawer = page.locator('.column--right');
   await expect(drawer).not.toBeInViewport();

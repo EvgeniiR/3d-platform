@@ -133,6 +133,13 @@ export function parallelHalfHeight(distance: number, fovDegrees: number): number
 export interface SideCover {
   left: number;
   right: number;
+  /**
+   * CSS pixels of the canvas's height covered from its bottom edge by an overlay that stands
+   * over the drawing — the step caption of a presentation. Absent means none. A band that
+   * would leave less than `LEAST_VISIBLE_SHARE` of the height is ignored, like a strip that
+   * narrow.
+   */
+  bottom?: number;
 }
 
 /**
@@ -143,15 +150,18 @@ export interface SideCover {
 export const LEAST_VISIBLE_SHARE = 0.25;
 
 /**
- * Where a flight aims when an overlay drawer covers part of the canvas.
+ * Where a flight aims when an overlay drawer covers part of the canvas, or a caption stands
+ * over its bottom edge.
  *
  * `cover` is how many CSS pixels of the canvas's width the drawers take from its left and
- * right edges. The orbit centre is drawn at the middle of what they leave — `shift` pixels
- * right of the canvas middle, which the camera reaches by moving its principal point, not
- * by moving: a line seen end-on stays end-on only from a point of that line. And the
- * camera draws back by `scale` where the strip is narrower than the frame's tighter side,
- * so the figure keeps inside the strip the reach it had inside the whole frame
- * (`reframeScale` over the strip's proportions; never nearer).
+ * right edges, and of its height the caption takes from the bottom. The orbit centre is drawn
+ * at the middle of what they leave — `shift` pixels right and `shiftY` pixels below the
+ * canvas middle (negative: left and above), which the camera reaches by moving its principal
+ * point, not by moving: a line seen end-on stays end-on only from a point of that line. And
+ * the camera draws back by `scale` where what is left is smaller than the frame, so the
+ * figure keeps inside it the reach it had inside the whole frame. The part left is a
+ * sub-window of the canvas: its half-angles are those of the whole frame cut down to it
+ * (never nearer).
  *
  * `null` when nothing is covered, or when the strip is too narrow to aim into.
  */
@@ -161,14 +171,25 @@ export function stripFrame(
   height: number,
   cover: SideCover,
   projection: Projection = 'perspective',
-): { shift: number; scale: number } | null {
+): { shift: number; shiftY: number; scale: number } | null {
   const left = Math.max(0, cover.left);
   const right = Math.max(0, cover.right);
-  if (left + right < 0.5 || width <= 0 || height <= 0) return null;
+  if (width <= 0 || height <= 0) return null;
+  // A band that leaves too little height is not aimed into: the caption then lies over the
+  // drawing as it did before, and the class sees the figure the moment it goes.
+  const band = Math.max(0, cover.bottom ?? 0);
+  const bottom = height - band >= height * LEAST_VISIBLE_SHARE ? band : 0;
+  if (left + right < 0.5 && bottom < 0.5) return null;
   const strip = width - left - right;
   if (strip < width * LEAST_VISIBLE_SHARE) return null;
+  const vertical = (fovDegrees * Math.PI) / 360;
+  const reach = (w: number, h: number): number => extent(Math.min(
+    Math.atan(Math.tan(vertical) * h / height),
+    limitingHalfAngle(fovDegrees, w / height),
+  ), projection);
   return {
     shift: (left - right) / 2,
-    scale: Math.max(1, reframeScale(fovDegrees, width / height, strip / height, projection)),
+    shiftY: -bottom / 2,
+    scale: Math.max(1, reach(width, height) / reach(strip, height - bottom)),
   };
 }

@@ -3,6 +3,7 @@ import type { MeasureScale } from '../math/dimension';
 import { PLAIN_SCALE } from '../math/dimension';
 import type { Scene } from '../model/types';
 import type { LabelScale, Projection, ViewportFlags } from '../scene/view';
+import type { RouteCode } from '../solve/routes';
 import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
@@ -58,7 +59,12 @@ export type StatementReference =
   | { kind: 'body'; bodyId: string }
   /** A polyhedron on chosen points: measured, never cut (D-001). */
   | { kind: 'polyhedron'; polyhedronId: string }
-  | { kind: 'parameter'; key: string }
+  /**
+   * `clause` makes the reference stand for the whole sentence part of a `given: 'phrase'`
+   * choice («вершина A₁ проектируется в середину AB»), not for the option's accusative
+   * label alone; a reference saved without it keeps reading after its own words.
+   */
+  | { kind: 'parameter'; key: string; clause?: true }
   | { kind: 'taskField'; key: string };
 
 export type StatementNode =
@@ -167,6 +173,13 @@ export interface DocumentState {
   taskKind: TaskKind;
   /** The prepared explanation; answer visibility and step progress remain transient. */
   solutionMethod: SolutionMethod;
+  /**
+   * The route of that method the teacher chose (stage 7), as a language-independent code over
+   * point ids (D-021); the label is built at display time. Absent means the default route. The
+   * code is per method, so changing the method clears it, and a code that no longer fits the data
+   * falls back to the default in the solver (`Solution.routeFallback`) instead of being erased.
+   */
+  solutionRoute?: RouteCode;
   slots: Record<string, SlotValue>;
   statement: StatementState;
   /** Величина, в которой записаны все длины сцены. */

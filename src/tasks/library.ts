@@ -9,6 +9,7 @@ import { PLAIN_SCALE } from '../math/dimension';
 import { displayName } from '../math/format';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import { polyhedronId, resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
+import { choiceLabel, getTemplate, statedClause } from '../model/templates';
 import { addPoint, faceRefsForDisplay, mapDefinitionRefs, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
 import { recognizeFaceCenter, type FaceCenterDefinition } from '../model/faceCenter';
 import { recognizePolyhedronCenter, type PolyhedronCenterDefinition } from '../model/polyhedronCenter';
@@ -17,6 +18,7 @@ import { getTaskSpec, isPolyhedronId, targetTakes, threePointPlaneOnly, type Slo
 import { formatPlane, readPlaneRef, type PlaneForm, type PlaneNames } from '../model/planeRef';
 import type { StatementNode } from '../app/document';
 import { compileStatementTemplate } from '../app/statementSource';
+import type { RouteCode } from '../solve/routes';
 import { SCHOOL_CORPUS } from './schoolCorpus';
 import { SUPPLEMENT1 } from './supplement1';
 
@@ -74,6 +76,12 @@ export interface LibraryTask {
   expectedText?: string;
   /** Preferred classroom method; advertised alternatives are covered by corpus checks. */
   method?: SolutionMethod;
+  /**
+   * The route of that method the entry pins, with point *names* as the entry spells them (the
+   * loader maps them to ids): the textbook's own argument where the cheapest route is another.
+   * Absent means the default route.
+   */
+  route?: RouteCode;
   methods?: SolutionMethod[];
   level?: 'foundation' | 'standard' | 'exam';
   /** Which collection the task belongs to; absent means the core taskbook (`catalogMetadata.ts`). */
@@ -99,6 +107,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'angle-lines',
     slots: { l1: ['A', 'C1'], l2: ['B', 'D'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = 90^\\circ',
   },
   {
@@ -113,6 +123,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'angle-lines',
     slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = 60^\\circ',
   },
   {
@@ -125,6 +137,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     drawn: [['A', 'M']],
     kind: 'angle-lines',
     slots: { l1: ['A', 'M'], l2: ['B', 'B1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}',
   },
   {
@@ -140,6 +154,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'angle-line-plane',
     slots: { line: ['A', 'A1'], plane: ['B', 'D', 'C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = \\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 35^\\circ16^{\\prime}',
   },
   {
@@ -155,6 +171,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'angle-planes',
     slots: { plane1: ['A', 'B', 'C'], plane2: ['B', 'D', 'C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right) \\approx 54^\\circ44^{\\prime}',
   },
   {
@@ -169,6 +187,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['D'], p2: ['C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = 45^\\circ',
   },
   {
@@ -184,6 +204,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'distance-point-plane',
     slots: { point: ['A'], plane: ['B', 'D', 'C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'volume', 'coordinate'],
     expected: 'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
   },
   {
@@ -194,6 +216,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     drawn: [['B', 'D']],
     kind: 'distance-point-line',
     slots: { point: ['A1'], line: ['B', 'D'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: 'd = 2\\sqrt{6} \\approx 4,899',
   },
   {
@@ -208,6 +232,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'distance-skew-lines',
     slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'volume', 'coordinate'],
     expected: 'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
   },
   {
@@ -237,6 +263,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'tetrahedron-volume',
     slots: { tetra: ['A', 'B', 'D', 'A1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: 'V = \\dfrac{32}{3} \\approx 10,6667',
   },
   {
@@ -247,7 +275,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     template: { id: 'cube', params: { a: '4' } },
     kind: 'section',
     slots: { plane: ['B', 'D', 'A1'] },
-    methods: ['coordinate', 'synthetic', 'traces'],
+    method: 'traces',
+    methods: ['traces', 'synthetic', 'coordinate'],
     expected: 'S = 8\\sqrt{3} \\approx 13,8564',
   },
   {
@@ -263,17 +292,20 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'section',
     slots: { plane: ['M', 'N', 'K'] },
-    methods: ['coordinate', 'synthetic', 'traces'],
+    method: 'traces',
+    methods: ['traces', 'synthetic', 'coordinate'],
     expected: 'S = 12\\sqrt{3} \\approx 20,7846',
   },
   {
     id: 'pyramid-dihedral-base',
     title: 'Пирамида: двугранный угол при основании',
     statement:
-      'В правильной четырёхугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите двугранный угол при ребре основания {field:edge}.',
+      'В правильной четырёхугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите двугранный угол при ребре основания {field:edge} между основанием, содержащим точку {field:p1}, и боковой гранью, содержащей точку {field:p2}.',
     template: { id: 'pyramid', params: { n: '4', a: '2', h: '√3', origin: 'center' } },
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['D'], p2: ['S'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = 60^\\circ',
   },
   {
@@ -285,6 +317,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     drawn: [['S', 'A']],
     kind: 'angle-line-plane',
     slots: { line: ['S', 'A'], plane: ['A', 'B', 'C'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = 60^\\circ',
   },
   {
@@ -299,6 +333,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'angle-lines',
     slots: { l1: ['A', 'D'], l2: ['B', 'E'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = 60^\\circ',
   },
   {
@@ -310,16 +346,20 @@ const RAW_LIBRARY: LibraryTask[] = [
     drawn: [['B', 'C1']],
     kind: 'distance-point-plane',
     slots: { point: ['A'], plane: ['B', 'C', 'C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'volume', 'coordinate'],
     expected: 'd = \\sqrt{3} \\approx 1,7321',
   },
   {
     id: 'tetrahedron-dihedral',
     title: 'Тетраэдр: двугранный угол при ребре',
     statement:
-      'В правильном тетраэдре {figure} с ребром {param:a} найдите двугранный угол при ребре {field:edge}.',
+      'В правильном тетраэдре {figure} с ребром {param:a} найдите двугранный угол при ребре {field:edge} между гранью, содержащей точку {field:p1}, и гранью, содержащей точку {field:p2}.',
     template: { id: 'tetrahedron', params: { a: '4' } },
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['C'], p2: ['D'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: '\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}',
   },
   {
@@ -334,6 +374,8 @@ const RAW_LIBRARY: LibraryTask[] = [
     ],
     kind: 'triangle-area',
     slots: { tri: ['B', 'D', 'C1'] },
+    method: 'synthetic',
+    methods: ['synthetic', 'coordinate'],
     expected: 'S = 8\\sqrt{3} \\approx 13,8564',
   },
   {
@@ -418,26 +460,15 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
 ];
 
-// Keep the established opening method while making verified school alternatives discoverable.
-const EXISTING_SCHOOL_METHODS = new Set([
-  'cube-diagonals-perpendicular', 'cube-face-diagonals', 'cube-midpoint-angle',
-  'cube-line-plane', 'cube-planes-angle', 'cube-dihedral-abc1',
-  'cube-distance-point-plane', 'cube-distance-point-line', 'cube-distance-skew',
-  'cube-tetra-volume', 'cube-section-triangle', 'cube-section-hexagon', 'pyramid-dihedral-base',
-  'pyramid-lateral-edge-angle', 'prism6-diagonals', 'prism6-distance-plane',
-  'tetrahedron-dihedral', 'triangle-area-section',
-]);
-const EXISTING_VOLUME_METHODS = new Set(['cube-distance-point-plane', 'cube-distance-skew', 'prism6-distance-plane']);
 export const LIBRARY: LibraryTask[] = [
-  // The two sets above are a legacy default for entries that say nothing about methods.
-  // An entry that declares its own keeps them: that is how a task states which argument a
-  // teacher opens it with, and the older list must not quietly overwrite the statement.
+  // An entry that says nothing about methods opens with the coordinate one; one that declares its own
+  // keeps them: that is how a task states which argument a teacher opens it with. The main collection
+  // opens with the school method wherever it answers with the coordinate method's result, and a section
+  // opens with the trace method, which builds the section the way the school does.
   ...RAW_LIBRARY.map((task): LibraryTask => ({
     ...task,
     method: task.method ?? 'coordinate',
-    methods: task.methods ?? (EXISTING_SCHOOL_METHODS.has(task.id)
-      ? EXISTING_VOLUME_METHODS.has(task.id) ? ['coordinate', 'synthetic', 'volume'] : ['coordinate', 'synthetic']
-      : ['coordinate']),
+    methods: task.methods ?? ['coordinate'],
   })),
   ...SCHOOL_CORPUS,
   ...SUPPLEMENT1,
@@ -479,7 +510,7 @@ export function libraryStatementText(task: LibraryTask): string {
     : built.ok
     ? built.scene.points.filter((point) => point.role === 'vertex').map((point) => displayName(point.name)).join('')
     : 'фигура';
-  return task.statement.replace(/\{(figure|body|field|param|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
+  return task.statement.replace(/\{(figure|body|field|param|given|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
     if (kind === 'figure') return figure;
     if (kind === 'body' && built.ok) {
       const body = built.scene.bodies.find((candidate) => candidate.id === raw);
@@ -488,7 +519,17 @@ export function libraryStatementText(task: LibraryTask): string {
       return body ? statementBodyText(built.scene, body, PLAIN_SCALE) : 'тело';
     }
     if (kind === 'field') return libraryFieldText(task.slots[raw], task);
-    if (kind === 'param') return task.template.params[raw] ?? '?';
+    if (kind === 'param') {
+      const value = task.template.params[raw];
+      if (value === undefined) return '?';
+      const definition = getTemplate(task.template.id)?.params.find((param) => param.key === raw);
+      return definition?.kind === 'choice' ? choiceLabel(definition, value) : value;
+    }
+    if (kind === 'given') {
+      const value = task.template.params[raw];
+      const definition = getTemplate(task.template.id)?.params.find((param) => param.key === raw);
+      return value !== undefined && definition?.kind === 'choice' ? statedClause(definition, value) : '?';
+    }
     if (kind === 'point') return displayName(raw);
     if (kind === 'line' || kind === 'face') return raw.split(',').map(displayName).join('');
     return '?';
@@ -498,6 +539,8 @@ export function libraryStatementText(task: LibraryTask): string {
 export interface LoadedTask {
   scene: Scene;
   method: SolutionMethod;
+  /** The pinned route over point ids, when the entry pins one. */
+  route?: RouteCode;
   /** Слоты задачи, заполненные идентификаторами точек. */
   slots: Record<string, SlotValue>;
   statement: StatementNode[];
@@ -663,7 +706,19 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
   const statement = compileStatementTemplate(task.statement, (name) => idByName.get(name) ?? null);
   if (!statement.ok) return { ok: false, error: `Условие задачи из задачника: ${statement.error}` };
 
-  return { ok: true, loaded: { scene, method: task.method ?? 'coordinate', slots, statement: statement.nodes } };
+  let route: RouteCode | undefined;
+  if (task.route) {
+    const unknown: string[] = [];
+    const ids = (names: readonly string[]): string[] => names.map((name) => resolveName(name) ?? (unknown.push(name), name));
+    const pinned = task.route;
+    route = pinned.kind === 'plane' ? { ...pinned, points: ids(pinned.points), ...(pinned.via ? { via: pinned.via.map(ids) } : {}) }
+      : pinned.kind === 'projection' ? { ...pinned, points: ids(pinned.points), along: ids(pinned.along) as [string, string] }
+      : pinned.kind === 'parallel-plane' ? { ...pinned, along: ids(pinned.along) as [string, string] }
+      : { ...pinned, sections: pinned.sections.map(ids) };
+    if (unknown.length > 0) return { ok: false, error: `Ход решения: не найдена точка «${displayName(unknown[0])}»` };
+  }
+
+  return { ok: true, loaded: { scene, method: task.method ?? 'coordinate', ...(route ? { route } : {}), slots, statement: statement.nodes } };
 }
 
 export function findLibraryTask(id: string): LibraryTask | undefined {

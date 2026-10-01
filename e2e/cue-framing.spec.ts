@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import {chooseCameraView,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, chooseCameraView,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
 const evidence='walkthrough/2026-09-13-school-notation-framing';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
@@ -48,7 +48,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
   test.use({viewport:{width:1920,height:1080},hasTouch:profile==='touch-board',deviceScaleFactor:profile==='touch-board'?2:1});
   test('prepared default and explicit fit show the full translated vector without reveal camera jumps',async({page,browser})=>{
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
-    await openTask(page,title,'prism');await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');
+    await openTask(page,title,'prism');await chooseMethod(page, 'coordinate');
     const untouched=await anchors(page);const initial=await page.locator('.viewport canvas').boundingBox();
     await page.mouse.click(initial!.x+initial!.width*.88,initial!.y+initial!.height*.18);
     await page.getByRole('button',{name:'Решить',exact:true}).click();await expect(page.locator('.scene-label--cue')).toHaveCount(0);
@@ -64,8 +64,8 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     }
     await chooseCameraView(page,'вписать');await capture(page,`${profile}-fit-vector`);
     const fit=await anchors(page);await page.getByRole('button',{name:'Свернуть шаги',exact:true}).click();expectSameCamera(await anchors(page),fit);
-    await page.getByLabel('Метод решения',{exact:true}).selectOption('synthetic');expectSameCamera(await anchors(page),fit);
-    await page.getByLabel('Метод решения',{exact:true}).selectOption('coordinate');expectSameCamera(await anchors(page),fit);
+    await chooseMethod(page, 'synthetic');expectSameCamera(await anchors(page),fit);
+    await chooseMethod(page, 'coordinate');expectSameCamera(await anchors(page),fit);
     await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
     const lengths=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:/^Длины векторов$/})});await lengths.click();
     await expect.poll(async()=>(await lengths.locator('annotation').allTextContents()).join(' ')).toContain('\\left(3\\sqrt{3}\\right)^2');
@@ -90,7 +90,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       await page.goto('/');
       await waitForScene(page);
       await openTask(page, title, 'prism');
-      await page.getByLabel('Метод решения', { exact: true }).selectOption('coordinate');
+      await chooseMethod(page, 'coordinate');
       if (action === 'preset') {
         await chooseCameraView(page, 'спереди');
       } else {

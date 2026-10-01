@@ -24,11 +24,14 @@ import type { PlaneForm } from '../model/planeRef';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import type { Scene } from '../model/types';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
-import { givenPlane } from './givenPlane';
+import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { givenPlane, planeOfSlot } from './givenPlane';
 import { getMethodOptions } from './methods';
 import { solve, type SolveInput } from './solvers';
-import { TRACE_NO_PARALLEL_START, TRACE_NO_START, TRACE_STUCK, traceConstruction } from './traces';
+import { TRACE_NO_PARALLEL_START, TRACE_NO_START, TRACE_STUCK, traceConstruction, traceOnPlane, type TraceRoute } from './traces';
+import type { PointHow } from './planarRatio';
 import { NOTE_BUDGET, type Pt } from './types';
+import { routeCost } from './routes';
 
 interface Fixture { id: string; scene: Scene; points: Pt[]; faces: V3[][]; grid: Pt[] }
 
@@ -73,6 +76,11 @@ const FIGURES: [string, Record<string, string>][] = [
   ['pyramid', { n: '6', a: '2', h: '4' }],
   ['tetrahedron', { a: '6' }],
   ['octahedron', { a: '4' }],
+  ['parallelepiped', { a: '4', b: '3', angle: '60', h: '5', foot: 'mid-AB' }],
+  ['parallelepiped', { a: '4', b: '3', angle: '45', h: '5', foot: 'center' }],
+  ['general-prism', { a: '6', b: '4', angle: '120', h: '4', foot: 'centroid' }],
+  ['parallelogram-pyramid', { a: '6', b: '4', angle: '60', h: '4', foot: 'center' }],
+  ['general-triangular-pyramid', { a: '6', b: '4', angle: '90', h: '4', foot: 'circumcenter' }],
 ];
 
 /** The three chosen points as the solver receives them: scene points keep their names, grid points are called M, N, K. */
@@ -155,6 +163,9 @@ function* parallelTriples(fixture: Fixture, budget: number): Generator<Pt[]> {
 
 interface Outcomes { built: number; noStart: number; stuck: number; contact: number }
 
+/** The default route draws a trace in a diagonal section. */
+const viaSection = (construction: Extract<ReturnType<typeof traceConstruction>, { ok: true }>): boolean => construction.code.kind === 'traces' && construction.code.sections.length > 0;
+
 /**
  * What every built construction must satisfy, whatever gave its plane: the exact section's
  * polygon, steps that are steps, points exactly where the steps say, one set of letters,
@@ -226,13 +237,34 @@ function checkConstruction(fig: Fixture, where: string, construction: Extract<Re
     expect(traced.solution.method).toBe('traces');
     expect(traced.solution.steps.map((step) => step.id)).toContain('section-area');
   }
+  for (const route of construction.routes) checkRoute(`${where} ${route.label}`, route, construction, data, alpha, polygon, plane);
+}
+
+/**
+ * What every route of a construction satisfies, the default one included: it closes on the
+ * exact polygon, every point it found lies on α and on its line, and every trace its title
+ * calls parallel is drawn exactly parallel to the line named.
+ */
+function checkRoute(where: string, route: TraceRoute, construction: Extract<ReturnType<typeof traceConstruction>, { ok: true }>, data: SolveInput, alpha: Plane, polygon: V3[], plane: Pt[]): void {
+  const closing = route.steps.at(-1)!.cues.find((cue) => cue.kind === 'polygon');
+  expect(closing && closing.kind === 'polygon' && closing.points.length === polygon.length && polygon.every((corner) => closing.points.some((p) => vEq(p, corner))), where).toBe(true);
+  for (const point of route.built) {
+    expect(radIsZero(vDot(alpha.normal, vSub(point.at, alpha.point))), `${where}: ${point.label.display} off the plane`).toBe(true);
+    expect(vIsZero(vCross(vSub(point.at, point.edge[0]), vSub(point.edge[1], point.edge[0]))), `${where}: ${point.label.display} off its line`).toBe(true);
+    checkHow(`${where}: ${point.label.display}`, point.at, point.how);
+  }
+  for (const step of route.steps) {
+    expect((step.note ?? '').length, `${where}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
+    for (const line of step.lines) expect(line, where).not.toMatch(/[А-Яа-яЁё]/);
+  }
+  expect(new Set(route.steps.map((step) => step.id)).size, where).toBe(route.steps.length);
   // A parallel trace is drawn exactly parallel to the line its title names — the side it
   // gives, or on a face plane the section does not cross, the dashed line it is drawn as.
   const named = new Map<string, V3>();
   for (const point of [...(data.allPoints ?? []), ...plane]) named.set(displayName(point.name), point.position);
   construction.labels.forEach((label, index) => named.set(label.display, construction.polygon[index]));
-  for (const point of construction.built) named.set(point.label.display, point.at);
-  for (const step of construction.steps) {
+  for (const point of route.built) named.set(point.label.display, point.at);
+  for (const step of route.steps) {
     const title = /параллелен (.+)$/.exec(step.title);
     if (!title) continue;
     const reference = title[1];
@@ -240,8 +272,34 @@ function checkConstruction(fig: Fixture, where: string, construction: Extract<Re
     expect(split, `${where}: ${step.title} names no line`).toBeDefined();
     if (!split) continue;
     const along = vSub(named.get(split[1])!, named.get(split[0])!);
-    const trace = step.cues.find((cue) => cue.kind === 'segment' && (step.title.startsWith('След на плоскости') ? cue.color === 'a' && cue.dashed : cue.color === 'result' && cue.label !== undefined));
+    // A trace that is no side of the section — on a face plane the section misses, or in a diagonal section — is drawn dashed.
+    const dashed = step.title.startsWith('След на плоскости') || step.title.startsWith('След на диагональном сечении');
+    const trace = step.cues.find((cue) => cue.kind === 'segment' && (dashed ? cue.color === 'a' && cue.dashed : cue.color === 'result' && cue.label !== undefined));
     expect(trace && trace.kind === 'segment' && vIsZero(vCross(vSub(trace.to, trace.from), along)), `${where}: ${step.title} is not drawn parallel to ${reference}`).toBe(true);
+  }
+}
+
+/**
+ * A point's provenance, as the planar ratio engine will take it, holds exactly: it lies on the
+ * line it was cut on, on the trace through its known points or along its parallel, and in the
+ * plane that trace was drawn in.
+ */
+function checkHow(where: string, at: V3, how: PointHow): void {
+  const onLine = (p: V3, q: V3) => vIsZero(vCross(vSub(at, p), vSub(q, p)));
+  if (how.kind === 'vertex') return;
+  expect(onLine(how.on[0].position, how.on[1].position), `${where}: off the line it was cut on`).toBe(true);
+  if (how.kind === 'given') {
+    expect(vEq(vAdd(how.on[0].position, vScale(vSub(how.on[1].position, how.on[0].position), how.share)), at), `${where}: not at its share`).toBe(true);
+    return;
+  }
+  const corners = how.carrier.points.map((point) => point.position);
+  const carrierPlane = planeFromPoints(corners[0], corners[1], corners[2])!;
+  const inCarrier = (p: V3) => radIsZero(vDot(carrierPlane.normal, vSub(p, carrierPlane.point)));
+  expect(inCarrier(at) && inCarrier(how.on[0].position) && inCarrier(how.on[1].position), `${where}: off its carrier`).toBe(true);
+  if (how.kind === 'join') {
+    expect(onLine(how.through[0].position, how.through[1].position), `${where}: off its trace`).toBe(true);
+  } else {
+    expect(vIsZero(vCross(vSub(at, how.through.position), vSub(how.along[1].position, how.along[0].position))), `${where}: not along its parallel`).toBe(true);
   }
 }
 
@@ -284,7 +342,8 @@ function checkCell(fig: Fixture, label: string, triple: Pt[], outcomes: Outcomes
     return false;
   }
   outcomes.built += 1;
-  expect(pairShares, `${where}: built without a pair in one face`).toBe(true);
+  // Without a pair in one face, the start is a diagonal section's trace.
+  expect(pairShares || viaSection(construction), `${where}: built without a pair in one face`).toBe(true);
   checkConstruction(fig, where, construction, data, alpha, cut.section.polygon, plane);
   return true;
 }
@@ -300,13 +359,13 @@ describe('the trace method over a grid of figures and point triples', () => {
   const outcomes: Outcomes = { built: 0, noStart: 0, stuck: 0, contact: 0 };
   const perFigure = new Map<string, number>();
 
-  // Every figure is swept in two halves (the cells alternate between them), so that even the
+  // Every figure is swept in three parts (the cells alternate between them), so that even the
   // largest figure is several short tests.
-  const HALVES = 2;
+  const HALVES = 3;
   for (const [id, params] of FIGURES) {
     const label = figureLabel(id, params);
     for (let half = 0; half < HALVES; half += 1) {
-      it(`builds exactly the section or refuses with the true reason, on every cell of ${label}, half ${half + 1} of ${HALVES}`, () => {
+      it(`builds exactly the section or refuses with the true reason, on every cell of ${label}, part ${half + 1} of ${HALVES}`, () => {
         const fig = fixture(id, params);
         let built = 0;
         let cell = 0;
@@ -337,14 +396,18 @@ describe('the trace method with the parallels a figure states', () => {
   const outcomes: Outcomes = { built: 0, noStart: 0, stuck: 0, contact: 0 };
   const refusedOn = new Map<string, number>();
 
+  // Two halves per figure (alternate cells), so that the largest figure is two short tests.
   for (const [id, params] of FIGURES) {
     const label = figureLabel(id, params);
-    it(`builds the planes through an edge, and through a face and its parallel face, or refuses truly, on ${label}`, () => {
-      const fig = fixture(id, params);
-      const before = outcomes.stuck + outcomes.noStart;
-      for (const triple of parallelTriples(fig, 220)) checkCell(fig, label, triple, outcomes);
-      refusedOn.set(label, outcomes.stuck + outcomes.noStart - before);
-    }, 240000);
+    for (let half = 0; half < 2; half += 1) {
+      it(`builds the planes through an edge, and through a face and its parallel face, or refuses truly, on ${label}, half ${half + 1} of 2`, () => {
+        const fig = fixture(id, params);
+        const before = outcomes.stuck + outcomes.noStart;
+        let cell = 0;
+        for (const triple of parallelTriples(fig, 220)) if (cell++ % 2 === half) checkCell(fig, label, triple, outcomes);
+        refusedOn.set(label, (refusedOn.get(label) ?? 0) + outcomes.stuck + outcomes.noStart - before);
+      }, 240000);
+    }
   }
 
   it('builds many planes, and refuses none where the figure states its parallels', () => {
@@ -353,7 +416,8 @@ describe('the trace method with the parallels a figure states', () => {
     // reachable where the figure states the parallels — boxes, triangular and square
     // prisms, pyramids with a regular base. The hexagonal prism keeps planes whose trace
     // needs a parallel proved by similarity, and the octahedron states no parallel faces.
-    for (const label of ['cube(4)', 'box(3,4,6)', 'prism(3,6,4)', 'prism(4,3,5)', 'pyramid(3,6,4)', 'pyramid(4,6,4)', 'pyramid(6,2,4)', 'tetrahedron(6)']) {
+    for (const label of ['cube(4)', 'box(3,4,6)', 'prism(3,6,4)', 'prism(4,3,5)', 'pyramid(3,6,4)', 'pyramid(4,6,4)', 'pyramid(6,2,4)', 'tetrahedron(6)',
+      'parallelepiped(4,3,60,5,mid-AB)', 'general-prism(6,4,120,4,centroid)', 'parallelogram-pyramid(6,4,60,4,center)', 'general-triangular-pyramid(6,4,90,4,circumcenter)']) {
       expect(refusedOn.get(label), label).toBe(0);
     }
   });
@@ -462,7 +526,7 @@ function checkParallelCell(fig: Fixture, label: string, cell: { refs: Pt[]; form
     return false;
   }
   outcomes.built += 1;
-  expect(pairShares || premiseInFace || parallelToFace, `${where}: built without a start`).toBe(true);
+  expect(pairShares || premiseInFace || parallelToFace || viaSection(construction), `${where}: built without a start`).toBe(true);
   checkConstruction(fig, where, construction, data, plane.plane, cut.section.polygon, plane.through);
   return true;
 }
@@ -484,12 +548,15 @@ describe('the trace method over planes given by parallelism', () => {
   for (const [id, params] of PARALLEL_FIGURES) {
     const label = figureLabel(id, params);
     for (const form of ['parallel-line', 'parallel-lines', 'parallel-plane'] as const) {
-      it(`builds exactly the section or refuses with the true reason, over the planes ${form} on ${label}`, () => {
-        const fig = fixture(id, params);
-        let built = 0;
-        for (const cell of parallelPlanes(fig, 200, form)) if (checkParallelCell(fig, label, cell, outcomes)) built += 1;
-        perFigure.set(label, (perFigure.get(label) ?? 0) + built);
-      }, 240000);
+      for (let half = 0; half < 2; half += 1) {
+        it(`builds exactly the section or refuses with the true reason, over the planes ${form} on ${label}, half ${half + 1} of 2`, () => {
+          const fig = fixture(id, params);
+          let built = 0;
+          let index = 0;
+          for (const cell of parallelPlanes(fig, 200, form)) if (index++ % 2 === half && checkParallelCell(fig, label, cell, outcomes)) built += 1;
+          perFigure.set(label, (perFigure.get(label) ?? 0) + built);
+        }, 240000);
+      }
     }
   }
 
@@ -538,6 +605,27 @@ describe('the parallel traces of the textbook sections', () => {
     expect(parallel.cues.filter((cue) => cue.kind === 'segment' && cue.color === 'b')).toHaveLength(2);
     expect(parallel.cues.some((cue) => cue.kind === 'segment' && cue.color === 'result' && cue.label === 'KP₁')).toBe(true);
     expect(parallel.defines).toBe('P₁');
+  });
+
+  it('draws the trace on SCD through K parallel to CD in a pyramid over a parallelogram, citing the parallelogram', () => {
+    const data = section('parallelogram-pyramid', { a: '6', b: '4', angle: '60', h: '6', foot: 'center' }, [['K', (d) => between(at(d, 'S'), at(d, 'C'), 1n, 2n)]], ['A', 'B', 'K']);
+    // K on SC with SK : KC = 1 : 2.
+    const titles = traced(data, '\\dfrac{32\\sqrt{3}}{3}');
+    expect(titles).toContain('След на грани CDS параллелен CD');
+    const result = solve('section', { ...data, method: 'traces' });
+    if (!result.ok) return;
+    const parallel = result.solution.steps.find((candidate) => candidate.title.endsWith('параллелен CD'))!;
+    expect(parallel.note).toContain('AB, параллельную CD (ABCD — параллелограмм)');
+    // The polygon equals the exact section.
+    const plane = data.slots.plane!;
+    const alpha = planeFromPoints(plane[0].position, plane[1].position, plane[2].position)!;
+    const cut = crossSection(data.faces!, alpha);
+    const traceResult = traceConstruction(data);
+    expect(cut.ok && cut.section.kind === 'polygon' && traceResult.ok).toBe(true);
+    if (cut.ok && cut.section.kind === 'polygon' && traceResult.ok) {
+      expect(traceResult.polygon.length).toBe(cut.section.polygon.length);
+      for (const corner of cut.section.polygon) expect(traceResult.polygon.some((p) => vEq(p, corner))).toBe(true);
+    }
   });
 
   it('draws the trace on BB₁C₁C through K parallel to an edge, since the plane A₁D₁K holds A₁D₁', () => {
@@ -599,6 +687,108 @@ describe('the parallel traces of the textbook sections', () => {
     expect(free.error).toContain('только одна точка секущей плоскости');
     expect(free.error).toContain('ни ребра, параллельного по определению фигуры ребру этой грани');
     expect(free.error).not.toContain('это уже не метод следов');
+  });
+});
+
+/**
+ * The planes a diagonal section is for: through two points of edges, at a third, a half or two
+ * thirds of each, parallel to a diagonal of the figure — a space diagonal, which no face holds,
+ * or a diagonal of a face. The cells are taken with a prime stride through the whole
+ * enumeration, so that every edge pair and every diagonal is visited on some figure.
+ */
+function* diagonalPlanes(fig: Fixture, kind: 'space' | 'face', budget: number): Generator<{ refs: Pt[]; form: PlaneForm }> {
+  const vertices = fig.points;
+  const faceOfBoth = (p: V3, q: V3) => fig.faces.some((face) => face.some((v) => vEq(v, p)) && face.some((v) => vEq(v, q)));
+  const edges: [Pt, Pt][] = [];
+  const diagonals: [Pt, Pt][] = [];
+  for (let i = 0; i < vertices.length; i += 1) {
+    for (let j = i + 1; j < vertices.length; j += 1) {
+      const [p, q] = [vertices[i], vertices[j]];
+      const isEdge = fig.faces.some((face) => face.some((v, k) => (vEq(v, p.position) && vEq(face[(k + 1) % face.length], q.position)) || (vEq(v, q.position) && vEq(face[(k + 1) % face.length], p.position))));
+      if (isEdge) edges.push([p, q]);
+      else if ((kind === 'face') === faceOfBoth(p.position, q.position)) diagonals.push([p, q]);
+    }
+  }
+  const shares = [radFromRat(rat(1n, 3n)), radFromRat(rat(1n, 2n)), radFromRat(rat(2n, 3n))];
+  const cells: { refs: Pt[]; form: PlaneForm }[] = [];
+  for (let i = 0; i < edges.length; i += 1) {
+    for (let j = i + 1; j < edges.length; j += 1) {
+      for (const [si, first] of shares.entries()) {
+        for (const [sj, second] of shares.entries()) {
+          const [a, b] = edges[i];
+          const [c, d] = edges[j];
+          const m: Pt = { id: `diag-m-${i}-${si}`, name: 'M', position: vAdd(a.position, vScale(vSub(b.position, a.position), first)) };
+          const n: Pt = { id: `diag-n-${j}-${sj}`, name: 'N', position: vAdd(c.position, vScale(vSub(d.position, c.position), second)) };
+          for (const [p, q] of diagonals) cells.push({ refs: [m, n, p, q], form: 'parallel-line' });
+        }
+      }
+    }
+  }
+  const primes = [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233];
+  const stride = primes.find((prime) => prime * budget >= cells.length) ?? Math.ceil(cells.length / budget);
+  for (let index = 0; index < cells.length; index += stride) yield cells[index];
+}
+
+describe('the trace method through diagonal sections', () => {
+  const FIGURES_WITH_SECTIONS: [string, Record<string, string>][] = [
+    ['cube', { a: '6' }],
+    ['box', { a: '3', b: '4', c: '6' }],
+    ['prism', { n: '3', a: '6', h: '4' }],
+    ['prism', { n: '4', a: '3', h: '5' }],
+    ['prism', { n: '6', a: '2', h: '5' }],
+  ];
+  /** Refusals by the faces alone (the method before diagonal sections) and by every route. */
+  const counts = { cells: 0, before: 0, after: 0, sectionDefault: 0, routes: 0 };
+  const perFigure = new Map<string, { before: number; after: number }>();
+
+  for (const [id, params] of FIGURES_WITH_SECTIONS) {
+    const label = figureLabel(id, params);
+    for (const kind of ['space', 'face'] as const) {
+      it(`builds exactly the section by every route, or refuses truly, parallel to a ${kind} diagonal, on ${label}`, () => {
+        const fig = fixture(id, params);
+        const own = perFigure.get(label) ?? { before: 0, after: 0 };
+        for (const cell of diagonalPlanes(fig, kind, 90)) {
+          const byId = new Map([...fig.points, ...cell.refs].map((point) => [point.id, point]));
+          const plane = givenPlane({ refs: cell.refs.map((point) => point.id), form: cell.form }, byId);
+          if (typeof plane === 'string') continue;
+          const cut = crossSection(fig.faces, plane.plane);
+          if (!cut.ok || cut.section.kind !== 'polygon' || cut.section.coincidesWithFace) continue;
+          const where = `${label} ${cell.refs.map((point) => displayName(point.name)).join(',')} ${radToPlain(cell.refs[0].position.x)},${radToPlain(cell.refs[0].position.y)},${radToPlain(cell.refs[0].position.z)} / ${radToPlain(cell.refs[1].position.x)},${radToPlain(cell.refs[1].position.y)},${radToPlain(cell.refs[1].position.z)}`;
+          const data: SolveInput = { scene: fig.scene, allPoints: [...byId.values()], faces: fig.faces, slots: { plane: plane.through }, planes: { plane }, targets: {} };
+          const construction = traceConstruction(data);
+          counts.cells += 1;
+          const faceRoute = construction.ok && construction.routes.some((route) => route.code.kind === 'traces' && route.code.sections.length === 0);
+          if (!faceRoute) { counts.before += 1; own.before += 1; }
+          if (!construction.ok) {
+            counts.after += 1;
+            own.after += 1;
+            // The true reason: no start, or a face the walk cannot reach — never a mismatch.
+            expect(construction.error.startsWith(TRACE_NO_PARALLEL_START) || construction.error.startsWith(TRACE_STUCK), `${where}: ${construction.error}`).toBe(true);
+            continue;
+          }
+          counts.routes += construction.routes.length;
+          if (viaSection(construction)) counts.sectionDefault += 1;
+          // The default is the cheapest route (§4.2), and it is one of the routes.
+          const cheapest = Math.min(...construction.routes.map((route) => routeCost(route.shape)));
+          expect(routeCost(construction.shape), where).toBe(cheapest);
+          checkConstruction(fig, where, construction, data, plane.plane, cut.section.polygon, plane.through);
+        }
+        perFigure.set(label, own);
+      }, 60000);
+    }
+  }
+
+  it('refuses strictly fewer planes than the faces alone did, on every figure', () => {
+    // Printed for the report: how many planes the faces alone refused, and how many are still refused.
+    console.log(`diagonal-section sweep: ${JSON.stringify(counts)} ${JSON.stringify([...perFigure])}`);
+    expect(counts.cells).toBeGreaterThan(300);
+    expect(counts.after).toBeLessThan(counts.before);
+    // A triangular prism has no diagonal section (every two lateral edges share a face): no change there.
+    for (const [label, { before, after }] of perFigure) {
+      if (label === 'prism(3,6,4)') expect(after, label).toBe(before);
+      else expect(after, label).toBeLessThan(before);
+    }
+    expect(counts.sectionDefault).toBeGreaterThan(0);
   });
 });
 
@@ -721,20 +911,38 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(lateral.endsWith('Выберите координатно-векторный метод.')).toBe(true);
   });
 
-  it('§7 пр. 3 and §9 пр. 2: refuses where the first trace needs an auxiliary plane, and says what is missing', () => {
-    // A cube through K on DD₁ and L on B₁C₁ parallel to the space diagonal BD₁: no face holds BD₁ or a parallel of it.
-    const diagonal = refused(field('cube', { a: '6' }, [['K', (d) => vMid(at(d, 'D'), at(d, 'D1'))], ['L', (d) => vMid(at(d, 'B1'), at(d, 'C1'))]], ['K', 'L', 'B', 'D1'], 'parallel-line'));
-    expect(diagonal.startsWith(TRACE_NO_PARALLEL_START)).toBe(true);
-    expect(diagonal).toContain('точки K и L не лежат на одной грани, а на гранях с одной из них нет прямой из условия, по которой можно провести первый след');
-    expect(diagonal).not.toContain('вспомогательной плоскостью');
-    expect(diagonal.endsWith('Выберите координатно-векторный метод.')).toBe(true);
-    // §9 пр. 2 is on a pentagonal pyramid, which has no exact coordinates; the same obstacle on a
-    // hexagonal one: through M on SD parallel to SBF, whose lines are in no face through M nor
-    // parallel to one of its edges.
-    const lateral = refused(field('pyramid', { n: '6', a: '2', h: '6' }, [['M', (d) => vMid(at(d, 'S'), at(d, 'D'))]], ['M', 'S', 'B', 'F'], 'parallel-plane'));
-    expect(lateral.startsWith(TRACE_NO_PARALLEL_START)).toBe(true);
-    expect(lateral).toContain('на гранях с точкой M нет прямой из условия, по которой можно провести первый след');
-    expect(lateral).not.toContain('вспомогательной плоскостью');
+  it('§7 пр. 3: starts in the diagonal section BDD₁B₁, where the plane through K parallel to BD₁ meets BD', () => {
+    // A cube through K on DD₁ and L on B₁C₁ parallel to the space diagonal BD₁: no face holds
+    // BD₁ or a parallel of it, but the diagonal section BDD₁B₁ holds both BD₁ and K.
+    const data = field('cube', { a: '6' }, [['K', (d) => vMid(at(d, 'D'), at(d, 'D1'))], ['L', (d) => vMid(at(d, 'B1'), at(d, 'C1'))]], ['K', 'L', 'B', 'D1'], 'parallel-line');
+    const { titles, steps } = traced(data);
+    expect(titles[0]).toBe('След на диагональном сечении BDD₁B₁ параллелен BD₁');
+    // The trace meets the diagonal BD inside the section, and the line BB₁ beyond it, marked in the same step.
+    expect(steps[0].lines.slice(1)).toEqual(['K\\in DD_{1}\\subset(BDD_{1}B_{1})', 'BD_{1}\\subset(BDD_{1}B_{1}),\\ \\alpha\\parallel BD_{1}', '\\alpha\\cap(BDD_{1}B_{1})=KX\\parallel BD_{1}', 'X\\in BD', 'KX\\cap BB_{1}=X_{1}']);
+    expect(steps[0].note).toBe('Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм — диагональное сечение. α ∥ BD₁ и BD₁ лежит в его плоскости, поэтому α пересекает её по прямой, параллельной BD₁; проводим её через K до BD — точка X. Продолжим BB₁ до пересечения со следом — точка X₁.');
+    expect(steps[0].view && 'plane' in steps[0].view ? steps[0].view.plane?.name : undefined).toBe('диагональное сечение BDD₁B₁');
+    // A later trace stands on X, a point of the diagonal BD of the base.
+    const base = steps.find((step) => step.title === 'След на грани ABCD')!;
+    expect(base.lines).toContain('X\\in BD\\subset(ABCD)');
+    expect(base.note).toContain('X лежит на диагонали BD');
+    const construction = traceConstruction(data);
+    expect(construction.ok && construction.code).toEqual({ kind: 'traces', sections: [['B', 'D', 'D1', 'B1']] });
+  });
+
+  it('§9 пр. 2: through M on SD parallel to SAB, the diagonal sections SAD and SBD are both routes', () => {
+    // §9 пр. 2 is on a pentagonal pyramid, which is not a template; the octagonal one has the same
+    // obstacle — no line of SAB lies in a face through M or is parallel to one of its edges.
+    const data = field('pyramid', { n: '8', a: '2', h: '6' }, [['M', (d) => vMid(at(d, 'S'), at(d, 'D'))]], ['M', 'S', 'A', 'B'], 'parallel-plane');
+    const { titles } = traced(data);
+    expect(titles[0]).toMatch(/^След на диагональном сечении S[AB]D параллелен [AB]S$/);
+    const construction = traceConstruction(data);
+    expect(construction.ok).toBe(true);
+    if (!construction.ok) return;
+    const labels = construction.routes.map((route) => route.label);
+    expect(labels).toEqual(expect.arrayContaining(['следами через диагональное сечение SAD', 'следами через диагональное сечение SBD']));
+    expect(labels).not.toContain('следами по граням');
+    const through = construction.routes.find((route) => route.label.endsWith('SAD'))!;
+    expect(through.steps[0].lines).toContain('\\alpha\\parallel(SAB),\\ (SAD)\\cap(SAB)=AS');
   });
 });
 
@@ -858,6 +1066,73 @@ describe('the trace method on the task book', () => {
   });
 });
 
+describe('the routes of the task book', () => {
+  // Every library entry the trace method answers by more than one route: all routes close on
+  // the same polygon, the default is the cheapest, and the solution lists them cheapest first.
+  const tasks = LIBRARY.filter((task) => (task.methods ?? []).includes('traces') && ['section', 'section-kind', 'construct-section', 'segment-plane-ratio', 'segment-plane-length'].includes(task.kind));
+  it.each(tasks.map((task) => [task.id, task] as const))('%s', (_id, task) => {
+    const { input } = libraryInput(task);
+    const construction = traceConstruction(input);
+    expect(construction.ok, construction.ok ? '' : construction.error).toBe(true);
+    if (!construction.ok) return;
+    const cheapest = Math.min(...construction.routes.map((route) => routeCost(route.shape)));
+    expect(routeCost(construction.shape)).toBe(cheapest);
+    for (const route of construction.routes) {
+      const closing = route.steps.at(-1)!.cues.find((cue) => cue.kind === 'polygon');
+      expect(closing && closing.kind === 'polygon' && closing.points.length === construction.polygon.length && construction.polygon.every((corner) => closing.points.some((p) => vEq(p, corner))), route.label).toBe(true);
+    }
+    const solved = solve(task.kind, { ...input, method: 'traces' });
+    expect(solved.ok).toBe(true);
+    if (!solved.ok) return;
+    if (construction.routes.length < 2) {
+      expect(solved.solution.routes).toBeUndefined();
+      return;
+    }
+    expect(solved.solution.route).toEqual(construction.code);
+    expect(solved.solution.routes!.map((route) => route.cost)).toEqual([...solved.solution.routes!.map((route) => route.cost)].sort((p, q) => p - q));
+  });
+});
+
+describe('the trace on one plane, for an argument inside it', () => {
+  function onPlane(id: string, names: string[], kind: 'face' | 'section') {
+    const { input } = libraryInput(LIBRARY.find((task) => task.id === id)!);
+    const points = names.map((name) => input.allPoints!.find((point) => point.name === name)!);
+    return { input, result: traceOnPlane(input, { kind, points }) };
+  }
+  const CASES: [string, string, string[], 'face' | 'section', string[], string][] = [
+    // §7 пр. 5 on the base: only the steps the trace MP₁ needs, not the rest of the section.
+    ['§7 пр. 5, base', 'supplement1-cube-mc1-parallel-bd1', ['A', 'B', 'C', 'D'], 'face', ['След на грани CC₁D₁D', 'След на диагональном сечении BCD₁A₁ параллелен BD₁', 'След на грани ABCD'], 'MP1'],
+    ['§7 пр. 5, ABC₁D₁', 'supplement1-cube-mc1-parallel-bd1', ['A', 'B', 'C1', 'D1'], 'section', ['След на диагональном сечении ABC₁D₁ параллелен BD₁'], 'C1X'],
+    // §8 пр. 4: the diagonal section BDD₁B₁ reached from the upper face, where A₁C₁ meets B₁D₁.
+    ['§8 пр. 4, BDD₁B₁', 'supplement1-box-plane-a1dc1', ['B', 'D', 'D1', 'B1'], 'section', ['След на грани A₁B₁C₁D₁', 'След на диагональном сечении BDD₁B₁'], 'DX'],
+    ['7.1, SAC', 'supplement1-pyramid-plane-bn-ac', ['S', 'A', 'C'], 'section', ['След на диагональном сечении SAC параллелен AC'], 'NP1'],
+  ];
+  it.each(CASES)('%s: draws the trace with the minimal steps before it, and hands on every point with its provenance', (_name, id, names, kind, titles, line) => {
+    const { input, result } = onPlane(id, names, kind);
+    expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    if (!result.ok) return;
+    expect(result.steps.map((step) => step.title)).toEqual(titles);
+    expect(result.line.map((point) => point.name).join('')).toBe(line);
+    expect(result.carrier.kind).toBe(kind);
+    const alpha = planeOfSlot(input, 'plane');
+    if (typeof alpha === 'string') throw new Error(alpha);
+    for (const point of result.line) expect(radIsZero(vDot(alpha.plane.normal, vSub(point.position, alpha.plane.point)))).toBe(true);
+    for (const { point, how } of result.points) checkHow(`${id} ${point.name}`, point.position, how);
+    // Every point a step names is handed on, so the engine never meets a letter it cannot place.
+    for (const point of result.line) expect(result.points.some((known) => known.point.name === point.name), point.name).toBe(true);
+  });
+
+  it('honours a requested route that draws the trace, and falls back to the cheapest otherwise', () => {
+    const { input, result } = onPlane('supplement1-cube-mc1-parallel-bd1', ['A', 'B', 'C', 'D'], 'face');
+    if (!result.ok) throw new Error(result.error);
+    const textbook = { kind: 'traces' as const, sections: [['A', 'B', 'C1', 'D1']] };
+    const chosen = traceOnPlane(input, result.carrier, textbook);
+    expect(chosen.ok && chosen.route).toEqual(textbook);
+    const unknown = traceOnPlane(input, result.carrier, { kind: 'traces', sections: [['A', 'C', 'C1', 'A1']] });
+    expect(unknown.ok && unknown.route).toEqual(result.route);
+  });
+});
+
 describe('the plane and a segment on an edge, by traces', () => {
   const at = (data: SolveInput, name: string): V3 => data.allPoints!.find((point) => point.name === name)!.position;
   const between = (from: V3, to: V3, m: bigint, n: bigint): V3 => vAdd(from, vScale(vSub(to, from), radFromRat(rat(m, m + n))));
@@ -903,15 +1178,27 @@ describe('the plane and a segment on an edge, by traces', () => {
     expect(traced.solution.answerTex).toContain(letter!);
   });
 
-  it('refuses a parallel to a space diagonal, which needs a projection along it (§7 пр. 5, 7.3)', () => {
+  it('§7 пр. 5: reaches the base through a diagonal section holding BD₁, and lists every section that does', () => {
     const cube = ask('cube', { a: '4' }, [['M', (d) => vMid(at(d, 'C'), at(d, 'D'))]], ['C1', 'M', 'B', 'D1'], 'parallel-line', 'B', 'C');
     const result = solve('segment-plane-ratio', { ...cube, method: 'traces' });
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.startsWith(TRACE_STUCK)).toBe(true);
-      expect(result.error).toContain('вспомогательной плоскостью');
+    const coordinate = solve('segment-plane-ratio', { ...cube, method: 'coordinate' });
+    expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    if (!result.ok || !coordinate.ok) return;
+    expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
+    // The cheapest: the trace C₁M meets the diagonal CD₁ of its face, and in BCD₁A₁ the parallel to BD₁ reaches BC.
+    expect(result.solution.steps.slice(0, 2).map((step) => step.title)).toEqual(['След на грани CC₁D₁D', 'След на диагональном сечении BCD₁A₁ параллелен BD₁']);
+    expect(result.solution.route).toEqual({ kind: 'traces', sections: [['B', 'C', 'D1', 'A1']] });
+    // The textbook's section ABC₁D₁ is a route too, and choosing it gives the same answer.
+    const textbook = result.solution.routes!.find((route) => route.label === 'следами через диагональное сечение ABC₁D₁')!;
+    expect(textbook).toBeDefined();
+    const chosen = solve('segment-plane-ratio', { ...cube, method: 'traces', route: textbook.code });
+    expect(chosen.ok && chosen.solution.route).toEqual(textbook.code);
+    if (chosen.ok) {
+      expect(chosen.solution.answerTex).toBe(coordinate.solution.answerTex);
+      expect(chosen.solution.warnings).toEqual([]);
+      expect(chosen.solution.steps.map((step) => step.title)).toContain('След на диагональном сечении ABC₁D₁ параллелен BD₁');
     }
-    expect(solve('segment-plane-ratio', { ...cube, method: 'coordinate' }).ok).toBe(true);
+    expect(result.solution.routes!.map((route) => route.cost)).toEqual([...result.solution.routes!.map((route) => route.cost)].sort((p, q) => p - q));
   });
 
   it('is offered for such a task, and refuses a diagonal with its reason (§8 пр. 4)', () => {
@@ -922,9 +1209,11 @@ describe('the plane and a segment on an edge, by traces', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error).toContain('Метод следов не находит, где плоскость пересекает отрезок BD₁: он умеет это только для отрезка на ребре фигуры.');
-      expect(result.error.endsWith('Выберите координатно-векторный метод.')).toBe(true);
+      // The geometric method answers a diagonal that lies in a section, so the way out names it too.
+      expect(result.error.endsWith('Выберите геометрический или координатно-векторный метод.')).toBe(true);
     }
     expect(solve('segment-plane-ratio', { ...diagonal, method: 'coordinate' }).ok).toBe(true);
+    expect(solve('segment-plane-ratio', { ...diagonal, method: 'synthetic' }).ok).toBe(true);
   });
 
   it('refuses a meeting beyond the edge in a length question, and a plane through the start', () => {

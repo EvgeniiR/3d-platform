@@ -10,7 +10,21 @@ import { rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vLenSq, vMid, vScale, vSub } from '../math/vec3';
 import { definitionRefs, faceRefsForDisplay, resolveScene, sceneFromTemplate } from '../model/scene';
 import type { Scene } from '../model/types';
+import { namedPlane, type PlaneNaming } from './planeNames';
 import type { Cue, Pt, SolutionStep } from './types';
+
+/**
+ * The templates whose definitions the geometric and volume arguments know: the general
+ * bodies state fewer premises than these (no right angles, no equal edges) and are solved
+ * by coordinates instead (D-091).
+ */
+export const SCHOOL_PROOF_TEMPLATES = ['cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron'] as const;
+/**
+ * The stage-4 bodies. They have no definition-given lengths to seed (an oblique edge is not a
+ * number of the statement), so a proof on one is built only by `similarityBodySchool.ts`, which
+ * states the few lengths its argument needs itself (`SchoolProof`'s `general` option).
+ */
+export const GENERAL_PROOF_TEMPLATES = ['parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron'] as const;
 
 export class SchoolProofError extends Error {}
 /** What a seeded length measures: the merge identity and the title the class reads. */
@@ -88,10 +102,13 @@ export class SchoolProof {
   private readonly reservedIds = new Set<string>();
   private readonly nativeIds = new Set<string>();
   private readonly source: Scene;
+  /** The faces the task names, in the order it writes them (`SolveInput.planeNames`). */
+  private readonly naming: PlaneNaming|undefined;
 
-  constructor(scene: Scene | undefined, points: readonly Pt[] = [], requiredIds?:ReadonlySet<string>) {
-    if (!scene?.template || !['cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron'].includes(scene.template.id)) {
-      throw new SchoolProofError('Для геометрического доказательства нужна фигура с заданными рёбрами: куб, прямоугольный параллелепипед, правильная призма, пирамида, тетраэдр или октаэдр. Координаты произвольной фигуры не заменяют эти условия.');
+  constructor(scene: Scene | undefined, points: readonly Pt[] = [], requiredIds?:ReadonlySet<string>, naming?:PlaneNaming, general=false) {
+    this.naming=naming;
+    if (!scene?.template || !((general?GENERAL_PROOF_TEMPLATES:SCHOOL_PROOF_TEMPLATES) as readonly string[]).includes(scene.template.id)) {
+      throw new SchoolProofError('Геометрический метод не решает задачу на этой фигуре: он опирается на свойства, которые фигура имеет по определению, а знает их для куба, прямоугольного параллелепипеда, правильных призмы и пирамиды, правильных тетраэдра и октаэдра. Для этой фигуры выберите координатно-векторный метод, а сечение можно построить и методом следов.');
     }
     for (const point of [...scene.points, ...points]) {
       this.reservedNames.add(plainName(point.name));
@@ -141,7 +158,7 @@ export class SchoolProof {
           const middle=this.divide(refs[0],refs[1],HALF,'M');
           this.registerDivision(p,refs[2],middle,radMulRatLocal(2,3),'Точка пересечения медиан');
         } else if(refs.length%2===0) {
-          const reason=this.step('Центр грани',[`${texPoint(p)}\\in (${refs.map(texPoint).join('')})`],'Центр параллелограмма — точка пересечения диагоналей. У правильного многоугольника с чётным числом сторон он является серединой каждой диагонали между противоположными вершинами.',[{kind:'point',at:p.position,label:displayName(p.name),color:'aux'}]);
+          const reason=this.step('Центр грани',[`${texPoint(p)}\\in (${this.written(refs).map(texPoint).join('')})`],'Центр параллелограмма — точка пересечения диагоналей. У правильного многоугольника с чётным числом сторон он является серединой каждой диагонали между противоположными вершинами.',[{kind:'point',at:p.position,label:displayName(p.name),color:'aux'}]);
           for(let index=0;index<refs.length/2;index++)this.registerDivision(p,refs[index],refs[index+refs.length/2],HALF,undefined,[reason]);
         }
       } else if(def.kind==='reflect-point') {
@@ -313,7 +330,7 @@ export class SchoolProof {
        * than its vertex — where that point lies. Without the last clause the class reads a
        * claim about `CC₁` over a step that asserts something about `CM`.
        */
-      const baseName=vertical.base.map(point=>displayName(point.name)).join('');
+      const baseName=this.written(vertical.base).map(point=>displayName(point.name)).join('');
       const carrier=this.templateId==='pyramid'?[`Высота ${segmentTitle(at,edge)} правильной пирамиды`,'перпендикулярна']
         :this.templateId==='prism'?[`Боковое ребро ${segmentTitle(at,edge)} прямой призмы`,'перпендикулярно']
           :[`Ребро ${segmentTitle(at,edge)} ${this.templateId==='cube'?'куба':'прямоугольного параллелепипеда'}`,'перпендикулярно'];
@@ -354,7 +371,7 @@ export class SchoolProof {
         if(!this.isSimpleTemplatePlane(face))continue;
         const inFace=this.planeMembership(other,face);if(!inFace)continue;
         const step=this.step(`${segmentTitle(origin,edgeEnd)} ⊥ ${segmentTitle(origin,other)} по определению фигуры`,[
-          `${texSegment(origin,edgeEnd)}\\perp (${face.map(texPoint).join('')}),\\qquad ${texPoint(other)}\\in (${face.map(texPoint).join('')})`,
+          `${texSegment(origin,edgeEnd)}\\perp (${this.written(face).map(texPoint).join('')}),\\qquad ${texPoint(other)}\\in (${this.written(face).map(texPoint).join('')})`,
           `${texSegment(origin,edgeEnd)}\\perp ${texSegment(origin,other)}`,
         ],note,[{kind:'polygon',points:face.map(p=>p.position),color:'aux'},segmentCue(origin,edgeEnd),segmentCue(origin,other)]);
         return combineSteps(inFace,[step]);
@@ -430,13 +447,13 @@ export class SchoolProof {
     const origin=planePoints[0].position,normal=vCross(vSub(planePoints[1].position,origin),vSub(planePoints[2].position,origin));
     if(!radIsZero(vDot(vSub(point.position,origin),normal)))return null;
     const centerBase=this.baseCenters.get(point.id);
-    if((this.isSimpleTemplatePlane(planePoints)&&this.isNative(point))||(centerBase&&planePoints.every(p=>centerBase.some(q=>q.id===p.id))))return [this.step(`Точка ${displayName(point.name)} в плоскости ${planePoints.map(q=>displayName(q.name)).join('')}`,[`${texPoint(point)}\\in (${planePoints.map(texPoint).join('')})`],'Вершины одной грани и её центр лежат в плоскости этой грани по определению фигуры.',[{kind:'polygon',points:planePoints.map(p=>p.position),color:'aux'},{kind:'point',at:point.position,label:displayName(point.name),color:'result'}])];
+    if((this.isSimpleTemplatePlane(planePoints)&&this.isNative(point))||(centerBase&&planePoints.every(p=>centerBase.some(q=>q.id===p.id))))return [this.step(`Точка ${displayName(point.name)} в плоскости ${this.written(planePoints).map(q=>displayName(q.name)).join('')}`,[`${texPoint(point)}\\in (${this.written(planePoints).map(texPoint).join('')})`],'Вершины одной грани и её центр лежат в плоскости этой грани по определению фигуры.',[{kind:'polygon',points:planePoints.map(p=>p.position),color:'aux'},{kind:'point',at:point.position,label:displayName(point.name),color:'result'}])];
     const alias=this.aliasOf(point);if(alias){const witness=this.planeMembership(alias.point,planePoints,visiting);return witness?combineSteps(alias.steps,witness):null;}
     const def=this.source.points.find(p=>p.id===point.id)?.def;
     if(def&&(def.kind==='foot-line'||def.kind==='on-line'||def.kind==='midpoint'||def.kind==='ratio')){
       const a=this.point(def.a),b=this.point(def.b),first=this.planeMembership(a,planePoints,new Set(visiting)),second=this.planeMembership(b,planePoints,new Set(visiting));
       if(first&&second){
-        const step=this.step(`${displayName(point.name)} в плоскости ${planePoints.map(q=>displayName(q.name)).join('')} по построению`,[`${texPoint(point)}\\in ${texSegment(a,b)}\\subset (${planePoints.map(texPoint).join('')})`],def.kind==='foot-line'?'Основание заданного перпендикуляра лежит на опорной прямой, в том числе на её продолжении. Две точки этой прямой принадлежат плоскости, поэтому вся прямая лежит в ней.':'По условию точка лежит на прямой через две точки плоскости. Вся эта прямая, включая продолжения, лежит в плоскости.',[{kind:'polygon',points:planePoints.map(p=>p.position),color:'aux'},segmentCue(a,b),{kind:'point',at:point.position,label:displayName(point.name),color:'result'}]);
+        const step=this.step(`${displayName(point.name)} в плоскости ${this.written(planePoints).map(q=>displayName(q.name)).join('')} по построению`,[`${texPoint(point)}\\in ${texSegment(a,b)}\\subset (${this.written(planePoints).map(texPoint).join('')})`],def.kind==='foot-line'?'Основание заданного перпендикуляра лежит на опорной прямой, в том числе на её продолжении. Две точки этой прямой принадлежат плоскости, поэтому вся прямая лежит в ней.':'По условию точка лежит на прямой через две точки плоскости. Вся эта прямая, включая продолжения, лежит в плоскости.',[{kind:'polygon',points:planePoints.map(p=>p.position),color:'aux'},segmentCue(a,b),{kind:'point',at:point.position,label:displayName(point.name),color:'result'}]);
         return combineSteps(first,second,[step]);
       }
     }
@@ -518,6 +535,7 @@ export class SchoolProof {
     const side = value('a');
     const sideSq = square(side);
     const kind = template.id;
+    if ((GENERAL_PROOF_TEMPLATES as readonly string[]).includes(kind)) return;
     if (kind === 'cube' || kind === 'box') {
       const dimensions = [side, kind === 'cube' ? side : value('b'), kind === 'cube' ? side : value('c')];
       // The canonical template's three parallel edge classes are mathematical givens.
@@ -586,7 +604,7 @@ export class SchoolProof {
     });
     const center=namedCenter?this.point(namedCenter.id):this.addPoint(centerPosition,'O');
     this.baseCenters.set(center.id,base);
-    if(namedCenter&&namedCenter.def.kind!=='coords'){const explanation=this.step(`Центр правильного основания ${base.map(point=>displayName(point.name)).join('')}`,[`${texPoint(center)}\\in (${base.map(texPoint).join('')})`],'В правильном многоугольнике центр симметрии, центр вписанной окружности и центр описанной окружности совпадают. Высота правильной пирамиды проходит через этот центр. Заданное построение определяет именно его.',[{kind:'point',at:center.position,label:displayName(center.name),color:'aux'}]);this.centerDefinitions.set(center.id,[explanation]);}
+    if(namedCenter&&namedCenter.def.kind!=='coords'){const explanation=this.step(`Центр правильного основания ${this.written(base).map(point=>displayName(point.name)).join('')}`,[`${texPoint(center)}\\in (${this.written(base).map(texPoint).join('')})`],'В правильном многоугольнике центр симметрии, центр вписанной окружности и центр описанной окружности совпадают. Высота правильной пирамиды проходит через этот центр. Заданное построение определяет именно его.',[{kind:'point',at:center.position,label:displayName(center.name),color:'aux'}]);this.centerDefinitions.set(center.id,[explanation]);}
     if(n%2===0)for(let i=0;i<n/2;i++)this.registerDivision(center,base[i],base[i+n/2],HALF,'Центр правильного основания');
     /*
      * A base diagonal is named by the vertices it skips, because a base with eight or
@@ -654,10 +672,21 @@ export class SchoolProof {
    * scene does not know keep the order they came in — the rule has no names for them.
    */
   displayCycle(points: readonly Pt[]): Pt[] {
+    const named=this.writtenByTask(points);
+    if(named)return named;
     if(points.length<3||!points.every(point=>this.reservedIds.has(point.id)))return [...points];
     const byId=new Map(points.map(point=>[point.id,point]));
     const ordered=faceRefsForDisplay(this.source,points.map(point=>point.id));
     return ordered.length===points.length&&ordered.every(id=>byId.has(id))?ordered.map(id=>byId.get(id)!):[...points];
+  }
+  /** The polygon's points in the order the task writes its name (`planeNames`), or `null` when the task does not name it. */
+  private writtenByTask(points: readonly Pt[]): Pt[]|null {
+    const named=namedPlane(points.map(point=>point.position),this.naming);
+    return named?named.map(point=>points.find(candidate=>vEq(candidate.position,point.position))??point):null;
+  }
+  /** A face or plane as a sentence writes it: the task's own order where the task names it, otherwise the order given. */
+  written(points: readonly Pt[]): Pt[] {
+    return this.writtenByTask(points)??[...points];
   }
   addPoint(position: V3, preferred='H'): Pt {
     let name=preferred, suffix=1;

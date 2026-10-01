@@ -1,12 +1,13 @@
 /** Правая колонка: единая постановка задачи и управляемое раскрытие решения. */
 
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
 import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
+import { routeKey, type RouteCode } from '../solve/routes';
 import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, isPlaneSlotValue, slotFilled, slotHasValue, slotIds, targetTakes, usesBodyFormulas, type SlotSpec } from '../solve/types';
 import { describePlane, describeSection, sectionOnPlane, sectionPlaneRef } from '../model/scene';
 import { planSectionFromTask, sectionShifted, type SectionPlanePlan } from '../app/sectionConstructions';
@@ -16,6 +17,7 @@ import type { Scene } from '../model/types';
 import type { ResolvedScene } from '../model/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
+import { stepProgress } from './stepProgress';
 import { Button, Callout, Chip, Field, Formula, Section, Select, Switch } from './atoms';
 import { ConfirmModal } from './Modals';
 import { StatementEditor, StatementView } from './StatementEditor';
@@ -507,7 +509,13 @@ export function TaskPanel({
              keep the method list, unavailable methods included with their reason. */
           formulaOnly={spec.slots.some((field) => field.target !== undefined && usesBodyFormulas(state.taskKind, targetValue(field)))}
           reason={methodBlocked}
+          // Solved or presented: one line; «Изменить» and a new solution bring the choice back open.
+          summary={readOnly || (state.solved && !editing)}
           onChange={(method) => dispatch({ type: 'set-solution-method', method })}
+          routes={solution?.routes}
+          route={solution?.route}
+          routeFallback={solution?.routeFallback === true}
+          onRoute={(route) => dispatch({ type: 'set-solution-route', route })}
         />
         {!readOnly && (!state.solved || editing) ? (
           <div className="solve-row" data-practice-target="solve">
@@ -544,18 +552,48 @@ function existingSectionHint(
     : `На чертеже уже стоит ${named}.`;
 }
 
-/** Method switching is lesson navigation, available during classroom presentation too. */
-function MethodChooser({ method, options, ready, formulaOnly, reason, onChange }: {
+/**
+ * Method switching is lesson navigation, available during classroom presentation too (D-091).
+ *
+ * While the task is being prepared the choice stands open: the method list, what the chosen
+ * method does, and the comparison folded under its own summary. Once the task is solved, and
+ * in presentation, it is one line — «Метод · <name> [Сменить ▾]» — because the method was
+ * chosen at preparation and is changed rarely; the line is what the class reads. «Сменить ▾»
+ * opens the same choice in place, with the comparison laid out, and «Готово» folds it. The
+ * folded body is not in the tree, so no hidden control stays an active area. The body is a
+ * column of blocks: the place the route choice of a method (stage 7, R2) goes, beside the
+ * method list and before the comparison.
+ *
+ * Each text is said once. The chosen method's description stands under its list; the reason
+ * it is unavailable stands in one callout, and the comparison says «причина выше» about it;
+ * the comparison describes the other methods only.
+ */
+function MethodChooser({ method, options, ready, formulaOnly, reason, summary, onChange, routes, route, routeFallback, onRoute }: {
   method: SolutionMethod;
   options: readonly SolutionMethodOption[];
   ready: boolean;
   formulaOnly: boolean;
   reason: string | null;
+  /** The task is solved or presented: the choice is folded into one line. */
+  summary: boolean;
   onChange: (method: SolutionMethod) => void;
+  /** The routes of the solved task, best first (`Solution.routes`); only when there are two or more. */
+  routes?: Solution['routes'];
+  /** The route the steps follow now. */
+  route?: RouteCode;
+  /** The requested route no longer fits and the default is shown. */
+  routeFallback: boolean;
+  /** `null` is the default route, which the document then stores as absent. */
+  onRoute: (route: RouteCode | null) => void;
 }): ReactNode {
-  const [comparing, setComparing] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const bodyId = useId();
+  const openerRef = useRef<HTMLButtonElement>(null);
   const selected = options.find((option) => option.method === method);
   const alternative = options.find((option) => option.available && option.method !== method);
+  // Back to preparing the task: the choice stands open by itself again, and the next fold
+  // starts from the line.
+  useEffect(() => { if (!summary) setOpened(false); }, [summary]);
   if (formulaOnly) {
     const formula = options.find((option) => option.method === 'coordinate');
     return <div className="solution-method" data-practice-target="solution-method">
@@ -569,39 +607,109 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, onChange }
       </Callout> : null}
     </div>;
   }
+  const close = () => {
+    setOpened(false);
+    openerRef.current?.focus({ preventScroll: true });
+  };
+  const picker = <>
+    <label className="field">
+      <span className="field__label">Метод решения</span>
+      <select className="select select--wide" aria-label="Метод решения" value={method}
+        onChange={(event) => onChange(event.target.value as SolutionMethod)}>
+        {options.map((option) => <option key={option.method} value={option.method}>
+          {option.label}{ready && !option.available ? ' — недоступен' : ''}
+        </option>)}
+      </select>
+    </label>
+    <p className="hint hint--tight">{selected?.description}</p>
+  </>;
+  /*
+   * The route list is not capped. A task of the book has up to seven routes, but they come best
+   * first with the default named, a native list scrolls and is drawn as a picker on a touch
+   * screen, and a cap would hide a valid route the teacher may need for exactly this task. Each
+   * label names the construction in the task's own letters, so the list reads as a list of
+   * arguments. The fallback is one quiet line beside the list: it is a fact about preparation,
+   * not a warning to read out before the class.
+   */
+  const routeChoice = (routes && routes.length >= 2) || routeFallback ? (
+    <div className="route-choice">
+      {routes && routes.length >= 2 ? <>
+        <label className="field">
+          <span className="field__label">Ход решения</span>
+          <select className="select select--wide" aria-label="Ход решения"
+            value={route ? routeKey(route) : routeKey(routes[0].code)}
+            onChange={(event) => {
+              const chosen = routes.find((option) => routeKey(option.code) === event.target.value);
+              onRoute(!chosen || routeKey(chosen.code) === routeKey(routes[0].code) ? null : chosen.code);
+            }}>
+            {routes.map((option, index) => <option key={routeKey(option.code)} value={routeKey(option.code)}>
+              {option.label}{index === 0 ? ' — по умолчанию' : ''}
+            </option>)}
+          </select>
+        </label>
+        <p className="hint hint--tight">Ответ тот же; меняются вспомогательные построения.</p>
+      </> : null}
+      {routeFallback ? <p className="hint hint--tight route-choice__fallback">Выбранный ход не подходит к этим данным — показан ход по умолчанию.</p> : null}
+    </div>
+  ) : null;
+  const currentRoute = routes && routes.length >= 2
+    ? routes.find((option) => route && routeKey(option.code) === routeKey(route))?.label ?? routes[0].label
+    : null;
+  const comparison = <ul className="solution-method__options">
+    {options.map((option) => <li key={option.method}>
+      <Button active={method === option.method} onClick={() => { onChange(option.method); if (summary) close(); }}>
+        {option.label}
+      </Button>
+      {option.method === method ? null : <p>{option.description}</p>}
+      {ready ? <p className={option.available ? 'solution-method__available' : undefined}>
+        {option.method === method
+          ? (option.available ? 'Выбран.' : reason ? 'Не подходит — причина выше.' : option.reason)
+          : (option.available ? 'Доступен для этой задачи.' : option.reason)}
+      </p> : null}
+    </li>)}
+  </ul>;
+  const refusal = reason ? (
+    <Callout kind="info" live="polite">
+      <p className="solution-method__reason">{reason}</p>
+      {alternative ? <Button onClick={() => onChange(alternative.method)}>Выбрать: {alternative.label}</Button> : null}
+    </Callout>
+  ) : null;
+  if (!summary) {
+    return (
+      <div className="solution-method" data-practice-target="solution-method">
+        {picker}
+        {routeChoice}
+        {refusal}
+        <details className="method-details">
+          <summary>Сравнить методы</summary>
+          <p className="hint">Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.</p>
+          {comparison}
+        </details>
+      </div>
+    );
+  }
   return (
-    <div className="solution-method" data-practice-target="solution-method">
-      <label className="field">
-        <span className="field__label">Метод решения</span>
-        <select className="select select--wide" aria-label="Метод решения" value={method}
-          onChange={(event) => onChange(event.target.value as SolutionMethod)}>
-          {options.map((option) => <option key={option.method} value={option.method}>
-            {option.label}{ready && !option.available ? ' — недоступен' : ''}
-          </option>)}
-        </select>
-      </label>
-      <p className="hint hint--tight">{selected?.description}</p>
-      {reason ? (
-        <Callout kind="info" live="polite">
-          <p className="solution-method__reason">{reason}</p>
-          {alternative ? <Button onClick={() => onChange(alternative.method)}>Выбрать: {alternative.label}</Button> : null}
-        </Callout>
+    <div className="solution-method solution-method--line" data-practice-target="solution-method">
+      <div className="method-line">
+        <span className="method-line__text">
+          <span className="method-line__label">Метод</span>
+          <strong>{selected?.label}</strong>
+          {currentRoute ? <span className="method-line__route"> · {currentRoute}</span> : null}
+        </span>
+        <Button buttonRef={openerRef} ariaExpanded={opened} ariaControls={bodyId} onClick={() => setOpened(!opened)}>
+          Сменить {opened ? '▴' : '▾'}
+        </Button>
+      </div>
+      {refusal}
+      {opened ? (
+        <div className="method-body" id={bodyId}>
+          {picker}
+          {routeChoice}
+          <p className="hint">Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.</p>
+          {comparison}
+          <Button onClick={close}>Готово</Button>
+        </div>
       ) : null}
-      <details className="method-details" open={comparing} onToggle={(event) => setComparing(event.currentTarget.open)}>
-        <summary>Выбрать и сравнить методы</summary>
-        <p className="hint">Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.</p>
-        <ul className="solution-method__options">
-          {options.map((option) => <li key={option.method}>
-            <Button active={method === option.method} onClick={() => { onChange(option.method); setComparing(false); }}>
-              {option.label}
-            </Button>
-            <p>{option.description}</p>
-            {ready ? <p className={option.available ? 'solution-method__available' : undefined}>
-              {option.available ? 'Доступен для этой задачи.' : option.reason}
-            </p> : null}
-          </li>)}
-        </ul>
-      </details>
     </div>
   );
 }
@@ -618,11 +726,11 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, onChange }
 const VISIBLE_PLANE_NAME = 12;
 
 /** «Вынести на плоскость ABC»: the press that stands the flat drawing on a step's plane. */
-function FlattenButton({ plane, onPress }: { plane: StepPlane; onPress: () => void }): ReactNode {
+export function FlattenButton({ plane, onPress, size = 'sm' }: { plane: StepPlane; onPress: () => void; size?: 'md' | 'sm' }): ReactNode {
   const visible = [...plane.short].length <= VISIBLE_PLANE_NAME;
   return (
     <Button
-      size="sm"
+      size={size}
       ariaLabel={visible ? undefined : `Вынести на плоскость: ${plane.name}`}
       title={`Плоский чертёж рядом с фигурой: ${plane.name} в истинную величину`}
       onClick={onPress}
@@ -650,15 +758,7 @@ function SolutionView({
 }): ReactNode {
   const steps = solution?.steps ?? [];
   const total = steps.length;
-  const revealed = Math.min(state.revealed, total);
-  /*
-   * «Шаг в два касания»: the last revealed step may stand at its question — its title and
-   * its cues on the drawing — with its formulas and note still closed. Every step before it
-   * is open in full. `revealedStage` is kept `'full'` by the reducer whenever the option is
-   * off, so this reads the same for both ways of opening steps.
-   */
-  const waiting = revealed > 0 && state.revealedStage === 'question';
-  const allOpen = revealed === total && !waiting;
+  const { revealed, waiting, allOpen, nextLabel } = stepProgress(state, total);
   // Раскрытие считается по устойчивым именам шагов: после пересчёта решения показанное
   // остаётся показанным, даже если список сдвинулся на шаг масштаба.
   const stepIds = steps.map((step) => step.id);
@@ -849,7 +949,7 @@ function SolutionView({
           <div className="steps-controls" data-practice-target="solution-next" ref={controlsRef}>
             {!allOpen ? (
               <Button size="sm" practiceTarget="solution-step" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
-                {waiting ? 'Показать вычисление' : revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг'}
+                {nextLabel}
               </Button>
             ) : (
               <span className="steps-controls__done">Все шаги показаны</span>

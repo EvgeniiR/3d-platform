@@ -152,7 +152,17 @@ test('incircle contact points and radii are exact constructions with one-step un
   await expect(page.locator('.coords__error')).toHaveCount(0);
 });
 
-for (const [tab, circleId] of [['Развёртка', 'net-circle'], ['Проекция', 'projection-circle']] as const) {
+for (const [tab, circleId, zoomIn] of [
+  ['Развёртка', 'net-circle', 'Приблизить развёртку'],
+  ['Проекция', 'projection-circle', 'Приблизить чертёж'],
+] as const) {
+  // The fit leaves room for labels at the readable size floor, so a fitted circle is small
+  // and a probe 15 degrees from a vertex lands on the vertex's label; a teacher builds
+  // on a drawing zoomed in, and so does this test.
+  const zoomDrawing = async (page: Page) => {
+    for (let press = 0; press < 2; press += 1) await page.getByRole('button', { name: zoomIn, exact: true }).click();
+    await nextFrames(page);
+  };
   test(`a circumcircle accepts points outside its square face throughout the contour on ${tab}`, async ({ page }) => {
     test.setTimeout(Math.max(test.info().timeout, 60_000));
     await buildCircle(page, 'face-circumcircle');
@@ -160,6 +170,7 @@ for (const [tab, circleId] of [['Развёртка', 'net-circle'], ['Прое�
     await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
     const circle = page.getByTestId(circleId);
     await expect(circle).toHaveCount(1);
+    await zoomDrawing(page);
 
     // These twelve positions miss the original square vertices, and all lie outside
     // its face. Every probe starts with the same scene so old points cannot mask a miss.
@@ -179,6 +190,7 @@ for (const [tab, circleId] of [['Развёртка', 'net-circle'], ['Прое�
     await page.getByRole('button', { name: tab, exact: true }).click();
     await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
     const circle = page.getByTestId(circleId);
+    await zoomDrawing(page);
     for (const degrees of [0, 120]) {
       const at = await contourAt(circle, degrees);
       await page.mouse.click(at.x, at.y);

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { TEMPLATES } from '../model/templates';
+import { SCHOOL_PROOF_TEMPLATES } from '../solve/schoolProof';
 import { LIBRARY, libraryStatementText, type LibraryTask } from './library';
 import { KIND_METHODS } from '../solve/methodSupport';
 import {
@@ -12,10 +14,7 @@ import {
  * belongs to a whole family of tasks is a rule in the test below instead: a plane given by parallelism,
  * a point built by a construction, a body on chosen points.
  */
-const SINGLE_METHOD: Record<string, string> = {
-  'supplement1-prism-proof-a1l-abc': 'the school criterion finds no line of the plane ABC that the figure and the givens make parallel to A₁L: L is a point on B₁C₁ that no property of the prism ties to the base, so only the coordinate proof solves it',
-  'supplement1-cube-construct-projection-centre': 'the centre lies inside the cube, so the auxiliary plane through it meets the first face in a single known point with no direction of the trace, and the trace method has nothing to continue from',
-};
+const SINGLE_METHOD: Record<string, string> = {};
 
 describe('school catalogue filters', () => {
   // One test per figure: the sweep is figures x methods x levels x kinds x the whole library, and the
@@ -38,6 +37,15 @@ describe('school catalogue filters', () => {
     for (const figure of LIBRARY_FIGURES) expect(LIBRARY.some((task) => libraryFigure(task) === figure.id), figure.label).toBe(true);
     for (const method of LIBRARY_METHODS) expect(LIBRARY.some((task) => libraryMatchesMethod(task, method.id)), method.label).toBe(true);
     for (const level of LIBRARY_LEVELS) expect(LIBRARY.some((task) => libraryLevel(task) === level.id), level.label).toBe(true);
+  });
+  it('files every template under a listed figure family and never an unknown one as a round body', () => {
+    const listed = LIBRARY_FIGURES.map((figure) => figure.id);
+    for (const template of TEMPLATES) {
+      const params = Object.fromEntries(template.params.map((param) => [param.key, param.default]));
+      const family = libraryFigure({ ...LIBRARY[0], template: { id: template.id, params } });
+      expect(listed, template.id).toContain(family);
+    }
+    expect(() => libraryFigure({ ...LIBRARY[0], template: { id: 'no-such-template', params: {} } })).toThrow();
   });
   it('separates body formula exercises from coordinate and vector arguments', () => {
     // The three kinds that accept either object are sorted by the object they actually
@@ -67,24 +75,39 @@ describe('school catalogue filters', () => {
   it('makes method preferences explicit and keeps independently authored answers in fixtures only', () => {
     for (const task of LIBRARY.filter((entry) => entry.sourceFamily === 'platform-school')) {
       expect(task.methods).toContain(task.method);
-      // A kind that only one method can answer (the mutual position of lines) advertises just that one.
       // A task can advertise fewer methods than its kind could ever have when the geometry decides it: the
       // plane-and-segment questions have the trace method only where the segment lies on an edge and every
-      // trace can be drawn, a ratio over points built by a construction (a projection, a meeting of lines)
-      // has no school proof the geometric method could give, and a plane given by parallelism is never argued
+      // trace can be drawn, and the geometric method only where the ratio follows from similarity in a face or a
+      // diagonal section that holds the segment, or on its parallel projection onto a face (`segmentPlaneSchool.ts`), a ratio over points built by a construction (a projection, a meeting of lines)
+      // has a school proof only where the points lie in one plane of the figure (`meetingRatioSchool.ts`) or two parallel
+      // segments project onto a face along the line of one of their ends (`projectionRatioSchool.ts`), and a plane given by parallelism is never argued
       // by the geometric method and the trace method refuses where no face holds two of its points. Such a
       // task advertises what solves it; where the plane is given by parallelism that includes the coordinate one.
       const byParallelism = Object.values(task.slots).some((value) => !Array.isArray(value));
       const byConfiguration = task.kind === 'segment-plane-ratio' || task.kind === 'segment-plane-length'
         || (task.extras ?? []).some((extra) => extra.def.kind === 'cross-plane' || extra.def.kind === 'cross-lines');
-      // The volume, surface and kind of a polyhedron on chosen points are read from its vertices' coordinates only.
+      // The volume, surface and kind of a polyhedron on chosen points have a school argument only for some bodies
+      // (`pointBodySchool.ts`); the others are read from the coordinates of their vertices alone.
       const onPolyhedronObject = (task.polyhedra ?? []).length > 0 && Object.values(task.slots).some((value) => Array.isArray(value) && value.some((name) => /^polyhedron-\d+$/.test(name)));
       if (byParallelism) expect(task.methods).toContain('coordinate');
-      expect(task.methods?.length).toBeGreaterThanOrEqual(byConfiguration || byParallelism || onPolyhedronObject || SINGLE_METHOD[task.id] !== undefined ? 1 : Math.min(2, KIND_METHODS[task.kind].length));
+      // A general body has one metric argument, the coordinate one (D-091), so a measuring task on it
+      // advertises that alone; the geometric and volume arguments admit only the regular and rectangular
+      // templates (`SCHOOL_PROOF_TEMPLATES`). The exceptions are the three similarity tasks of
+      // `similarityBodySchool.ts`, which the next check requires to advertise the geometric method too.
+      const generalBody = !(SCHOOL_PROOF_TEMPLATES as readonly string[]).includes(task.template.id) && task.kind !== 'section';
+      expect(task.methods?.length, task.id).toBeGreaterThanOrEqual(byConfiguration || byParallelism || onPolyhedronObject || generalBody || SINGLE_METHOD[task.id] !== undefined ? 1 : Math.min(2, KIND_METHODS[task.kind].length));
       expect(task.expected).toBeTruthy();
       expect(task.oracleReason).toBeTruthy();
       expect(task.focus).toBeTruthy();
       expect(libraryStatementText(task)).not.toMatch(/[{}]|undefined|NaN/);
+    }
+  });
+  it('opens the similarity tasks on the general bodies with the geometric method', () => {
+    const ids = ['supplement1-prism-face-centres-triangle', 'supplement1-tetrahedron-face-centres-volume', 'supplement1-parallelepiped-tetrahedron-volume'];
+    for (const id of ids) {
+      const task = LIBRARY.find((entry) => entry.id === id);
+      expect(task?.method, id).toBe('synthetic');
+      expect(task?.methods, id).toEqual(['synthetic', 'coordinate']);
     }
   });
   it('includes genuinely different constructions instead of scale-only duplicates', () => {

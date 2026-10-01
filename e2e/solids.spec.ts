@@ -414,7 +414,7 @@ test('щелчок по телу вставляет его в условие', a
 
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре', exact: true }).click();
-  await expect(page.getByText(/Выберите на чертеже.*круглое тело/)).toBeVisible();
+  await expect(page.locator('.capture-bar')).toContainText('Выберите точку, линию, грань или тело на любом чертеже');
   await clickScene(page, spot);
 
   await expect(page.locator('.statement-token--body')).toHaveCount(1);

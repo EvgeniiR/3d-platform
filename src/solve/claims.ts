@@ -8,10 +8,10 @@
  * by `planeOfSlot`, so a plane given by parallelism is read as every other task reads it (D-097).
  */
 
-import { displayName } from '../math/format';
-import { RAD_ONE, type Rad, radCmp, radDiv, radIsZero, radSign } from '../math/rad';
+import { displayName, escapeName, radToTex } from '../math/format';
+import { RAD_ONE, type Rad, radAsRat, radCmp, radDiv, radIsZero, radSign, radToNumber } from '../math/rad';
 import { type V3, vCross, vDot, vIsZero, vLenSq, vSub } from '../math/vec3';
-import { MEETING_POINT_NAMES, freshPointName, nameAmong } from './helpers';
+import { MEETING_POINT_NAMES, freshPointName, nameAmong, ratioAnswerTex, type ExactOrApprox } from './helpers';
 import { planeOfSlot } from './givenPlane';
 import { relateLines } from './lineMeeting';
 import { segmentMeetsPlane } from './segmentPlane';
@@ -39,8 +39,7 @@ const label = (a: Pt, b: Pt): string => `${displayName(a.name)}${displayName(b.n
 
 /** The scene's own name for a point of the meeting, or a fresh letter. */
 function meetingName(input: SolveInput, at: V3): string {
-  const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
-  return displayName(nameAmong(known)(at) ?? freshPointName(known, MEETING_POINT_NAMES));
+  return displayName(concurrencyPointName(input, at).name);
 }
 
 /** The parameter of `point` on the line `from + t·direction`, when it lies on it and is expressible. */
@@ -90,6 +89,45 @@ function decideConcurrency(input: SolveInput): Concurrency {
 export function concurrency(input: SolveInput): { point: V3; ts: [Rad, Rad, Rad] } | null {
   const decided = decideConcurrency(input);
   return decided.ok ? { point: decided.point, ts: decided.ts } : null;
+}
+
+/**
+ * The name every method gives the common point of the three segments: the scene's own point
+ * there, or the first free letter. The methods agree on it, so their answers are one answer.
+ */
+export function concurrencyPointName(input: SolveInput, at: V3): { name: string; fromScene: boolean } {
+  const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
+  const sceneName = nameAmong(known)(at);
+  return sceneName === null ? { name: freshPointName(known, MEETING_POINT_NAMES), fromScene: false } : { name: sceneName, fromScene: true };
+}
+
+/**
+ * The printed answer of a concurrency: the common point `name` and the ratio in which it
+ * divides each segment, counted from its first end (`values[i]` for `ends[i]`). Every method
+ * prints it in these words.
+ */
+export function concurrencyAnswer(ends: readonly (readonly [Pt, Pt])[], name: string, values: readonly Rad[]): { answerText: string; answerTex: string } {
+  const nameTex = escapeName(name);
+  const display = displayName(name);
+  const labels = ends.map(([from, to]) => label(from, to));
+  const parts = ends.map(([from, to]) => ({ first: `${escapeName(from.name)}${nameTex}`, second: `${nameTex}${escapeName(to.name)}` }));
+  const rational = values.map(ratioText);
+  const starts = ends.map(([from]) => displayName(from.name));
+  const list = (items: readonly string[]): string => items.join(', ').replace(/, ([^,]*)$/, ' и $1');
+  const all = list(labels);
+  let answerText: string;
+  if (rational.some((text) => text === null)) answerText = `Отрезки ${all} пересекаются в точке ${display}`;
+  else if (rational.every((text) => text === rational[0])) answerText = `Отрезки ${all} пересекаются в точке ${display} и делятся ею в отношении ${rational[0]}, считая от ${list(starts)}`;
+  else answerText = `Отрезки ${all} пересекаются в точке ${display} и делятся ею в отношениях ${list(rational as string[])}, считая от ${list(starts)}`;
+  const value = (exact: Rad): ExactOrApprox => ({ exact, tex: radToTex(exact), approx: radToNumber(exact) });
+  const answerTex = `${ends.map(([from, to]) => `${escapeName(from.name)}${escapeName(to.name)}`).join('\\cap ')}=${nameTex},\\ ${ends.map((_, i) => ratioAnswerTex(parts[i].first, parts[i].second, value(values[i]))).join(',\\ ')}`;
+  return { answerText, answerTex };
+}
+
+/** «3 : 1» for a positive rational value, null otherwise. */
+function ratioText(value: Rad): string | null {
+  const q = radAsRat(value);
+  return q !== null && q.n > 0n ? `${q.n} : ${q.d}` : null;
 }
 
 /** null when the claim holds; otherwise the sentence (D-069). */

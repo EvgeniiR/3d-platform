@@ -11,7 +11,7 @@ import { displayName } from '../math/format';
 import { dimensionalPlain } from '../math/dimension';
 import { describePlane, describePolyhedron, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
-import { getTemplate } from '../model/templates';
+import { choiceLabel, getTemplate, statedClause, statedParams, statedPrefix } from '../model/templates';
 import type { CueColor, TaskKind } from '../solve/types';
 import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, isPolyhedronId, slotIds, targetTakes, taskTarget } from '../solve/types';
 
@@ -238,7 +238,12 @@ export function resolveStatementReference(
       const found = names(reference.refs);
       const topologicallyValid = validFaces === undefined || validFaces.some((face) => sameFace(reference.refs, face));
       const valid = found.length === reference.refs.length && reference.refs.length >= 3 && topologicallyValid;
-      const shownRefs = faceRefsForDisplay(state.scene, reference.refs);
+      // A token prints in the order it stores when that order goes round the face, so an authored
+      // «SBC» reads «SBC» and a solution that names the face after it agrees with the statement.
+      // Without the figure's faces to check against, or for a stored order that is no cycle of
+      // the face, the platform's own traversal names it.
+      const goesRound = validFaces?.some((face) => sameFace(reference.refs, face)) === true;
+      const shownRefs = goesRound ? reference.refs : faceRefsForDisplay(state.scene, reference.refs);
       return {
         text: valid ? displayNames(shownRefs).join('') : 'грань недоступна',
         label: valid ? `Грань ${displayNames(shownRefs).join('')}` : 'Эта грань больше не является гранью фигуры',
@@ -255,8 +260,13 @@ export function resolveStatementReference(
       const valid = definition !== undefined && value !== undefined;
       // A given is stated in the same magnitude as the answer (docs/architecture.md,
       // «Dimensions and the magnitude of length»): only a length carries the label, never
-      // a choice such as the n-gon's side count or the coordinate origin.
-      const text = valid ? (definition.kind === 'expr' ? dimensionalPlain(value, 1, state.scale) : value) : 'параметр недоступен';
+      // a choice such as the n-gon's side count or the coordinate origin. A choice shows
+      // its option label, never the stored code.
+      // A `clause` reference to a phrase choice states the whole clause, and any other choice its label.
+      const text = !valid ? 'параметр недоступен'
+        : definition.kind === 'expr' ? dimensionalPlain(value, 1, state.scale)
+        : reference.clause && definition.given === 'phrase' ? statedClause(definition, value)
+        : choiceLabel(definition, value);
       return {
         text,
         label: valid ? `${definition.label}: ${text}` : 'Параметр больше не существует',
@@ -382,14 +392,17 @@ function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
   );
 }
 
-/** The template's own sizes, as the sentence lists them: «Длина ребра = 4, Высота = 5». */
+/** The template's own sizes, as the sentence lists them: «длина ребра = 4, высота = 5». */
 function templateParameterChunks(state: AppState): TemplateChunk[] {
-  const parameters = getTemplate(state.scene.template?.id ?? '')?.params.filter(
-    (parameter) => parameter.kind === 'expr' && state.scene.template?.params[parameter.key] !== undefined,
-  ) ?? [];
+  const template = getTemplate(state.scene.template?.id ?? '');
+  const parameters = template
+    ? statedParams(template).filter((parameter) => state.scene.template?.params[parameter.key] !== undefined)
+    : [];
   return parameters.flatMap((parameter, index): TemplateChunk[] => [
-    `${parameter.label} = `,
-    { kind: 'parameter', key: parameter.key },
+    statedPrefix(parameter),
+    parameter.kind === 'choice' && parameter.given === 'phrase'
+      ? { kind: 'parameter', key: parameter.key, clause: true }
+      : { kind: 'parameter', key: parameter.key },
     ...(index < parameters.length - 1 ? [', '] : []),
   ]);
 }
@@ -407,7 +420,7 @@ function templateParameterChunks(state: AppState): TemplateChunk[] {
  * cannot carry — therefore go into a sentence of their own, and the question is a second
  * sentence naming its object once:
  *
- *     Дана фигура с параметрами Длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.
+ *     Дана фигура с параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.
  *
  * A figure with no template sizes has no first sentence to write, and the question stands
  * alone: «Найдите объём тела: ABCD.»
@@ -468,7 +481,8 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
   // отдельным списком значит писать радиус дважды и разрывать фразу на «, Радиус = 5 найдите».
   const parameters = solid || figureless ? [] : templateParameterChunks(state);
   if (parameters.length > 0) chunks.push(' с параметрами ', ...parameters);
-  if (solid) chunks.push(',');
+  // The clause opens with «найдите», which follows a comma after the parameters and after a round body alike.
+  if (solid || parameters.length > 0) chunks.push(',');
   const clause = [...TASK_CLAUSES[kind]];
   // Every clause opens with a lowercase verb after the space that used to follow «Для
   // фигуры X» or «Дан тело,». Opening the sentence with the clause itself needs that

@@ -105,7 +105,8 @@ describe('a step plane on the orthographic drawing', () => {
     const endings: [string, Action][] = [
       ['collapsed steps', { type: 'collapse-steps' }],
       ['a new solve', { type: 'solve' }],
-      ['another method', { type: 'set-solution-method', method: 'synthetic' }],
+      // The task opens with the geometric method, so the other method is the coordinate one.
+      ['another method', { type: 'set-solution-method', method: 'coordinate' }],
       ['another question', { type: 'set-task-kind', kind: 'angle-lines' }],
       ['another figure', { type: 'set-template', id: 'tetrahedron' }],
     ];

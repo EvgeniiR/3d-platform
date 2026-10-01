@@ -20,8 +20,15 @@ export interface ContextStatus {
 export function selectionContextStatus(
   context: ObjectActionContext,
   selections: SceneObjectSelections,
+  column: { open: boolean; entry: string } = { open: true, entry: 'Построение' },
 ): ContextStatus | null {
   if (selections.length === 0) return null;
+  // The strip never points at a closed drawer: it names the control that opens it, the way
+  // the task panel's hint does (`taskPanelHint`).
+  const inColumn = (action: string): string => column.open
+    ? `в левой колонке «${action}»`
+    : `откройте «${column.entry}» → «${action}»`;
+  const chooseAction = column.open ? 'выберите действие в левой колонке' : `откройте «${column.entry}» и выберите действие`;
   const descriptions = selections.map((selection) =>
     selectionDescription(context.state.scene, context.faces, selection));
   if (descriptions.some((description) => description === null)) return null;
@@ -54,12 +61,12 @@ export function selectionContextStatus(
     const continuing = actions.find((action) => !action.disabled);
     const mode = selections.length === 3 ? 'Три объекта' : selections.length > 3 ? 'Выбрано точек' : 'Два объекта';
     const leading = leadingAction(actions);
-    if (leading) return { mode, message: `Выбраны: ${names} — в левой колонке «${leading.label}»` };
+    if (leading) return { mode, message: `Выбраны: ${names} — ${inColumn(leading.label)}` };
     if (actions.some((action) => !action.disabled && !openEnded(action))) {
-      return { mode, message: `Выбраны: ${names} — выберите действие в левой колонке` };
+      return { mode, message: `Выбраны: ${names} — ${chooseAction}` };
     }
     if (refused?.hint) return { mode, message: `Выбраны: ${names} — ${lowerFirst(refused.hint)}` };
-    if (continuing) return { mode, message: `Выбраны: ${names} — в левой колонке «${continuing.label}»` };
+    if (continuing) return { mode, message: `Выбраны: ${names} — ${inColumn(continuing.label)}` };
     // One line, and no list of combinations: the inspector of the set has room to name
     // them and does; the strip that tried to do both wrapped and lost its last words.
     return { mode, message: `Выбраны: ${names} — общего действия для них нет` };
@@ -77,6 +84,6 @@ export function selectionContextStatus(
     mode: null,
     message: next?.nextStep
       ? `${chosen} ${description.label} — можно ${next.nextStep}`
-      : `${chosen} ${description.label} — выберите действие в левой колонке`,
+      : `${chosen} ${description.label} — ${chooseAction}`,
   };
 }

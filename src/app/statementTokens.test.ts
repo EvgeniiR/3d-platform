@@ -7,6 +7,7 @@ import {
   statementNodeRemoval,
   taskFieldsMissingFromStatement,
 } from './statementTokens';
+import type { StatementNode, StatementReference } from './document';
 import { createInitialState, reducer, type Action, type AppState } from './store';
 
 function run(state: AppState, ...actions: Action[]): AppState {
@@ -149,5 +150,37 @@ describe('условие и данные задачи как два вида о�
     const state = run(createInitialState(), { type: 'set-statement-mode', mode: 'plain' });
     expect(taskFieldsMissingFromStatement(state)).toEqual([]);
     expect(statementNamesTaskField(state, 'l1')).toBe(false);
+  });
+});
+
+describe('a segment the statement names once', () => {
+  const ratio = (from: string[], to: string[], line: [string, string]): AppState => {
+    const base = run(createInitialState(), { type: 'set-task-kind', kind: 'segment-plane-ratio' });
+    const ref = (reference: StatementReference): StatementNode => ({ id: `n-${Math.random()}`, kind: 'reference', reference });
+    return {
+      ...base,
+      slots: { ...base.slots, from, to },
+      statement: {
+        mode: 'scene',
+        edited: true,
+        nodes: [
+          ref({ kind: 'taskField', key: 'plane' }),
+          ref({ kind: 'line', a: line[0], b: line[1] }),
+          ref({ kind: 'taskField', key: 'from' }),
+        ],
+      },
+    };
+  };
+
+  it('names both of its ends, so the task does not report the end field as missing', () => {
+    const state = ratio(['B'], ['C'], ['B', 'C']);
+    expect(statementNamesTaskField(state, 'to')).toBe(true);
+    expect(taskFieldsMissingFromStatement(state)).toEqual([]);
+  });
+
+  it('does not cover a segment other than the one the fields hold', () => {
+    const state = ratio(['B'], ['C'], ['B', 'D']);
+    expect(statementNamesTaskField(state, 'to')).toBe(false);
+    expect(taskFieldsMissingFromStatement(state).map((slot) => slot.key)).toEqual(['to']);
   });
 });

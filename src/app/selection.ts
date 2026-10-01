@@ -264,12 +264,9 @@ export function pairTask(
   if (selections.length !== 2) return null;
   const [first, second] = selections;
   if (isLineSelection(first) && isLineSelection(second)) {
-    const lines = [canonicalLine(scene, first), canonicalLine(scene, second)]
-      .sort((one, two) => {
-        const oneKey = one.join('|');
-        const twoKey = two.join('|');
-        return oneKey < twoKey ? -1 : oneKey > twoKey ? 1 : 0;
-      });
+    // The first line chosen is the first one named: the statement reads in the order the
+    // teacher picked the lines, not in alphabetical order of their letters.
+    const lines = [canonicalLine(scene, first), canonicalLine(scene, second)];
     return {
       kind: 'angle-lines',
       label: 'Найти угол между прямыми',

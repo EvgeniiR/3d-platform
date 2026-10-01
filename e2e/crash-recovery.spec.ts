@@ -164,7 +164,9 @@ test('work the draft has not caught up with is handed over as a file first', asy
   await storedLesson(page, 'Урок о конусе');
   // Hold the autosave debounce: the next edit is on screen but not yet written.
   await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  // The pause time comes from the page's own clock: the test's `new Date()` is already in the
+  // page's past when a loaded machine took long to get here, and the clock refuses to rewind.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await titleField(page).fill('Урок о конусе, вторая часть');
   await armRenderCrash(page);
   await titleField(page).fill(`Урок о конусе ${MARKER}`);

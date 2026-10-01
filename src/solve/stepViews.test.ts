@@ -21,6 +21,18 @@ const direction = (points: readonly Pt[]): V3 => vSub(points[1].position, points
 
 const CASES = librarySolutions();
 
+/**
+ * A step that draws a planar figure — a lemma of the planar ratio engine, the textbook's
+ * «выносной чертёж» — is looked at across that figure's plane in any kind of task: every
+ * point its cues name lies in the plane the view shows in true shape.
+ */
+function drawsItsPlane(step: { view?: StepView; cues: Cue[] }): boolean {
+  const view = step.view;
+  if (!view?.trueShape) return false;
+  const points = step.cues.flatMap((cue): V3[] => cue.kind === 'segment' ? [cue.from, cue.to] : cue.kind === 'polygon' ? [...cue.points] : cue.kind === 'point' ? [cue.at] : []);
+  return points.length >= 3 && points.every((p) => radIsZero(vDot(vSub(p, view.plane.through), view.direction)));
+}
+
 /** The direction the task itself says a view must run along, or across. */
 function oracle(kind: TaskKind, slots: Record<string, Pt[]>, planes: Record<string, unknown> = {}): { along?: V3; inPlaneOf?: V3 } | null {
   // A plane given by parallelism is held whole; its exact normal is the direction to look along.
@@ -94,10 +106,15 @@ describe('the viewpoint of a solution step', () => {
         const view = step.view;
         if (!view) continue;
         viewed += 1;
+        if (expected === null && drawsItsPlane(step)) continue;
         if (expected === null && task.kind.startsWith('construct-')) {
-          // The construction has no line of its own to look along; its trace steps stand on the face they argue on, and only they.
+          // The construction has no line of its own to look along; its trace steps stand on the face they argue on, and only they; the step that names a diagonal section stands on that section's plane.
           const onFace = faces.some((corners) => parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))));
-          expect(method === 'traces' && onFace, `${where}: a construction's step stands on a face of the figure`).toBe(true);
+          const onSection = (step.id === 'aux-plane' && step.title.startsWith('Диагональное сечение')) || step.id.startsWith('traces-section-');
+          expect(method === 'traces' && (onFace || onSection), `${where}: a construction's step stands on a face of the figure`).toBe(true);
+        } else if (expected === null && task.kind === 'segment-ratio' && method === 'synthetic') {
+          // A ratio argued in one plane (a face, a diagonal section, a median plane) is drawn across that plane, in true shape (D-060).
+          expect(view.trueShape && view.plane, `${where}: a planar step of a ratio stands on its plane`).toBeTruthy();
         } else expect(expected, `${where}: this kind of task has no viewpoint`).not.toBeNull();
         expect(vIsZero(view.direction), where).toBe(false);
         expect(view.along.trim().length, where).toBeGreaterThan(0);
@@ -118,11 +135,14 @@ describe('the viewpoint of a solution step', () => {
           default: expect(aim, `${where}: a plane faces the camera from anywhere`).toBeUndefined();
         }
         if (expected?.along) {
-          // A trace-method step stands on the face whose trace it draws.
+          // A trace-method step stands on the face whose trace it draws, or on the diagonal section it draws in.
           const face = method === 'traces' && !parallel(view.direction, expected.along)
             ? faces.find((corners) => parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))))
             : undefined;
-          expect(parallel(view.direction, expected.along) || face !== undefined, `${where}: along the task's own line`).toBe(true);
+          // The geometric method on a general body argues its midlines in the carrier plane, in true shape (D-060).
+          const planar = task.kind === 'triangle-area' && method === 'synthetic' && Boolean(view.trueShape && view.plane);
+          const section = method === 'traces' && step.id.startsWith('traces-section-');
+          expect(parallel(view.direction, expected.along) || face !== undefined || planar || section, `${where}: along the task's own line`).toBe(true);
         }
       }
     }
@@ -206,11 +226,11 @@ describe('the viewpoint of a solution step', () => {
     expect(compared).toBeGreaterThan(100);
   });
 
-  it('leaves equations, volumes and surface areas without a viewpoint', () => {
+  it('leaves equations, volumes and surface areas without a viewpoint, but for a planar figure a step draws', () => {
     const unviewed: readonly TaskKind[] = ['segment-length', 'segment-ratio', 'lines-position', 'prove-lines-parallel', 'prove-line-plane-parallel', 'prove-planes-parallel', 'prove-lines-skew', 'prove-segments-concurrent', 'plane-equation', 'tetrahedron-volume', 'solid-volume', 'solid-surface-area', 'polyhedron-kind'];
     for (const { task, solution } of CASES) {
       if (!unviewed.includes(task.kind)) continue;
-      expect(solution.steps.filter((step) => step.view).map((step) => step.id), task.id).toEqual([]);
+      expect(solution.steps.filter((step) => step.view && !drawsItsPlane(step)).map((step) => step.id), task.id).toEqual([]);
     }
   });
 

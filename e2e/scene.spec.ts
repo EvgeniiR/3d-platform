@@ -15,6 +15,7 @@ import {
   faceSpot,
   faceSpots,
   nextFrames,
+  pointLabelAnchors,
   previewAt,
   findPointSpot,
   openFigureEditor,
@@ -1143,3 +1144,28 @@ test('the view from below stands opposite the view from above', async ({ page })
   expect(above['A₁'].depth).toBeGreaterThan(above.A.depth);
   expect(below.A.depth).toBeGreaterThan(below['A₁'].depth);
 });
+
+// The standard isometry turns about the vertical for a figure it would draw with a face
+// nearly edge-on: a regular triangular prism and a regular tetrahedron stood with one face
+// collapsed into a line (the vertices behind it hid each other and the solid read as a flat
+// triangle) until the view was chosen per figure (`src/scene/isoView.ts`).
+for (const { template, faces } of [
+  { template: 'prism', faces: [['A', 'B', 'B1'], ['B', 'C', 'B1'], ['C', 'A', 'C1']] },
+  { template: 'tetrahedron', faces: [['A', 'B', 'C'], ['A', 'B', 'D'], ['B', 'C', 'D'], ['C', 'A', 'D']] },
+] as const) {
+  test(`the first view of a regular ${template} shows none of its faces edge-on`, async ({ page }) => {
+    await page.goto('/');
+    await waitForScene(page);
+    await openFigureEditor(page);
+    await page.getByLabel('Заготовка фигуры').selectOption(template);
+    await expect.poll(async () => (await pointLabelAnchors(page)).length).toBeGreaterThanOrEqual(4);
+    await nextFrames(page, 6);
+    const places = Object.fromEntries((await pointLabelAnchors(page)).map(({ id, x, y }) => [id, [x, y]]));
+    // The faces of a regular figure have one true area, so the drawn areas show how much of each survives.
+    const areas = faces.map(([a, b, c]) => Math.abs(
+      (places[b][0] - places[a][0]) * (places[c][1] - places[a][1])
+      - (places[c][0] - places[a][0]) * (places[b][1] - places[a][1]),
+    ) / 2);
+    expect(Math.min(...areas) / Math.max(...areas), `${template}: ${areas.map(Math.round)}`).toBeGreaterThan(0.2);
+  });
+}
