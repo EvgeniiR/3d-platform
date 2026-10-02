@@ -1,39 +1,40 @@
 /**
- * Непрерывность переноса точки.
+ * Continuity of point dragging.
  *
- * Луч мыши, идущий вдоль поверхности сноса, переводит один пиксель дрожания в десятки
- * мировых единиц, и точка уезжает разрывным скачком: в аудите очередное движение
- * указателя примерно на 11 px сдвинуло координату с 3678 до 5931. Абсолютный предел
- * координаты здесь не годится — учитель имеет право увести точку сколь угодно далеко,
- * просто не одним кадром. Поэтому ограничивается не координата, а шаг: мировое смещение
- * за кадр соотносится с экранным смещением за тот же кадр.
+ * A mouse ray running along the drag surface turns one pixel of jitter into tens of world units,
+ * and the point leaps away in a discontinuous jump: in the audit one more pointer move of about
+ * 11 px shifted a coordinate from 3678 to 5931. An absolute limit on the coordinate does not
+ * work here — a teacher has the right to take a point arbitrarily far, just not in one frame. So
+ * what is limited is not the coordinate but the step: the world displacement per frame is related
+ * to the screen displacement in the same frame.
  *
- * Модуль без three.js: величины приходят числами, чтобы правило проверялось без WebGL.
+ * The module is free of three.js: the quantities arrive as numbers so the rule can be checked
+ * without WebGL.
  */
 
 export interface ContinuityLimits {
-  /** Мировых единиц на экранный пиксель у точки захвата. */
+  /** World units per screen pixel at the grab point. */
   worldPerPixel: number;
-  /** Радиус сцены на момент захвата. */
+  /** The scene radius at the moment of the grab. */
   sceneRadius: number;
 }
 
-/** Пол в пикселях: pointermove приходит и с нулевым смещением, а луч всё равно чуть двигается. */
+/** A floor in pixels: pointermove also arrives with zero displacement, yet the ray still moves slightly. */
 export const DRAG_PIXEL_FLOOR = 1;
 
 /**
- * Запас на косую плоскость. Масштаб меряется один раз, в точке захвата, а по мере ухода
- * указателя к горизонту растёт: угол падения луча может упасть с прямого до принятой
- * границы скольжения (косинус 0,12), а это уже больше восьмикратного роста. Двенадцать
- * покрывают его вместе с ростом расстояния и всё ещё на три порядка меньше разрыва,
- * ради которого правило вводится.
+ * An allowance for an oblique plane. The scale is measured once, at the grab point, and grows as
+ * the pointer moves toward the horizon: the angle of incidence of the ray can drop from a right
+ * angle to the accepted grazing limit (cosine 0.12), which is already more than an eightfold
+ * growth. Twelve covers it together with the growth of the distance and is still three orders of
+ * magnitude below the jump for the sake of which the rule is introduced.
  */
 export const DRAG_SCALE_SLACK = 12;
 
-/** Ни один кадр не сдвигает точку больше, чем на эту долю радиуса сцены. */
+/** No frame moves the point by more than this fraction of the scene radius. */
 export const DRAG_RADIUS_CAP = 0.75;
 
-/** Сколько мира допустимо пройти за кадр при таком экранном смещении. */
+/** How much world may be covered in a frame at this screen displacement. */
 export function continuityBudget(screenDelta: number, limits: ContinuityLimits): number {
   return Math.min(
     limits.worldPerPixel * (screenDelta + DRAG_PIXEL_FLOOR) * DRAG_SCALE_SLACK,
@@ -47,27 +48,27 @@ export function acceptsDelta(worldDelta: number, screenDelta: number, limits: Co
 }
 
 export interface RefitInput {
-  /** Кадр запрошен явно: новая сцена, загруженный документ, кнопка вида. */
+  /** The frame was requested explicitly: a new scene, a loaded document, a view button. */
   requested: boolean;
-  /** Текущий радиус сцены и радиус, под который камера подбиралась в прошлый раз. */
+  /** The current scene radius and the radius the camera was last fitted to. */
   sceneRadius: number;
   fittedRadius: number;
-  /** Идёт ли сейчас перенос точки. */
+  /** Whether a point is being dragged right now. */
   dragging: boolean;
 }
 
-/** Насколько сцена должна вырасти или сжаться, чтобы кадр стоило подбирать заново. */
+/** How much the scene must grow or shrink for the frame to be worth refitting. */
 export const REFIT_GROWTH = 1.35;
 export const REFIT_SHRINK = 0.7;
 
 export type RefitDecision = 'now' | 'later' | 'no';
 
 /**
- * Двигать ли камеру.
+ * Whether to move the camera.
  *
- * Пока точку тащат — никогда: перенос считается в том же кадре, в котором начался,
- * а камера, подстроившаяся под выросшую фигуру, сама разгоняет то движение, из-за
- * которого фигура и выросла. Отложенный кадр не теряется — он случится на отпускании.
+ * While a point is being dragged — never: the drag is computed in the same frame in which it
+ * began, and a camera that adjusts to the grown figure itself accelerates the very movement that
+ * made the figure grow. A deferred frame is not lost — it happens on release.
  */
 export function refitDecision({ requested, sceneRadius, fittedRadius, dragging }: RefitInput): RefitDecision {
   const ratio = fittedRadius > 0 ? sceneRadius / fittedRadius : Infinity;
@@ -76,23 +77,23 @@ export function refitDecision({ requested, sceneRadius, fittedRadius, dragging }
 }
 
 export interface GrabGeometry {
-  /** Расстояние от камеры до точки захвата. */
+  /** Distance from the camera to the grab point. */
   distance: number;
-  /** Косинус угла между лучом и нормалью поверхности сноса. */
+  /** Cosine of the angle between the ray and the normal of the drag surface. */
   cosIncidence: number;
-  /** Вертикальное поле зрения камеры, в радианах. */
+  /** The camera's vertical field of view, in radians. */
   fov: number;
-  /** Высота канваса в CSS-пикселях. */
+  /** The canvas height in CSS pixels. */
   height: number;
 }
 
 /**
- * Сколько мира приходится на один экранный пиксель у точки захвата.
+ * How much world falls on one screen pixel at the grab point.
  *
- * Сдвиг указателя на пиксель поворачивает луч на `2·tg(fov/2)/height` радиан; на
- * расстоянии `distance` это даёт такую же дугу в мире. Косой луч растягивает её вдоль
- * поверхности сноса — отсюда деление на косинус угла падения. Скользящий луч сюда не
- * доходит: такой жест отвергается раньше, поэтому знаменатель ограничен снизу.
+ * A one-pixel pointer shift turns the ray by `2·tg(fov/2)/height` radians; at distance
+ * `distance` that gives the same arc in the world. An oblique ray stretches it along the drag
+ * surface — hence the division by the cosine of the angle of incidence. A grazing ray does not
+ * reach this point: such a gesture is rejected earlier, so the denominator is bounded below.
  */
 export function worldPerPixelAt({ distance, cosIncidence, fov, height }: GrabGeometry): number {
   if (height <= 0) return Infinity;

@@ -253,7 +253,7 @@ describe('the wording and the refusals come from the planners', () => {
     expect(again?.hint).toContain('уже построено');
   });
 
-  it('a projection is the definition the «+ Добавить объект» form writes, and is built once', () => {
+  it('a projection is the definition the “+ Add an object” form writes, and is built once', () => {
     const state = cube();
     const faces = facesOf(state);
     const pair: SceneObjectSelection[] = [
@@ -356,7 +356,7 @@ describe('the parallel sections', () => {
     return action.effect.actions.reduce(reducer, state);
   }
 
-  it('two points and a line build «через K и L ∥ SC» in the order they were named', () => {
+  it('two points and a line build “through K and L ∥ SC” in the order they were named', () => {
     const state = cube();
     const built = press(state, [...points(state, 'A', 'C'), edge(state, 'B', 'B1')], 'section-parallel-line');
     expect(built.scene.sections).toHaveLength(1);

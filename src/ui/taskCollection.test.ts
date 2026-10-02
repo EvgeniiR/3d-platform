@@ -1,15 +1,37 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { envelopeDocument, type DocumentState } from '../app/document';
 import { createInitialState, reducer, toDocumentState } from '../app/store';
 import { LIBRARY, libraryStatementText } from '../tasks/library';
-import { documentStatement, filterSceneCollection, searchKey } from './taskCollection';
+import { setAppLocale } from '../i18n/locale';
+import { documentStatement, filterSceneCollection, collectionSearchMatches, searchKey } from './taskCollection';
 
 function document(index: number): DocumentState {
   const initial = toDocumentState(createInitialState());
   return { ...initial, documentId: `lesson-${index}`, scene: { ...initial.scene, title: `Lesson ${index}` }, statement: { mode: 'plain', text: `Surface point ${index}`, edited: true } };
 }
 
+afterEach(() => setAppLocale('ru'));
+
 describe('task collection search', () => {
+  it('matches English names for a cuboid while preserving source text and specific prism queries', () => {
+    setAppLocale('en');
+    const names = ['cuboid', 'rectangular prism', 'rectangular cuboid', 'cuboids', 'rectangular prisms', 'rectangular cuboids'];
+    for (const name of names) for (const query of names) {
+      const text = `Teacher’s ${name} ABCD`;
+      expect(collectionSearchMatches(text, `  ${query.toUpperCase()}  ABCD`)).toBe(true);
+      expect(text).toBe(`Teacher’s ${name} ABCD`);
+    }
+    expect(collectionSearchMatches('A triangular prism', 'rectangular prism')).toBe(false);
+    expect(collectionSearchMatches('A cuboid', 'triangular prism')).toBe(false);
+    const authored = document(0);
+    authored.statement = { mode: 'plain', text: 'A rectangular prism ABCD', edited: true };
+    const before = JSON.stringify(authored);
+    expect(filterSceneCollection([envelopeDocument(authored)], 'cuboid ABCD', 'newest')).toHaveLength(1);
+    expect(JSON.stringify(authored)).toBe(before);
+    setAppLocale('ru');
+    expect(collectionSearchMatches('A rectangular prism', 'cuboid')).toBe(false);
+    expect(collectionSearchMatches('Прямоугольный параллелепипед', 'ПАРАЛЛЕЛЕПИПЕД')).toBe(true);
+  });
   it('finds every saved scene across a collection larger than the first repository page', () => {
     const items = Array.from({ length: 90 }, (_, index) => envelopeDocument(document(index)));
     for (let index = 0; index < 90; index += 1) {

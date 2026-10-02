@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { type ReactNode, useState } from 'react';
 import { Button } from './atoms';
 import { Modal } from './Modals';
@@ -22,18 +23,18 @@ export function useHelpWelcome(): [boolean, () => void] {
  * start it. The route of steps, the isolation of the practice document and its lifetime
  * belong to the introduction itself and to the Help overview — the card is only shown on
  * an empty board, where there is no work to reassure anyone about. Focus stays on the
- * dialog so that the first thing the teacher sees highlighted is not «Пропустить».
+ * dialog so that the first thing the teacher sees highlighted is not “Skip”.
  */
 export function HelpWelcome({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }): ReactNode {
-  return <Modal title="Знакомство с площадкой" className="modal--welcome" onClose={onDismiss} closeText="Пропустить" initialFocus="dialog">
+  return <Modal title={tr("Знакомство с площадкой")} className="modal--welcome" onClose={onDismiss} closeText={tr("Пропустить")} initialFocus="dialog">
     <div className="welcome-layout">
-      <figure><span className="welcome-visual-label">Вот что вы построите</span><IntroDrawing /><figcaption><span aria-hidden="true" />Сечение AMD₁ по следу секущей плоскости</figcaption></figure>
-      <div className="welcome-copy"><p className="welcome-eyebrow">Стереометрия · 10–11 класс</p>
-        <h3>Покажем, как здесь<br />всё устроено</h3>
-        <p className="welcome-lead">Постройте сечение параллелепипеда так, как его строят у доски, рассмотрите его на развёртке и на плоском чертеже, оформите вид для класса. В конце — готовая задача из задачника с решением по шагам и скрытым ответом. Подсказки ведут шаг за шагом.</p>
-        <p className="welcome-meta">Около 10 минут · Без ввода с клавиатуры</p>
-        <Button variant="primary" onClick={onOpen}>Начать знакомство</Button>
-        <p className="welcome-later">К знакомству можно вернуться в любой момент — кнопка «Справка» вверху.</p>
+      <figure><span className="welcome-visual-label">{tr("Вот что вы построите")}</span><IntroDrawing /><figcaption><span aria-hidden="true" />{tr("Сечение AMD₁ по следу секущей плоскости")}</figcaption></figure>
+      <div className="welcome-copy"><p className="welcome-eyebrow">{tr("Стереометрия · 10–11 класс")}</p>
+        <h3>{tr("Покажем, как здесь")}<br />{tr("всё устроено")}</h3>
+        <p className="welcome-lead">{tr("Постройте сечение параллелепипеда так, как его строят у доски, рассмотрите его на развёртке и на плоском чертеже, оформите вид для класса. В конце — готовая задача из задачника с решением по шагам и скрытым ответом. Подсказки ведут шаг за шагом.")}</p>
+        <p className="welcome-meta">{tr("Около 10 минут · Без ввода с клавиатуры")}</p>
+        <Button variant="primary" onClick={onOpen}>{tr("Начать знакомство")}</Button>
+        <p className="welcome-later">{tr("К знакомству можно вернуться в любой момент — кнопка «Справка» вверху.")}</p>
       </div>
     </div>
   </Modal>;

@@ -18,7 +18,7 @@ function documentName(shown: string): string {
 async function faceOfCircle(page: Page): Promise<string[]> {
   const label = await page.getByLabel('Грань для окружности').locator('option').nth(1).textContent();
   const shown = (label ?? '').split('—')[0].trim().match(/[A-Z][₀-₉]*/g) ?? [];
-  if (shown.length !== 4) throw new Error(`Имя грани не разобрано: «${label}»`);
+  if (shown.length !== 4) throw new Error(`Could not parse the face name: «${label}»`);
   return shown.map(documentName);
 }
 
@@ -371,9 +371,9 @@ test('while the request waits for a line, a press near the contact names the sid
   const chosen = page.locator('.column--left [data-inspects="several"] .several-inspector__objects li');
   for (const share of [0.2, 0.3, 0.4]) {
     await intersectCircleWithLine(page, along(from, to, share));
-    await expect(chosen, `доля ${share}`).toHaveCount(2);
+    await expect(chosen, `fraction ${share}`).toHaveCount(2);
     await expect(chosen.nth(0)).toContainText('окружность');
-    await expect(chosen.nth(1), `доля ${share}`).not.toContainText('окружность');
+    await expect(chosen.nth(1), `fraction ${share}`).not.toContainText('окружность');
   }
 });
 

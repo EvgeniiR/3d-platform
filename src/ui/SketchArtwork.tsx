@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The pure drawing of a `Sketch`: blobs, lines with their tick marks, points, and labels
  * — the same warm "pencil" markup for every place that shows a sketch, whether that
@@ -33,9 +34,9 @@ export { SKETCH_UNIT } from './sketchGeometry';
 type Pt2 = [number, number];
 
 /**
- * Ореол подписи, в координатах чертежа — обязательно инлайновое число, а не CSS:
- * `stroke-width` в стилях SVG-текста читается в пользовательских единицах чертежа, и
- * фиксированное «3px» там означало бы три единицы чертежа — во много раз больше подписи.
+ * The halo of a label, in the drawing's coordinates — it must be an inline number, not CSS:
+ * `stroke-width` in the styles of SVG text is read in the drawing's user units, and a fixed
+ * «3px» there would mean three drawing units — many times larger than the label.
  */
 export const SKETCH_HALO = SKETCH_UNIT * 0.16;
 
@@ -576,9 +577,7 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
                     fontSize={SKETCH_UNIT * 0.85}
                     strokeWidth={SKETCH_HALO}
                     dominantBaseline="middle"
-                  >
-                    надпись…
-                  </text>
+                  >{tr("надпись…")}</text>
                 </>
               ) : (
                 <text

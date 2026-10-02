@@ -1,25 +1,27 @@
 /**
- * Хранилище документов: сцены и account draft в одной таблице с дискриминатором `kind`.
+ * The document store: scenes and the account draft in one table with the discriminator `kind`.
  *
- * Здесь живёт механизм, ради которого затевалась миграция, — **условная запись по `seq`**.
+ * What lives here is the mechanism for the sake of which the migration was undertaken — the
+ * **conditional write by `seq`**.
  *
- * `seq` — счётчик изменений библиотеки пользователя (`users.doc_seq`). Каждая запись
- * двигает его в той же транзакции и запоминает новое значение в строке. Одно число решает
- * две задачи: ETag строки (`If-Match`) и курсор инкрементального pull (`?since=`). Запись
- * в другую сцену двигает счётчик пользователя, но `seq` этой строки не трогает, поэтому
- * ложных `409` не возникает.
+ * `seq` is the change counter of a user's library (`users.doc_seq`). Every write advances it
+ * in the same transaction and remembers the new value in the row. One number solves two
+ * tasks: the row's ETag (`If-Match`) and the cursor of the incremental pull (`?since=`). A
+ * write to another scene advances the user's counter but does not touch this row's `seq`, so
+ * no false `409` arises.
  *
- * Транзакция записи открывается блокировкой строки пользователя (`select … for update`).
- * Это делает инкремент счётчика, проверку предусловия, проверку квоты и саму запись одним
- * неделимым шагом: без блокировки две одновременные записи одного человека прочитали бы
- * одно и то же состояние и обе решили бы, что квота не исчерпана. Плата — сериализация
- * записей **одного** пользователя, что для площадки, где пишет один учитель со своих
- * устройств, ничего не стоит. Условие `where seq = $n` при этом остаётся на месте: оно
- * арбитр предусловия, а не оптимизация, и должно работать, даже если блокировка исчезнет.
+ * The write transaction opens with a lock on the user's row (`select … for update`). That
+ * makes the counter increment, the precondition check, the quota check and the write itself
+ * one indivisible step: without the lock two simultaneous writes of one person would read the
+ * same state and both decide that the quota is not exhausted. The price is the serialization
+ * of writes of **one** user, which costs nothing for a platform where one teacher writes from
+ * their devices. The condition `where seq = $n` nevertheless stays in place: it is the
+ * arbiter of the precondition, not an optimization, and must work even if the lock disappears.
  *
- * Удаление строку не убирает: `payload` вычищается, ставится `deleted_at`, двигается
- * `seq`. Без tombstone инкрементальный pull не смог бы отличить «удалено на другом
- * устройстве» от «не менялось», и удаление осталось бы выводом из неполноты ответа.
+ * Deletion does not remove the row: `payload` is cleared, `deleted_at` is set, `seq` is
+ * advanced. Without a tombstone the incremental pull could not tell "deleted on another
+ * device" from "unchanged", and deletion would remain a conclusion from the incompleteness of
+ * the response.
  */
 
 import { utf8ByteSize } from '../../src/app/cloudLimits';
@@ -31,7 +33,7 @@ import type { DocumentRecord } from './record';
 
 export type DocumentKind = 'scene' | 'draft';
 
-/** Строка `documents` в том виде, в каком её читает сервер. */
+/** A `documents` row as the server reads it. */
 export interface StoredDocument {
   readonly documentId: string;
   readonly seq: number;
@@ -41,11 +43,11 @@ export interface StoredDocument {
   readonly updatedAt: string;
   readonly source: string;
   readonly title: string;
-  /** У tombstone содержимого нет: место освобождается сразу. */
+  /** A tombstone has no content: the space is freed at once. */
   readonly payload: string | null;
 }
 
-/** Запись документа в ответе — те же поля, что и в запросе; `seq` идёт рядом, а не внутри. */
+/** A document record in a response — the same fields as in the request; `seq` goes alongside, not inside. */
 export interface DocumentBody {
   readonly documentId: string;
   readonly revision: number;
@@ -112,23 +114,23 @@ export function documentBody(row: StoredDocument): DocumentBody | null {
     updatedAt: row.updatedAt,
     source: row.source,
     title: row.title,
-    // Строка в базе — каноническая запись, которую сделал сам сервер после `parseDocument`.
+    // The row in the database is the canonical record made by the server itself after `parseDocument`.
     payload: JSON.parse(row.payload),
   };
 }
 
 /**
- * Повтор той же операции после потерянного ответа.
+ * A repeat of the same operation after a lost response.
  *
- * `CloudSync.push` снимает операцию с очереди только после ответа сервера и вне `try`
- * (`cloud.ts:199`), поэтому обрыв **после** успешной записи гарантированно приводит к
- * повторной отправке той же операции со старым `If-Match`. Без этого сравнения такой
- * повтор давал бы `409`, а по матрице `409` — `acceptAsCopy`, то есть вторую копию работы
- * учителя из-за одного потерянного пакета.
+ * `CloudSync.push` takes an operation off the queue only after the server's response and
+ * outside `try` (`cloud.ts:199`), so a break **after** a successful write guarantees a
+ * resend of the same operation with the old `If-Match`. Without this comparison such a repeat
+ * would give `409`, and by the matrix `409` is `acceptAsCopy`, that is a second copy of the
+ * teacher's work because of one lost packet.
  *
- * Сравниваются ровно четыре поля контракта: `documentId`, `revision`, `updatedAt` и
- * `payload`. Первые три отсекают почти всё за копейки, а `payload` — сравнение двух
- * канонических записей, которое доходит до конца только когда они и правда совпадают.
+ * Exactly four contract fields are compared: `documentId`, `revision`, `updatedAt` and
+ * `payload`. The first three cut off almost everything for pennies, while `payload` is a
+ * comparison of two canonical records that goes to the end only when they really match.
  */
 function isSameWrite(current: StoredDocument, record: DocumentRecord): boolean {
   return current.documentId === record.documentId
@@ -151,38 +153,38 @@ function conflictWith(current: StoredDocument, kind: DocumentKind): ApiError {
   return conflict(message, { seq: current.seq, deleted: current.deleted, document: body });
 }
 
-/** Строки нет вовсе, а клиент прислал `If-Match`: его курсор устарел или базу восстановили. */
+/** There is no row at all, yet the client sent `If-Match`: its cursor is stale or the database was restored. */
 function conflictAbsent(): ApiError {
   return conflict('Работы больше нет в облаке. Она сохранена локально и будет отправлена заново.', null);
 }
 
 /**
- * Открывает транзакцию записи и отдаёт текущее значение счётчика. Блокировка держится до
- * конца транзакции: с этого момента никто другой не пишет документы этого пользователя.
+ * Opens the write transaction and returns the current value of the counter. The lock is held
+ * until the end of the transaction: from this moment nobody else writes this user's documents.
  */
 async function lockUser(tx: Queryable, userId: string): Promise<number> {
   const found = await tx.query<{ doc_seq: number }>('select doc_seq from users where id = $1 for update', [userId]);
   const row = found.rows[0];
-  // Сессия ссылается на существующего пользователя внешним ключом, поэтому это
-  // недостижимое состояние, а не отказ, о котором должен узнать учитель.
-  if (!row) throw new Error(`сессия ссылается на несуществующего пользователя ${userId}`);
+  // The session refers to an existing user through a foreign key, so this is an unreachable
+  // state, not a refusal the teacher should learn about.
+  if (!row) throw new Error(`session refers to a nonexistent user ${userId}`);
   return row.doc_seq;
 }
 
-/** Инкремент счётчика — в той же транзакции, что и запись строки. */
+/** The counter increment — in the same transaction as the row write. */
 async function nextSeq(tx: Queryable, userId: string): Promise<number> {
   const updated = await tx.query<{ doc_seq: number }>(
     'update users set doc_seq = doc_seq + 1 where id = $1 returning doc_seq',
     [userId],
   );
   const row = updated.rows[0];
-  if (!row) throw new Error(`не удалось сдвинуть счётчик изменений пользователя ${userId}`);
+  if (!row) throw new Error(`could not advance the user's change counter ${userId}`);
   return row.doc_seq;
 }
 
 /**
- * Текущая строка. Для сцены адресуется идентификатором, для draft — самим фактом
- * `kind = 'draft'`: draft ровно один на пользователя, и его `documentId` меняется.
+ * The current row. A scene is addressed by its identifier, the draft by the very fact of
+ * `kind = 'draft'`: there is exactly one draft per user, and its `documentId` changes.
  */
 async function readRow(
   tx: Queryable,
@@ -218,7 +220,7 @@ async function insertRow(
   );
 }
 
-/** Условная запись: `rowCount === 0` и есть «предусловие не выполнено». */
+/** A conditional write: `rowCount === 0` is exactly "precondition not met". */
 async function updateRow(
   tx: Queryable,
   userId: string,
@@ -239,9 +241,9 @@ async function updateRow(
 }
 
 /**
- * Квоты считаются по живым строкам `documents` — по тому, что учитель может удалить.
- * Байты публикаций сюда не входят: снять публикацию нельзя, и однажды они закрыли бы
- * человеку сохранение сцен навсегда.
+ * Quotas are counted over the live `documents` rows — over what the teacher can delete. The
+ * bytes of publications are not included: a publication cannot be withdrawn, and they would
+ * one day shut a person's saving of scenes for good.
  */
 async function assertQuota(
   tx: Queryable,
@@ -257,7 +259,7 @@ async function assertQuota(
     [userId],
   );
   const row = usage.rows[0];
-  if (!row) throw new Error('не удалось посчитать занятое место пользователя');
+  if (!row) throw new Error('could not count the space used by the user');
 
   const replaced = current !== null && !current.deleted;
   const scenes = row.scenes + (kind === 'scene' && !replaced ? 1 : 0);
@@ -275,22 +277,22 @@ export interface WriteOptions {
   readonly precondition: Precondition;
 }
 
-/** Запись сцены или draft. Успех — новый `seq` строки, расхождение — `409` с текущим состоянием. */
+/** Writing a scene or the draft. Success is the row's new `seq`, a mismatch is a `409` with the current state. */
 export function writeDocument(db: Database, options: WriteOptions): Promise<WriteOutcome> {
   const { userId, kind, record, precondition } = options;
   return db.transaction(async (tx) => {
     await lockUser(tx, userId);
     const current = await readRow(tx, userId, kind, kind === 'scene' ? record.documentId : undefined);
 
-    // Сравнение содержимого идёт **перед** выдачей `409`: повтор той же операции — это тот
-    // же факт, а не расхождение. Транзакция при этом ничего не пишет и счётчик не двигает.
+    // The content comparison goes **before** issuing a `409`: a repeat of the same operation is
+    // the same fact, not a mismatch. The transaction writes nothing and does not advance the counter.
     if (current && !current.deleted && isSameWrite(current, record)) {
       return { documentId: current.documentId, seq: current.seq };
     }
 
     if (precondition.kind === 'create') {
-      // Tombstone — не отсутствие строки, а зафиксированное удаление: воскресить им сцену
-      // нельзя, иначе решение «удаление побеждает» обходилось бы одним заголовком.
+      // A tombstone is not the absence of a row but a recorded deletion: a scene cannot be
+      // resurrected with it, otherwise the decision "deletion wins" would be bypassed by one header.
       if (current) throw conflictWith(current, kind);
     } else if (!current) {
       throw conflictAbsent();
@@ -304,18 +306,18 @@ export function writeDocument(db: Database, options: WriteOptions): Promise<Writ
     if (!current) {
       await insertRow(tx, userId, kind, seq, record);
     } else if (current.documentId !== record.documentId) {
-      // Замена draft: `documentId` входит в первичный ключ, поэтому это удаление старой
-      // строки и вставка новой — в одной транзакции и с одним инкрементом `seq`.
-      // Промежуточного состояния, в котором живого draft нет или их два, не существует;
-      // единственность держит частичный индекс `documents_one_draft`. Tombstone здесь не
-      // создаётся: draft не участвует в инкрементальном списке.
+      // Replacing the draft: `documentId` is part of the primary key, so this is the deletion
+      // of the old row and the insertion of a new one — in one transaction and with one `seq`
+      // increment. An intermediate state in which there is no live draft or there are two does
+      // not exist; uniqueness is held by the partial index `documents_one_draft`. No tombstone
+      // is created here: the draft does not take part in the incremental list.
       await tx.query('delete from documents where user_id = $1 and kind = $2 and document_id = $3', [
         userId, kind, current.documentId,
       ]);
       await insertRow(tx, userId, kind, seq, record);
     } else if (await updateRow(tx, userId, kind, seq, record, current.seq) === 0) {
-      // Под блокировкой пользователя недостижимо: строку только что прочитали в этой же
-      // транзакции. Ветка оставлена потому, что арбитр предусловия — условие `where`.
+      // Unreachable under the user lock: the row was just read in this same transaction. The
+      // branch is kept because the arbiter of the precondition is the `where` condition.
       throw conflictWith(current, kind);
     }
 
@@ -330,8 +332,8 @@ export interface DeleteOptions {
 }
 
 /**
- * Удаление сцены. Идемпотентно: повторное удаление даёт `200` с текущим `seq`, а `404`
- * здесь не бывает вовсе — потерянный ответ не должен превращаться в конфликт.
+ * Deleting a scene. Idempotent: a repeated deletion gives `200` with the current `seq`, and
+ * `404` does not occur here at all — a lost response must not turn into a conflict.
  */
 export function deleteScene(db: Database, options: DeleteOptions): Promise<WriteOutcome> {
   const { userId, documentId, seq: expected } = options;
@@ -339,11 +341,11 @@ export function deleteScene(db: Database, options: DeleteOptions): Promise<Write
     const userSeq = await lockUser(tx, userId);
     const current = await readRow(tx, userId, 'scene', documentId);
 
-    // Строки не было никогда: удалять нечего, и это не повод для отказа.
+    // The row never existed: there is nothing to delete, and that is no reason for a refusal.
     if (!current) return { documentId, seq: userSeq };
-    // Повтор удаления — тот же факт, независимо от предъявленного `If-Match`.
+    // A repeated deletion is the same fact, regardless of the `If-Match` presented.
     if (current.deleted) return { documentId, seq: current.seq };
-    // Единственный `409` этого эндпоинта: строка жива и её изменили на другом устройстве.
+    // The only `409` of this endpoint: the row is alive and was changed on another device.
     if (current.seq !== expected) throw conflictWith(current, 'scene');
 
     const seq = await nextSeq(tx, userId);
@@ -358,39 +360,41 @@ export function deleteScene(db: Database, options: DeleteOptions): Promise<Write
 }
 
 /**
- * Инкрементальный список сцен.
+ * The incremental scene list.
  *
- * `since` — последний `seq`, целиком принятый устройством. Ответ `full` означает «это
- * полный список библиотеки»: только в этом случае клиент вправе считать отсутствие сцены
- * доказательством удаления.
+ * `since` is the last `seq` fully accepted by the device. A `full` response means "this is
+ * the complete list of the library": only in that case may the client treat the absence of a
+ * scene as proof of deletion.
  */
 export async function listScenes(db: Database, userId: string, since: number): Promise<SceneChanges> {
-  // Курсор читается **до** строк, а не после. В обратном порядке запись, случившаяся
-  // между двумя запросами, попала бы в курсор, но не в ответ, и устройство никогда бы о
-  // ней не узнало. Лишний повтор безвреден: приём идемпотентен, потеря — нет.
+  // The cursor is read **before** the rows, not after. In the reverse order a write that
+  // happened between the two queries would get into the cursor but not into the response, and
+  // the device would never learn of it. An extra repeat is harmless: acceptance is idempotent, loss is not.
   const found = await db.query<{ doc_seq: number; tombstones_collected_seq: number }>(
     'select doc_seq, tombstones_collected_seq from users where id = $1',
     [userId],
   );
   const row = found.rows[0];
-  if (!row) throw new Error(`сессия ссылается на несуществующего пользователя ${userId}`);
+  if (!row) throw new Error(`session refers to a nonexistent user ${userId}`);
   const cursor = row.doc_seq;
 
-  // Три причины ответить полным списком. Курсор `0` или отсутствует — устройство ничего не
-  // принимало. Курсор больше текущего `seq` — он из чужого аккаунта или база восстановлена
-  // из копии. Курсор старше горизонта сборки tombstone — записей об удалениях, которые
-  // этому устройству ещё предстоит узнать, уже не существует (`maintenance/tombstones.ts`),
-  // и `full: false` означал бы для него «ничего не удалялось» навсегда.
+  // Three reasons to answer with the full list. The cursor is `0` or absent — the device has
+  // accepted nothing. The cursor is greater than the current `seq` — it is from another
+  // account or the database was restored from a copy. The cursor is older than the tombstone
+  // collection horizon — the records of deletions that this device still has to learn about no
+  // longer exist (`maintenance/tombstones.ts`), and `full: false` would mean "nothing was
+  // deleted" for it forever.
   let full = since <= 0 || since > cursor || since < row.tombstones_collected_seq;
   let rows = await readChanges(db, userId, since, full);
 
   if (!full) {
-    // Горизонт перечитывается **после** строк. Сборщик работает параллельно запросам, и
-    // между чтением отметки и чтением строк он мог собрать ровно тот tombstone, о котором
-    // этому устройству следовало узнать: первое чтение сказало бы «горизонт не мешает», а
-    // выборка уже не нашла бы записи. Повторное чтение это ловит — сборщик удаляет строки
-    // и двигает отметку одной транзакцией, поэтому пропавшая строка гарантированно
-    // означает уже видимую отметку. Цена — один запрос по первичному ключу.
+    // The horizon is re-read **after** the rows. The collector works in parallel with requests,
+    // and between reading the mark and reading the rows it could have collected exactly the
+    // tombstone that this device should have learned about: the first read would have said "the
+    // horizon is no obstacle", and the selection would no longer have found the record. The
+    // repeated read catches this — the collector deletes rows and advances the mark in one
+    // transaction, so a vanished row guarantees an already visible mark. The price is one
+    // primary-key query.
     const after = await db.query<{ tombstones_collected_seq: number }>(
       'select tombstones_collected_seq from users where id = $1',
       [userId],
@@ -406,14 +410,14 @@ export async function listScenes(db: Database, userId: string, since: number): P
   for (const raw of rows.rows) {
     const stored = toStored(raw);
     const body = documentBody(stored);
-    // Удаление — явный факт, а не вывод из отсутствия в списке.
+    // Deletion is an explicit fact, not a conclusion from absence in the list.
     if (!body) deleted.push({ seq: stored.seq, documentId: stored.documentId });
     else changes.push({ seq: stored.seq, ...body });
   }
   return { seq: cursor, full, changes, deleted };
 }
 
-/** Выборка ответа: полный список живых сцен либо всё, что изменилось после курсора. */
+/** The response selection: the full list of live scenes or everything that changed after the cursor. */
 function readChanges(
   db: Database,
   userId: string,
@@ -433,7 +437,7 @@ function readChanges(
     );
 }
 
-/** Account draft — один документ на пользователя; `seq` здесь принадлежит строке. */
+/** The account draft — one document per user; `seq` here belongs to the row. */
 export async function readDraft(
   db: Database,
   userId: string,

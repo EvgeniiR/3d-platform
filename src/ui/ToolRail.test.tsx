@@ -2,8 +2,7 @@
 
 /**
  * The rail's names, checked over every button of every view in every rail state rather
- * than over one example. The defect this replaces lived in a single tool («Линия /
- * ломаная», announced as «Построить линию»), and one example would have been just as
+ * than over one example. The defect this replaces lived in a single tool (“Line / polyline”, announced as “Construct a line”), and one example would have been just as
  * likely to pick a healthy neighbour: the parameter here is the tool and the state, so
  * the sweep is over the tools and the states.
  */

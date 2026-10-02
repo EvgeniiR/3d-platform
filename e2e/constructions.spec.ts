@@ -4,7 +4,7 @@ import { chooseMethod, clickScene, findPointSpot, openObjectCatalog, openTaskFie
 
 /**
  * The construction tasks: the answer is the construction itself, and only the press
- * «Построить … на чертеже» puts it on the drawing, as one step of the history.
+ * “Construct … in the drawing” puts it on the drawing, as one step of the history.
  */
 
 test.beforeEach(async ({ page }) => {

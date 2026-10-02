@@ -238,7 +238,7 @@ function scenesMarkup(override: {
   );
 }
 
-/** Какая вкладка встречает учителя: у неё `aria-selected="true"`. */
+/** Which tab greets the teacher: it has `aria-selected="true"`. */
 function openTab(markup: string): 'mine' | 'library' {
   const mine = /aria-selected="true"[^>]*>\s*Сохранённые сцены/.test(markup)
     || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые сцены/.test(markup);

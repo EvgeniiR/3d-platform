@@ -1,5 +1,6 @@
+import { tr } from '../i18n/messages';
 /**
- * «Вид сечения»: the kind of a section polygon, argued from the exact coordinates of its
+ * “Shape of the section”: the kind of a section polygon, argued from the exact coordinates of its
  * corners.
  *
  * The polygon is the one the section task builds — by the coordinate method or by the trace
@@ -19,9 +20,9 @@ import type { SectionResult } from '../geometry/section';
 import type { Cue, Pt, SolutionStep } from './types';
 
 export interface SectionKindSolution {
-  /** «Стороны сечения» and «Вид сечения». */
+  /** Side comparisons followed by the classification argument. */
   steps: SolutionStep[];
-  /** «Сечение KLMN — равнобедренная трапеция». */
+  /** “Section KLMN is an isosceles trapezoid”. */
   answerText: string;
   /** The facts that decide the name; the name itself when nothing but the name is true. */
   answerTex: string;
@@ -49,16 +50,42 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
   const region = abbreviatedLabel(labels.map((label) => label.display));
   const regionTex = abbreviatedName(labels.map((label) => label.tex));
 
-  const sides: SolutionStep = {
-    id: 'section-sides',
-    title: 'Стороны сечения',
-    lines: polygon.flatMap((_, i) => [
+  // A triangle is one comparison. Larger polygons are read by opposing pairs;
+  // without opposite sides, compare equal lengths and keep unmatched sides separate.
+  const groups: number[][] = [];
+  if (n === 3) groups.push([0, 1, 2]);
+  else if (n % 2 === 0) {
+    for (let i = 0; i < n / 2; i++) groups.push([i, i + n / 2]);
+  } else {
+    const pending = new Set(polygon.map((_, i) => i));
+    for (const i of pending) {
+      pending.delete(i);
+      const equal = [...pending].find(j => radEq(square(i), square(j)));
+      groups.push(equal === undefined ? [i] : [i, equal]);
+      if (equal !== undefined) pending.delete(equal);
+    }
+  }
+  const sideDisplay = (i: number) => `${labels[i].display}${labels[(i + 1) % n].display}`;
+  const sides: SolutionStep[] = groups.map((indices, index) => ({
+    id: index === 0 ? 'section-sides' : `section-sides-${index + 1}`,
+    title: n === 3 ? tr("Стороны сечения") : indices.length === 1
+      ? tr('Сторона {{0}}', [sideDisplay(indices[0])])
+      : tr('Стороны {{0}} и {{1}}', indices.map(sideDisplay)),
+    lines: indices.flatMap(i => [
       `\\overrightarrow{${sideName(i)}}=${vecToTex(side(i))}`,
       `${sideName(i)}^2=${radToTex(square(i))}`,
     ]),
-    note: `Вершины сечения известны точно. Найдём векторы сторон сечения ${region} и квадраты их длин: по ним проверяются параллельность, равенство и перпендикулярность сторон.`,
-    cues,
-  };
+    note: n === 3
+      ? tr("Вершины сечения известны точно. Найдём векторы сторон сечения {{0}} и квадраты их длин: по ним проверяются параллельность, равенство и перпендикулярность сторон.", [region])
+      : tr('Вектор стороны — разность координат её концов; квадрат длины — сумма квадратов компонент. {{0}}', [indices.length === 1
+        ? tr('Сохраняем результат для сравнения со сторонами других групп.')
+        : n % 2 === 0 ? tr('Сравниваем стороны, расположенные напротив друг друга при обходе сечения.')
+          : tr('Полученные квадраты длин равны, значит, равны и стороны.')]),
+    cues: n === 3 ? cues : [{ ...polygonCue, color: 'aux', filled: false }, ...indices.flatMap((i, pairIndex): Cue[] => [
+      { kind: 'segment', from: polygon[i], to: polygon[(i + 1) % n], color: pairIndex === 0 ? 'a' : 'b', label: sideDisplay(i) },
+      ...[i, (i + 1) % n].map(vertex => ({ kind: 'point' as const, at: polygon[vertex], label: labels[vertex].display, color: 'result' as const })),
+    ])],
+  }));
 
   /** The proportion of the second parallel side to the first: the sides are parallel exactly when it exists. */
   const parallelLine = ([i, j]: [number, number]): string =>
@@ -84,20 +111,20 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
     case 'equilateral-triangle':
       lines.push(equalSquares([0, 1, 2]));
       answerTex = `${sideName(0)}=${sideName(1)}=${sideName(2)}`;
-      note = 'Все три стороны равны, значит, треугольник равносторонний.';
+      note = tr("Все три стороны равны, значит, треугольник равносторонний.");
       break;
     case 'isosceles-right-triangle': {
       const c = kind.rightAngles[0];
       lines.push(equalSquares([prev(c), c]), ...perpendicular(c));
       answerTex = `${sideName(prev(c))}=${sideName(c)},\\ ${angleName(c)}=90^\\circ`;
-      note = 'Две стороны равны, а угол между ними прямой: треугольник равнобедренный и прямоугольный.';
+      note = tr("Две стороны равны, а угол между ними прямой: треугольник равнобедренный и прямоугольный.");
       break;
     }
     case 'isosceles-triangle': {
       const [i, j] = pair(kind.equalSides[0]);
       lines.push(equalSquares([i, j]));
       answerTex = `${sideName(i)}=${sideName(j)}`;
-      note = `Две стороны равны, а третья от них отличается: треугольник равнобедренный, ${corner(apexOf([i, j]))} — его вершина.`;
+      note = tr("Две стороны равны, а третья от них отличается: треугольник равнобедренный, {{0}} — его вершина.", [corner(apexOf([i, j]))]);
       break;
     }
     case 'right-triangle': {
@@ -107,13 +134,13 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
       lines.push(...perpendicular(c),
         `${sideName(a)}^2+${sideName(c)}^2=${radToTex(square(a))}+${radToTex(square(c))}=${radToTex(radAdd(square(a), square(c)))}=${sideName(hypotenuse)}^2`);
       answerTex = `${angleName(c)}=90^\\circ`;
-      note = 'Скалярное произведение сторон при одной вершине равно нулю, сумма их квадратов равна квадрату третьей стороны: треугольник прямоугольный.';
+      note = tr("Скалярное произведение сторон при одной вершине равно нулю, сумма их квадратов равна квадрату третьей стороны: треугольник прямоугольный.");
       break;
     }
     case 'scalene-triangle':
       lines.push(...[0, 1, 2].map((c) => `\\overrightarrow{${sideName(prev(c))}}\\cdot\\overrightarrow{${sideName(c)}}=${radToTex(vDot(side(prev(c)), side(c)))}`));
       answerTex = regionTex;
-      note = 'Никакие две стороны не равны и ни один угол не прямой: треугольник разносторонний.';
+      note = tr("Никакие две стороны не равны и ни один угол не прямой: треугольник разносторонний.");
       break;
     case 'square':
     case 'rectangle':
@@ -132,10 +159,10 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
         answerTex += `,\\ ${angleName(kind.rightAngles[0])}=90^\\circ`;
       }
       note = {
-        square: 'Противоположные стороны параллельны, смежные равны и перпендикулярны: это квадрат.',
-        rectangle: 'Противоположные стороны параллельны, и один угол прямой: это прямоугольник.',
-        rhombus: 'Противоположные стороны параллельны, две смежные равны: это ромб.',
-        parallelogram: 'Обе пары противоположных сторон параллельны, а равенства смежных сторон и прямого угла нет: это параллелограмм.',
+        square: tr("Противоположные стороны параллельны, смежные равны и перпендикулярны: это квадрат."),
+        rectangle: tr("Противоположные стороны параллельны, и один угол прямой: это прямоугольник."),
+        rhombus: tr("Противоположные стороны параллельны, две смежные равны: это ромб."),
+        parallelogram: tr("Обе пары противоположных сторон параллельны, а равенства смежных сторон и прямого угла нет: это параллелограмм."),
       }[kind.code];
       break;
     }
@@ -149,24 +176,24 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
       if (kind.code === 'isosceles-trapezoid') {
         lines.push(equalSquares(legs), ...notParallel(legs[0], legs[1]));
         answerTex += `,\\ ${sideName(legs[0])}=${sideName(legs[1])}`;
-        note = 'Одна пара сторон параллельна (основания), боковые стороны не параллельны и равны: трапеция равнобедренная.';
+        note = tr("Одна пара сторон параллельна (основания), боковые стороны не параллельны и равны: трапеция равнобедренная.");
       } else if (kind.code === 'right-trapezoid') {
         // Consecutive sides of a trapezoid are always one base and one leg.
         const c = kind.rightAngles[0];
         lines.push(...notParallel(legs[0], legs[1]), ...perpendicular(c));
         answerTex += `,\\ ${angleName(c)}=90^\\circ`;
-        note = 'Одна пара сторон параллельна (основания), а боковая сторона перпендикулярна основанию: трапеция прямоугольная.';
+        note = tr("Одна пара сторон параллельна (основания), а боковая сторона перпендикулярна основанию: трапеция прямоугольная.");
       } else {
         lines.push(...notParallel(legs[0], legs[1]));
         answerTex += `,\\ ${sideName(legs[0])}\\nparallel ${sideName(legs[1])}`;
-        note = 'Ровно одна пара сторон параллельна, боковые стороны не равны и не перпендикулярны основанию: это трапеция.';
+        note = tr("Ровно одна пара сторон параллельна, боковые стороны не равны и не перпендикулярны основанию: это трапеция.");
       }
       break;
     }
     case 'quadrilateral':
       lines.push(...notParallel(0, 2), ...notParallel(1, 3));
       answerTex = regionTex;
-      note = 'Ни одна пара противоположных сторон не параллельна: это произвольный выпуклый четырёхугольник.';
+      note = tr("Ни одна пара противоположных сторон не параллельна: это произвольный выпуклый четырёхугольник.");
       break;
     case 'regular-polygon': {
       const diagonal = (i: number): string => `${corner(i)}${corner(i + 2)}`;
@@ -175,7 +202,7 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
         `${relationChain(polygon.map((_, i) => `${diagonal(i)}^2`), '=')}=${radToTex(vLenSq(vSub(polygon[2 % n], polygon[0])))}`,
       );
       answerTex = relationChain(polygon.map((_, i) => sideName(i)), '=');
-      note = 'Все стороны равны и все диагонали, соединяющие вершины через одну, равны: многоугольник правильный.';
+      note = tr("Все стороны равны и все диагонали, соединяющие вершины через одну, равны: многоугольник правильный.");
       break;
     }
     case 'polygon':
@@ -191,25 +218,25 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
             `${corner(0)}${corner(2)}^2=${radToTex(long(0))}\\ne ${radToTex(long(differing))}=${corner(differing)}${corner(differing + 2)}^2`);
         }
       }
-      note = `Правильным многоугольником сечение не является (стороны или диагонали через одну не равны): это просто ${polygonName(n)}.`;
+      note = tr("Правильным многоугольником сечение не является (стороны или диагонали через одну не равны): это просто {{0}}.", [polygonName(n)]);
       break;
   }
 
   const label = polygonKindLabel(kind);
   const decided: SolutionStep = {
     id: 'section-kind',
-    title: 'Вид сечения',
+    title: tr("Вид сечения"),
     lines,
-    note: `${note} Сечение ${region} — ${label}.`,
+    note: tr("{{0}} Сечение {{1}} — {{2}}.", [note, region, label]),
     cues,
   };
-  return { steps: [sides, decided], answerText: `Сечение ${region} — ${label}`, answerTex, cues };
+  return { steps: [...sides, decided], answerText: tr("Сечение {{0}} — {{1}}", [region, label]), answerTex, cues };
 }
 
 /** The answer of a constructed section, the same for every method: «Сечение ABKL — четырёхугольник». */
 export function constructedSection(polygon: readonly V3[], labels: readonly PolygonLabel[]): { answerText: string; answerTex: string } {
   return {
-    answerText: `Сечение ${abbreviatedLabel(labels.map((label) => label.display))} — ${polygonName(polygon.length)}`,
+    answerText: tr("Сечение {{0}} — {{1}}", [abbreviatedLabel(labels.map((label) => label.display)), polygonName(polygon.length)]),
     answerTex: abbreviatedName(labels.map((label) => label.tex)),
   };
 }
@@ -220,5 +247,5 @@ export function contactPlace(input: { faces?: readonly (readonly V3[])[]; allPoi
   const vertices = (input.faces ?? []).flat().filter((point, index, all) => all.findIndex((other) => vEq(point, other)) === index);
   const vertexLabels = sectionLabels(vertices, input.allPoints);
   const names = contact.map((point) => vertexLabels[vertices.findIndex((vertex) => vEq(vertex, point))].display).join('');
-  return section.kind === 'point' ? `в вершине ${names}` : `по ребру ${names}`;
+  return section.kind === 'point' ? tr("в вершине {{0}}", [names]) : tr("по ребру {{0}}", [names]);
 }

@@ -1,34 +1,34 @@
--- Содержимое публикаций хранится по адресу, а не по строке снимка.
+-- The content of publications is stored by address, not by the snapshot's row.
 --
--- Публикация неотзываема: ни `UPDATE`, ни `DELETE` у неё нет, поэтому объём `shares`
--- растёт монотонно и никогда не убывает. Типовой сценарий роста — опубликовал, заметил
--- опечатку, поправил, опубликовал снова: несколько снимков с полностью совпадающим телом.
--- Тело переезжает в отдельную таблицу с ключом `sha256` от канонической записи, а снимок
--- ссылается на него. Одинаковая сцена, опубликованная сколько угодно раз, занимает место
--- один раз, и это единственный источник роста, который убирается без отказа кому-либо.
+-- A publication is irrevocable: it has neither `UPDATE` nor `DELETE`, so the size of `shares`
+-- grows monotonically and never shrinks. The typical growth scenario is: published, noticed a
+-- typo, fixed it, published again — several snapshots with a completely identical body. The body
+-- moves to a separate table keyed by the `sha256` of the canonical record, and the snapshot
+-- refers to it. An identical scene published any number of times takes space once, and this is
+-- the only source of growth that is removed without failing anyone.
 --
--- Счётчика ссылок здесь нет намеренно. Считать было бы нечему: строки `shares` не
--- изменяются и не удаляются приложением вовсе, поэтому счётчик мог бы только расти, а
--- падать ему не с чего. Единственный путь, уносящий снимки, — каскад от `users`; после
--- него тело остаётся лежать без ссылок, и это правильное поведение, а не утечка: удаление
--- ничего в этой подсистеме не освобождает по построению. Если в фазе 5 понадобится уборка
--- по-настоящему осиротевших тел, она делается антиджойном к `shares` в момент запуска —
--- он всегда точен, в отличие от счётчика, который расходится молча.
+-- There is deliberately no reference counter here. There would be nothing to count: the
+-- `shares` rows are not changed or deleted by the application at all, so a counter could only
+-- grow and would have no reason to fall. The only path that carries snapshots away is the
+-- cascade from `users`; after it the body stays without references, and that is correct
+-- behaviour, not a leak: deletion frees nothing in this subsystem by construction. If in phase 5
+-- a cleanup of truly orphaned bodies is needed, it is done with an anti-join against `shares` at
+-- the moment of the run — it is always exact, unlike a counter, which diverges silently.
 
 create table share_payloads (
-  -- sha256 от канонической записи payload в UTF-8: адрес содержимого, а не суррогатный ключ.
+  -- The sha256 of the canonical payload record in UTF-8: the address of the content, not a surrogate key.
   payload_hash bytea primary key check (octet_length(payload_hash) = 32),
-  -- Предел повторяет `octet_length(payload)` первой миграции; связку держит тест
+  -- The limit repeats `octet_length(payload)` of the first migration; the link is held by the test
   -- `server/shares/sharePayloads.test.ts`.
   payload      text not null check (octet_length(payload) <= 1048576),
-  -- Когда это тело увидели впервые. Нужно наблюдению за диском в фазе 5: по нему видно,
-  -- сколько места добавили публикации за период.
+  -- When this body was first seen. Needed for disk monitoring in phase 5: it shows how much
+  -- space publications added over a period.
   created_at   timestamptz not null default now()
 );
 
--- Переезд существующих снимков. Триггер неизменяемости отключается на время переноса и
--- включается обратно в той же транзакции: снаружи миграции `shares` остаётся неизменяемой
--- в любой момент времени.
+-- Moving the existing snapshots. The immutability trigger is switched off for the duration of
+-- the transfer and switched back on in the same transaction: from outside the migration `shares`
+-- stays immutable at every moment.
 alter table shares disable trigger shares_no_update;
 
 alter table shares add column payload_hash bytea;
@@ -40,13 +40,13 @@ update shares set payload_hash = sha256(convert_to(payload, 'UTF8'));
 
 alter table shares
   alter column payload_hash set not null,
-  -- Без каскада и без `set null`: тело нельзя удалить, пока на него ссылается хоть одна
-  -- ссылка, отданная классу. Это то же обещание, что и отсутствие эндпоинта удаления,
-  -- только выраженное в схеме.
+  -- No cascade and no `set null`: a body cannot be deleted while at least one link handed to a
+  -- class refers to it. This is the same promise as the absence of a deletion endpoint, only
+  -- expressed in the schema.
   add constraint shares_payload foreign key (payload_hash) references share_payloads (payload_hash),
   drop column payload;
 
 alter table shares enable trigger shares_no_update;
 
--- Нужен уборке осиротевших тел (антиджойн) и вопросу «сколько снимков делят это тело».
+-- Needed by the cleanup of orphaned bodies (an anti-join) and by the question "how many snapshots share this body".
 create index shares_by_payload on shares (payload_hash);

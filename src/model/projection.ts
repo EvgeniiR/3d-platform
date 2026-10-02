@@ -1,15 +1,15 @@
 /**
- * Точная сторона выносного чертежа: что на нём можно подписать.
+ * The exact side of a projection drawing: what can be labelled on it.
  *
- * Раскладку чертежа считает `src/geometry/project.ts` в обычных числах — иначе орты
- * плоскости не построить. Но проекция, в отличие от развёртки, ещё и **сокращает**:
- * длина ребра сохраняется, только если ребро параллельно плоскости чертежа, угол —
- * только если обе его стороны ей параллельны. Подписать сокращённую длину настоящим
- * значением значило бы соврать, а приблизить — потерять то, ради чего площадка и
- * считает точно.
+ * The layout of the drawing is computed by `src/geometry/project.ts` in ordinary numbers —
+ * otherwise the unit vectors of the plane cannot be built. But a projection, unlike a net,
+ * also **foreshortens**: the length of an edge is preserved only if the edge is parallel to
+ * the drawing plane, and an angle only if both its sides are parallel to it. Labelling a
+ * foreshortened length with the true value would be a lie, and approximating it would lose
+ * what the platform computes exactly for.
  *
- * Поэтому решение «подписывать или нет» принимается здесь и точно: параллельность —
- * это равенство скалярного произведения нулю, а не сравнение с epsilon.
+ * So the decision "to label or not" is made here, and exactly: parallelism is the
+ * scalar product being equal to zero, not a comparison with epsilon.
  */
 
 import type { DrawingBase } from '../geometry/project';
@@ -28,7 +28,7 @@ import {
 } from '../math/vec3';
 import type { FigureGeometry } from './figure';
 
-/** Нормаль грани по первым трём невырожденным вершинам — как её берёт и раскладка. */
+/** The normal of a face from the first three non-degenerate vertices — as the layout takes it too. */
 function faceNormal(positions: readonly V3[]): V3 | null {
   if (positions.length < 3) return null;
   const base = vSub(positions[1], positions[0]);
@@ -40,9 +40,9 @@ function faceNormal(positions: readonly V3[]): V3 | null {
 }
 
 /**
- * Центр фигуры — тот же, что берёт раскладка: сперва по вершинам, потом по всем
- * точкам, потом по граням. Разойтись эти два счёта не имеют права: по центру
- * определяется направление взгляда, и подписи считались бы к другой плоскости.
+ * The centre of the figure — the same one the layout takes: first by the vertices, then by
+ * all points, then by the faces. These two computations have no right to diverge: the
+ * viewing direction is determined by the centre, and the labels would be computed for another plane.
  */
 function figureCentre(geometry: FigureGeometry): V3 | null {
   const vertices = geometry.points.filter((point) => point.role === 'vertex');
@@ -53,8 +53,8 @@ function figureCentre(geometry: FigureGeometry): V3 | null {
 }
 
 /**
- * Точная плоскость чертежа. Сторона нормали значения не имеет: расстояние берётся
- * по модулю, а параллельность и прямой угол от направления не зависят.
+ * The exact plane of the drawing. Which side the normal points to does not matter: the
+ * distance is taken by absolute value, and parallelism and a right angle do not depend on the direction.
  */
 export function projectionPlaneOf(geometry: FigureGeometry, base: DrawingBase): Plane | null {
   // A step's plane arrives exact: the solver derived it from the task, so the labels are
@@ -68,8 +68,8 @@ export function projectionPlaneOf(geometry: FigureGeometry, base: DrawingBase): 
     return vIsZero(normal) ? null : { point: point.position, normal };
   }
 
-  // Плоскость чертежа по телу подписывать нечем: у него нет ни грани, ни вершины,
-  // от которых считались бы истинные величины.
+  // For a drawing plane through a body there is nothing to label: it has neither a face nor
+  // a vertex from which the true values would be computed.
   if (base.kind !== 'face') return null;
   const wanted = [...base.ids].sort().join('|');
   const face = geometry.faces.find((candidate) => [...candidate.ids].sort().join('|') === wanted);
@@ -78,15 +78,15 @@ export function projectionPlaneOf(geometry: FigureGeometry, base: DrawingBase): 
   return normal ? { point: face.positions[0], normal } : null;
 }
 
-/** Подписи чертежа: всё, что можно сказать про фигуру точно. */
+/** The labels of the drawing: everything that can be said about the figure exactly. */
 export interface ProjectionLabels {
-  /** Расстояние от точки до плоскости чертежа; null — точка лежит в ней. */
+  /** The distance from a point to the drawing plane; null — the point lies in it. */
   heightOf(id: string): string | null;
-  /** Сохраняет ли чертёж длину этого отрезка: отрезок параллелен плоскости. */
+  /** Whether the drawing preserves the length of this segment: the segment is parallel to the plane. */
   undistorted(a: string, b: string): boolean;
-  /** Виден ли угол при вершине прямым — и прямой ли он на самом деле. */
+  /** Whether the angle at a vertex is shown as right — and whether it really is right. */
   rightAngle(vertex: string, a: string, b: string): boolean;
-  /** Табличный угол при вершине — «60°»; null, если он не табличный, прямой или сокращён. */
+  /** The tabular angle at a vertex — «60°»; null if it is not tabular, is right, or is foreshortened. */
   angleText(vertex: string, a: string, b: string): string | null;
 }
 
@@ -105,7 +105,7 @@ export function projectionLabels(
     if (!o || !u || !v) return null;
     return [vSub(u, o), vSub(v, o)];
   };
-  /** Отрезок параллелен плоскости ⟺ его вектор перпендикулярен нормали. */
+  /** A segment is parallel to the plane ⟺ its vector is perpendicular to the normal. */
   const flat = (leg: V3): boolean => radIsZero(vDot(leg, plane.normal));
 
   return {
@@ -133,7 +133,7 @@ export function projectionLabels(
     rightAngle(vertex, a, b) {
       const pair = legs(vertex, a, b);
       if (!pair) return false;
-      // Прямой угол показывается прямым, только если обе стороны не сокращены.
+      // A right angle is shown as right only if both sides are not foreshortened.
       return flat(pair[0]) && flat(pair[1]) && radIsZero(vDot(pair[0], pair[1]));
     },
 
@@ -149,8 +149,8 @@ export function projectionLabels(
       const cosine = radDiv(product, radMul(lengths[0], lengths[1]));
       if (!cosine) return null;
 
-      // Непрозрачный угол вроде arccos(√2⁄3) на чертеже не пишем: чертёж не решение,
-      // а приближение здесь только сбивало бы с толку.
+      // An opaque angle like arccos(√2⁄3) is not written on the drawing: the drawing is not
+      // the solution, and an approximation here would only confuse.
       const answer = angleAnswer('arccos', cosine);
       return answer.exactDegrees ? `${answer.degrees}°` : null;
     },

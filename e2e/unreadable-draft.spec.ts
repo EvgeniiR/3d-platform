@@ -20,7 +20,7 @@ const LESSON = 'Урок про пирамиду';
 function plantedDraft(): Record<string, unknown> {
   return {
     format: 'stereometry-document',
-    // По D-076 вперёд формат не мигрирует: это запись более новой площадки.
+    // Under D-076 the format does not migrate forward: this is a record of a newer platform.
     version: 999,
     documentId: 'planted-lesson',
     revision: 7,
@@ -61,7 +61,7 @@ async function plantUnreadableDraft(page: Page): Promise<void> {
   }, plantedDraft());
 }
 
-/** Что лежит в отложенных, прочитанное из хранилища, а не со страницы. */
+/** What lies in the deferred ones, read from storage and not from the page. */
 async function shelvedPayloads(page: Page): Promise<unknown[]> {
   return await page.evaluate(() => new Promise<unknown[]>((resolve) => {
     const opening = indexedDB.open('stereometry-documents-scoped');
@@ -84,16 +84,18 @@ async function shelvedPayloads(page: Page): Promise<unknown[]> {
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  // The first load writes its own draft; planting before that write lands lets it overwrite the plant.
+  await waitForStoredWork(page);
   await plantUnreadableDraft(page);
   await page.reload();
   await waitForScene(page);
 });
 
-test('непрочитанный черновик переживает автосохранение и выгружается файлом', async ({ page }) => {
+test('an unreadable draft survives autosave and is exported as a file', async ({ page }) => {
   const notice = page.locator('.storage-warning').filter({ hasText: 'более новой версией' });
   await expect(notice).toBeVisible();
-  // Обещание в полосе проверяется дословно: прежний текст отправлял в раздел, где этой
-  // записи не было и быть не могло.
+  // The promise in the strip is checked verbatim: the former text sent to a section where this
+  // record was not and could not be.
   await expect(notice).toContainText('«Библиотеке» → «Восстановление»');
   expect(await shelvedPayloads(page)).toEqual([plantedDraft()]);
 
@@ -105,19 +107,19 @@ test('непрочитанный черновик переживает авто�
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   expect(JSON.parse(Buffer.concat(chunks).toString('utf8'))).toEqual(plantedDraft());
 
-  // Работа поверх чистого документа идёт как обычно и ложится в ту же строку черновика.
+  // Work over a clean document goes as usual and lands in the same draft row.
   await page.getByLabel('Название задачи').fill('Новый урок');
   await waitForSavedDraft(page, 'Новый урок');
   await waitForStoredWork(page);
   expect(await shelvedPayloads(page)).toEqual([plantedDraft()]);
 });
 
-test('непрочитанный черновик ждёт в «Восстановлении» и уходит только по решению учителя', async ({ page }) => {
+test("an unreadable draft waits in “Recovery” and leaves only by the teacher's decision", async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Новый урок');
   await waitForSavedDraft(page, 'Новый урок');
   await page.reload();
   await waitForScene(page);
-  // На второй загрузке черновик уже читается, полосы нет — а отложенное никуда не делось.
+  // On the second load the draft is already readable, there is no strip — and the deferred one has not gone anywhere.
   await expect(page.locator('.storage-warning').filter({ hasText: 'более новой версией' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -128,7 +130,7 @@ test('непрочитанный черновик ждёт в «Восстано
   const card = library.getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('Непрочитанный черновик от');
-  // Открыть такую запись нельзя: разбирать её эта версия не умеет и гадать не станет.
+  // Such a record cannot be opened: this version cannot parse it and will not guess.
   await expect(card.getByRole('button', { name: 'Восстановить' })).toHaveCount(0);
 
   const download = page.waitForEvent('download');

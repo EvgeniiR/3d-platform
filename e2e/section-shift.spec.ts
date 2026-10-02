@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { nextFrames, openFigureRoute, openObjectCatalog, touchFinger, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
 
 /**
- * «Параллельный перенос» of a section, end to end.
+ * “Translation” of a section, end to end.
  *
  * The unit sweep owns the mathematics: every stop of the slider over five figures, the
  * corners exact and in the moved plane, a contact at both ends. What it cannot see is the
@@ -55,7 +55,7 @@ async function openSection(page: Page): Promise<void> {
 /** Where on the slider's track a stop lies — the track spans the element's width. */
 async function stopSpot(control: Locator, index: number, of: number): Promise<{ x: number; y: number }> {
   const box = await control.boundingBox();
-  if (!box) throw new Error('ползунок не на экране');
+  if (!box) throw new Error('the slider is not on screen');
   return { x: box.x + (box.width * index) / of, y: box.y + box.height / 2 };
 }
 
@@ -99,7 +99,7 @@ test('the keyboard walks the plane across the cube, and one run of arrows is one
   await expect(inspector(page).getByRole('button', { name: 'Перенести плоскость на шаг вперёд' })).toBeDisabled();
 });
 
-test('a mouse drag is one undo step, and «Вернуть» puts the plane back', async ({ page }) => {
+test('a mouse drag is one undo step, and “Reset” puts the plane back', async ({ page }) => {
   await cutAndInspect(page);
   const from = await stopSpot(slider(page), 16, 48);
   const to = await stopSpot(slider(page), 30, 48);
@@ -116,7 +116,7 @@ test('a mouse drag is one undo step, and «Вернуть» puts the plane back'
   await expect(slider(page)).toHaveValue('16');
   await expect.poll(() => corners(page)).toBe(3);
 
-  // «+» twice, then «Вернуть»: a step each, and back on the three points.
+  // «+» twice, then “Reset”: a step each, and back on the three points.
   const forward = inspector(page).getByRole('button', { name: 'Перенести плоскость на шаг вперёд' });
   await forward.click();
   await forward.click();

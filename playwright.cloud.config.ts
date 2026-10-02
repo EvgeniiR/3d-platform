@@ -10,9 +10,9 @@ const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((pat
 noteDrawing(1);
 
 /**
- * Отдельный browser/integration прогон облачного UI без настоящего сервера.
- * Сборка включает fake только через пару mode+flag; обычный playwright.config.ts
- * по-прежнему собирает самодостаточный offline-вариант.
+ * A separate browser/integration run of the cloud UI without a real server.
+ * The build enables the fake only through the mode+flag pair; the ordinary
+ * playwright.config.ts still builds the self-contained offline variant.
  */
 const previewPort = process.env.E2E_PORT || '4175';
 const buildDir = process.env.E2E_BUILD_DIR || 'dist-cloud-e2e';
@@ -26,6 +26,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   use: {
+    locale: 'ru-RU',
     baseURL: `http://127.0.0.1:${previewPort}`,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import type { AppState } from '../app/store';
 
 /**
@@ -10,7 +11,7 @@ export interface StepProgress {
   total: number;
   revealed: number;
   /**
-   * «Шаг в два касания»: the last revealed step may stand at its question, with its formulas
+   * “Reveal steps in two taps”: the last revealed step may stand at its question, with its formulas
    * and note still closed. Every step before it is open in full. `revealedStage` is kept
    * `'full'` by the reducer whenever the option is off.
    */
@@ -28,6 +29,6 @@ export function stepProgress(state: Pick<AppState, 'revealed' | 'revealedStage'>
     revealed,
     waiting,
     allOpen: revealed === total && !waiting,
-    nextLabel: waiting ? 'Показать вычисление' : revealed === 0 ? 'Показать первый шаг' : 'Следующий шаг',
+    nextLabel: waiting ? tr("Показать вычисление") : revealed === 0 ? tr("Показать первый шаг") : tr("Следующий шаг"),
   };
 }

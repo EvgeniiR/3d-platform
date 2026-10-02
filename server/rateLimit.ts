@@ -1,16 +1,18 @@
 /**
- * Общий слой rate limit: ключи счётчиков и пределы групп из «Лимиты и квоты»
- * (`docs/backend-api.md`).
+ * The common rate-limit layer: counter keys and the group limits from the "Limits and quotas"
+ * section (`docs/backend-api.md`).
  *
- * Числа в контракте названы предложением и настраиваются по наблюдению за нагрузкой;
- * закреплены структура групп и то, что превышение даёт `429` с `Retry-After`. Сам плагин
- * регистрируется в `server/app.ts` с `global: false`: предел — свойство группы маршрутов, а
- * не всего сервера, поэтому маршрут объявляет свой предел сам.
+ * The numbers in the contract are named as a proposal and are tuned by watching the load;
+ * what is fixed is the structure of the groups and that exceeding gives `429` with
+ * `Retry-After`. The plugin itself is registered in `server/app.ts` with `global: false`: the
+ * limit is a property of a group of routes, not of the whole server, so a route declares its
+ * own limit itself.
  *
- * **Почему ключ не адрес.** За одним школьным NAT сидит целый кабинет: общий счётчик по IP
- * отказывал бы всем сразу из-за одного. Ключом служит тот, кто прислал запрос, а адрес
- * остаётся только там, где спрашивающий ещё не назвался (начало входа, публичное чтение
- * снимка) — иначе перебор без cookie шёл бы мимо любого предела.
+ * **Why the key is not the address.** A whole classroom sits behind one school NAT: a common
+ * per-IP counter would refuse everyone at once because of one. The key is whoever sent the
+ * request, and the address remains only where the asker has not yet identified themselves
+ * (the start of sign-in, public reading of a snapshot) — otherwise guessing without a cookie
+ * would bypass any limit.
  */
 
 import { createHash } from 'node:crypto';
@@ -18,17 +20,17 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 import { SESSION_COOKIE, readSession } from './auth/session';
 
-/** `PUT`/`DELETE` под `/api/scenes`, `PUT /api/draft`: выгрузка очереди пачками и автосохранение draft. */
+/** `PUT`/`DELETE` under `/api/scenes`, `PUT /api/draft`: uploading the queue in batches and draft autosave. */
 export const DOCUMENT_WRITES_PER_MINUTE = 240;
 /** `GET /api/scenes`, `GET /api/draft`. */
 export const DOCUMENT_READS_PER_MINUTE = 60;
 
 /**
- * Ключ по сессии — без обращения к базе и без токена в памяти ограничителя.
+ * A key by session — without a database call and without the token in the limiter's memory.
  *
- * В счётчик кладётся `sha256` от cookie, а не она сама: хранилище пределов живёт в памяти
- * процесса рядом с журналом и дампами, и действующий токен сессии там не нужен никому.
- * Запрос без cookie считается по адресу: иначе все анонимы делили бы один счётчик.
+ * The counter holds the `sha256` of the cookie, not the cookie itself: the limit store lives in
+ * process memory next to the log and dumps, and a live session token is needed there by nobody.
+ * A request without a cookie is counted by address: otherwise all anonymous visitors would share one counter.
  */
 export function sessionRateKey(request: FastifyRequest): string {
   const token = request.cookies[SESSION_COOKIE];
@@ -37,16 +39,16 @@ export function sessionRateKey(request: FastifyRequest): string {
 }
 
 /**
- * Ключ паролевых форм: адрес плюс сеть, а не одна сеть.
+ * The key of the password forms: address plus network, not the network alone.
  *
- * За одним школьным NAT сидит целый кабинет, и счётчик по адресу запроса закрывал бы вход
- * всей школе из-за одного человека, дважды промахнувшегося мимо пароля, — ровно то, чего
- * это правило избегает во всех остальных группах. Перебор при этом режется не хуже: он
- * идёт по конкретному аккаунту, то есть по конкретному адресу почты.
+ * A whole classroom sits behind one school NAT, and a counter by request address would close
+ * sign-in to the entire school because of one person who missed the password twice — exactly
+ * what this rule avoids in all the other groups. Guessing is cut off just as well: it goes
+ * against a specific account, that is a specific email address.
  *
- * Адрес берётся из уже разобранного тела, поэтому предел на этих маршрутах считается на
- * `preHandler`, а не на `onRequest`. Тело здесь маленькое и разбор его дёшев — в отличие от
- * документов, где ранний отказ экономит мегабайты.
+ * The address is taken from the already parsed body, so the limit on these routes is counted
+ * at `preHandler`, not at `onRequest`. The body is small here and parsing it is cheap — unlike
+ * documents, where an early refusal saves megabytes.
  */
 export function passwordFormRateKey(request: FastifyRequest): string {
   const body = request.body as { email?: unknown } | undefined;
@@ -55,11 +57,11 @@ export function passwordFormRateKey(request: FastifyRequest): string {
 }
 
 /**
- * Ключ по владельцу: та же сессия, но приведённая к пользователю запросом в базу.
+ * A key by owner: the same session, but resolved to a user by a database query.
  *
- * Дороже `sessionRateKey` ровно на одно чтение сессии, поэтому применяется там, где предел
- * должен быть общим для всех устройств человека, а не своим у каждого: суточный предел
- * публикаций — заменитель отменённой квоты, и второе открытое окно не должно его удваивать.
+ * More expensive than `sessionRateKey` by exactly one session read, so it is applied where the
+ * limit must be shared across all of a person's devices rather than separate on each: the
+ * daily publication limit replaces the cancelled quota, and a second open window must not double it.
  */
 export function ownerRateKey(app: FastifyInstance) {
   return async (request: FastifyRequest): Promise<string> => {
@@ -69,14 +71,14 @@ export function ownerRateKey(app: FastifyInstance) {
 }
 
 /**
- * Пределы документов. Возвращаются функциями, а не общими константами: настройки маршрута
- * принадлежат маршруту, и один объект, разделённый двумя регистрациями, однажды свяжет их
- * между собой незаметно.
+ * The document limits. Returned by functions, not by shared constants: route settings belong
+ * to the route, and one object shared by two registrations would one day tie them together
+ * unnoticed.
  *
- * Ключ здесь `sessionRateKey`, то есть счётчик свой у каждого устройства учителя. Для
- * записей это и есть нужное поведение: пределы рассчитаны на темп одного клиента (пачка
- * очереди в 25 операций, автосохранение draft), а лишний запрос в базу на каждом обращении
- * ради общего на все устройства счётчика оплачивался бы на пути каждой записи.
+ * The key here is `sessionRateKey`, that is each of the teacher's devices has its own
+ * counter. For writes that is the right behavior: the limits are sized for the pace of one
+ * client (a queue batch of 25 operations, draft autosave), while an extra database query on
+ * every request for the sake of a counter shared across devices would be paid on the path of every write.
  */
 export function documentWriteLimit() {
   return { config: { rateLimit: { max: DOCUMENT_WRITES_PER_MINUTE, timeWindow: '1 minute', keyGenerator: sessionRateKey } } };

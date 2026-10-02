@@ -14,9 +14,9 @@ import {
 } from './helpers';
 
 /**
- * Раскладка. Проверяется то, чего не видит модуль: что рабочий чертёж не сжимается
- * до непригодной ширины, что страница не превращается в длинный документ и что
- * переход через порог не меняет процесс скачком.
+ * Layout. Checks what the module does not see: that the working drawing is not squeezed
+ * to an unusable width, that the page does not turn into a long document and that
+ * crossing the threshold does not change the flow abruptly.
  */
 
 async function open(page: Page, width: number, height: number): Promise<void> {
@@ -26,29 +26,29 @@ async function open(page: Page, width: number, height: number): Promise<void> {
   await nextFrames(page);
 }
 
-/** Ширина плоского чертежа рядом с фигурой. */
+/** The width of a flat drawing beside the figure. */
 async function flatWidth(page: Page): Promise<number> {
   const box = await page.getByTestId('net').boundingBox();
   return box?.width ?? 0;
 }
 
-/** Насколько страница шире окна: 0 — горизонтальной прокрутки нет. */
+/** How much wider than the window the page is: 0 — there is no horizontal scroll. */
 async function horizontalOverflow(page: Page): Promise<number> {
   return await page.evaluate(() =>
     document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
 
 /**
- * Текст заметно шире расчётного — но одинаково на любой машине.
+ * Text noticeably wider than computed — but the same on any machine.
  *
- * Ширину подписей задаёт системный шрифт, а он у каждой машины свой: те же слова
- * на runner'е меряются шире, чем на рабочем ноутбуке, и раскладка, сходившаяся
- * впритык, ломалась там, где её никто не видел. Разрядка добавляет ту же ширину,
- * но предсказуемо, поэтому запас проверяется здесь, а не выясняется в чужом CI.
+ * Label width is set by the system font, and every machine has its own: the same words
+ * on the runner measure wider than on a working laptop, and a layout that fitted
+ * tightly broke where nobody saw it. Letter-spacing adds the same width
+ * but predictably, so the margin is checked here and not found out in someone else's CI.
  */
 const WIDE_TEXT = 'body, button, input, select, textarea { letter-spacing: 1px; }';
 
-/** Пары групп верхней панели, наехавшие друг на друга. */
+/** Pairs of top-bar groups that ran over each other. */
 async function topbarOverlaps(page: Page): Promise<string[]> {
   return await page.evaluate(() => {
     const boxes = ['.topbar__scene', '.topbar__history', '.topbar__navigation', '.topbar__save', '.topbar__workspace']
@@ -69,7 +69,7 @@ async function topbarOverlaps(page: Page): Promise<string[]> {
   });
 }
 
-test('на 1280 сцена видна первой, а оба чертежа получают рабочую ширину', async ({ page }) => {
+test('at 1280 the scene is seen first, and both drawings get a working width', async ({ page }) => {
   await open(page, 1280, 800);
   await expect(page.locator('.column--left')).not.toBeInViewport();
   await expect(page.locator('.column--right')).not.toBeInViewport();
@@ -82,28 +82,28 @@ test('на 1280 сцена видна первой, а оба чертежа п�
 
   expect(await horizontalOverflow(page)).toBe(0);
 
-  // То же самое с текстом заметно шире расчётного.
+  // The same with text noticeably wider than computed.
   await page.addStyleTag({ content: WIDE_TEXT });
   await nextFrames(page);
-  expect(await horizontalOverflow(page), 'страница с широким шрифтом').toBe(0);
+  expect(await horizontalOverflow(page), 'page with a wide font').toBe(0);
 });
 
 /*
- * Страница шире окна не становится, поэтому ряду, которому не хватило места, деться
- * некуда: не сжавшись, он наезжает на соседа и прячет кнопку под кнопкой. Нажатие
- * тогда достаётся не тому, и никакой ошибки при этом не видно — проверяется именно то,
- * что группы верхней панели не пересекаются.
+ * The page does not become wider than the window, so a row that ran out of room has nowhere
+ * to go: unless it shrinks, it runs over its neighbour and hides a button under a button. The press
+ * then goes to the wrong one, and no error is visible — exactly this is checked:
+ * that the top-bar groups do not intersect.
  */
-test('верхняя панель не прячет кнопку под кнопкой', async ({ page }) => {
-  // 1680 — рабочее место за ПК, 1440 — ноутбук: здесь название площадки ещё на экране,
-  // и ряд самый тесный. Ниже 1400 название убрано, а с 1180 ряд переносится.
+test('the top bar does not hide a button under a button', async ({ page }) => {
+  // 1680 is a PC workplace, 1440 a laptop: here the platform's name is still on screen,
+  // and the row is tightest. Below 1400 the name is removed, and from 1180 the row wraps.
   for (const width of [1680, 1440]) {
     await open(page, width, 1000);
     expect(await topbarOverlaps(page), `${width}px`).toEqual([]);
 
     await page.addStyleTag({ content: WIDE_TEXT });
     await nextFrames(page);
-    expect(await topbarOverlaps(page), `${width}px, широкий шрифт`).toEqual([]);
+    expect(await topbarOverlaps(page), `${width}px, wide font`).toEqual([]);
   }
 });
 
@@ -118,7 +118,7 @@ for (const storage of ['available', 'blocked'] as const) {
     if (storage === 'blocked') await expect(topbar.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
     for (const wideText of [false, true]) {
       if (wideText) await page.addStyleTag({ content: WIDE_TEXT });
-      for (const width of [1920, 1701, 1700, 1680, 1440, 1400, 1366, 1280, 1001, 1000, 768, 601, 600, 390]) {
+      for (const width of [1920, 1851, 1850, 1701, 1700, 1680, 1440, 1400, 1366, 1280, 1001, 1000, 768, 601, 600, 390]) {
         await page.setViewportSize({ width, height: 1080 });
         await nextFrames(page);
         expect(await horizontalOverflow(page), `${width}px page overflow, wide text ${wideText}`).toBe(0);
@@ -127,9 +127,9 @@ for (const storage of ['available', 'blocked'] as const) {
         if (compact) await actions.click();
         for (const command of commands) await expect(topbar.getByRole('button', { name: command, exact: true })).toBeVisible();
         await expect(topbar.locator('.save-status__line')).toHaveText('Черновик');
-        const items = await topbar.locator('button:visible, input:visible, .save-status:visible').evaluateAll((nodes) => nodes.map((node) => {
+        const items = await topbar.locator('button:visible, input:visible, select:visible, .save-status:visible').evaluateAll((nodes) => nodes.map((node) => {
           const box = node.getBoundingClientRect();
-          return { interactive: node.matches('button, input'), text: node.textContent?.trim() || 'title', x: box.x, y: box.y, right: box.right, bottom: box.bottom, height: box.height };
+          return { interactive: node.matches('button, input, select'), text: node.textContent?.trim() || 'title', x: box.x, y: box.y, right: box.right, bottom: box.bottom, height: box.height };
         }));
         for (const [index, item] of items.entries()) {
           if (item.interactive) expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
@@ -203,19 +203,19 @@ test('narrow Actions supports keyboard, modal return, outside dismissal and brea
   await expect(topbar.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
 });
 
-test('порог 1400 не меняет процесс скачком', async ({ page }) => {
+test('the 1400 threshold does not change the flow abruptly', async ({ page }) => {
   for (const width of [1401, 1400]) {
     await open(page, width, 800);
-    // Сцена на месте и целиком помещается в первый экран — на обеих сторонах порога.
+    // The scene is in place and fits whole into the first screen — on both sides of the threshold.
     const box = await canvas(page).boundingBox();
     expect(box, `${width}px`).not.toBeNull();
     expect(box!.y + box!.height, `${width}px`).toBeLessThanOrEqual(800);
-    // Условие доступно, а не уехало на вторую тысячу пикселей.
+    // The statement is available, and has not moved off to the second thousand pixels.
     await expect(page.getByRole('button', { name: 'Решить' })).toBeVisible();
   }
 });
 
-test('на компактном рабочем месте открыта только одна боковая панель', async ({ page }) => {
+test('in the compact workspace only one side panel is open', async ({ page }) => {
   await open(page, 1280, 800);
   const tabs = page.locator('.workspace__tabs');
 
@@ -548,16 +548,16 @@ test('the capture prompt keeps its full explanation in a narrow centre', async (
   })));
 });
 
-test('на планшете сцена видна сразу, а задача открывается одним нажатием', async ({ page }) => {
+test('on a tablet the scene is visible at once, and the task opens with one press', async ({ page }) => {
   await open(page, 900, 1100);
 
   const scene = await canvas(page).boundingBox();
   expect(scene).not.toBeNull();
-  // Сцена начинается в верхней трети экрана: под грубым указателем панель
-  // инструментов выше, и жёсткое число здесь ничего не значило бы.
+  // The scene begins in the top third of the screen: under a coarse pointer the toolbar
+  // is taller, and a hard number would mean nothing here.
   expect(scene!.y).toBeLessThan(1100 * 0.4);
 
-  // Панель задачи по умолчанию свёрнута за край и открывается вкладкой.
+  // The task panel is collapsed off the edge by default and opens by a tab.
   const tab = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение' });
   const box = await tab.boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
@@ -566,30 +566,30 @@ test('на планшете сцена видна сразу, а задача о
   await expect(page.getByRole('button', { name: 'Решить' })).toBeVisible();
 });
 
-test('на широком экране три колонки и левая ровно 348 px', async ({ page }) => {
+test('on a wide screen there are three columns and the left one is exactly 348 px', async ({ page }) => {
   await open(page, 1680, 1000);
   const left = await page.locator('.column--left').boundingBox();
   expect(left?.width).toBe(348);
   await expect(page.locator('.column--right')).toBeVisible();
   await expect(canvas(page)).toBeVisible();
 
-  // Переключатель относится к чертежу, поэтому начинается над холстом,
-  // а не над отдельной рейкой инструментов.
+  // The tab belongs to the drawing, so it begins above the canvas,
+  // not above the separate tool rail.
   const viewTabs = await page.locator('.center-tabs__views').boundingBox();
   const scene = await canvas(page).boundingBox();
   expect(Math.abs((viewTabs?.x ?? 0) - (scene?.x ?? 0))).toBeLessThanOrEqual(2);
 
-  // Полоса показа укладывается в одну строку: вкладки и виды камеры стоят рядом,
-  // а не друг под другом — иначе вторая строка отняла бы у чертежа высоту.
-  // Мерой служит сама вкладка: под грубым указателем зона касания больше.
+  // The display strip fits on one line: the tabs and the camera views stand side by side,
+  // not one under the other — otherwise a second row would take height from the drawing.
+  // The tab itself is the measure: under a coarse pointer the touch zone is larger.
   const strip = await page.locator('.center-tabs').boundingBox();
   const active = await page.locator('.center-tabs__views .segmented__item.is-active').boundingBox();
   expect(strip!.height).toBeLessThan(active!.height * 1.6);
 
-  // Выбранная вкладка достаёт до низа полосы: она продолжается в чертёж.
+  // The selected tab reaches the bottom of the strip: it continues into the drawing.
   expect(Math.abs(active!.y + active!.height - (strip!.y + strip!.height))).toBeLessThanOrEqual(1);
 
-  // Подписи над ракурсами нет, но группа осталась названной для скринридера.
+  // There is no label over the views, but the group stays named for the screen reader.
   await expect(page.getByRole('group', { name: 'Вид камеры' })).toHaveCount(1);
 
   // The fourth drawing tab leaves the full row of camera words in its compact form at
@@ -601,33 +601,33 @@ test('на широком экране три колонки и левая ро�
   await expect(camera.locator('option'))
     .toContainText(['Вид камеры…', 'изометрия', 'сверху', 'снизу', 'спереди', 'сбоку', 'вписать']);
 
-  // Режим показа убирает обвязку целиком, поэтому стоит в верхней панели рядом
-  // с остальными действиями над окном, а не в полосе над холстом.
+  // Presentation mode removes the chrome entirely, so it stands in the top bar beside
+  // the other actions over the window, not in the strip over the canvas.
   await expect(page.locator('.topbar__workspace').getByRole('button', { name: 'Режим показа' })).toBeVisible();
   await expect(page.locator('.center-tabs').getByRole('button', { name: 'Режим показа' })).toHaveCount(0);
 
-  // История относится ко всему открытому документу и стоит рядом с его названием.
+  // History belongs to the whole open document and stands beside its title.
   await expect(page.locator('.topbar > .topbar__history')).toHaveCount(1);
   await expect(page.locator('.topbar__document .save-status')).toHaveCount(1);
 });
 
-test('выбранная вкладка сливается с тем чертежом, который под ней', async ({ page }) => {
+test('the selected tab merges with the drawing under it', async ({ page }) => {
   await open(page, 1680, 1000);
   const colour = (selector: string) =>
     page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
   const tab = '.center-tabs__views .segmented__item.is-active';
 
-  // Под полосой объёмная сцена — вкладка её цвета, а не белая.
+  // Under the strip is the 3D scene — a tab of its colour, not white.
   expect(await colour(tab)).toBe(await colour('.viewport'));
 
-  // Фигура убрана, под полосой белый плоский чертёж — вкладка белая.
+  // The figure is removed, under the strip is a white flat drawing — the tab is white.
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await sceneSwitch(page, 'фигура рядом').click();
   await expect(canvas(page)).toBeHidden();
   expect(await colour(tab)).toBe(await colour('.net-panel'));
 });
 
-test('смена режима не сдвигает чертёж', async ({ page }) => {
+test('changing the mode does not shift the drawing', async ({ page }) => {
   await open(page, 1400, 900);
   const before = await canvas(page).boundingBox();
 
@@ -639,7 +639,7 @@ test('смена режима не сдвигает чертёж', async ({ page
   }
 });
 
-test('прокрутка колонки переживает сворачивание', async ({ page }) => {
+test("the column's scroll position survives collapsing", async ({ page }) => {
   await open(page, 900, 1100);
   const tab = page.locator('.workspace__tabs').getByRole('button', { name: 'Построение' });
   await tab.click();
@@ -670,7 +670,7 @@ test('a template input error remains visible after closing the figure drawer', a
   await expect(page.locator('.center-status .status--error')).toContainText(exactError);
 });
 
-test('на планшете два чертежа встают друг под друга, а не делят ширину пополам', async ({ page }) => {
+test('on a tablet two drawings stack one under the other rather than split the width in half', async ({ page }) => {
   await open(page, 900, 1100);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
@@ -678,42 +678,42 @@ test('на планшете два чертежа встают друг под �
   const net = await page.getByTestId('net').boundingBox();
   expect(scene).not.toBeNull();
   expect(net).not.toBeNull();
-  // Обе панели получают полную ширину центра, а не по половине от неё.
+  // Both panels get the full width of the centre, not half of it each.
   expect(scene!.width).toBeGreaterThanOrEqual(380);
   expect(net!.width).toBeGreaterThanOrEqual(380);
 });
 
-test('совсем узкому центру достаётся один чертёж, а настройка «фигура рядом» сохраняется', async ({ page }) => {
-  // Телефон: центру не хватает ширины даже на стопку из двух чертежей.
+test('a very narrow centre gets one drawing, and the “figure alongside” setting is kept', async ({ page }) => {
+  // A phone: the centre lacks the width even for a stack of two drawings.
   await open(page, 360, 1000);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
-  // Ширины не хватает даже на стопку: остаётся тот чертёж, который выбран лентой.
+  // Even a stack lacks the width: the drawing chosen by the ribbon remains.
   await expect(page.getByTestId('net')).toBeVisible();
   await expect(page.locator('.center-views__note')).toBeVisible();
   await expect(canvas(page)).toBeHidden();
 
-  // Сама настройка при этом не тронута — на широком экране фигура возвращается.
+  // The setting itself is untouched — on a wide screen the figure returns.
   await page.setViewportSize({ width: 1680, height: 1000 });
   await expect(canvas(page)).toBeVisible();
   await expect(page.getByTestId('net')).toBeVisible();
 });
 
 /**
- * Слои поверх холста.
+ * Layers over the canvas.
  *
- * Подписи вершин рисует CSS2DRenderer, и порядок между ними он задаёт собственным
- * `z-index` на каждой подписи — тем большим, чем ближе точка к камере. Пока у слоя
- * подписей не было своего контекста наложения, эти числа выходили наружу и у фигуры
- * с десятком вершин перебивали всё, что лежит поверх чертежа: список «Оформление»
- * читался как «пун[C]иром».
+ * Vertex labels are drawn by CSS2DRenderer, and it sets the order among them by its own
+ * `z-index` on each label — the larger, the nearer the point is to the camera. While the labels'
+ * layer had no stacking context of its own, these numbers leaked out and, for a figure
+ * with a dozen vertices, overrode everything that lies over the drawing: the «Оформление» list
+ * read as «пун[C]иром».
  *
- * Указателем такое не поймать — подписи его не принимают, и `elementFromPoint`
- * пропускает их независимо от того, что нарисовано сверху. Поэтому на время проверки
- * подписи делаются осязаемыми: попадание указателя идёт тем же порядком, что и
- * отрисовка, и «кто сверху» становится вопросом с ответом.
+ * A pointer cannot catch this — labels do not accept it, and `elementFromPoint`
+ * skips them regardless of what is drawn on top. So for the time of the check
+ * the labels are made tangible: pointer hit-testing goes in the same order as
+ * drawing, and "who is on top" becomes a question with an answer.
  */
-test('подписи вершин не пробивают то, что лежит поверх чертежа', async ({ page }) => {
+test('vertex labels do not break through what lies over the drawing', async ({ page }) => {
   await open(page, 1680, 1000);
   await page.addStyleTag({
     content: '.viewport-labels, .viewport-labels > div { pointer-events: auto !important; }',
@@ -734,19 +734,19 @@ test('подписи вершин не пробивают то, что лежи�
     }
     return [...found];
   });
-  expect(pierced, 'подписи поверх списка «Оформление»').toEqual([]);
+  expect(pierced, 'labels over the «Оформление» list').toEqual([]);
 });
 
 /**
- * Плавающие группы «+ − вписать» и переключатели подписей стоят по углам чертежа —
- * там же, где у чертежа оказываются подписи крайних вершин. «Вписать» обещает показать
- * чертёж целиком, а подпись под кнопкой читается как «B(B₁» без закрывающей скобки.
+ * The floating groups «+ − вписать» and the label toggles stand at the corners of the drawing —
+ * where the labels of the extreme vertices land. «Вписать» promises to show the
+ * whole drawing, while a label under the button reads as «B(B₁» without the closing parenthesis.
  *
- * Проверяется перебором: пропорции чертежа меняются и с заготовкой, и с базой, а
- * прежняя посадка отводила поле долей от размера чертежа и совпадала с экранным
- * размером кнопок только при удачных пропорциях окна.
+ * Checked by sweeping: the drawing's proportions change with both the blank and the base, and
+ * the former fit set aside a margin of fractions of the drawing size and matched the screen
+ * size of the buttons only with lucky window proportions.
  */
-test('плавающие кнопки чертежа не накрывают его подписи', async ({ page }) => {
+test("the drawing's floating buttons do not cover its labels", async ({ page }) => {
   const covered = async (panel: '.net-panel' | '.proj-panel'): Promise<string[]> =>
     await page.evaluate((selector) => {
       const root = document.querySelector(selector);
@@ -762,7 +762,7 @@ test('плавающие кнопки чертежа не накрывают е�
         for (const group of groups) {
           if (at.right > group.box.left && at.left < group.box.right
             && at.bottom > group.box.top && at.top < group.box.bottom) {
-            hits.add(`«${label.textContent}» под «${group.text}»`);
+            hits.add(`«${label.textContent}» under «${group.text}»`);
           }
         }
       }
@@ -778,29 +778,29 @@ test('плавающие кнопки чертежа не накрывают е�
       expect(await covered(panel), `${width}px, ${tab}`).toEqual([]);
     }
 
-    // Смена базы меняет пропорции чертежа: посадка обязана пережить каждую.
+    // Changing the base changes the drawing's proportions: the fit must survive each one.
     const base = page.getByLabel('Относительно чего строить чертёж');
     for (const option of await base.locator('option').allTextContents()) {
       await base.selectOption({ label: option });
       await nextFrames(page);
-      expect(await covered('.proj-panel'), `${width}px, база «${option}»`).toEqual([]);
+      expect(await covered('.proj-panel'), `${width}px, base «${option}»`).toEqual([]);
     }
 
-    // И повторное «вписать» после ручного масштаба возвращает ровно тот же порядок.
+    // And a repeated «вписать» after a manual zoom returns exactly the same order.
     const controls = page.locator('.proj-panel .canvas-overlay--top .overlay-group').last();
     await controls.getByRole('button', { name: 'Приблизить чертёж' }).click();
     await controls.getByRole('button', { name: 'вписать' }).click();
     await nextFrames(page);
-    expect(await covered('.proj-panel'), `${width}px, после «вписать»`).toEqual([]);
+    expect(await covered('.proj-panel'), `${width}px, after «вписать»`).toEqual([]);
   }
 });
 
 /**
- * На узком экране колонки становятся накладными створками и закрывают край чертежа.
- * Полоса захвата центрировалась по всей центральной области и уезжала под створку
- * вместе с кнопкой «Остановить выбор»: выйти из выбора оставалось только клавишей Esc.
+ * On a narrow screen the columns become overlay drawers and cover the edge of the drawing.
+ * The grab strip was centred on the whole central area and went under the drawer
+ * together with the «Остановить выбор» button: leaving the pick was left only to the Esc key.
  */
-test('полоса захвата остаётся в той части чертежа, которую оставила створка', async ({ page }) => {
+test('the grab strip stays in the part of the drawing that the drawer left', async ({ page }) => {
   await open(page, 1366, 768);
   const tabs = page.locator('.workspace__tabs');
   await tabs.getByRole('button', { name: 'Задача и решение', exact: true }).click();
@@ -811,33 +811,33 @@ test('полоса захвата остаётся в той части черт
   const stop = page.locator('.capture-bar').getByRole('button', { name: 'Остановить выбор' });
   await expect(stop).toBeVisible();
 
-  /** Что окажется под указателем в середине кнопки — она сама или створка поверх неё. */
+  /** What ends up under the pointer in the middle of the button — the button itself or the drawer over it. */
   const reachable = async (): Promise<boolean> => await stop.evaluate((button) => {
     const box = button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
   });
 
-  await expect.poll(reachable, { message: 'кнопка «Остановить выбор» доступна из-под панели задачи' }).toBe(true);
+  await expect.poll(reachable, { message: 'the «Остановить выбор» button is reachable from under the task panel' }).toBe(true);
 
-  // То же с левой створкой: она приходит с другой стороны и закрывает другой край.
+  // The same with the left drawer: it comes from the other side and covers the other edge.
   await tabs.getByRole('button', { name: 'Задача и решение', exact: true }).click();
   await tabs.getByRole('button', { name: 'Построение', exact: true }).click();
-  await expect.poll(reachable, { message: 'кнопка «Остановить выбор» доступна из-под панели построения' }).toBe(true);
+  await expect.poll(reachable, { message: 'the «Остановить выбор» button is reachable from under the construction panel' }).toBe(true);
 });
 
 /**
- * Подпись инструмента переносится между словами. `hyphens: auto` рвал её посреди
- * слова — «Разло-жить», — и видно это было только с мышью: под грубым указателем
- * рельс шире, и слово помещалось целиком.
+ * A tool label wraps between words. `hyphens: auto` tore it in the middle of a
+ * word — «Разло-жить» — and this was visible only with a mouse: under a coarse pointer
+ * the rail is wider, and the word fitted whole.
  *
- * Ширина слова зависит от системного шрифта, а он у каждой машины свой, поэтому
- * перенос внутри слова проверяется не тем, что подпись случайно не поместилась, а
- * нарочно суженным рельсом: при такой ширине не помещается ни один шрифт.
+ * A word's width depends on the system font, and every machine has its own, so
+ * a break inside a word is checked not by a label happening not to fit, but by
+ * a deliberately narrowed rail: at such a width no font fits.
  */
-test('подписи инструментов переносятся между словами и не обрезаются', async ({ page }) => {
+test('tool labels wrap between words and are not clipped', async ({ page }) => {
   await open(page, 1680, 1000);
 
-  /** Места, где новая строка началась не после пробела, — то есть слово разорвано. */
+  /** Places where a new line began not after a space — that is, the word is torn. */
   const brokenWords = async (): Promise<string[]> =>
     await page.locator('.toolrail .tool__label').evaluateAll((labels) => labels.flatMap((label) => {
       const text = label.textContent ?? '';
@@ -852,7 +852,7 @@ test('подписи инструментов переносятся между 
         const box = range.getBoundingClientRect();
         if (box.width === 0 && box.height === 0) continue;
         if (previousTop !== null && box.top > previousTop + 1 && !/\s/.test(text[at - 1] ?? '')) {
-          problems.push(`«${text}» разорвано перед «${text.slice(at, at + 4)}»`);
+          problems.push(`«${text}» torn before «${text.slice(at, at + 4)}»`);
         }
         previousTop = box.top;
       }
@@ -861,7 +861,7 @@ test('подписи инструментов переносятся между 
 
   expect(await brokenWords()).toEqual([]);
 
-  // Двухсловные подписи при этом именно переносятся, а не жмутся в одну строку.
+  // Two-word labels in this case do wrap, rather than squeeze into one line.
   const lines = await page.locator('.toolrail .tool__label').evaluateAll((labels) => labels.map((label) => {
     const range = document.createRange();
     range.selectNodeContents(label);
@@ -870,8 +870,8 @@ test('подписи инструментов переносятся между 
   expect(lines.filter(({ text }) => (text ?? '').includes(' ')).map(({ lines: count }) => count >= 2))
     .toEqual(lines.filter(({ text }) => (text ?? '').includes(' ')).map(() => true));
 
-  // Подпись помещается по ширине: рельс прокручивается только по вертикали, и не
-  // поместившееся слово было бы срезано.
+  // A label fits in width: the rail scrolls only vertically, and a word
+  // that did not fit would be cut off.
   const clipped = await page.locator('.toolrail .tool__label').evaluateAll((labels) => labels
     .filter((label) => label.scrollWidth > label.clientWidth + 1)
     .map((label) => label.textContent ?? ''));
@@ -880,15 +880,15 @@ test('подписи инструментов переносятся между 
   expect(await rail.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 
   /*
-   * И сам запрет переноса внутри слова. Проверка выше — настоящая, но увидеть разрыв
-   * может не всякая машина: переносить по слогам браузер умеет только со словарём
-   * языка, а в headless-сборке его обычно нет, и `hyphens: auto` там просто ничего
-   * не делает. Дефект же живёт ровно на тех машинах, где словарь есть, — поэтому
-   * правило спрашивается ещё и напрямую.
+   * And the ban on a break inside a word itself. The check above is genuine, but not every machine can see
+   * a tear: a browser can hyphenate by syllables only with a language
+   * dictionary, and a headless build usually has none, so `hyphens: auto` simply does
+   * nothing there. Yet the defect lives exactly on the machines where the dictionary exists — so
+   * the rule is also asked directly.
    */
   const hyphenation = await page.locator('.toolrail .tool__label, .toolrail .tool')
     .evaluateAll((nodes) => [...new Set(nodes.map((node) => getComputedStyle(node).hyphens))]);
-  expect(hyphenation, 'перенос по слогам в подписи инструмента').toEqual(['manual']);
+  expect(hyphenation, 'hyphenation in a tool label').toEqual(['manual']);
 });
 
 /**

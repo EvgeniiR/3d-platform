@@ -1,15 +1,15 @@
+import { tr } from '../i18n/messages';
 /**
- * Развёртка многогранника — плоский чертёж рядом с 3D-сценой.
+ * The net of a polyhedron — a flat drawing next to the 3D scene.
  *
- * Рисуется в SVG, а не вторым видом на three.js: линии и подписи остаются чёткими
- * при любом увеличении (важно для доски), второй контекст WebGL не отъедает памяти
- * и кадров на школьном ноутбуке, а проверять такой чертёж можно по элементам,
- * а не по пикселям.
+ * It is drawn in SVG rather than as a second three.js view: lines and labels stay crisp at any
+ * zoom (important for the board), a second WebGL context does not eat memory and frames on a
+ * school laptop, and such a drawing can be checked by elements rather than by pixels.
  *
- * Щелчок никакой своей математики не заводит: точка развёртки переводится обратно
- * в пространство (`flatToSpace`) и уходит в то же действие `pick-face`, что и щелчок
- * по 3D-сцене. Поэтому привязка к вершинам, серединам рёбер и четвертям работает
- * здесь сама собой, а поставленная точка сразу появляется и на фигуре.
+ * A click introduces no mathematics of its own: the net's point is carried back into space
+ * (`flatToSpace`) and goes to the same `pick-face` action as a click on the 3D scene. So snapping
+ * to vertices, edge midpoints and quarters works here by itself, and a placed point appears on
+ * the figure at once.
  */
 
 import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from 'react';
@@ -60,7 +60,7 @@ import type { OperandKind, SceneObjectSelection } from '../app/selection';
 
 export interface NetPanelProps {
   unfolding: Unfolding;
-  /** Развёртки круглых тел: у них нет граней, и раскладываются они по-своему. */
+  /** The nets of round bodies: they have no faces and are laid out in their own way. */
   solidNets: readonly {
     id: string;
     net: SolidNet;
@@ -84,9 +84,9 @@ export interface NetPanelProps {
   showLabels: boolean;
   showLengths: boolean;
   /**
-   * Размер чертежа — тот же, что у объёмной сцены: «крупно» на развёртке и на сцене
-   * означает одно и то же, потому что учитель просит об одном («не видно с задней
-   * парты»), а не о каждом чертеже отдельно.
+   * The drawing's size — the same as for the 3D scene: «large» on the net and on the scene means
+   * the same thing, because the teacher asks for one thing («can't be seen from the back desk»),
+   * not for each drawing separately.
    */
   labelScale: LabelScale;
   mode: InteractionMode;
@@ -107,7 +107,7 @@ export interface NetPanelProps {
    * thing wins.
    */
   wantedOperands?: readonly OperandKind[] | null;
-  /** Объект под курсором в списке: подсвечивается иначе, чем выбранный. */
+  /** The object under the cursor in the list: highlighted differently from the selected one. */
   hoveredObject?: SceneObjectSelection | null;
   /** Statement reference focus can name several points without selecting an object. */
   focusedPointIds?: readonly string[];
@@ -124,9 +124,9 @@ export interface NetPanelProps {
     fitView: () => void,
   ) => void;
   /**
-   * Длина ребра в краткой записи — «4», «4√2»: подписаны сразу все рёбра, и приближение
-   * у каждого стало бы шумом. Форму выбирает App, считает `segmentLength`. null — у ребра,
-   * выродившегося в точку.
+   * The length of an edge in the short notation — «4», «4√2»: all the edges are labelled at once,
+   * and an approximation on each would be noise. The form is chosen by App, computed by
+   * `segmentLength`. null — for an edge degenerated into a point.
    */
   lengthOf: (a: string, b: string) => string | null;
   onPickCircle: (id: string, at: Vec) => void;
@@ -141,8 +141,8 @@ export interface NetPanelProps {
 }
 
 /**
- * Кадр вокруг всего листа: развёртка многогранника и развёртки круглых тел рядом с ней.
- * Тела уже разложены со своим сдвигом, поэтому здесь остаётся объединить границы.
+ * The frame around the whole sheet: the polyhedron's net and the nets of round bodies next to it.
+ * The bodies are already laid out with their own shift, so all that remains here is to unite the bounds.
  */
 function boundsWithSolids(
   unfolding: Unfolding,
@@ -168,8 +168,8 @@ const MEASURE_LABEL: Record<NetMeasure['key'], string> = {
 };
 
 /**
- * Сектор как путь SVG. Дуга рисуется настоящей дугой, а не ломаной: развёртку
- * увеличивают, и гранёная дуга выдала бы себя на первом же приближении.
+ * A sector as an SVG path. The arc is drawn as a true arc, not a polyline: the net is zoomed in,
+ * and a faceted arc would give itself away at the first magnification.
  */
 /** The arc a transverse cut leaves on a cone's sector: same sweep, smaller radius. */
 function levelArcPath(level: { center: Pt2; radius: number; from: number; to: number }): string {
@@ -180,7 +180,7 @@ function levelArcPath(level: { center: Pt2; radius: number; from: number; to: nu
   const [sx, sy] = at(level.from);
   const [ex, ey] = at(level.to);
   const large = level.to - level.from > Math.PI ? 1 : 0;
-  // Ось Y перевёрнута, поэтому обход против часовой в математике идёт по часовой здесь.
+  // The Y axis is flipped, so a counter-clockwise traversal in mathematics goes clockwise here.
   return `M ${sx} ${sy} A ${level.radius} ${level.radius} 0 ${large} 0 ${ex} ${ey}`;
 }
 
@@ -193,20 +193,20 @@ function sectorPath(sector: SolidNet['sectors'][number]): string {
   const [ex, ey] = at(sector.to);
   const [cx, cy] = toSvg(sector.center);
   const large = sector.to - sector.from > Math.PI ? 1 : 0;
-  // Ось Y перевёрнута, поэтому обход против часовой в математике идёт по часовой здесь.
+  // The Y axis is flipped, so a counter-clockwise traversal in mathematics goes clockwise here.
   return `M ${cx} ${cy} L ${sx} ${sy} A ${sector.radius} ${sector.radius} 0 ${large} 0 ${ex} ${ey} Z`;
 }
 
-/** Ось Y в SVG растёт вниз, в математике — вверх. Меняем знак в одном месте. */
+/** The Y axis in SVG grows downwards, in mathematics upwards. The sign is flipped in one place. */
 function toSvg(at: Pt2): Pt2 {
   return [at[0], -at[1]];
 }
 
 /**
- * Тот ли это объект чертежа.
+ * Whether this is that object of the drawing.
  *
- * Выделение и наведение спрашивают об одном и том же, поэтому предикат один: разойдись
- * они, курсор подсвечивал бы не то, что открывает щелчок.
+ * Selection and hovering ask about the same thing, so there is one predicate: were they to
+ * diverge, the cursor would highlight something other than what a click opens.
  */
 function isFace(selection: SceneObjectSelection | null | undefined, ids: readonly string[]): boolean {
   return selection?.kind === 'face'
@@ -242,9 +242,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const drag = useRef<GestureSession<ViewBox> | null>(null);
 
   /**
-   * Развёртка в её собственных координатах — запасной кадр на случай, когда холста ещё
-   * нет и мерить нечего. Посадку по холсту считает `useFlatView`: она отводит место под
-   * плавающие кнопки, а доля от размера листа о них не знает.
+   * The net in its own coordinates — a fallback frame for when there is no canvas yet and
+   * nothing to measure. The fit to the canvas is computed by `useFlatView`: it leaves room for
+   * the floating buttons, while a share of the sheet's size knows nothing about them.
    */
   const measuredContent = useMemo<ViewBox | null>(() => {
     if (unfolding.faces.length === 0 && props.solidNets.length === 0) return null;
@@ -266,7 +266,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     const w = Math.max(max[0] - min[0], 1e-6);
     const h = Math.max(max[1] - min[1], 1e-6);
     const pad = Math.max(w, h) * 0.08;
-    // Верх кадра — это максимальный y развёртки, потому что ось перевёрнута.
+    // The top of the frame is the net's maximal y, because the axis is flipped.
     return { x: min[0] - pad, y: -max[1] - pad, w: w + pad * 2, h: h + pad * 2 };
   }, [unfolding, props.solidNets, figure.circles, figure.points]);
 
@@ -274,15 +274,15 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   // extent. Keep that case from resetting the teacher's zoom and panning.
   const content = useMemo(() => measuredContent, [measuredContent?.x, measuredContent?.y, measuredContent?.w, measuredContent?.h]);
 
-  // Фигуру поменяли — показываем развёртку целиком. Масштаб, выставленный руками,
-  // при этом теряется намеренно: развёртка другая, и старый кадр к ней не относится.
+  // The figure changed — show the whole net. A scale set by hand is lost deliberately:
+  // the net is a different one, and the old frame does not apply to it.
   const view = useFlatView(svgRef, content);
   const { box, setBox, fit } = view;
 
   /**
-   * Единица оформления — средняя длина ребра, а не размер всего чертежа: подписи
-   * должны быть соразмерны граням, которые подписывают, иначе на развёртке
-   * восьмиугольной призмы они наползут друг на друга.
+   * The unit of styling is the mean edge length, not the size of the whole drawing: labels
+   * must be commensurate with the faces they label, otherwise on the net of an octagonal prism
+   * they would crawl over each other.
    */
   const unit = useMemo(() => {
     let total = 0;
@@ -296,22 +296,22 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       }
     }
     if (count > 0) return total / count;
-    // Граней нет — мерой служит сам лист развёртки тела: подписи должны быть соразмерны
-    // тому, что подписывают, а не единице, оставшейся от пустого многогранника.
+    // There are no faces — the measure is the sheet of the body's net itself: labels must be
+    // commensurate with what they label, not with a unit left over from an empty polyhedron.
     const box = boundsWithSolids(unfolding, props.solidNets);
     const size = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1]);
     return Number.isFinite(size) && size > 0 ? size / 4 : 1;
   }, [unfolding, props.solidNets]);
 
-  // Ступень размера идёт в величины, из которых выведено всё читаемое: подпись, ореол,
-  // точка, стрелка и отметка. The smallest text — at 0.72 of the font — never draws under a
+  // The size step goes into the quantities from which everything readable is derived: the label,
+  // the halo, the point, the arrow and the mark. The smallest text — at 0.72 of the font — never draws under a
   // readable size on screen, and the fit is redone when that raises the font.
   const step = labelScaleFactor(props.labelScale);
   const font = useReadableFont(svgRef, view, unit * 0.16 * step, 0.72);
 
   /**
-   * Окружности граней. Развёртка грани — движение, поэтому окружность остаётся
-   * окружностью того же радиуса: переносится только центр.
+   * The circles of faces. Unfolding a face is a motion, so a circle remains a circle of the
+   * same radius: only the centre is carried over.
    */
   const circles = useMemo(() => {
     const style = new Map(figure.circles.map((circle) => [circle.id, circle]));
@@ -327,14 +327,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   }, [figure.circles, unfolding]);
 
   /**
-   * Сечения на развёртке.
+   * Sections on the net.
    *
-   * Каждая сторона сечения — хорда внутри одной грани, а разворачивание грани это
-   * движение: хорда ложится на лист как есть. Поэтому здесь нет никакого отдельного
-   * механизма — те же `surfaceSegments`, которыми на развёртку попадает проведённый
-   * отрезок, лежащий в грани. Замкнутого контура на листе не получается и получиться не
-   * может: грани разъехались, и сечение читается как набор хорд по ним — ровно так его
-   * и чертят, разворачивая коробку.
+   * Each side of a section is a chord inside one face, and unfolding a face is a motion: the
+   * chord lies on the sheet as it is. So there is no separate mechanism here — the same
+   * `surfaceSegments` by which a drawn segment lying in a face gets onto the net. A closed
+   * contour does not come out on the sheet and cannot: the faces have moved apart, and the
+   * section reads as a set of chords across them — exactly how it is drawn when a box is unfolded.
    */
   const sectionChords = useMemo(() => {
     const style = new Map(figure.sections.map((section) => [section.id, section]));
@@ -350,13 +349,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   }, [figure.sections, unfolding]);
 
   /**
-   * Круглое сечение на развёртке.
+   * A round section on the net.
    *
-   * Окружность на одной высоте идёт вокруг всего тела, и разворачивание её распрямляет:
-   * у цилиндра лист — прямоугольник, и разрез становится прямой поперёк него; у конуса
-   * лист — сектор, и разрез становится дугой того же радиуса. Ровно так и чертят
-   * развёрнутую жестянку. Механизм тот же, что у самой развёртки: `solidNetLevel`
-   * считает по её же примитивам, а не по второй карте поверхности.
+   * A circle at one height goes round the whole body, and unfolding straightens it: for a
+   * cylinder the sheet is a rectangle, and the cut becomes a straight line across it; for a cone
+   * the sheet is a sector, and the cut becomes an arc of the same radius. That is exactly how an
+   * unfolded tin can is drawn. The mechanism is the same as the net's own: `solidNetLevel`
+   * computes from its primitives, not from a second map of the surface.
    */
   const sectionLevels = useMemo(() => figure.sections.flatMap((section) => {
     const circle = section.circle;
@@ -379,9 +378,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   }), [figure.sections, props.solidNets]);
 
   /**
-   * Линии чертежа. Ребро, попавшее на развёртку дважды, — это сгиб: две грани легли
-   * по разные стороны от него. Попавшее один раз — разрез, внешний контур.
-   * Считается по месту на плоскости, а не по дереву: именно так развёртку и читают.
+   * The lines of the drawing. An edge that got onto the net twice is a fold: two faces lay on
+   * opposite sides of it. One that got there once is a cut, the outer contour.
+   * It is computed from the place on the plane, not from the tree: that is how a net is read.
    */
   const lines = useMemo(() => {
     const map = new Map<string, { a: Pt2; b: Pt2; ids: [string, string]; count: number }>();
@@ -399,7 +398,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return [...map.values()];
   }, [unfolding]);
 
-  /** Точки модели и отрезки на поверхности — то же самое считает и складывание в сцене. */
+  /** The model's points and the segments on the surface — folding in the scene computes the same. */
   const marks = useMemo(
     () =>
       surfaceMarks(
@@ -438,9 +437,9 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       return [{ id: segment.id, sourceId: segment.id, face: -1, a, b }];
     });
   }, [figure.segments, props.bodyPoints, props.solidNets]);
-  /** Оформление отрезков — то же, что в сцене: цвет и жирность задаются один раз. */
+  /** The styling of segments — the same as in the scene: colour and boldness are set once. */
   const styles = useMemo(() => flatStyles(figure.segments), [figure.segments]);
-  /** Цвет закраски по канонической грани — один источник со сценой и с проекцией. */
+  /** The fill colour by the canonical face — one source with the scene and the projection. */
   const faceColors = useMemo(
     () => new Map(figure.faces.flatMap((face) => (
       face.color === undefined ? [] : [[canonicalFaceKey(face.ids), face.color] as const]
@@ -478,7 +477,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return [user.x, -user.y];
   };
 
-  /** Грань под точкой и место в пространстве — общая часть щелчка и подсветки. */
+  /** The face under the point and the place in space — the common part of the click and the highlight. */
   const targetAt = (spot: Pt2): { ids: string[]; space: Vec } | null => {
     const index = faceAt(unfolding, spot);
     if (index === null) return null;
@@ -541,15 +540,15 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     }, pickRadiusPx(event.pointerType));
   };
 
-  /** Ближайшая хорда сечения под указателем — та же тонкая цель, что и линия. */
+  /** The nearest chord of a section under the pointer — the same thin target as a line. */
   const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
     const svg = svgRef.current;
     if (!svg || (props.taskPickActive && !props.planePickActive) || props.referencePickActive) return null;
     const pointer: Pt2 = [event.clientX, event.clientY];
     const radius = pickRadiusPx(event.pointerType);
     let nearest: { id: string; distance: number } | null = null;
-    // Хорды многогранника и распрямлённое круглое сечение — одна и та же тонкая цель:
-    // нарисованное обязано браться щелчком (D-073).
+    // The polyhedron's chords and the straightened round section are one and the same thin
+    // target: what is drawn must be pickable by a click (D-073).
     const strokes: { id: string; a: Pt2; b: Pt2 }[] = sectionChords
       .map((chord) => ({ id: chord.sectionId, a: chord.a, b: chord.b }));
     for (const { id, level } of sectionLevels) {
@@ -664,7 +663,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       };
       const mark = allMarks.filter((item) => item.id === reference.pointId)
         .sort((first, second) => distance(first.at) - distance(second.at))[0];
-      setPreview(mark ? { at: mark.at, label: 'существующая точка' } : null);
+      setPreview(mark ? { at: mark.at, label: tr("существующая точка") } : null);
       return;
     }
     if (line && (!circle || line.distance <= circle.distance + 0.01)) {
@@ -683,7 +682,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     const spot = at(event);
     const body = spot ? bodyTargetAt(spot) : null;
     if (body && spot) {
-      setPreview({ at: spot, label: 'точка на поверхности тела' });
+      setPreview({ at: spot, label: tr("точка на поверхности тела") });
       return;
     }
     const target = spot ? targetAt(spot) : null;
@@ -696,8 +695,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       setPreview(null);
       return;
     }
-    // Подсветку возвращает та же функция, что и щелчок, — но в координатах пространства.
-    // Переводим обратно на развёртку, иначе кружок уехал бы от курсора.
+    // The highlight is returned by the same function as the click — but in the coordinates of
+    // space. We translate it back onto the net, otherwise the circle would drift off the cursor.
     const index = faceAt(unfolding, spot as Pt2);
     const flat = index === null ? null : spaceToFlat(unfolding.faces[index], shown.at, 1e-6);
     setPreview(flat ? { at: flat, label: shown.label } : null);
@@ -786,17 +785,17 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return (
       <div className="net-panel">
         <p className="net-empty">
-          {props.solidWarnings[0] ?? unfolding.warning ?? 'Развёртка появится, когда у фигуры будут грани'}
+          {props.solidWarnings[0] ?? unfolding.warning ?? tr("Развёртка появится, когда у фигуры будут грани")}
         </p>
       </div>
     );
   }
 
-  // Всё читаемое на развёртке выведено из одного размера: подпись, точка, стрелка
-  // вектора и ореол подписи. Поэтому ступень применяется здесь одна, а не к каждому.
-  /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
+  // Everything readable on the net is derived from one size: the label, the point, the vector
+  // arrow and the label halo. So the step is applied here once, not to each of them.
+  /** The label halo: in drawing units, otherwise it would overlap the drawing itself. */
   const halo = font * 0.22;
-  /** Толщина линий задана в стилях, в экранных пикселях: ступень идёт туда множителем. */
+  /** The line thickness is set in the styles, in screen pixels: the step enters there as a multiplier. */
   const lineStyle = { '--flat-line': String(step) } as CSSProperties;
 
   return (
@@ -804,8 +803,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       {unfolding.warning ? <p className="net-warning">{unfolding.warning}</p> : null}
       {props.solidWarnings.map((warning) => <p className="net-warning" key={warning}>{warning}</p>)}
 
-      {/* Название чертежа не повторяем: его называет вкладка над колонкой. Масштаб
-          и подписи стоят поверх холста теми же группами, что и у объёмной сцены. */}
+      {/* We do not repeat the drawing's name: the tab above the column names it. The scale
+          and the labels stand over the canvas in the same groups as in the 3D scene. */}
       <div className="flat-stage">
       <svg
         ref={svgRef}
@@ -814,8 +813,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
         role="graphics-document"
-        aria-roledescription="интерактивный чертёж"
-        aria-label="Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева."
+        aria-roledescription={tr("интерактивный чертёж")}
+        aria-label={tr("Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева.")}
         data-testid="net"
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
         onContextMenu={(event) => {
@@ -833,8 +832,8 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           );
         }}
       >
-        {/* Закрашенная грань на развёртке отвечает на «где эта грань на листе»: цвет
-            приходит тем же полем `RenderFace.color`, что и в сцене. */}
+        {/* A filled face on the net answers «where is this face on the sheet»: the colour
+            comes through the same `RenderFace.color` field as in the scene. */}
         <g>
           {unfolding.faces.map((face) => {
             const painted = faceColors.get(canonicalFaceKey(face.ids));
@@ -874,7 +873,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           ))}
         </g>
 
-        {/* Круглое сечение на листе: прямая у цилиндра, дуга у конуса. */}
+        {/* A round section on the sheet: a straight line for a cylinder, an arc for a cone. */}
         <g>
           {sectionLevels.map(({ id, level, style }) => (
             <g
@@ -906,7 +905,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
             </g>
           ))}
         </g>
-        {/* Развёртка круглого тела: боковая поверхность и основания. */}
+        {/* The net of a round body: the lateral surface and the bases. */}
         <g>
           {props.solidNets.map(({ id, net, color, bold, labels }) => (
             <g
@@ -998,7 +997,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           ))}
         </g>
 
-        {/* Сечение на развёртке: хорды по граням, которые оно пересекает. */}
+        {/* A section on the net: chords across the faces that it crosses. */}
         <g>
           {sectionChords.map((chord) => (
             <line
@@ -1140,20 +1139,18 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         <div className="canvas-overlay canvas-overlay--top">
           <div className="overlay-group overlay-group--plain" />
           <div className="overlay-group net-control-group">
-            <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить развёртку" title="Приблизить">
+            <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel={tr("Приблизить развёртку")} title={tr("Приблизить")}>
               +
             </Button>
-            <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить развёртку" title="Отдалить">
+            <Button size="sm" onClick={() => zoom(1.25)} ariaLabel={tr("Отдалить развёртку")} title={tr("Отдалить")}>
               −
             </Button>
-            <Button size="sm" onClick={fit} title="Показать развёртку целиком">
-              вписать
-            </Button>
+            <Button size="sm" onClick={fit} title={tr("Показать развёртку целиком")}>{tr("вписать")}</Button>
             <Switch
               checked={props.showLengths}
               onChange={props.onLengthsChange}
-              label="длины"
-              title="Подписывать длины рёбер и проведённых по поверхности отрезков"
+              label={tr("длины")}
+              title={tr("Подписывать длины рёбер и проведённых по поверхности отрезков")}
             />
           </div>
         </div>

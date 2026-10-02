@@ -1,5 +1,5 @@
 /**
- * Objects currently selected on the flat «Набросок» page.
+ * Objects currently selected on the flat “Sketch” page.
  *
  * Kept apart from `SceneObjectSelection` (`app/selection.ts`) on purpose: that type feeds
  * task slots, `StatementReference`, and `objectActions` — every one of the exact model's

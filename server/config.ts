@@ -1,18 +1,18 @@
 /**
- * Конфигурация сервера из переменных окружения.
+ * Server configuration from environment variables.
  *
- * Проверка выполняется один раз при старте и падает на первой же неполной настройке, а не
- * на первом запросе: сервер, поднявшийся без `DATABASE_URL`, выглядит живым для
- * uptime-пинга и отвечает `500` учителю — это худший из возможных отказов. Все проблемы
- * собираются и сообщаются разом, чтобы правка окружения не превращалась в цикл
- * «запустил — узнал про следующую».
+ * Validation runs once at startup and fails on the first incomplete setting rather than on
+ * the first request: a server that came up without `DATABASE_URL` looks alive to an uptime
+ * ping and answers the teacher with `500` — the worst possible failure. All problems are
+ * collected and reported together, so that fixing the environment does not turn into a loop of
+ * "started it — learned about the next one".
  */
 
 import { isEmail, normalizeEmail } from './auth/email';
 
-/** Жёсткий предел тела запроса (2 МиБ) — тот же и в Fastify, и в Caddy. Значение
- * намеренно не равно пределу `payload`: оно с запасом покрывает документ вместе с
- * оболочкой и не меняется при подъёме предела документа. */
+/** The hard limit of a request body (2 MiB) — the same in Fastify and in Caddy. The value is
+ * deliberately not equal to the `payload` limit: it covers a document together with its
+ * envelope with room to spare and does not change when the document limit is raised. */
 export const REQUEST_BODY_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface ServerConfig {
@@ -20,11 +20,11 @@ export interface ServerConfig {
   readonly host: string;
   readonly port: number;
   readonly logLevel: string;
-  /** Строка подключения к PostgreSQL. */
+  /** PostgreSQL connection string. */
   readonly databaseUrl: string;
   /**
-   * Собственный origin площадки, например `https://example.org`. Нужен проверке
-   * изменяющих запросов (`403 forbidden-origin`) и сборке redirect URI для OAuth.
+   * The platform's own origin, for example `https://example.org`. Needed by the check of
+   * mutating requests (`403 forbidden-origin`) and for building the OAuth redirect URI.
    */
   readonly publicOrigin: string;
   /** The one account allowed to read the private aggregate dashboard, or null to disable it. */
@@ -32,9 +32,10 @@ export interface ServerConfig {
   /** City database in MMDB format for the visitors' country and region, or null to skip location. */
   readonly geoDatabase: string | null;
   /**
-   * Отправка писем. `null` — почта не настроена: письма уходят в журнал, а не в сеть.
-   * Это рабочее состояние для разработки, но не для боевой машины, где без писем нельзя
-   * ни подтвердить адрес, ни восстановить пароль; сервер говорит об этом при старте.
+   * Sending of letters. `null` means mail is not configured: letters go to the log, not to the
+   * network. That is a working state for development but not for a production machine, where
+   * without letters one can neither confirm an address nor recover a password; the server says
+   * so at startup.
    */
   readonly mail: MailConfig | null;
 }
@@ -44,7 +45,7 @@ export interface MailConfig {
   readonly port: number;
   readonly user: string;
   readonly password: string;
-  /** Адрес в поле «От кого». Домен обязан совпадать с подписанным в DKIM. */
+  /** Address in the "From" field. Its domain must match the one signed in DKIM. */
   readonly from: string;
 }
 
@@ -55,13 +56,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 
   const nodeEnv = env.NODE_ENV ?? 'development';
   if (nodeEnv !== 'development' && nodeEnv !== 'test' && nodeEnv !== 'production') {
-    problems.push('NODE_ENV должен быть development, test или production');
+    problems.push('NODE_ENV must be development, test or production');
   }
 
   const databaseUrl = required(env.DATABASE_URL, 'DATABASE_URL', problems);
   const publicOrigin = required(env.PUBLIC_ORIGIN, 'PUBLIC_ORIGIN', problems);
   if (publicOrigin !== null && !isOrigin(publicOrigin)) {
-    problems.push('PUBLIC_ORIGIN должен быть origin вида https://example.org, без пути и слэша на конце');
+    problems.push('PUBLIC_ORIGIN must be an origin like https://example.org, without a path or a trailing slash');
   }
 
   const adminEmail = optionalEmail(env.ADMIN_EMAIL, problems);
@@ -70,18 +71,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const port = parsePort(env.PORT ?? '3000', problems);
   const logLevel = env.LOG_LEVEL ?? 'info';
   if (!LOG_LEVELS.has(logLevel)) {
-    problems.push(`LOG_LEVEL должен быть одним из: ${[...LOG_LEVELS].join(', ')}`);
+    problems.push(`LOG_LEVEL must be one of: ${[...LOG_LEVELS].join(', ')}`);
   }
 
   const mail = loadMail(env, problems);
 
   if (problems.length > 0) {
-    throw new Error(`Сервер не может стартовать, окружение настроено неполно:\n- ${problems.join('\n- ')}`);
+    throw new Error(`The server cannot start because its environment is incomplete:\n- ${problems.join('\n- ')}`);
   }
 
   return {
     nodeEnv: nodeEnv as ServerConfig['nodeEnv'],
-    // По умолчанию слушаем только localhost: наружу сервер смотрит через Caddy, а не сам.
+    // By default only localhost is listened on: the server faces the outside through Caddy, not by itself.
     host: env.HOST ?? '127.0.0.1',
     port,
     logLevel,
@@ -94,9 +95,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 }
 
 /**
- * Почта настраивается целиком или никак. Половина настроек — не «частично работает», а
- * тихий отказ в момент, когда учитель ждёт письма: адрес отправителя без пароля SMTP даёт
- * ошибку на первой же отправке, то есть при регистрации, а не при старте.
+ * Mail is configured entirely or not at all. Half the settings is not "partly works" but a
+ * silent failure at the moment a teacher is waiting for a letter: a sender address without an
+ * SMTP password fails on the very first send, that is at registration, not at startup.
  */
 function loadMail(env: NodeJS.ProcessEnv, problems: string[]): MailConfig | null {
   const fields = {
@@ -109,7 +110,7 @@ function loadMail(env: NodeJS.ProcessEnv, problems: string[]): MailConfig | null
   if (given.length === 0) return null;
   if (given.length < 4) {
     const missing = Object.entries(fields).filter(([, value]) => !value).map(([name]) => name.toUpperCase());
-    problems.push(`почта настроена наполовину, не заданы: ${missing.join(', ')} (либо задайте всё, либо ничего)`);
+    problems.push(`email is partially configured; missing: ${missing.join(', ')} (configure all email settings or none)`);
     return null;
   }
 
@@ -132,7 +133,7 @@ function optionalEmail(value: string | undefined, problems: string[]): string | 
 function required(value: string | undefined, name: string, problems: string[]): string | null {
   const trimmed = value?.trim();
   if (!trimmed) {
-    problems.push(`${name} не задана`);
+    problems.push(`${name} is not set`);
     return null;
   }
   return trimmed;
@@ -141,7 +142,7 @@ function required(value: string | undefined, name: string, problems: string[]): 
 function parsePort(value: string, problems: string[]): number {
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    problems.push('PORT должен быть целым числом от 1 до 65535');
+    problems.push('PORT must be an integer from 1 to 65535');
     return 0;
   }
   return port;

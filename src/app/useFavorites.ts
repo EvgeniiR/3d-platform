@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogBackend, FavoriteEntry, TaskbookTarget } from './catalog';
 import {
@@ -26,7 +27,7 @@ export interface FavoritesController {
 }
 
 const message = (failure: unknown) => failure instanceof Error ? failure.message
-  : 'Не удалось изменить избранное. Отметка сохранена на устройстве.';
+  : tr("Не удалось изменить избранное. Отметка сохранена на устройстве.");
 
 /**
  * A refusal the account will repeat for the same request: sending it again would only

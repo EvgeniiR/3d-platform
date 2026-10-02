@@ -20,7 +20,7 @@ import {
  * clears `solutionStale`, and an opened document arrives with both clear because
  * `DocumentState` carries neither. So `solved && solutionStale` is not a state the
  * platform can be in — and the status strip used to hold two sentences written for it
- * («Фигура изменилась после решения…»), which nobody could ever read and no test could
+ * (“The figure changed after the solution…”), which nobody could ever read and no test could
  * ever fail on.
  *
  * The claim is checked here rather than asserted in prose: a corpus of edits is walked in

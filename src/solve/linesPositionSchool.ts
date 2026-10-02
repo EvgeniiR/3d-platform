@@ -1,11 +1,12 @@
+import { tr } from '../i18n/messages';
 /**
- * «Взаимное расположение прямых» in the geometric method.
+ * “Relative positions of lines” in the geometric method.
  *
  * The relation is decided exactly first (`relateLines`, the one place the coordinate solution
  * reads too), then each verdict is proved by the school criterion that fits it, from the
  * parallel engine the proofs of parallelism and skewness already use (D-091):
  *
- * - parallel: the `prove-lines-parallel` chain, then «прямые не совпадают»;
+ * - parallel: the `prove-lines-parallel` chain, then “the lines do not coincide”;
  * - skew: the skew criterion (`prove-lines-skew`);
  * - coincident: the second line's two points lie on the first, and two points fix one line;
  * - intersecting: the lines lie in one plane — a face or a diagonal section — and are not parallel,
@@ -59,12 +60,12 @@ function carriers(engine: ParallelEngine, proof: SchoolProof, input: SolveInput,
     if (memberships.some((m) => m === null)) return;
     found.push({ plane, where, reason, proof: { steps: between(memberships as Derivation[]), facts: [] } });
   };
-  for (const face of engine.facesContaining(a, b)) consider(face, `грани ${label(face.pts)}`, null);
+  for (const face of engine.facesContaining(a, b)) consider(face, tr("грани {{0}}", [label(face.pts)]), null);
   for (const section of engine.diagonalSections()) {
     // A section the task names keeps the order the task writes it in.
     const named = namedPlane(section.plane.pts.map((p) => p.position), input.planeNames);
     const plane = named ? engine.plane(named.map((p) => proof.point(p.id))) : section.plane;
-    consider(plane, `диагональном сечении ${label(plane.pts)}`, section.reason);
+    consider(plane, tr("диагональном сечении {{0}}", [label(plane.pts)]), section.reason);
   }
   return found;
 }
@@ -80,9 +81,9 @@ function coplanarStep(proof: SchoolProof, carrier: Carrier, l1: Pt[], l2: Pt[]):
   const listed = distinctPoints([...l1, ...l2]);
   const inside = `(${tex(plane.pts)})`;
   return {
-    ...proof.step(`Прямые ${first} и ${second} лежат в одной плоскости — ${carrier.where}`, [
+    ...proof.step(tr("Прямые {{0}} и {{1}} лежат в одной плоскости — {{2}}", [first, second, carrier.where]), [
       `${tex(l1)}\\subset${inside},\\quad ${tex(l2)}\\subset${inside}`,
-    ], fit(`${carrier.reason ? `${carrier.reason} ` : ''}Точки ${listed.map((p) => displayName(p.name)).join(', ')} лежат в плоскости ${label(plane.pts)}, поэтому обе прямые лежат в этой плоскости.`),
+    ], fit(tr("{{0}}Точки {{1}} лежат в плоскости {{2}}, поэтому обе прямые лежат в этой плоскости.", [carrier.reason ? `${carrier.reason} ` : '', listed.map((p) => displayName(p.name)).join(', '), label(plane.pts)])),
     [planeCue(plane), segmentCue(l1[0], l1[1], 'a'), segmentCue(l2[0], l2[1], 'b')]),
     id: 'lines-coplanar',
   };
@@ -100,13 +101,13 @@ function coincident(engine: ParallelEngine, proof: SchoolProof, [a, b]: Pt[], [c
     return each.every((d) => d !== null) ? [{ pair, line, proof: { steps: between(each as Derivation[]), facts: [] } as Derivation }] : [];
   });
   const best = shortest(options);
-  if (!best) refuse(`Геометрический метод не доказывает, что прямые ${label([a, b])} и ${label([c, d])} совпадают: он не нашёл, по какому условию точки одной прямой лежат на другой.`);
+  if (!best) refuse(tr("Геометрический метод не доказывает, что прямые {{0}} и {{1}} совпадают: он не нашёл, по какому условию точки одной прямой лежат на другой.", [label([a, b]), label([c, d])]));
   const { pair, line } = best;
   const first = label([a, b]);
   const second = label([c, d]);
-  const last = conclusion(proof, 'lines-coincide', `Прямые ${first} и ${second} совпадают`, [
+  const last = conclusion(proof, 'lines-coincide', tr("Прямые {{0}} и {{1}} совпадают", [first, second]), [
     `${pair.map(texPoint).join(',\\ ')}\\in ${tex(line)}`, `${tex([a, b])}=${tex([c, d])}`,
-  ], `Точки ${pair.map((p) => displayName(p.name)).join(' и ')} лежат на прямой ${label(line)} (по доказанному выше); через две точки проходит единственная прямая — прямые ${first} и ${second} совпадают.`,
+  ], tr("Точки {{0}} лежат на прямой {{1}} (по доказанному выше); через две точки проходит единственная прямая — прямые {{2}} и {{3}} совпадают.", [pair.map((p) => displayName(p.name)).join(tr(" и ")), label(line), first, second]),
   [segmentCue(a, b, 'a'), segmentCue(c, d, 'b')]);
   return [...best.proof.steps, last];
 }
@@ -120,10 +121,10 @@ function parallel(engine: ParallelEngine, proof: SchoolProof, l1: Pt[], l2: Pt[]
     return off ? [{ x, line: [p, q], proof: off }] : [];
   });
   const apart = shortest(options);
-  if (!apart) refuse(`Геометрический метод не доказывает, что прямые ${label(l1)} и ${label(l2)} различны: точки, которой одна из них не лежала бы на другой, он не нашёл.`);
-  const last = conclusion(proof, 'lines-distinct', `Прямые ${label(l1)} и ${label(l2)} не совпадают`, [
+  if (!apart) refuse(tr("Геометрический метод не доказывает, что прямые {{0}} и {{1}} различны: точки, которой одна из них не лежала бы на другой, он не нашёл.", [label(l1), label(l2)]));
+  const last = conclusion(proof, 'lines-distinct', tr("Прямые {{0}} и {{1}} не совпадают", [label(l1), label(l2)]), [
     `${tex(l1)}\\parallel ${tex(l2)},\\quad ${texPoint(apart.x)}\\notin ${tex(apart.line)}`,
-  ], `Точка ${displayName(apart.x.name)} не лежит на прямой ${label(apart.line)}, поэтому прямые ${label(l1)} и ${label(l2)} различны. Они параллельны и не совпадают.`,
+  ], tr("Точка {{0}} не лежит на прямой {{1}}, поэтому прямые {{2}} и {{3}} различны. Они параллельны и не совпадают.", [displayName(apart.x.name), label(apart.line), label(l1), label(l2)]),
   [segmentCue(a, b, 'a'), segmentCue(c, d, 'b')]);
   return [...claim.solution.steps, ...apart.proof.steps, last];
 }
@@ -174,15 +175,15 @@ function intersecting(
     const carrier = shortest(all);
     const plane = carrier
       ? [...carrier.proof.steps, coplanarStep(proof, carrier, l1, l2)]
-      : [conclusion(proof, 'lines-coplanar', `Прямые ${first} и ${second} лежат в одной плоскости`, [`${tex(l1)}\\cap ${tex(l2)}=${texPoint(common.point)}`],
-        `У прямых ${first} и ${second} есть общая точка ${displayName(common.point.name)}, а через две пересекающиеся прямые проходит плоскость, и притом одна.`, cuesOf([{ kind: 'point', at: common.point.position, label: displayName(common.point.name), color: 'result' }]))];
-    const notParallel = conclusion(proof, 'lines-not-parallel', `Прямые ${first} и ${second} не параллельны`, [
+      : [conclusion(proof, 'lines-coplanar', tr("Прямые {{0}} и {{1}} лежат в одной плоскости", [first, second]), [`${tex(l1)}\\cap ${tex(l2)}=${texPoint(common.point)}`],
+        tr("У прямых {{0}} и {{1}} есть общая точка {{2}}, а через две пересекающиеся прямые проходит плоскость, и притом одна.", [first, second, displayName(common.point.name)]), cuesOf([{ kind: 'point', at: common.point.position, label: displayName(common.point.name), color: 'result' }]))];
+    const notParallel = conclusion(proof, 'lines-not-parallel', tr("Прямые {{0}} и {{1}} не параллельны", [first, second]), [
       `${texPoint(common.point)}\\in ${tex(l1)},\\quad ${texPoint(common.point)}\\in ${tex(l2)}`,
       `${texPoint(common.apart.x)}\\notin ${tex(common.apart.line)}`,
-    ], fit(`Прямые различны (${displayName(common.apart.x.name)} не лежит на ${label(common.apart.line)}) и имеют общую точку ${displayName(common.point.name)}. У параллельных прямых общих точек нет, поэтому ${first} и ${second} не параллельны.`),
+    ], fit(tr("Прямые различны ({{0}} не лежит на {{1}}) и имеют общую точку {{2}}. У параллельных прямых общих точек нет, поэтому {{3}} и {{4}} не параллельны.", [displayName(common.apart.x.name), label(common.apart.line), displayName(common.point.name), first, second])),
     cuesOf([{ kind: 'point', at: common.point.position, label: displayName(common.point.name), color: 'result' }]));
-    const last = conclusion(proof, 'lines-meet', `Прямые ${first} и ${second} пересекаются в точке ${displayName(common.point.name)}`, [`${tex(l1)}\\cap ${tex(l2)}=${texPoint(common.point)}`],
-      `Прямые лежат в одной плоскости и не параллельны, поэтому пересекаются; их общая точка — ${displayName(common.point.name)}.`,
+    const last = conclusion(proof, 'lines-meet', tr("Прямые {{0}} и {{1}} пересекаются в точке {{2}}", [first, second, displayName(common.point.name)]), [`${tex(l1)}\\cap ${tex(l2)}=${texPoint(common.point)}`],
+      tr("Прямые лежат в одной плоскости и не параллельны, поэтому пересекаются; их общая точка — {{0}}.", [displayName(common.point.name)]),
       cuesOf([{ kind: 'point', at: common.point.position, label: displayName(common.point.name), color: 'result' }]));
     return [...plane, ...common.proof.steps, notParallel, last];
   }
@@ -201,27 +202,27 @@ function intersecting(
   }
   const chosen = shortest(options);
   if (!chosen) {
-    refuse(`Геометрический метод не доказывает, что прямые ${first} и ${second} пересекаются: общей точки задачи на обеих прямых и параллелограмма, диагоналями которого они были бы, он не нашёл.`);
+    refuse(tr("Геометрический метод не доказывает, что прямые {{0}} и {{1}} пересекаются: общей точки задачи на обеих прямых и параллелограмма, диагоналями которого они были бы, он не нашёл.", [first, second]));
   }
   const { carrier, parallelogram } = chosen;
   const corners = carrier.plane.pts;
   const centre = vMid(a.position, b.position);
   // Certified, not printed from: both lines are bisected at the point the answer names.
-  if (!vEq(centre, vMid(c.position, d.position)) || !vEq(centre, relation.point)) throw new SchoolProofError('Школьный вывод пересечения диагоналей не подтвердился в точной модели.');
+  if (!vEq(centre, vMid(c.position, d.position)) || !vEq(centre, relation.point)) throw new SchoolProofError(tr("Школьный вывод пересечения диагоналей не подтвердился в точной модели."));
   const k: Pt = { id: 'lines-meeting-point', name: meeting.name, position: centre };
   const cycle = label(corners);
   const plane = coplanarStep(proof, carrier, l1, l2);
   const bisect: SolutionStep = {
-    ...proof.step(`Диагонали ${cycle} пересекаются в точке ${name}`, [
+    ...proof.step(tr("Диагонали {{0}} пересекаются в точке {{1}}", [cycle, name]), [
       `${tex(l1)}\\cap ${tex(l2)}=${nameTex}`,
       `${tex([a, k])}=${tex([k, b])},\\quad ${tex([c, k])}=${tex([k, d])}`,
-    ], fit(`${first} и ${second} — диагонали параллелограмма ${cycle}. Диагонали параллелограмма пересекаются и точкой пересечения делятся пополам: ${name} — середина каждой из них.`),
+    ], fit(tr("{{0}} и {{1}} — диагонали параллелограмма {{2}}. Диагонали параллелограмма пересекаются и точкой пересечения делятся пополам: {{3}} — середина каждой из них.", [first, second, cycle, name])),
     cuesOf([{ kind: 'point', at: centre, label: name, color: 'result' }, { kind: 'polygon', points: corners.map((p) => p.position), color: 'aux' }]),
     meeting.sceneName === null ? { defines: k } : {}),
     id: 'lines-bisect',
   };
-  const last = conclusion(proof, 'lines-meet', `Прямые ${first} и ${second} пересекаются в точке ${name}`, [`${tex(l1)}\\cap ${tex(l2)}=${nameTex}`],
-    `Прямые ${first} и ${second} пересекаются в точке ${name}, поэтому они не параллельны.`,
+  const last = conclusion(proof, 'lines-meet', tr("Прямые {{0}} и {{1}} пересекаются в точке {{2}}", [first, second, name]), [`${tex(l1)}\\cap ${tex(l2)}=${nameTex}`],
+    tr("Прямые {{0}} и {{1}} пересекаются в точке {{2}}, поэтому они не параллельны.", [first, second, name]),
     cuesOf([{ kind: 'point', at: centre, label: name, color: 'result' }]));
   return [...carrier.proof.steps, plane, ...parallelogram.steps, bisect, last];
 }
@@ -236,7 +237,7 @@ export function linesPositionSolution(proof: SchoolProof, input: SolveInput): So
   const l1 = s1.map((p) => proof.point(p.id));
   const l2 = s2.map((p) => proof.point(p.id));
   const relation = relateLines(s1[0].position, vSub(s1[1].position, s1[0].position), s2[0].position, vSub(s2[1].position, s2[0].position));
-  if (relation.kind === 'inexpressible') throw new SchoolProofError('Точку пересечения этих прямых не удаётся записать точно.');
+  if (relation.kind === 'inexpressible') throw new SchoolProofError(tr("Точку пересечения этих прямых не удаётся записать точно."));
   const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
   const answer = positionAnswer(s1[0], s1[1], s2[0], s2[1], relation, known);
   let steps: SolutionStep[];
@@ -252,7 +253,7 @@ export function linesPositionSolution(proof: SchoolProof, input: SolveInput): So
     ...(relation.kind === 'intersect' ? [{ kind: 'point', at: relation.point, label: displayName(answer.meeting!.name), color: 'result' } as Cue] : []),
   ];
   return {
-    question: `Взаимное расположение прямых ${label(s1)} и ${label(s2)}`,
+    question: tr("Взаимное расположение прямых {{0}} и {{1}}", [label(s1), label(s2)]),
     steps: combineSteps(steps),
     answerText: answer.text,
     answerTex: answer.tex,

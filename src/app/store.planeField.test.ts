@@ -6,9 +6,9 @@ import { resolveScene } from '../model/scene';
 import { createInitialState, reducer, SHIFTED_SECTION_TASK, type Action, type AppState } from './store';
 
 /**
- * The plane field of the «Сечение плоскостью» task holding a plane given by parallelism
+ * The plane field of the “Plane section” task holding a plane given by parallelism
  * (D-097). Such a plane enters the field only from a section — a click on it while the field
- * waits, or «Найти площадь этого сечения» — and every other road into the field keeps its
+ * waits, or “Find the area of this section” — and every other road into the field keeps its
  * meaning: points and faces make a plane through points afresh.
  */
 
@@ -51,7 +51,7 @@ function waiting(kind: 'section' | 'angle-line-plane' | 'angle-lines' = 'section
 }
 
 describe('the plane field takes a plane given by parallelism from a section', () => {
-  it('«Найти площадь этого сечения» copies the construction, and the field names that section', () => {
+  it('“Find the area of this section” copies the construction, and the field names that section', () => {
     const { state, refs, parallel } = board();
     const asked = run(state, { type: 'set-task-from-section', id: parallel });
     expect(asked.taskKind).toBe('section');
@@ -148,7 +148,7 @@ describe('the other roads into a field that holds a parallel plane', () => {
   });
 });
 
-describe('«Построить сечение на чертеже» for a plane given by parallelism', () => {
+describe('“Construct a section in the drawing” for a plane given by parallelism', () => {
   it('builds the section the field names, and knows when it stands already', () => {
     const { state, parallel } = board();
     const asked = run(state, { type: 'set-task-from-section', id: parallel });

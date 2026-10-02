@@ -1,5 +1,5 @@
 /**
- * «Взаимное расположение прямых» by the geometric method, over every pair of lines a figure
+ * “Relative positions of lines” by the geometric method, over every pair of lines a figure
  * has (vertices, and the points the task adds), against the coordinate solution: the verdict is
  * the same sentence and formula, every step owns its cues and fits the note budget, and a pair the
  * school argument cannot reach is a refusal that names the coordinate method — never a wrong step.

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { radEq, radIsZero } from '../math/rad';
 import { type V3, vAdd, vDot, vEq, vLenSq, vSub } from '../math/vec3';
 import { classifyPolygon } from './polygonKind';
@@ -27,28 +28,28 @@ export interface PolyhedronKind {
 }
 
 const ADJECTIVES: Record<number, string> = {
-  3: 'треугольная', 4: 'четырёхугольная', 5: 'пятиугольная', 6: 'шестиугольная', 7: 'семиугольная', 8: 'восьмиугольная',
+  3: tr("треугольная"), 4: tr("четырёхугольная"), 5: tr("пятиугольная"), 6: tr("шестиугольная"), 7: tr("семиугольная"), 8: tr("восьмиугольная"),
 };
-const adjective = (n: number): string => ADJECTIVES[n] ?? `${n}-угольная`;
+const adjective = (n: number): string => ADJECTIVES[n] ?? tr("{{0}}-угольная", [n]);
 
 /** Nominative Russian name of the kind, e.g. «правильная четырёхугольная пирамида». */
 export function polyhedronKindLabel(kind: PolyhedronKind): string {
   switch (kind.code) {
-    case 'regular-tetrahedron': return 'правильный тетраэдр';
-    case 'regular-triangular-pyramid': return 'правильная треугольная пирамида';
-    case 'tetrahedron': return 'тетраэдр';
-    case 'regular-pyramid': return `правильная ${adjective(kind.n)} пирамида`;
-    case 'pyramid': return `${adjective(kind.n)} пирамида`;
-    case 'cube': return 'куб';
-    case 'regular-prism': return `правильная ${adjective(kind.n)} призма`;
-    case 'rectangular-parallelepiped': return 'прямоугольный параллелепипед';
-    case 'right-parallelepiped': return 'прямой параллелепипед';
-    case 'parallelepiped': return 'параллелепипед';
-    case 'right-prism': return `прямая ${adjective(kind.n)} призма`;
-    case 'prism': return `${adjective(kind.n)} призма`;
-    case 'regular-octahedron': return 'правильный октаэдр';
-    case 'octahedron': return 'октаэдр';
-    case 'polyhedron': return `многогранник с ${kind.vertices} вершинами и ${kind.faces} гранями`;
+    case 'regular-tetrahedron': return tr("правильный тетраэдр");
+    case 'regular-triangular-pyramid': return tr("правильная треугольная пирамида");
+    case 'tetrahedron': return tr("тетраэдр");
+    case 'regular-pyramid': return tr("правильная {{0}} пирамида", [adjective(kind.n)]);
+    case 'pyramid': return tr("{{0}} пирамида", [adjective(kind.n)]);
+    case 'cube': return tr("куб");
+    case 'regular-prism': return tr("правильная {{0}} призма", [adjective(kind.n)]);
+    case 'rectangular-parallelepiped': return tr("прямоугольный параллелепипед");
+    case 'right-parallelepiped': return tr("прямой параллелепипед");
+    case 'parallelepiped': return tr("параллелепипед");
+    case 'right-prism': return tr("прямая {{0}} призма", [adjective(kind.n)]);
+    case 'prism': return tr("{{0}} призма", [adjective(kind.n)]);
+    case 'regular-octahedron': return tr("правильный октаэдр");
+    case 'octahedron': return tr("октаэдр");
+    case 'polyhedron': return tr("многогранник с {{0}} вершинами и {{1}} гранями", [kind.vertices, kind.faces]);
   }
 }
 

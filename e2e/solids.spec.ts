@@ -48,11 +48,11 @@ async function findRoundBodyPreview(
 }
 
 /**
- * Место на очерке круглого тела.
+ * A place on the outline of a round solid.
  *
- * Внутри залитой грани щелчок достаётся ближайшей заливке, а очерк — тонкая цель и
- * выигрывает на любой глубине (D-073). Где он проходит, знает сама сцена: она называет
- * поверхность тела под указателем. Требует режима «Поставить точку».
+ * Inside a filled face a click goes to the nearest fill, while the outline is a thin target and
+ * wins at any depth (D-073). Where it runs, the scene itself knows: it names the
+ * surface of the solid under the pointer. Requires the “Place point” mode.
  */
 async function bodyOutlineSpot(page: Page, fy = 0.5): Promise<[number, number]> {
   const box = await canvas(page).boundingBox();
@@ -61,16 +61,16 @@ async function bodyOutlineSpot(page: Page, fy = 0.5): Promise<[number, number]> 
     await previewAt(page, [fx, fy], box);
     if (await canvas(page).getAttribute('data-hovered-body-surface')) return [fx, fy];
   }
-  throw new Error('Очерк круглого тела не нашёлся');
+  throw new Error('The outline of a round solid was not found');
 }
 
 /**
- * Круглые тела: цилиндр, конус и шар.
+ * Round solids: cylinder, cone and sphere.
  *
- * Само тело живёт в WebGL, и проверить пиксели нечем. Проверяется то, что видно
- * снаружи: заготовка строит тело, а не пустую сцену; тело, собранное из точек сцены,
- * называет себя своим определением; вписанный шар не жалуется; и всё это переживает
- * ссылку.
+ * The solid itself lives in WebGL, and there are no pixels to check. This checks what is visible
+ * from outside: a blank builds a solid, not an empty scene; a solid assembled from scene points
+ * names itself by its definition; an inscribed sphere does not complain; and all of this survives
+ * a link.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -79,9 +79,9 @@ test.beforeEach(async ({ page }) => {
   await openFigureEditor(page);
 });
 
-test('заготовка конуса даёт тело и ни одной вершины', async ({ page }) => {
+test('a cone blank gives a solid and no vertices', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cone');
-  // Вершин у конуса нет, и площадка не выдумывает их ради непустой оболочки.
+  // A cone has no vertices, and the stage does not invent them for the sake of a non-empty hull.
   await expect(page.locator('.coords tbody tr')).toHaveCount(0);
 
   await openObjectCatalog(page);
@@ -138,13 +138,13 @@ test('round solids preview the snapped surface in point and segment modes', asyn
 
 /**
  * The menu of a round solid acts on the surface it was opened on: the point appears
- * where the pointer was, the tool stays «Выбрать», and one Ctrl+Z takes it back.
+ * where the pointer was, the tool stays “Select”, and one Ctrl+Z takes it back.
  */
-test('«Поставить точку здесь» ставит точку на поверхности круглого тела', async ({ page }) => {
+test('“Place a point here” places a point on the surface of a round solid', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await openObjectCatalog(page);
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  // Не самая середина очерка: там стоит центр шара, и щелчок достался бы точке.
+  // Not the very middle of the outline: the sphere's centre stands there, and the click would go to the point.
   const preview = await findRoundBodyPreview(page, ROUND_BODY_PROBES.slice(1));
 
   const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
@@ -163,7 +163,7 @@ test('«Поставить точку здесь» ставит точку на 
 
   await expect(select).toHaveAttribute('aria-pressed', 'true');
   await openObjectCatalog(page);
-  // Точка описана самим шаром: «на сфере шара …» либо, у полюса, «верхняя точка шара …».
+  // The point is described by the sphere itself: “on the sphere …” or, at a pole, “top point of the sphere …”.
   const onSphere = page.getByTestId('point-def').filter({ hasText: 'шар' });
   await expect(onSphere).toHaveCount(1);
 
@@ -171,7 +171,7 @@ test('«Поставить точку здесь» ставит точку на 
   await expect(onSphere).toHaveCount(0);
 });
 
-test('шар строится по точке сцены и остаётся вписанным при смене размера', async ({ page }) => {
+test('a sphere is built from a scene point and stays inscribed when the size changes', async ({ page }) => {
   await addPointByCoords(page, '2', '2', '2');
 
   await openBodyForm(page);
@@ -185,8 +185,8 @@ test('шар строится по точке сцены и остаётся в�
   await expect(page.getByTestId('body-def')).toHaveText(['шар с центром M, радиус MA']);
   await expect(page.locator('.object-row__error')).toHaveCount(0);
 
-  // Радиус — определение, а не число: у куба вдвое больше он тоже становится вдвое больше,
-  // и описанный шар остаётся описанным.
+  // The radius is a definition, not a number: for a cube twice as large it too becomes twice as large,
+  // and the circumscribed sphere stays circumscribed.
   await openFigureEditor(page);
   await page.getByLabel('Длина ребра').fill('8');
   await openObjectCatalog(page);
@@ -194,7 +194,7 @@ test('шар строится по точке сцены и остаётся в�
   await expect(page.locator('.object-row__error')).toHaveCount(0);
 });
 
-test('шар внутри куба закрыт им и на сцене, и на выносном чертеже', async ({ page }) => {
+test('a sphere inside a cube is hidden by it both on the scene and on the detached drawing', async ({ page }) => {
   await addPointByCoords(page, '2', '2', '2');
 
   await openBodyForm(page);
@@ -216,17 +216,17 @@ test('a round body supplies transverse and axial projection bases with its compl
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
 
-  // База у тела своя: грани и вершины у него нет, а два вида — есть.
+  // The solid has its own base: it has no faces and no vertices, but it has two views.
   const base = page.locator('.proj-panel select').first();
   await expect(base.locator('option')).toHaveText([
     'цилиндр OO₁ радиуса 2, высота равна 5: поперёк оси',
     'цилиндр OO₁ радиуса 2, высота равна 5: вдоль оси',
   ]);
-  // Поперёк оси цилиндр — прямоугольник: две образующие и два основания с ребра.
+  // Across the axis a cylinder is a rectangle: two generatrices and two bases seen edge-on.
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
   await expect(page.locator('.proj-empty')).toHaveCount(0);
 
-  // Развёртка цилиндра — прямоугольник и два основания, а не отказ.
+  // A cylinder's net is a rectangle and two bases, not a refusal.
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net-solid-rect')).toHaveCount(1);
   await expect(page.getByTestId('net-solid-circle')).toHaveCount(2);
@@ -384,18 +384,18 @@ test('replacing a sole round-solid template keeps its volume task ready', async 
   }
 });
 
-test('условие сцены с телом начинается с самого тела', async ({ page }) => {
+test('the scene statement with a solid begins with the solid itself', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cone');
 
-  // Не «фигура не задана»: фигура задана, она просто не многогранник.
+  // Not «the figure is not set»: the figure is set, it is just not a polyhedron.
   const statement = page.locator('.statement-editor');
   await expect(statement).toContainText('конус с вершиной S');
   await expect(statement).not.toContainText('фигура не задана');
 });
 
-test('щелчок по телу вставляет его в условие', async ({ page }) => {
-  // Куб с вписанным шаром: стартовое условие говорит про многогранник и шара не
-  // называет — значит появившийся текст может прийти только от щелчка.
+test('a click on a solid inserts it into the statement', async ({ page }) => {
+  // A cube with an inscribed sphere: the starting statement speaks of a polyhedron and does not
+  // name the sphere — so any text that appears can come only from the click.
   await addPointByCoords(page, '2', '2', '2');
   await openBodyForm(page);
   await page.getByLabel('Вид круглого тела').selectOption('sphere');
@@ -406,8 +406,8 @@ test('щелчок по телу вставляет его в условие', a
   const statement = page.locator('.statement-editor');
   await expect(statement).not.toContainText('шар с центром M');
 
-  // Заливка вписанного шара стоит за гранью куба, и щелчок в неё достаётся ближайшей
-  // заливке — самой грани. Шар называется своим очерком: куб его не закрывает (D-073).
+  // The fill of the inscribed sphere stands behind the cube's face, and a click into it goes to the nearest
+  // fill — the face itself. The sphere is named by its outline: the cube does not cover it (D-073).
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   const spot = await bodyOutlineSpot(page);
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
@@ -455,7 +455,7 @@ test('catalogue body hover highlights the body on the projection', async ({ page
   await expect(page.getByTestId('projection-body')).toHaveAttribute('data-focused', 'true');
 });
 
-test('тело переживает ссылку', async ({ page }) => {
+test('a solid survives a link', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await openObjectCatalog(page);
   const before = await page.getByTestId('body-def').allTextContents();
@@ -466,25 +466,25 @@ test('тело переживает ссылку', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Открыть', exact: true }).click();
-  // Не `waitForScene`: он ждёт восемь вершин стартового куба, а у цилиндра их нет вовсе.
+  // Not `waitForScene`: it waits for the eight vertices of the starting cube, and a cylinder has none at all.
   await expect(canvas(page)).toBeVisible();
 
   await openObjectCatalog(page);
   await expect(page.getByTestId('body-def')).toHaveText(before);
 });
 
-test('у шара есть полюса: точные точки, которые убираются той же кнопкой', async ({ page }) => {
+test('a sphere has poles: exact points that are removed by the same button', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();
 
   const inspector = page.locator('.column--left .object-inspector');
   await inspector.getByRole('button', { name: 'Добавить верхнюю точку' }).click();
-  // Построение либо есть, либо нет: кнопка предлагает убрать, а не создать дубль.
+  // A construction either exists or not: the button offers to remove, not to create a duplicate.
   await expect(inspector.getByRole('button', { name: /^Убрать верхнюю точку/ })).toBeVisible();
 
-  // Точка называет себя определением, а не «точкой на сфере». Рядом с ней в списке
-  // стоит центр O — он у заготовки шара есть с самого начала.
+  // The point names itself by its definition, not as «a point on a sphere». Next to it in the list
+  // stands the centre O — a sphere blank has it from the very start.
   await openObjectCatalog(page);
   await expect(page.getByTestId('point-def').filter({ hasText: 'верхняя точка' })).toHaveCount(1);
 
@@ -493,7 +493,7 @@ test('у шара есть полюса: точные точки, которые
   await expect(inspector.getByRole('button', { name: 'Добавить верхнюю точку' })).toBeVisible();
 });
 
-test('ось цилиндра проводится одной кнопкой и убирается ею же', async ({ page }) => {
+test('a cylinder axis is drawn with one button and removed by it too', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();
@@ -568,11 +568,11 @@ test('a recognized cube centre is semantic and cannot be duplicated', async ({ p
 });
 
 /**
- * Центр шара стоит ровно посередине его очерка, поэтому самый естественный щелчок — по
- * серединe шара — достаётся точке, а не телу. Из точки должен быть путь к телу: иначе
- * инспектор шара с его полюсами недостижим оттуда, куда человек нажал.
+ * The sphere's centre stands exactly in the middle of its outline, so the most natural click — on
+ * the middle of the sphere — goes to the point, not to the solid. There must be a path from the point to the solid:
+ * otherwise the sphere's inspector with its poles is unreachable from where a person pressed.
  */
-test('щелчок по середине шара даёт его центр, и от центра есть путь к телу', async ({ page }) => {
+test('a click on the middle of a sphere gives its centre, and there is a path from the centre to the solid', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await clickScene(page, [0.5, 0.5]);
 
@@ -584,7 +584,7 @@ test('щелчок по середине шара даёт его центр, и
   await expect(inspector.getByRole('button', { name: 'Добавить верхнюю точку' })).toBeVisible();
 });
 
-test('щелчок по самому шару выбирает тело', async ({ page }) => {
+test('a click on the sphere itself selects the solid', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await clickScene(page, [0.5, 0.62]);
 
@@ -592,7 +592,7 @@ test('щелчок по самому шару выбирает тело', async 
   await expect(inspector.locator('.context-panel__head')).toContainText('Шар');
 });
 
-test('удаление точки, на которой держится построение, сначала спрашивает', async ({ page }) => {
+test('deleting a point that a construction depends on asks first', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();
@@ -601,7 +601,7 @@ test('удаление точки, на которой держится пост
   await inspector.getByRole('button', { name: /^Добавить точку на окружности основания/ }).click();
   await inspector.getByRole('button', { name: /^Провести ось/ }).click();
 
-  // Центр основания держит и тело, и ось, и точку окружности: молча этого не унести.
+  // The base centre holds the solid, the axis and the circle point: it cannot be carried off silently.
   await openObjectCatalog(page);
   await page.locator('[data-catalog-group="aux"] .object-row, [data-catalog-group="vertices"] .object-row')
     .filter({ hasText: 'O' }).first().click();
@@ -614,14 +614,14 @@ test('удаление точки, на которой держится пост
 });
 
 /**
- * Выбор по отрисованному (D-073).
+ * Picking by what is drawn (D-073).
  *
- * Тонкая цель — линия, точка, очерк тела — выбирается на любой глубине: она нарисована
- * там, куда целятся. Заливки соревнуются глубиной: ближайшая закрывает собой остальные.
- * Ни одно из этих правил не проверяется модульно — там нет ни луча, ни камеры.
+ * A thin target — a line, a point, the outline of a solid — is picked at any depth: it is drawn
+ * where one aims. Fills compete by depth: the nearest one covers the rest.
+ * None of these rules is checked in a unit test — there is neither a ray nor a camera there.
  */
 
-/** Шар с центром в новой точке M: куб ребра 4 стоит в сцене с самого начала. */
+/** A sphere centred at a new point M: a cube of edge 4 stands in the scene from the very start. */
 async function addSphere(page: Page, centre: [string, string, string], radius: string): Promise<void> {
   await addPointByCoords(page, ...centre);
   await openBodyForm(page);
@@ -631,7 +631,7 @@ async function addSphere(page: Page, centre: [string, string, string], radius: s
   await page.getByRole('button', { name: 'Построить тело' }).click();
 }
 
-/** Экранные места вершин ищем по подписям — тем же приёмом, что проверки отрезков. */
+/** Screen positions of vertices are found by their labels — by the same device as the segment checks. */
 async function vertexSpots(page: Page, names: string[]): Promise<[number, number][]> {
   await page.locator('.toolrail').getByRole('button', { name: 'Перенести точку' }).click();
   const spots: [number, number][] = [];
@@ -639,7 +639,7 @@ async function vertexSpots(page: Page, names: string[]): Promise<[number, number
   return spots;
 }
 
-test('точка ставится на отрезке, проведённом внутри шара', async ({ page }) => {
+test('a point is placed on a segment drawn inside a sphere', async ({ page }) => {
   await addSphere(page, ['2', '2', '2'], '2');
 
   const [a, c1] = await vertexSpots(page, ['A', 'C1']);
@@ -647,8 +647,8 @@ test('точка ставится на отрезке, проведённом в
   await clickScene(page, a);
   await clickScene(page, c1);
 
-  // Треть диагонали от A лежит внутри вписанного шара, а перед ней стоят и поверхность
-  // шара, и грань куба. Отрезок нарисован сквозь них обеих — значит он и выбирается.
+  // A third of the diagonal from A lies inside the inscribed sphere, and in front of it stand both the sphere's
+  // surface and the cube's face. The segment is drawn through both of them — so it is also picked.
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, [a[0] + (c1[0] - a[0]) / 3, a[1] + (c1[1] - a[1]) / 3]);
 
@@ -657,34 +657,34 @@ test('точка ставится на отрезке, проведённом в
   await expect(pointDefs(page).filter({ hasText: /сфере|на грани/ })).toHaveCount(0);
 });
 
-test('шар перед многогранником выигрывает у грани за ним', async ({ page }) => {
-  // Центр шара вынесен из куба вдоль взгляда — навстречу зрителю. На экране шар
-  // поэтому стоит там же, где куб, но ближе него.
+test('a sphere in front of a polyhedron wins over the face behind it', async ({ page }) => {
+  // The sphere's centre is moved out of the cube along the view — towards the viewer. On screen the sphere
+  // therefore stands where the cube does, but nearer than it.
   await addSphere(page, ['3.535', '-0.181', '3.373'], '1.5');
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   const { spot } = await findRoundBodyPreview(page);
 
-  // За этим местом стоит грань куба: спрятанное тело открывает её.
+  // Behind this spot stands the cube's face: the hidden solid reveals it.
   const body = page.locator('.object-row-line').filter({ has: page.getByTestId('body-row') });
   await openObjectCatalog(page);
   await body.getByTestId('visibility-toggle').click();
   expect(await previewAt(page, spot)).toMatch(/ по /);
 
-  // Шар вернулся и выиграл: он ближе, и щелчок достаётся ему, а не грани за ним.
+  // The sphere returned and won: it is nearer, and the click goes to it, not to the face behind it.
   await body.getByTestId('visibility-toggle').click();
   await clickScene(page, spot);
   await expect(pointDefs(page).filter({ hasText: /шар|сфер/ })).toHaveCount(1);
   await expect(pointDefs(page).filter({ hasText: 'на грани' })).toHaveCount(0);
 });
 
-test('снятая заливка оставляет очерк тела и делает выбираемым его', async ({ page }) => {
+test("removing the fill leaves the solid's outline and makes it selectable", async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not visible');
 
-  // Где проходит очерк, знает сама сцена: с заливкой она обещает точку внутри диска
-  // и молчит снаружи. Граница между «обещает» и «молчит» и есть очерк.
+  // Where the outline runs, the scene itself knows: with a fill it promises a point inside the disc
+  // and stays silent outside. The boundary between «promises» and «stays silent» is the outline.
   let inside = 0.5;
   let outside = 0.99;
   for (let step = 0; step < 7; step += 1) {
@@ -699,16 +699,16 @@ test('снятая заливка оставляет очерк тела и де
   await (await displaySwitch(page, 'Заливка поверхностей')).click();
   await closeDisplayMenu(page);
 
-  // Заливки нет — внутренность очерка перестала быть областью щелчка, сам очерк остался.
+  // No fill — the inside of the outline stopped being a click area, the outline itself remained.
   expect(await previewAt(page, within, box)).toBeNull();
   await clickScene(page, within);
   await openObjectCatalog(page);
-  // В каталоге остаётся один центр O заготовки: щелчок мимо чертежа точки не создал.
+  // The catalogue keeps only the blank's single centre O: a click past the drawing created no point.
   await expect(pointDefs(page)).toHaveCount(1);
   await expect(pointDefs(page).filter({ hasText: /сфер|шар/ })).toHaveCount(0);
   expect(await previewAt(page, outline, box)).not.toBeNull();
 
-  // И тело в каркасном виде выбирается именно очерком.
+  // And the solid in wireframe is picked precisely by its outline.
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
   await clickScene(page, outline);
   await expect(page.locator('.column--left .object-inspector .context-panel__head')).toContainText('Шар');

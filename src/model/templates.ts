@@ -1,10 +1,11 @@
+import { tr } from '../i18n/messages';
 /**
- * Библиотека многогранников с параметрами.
+ * A library of polyhedra with parameters.
  *
- * Все координаты вычисляются точно: для правильных призм и пирамид берутся
- * табличные значения косинусов, поэтому в таблице вершин появляется честное √3,
- * а не 1,7320508. Поддерживаются правильные n-угольники с n = 3, 4, 6, 8, 12 —
- * ровно те, у которых угол 360°/n кратен 15° и координаты записываются точно.
+ * All coordinates are computed exactly: for regular prisms and pyramids, tabulated cosine
+ * values are taken, so an honest √3 appears in the vertex table rather than 1.7320508.
+ * Regular n-gons with n = 3, 4, 6, 8, 12 are supported — exactly those for which the angle
+ * 360°/n is a multiple of 15° and the coordinates can be written exactly.
  */
 
 import { RAD_ZERO, type Rad, radAdd, radDiv, radFromRat, radMul, radMulRat, radNeg, radSign, radSqrtRat, radSub } from '../math/rad';
@@ -14,7 +15,7 @@ import { type V3, v3, vAdd, vCentroid, vMid, vSub } from '../math/vec3';
 import { radToPlain } from '../math/format';
 import type { NewBody } from './types';
 
-/** √n для небольшого целого n. */
+/** √n for a small integer n. */
 function radSqrtInt(n: number): Rad {
   return radSqrtRat(rat(BigInt(n)));
 }
@@ -30,7 +31,7 @@ export type ChoiceParamDef = {
   options: { value: string; label: string; stated?: string }[];
   /**
    * A choice that is itself a given of the figure, stated in a generated statement:
-   * 'equals' → «∠BAD = 60°», 'phrase' → «вершина A₁ проектируется в середину AB» (`statedClause`).
+   * 'equals' → «∠BAD = 60°», 'phrase' → “vertex A₁ is projected to the midpoint of AB” (`statedClause`).
    * Absent for a choice that only shapes the drawing (side count, coordinate origin).
    */
   given?: 'equals' | 'phrase';
@@ -50,13 +51,13 @@ export function statedParams(template: TemplateDef): ParamDef[] {
   return template.params.filter((param) => param.kind === 'expr' || param.given !== undefined);
 }
 
-/** Lowercases the first letter only when the label opens with a Russian word («Высота» → «высота»; «AB» stays). */
+/** Lowercases the first letter only when the label opens with a Russian word (“Height” → «высота»; «AB» stays). */
 export function lowerFirstWord(label: string): string {
-  return /^[А-ЯЁ][а-яё]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
+  return /^(?:[А-ЯЁ][а-яё]|[A-Z][a-z])/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
 }
 
 /**
- * «AB = », «∠BAD = », «длина ребра = », «вершина A₁ проектируется в » — the words before
+ * «AB = », «∠BAD = », “edge length = ”, “vertex A₁ is projected to ” — the words before
  * the value. The label stands in the middle of a sentence, so a label that is a common
  * noun loses its capital and a point-name label keeps its letters.
  */
@@ -106,9 +107,9 @@ function vertices(names: readonly string[], positions: readonly V3[]): BuiltPoin
 }
 
 export interface BuildContext {
-  /** Значение числового параметра. */
+  /** The value of a numeric parameter. */
   value(key: string): Rad;
-  /** Выбранный вариант параметра-переключателя. */
+  /** The chosen option of a switch parameter. */
   choice(key: string): string;
 }
 
@@ -122,26 +123,26 @@ export interface TemplateDef {
   build(ctx: BuildContext): BuiltFigure;
 }
 
-/** I и J не используются: их легко спутать с единицей. */
+/** I and J are not used: they are easily confused with the digit one. */
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'K', 'L', 'M', 'N'];
 
 export const SUPPORTED_NGONS = [3, 4, 6, 8, 12];
 
 const ORIGIN_PARAM: ParamDef = {
   key: 'origin',
-  label: 'Начало координат',
+  label: tr("Начало координат"),
   kind: 'choice',
   default: 'vertex',
   options: [
-    { value: 'vertex', label: 'в вершине A' },
-    { value: 'center', label: 'в центре основания' },
+    { value: 'vertex', label: tr("в вершине A") },
+    { value: 'center', label: tr("в центре основания") },
   ],
 };
 
 function ngonParam(): ParamDef {
   return {
     key: 'n',
-    label: 'Сторон в основании',
+    label: tr("Сторон в основании"),
     kind: 'choice',
     default: '4',
     options: SUPPORTED_NGONS.map((n) => ({ value: String(n), label: `${n}` })),
@@ -149,7 +150,7 @@ function ngonParam(): ParamDef {
 }
 
 function requirePositive(x: Rad, label: string): Rad {
-  if (radSign(x) <= 0) throw new Error(`${label}: нужно положительное число`);
+  if (radSign(x) <= 0) throw new Error(tr("{{0}}: нужно положительное число", [label]));
   return x;
 }
 
@@ -158,12 +159,12 @@ function zero(): Rad {
 }
 
 /**
- * Правильный n-угольник в плоскости Oxy: вершина A в начале координат,
- * сторона AB направлена по оси Ox, обход против часовой стрелки.
+ * A regular n-gon in the plane Oxy: vertex A at the origin, side AB along the Ox axis,
+ * traversed counter-clockwise.
  */
 function regularPolygon(n: number, side: Rad): V3[] {
   if (!SUPPORTED_NGONS.includes(n)) {
-    throw new Error(`Правильный ${n}-угольник нельзя задать точными координатами`);
+    throw new Error(tr("Правильный {{0}}-угольник нельзя задать точными координатами", [n]));
   }
   const exterior = 360 / n;
   const points: V3[] = [v3(zero(), zero(), zero())];
@@ -193,10 +194,11 @@ function boxFigure(a: Rad, b: Rad, c: Rad): BuiltFigure {
 }
 
 /**
- * Круглое тело как заготовка: точки оси и стоящее на них тело.
+ * A round body as a template: the points of the axis and the body standing on them.
  *
- * Многогранника в такой сцене нет вовсе, и это не недосмотр: у цилиндра нет вершин,
- * и выдумывать их ради непустой оболочки значило бы нарисовать фигуру, которой нет.
+ * There is no polyhedron in such a scene at all, and that is not an oversight: a cylinder
+ * has no vertices, and inventing them for the sake of a non-empty hull would draw a figure
+ * that does not exist.
  */
 function roundFigure(names: readonly string[], positions: readonly V3[], body: NewBody): BuiltFigure {
   return {
@@ -221,20 +223,20 @@ export const BASE_ANGLES = ['30', '45', '60', '90', '120', '135', '150'];
  */
 export function parallelogramFeet(stated: string) {
   return [
-    { value: 'A', label: 'вершину A', stated },
-    { value: 'mid-AB', label: 'середину AB' },
-    { value: 'mid-AD', label: 'середину AD' },
-    { value: 'center', label: 'точку пересечения диагоналей ABCD' },
+    { value: 'A', label: tr("вершину A"), stated },
+    { value: 'mid-AB', label: tr("середину AB") },
+    { value: 'mid-AD', label: tr("середину AD") },
+    { value: 'center', label: tr("точку пересечения диагоналей ABCD") },
   ];
 }
 
 export function triangleFeet(stated: string) {
   return [
-    { value: 'A', label: 'вершину A', stated },
-    { value: 'mid-AB', label: 'середину AB' },
-    { value: 'mid-AC', label: 'середину AC' },
-    { value: 'centroid', label: 'точку пересечения медиан треугольника ABC' },
-    { value: 'circumcenter', label: 'центр окружности, описанной около треугольника ABC' },
+    { value: 'A', label: tr("вершину A"), stated },
+    { value: 'mid-AB', label: tr("середину AB") },
+    { value: 'mid-AC', label: tr("середину AC") },
+    { value: 'centroid', label: tr("точку пересечения медиан треугольника ABC") },
+    { value: 'circumcenter', label: tr("центр окружности, описанной около треугольника ABC") },
   ];
 }
 
@@ -263,10 +265,10 @@ function generalBodyParams(spec: GeneralBodySpec): ParamDef[] {
     { key: 'a', label: 'AB', kind: 'expr', default: '4' },
     { key: 'b', label: spec.sideB, kind: 'expr', default: '3' },
     { key: 'angle', label: spec.angleLabel, kind: 'choice', default: '60', given: 'equals', options: BASE_ANGLES.map((value) => ({ value, label: `${value}°` })) },
-    { key: 'h', label: 'Высота', kind: 'expr', default: spec.defaultH },
+    { key: 'h', label: tr("Высота"), kind: 'expr', default: spec.defaultH },
     {
       key: 'foot',
-      label: `Вершина ${spec.topVertex} проектируется в`,
+      label: tr("Вершина {{0}} проектируется в", [spec.topVertex]),
       kind: 'choice',
       default: spec.defaultFoot,
       given: 'phrase',
@@ -308,11 +310,11 @@ function generalFoot(ring: readonly V3[], code: string, a: Rad, b: Rad, angle: s
       const cosine = cosDeg(rat(BigInt(angle)));
       const sine = sinDeg(rat(BigInt(angle)));
       const y = radDiv(radSub(b, radMul(a, cosine)), radMulRat(sine, rat(2n)));
-      if (y === null) throw new Error('Центр описанной окружности не выражается точно');
+      if (y === null) throw new Error(tr("Центр описанной окружности не выражается точно"));
       return v3(radMulRat(a, rat(1n, 2n)), y, zero());
     }
     default:
-      throw new Error(`Неизвестная точка проекции: ${code}`);
+      throw new Error(tr("Неизвестная точка проекции: {{0}}", [code]));
   }
 }
 
@@ -324,9 +326,9 @@ function generalBodyTemplate(spec: GeneralBodySpec): TemplateDef {
     note: spec.note,
     params: generalBodyParams(spec),
     build: (ctx) => {
-      const a = requirePositive(ctx.value('a'), 'Ребро AB');
-      const b = requirePositive(ctx.value('b'), `Ребро ${spec.sideB}`);
-      const h = requirePositive(ctx.value('h'), 'Высота');
+      const a = requirePositive(ctx.value('a'), tr("Ребро AB"));
+      const b = requirePositive(ctx.value('b'), tr("Ребро {{0}}", [spec.sideB]));
+      const h = requirePositive(ctx.value('h'), tr("Высота"));
       const angle = ctx.choice('angle');
       const ring = generalBase(spec.base, a, b, angle);
       const foot = generalFoot(ring, ctx.choice('foot'), a, b, angle);
@@ -344,33 +346,33 @@ function generalBodyTemplate(spec: GeneralBodySpec): TemplateDef {
 const GENERAL_BODIES: Record<string, TemplateDef> = Object.fromEntries(
   ([
     {
-      id: 'parallelepiped', title: 'Параллелепипед', group: 'Призмы и параллелепипеды',
-      note: 'ABCDA₁B₁C₁D₁, в основании параллелограмм ABCD. Если A₁ проектируется в вершину A, параллелепипед прямой.',
-      base: 'parallelogram', topVertex: 'A₁', perpendicular: 'боковое ребро AA₁ перпендикулярно плоскости основания', sideB: 'AD', angleLabel: '∠BAD', shape: 'prism',
+      id: 'parallelepiped', title: tr("Параллелепипед"), group: tr("Призмы и параллелепипеды"),
+      note: tr("ABCDA₁B₁C₁D₁, в основании параллелограмм ABCD. Если A₁ проектируется в вершину A, параллелепипед прямой."),
+      base: 'parallelogram', topVertex: 'A₁', perpendicular: tr("боковое ребро AA₁ перпендикулярно плоскости основания"), sideB: 'AD', angleLabel: '∠BAD', shape: 'prism',
       names: ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'], defaultH: '4', defaultFoot: 'mid-AB',
     },
     {
-      id: 'general-prism', title: 'Произвольная треугольная призма', group: 'Призмы и параллелепипеды',
-      note: 'ABCA₁B₁C₁, основание задано сторонами AB, AC и углом между ними. Если A₁ проектируется в вершину A, призма прямая.',
-      base: 'triangle', topVertex: 'A₁', perpendicular: 'боковое ребро AA₁ перпендикулярно плоскости основания', sideB: 'AC', angleLabel: '∠BAC', shape: 'prism',
+      id: 'general-prism', title: tr("Произвольная треугольная призма"), group: tr("Призмы и параллелепипеды"),
+      note: tr("ABCA₁B₁C₁, основание задано сторонами AB, AC и углом между ними. Если A₁ проектируется в вершину A, призма прямая."),
+      base: 'triangle', topVertex: 'A₁', perpendicular: tr("боковое ребро AA₁ перпендикулярно плоскости основания"), sideB: 'AC', angleLabel: '∠BAC', shape: 'prism',
       names: ['A', 'B', 'C', 'A1', 'B1', 'C1'], defaultH: '5', defaultFoot: 'mid-AB',
     },
     {
-      id: 'parallelogram-pyramid', title: 'Пирамида с параллелограммом в основании', group: 'Пирамиды и тетраэдры',
-      note: 'SABCD, в основании параллелограмм ABCD, S — над выбранной точкой основания.',
-      base: 'parallelogram', topVertex: 'S', perpendicular: 'боковое ребро SA перпендикулярно плоскости основания', sideB: 'AD', angleLabel: '∠BAD', shape: 'pyramid',
+      id: 'parallelogram-pyramid', title: tr("Пирамида с параллелограммом в основании"), group: tr("Пирамиды и тетраэдры"),
+      note: tr("SABCD, в основании параллелограмм ABCD, S — над выбранной точкой основания."),
+      base: 'parallelogram', topVertex: 'S', perpendicular: tr("боковое ребро SA перпендикулярно плоскости основания"), sideB: 'AD', angleLabel: '∠BAD', shape: 'pyramid',
       names: ['A', 'B', 'C', 'D', 'S'], defaultH: '4', defaultFoot: 'center',
     },
     {
-      id: 'general-triangular-pyramid', title: 'Произвольная треугольная пирамида', group: 'Пирамиды и тетраэдры',
-      note: 'SABC, основание задано сторонами AB, AC и углом между ними.',
-      base: 'triangle', topVertex: 'S', perpendicular: 'боковое ребро SA перпендикулярно плоскости основания', sideB: 'AC', angleLabel: '∠BAC', shape: 'pyramid',
+      id: 'general-triangular-pyramid', title: tr("Произвольная треугольная пирамида"), group: tr("Пирамиды и тетраэдры"),
+      note: tr("SABC, основание задано сторонами AB, AC и углом между ними."),
+      base: 'triangle', topVertex: 'S', perpendicular: tr("боковое ребро SA перпендикулярно плоскости основания"), sideB: 'AC', angleLabel: '∠BAC', shape: 'pyramid',
       names: ['A', 'B', 'C', 'S'], defaultH: '4', defaultFoot: 'centroid',
     },
     {
-      id: 'general-tetrahedron', title: 'Произвольный тетраэдр', group: 'Пирамиды и тетраэдры',
-      note: 'ABCD, грань ABC задана сторонами AB, AC и углом между ними, вершина D — над выбранной точкой этой грани.',
-      base: 'triangle', topVertex: 'D', perpendicular: 'ребро DA перпендикулярно плоскости ABC', sideB: 'AC', angleLabel: '∠BAC', shape: 'pyramid',
+      id: 'general-tetrahedron', title: tr("Произвольный тетраэдр"), group: tr("Пирамиды и тетраэдры"),
+      note: tr("ABCD, грань ABC задана сторонами AB, AC и углом между ними, вершина D — над выбранной точкой этой грани."),
+      base: 'triangle', topVertex: 'D', perpendicular: tr("ребро DA перпендикулярно плоскости ABC"), sideB: 'AC', angleLabel: '∠BAC', shape: 'pyramid',
       names: ['A', 'B', 'C', 'D'], defaultH: '4', defaultFoot: 'centroid',
     },
   ] as GeneralBodySpec[]).map((spec) => [spec.id, generalBodyTemplate(spec)]),
@@ -379,19 +381,19 @@ const GENERAL_BODIES: Record<string, TemplateDef> = Object.fromEntries(
 export const TEMPLATES: TemplateDef[] = [
   {
     id: 'cube',
-    title: 'Куб',
-    group: 'Призмы и параллелепипеды',
-    note: 'ABCDA₁B₁C₁D₁, вершина A в начале координат',
-    params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '4' }],
+    title: tr("Куб"),
+    group: tr("Призмы и параллелепипеды"),
+    note: tr("ABCDA₁B₁C₁D₁, вершина A в начале координат"),
+    params: [{ key: 'a', label: tr("Длина ребра"), kind: 'expr', default: '4' }],
     build: (ctx) => {
-      const a = requirePositive(ctx.value('a'), 'Длина ребра');
+      const a = requirePositive(ctx.value('a'), tr("Длина ребра"));
       return boxFigure(a, a, a);
     },
   },
   {
     id: 'box',
-    title: 'Прямоугольный параллелепипед',
-    group: 'Призмы и параллелепипеды',
+    title: tr("Прямоугольный параллелепипед"),
+    group: tr("Призмы и параллелепипеды"),
     note: 'AB = a, AD = b, AA₁ = c',
     params: [
       { key: 'a', label: 'AB', kind: 'expr', default: '4' },
@@ -400,27 +402,27 @@ export const TEMPLATES: TemplateDef[] = [
     ],
     build: (ctx) =>
       boxFigure(
-        requirePositive(ctx.value('a'), 'Ребро AB'),
-        requirePositive(ctx.value('b'), 'Ребро AD'),
-        requirePositive(ctx.value('c'), 'Ребро AA₁'),
+        requirePositive(ctx.value('a'), tr("Ребро AB")),
+        requirePositive(ctx.value('b'), tr("Ребро AD")),
+        requirePositive(ctx.value('c'), tr("Ребро AA₁")),
       ),
   },
   GENERAL_BODIES['parallelepiped'],
   {
     id: 'prism',
-    title: 'Правильная призма',
-    group: 'Призмы и параллелепипеды',
-    note: 'Сторона основания a, боковое ребро h',
+    title: tr("Правильная призма"),
+    group: tr("Призмы и параллелепипеды"),
+    note: tr("Сторона основания a, боковое ребро h"),
     params: [
       ngonParam(),
-      { key: 'a', label: 'Сторона основания', kind: 'expr', default: '2' },
-      { key: 'h', label: 'Боковое ребро', kind: 'expr', default: '5' },
+      { key: 'a', label: tr("Сторона основания"), kind: 'expr', default: '2' },
+      { key: 'h', label: tr("Боковое ребро"), kind: 'expr', default: '5' },
       ORIGIN_PARAM,
     ],
     build: (ctx) => {
       const n = Number(ctx.choice('n'));
-      const a = requirePositive(ctx.value('a'), 'Сторона основания');
-      const h = requirePositive(ctx.value('h'), 'Боковое ребро');
+      const a = requirePositive(ctx.value('a'), tr("Сторона основания"));
+      const h = requirePositive(ctx.value('h'), tr("Боковое ребро"));
       const base = regularPolygon(n, a);
       const top = base.map((p) => vAdd(p, v3(zero(), zero(), h)));
       const positions = shiftToOrigin([...base, ...top], ctx.choice('origin'), base);
@@ -434,19 +436,19 @@ export const TEMPLATES: TemplateDef[] = [
   GENERAL_BODIES['general-prism'],
   {
     id: 'pyramid',
-    title: 'Правильная пирамида',
-    group: 'Пирамиды и тетраэдры',
-    note: 'Основание — правильный n-угольник, вершина S над его центром',
+    title: tr("Правильная пирамида"),
+    group: tr("Пирамиды и тетраэдры"),
+    note: tr("Основание — правильный n-угольник, вершина S над его центром"),
     params: [
       ngonParam(),
-      { key: 'a', label: 'Сторона основания', kind: 'expr', default: '2' },
-      { key: 'h', label: 'Высота', kind: 'expr', default: '4' },
+      { key: 'a', label: tr("Сторона основания"), kind: 'expr', default: '2' },
+      { key: 'h', label: tr("Высота"), kind: 'expr', default: '4' },
       { ...ORIGIN_PARAM, default: 'center' },
     ],
     build: (ctx) => {
       const n = Number(ctx.choice('n'));
-      const a = requirePositive(ctx.value('a'), 'Сторона основания');
-      const h = requirePositive(ctx.value('h'), 'Высота');
+      const a = requirePositive(ctx.value('a'), tr("Сторона основания"));
+      const h = requirePositive(ctx.value('h'), tr("Высота"));
       const base = regularPolygon(n, a);
       const apex = vAdd(vCentroid(base), v3(zero(), zero(), h));
       const positions = shiftToOrigin([...base, apex], ctx.choice('origin'), base);
@@ -458,14 +460,14 @@ export const TEMPLATES: TemplateDef[] = [
   GENERAL_BODIES['general-triangular-pyramid'],
   {
     id: 'tetrahedron',
-    title: 'Правильный тетраэдр',
-    group: 'Пирамиды и тетраэдры',
-    note: 'ABCD, все рёбра равны a',
-    params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '4' }],
+    title: tr("Правильный тетраэдр"),
+    group: tr("Пирамиды и тетраэдры"),
+    note: tr("ABCD, все рёбра равны a"),
+    params: [{ key: 'a', label: tr("Длина ребра"), kind: 'expr', default: '4' }],
     build: (ctx) => {
-      const a = requirePositive(ctx.value('a'), 'Длина ребра');
+      const a = requirePositive(ctx.value('a'), tr("Длина ребра"));
       const base = regularPolygon(3, a);
-      // Высота правильного тетраэдра: h = a√6/3.
+      // The height of a regular tetrahedron: h = a√6/3.
       const height = radMul(a, radMul(radSqrtInt(6), ONE_THIRD));
       const apex = vAdd(vCentroid(base), v3(zero(), zero(), height));
       return { points: vertices(['A', 'B', 'C', 'D'], [...base, apex]) };
@@ -474,13 +476,13 @@ export const TEMPLATES: TemplateDef[] = [
   GENERAL_BODIES['general-tetrahedron'],
   {
     id: 'octahedron',
-    title: 'Правильный октаэдр',
-    group: 'Другие многогранники',
-    note: 'Две пирамиды SABCD и S₁ABCD с общим квадратом ABCD',
-    params: [{ key: 'a', label: 'Длина ребра', kind: 'expr', default: '2' }],
+    title: tr("Правильный октаэдр"),
+    group: tr("Другие многогранники"),
+    note: tr("Две пирамиды SABCD и S₁ABCD с общим квадратом ABCD"),
+    params: [{ key: 'a', label: tr("Длина ребра"), kind: 'expr', default: '2' }],
     build: (ctx) => {
-      const a = requirePositive(ctx.value('a'), 'Длина ребра');
-      // Полудиагональ квадрата: r = a√2/2, тогда |AB| = r√2 = a.
+      const a = requirePositive(ctx.value('a'), tr("Длина ребра"));
+      // The half-diagonal of a square: r = a√2/2, so |AB| = r√2 = a.
       const r = radMul(a, radMul(radSqrtInt(2), HALF));
       const o = zero();
       const positions: V3[] = [
@@ -496,16 +498,16 @@ export const TEMPLATES: TemplateDef[] = [
   },
   {
     id: 'cylinder',
-    title: 'Цилиндр',
-    group: 'Круглые тела',
-    note: 'Основания с центрами O и O₁, радиус r',
+    title: tr("Цилиндр"),
+    group: tr("Круглые тела"),
+    note: tr("Основания с центрами O и O₁, радиус r"),
     params: [
-      { key: 'r', label: 'Радиус основания', kind: 'expr', default: '2' },
-      { key: 'h', label: 'Высота', kind: 'expr', default: '5' },
+      { key: 'r', label: tr("Радиус основания"), kind: 'expr', default: '2' },
+      { key: 'h', label: tr("Высота"), kind: 'expr', default: '5' },
     ],
     build: (ctx) => {
-      const r = requirePositive(ctx.value('r'), 'Радиус основания');
-      const h = requirePositive(ctx.value('h'), 'Высота');
+      const r = requirePositive(ctx.value('r'), tr("Радиус основания"));
+      const h = requirePositive(ctx.value('h'), tr("Высота"));
       return roundFigure(
         ['O', 'O1'],
         [v3(zero(), zero(), zero()), v3(zero(), zero(), h)],
@@ -515,16 +517,16 @@ export const TEMPLATES: TemplateDef[] = [
   },
   {
     id: 'cone',
-    title: 'Конус',
-    group: 'Круглые тела',
-    note: 'Основание с центром O, вершина S, радиус r',
+    title: tr("Конус"),
+    group: tr("Круглые тела"),
+    note: tr("Основание с центром O, вершина S, радиус r"),
     params: [
-      { key: 'r', label: 'Радиус основания', kind: 'expr', default: '2' },
-      { key: 'h', label: 'Высота', kind: 'expr', default: '5' },
+      { key: 'r', label: tr("Радиус основания"), kind: 'expr', default: '2' },
+      { key: 'h', label: tr("Высота"), kind: 'expr', default: '5' },
     ],
     build: (ctx) => {
-      const r = requirePositive(ctx.value('r'), 'Радиус основания');
-      const h = requirePositive(ctx.value('h'), 'Высота');
+      const r = requirePositive(ctx.value('r'), tr("Радиус основания"));
+      const h = requirePositive(ctx.value('h'), tr("Высота"));
       return roundFigure(
         ['O', 'S'],
         [v3(zero(), zero(), zero()), v3(zero(), zero(), h)],
@@ -534,12 +536,12 @@ export const TEMPLATES: TemplateDef[] = [
   },
   {
     id: 'sphere',
-    title: 'Шар',
-    group: 'Круглые тела',
-    note: 'Центр O, радиус R',
-    params: [{ key: 'r', label: 'Радиус', kind: 'expr', default: '3' }],
+    title: tr("Шар"),
+    group: tr("Круглые тела"),
+    note: tr("Центр O, радиус R"),
+    params: [{ key: 'r', label: tr("Радиус"), kind: 'expr', default: '3' }],
     build: (ctx) => {
-      const r = requirePositive(ctx.value('r'), 'Радиус');
+      const r = requirePositive(ctx.value('r'), tr("Радиус"));
       return roundFigure(
         ['O'],
         [v3(zero(), zero(), zero())],
@@ -549,9 +551,9 @@ export const TEMPLATES: TemplateDef[] = [
   },
   {
     id: 'empty',
-    title: 'Пустая сцена',
-    group: 'Своя фигура',
-    note: 'Ввести координаты вершин вручную',
+    title: tr("Пустая сцена"),
+    group: tr("Своя фигура"),
+    note: tr("Ввести координаты вершин вручную"),
     params: [],
     build: () => ({ points: [] }),
   },

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { advanceGesture, beginGesture, capturePointer, gestureSlop, isTap, pickRadiusPx, releasePointer, type GestureSession } from '../input/gesture';
 import { smoothOpenPathD } from './sketchStroke';
@@ -5,10 +6,10 @@ import { commitInk, fitInkWorkspace, hitsInkBox, hitsInkStroke, INK_WIDTH, trave
 import './sceneInk.css';
 
 export const NOTE_TOOLS: { kind: InkTool; label: string; icon: string; hint: string }[] = [
-  { kind: 'pencil', label: 'Карандаш', icon: 'm15 5 2-2a2.12 2.12 0 0 1 3 3l-2 2M15 5 5 15l-2 6 6-2L19 9M15 5l4 4M5 15l4 4M7 17 17 7', hint: 'Обведите нужное или нарисуйте стрелку от руки.' },
-  { kind: 'marker', label: 'Маркер', icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0', hint: 'Выделите главное полупрозрачным штрихом.' },
-  { kind: 'text', label: 'Текст', icon: 'M4 5h16 M12 5v15 M8 20h8 M4 5v3 M20 5v3', hint: 'Нажмите, чтобы написать. Надпись можно перетащить или нажать, чтобы исправить.' },
-  { kind: 'eraser', label: 'Удалить', icon: 'M4 6h16M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 6l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M10 10v7M14 10v7', hint: 'Нажмите на пометку или проведите по нескольким, чтобы удалить их целиком. Удаление можно отменить.' },
+  { kind: 'pencil', label: tr("Карандаш"), icon: 'm15 5 2-2a2.12 2.12 0 0 1 3 3l-2 2M15 5 5 15l-2 6 6-2L19 9M15 5l4 4M5 15l4 4M7 17 17 7', hint: tr("Обведите нужное или нарисуйте стрелку от руки.") },
+  { kind: 'marker', label: tr("Маркер"), icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0', hint: tr("Выделите главное полупрозрачным штрихом.") },
+  { kind: 'text', label: tr("Текст"), icon: 'M4 5h16 M12 5v15 M8 20h8 M4 5v3 M20 5v3', hint: tr("Нажмите, чтобы написать. Надпись можно перетащить или нажать, чтобы исправить.") },
+  { kind: 'eraser', label: tr("Удалить"), icon: 'M4 6h16M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 6l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M10 10v7M14 10v7', hint: tr("Нажмите на пометку или проведите по нескольким, чтобы удалить их целиком. Удаление можно отменить.") },
 ];
 
 function icon(path: string) {
@@ -113,7 +114,7 @@ export function NotesButton({ onClick, className = 'btn hit-target btn--default 
 /** The ordinary left rail slot used while live notes are being edited. */
 export function NotesToolbar({ session, controller }: NotesToolbarProps) {
   const history = session.history;
-  return <div className="scene-notes-rail" role="group" aria-label="Инструменты пометок">
+  return <div className="scene-notes-rail" role="group" aria-label={tr("Инструменты пометок")}>
     <div className="scene-ink__tools">
       {NOTE_TOOLS.map((entry) => <NotesButton key={entry.kind} className={`scene-ink__tool scene-ink__tool--${entry.kind}`} aria-pressed={session.tool === entry.kind}
         onClick={() => controller.current?.run({ kind: 'tool', tool: entry.kind })}>
@@ -121,9 +122,9 @@ export function NotesToolbar({ session, controller }: NotesToolbarProps) {
       </NotesButton>)}
     </div>
     <div className="scene-ink__history">
-      <NotesButton disabled={!history.past.length} onClick={() => controller.current?.run({ kind: 'undo' })}>Отменить</NotesButton>
-      <NotesButton disabled={!history.future.length} onClick={() => controller.current?.run({ kind: 'redo' })}>Вернуть</NotesButton>
-      <NotesButton disabled={!history.present.length} onClick={() => controller.current?.run({ kind: 'clear' })}>Очистить</NotesButton>
+      <NotesButton disabled={!history.past.length} onClick={() => controller.current?.run({ kind: 'undo' })}>{tr("Отменить")}</NotesButton>
+      <NotesButton disabled={!history.future.length} onClick={() => controller.current?.run({ kind: 'redo' })}>{tr("Вернуть", [], undefined, 'history.redo')}</NotesButton>
+      <NotesButton disabled={!history.present.length} onClick={() => controller.current?.run({ kind: 'clear' })}>{tr("Очистить")}</NotesButton>
     </div>
   </div>;
 }
@@ -163,7 +164,11 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
   const [, redraw] = useState(0);
   const frameRequest = useRef(0);
   const paintSoon = () => { if (frameRequest.current) return; frameRequest.current = requestAnimationFrame(() => { frameRequest.current = 0; redraw((value) => value + 1); }); };
-  useEffect(() => () => cancelAnimationFrame(frameRequest.current), []);
+  useEffect(() => () => {
+    cancelAnimationFrame(frameRequest.current);
+    // StrictMode replays setup after cleanup; a cancelled frame is no longer pending.
+    frameRequest.current = 0;
+  }, []);
   const history = session.history;
   const frame = session.frame ?? { width: rect.width, height: rect.height };
   const fit = useMemo(() => fitInkWorkspace(frame.width, frame.height, rect.width, rect.height, history.present), [frame.width, frame.height, rect.width, rect.height, history.present]);
@@ -247,7 +252,7 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
 
   const saveText = (): InkHistory | null => {
     if (!editor) return null;
-    if (!text.trim()) { setTextError('Введите текст или нажмите «Отмена».'); return null; }
+    if (!text.trim()) { setTextError(tr("Введите текст или нажмите «Отмена».")); return null; }
     const item: TextItem = { ...editor, text: text.trim() };
     const probe = document.createElement('button');
     probe.className = 'scene-ink__text'; probe.style.cssText = 'visibility:hidden;left:0;top:0'; probe.textContent = item.text;
@@ -255,7 +260,7 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
     const measured = probe.getBoundingClientRect();
     const width = Math.ceil(measured.width / fit.scale), height = Math.ceil(measured.height / fit.scale);
     probe.remove();
-    if (height > fit.bottom - fit.top - 32) { setTextError('Надпись не помещается в кадр. Сократите текст.'); return null; }
+    if (height > fit.bottom - fit.top - 32) { setTextError(tr("Надпись не помещается в кадр. Сократите текст.")); return null; }
     item.size = [width, height];
     item.at = [Math.max(fit.left + 8, Math.min(item.at[0], fit.right - width - 8)), Math.max(fit.top + 8, Math.min(item.at[1], fit.bottom - height - 8))];
     const existing = history.present.find((candidate) => candidate.id === item.id);
@@ -354,9 +359,9 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
   const items = gesture.current?.payload.items ?? history.present;
   const current = gesture.current?.payload;
   const draft: StrokeItem | null = current && (current.tool === 'pencil' || current.tool === 'marker') ? { id: 'draft', kind: current.tool, points: [...current.points] } : null;
-  const toolHint = editor ? 'Введите текст и нажмите «Готово».' : NOTE_TOOLS.find((entry) => entry.kind === session.tool)?.hint;
+  const toolHint = editor ? tr("Введите текст и нажмите «Готово».") : NOTE_TOOLS.find((entry) => entry.kind === session.tool)?.hint;
   return <div className={`scene-ink ${session.editing ? 'scene-ink--editing' : 'scene-ink--passive'}`} aria-hidden={!session.editing}>
-    <div ref={stage} className={`scene-ink__stage scene-ink__stage--${session.tool}`} tabIndex={session.editing ? -1 : undefined} role={session.editing ? 'group' : undefined} aria-label={session.editing ? 'Поле для пометок' : undefined} style={{ cursor: inkCursor(session.tool, fit.scale) }}
+    <div ref={stage} className={`scene-ink__stage scene-ink__stage--${session.tool}`} tabIndex={session.editing ? -1 : undefined} role={session.editing ? 'group' : undefined} aria-label={session.editing ? tr("Поле для пометок") : undefined} style={{ cursor: inkCursor(session.tool, fit.scale) }}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={(event) => { if (gesture.current?.pointerId === event.pointerId) cancelGesture(); }} onLostPointerCapture={(event) => { if (gesture.current?.pointerId === event.pointerId) cancelGesture(); }} onContextMenu={(event) => event.preventDefault()}>
       <div className="scene-ink__sheet" style={{ width: frame.width, height: frame.height, transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.scale})` }}>
         <svg className="scene-ink__strokes" width={frame.width} height={frame.height} aria-hidden="true">
@@ -364,14 +369,14 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
           {items.filter((item): item is StrokeItem => item.kind === 'pencil').map((item) => <Stroke key={item.id} item={item} />)}{draft?.kind === 'pencil' ? <Stroke item={draft} /> : null}
         </svg>
         {editor && !items.some((item) => item.id === editor.id) ? <span className="scene-ink__text-anchor" style={{ left: editor.at[0], top: editor.at[1] }} aria-hidden="true" /> : null}
-        {items.filter((item): item is TextItem => item.kind === 'text').map((item) => <button key={item.id} type="button" data-ink-id={item.id} className="scene-ink__text" tabIndex={session.editing && session.tool === 'text' ? 0 : -1} aria-label={`Изменить надпись: ${item.text}`} style={{ left: item.at[0], top: item.at[1], width: item.size[0] }} onClick={(event) => { if (session.editing && event.detail === 0 && session.tool === 'text') edit(item); }}>{item.text}</button>)}
+        {items.filter((item): item is TextItem => item.kind === 'text').map((item) => <button key={item.id} type="button" data-ink-id={item.id} className="scene-ink__text" tabIndex={session.editing && session.tool === 'text' ? 0 : -1} aria-label={tr("Изменить надпись: {{0}}", [item.text])} style={{ left: item.at[0], top: item.at[1], width: item.size[0] }} onClick={(event) => { if (session.editing && event.detail === 0 && session.tool === 'text') edit(item); }}>{item.text}</button>)}
       </div>
     </div>
     {session.editing ? <>
       {editor ? <form className="scene-ink__editor" onSubmit={(event) => { event.preventDefault(); saveText(); }}>
-        <label htmlFor="scene-ink-text">Текст пометки</label><textarea ref={textInput} id="scene-ink-text" value={text} maxLength={160} rows={3} placeholder="Например: ∠ABC = 30°" onChange={(event) => { setText(event.target.value); setTextError(''); }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); saveText(); } }} />
-        {textError ? <p role="alert">{textError}</p> : null}<div><NotesButton type="submit" className="btn hit-target btn--primary btn--md" disabled={!text.trim()}>Готово</NotesButton><NotesButton type="button" className="btn hit-target btn--default btn--md" onClick={() => { setEditor(null); setText(''); setTextError(''); }}>Отмена</NotesButton></div>
-      </form> : <div className="scene-ink__fixed-hint" role="status"><strong>{toolHint}</strong><span>Пометки закреплены на экране и не следуют за фигурой.</span><span>Временные пометки исчезнут при открытии другой задачи или после перезагрузки.</span></div>}
+        <label htmlFor="scene-ink-text">{tr("Текст пометки")}</label><textarea ref={textInput} id="scene-ink-text" value={text} maxLength={160} rows={3} placeholder={tr("Например: ∠ABC = 30°")} onChange={(event) => { setText(event.target.value); setTextError(''); }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); saveText(); } }} />
+        {textError ? <p role="alert">{textError}</p> : null}<div><NotesButton type="submit" className="btn hit-target btn--primary btn--md" disabled={!text.trim()}>{tr("Готово")}</NotesButton><NotesButton type="button" className="btn hit-target btn--default btn--md" onClick={() => { setEditor(null); setText(''); setTextError(''); }}>{tr("Отмена")}</NotesButton></div>
+      </form> : <div className="scene-ink__fixed-hint" role="status"><strong>{toolHint}</strong><span>{tr("Пометки закреплены на экране и не следуют за фигурой.")}</span><span>{tr("Временные пометки исчезнут при открытии другой задачи или после перезагрузки.")}</span></div>}
     </> : null}
   </div>;
 }

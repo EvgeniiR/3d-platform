@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { axisSpan, quantizeAxis, resolveFigureBox, type AxisFrame, type Box3Like } from './axes';
 
 /**
- * Длина осей проверяется перебором фигур, а не одним кубом на глаз.
+ * Axis length is checked by sweeping over figures, not by eyeballing a single cube.
  *
- * Дефект, который здесь закрыт, нашёлся руками: у куба подписи x и z стояли за краем
- * холста, а у шара радиуса 3 оси шли от −1 до +5 — отрицательные половины обрывались
- * внутри тела. Оба свойства — «выходит за фигуру» и «остаётся в кадре» — тянут в разные
- * стороны, и удачно выбранный пример показывает только одно из них.
+ * The defect closed here was found by hand: for a cube the x and z labels stood beyond the edge
+ * of the canvas, and for a sphere of radius 3 the axes ran from −1 to +5 — the negative halves
+ * ended inside the body. The two properties — «extends beyond the figure» and «stays in the
+ * frame» — pull in opposite directions, and a luckily chosen example shows only one of them.
  */
 
-/** Фигура, вписанная в коробку: так её видит сцена после «вписать». */
+/** A figure inscribed in a box: the way the scene sees it after «fit to view». */
 function frameOf(min: [number, number, number], max: [number, number, number], unit = 1): AxisFrame {
   const centre: [number, number, number] = [
     (min[0] + max[0]) / 2,
@@ -24,43 +24,43 @@ function frameOf(min: [number, number, number], max: [number, number, number], u
   return { min, max, centre, radius, unit };
 }
 
-/** Фигуры разной формы и положения, включая те, что дали дефект. */
+/** Figures of different shape and position, including those that produced the defect. */
 const figures: { name: string; frame: AxisFrame }[] = [
-  { name: 'куб из начала координат', frame: frameOf([0, 0, 0], [4, 4, 4]) },
-  { name: 'куб с ребром 12', frame: frameOf([0, 0, 0], [12, 12, 12]) },
-  { name: 'плоская коробка', frame: frameOf([0, 0, 0], [8, 8, 1]) },
-  { name: 'шар вокруг начала координат', frame: frameOf([-3, -3, -3], [3, 3, 3]) },
-  { name: 'шар, сдвинутый от начала', frame: frameOf([-1, -1, 2], [5, 5, 8]) },
-  { name: 'фигура в отрицательной четверти', frame: frameOf([-6, -6, -6], [0, 0, 0]) },
-  { name: 'вытянутый цилиндр', frame: frameOf([-2, -2, 0], [2, 2, 20]) },
-  { name: 'мелкая фигура', frame: frameOf([0, 0, 0], [0.5, 0.5, 0.5]) },
-  // Пустая сцена — обычное состояние «Наброска» и результат «Пустой сцены» в шаблонах,
-  // не край случая. Коробка идёт из `resolveFigureBox(null)`, симметрична вокруг начала
-  // координат.
-  { name: 'пустая сцена', frame: frameOf(resolveFigureBox(null).min, resolveFigureBox(null).max) },
+  { name: 'cube from the origin', frame: frameOf([0, 0, 0], [4, 4, 4]) },
+  { name: 'cube with edge 12', frame: frameOf([0, 0, 0], [12, 12, 12]) },
+  { name: 'flat box', frame: frameOf([0, 0, 0], [8, 8, 1]) },
+  { name: 'sphere around the origin', frame: frameOf([-3, -3, -3], [3, 3, 3]) },
+  { name: 'sphere shifted from the origin', frame: frameOf([-1, -1, 2], [5, 5, 8]) },
+  { name: 'figure in the negative octant', frame: frameOf([-6, -6, -6], [0, 0, 0]) },
+  { name: 'elongated cylinder', frame: frameOf([-2, -2, 0], [2, 2, 20]) },
+  { name: 'tiny figure', frame: frameOf([0, 0, 0], [0.5, 0.5, 0.5]) },
+  // The empty scene is the ordinary state of «Sketch» and the result of «Empty scene» in the
+  // templates, not an edge case. The box comes from `resolveFigureBox(null)`, symmetric about
+  // the origin.
+  { name: 'empty scene', frame: frameOf(resolveFigureBox(null).min, resolveFigureBox(null).max) },
 ];
 
-describe('длина осей координат', () => {
-  it('ось выходит за фигуру, пока это позволяет кадр', () => {
+describe('coordinate axis length', () => {
+  it('the axis extends beyond the figure as far as the frame allows', () => {
     for (const { name, frame } of figures) {
       for (const axis of [0, 1, 2] as const) {
         const { forward, backward } = axisSpan(frame, axis);
         const limit = Math.max(frame.radius, 1) * 1.25;
-        // Либо ось дотянулась за край фигуры, либо упёрлась в границу кадра «вписать».
+        // Either the axis reached past the figure's edge or ran into the «fit to view» frame boundary.
         const outward = Math.max(frame.max[axis], 0);
         const inward = -Math.min(frame.min[axis], 0);
-        expect(forward >= outward || forward >= limit - frame.unit, `${name}, вперёд по оси ${axis}`).toBe(true);
-        expect(backward >= inward || backward >= limit - frame.unit, `${name}, назад по оси ${axis}`).toBe(true);
+        expect(forward >= outward || forward >= limit - frame.unit, `${name}, forward along axis ${axis}`).toBe(true);
+        expect(backward >= inward || backward >= limit - frame.unit, `${name}, backward along axis ${axis}`).toBe(true);
       }
     }
   });
 
-  it('конец оси остаётся в кадре «вписать»', () => {
+  it('the axis end stays inside the «fit to view» frame', () => {
     for (const { name, frame } of figures) {
       for (const axis of [0, 1, 2] as const) {
         const { forward, backward } = axisSpan(frame, axis);
         const limit = Math.max(frame.radius, 1) * 1.25 + frame.unit * 0.25;
-        for (const [end, side] of [[forward, 'вперёд'], [-backward, 'назад']] as const) {
+        for (const [end, side] of [[forward, 'forward'], [-backward, 'backward']] as const) {
           const at = [0, 0, 0];
           at[axis] = end;
           const distance = Math.hypot(
@@ -68,29 +68,29 @@ describe('длина осей координат', () => {
             at[1] - frame.centre[1],
             at[2] - frame.centre[2],
           );
-          expect(distance, `${name}, ${side} по оси ${axis} — конец за кадром`).toBeLessThanOrEqual(limit);
+          expect(distance, `${name}, ${side} along axis ${axis} — end is outside the frame`).toBeLessThanOrEqual(limit);
         }
       }
     }
   });
 
-  it('обе половины оси видны: система координат, а не две палки из угла', () => {
+  it('both halves of the axis are visible: a coordinate system, not two sticks from a corner', () => {
     for (const { name, frame } of figures) {
       for (const axis of [0, 1, 2] as const) {
         const { forward, backward } = axisSpan(frame, axis);
-        expect(forward, `${name}: положительная половина оси ${axis}`).toBeGreaterThan(0);
-        expect(backward, `${name}: отрицательная половина оси ${axis}`).toBeGreaterThan(0);
+        expect(forward, `${name}: positive half of axis ${axis}`).toBeGreaterThan(0);
+        expect(backward, `${name}: negative half of axis ${axis}`).toBeGreaterThan(0);
       }
     }
   });
 
-  it('длина не убывает при росте фигуры и огрублена до четверти', () => {
+  it('the length does not decrease as the figure grows and is rounded to a quarter', () => {
     let previous = 0;
     for (const size of [1, 2, 4, 8, 16]) {
       const { forward } = axisSpan(frameOf([0, 0, 0], [size, size, size]), 0);
-      expect(forward, `фигура ${size}`).toBeGreaterThanOrEqual(previous);
-      // Огрубление держит перестройку сетки редкой: без него оси пересобираются на
-      // каждом кадре переноса точки, потому что коробка фигуры дышит непрерывно.
+      expect(forward, `figure ${size}`).toBeGreaterThanOrEqual(previous);
+      // Rounding keeps grid rebuilds rare: without it the axes are reassembled on every
+      // frame of a point drag, because the figure's box breathes continuously.
       expect(Math.round(forward * 4)).toBeCloseTo(forward * 4, 10);
       previous = forward;
     }
@@ -100,50 +100,49 @@ describe('длина осей координат', () => {
 });
 
 /**
- * `resolveFigureBox` — единственное место, где решается, что видит камера и оси, когда у
- * фигуры нет своей коробки. Раньше у камеры и у осей было по своему запасному варианту:
- * несимметричная коробка (0,0,0)–(4,4,4) для камеры — её центр (2,2,2), а не начало
- * координат, и орбита вращалась вокруг него, — и коробка без запасного варианта вовсе
- * для осей, схлопывавшаяся в точку после `expandByPoint(0,0,0)` и дававшая оси длиной в
- * одну клетку. Перебор проверяет оба свойства сразу для любой коробки, не только для
- * пустой сцены.
+ * `resolveFigureBox` is the only place that decides what the camera and the axes see when a
+ * figure has no box of its own. Previously the camera and the axes each had their own fallback:
+ * an asymmetric box (0,0,0)–(4,4,4) for the camera — its centre is (2,2,2), not the origin, and
+ * the orbit rotated about it — and no fallback box at all for the axes, which collapsed to a
+ * point after `expandByPoint(0,0,0)` and gave axes one cell long. The sweep checks both
+ * properties at once for any box, not only for the empty scene.
  */
-describe('коробка фигуры для камеры и осей', () => {
+describe('the figure box for the camera and the axes', () => {
   const boxes: { name: string; gathered: Box3Like | null }[] = [
-    { name: 'пустая сцена (нет ни точек, ни тел)', gathered: null },
-    { name: 'куб из начала координат', gathered: { min: [0, 0, 0], max: [4, 4, 4] } },
-    { name: 'фигура целиком в первом октанте', gathered: { min: [1, 1, 1], max: [5, 5, 5] } },
-    { name: 'фигура в отрицательной четверти', gathered: { min: [-6, -6, -6], max: [0, 0, 0] } },
-    { name: 'фигура уже содержит начало координат', gathered: { min: [-3, -2, -1], max: [3, 2, 5] } },
-    { name: 'шар вокруг начала координат', gathered: { min: [-3, -3, -3], max: [3, 3, 3] } },
-    { name: 'вырожденная в точку фигура не в начале координат', gathered: { min: [2, 2, 2], max: [2, 2, 2] } },
+    { name: 'empty scene (no points, no bodies)', gathered: null },
+    { name: 'cube from the origin', gathered: { min: [0, 0, 0], max: [4, 4, 4] } },
+    { name: 'figure entirely in the first octant', gathered: { min: [1, 1, 1], max: [5, 5, 5] } },
+    { name: 'figure in the negative octant', gathered: { min: [-6, -6, -6], max: [0, 0, 0] } },
+    { name: 'figure already contains the origin', gathered: { min: [-3, -2, -1], max: [3, 2, 5] } },
+    { name: 'sphere around the origin', gathered: { min: [-3, -3, -3], max: [3, 3, 3] } },
+    { name: 'figure degenerate to a point away from the origin', gathered: { min: [2, 2, 2], max: [2, 2, 2] } },
   ];
 
-  it('коробка всегда содержит начало координат', () => {
+  it('the box always contains the origin', () => {
     for (const { name, gathered } of boxes) {
       const box = resolveFigureBox(gathered);
       for (const axis of [0, 1, 2] as const) {
-        expect(box.min[axis], `${name}, ось ${axis}: минимум`).toBeLessThanOrEqual(0);
-        expect(box.max[axis], `${name}, ось ${axis}: максимум`).toBeGreaterThanOrEqual(0);
+        expect(box.min[axis], `${name}, axis ${axis}: minimum`).toBeLessThanOrEqual(0);
+        expect(box.max[axis], `${name}, axis ${axis}: maximum`).toBeGreaterThanOrEqual(0);
       }
     }
   });
 
-  it('пустая сцена даёт коробку, симметричную вокруг начала координат', () => {
+  it('the empty scene gives a box symmetric about the origin', () => {
     const box = resolveFigureBox(null);
     for (const axis of [0, 1, 2] as const) {
-      expect(box.min[axis], `ось ${axis}`).toBe(-box.max[axis]);
-      expect(box.max[axis], `ось ${axis}`).toBeGreaterThan(0);
+      expect(box.min[axis], `axis ${axis}`).toBe(-box.max[axis]);
+      expect(box.max[axis], `axis ${axis}`).toBeGreaterThan(0);
     }
   });
 
-  it('фигура с геометрией не переносится и не масштабируется — только включает начало координат', () => {
+  it('a figure with geometry is neither shifted nor scaled — it only includes the origin', () => {
     for (const { name, gathered } of boxes) {
       if (!gathered) continue;
       const box = resolveFigureBox(gathered);
       for (const axis of [0, 1, 2] as const) {
-        expect(box.min[axis], `${name}, ось ${axis}: минимум`).toBe(Math.min(gathered.min[axis], 0));
-        expect(box.max[axis], `${name}, ось ${axis}: максимум`).toBe(Math.max(gathered.max[axis], 0));
+        expect(box.min[axis], `${name}, axis ${axis}: minimum`).toBe(Math.min(gathered.min[axis], 0));
+        expect(box.max[axis], `${name}, axis ${axis}: maximum`).toBe(Math.max(gathered.max[axis], 0));
       }
     }
   });

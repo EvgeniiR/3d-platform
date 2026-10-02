@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import type { ObjectActionContext } from './objectActions';
 import { objectActions, selectionDescription } from './objectActions';
 import { leadingAction, multiObjectActions } from './multiObjectActions';
@@ -20,15 +21,15 @@ export interface ContextStatus {
 export function selectionContextStatus(
   context: ObjectActionContext,
   selections: SceneObjectSelections,
-  column: { open: boolean; entry: string } = { open: true, entry: 'Построение' },
+  column: { open: boolean; entry: string } = { open: true, entry: tr("Построение") },
 ): ContextStatus | null {
   if (selections.length === 0) return null;
   // The strip never points at a closed drawer: it names the control that opens it, the way
   // the task panel's hint does (`taskPanelHint`).
   const inColumn = (action: string): string => column.open
-    ? `в левой колонке «${action}»`
-    : `откройте «${column.entry}» → «${action}»`;
-  const chooseAction = column.open ? 'выберите действие в левой колонке' : `откройте «${column.entry}» и выберите действие`;
+    ? tr("в левой колонке «{{0}}»", [action])
+    : tr("откройте «{{0}}» → «{{1}}»", [column.entry, action]);
+  const chooseAction = column.open ? tr("выберите действие в левой колонке") : tr("откройте «{{0}}» и выберите действие", [column.entry]);
   const descriptions = selections.map((selection) =>
     selectionDescription(context.state.scene, context.faces, selection));
   if (descriptions.some((description) => description === null)) return null;
@@ -36,7 +37,7 @@ export function selectionContextStatus(
   if (selections.length > 1) {
     const labels = descriptions.map((description) => description?.label ?? '');
     const names = labels.length > 1
-      ? `${labels.slice(0, -1).join(', ')} и ${labels[labels.length - 1]}`
+      ? tr("{{0}} и {{1}}", [labels.slice(0, -1).join(', '), labels[labels.length - 1]])
       : labels[0];
     /*
      * The strip quotes the button rather than paraphrasing it. `multiObjectActions` words
@@ -44,14 +45,13 @@ export function selectionContextStatus(
      * be a place for the two to drift apart, and a teacher looking for what was promised
      * would be hunting for a button that says something else.
      *
-     * «Нет общего действия» is reserved for what it says. A set whose every action is
+     * “No shared action available” is reserved for what it says. A set whose every action is
      * refused — most often because the construction is already standing on the drawing —
      * is answered with that refusal instead, because the two states look identical from
      * the strip and mean opposite things.
      */
     const actions = multiObjectActions(context, selections);
-    // Only a construction the set was chosen for is quoted. A ready «Спроектировать
-    // отрезок…» beside a refused pair of parallel sections is no answer for two skew edges,
+    // Only a construction the set was chosen for is quoted. A ready “Project a segment…” beside a refused pair of parallel sections is no answer for two skew edges,
     // so then the strip sends the teacher to the list without recommending any of it.
     // An open-ended request — the polyhedron on points — only goes on choosing, so it is
     // quoted after a refusal that has something to say, not before it.
@@ -59,17 +59,17 @@ export function selectionContextStatus(
       action.effect.kind === 'collect' && action.effect.request.atLeast !== undefined;
     const refused = actions.find((action) => action.disabled && action.hint);
     const continuing = actions.find((action) => !action.disabled);
-    const mode = selections.length === 3 ? 'Три объекта' : selections.length > 3 ? 'Выбрано точек' : 'Два объекта';
+    const mode = selections.length === 3 ? tr("Три объекта") : selections.length > 3 ? tr("Выбрано точек") : tr("Два объекта");
     const leading = leadingAction(actions);
-    if (leading) return { mode, message: `Выбраны: ${names} — ${inColumn(leading.label)}` };
+    if (leading) return { mode, message: tr("Выбраны: {{0}} — {{1}}", [names, inColumn(leading.label)]) };
     if (actions.some((action) => !action.disabled && !openEnded(action))) {
-      return { mode, message: `Выбраны: ${names} — ${chooseAction}` };
+      return { mode, message: tr("Выбраны: {{0}} — {{1}}", [names, chooseAction]) };
     }
-    if (refused?.hint) return { mode, message: `Выбраны: ${names} — ${lowerFirst(refused.hint)}` };
-    if (continuing) return { mode, message: `Выбраны: ${names} — ${inColumn(continuing.label)}` };
+    if (refused?.hint) return { mode, message: tr("Выбраны: {{0}} — {{1}}", [names, lowerFirst(refused.hint)]) };
+    if (continuing) return { mode, message: tr("Выбраны: {{0}} — {{1}}", [names, inColumn(continuing.label)]) };
     // One line, and no list of combinations: the inspector of the set has room to name
     // them and does; the strip that tried to do both wrapped and lost its last words.
-    return { mode, message: `Выбраны: ${names} — общего действия для них нет` };
+    return { mode, message: tr("Выбраны: {{0}} — общего действия для них нет", [names]) };
   }
 
   const selection = selections[0];
@@ -78,12 +78,12 @@ export function selectionContextStatus(
   const next = objectActions(context, selection).find((action) =>
     action.nextStep !== undefined && !action.active && !action.disabled);
   const chosen = description.gender === 'feminine'
-    ? 'Выбрана'
-    : description.gender === 'neuter' ? 'Выбрано' : 'Выбран';
+    ? tr("Выбрана")
+    : description.gender === 'neuter' ? tr("Выбрано") : tr("Выбран");
   return {
     mode: null,
     message: next?.nextStep
-      ? `${chosen} ${description.label} — можно ${next.nextStep}`
+      ? tr("{{0}} {{1}} — можно {{2}}", [chosen, description.label, next.nextStep])
       : `${chosen} ${description.label} — ${chooseAction}`,
   };
 }

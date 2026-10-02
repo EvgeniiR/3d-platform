@@ -1,9 +1,10 @@
+import { tr } from '../i18n/messages';
 /**
- * Объёмная сцена. Постоянного места по вертикали ей ничто не отнимает: координаты
- * точки под курсором и уточнения инструмента лежат плавающими группами поверх
- * холста, а виды камеры, вкладки и переключатели показа стоят в общих полосах
- * центральной колонки. Холст поэтому не меняет размер ни при смене режима, ни при
- * появлении формы — а значит, щелчок попадает туда, куда целились.
+ * The 3D scene. Nothing takes permanent vertical space from it: the coordinates of the point
+ * under the cursor and the tool's clarifications lie as floating groups over the canvas, while
+ * the camera views, the tabs and the display switches stand in the shared strips of the central
+ * column. The canvas therefore does not change size either when the mode changes or when a form
+ * appears — so a click lands where it was aimed.
  */
 
 import { type ReactNode, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
@@ -37,30 +38,30 @@ import { Button, Segmented, Switch, TextInput } from './atoms';
 import { NotesButton, NotesIcon, SceneInk, type NotesController } from './SceneInk';
 import type { InkSession } from './sceneInk';
 
-/** Что сцена сообщает наружу — общей строке состояния под чертежами и рельсу. */
+/** What the scene reports outwards — to the shared status line under the drawings and to the rail. */
 export interface SceneReport {
-  /** Фигура хоть немного раскрыта: щелчки по ней в этом состоянии не работают. */
+  /** The figure is unfolded at least a little: clicks on it do not work in this state. */
   unfolded: boolean;
-  /** Раскрыта больше чем наполовину — тогда кнопка рельса складывает обратно. */
+  /** Unfolded by more than half — then the rail's button folds it back. */
   folded: boolean;
   freeze: DragFreezeReason | null;
-  /** Идёт перенос точки: Escape в это время принадлежит жесту. */
+  /** A point is being moved: Escape belongs to the gesture meanwhile. */
   dragging: boolean;
 }
 
 /**
- * Рельс инструментов и панель вкладок живут снаружи сцены, а камера и раскрытие —
- * внутри неё: вот мостик. Через него же не поднимаются наверх кадры анимации.
+ * The tool rail and the tab panel live outside the scene, while the camera and the unfolding
+ * live inside it: this is the bridge. The animation frames do not rise to the top through it.
  */
 export interface SceneController {
   toggleFold: () => void;
   setStandardView: (view: StandardView) => void;
   fitView: () => void;
-  /** Fly the camera to look along a direction — a solution step's viewpoint («Взглянуть …»). */
+  /** Fly the camera to look along a direction — a solution step's viewpoint (“View …”). */
   flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => void;
-  /** Fly to the school view of a face — «Сделать эту грань передней». Nothing while unfolded. */
+  /** Fly to the school view of a face — “Make this the front face”. Nothing while unfolded. */
   turnToFace: (ids: readonly string[]) => void;
-  /** Вернуть клавиши чертежу: после закрытого меню фокус принадлежит холсту. */
+  /** Give the keys back to the drawing: after a menu closes, the focus belongs to the canvas. */
   focusCanvas: () => void;
 }
 
@@ -90,9 +91,9 @@ export interface ScenePanelProps {
   onNotesChange: (change: (current: InkSession) => InkSession) => void;
   notesController: RefObject<NotesController | null>;
   onCloseNotes: () => void;
-  /** Через него рельс дотягивается до раскрытия, не поднимая кадры анимации наверх. */
+  /** Through it the rail reaches the unfolding without lifting the animation frames to the top. */
   controller: RefObject<SceneController | null>;
-  /** Состояние сцены для общей строки состояния: меняется редко, не покадрово. */
+  /** The scene's state for the shared status line: it changes rarely, not frame by frame. */
   onReport: (report: SceneReport) => void;
   figure: RenderFigure;
   /** Every developable component that moves under the one fold control. */
@@ -121,13 +122,13 @@ export interface ScenePanelProps {
    */
   measure: string | null;
   flags: ViewportFlags;
-  /** Размер читаемых частей чертежа; не флаг — см. `PresentationState.labelScale`. */
+  /** The size of the readable parts of the drawing; not a flag — see `PresentationState.labelScale`. */
   labelScale: LabelScale;
-  /** Как рисуется сцена: перспектива или параллельная проекция; см. `PresentationState.projection`. */
+  /** How the scene is drawn: perspective or parallel projection; see `PresentationState.projection`. */
   projection: Projection;
   refitToken: number;
   mode: InteractionMode;
-  /** Временный выбор ссылки для условия не меняет основной режим построения. */
+  /** A temporary choice of a reference for the statement does not change the main construction mode. */
   referencePickActive?: boolean;
   /** A task target is waiting for a round solid from the drawing. */
   bodyPickActive?: boolean;
@@ -135,18 +136,18 @@ export interface ScenePanelProps {
   taskPickActive?: boolean;
   /** The waiting field is a plane field: a section on the drawing answers it (`pick-section`). */
   planePickActive?: boolean;
-  /** Какие точки можно двигать мышью и по какой поверхности каждая едет. */
+  /** Which points can be moved with the mouse and over which surface each one travels. */
   draggable: ReadonlyMap<string, DragConstraint>;
-  /** Куда ведёт перенос свободной точки — выбирается кнопкой, без клавиатуры. */
+  /** Where the move of a free point leads — chosen with a button, without the keyboard. */
   dragAxis: DragAxis;
-  /** Первый конец начатого отрезка: от него тянется подсветка будущего отрезка. */
+  /** The first end of a started segment: the highlight of the future segment stretches from it. */
   segmentStart: string | null;
-  /** Отрезок начат — можно задать второй конец координатами. */
+  /** A segment is started — the second end can be given by coordinates. */
   awaitingSegmentEnd: boolean;
-  /** Притягивать ли щелчок к вершинам, серединам и сетке четвертей. */
+  /** Whether a click is attracted to the vertices, midpoints and the grid of quarters. */
   faceSnap: boolean;
   onFaceSnapChange: (value: boolean) => void;
-  /** Доступен ли расчёт невидимых линий для проверенной поверхности. */
+  /** Whether the computation of hidden lines is available for the verified surface. */
   dashedAvailable: boolean;
   onPickPoint: (id: string, additive: boolean) => void;
   onHoverPoint: (id: string | null) => void;
@@ -159,7 +160,7 @@ export interface ScenePanelProps {
   onPickNothing: () => void;
   onContextObject: (
     selection: SceneObjectSelection | null,
-    /** Место щелчка, когда по нему можно построить точку: грань, круглое тело, линия. */
+    /** The place of a click, when a point can be built from it: a face, a round body, a line. */
     hit: ScenePickHit | null,
     clientX: number,
     clientY: number,
@@ -167,13 +168,13 @@ export interface ScenePanelProps {
   onDragStart: (id: string) => void;
   onDragMove: (id: string, at: [number, number, number]) => void;
   onDragEnd: () => void;
-  /** Жест оборван: точка возвращается туда, где её взяли. */
+  /** The gesture is aborted: the point returns to where it was taken. */
   onDragCancel: () => void;
   /** Exact placement promised by a circle contour click. */
   onPreviewCircle: (id: string, at: [number, number, number]) => FacePreview | null;
   /** Exact placement promised by a face click. */
   onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
-  /** То же для отрезка: где и что появится при щелчке по нему. */
+  /** The same for a segment: where and what will appear on a click on it. */
   onPreviewSegment: (ids: string[], at: [number, number, number]) => FacePreview | null;
   /** The same promise for a snapped point on a round-solid surface. */
   onPreviewBody: (id: string, hit: BodyPickHit) => BodyPreview | null;
@@ -181,19 +182,19 @@ export interface ScenePanelProps {
   onFinishSegmentAt: (x: string, y: string, z: string) => void;
   onCancelSegment: () => void;
   onFlagChange: (key: keyof ViewportFlags, value: boolean) => void;
-  /** Единица длины a включена — координатные поля показывают коэффициент, не число. */
+  /** The unit of length a is on — the coordinate fields show a coefficient, not a number. */
   scale: MeasureScale;
 }
 
 /**
- * Что вообще ловит щелчок в каждом режиме. Перечислено ровно то, на что режим
- * отвечает делом: иначе невидимый цилиндр ребра или вершина перехватывали щелчок,
- * предназначенный грани, и он молча пропадал.
+ * What a click catches at all in each mode. Listed is exactly what the mode answers with a deed:
+ * otherwise an invisible cylinder of an edge or a vertex intercepted a click meant for a face,
+ * and it silently vanished.
  */
 const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
-  // «Обзор» is the sketch's hand: there the whole gesture goes into moving the sheet. It has
-  // no button in the 3D scene's own rail, yet the scene does see the mode — with «фигура
-  // рядом» on it stands on screen beside the sketch and receives the same shared `mode`.
+  // “Pan” is the sketch's hand: there the whole gesture goes into moving the sheet. It has
+  // no button in the 3D scene's own rail, yet the scene does see the mode — with “figure
+  // beside” on it stands on screen beside the sketch and receives the same shared `mode`.
   // There is nothing here for it to pick: the tool moves the sheet next door, it does not
   // build on the figure.
   pan: [],
@@ -232,7 +233,7 @@ const OPERAND_PICK: Record<OperandKind, PickKind> = {
  * What may take a press while an action over several objects waits for its next operand.
  *
  * Only what can answer the request, in the ordinary order of thin targets — and a point
- * always, because hitting a vertex and being told «нужна прямая» is honest, while letting
+ * always, because hitting a vertex and being told “a line is required” is honest, while letting
  * the press fall through would hand it to one of the edges meeting there, chosen by
  * nothing the teacher can see. The same thought the other captures above are built on: a
  * mode that has asked for a solid lets nothing but solids be pressed.
@@ -253,10 +254,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     if (suspended === undefined) current.onNotesChange((notes) => ({ ...notes, editing: false }));
   };
   const lastRefit = useRef(-1);
-  // Наведение живёт в самой панели: гонять его через общее состояние незачем,
-  // а перерисовывать всю страницу на каждое движение мыши тем более.
+  // Hovering lives in the panel itself: there is no need to drive it through the shared state,
+  // and still less to redraw the whole page on every mouse movement.
   const [focused, setFocused] = useState<string | null>(null);
-  // Замерший перенос — тоже состояние вида, а не работы: приходит покадрово.
+  // A frozen move is also a state of the view, not of the work: it arrives frame by frame.
   const [dragFreeze, setDragFreeze] = useState<DragFreezeReason | null>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -321,7 +322,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.refitToDrawers(props.followDrawers ?? true);
   }, [props.drawers]);
 
-  // The workspace changed the canvas's own shape («Разбор» in or out): one fit, not a stream
+  // The workspace changed the canvas's own shape (“Walkthrough” in or out): one fit, not a stream
   // of them, so the frame is not chasing the canvas during an interaction.
   useEffect(() => {
     viewportRef.current?.refitToLayout();
@@ -427,14 +428,14 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   }, [props.dragAxis]);
 
   /**
-   * Степень раскрытия живёт здесь, а не в общем состоянии: это вид, а не работа,
-   * и гонять шестьдесят кадров в секунду через редьюсер незачем.
+   * The degree of unfolding lives here, not in the shared state: it is the view, not the work,
+   * and there is no need to drive sixty frames a second through the reducer.
    */
   const [foldT, setFoldT] = useState(0);
   /**
-   * Ползунок раскрытия показан. Это не то же самое, что «фигура раскрыта»: увести
-   * ползунок в ноль — обычное движение показа, и пропадать из-под пальца на нуле
-   * он не должен. Убирает его возврат к работе, а не значение.
+   * The unfolding slider is shown. This is not the same as «the figure is unfolded»: taking the
+   * slider to zero is an ordinary move of the presentation, and it must not vanish from under the
+   * finger at zero. What removes it is the return to work, not the value.
    */
   const [foldOpen, setFoldOpen] = useState(false);
   const foldPlay = useRef(0);
@@ -459,8 +460,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     setFoldOpen(false);
   }, [props.foldPlan.key]);
 
-  // Взялись за работу — фигура складывается сама. Иначе учитель у доски остаётся
-  // с раскрытой фигурой, по которой ничего не ставится, и не знает почему.
+  // The teacher took up work — the figure folds by itself. Otherwise the teacher at the board is
+  // left with an unfolded figure on which nothing can be placed, and does not know why.
   useEffect(() => {
     cancelAnimationFrame(foldPlay.current);
     setFoldT(0);
@@ -469,11 +470,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 
   useEffect(() => () => cancelAnimationFrame(foldPlay.current), []);
 
-  /** Плавный проигрыш до цели: за него и любят такие показы у доски. */
+  /** A smooth playback to the target: this is what such presentations at the board are loved for. */
   const playFold = (to: number): void => {
     cancelAnimationFrame(foldPlay.current);
-    // Системная настройка reduced-motion — фигура сразу оказывается в целевом
-    // состоянии, без промежуточного движения по сгибам.
+    // The system reduced-motion setting — the figure goes straight to the target state, without
+    // the intermediate motion along the folds.
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setFoldT(to);
       return;
@@ -483,7 +484,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     const duration = 1200 * Math.max(0.25, Math.abs(to - from));
     const step = (now: number) => {
       const share = Math.min(1, (now - started) / duration);
-      // Сглаживание на обоих концах: движение начинается и заканчивается мягко.
+      // Smoothing at both ends: the motion starts and ends gently.
       const eased = share < 0.5 ? 2 * share * share : 1 - (-2 * share + 2) ** 2 / 2;
       setFoldT(from + (to - from) * eased);
       if (share < 1) foldPlay.current = requestAnimationFrame(step);
@@ -491,8 +492,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     foldPlay.current = requestAnimationFrame(step);
   };
 
-  // Кнопка раскрытия стоит в рельсе снаружи, а кадры анимации остаются здесь:
-  // гонять шестьдесят перерисовок страницы в секунду ради ползунка незачем.
+  // The unfolding button stands in the rail outside, while the animation frames stay here: there
+  // is no need to drive sixty page redraws a second for the sake of a slider.
   useLayoutEffect(() => {
     viewportRef.current?.setActive(props.active !== false);
     if (props.active === false) {
@@ -534,9 +535,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     focusCanvas: () => viewportRef.current?.focus(),
   }));
 
-  // Строка состояния — общая для сцены и плоских чертежей, поэтому то, что о себе
-  // знает только сцена, она сообщает наружу. Значения булевы: пока ползунок едет,
-  // ни одно из них не меняется, и страница не перерисовывается.
+  // The status line is shared by the scene and the flat drawings, so what only the scene knows
+  // about itself it reports outwards. The values are booleans: while the slider moves, none of
+  // them changes, and the page is not redrawn.
   const unfolded = activeFoldT > 0;
   const folded = activeFoldT > 0.5;
   const { onReport } = props;
@@ -544,8 +545,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     onReport({ unfolded, folded, freeze: dragFreeze, dragging });
   }, [onReport, unfolded, folded, dragFreeze, dragging]);
 
-  // Сцену убрали с экрана — рассказывать о ней больше нечего. Отдельным эффектом,
-  // чтобы сброс случался ровно при размонтировании, а не на каждое изменение.
+  // The scene was taken off the screen — there is nothing more to tell about it. As a separate
+  // effect, so that the reset happens exactly on unmount, not on every change.
   useEffect(() => () => onReport({ unfolded: false, folded: false, freeze: null, dragging: false }), [onReport]);
 
   const focusedPoint = focused === null ? null : props.figure.points.find((point) => point.id === focused);
@@ -555,8 +556,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       <div className="viewport" ref={hostRef}>
         {props.notes.visible && hostRef.current ? <SceneInk host={hostRef.current} session={props.notes} onChange={props.onNotesChange} controller={props.notesController} /> : null}
         <div className="canvas-overlay canvas-overlay--top">
-          {/* Координаты той точки, о которой сейчас идёт речь: под курсором, под пальцем
-              или в переносе. В углу, чтобы не засорять сам чертёж. */}
+          {/* The coordinates of the point being talked about right now: under the cursor, under a
+              finger or in a move. In the corner, so as not to clutter the drawing itself. */}
           <div className="overlay-group overlay-group--plain">
             {focusedPoint ? (
               <div className="scene-readout" data-testid="point-readout">
@@ -566,17 +567,17 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
             ) : null}
           </div>
         {!props.allowPracticePick ? <div className="overlay-group overlay-group--plain scene-ink-launch">
-          {props.notes.editing ? <NotesButton className="btn hit-target btn--default btn--md" onClick={() => props.onCloseNotes()}>К фигуре</NotesButton> : <NotesButton className="btn hit-target btn--default btn--md" onClick={() => { const box = hostRef.current?.getBoundingClientRect(); props.onOpenNotes({ width: box?.width ?? 1, height: box?.height ?? 1 }); }} aria-pressed={false}><NotesIcon />Пометки</NotesButton>}
-          {props.notes.visible && !props.notes.editing && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: false }))}>Скрыть пометки</NotesButton> : null}
-          {!props.notes.visible && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: true }))}>Показать пометки</NotesButton> : null}
+          {props.notes.editing ? <NotesButton className="btn hit-target btn--default btn--md" onClick={() => props.onCloseNotes()}>{tr("К фигуре")}</NotesButton> : <NotesButton className="btn hit-target btn--default btn--md" onClick={() => { const box = hostRef.current?.getBoundingClientRect(); props.onOpenNotes({ width: box?.width ?? 1, height: box?.height ?? 1 }); }} aria-pressed={false}><NotesIcon />{tr("Пометки")}</NotesButton>}
+          {props.notes.visible && !props.notes.editing && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: false }))}>{tr("Скрыть пометки")}</NotesButton> : null}
+          {!props.notes.visible && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: true }))}>{tr("Показать пометки")}</NotesButton> : null}
         </div> : null}
         </div>
 
         <div className="canvas-overlay canvas-overlay--bottom">
           {/*
-            Уточнения текущего инструмента. Раскрытая фигура щелчков не принимает,
-            поэтому вместо них тут стоит ползунок раскрытия: показывать настройки
-            того, чем сейчас всё равно не поработаешь, незачем.
+            Clarifications of the current tool. An unfolded figure accepts no clicks,
+            so in their place stands the unfolding slider: there is no point in showing the
+            settings of a tool that cannot be worked with at the moment.
           */}
           <div className="overlay-group overlay-group--wrap">
             {foldOpen ? (
@@ -591,7 +592,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                   foldPlanKey.current = props.foldPlan.key;
                   setFoldT(Number(event.target.value) / 100);
                 }}
-                aria-label="Степень раскрытия фигуры"
+                aria-label={tr("Степень раскрытия фигуры")}
               />
             ) : props.onStopPracticeCapture ? (
               /*
@@ -603,9 +604,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                * words, so in the lesson the strip stays away and only its button comes
                * here, beside the one that cancels an unfinished segment.
                */
-              <Button practiceTarget="capture-stop" onClick={props.onStopPracticeCapture}>Остановить выбор</Button>
+              <Button practiceTarget="capture-stop" onClick={props.onStopPracticeCapture}>{tr("Остановить выбор")}</Button>
             ) : props.awaitingSegmentEnd && props.allowPracticePick ? (
-              <Button practiceTarget="cancel-segment" onClick={props.onCancelSegment}>Отменить отрезок</Button>
+              <Button practiceTarget="cancel-segment" onClick={props.onCancelSegment}>{tr("Отменить отрезок")}</Button>
             ) : props.awaitingSegmentEnd ? (
               <SegmentEndForm
                 onSubmit={props.onFinishSegmentAt}
@@ -618,12 +619,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                   <Switch
                     checked={props.faceSnap}
                     onChange={props.onFaceSnapChange}
-                    label="К характерным точкам"
+                    label={tr("К характерным точкам")}
                     title={
-                      'Щелчок притягивается к именуемой точке: вершина, середина ребра, центр грани, узел сетки. '
-                      + 'Поэтому с ней можно ставить точки и на то, чего не видно, — на отрезок за фигурой, внутри '
-                      + 'шара: результат назван и виден в списке. Без привязки точка встаёт ровно туда, куда '
-                      + 'щёлкнули, и остаётся безымянной.'
+                      tr("Щелчок притягивается к именуемой точке: вершина, середина ребра, центр грани, узел сетки. ")
+                      + tr("Поэтому с ней можно ставить точки и на то, чего не видно, — на отрезок за фигурой, внутри ")
+                      + tr("шара: результат назван и виден в списке. Без привязки точка встаёт ровно туда, куда ")
+                      + tr("щёлкнули, и остаётся безымянной.")
                     }
                   />
                 )}
@@ -632,8 +633,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                     value={props.dragAxis}
                     onChange={props.onDragAxisChange}
                     options={[
-                      { value: 'plane', label: 'по горизонтали', title: 'Точка ходит по плоскости, высота не меняется' },
-                      { value: 'vertical', label: 'вверх и вниз', title: 'Точка меняет только высоту' },
+                      { value: 'plane', label: tr("по горизонтали"), title: tr("Точка ходит по плоскости, высота не меняется") },
+                      { value: 'vertical', label: tr("вверх и вниз"), title: tr("Точка меняет только высоту") },
                     ]}
                   />
                 ) : null}
@@ -646,7 +647,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   );
 }
 
-/** Второй конец отрезка — точка в пространстве, которой ещё нет в сцене. */
+/** The second end of a segment — a point in space that is not yet in the scene. */
 function SegmentEndForm({
   onSubmit,
   onCancel,
@@ -667,7 +668,7 @@ function SegmentEndForm({
 
   return (
     <div className="segment-end">
-      <span className="segment-end__label">…в точку с координатами</span>
+      <span className="segment-end__label">{tr("…в точку с координатами")}</span>
       {(['x', 'y', 'z'] as const).map((axis) => (
         <TextInput
           key={axis}
@@ -675,19 +676,15 @@ function SegmentEndForm({
           onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
           onEnter={submit}
           placeholder={measuredLabel(axis, scale)}
-          ariaLabel={`Координата ${measuredLabel(axis, scale)} второго конца отрезка`}
+          ariaLabel={tr("Координата {{0}} второго конца отрезка", [measuredLabel(axis, scale)])}
           mono
           width="70px"
           invalid={!tryParseExact(coords[axis]).ok}
         />
       ))}
-      <Button size="sm" variant="primary" onClick={submit} disabled={invalid.length > 0}>
-        провести
-      </Button>
-      {/* Отменить начатый отрезок можно и клавишей Esc, но на доске клавиатуры нет. */}
-      <Button size="sm" variant="ghost" onClick={onCancel} title="Отменить начатый отрезок (Esc)">
-        отменить
-      </Button>
+      <Button size="sm" variant="primary" onClick={submit} disabled={invalid.length > 0}>{tr("провести")}</Button>
+      {/* A started segment can also be cancelled with the Esc key, but there is no keyboard at the board. */}
+      <Button size="sm" variant="ghost" onClick={onCancel} title={tr("Отменить начатый отрезок (Esc)")}>{tr("отменить")}</Button>
     </div>
   );
 }

@@ -7,7 +7,7 @@
  * the document, taken back by the ordinary Ctrl+Z.
  *
  * Two rules live here and nowhere else, so that the 3D scene, the net and the
- * orthographic drawing cannot answer «видно ли это» differently.
+ * orthographic drawing cannot answer «is this visible» differently.
  *
  * **Hiding never spreads.** It removes exactly the object it was asked about and nothing
  * else. A segment whose end is hidden keeps both of its ends — a point marker went away,
@@ -69,7 +69,7 @@ export const NOTHING_HIDDEN: HiddenObjects = {
  * What the object is in the model, when it is one of the things that can be hidden.
  *
  * A vertex, an edge and a face of the polyhedron return `null`: the figure is its
- * vertices (D-030), and «скрытая вершина» would mean another figure. They do not get the
+ * vertices (D-030), and «a hidden vertex» would mean another figure. They do not get the
  * action at all, rather than a disabled one — there is nothing to explain about a
  * question that is not asked.
  */
@@ -178,7 +178,7 @@ export function namedByStatement(input: VisibilityInput, ref: HideableRef): bool
 }
 
 /**
- * The single answer to «что сейчас не рисуется». Every drawing filters by this set, and
+ * The single answer to «what is not drawn now». Every drawing filters by this set, and
  * so does every hit test: a hidden object is gone from the drawing entirely, and an
  * invisible object must never stay an unexpected active area (AGENTS, UX).
  */
@@ -204,12 +204,11 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
      *
      * A task field can be recognised as naming one (`sectionOfTaskField`), so this is a
      * decision and no longer a gap. Three things make it the right one. The polygon of a
-     * section is normally the *answer*: «постройте сечение плоскостью MNK и найдите его
-     * площадь» is the commonest section task there is, and the inspector already keeps its
+     * section is normally the *answer*: “construct the section by plane MNK and find its area” is the commonest section task there is, and the inspector already keeps its
      * area behind a deliberate reveal for exactly that reason (D-059) — drawing the shape
      * is a larger disclosure than printing the number. Hiding one is therefore lesson
-     * preparation, «постройте сами», and the override would take that away and disable
-     * «Скрыть» on top of it.
+     * preparation, “construct it yourself”, and the override would take that away and disable
+     * “Hide” on top of it.
      *
      * The danger the override exists against does not arise here either: a revealed step
      * draws the cut from its own cue, which the solver computes from the plane and which
@@ -222,7 +221,7 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
   };
 }
 
-/** Is there anything to bring back — the condition «Показать всё» appears under. */
+/** Is there anything to bring back — the condition “Show all hidden objects” appears under. */
 export function hasHiddenObjects(input: VisibilityInput): boolean {
   const hidden = hiddenObjects(input);
   return hidden.points.size > 0
@@ -233,7 +232,7 @@ export function hasHiddenObjects(input: VisibilityInput): boolean {
     || hidden.bodies.size > 0;
 }
 
-/** The scene with every hidden flag cleared — what «Показать всё» leaves behind. */
+/** The scene with every hidden flag cleared — what “Show all hidden objects” leaves behind. */
 export function withEverythingShown(scene: Scene): Scene {
   const show = <T extends { hidden?: true }>(item: T): T => {
     if (item.hidden !== true) return item;

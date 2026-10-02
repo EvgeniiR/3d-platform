@@ -1,10 +1,11 @@
-# Развёртывание площадки: Caddy снаружи, Fastify и PostgreSQL внутри.
+# Deployment of the platform: Caddy outside, Fastify and PostgreSQL inside.
 #
-# Один origin — не деталь конфигурации, а основа модели безопасности: статика и `/api`
-# приходят с одного адреса, поэтому CORS не нужен, сессия живёт в httpOnly-cookie, а
-# клиент не хранит учётных данных вовсе. Caddy — единственное, что смотрит наружу.
+# A single origin is not a configuration detail but the basis of the security model: the static
+# files and `/api` come from one address, so CORS is not needed, the session lives in an
+# httpOnly cookie, and the client stores no credentials at all. Caddy is the only thing that
+# faces outward.
 #
-# Запуск на машине:
+# Starting on the machine:
 #   cd /opt/mathplatform && docker compose up -d
 
 name: mathplatform
@@ -24,7 +25,7 @@ services:
     environment:
       POSTGRES_DB: platform
       POSTGRES_USER: platform
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?нужен POSTGRES_PASSWORD в .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -33,11 +34,12 @@ services:
       timeout: 5s
       retries: 10
     logging: *bounded-logs
-    # Порт наружу не выставлен намеренно: база доступна только из сети compose.
+    # The port is deliberately not exposed: the database is reachable only from the compose network.
 
-  # Выкладывает статику из образа в общий том и завершается. Отдельный контейнер, потому
-  # что запись в том требует прав root, а сервер обязан работать без них. Заодно версия
-  # статики совпадает с версией сервера по построению: образ один и тот же.
+  # Puts the static files from the image into the shared volume and exits. A separate
+  # container, because writing to the volume requires root rights while the server must run
+  # without them. It also makes the static version match the server version by construction:
+  # the image is the same.
   static-sync:
     image: ${API_IMAGE:-cr.yandex/crphk6jus4jbm4bcia2l/3d-platform:latest}
     user: root
@@ -52,14 +54,14 @@ services:
     restart: unless-stopped
     env_file: [.env]
     environment:
-      # В контейнере слушаем все интерфейсы: наружу всё равно смотрит только Caddy.
+      # Inside the container we listen on all interfaces: only Caddy faces outward anyway.
       HOST: 0.0.0.0
       NODE_ENV: production
     depends_on:
       postgres:
         condition: service_healthy
     logging: *bounded-logs
-    # Миграции применяются при старте (`server/index.ts`), отдельного шага выката нет.
+    # Migrations are applied at startup (`server/index.ts`); there is no separate deploy step.
 
   caddy:
     image: caddy:2-alpine
@@ -68,13 +70,13 @@ services:
       - '80:80'
       - '443:443'
     environment:
-      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?нужен PUBLIC_DOMAIN в .env}
-      ACME_EMAIL: ${ACME_EMAIL:?нужен ACME_EMAIL в .env}
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?PUBLIC_DOMAIN is required in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - static:/srv:ro
-      # Сертификаты переживают пересоздание контейнера: без этого тома каждый выкат
-      # заново ходил бы в Let's Encrypt и упирался в их предел частоты.
+      # Certificates survive recreation of the container: without this volume every deploy
+      # would go to Let's Encrypt again and run into their rate limit.
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

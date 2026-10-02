@@ -11,11 +11,11 @@ import { applyDocumentState, createInitialState, reducer, toDocumentState, type 
 /**
  * The two changes to the reveal flow.
  *
- * «Следить за ответом» (D-024): an exploration the teacher opens over a shown answer keeps
+ * “Update answer as you edit” (D-024): an exploration the teacher opens over a shown answer keeps
  * that answer, the open steps and their stage through a change of the question's values,
  * and ends — hiding the answer as before — at any change of its structure.
  *
- * «Шаг в два касания»: with the option on, «Следующий шаг» opens a step's question before
+ * “Reveal steps in two taps”: with the option on, “Next step” opens a step's question before
  * its formulas; with it off, nothing about the reveal changes.
  */
 
@@ -52,7 +52,7 @@ function stepIds(state: AppState): string[] {
   return outcome.solution.steps.map((step) => step.id);
 }
 
-/** «Треугольная призма: точка на четверти бокового ребра»: M divides CC₁ as 1 : 3. */
+/** “Triangular prism: point one quarter of the way along a lateral edge”: M divides CC₁ as 1 : 3. */
 const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
 
 /** The prism task solved, two steps open, the answer shown, and the answer followed. */
@@ -85,7 +85,7 @@ function expectAnswerHidden(after: AppState, trail: string): void {
   expect(after.solved && !after.hideAnswer, `${trail}: no answer is shown`).toBe(false);
 }
 
-describe('«Следить за ответом»: the answer follows a change of values', () => {
+describe('“Update answer as you edit”: the answer follows a change of values', () => {
   it('keeps the answer and the open steps through a typed ratio, and recomputes the answer', () => {
     const start = exploring();
     const first = answer(start);
@@ -226,7 +226,7 @@ function walk(state: AppState, presses: number): [number, string, string | null]
   return trail;
 }
 
-describe('«Шаг в два касания»: a step opens its question before its formulas', () => {
+describe('“Reveal steps in two taps”: a step opens its question before its formulas', () => {
   it('opens each step at once while the option is off', () => {
     expect(walk(createInitialState(), 4)).toEqual([
       [1, 'full', 'first'],
@@ -295,7 +295,7 @@ describe('«Шаг в два касания»: a step opens its question before 
     expect(run(shown, { type: 'reveal-prev', stepIds: THREE }).hideAnswer).toBe(shown.hideAnswer);
   });
 
-  it('opens everything in full with «Показать все шаги» and closes everything with «Свернуть шаги»', () => {
+  it('opens everything in full with “Show all steps” and closes everything with “Collapse steps”', () => {
     const waiting = run(createInitialState(),
       { type: 'set-step-reveal', value: 'question' },
       { type: 'reveal-next', stepIds: THREE });

@@ -2,11 +2,11 @@ import { test as base } from '@playwright/test';
 import { useCoarsePointer } from './helpers';
 
 /**
- * Тест, который сам приводит страницу в состояние своего проекта.
+ * A test that brings the page into the state of its own project by itself.
  *
- * В проекте `board` указатель обязан быть грубым не только по событиям, но и по
- * медиазапросам: иначе проверка целей и жестов идёт по десктопным правилам и
- * ничего не доказывает. Делать это в каждом спеке руками — значит однажды забыть.
+ * In the `board` project the pointer must be coarse not only by events but also by
+ * media queries: otherwise the check of targets and gestures goes by desktop rules and
+ * proves nothing. Doing this by hand in every spec means forgetting it one day.
  */
 export const test = base.extend<{ pointerMedia: void; pageDiagnostics: void }>({
   pointerMedia: [

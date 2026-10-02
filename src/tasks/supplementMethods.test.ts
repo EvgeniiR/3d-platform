@@ -94,10 +94,10 @@ const ROWS: Record<string, Row> = {
   'supplement1-prism-plane-a1-parallel-bcm': { method: 'synthetic' },
   'supplement1-tetrahedron-plane-dm-parallel-an': { method: 'synthetic' },
   'supplement1-prism-plane-nk-parallel-bm': { method: 'synthetic' },
-  // §9 пр. 4 and exercise 10.2: the segment's projection onto a face carries the ratio (stage 7, E).
+  // §9, example 4 and exercise 10.2: the segment's projection onto a face carries the ratio (stage 7, E).
   'supplement1-cube-plane-d1-parallel-cek': { method: 'synthetic', firstTitle: 'Проектируем на грань ABCD вдоль KC' },
   'supplement1-prism-plane-bm-parallel-nk': { method: 'synthetic', firstTitle: 'Проектируем на грань AA₁B₁B вдоль NK' },
-  // §8 пр. 5 and exercise 8.2: parallel segments on lines a construction built, projected along Q's line (stage 7, F2).
+  // §8, example 5 and exercise 8.2: parallel segments on lines a construction built, projected along Q's line (stage 7, F2).
   'supplement1-tetrahedron-pq-parallel-cm': { method: 'synthetic', firstTitle: 'Проектируем на грань ABC вдоль BL' },
   'supplement1-tetrahedron-pq-parallel-ck': { method: 'synthetic', firstTitle: 'Проектируем на грань ABC вдоль CN' },
   'supplement1-cube-polyhedron-kind-face-centres': { method: 'synthetic' },

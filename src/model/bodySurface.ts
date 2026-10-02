@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { cosDeg, parseExact, sinDeg, tryParseExact } from '../math/parse';
 import {
   radAsRat,
@@ -92,14 +93,14 @@ export function bodyDefSurface(def: BodySurfaceDef): BodySurface {
 function rational(text: string, label: string): Rat | string {
   const value = parseExact(text);
   const result = radAsRat(value);
-  return result ?? `${label} должен быть рациональным числом`;
+  return result ?? tr("{{0}} должен быть рациональным числом", [label]);
 }
 
 function unit(vector: V3): V3 | string {
   const length = radSqrt(vLenSq(vector));
-  if (!length || radSign(length) === 0) return 'Нельзя построить точный базис поверхности';
+  if (!length || radSign(length) === 0) return tr("Нельзя построить точный базис поверхности");
   const inverse = radDiv(radFromInt(1), length);
-  return inverse ? vScale(vector, inverse) : 'Нельзя построить точный базис поверхности';
+  return inverse ? vScale(vector, inverse) : tr("Нельзя построить точный базис поверхности");
 }
 
 /** A deterministic exact frame perpendicular to the body's axis. */
@@ -116,7 +117,7 @@ export function bodyFrame(axis: V3): { axis: V3; first: V3; second: V3 } | strin
 }
 
 function radius(radiusSq: Rad): Rad | string {
-  return radSqrt(radiusSq) ?? 'Радиус поверхности не выражается точно';
+  return radSqrt(radiusSq) ?? tr("Радиус поверхности не выражается точно");
 }
 
 function circleDirection(chart: BodyPointDef['chart'], q: Rat): { x: Rat; y: Rat } {
@@ -128,23 +129,23 @@ function circleDirection(chart: BodyPointDef['chart'], q: Rat): { x: Rat; y: Rat
 }
 
 function diskPoint(center: V3, frame: { first: V3; second: V3 }, r: Rad, u: Rat, v: Rat): V3 | string {
-  if (ratCmp(ratAdd(ratMul(u, u), ratMul(v, v)), RAT_ONE) > 0) return 'Точка лежит вне круга основания';
+  if (ratCmp(ratAdd(ratMul(u, u), ratMul(v, v)), RAT_ONE) > 0) return tr("Точка лежит вне круга основания");
   return vAdd(center, vScale(vAdd(vScaleRat(frame.first, u), vScaleRat(frame.second, v)), r));
 }
 
 /**
- * Точка окружности основания под заданным углом.
+ * A point of the base circle at a given angle.
  *
- * Нулевое направление берётся у той же рамки, что и карта поверхности тела, поэтому 0° —
- * ровно та точка, которую ставит кнопка «точка на окружности основания», а 180° — её
- * противоположная. Иначе у одного и того же места на теле оказалось бы два разных нуля.
+ * The zero direction is taken from the same frame as the body's surface chart, so 0° is
+ * exactly the point that the “point on the base circle” button places, and 180° is its
+ * opposite. Otherwise one and the same place on the body would have two different zeros.
  *
- * Точно выходит для углов, кратных 15°: `cosDeg` на остальных бросает ошибку, и её текст
- * доходит до пользователя как есть — точное значение косинуса 20° радикалами не записать.
+ * It comes out exact for angles that are multiples of 15°: `cosDeg` throws for the others,
+ * and its text reaches the user as is — the exact cosine of 20° cannot be written with radicals.
  */
 export function pointOnRim(geometry: BodyGeometry, cap: 'base' | 'top', degrees: Rat): V3 | string {
-  if (geometry.kind === 'sphere') return 'У шара нет основания';
-  if (cap === 'top' && geometry.kind === 'cone') return 'У конуса нет верхнего основания';
+  if (geometry.kind === 'sphere') return tr("У шара нет основания");
+  if (cap === 'top' && geometry.kind === 'cone') return tr("У конуса нет верхнего основания");
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
   const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
@@ -167,9 +168,9 @@ export function pointOnRim(geometry: BodyGeometry, cap: 'base' | 'top', degrees:
  * (3√6/4; 3√2/4; 3√2/2).
  */
 export function pointOnSphereAngle(geometry: BodyGeometry, latitude: Rat, longitude: Rat): V3 | string {
-  if (geometry.kind !== 'sphere') return 'Широта и долгота есть только у шара';
+  if (geometry.kind !== 'sphere') return tr("Широта и долгота есть только у шара");
   if (ratCmp(latitude, rat(-90n)) < 0 || ratCmp(latitude, rat(90n)) > 0) {
-    return 'Широта бывает от −90° до 90°';
+    return tr("Широта бывает от −90° до 90°");
   }
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
@@ -188,8 +189,8 @@ export function pointOnSphereAngle(geometry: BodyGeometry, latitude: Rat, longit
  * A cone's radius varies linearly with `t`, so its axis and generatrix use the same share.
  */
 export function pointOnSide(geometry: BodyGeometry, degrees: Rat, t: Rat): V3 | string {
-  if (geometry.kind === 'sphere') return 'У шара нет боковой поверхности';
-  if (ratCmp(t, rat(0n)) < 0 || ratCmp(t, RAT_ONE) > 0) return 'Доля высоты должна быть от 0 до 1';
+  if (geometry.kind === 'sphere') return tr("У шара нет боковой поверхности");
+  if (ratCmp(t, rat(0n)) < 0 || ratCmp(t, RAT_ONE) > 0) return tr("Доля высоты должна быть от 0 до 1");
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
   const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
@@ -205,16 +206,16 @@ export function pointOnSide(geometry: BodyGeometry, degrees: Rat, t: Rat): V3 | 
 }
 
 export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | string {
-  const u = rational(def.u, 'Параметр u');
+  const u = rational(def.u, tr("Параметр u"));
   if (typeof u === 'string') return u;
-  const v = rational(def.v, 'Параметр v');
+  const v = rational(def.v, tr("Параметр v"));
   if (typeof v === 'string') return v;
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
 
   if (geometry.kind === 'sphere') {
-    if (def.surface !== 'sphere') return 'Выбрана неподходящая поверхность шара';
-    if (def.chart === undefined) return 'Не выбрана карта поверхности шара';
+    if (def.surface !== 'sphere') return tr("Выбрана неподходящая поверхность шара");
+    if (def.chart === undefined) return tr("Не выбрана карта поверхности шара");
     const sq = ratAdd(ratMul(u, u), ratMul(v, v));
     const den = ratAdd(RAT_ONE, sq);
     const z = def.chart === 'negative'
@@ -236,13 +237,13 @@ export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | str
   if (def.surface === 'top') {
     return geometry.kind === 'cylinder'
       ? diskPoint(geometry.top, frame, r, u, v)
-      : 'У конуса нет верхнего основания';
+      : tr("У конуса нет верхнего основания");
   }
-  if (def.surface !== 'side') return 'Выбрана неподходящая поверхность тела';
-  if (def.chart === undefined) return 'Не выбрана карта боковой поверхности';
-  const t = rational(def.t ?? '', 'Параметр высоты');
+  if (def.surface !== 'side') return tr("Выбрана неподходящая поверхность тела");
+  if (def.chart === undefined) return tr("Не выбрана карта боковой поверхности");
+  const t = rational(def.t ?? '', tr("Параметр высоты"));
   if (typeof t === 'string') return t;
-  if (ratCmp(t, rat(0n)) < 0 || ratCmp(t, RAT_ONE) > 0) return 'Параметр высоты должен быть от 0 до 1';
+  if (ratCmp(t, rat(0n)) < 0 || ratCmp(t, RAT_ONE) > 0) return tr("Параметр высоты должен быть от 0 до 1");
   const direction = circleDirection(def.chart, u);
   const scale = geometry.kind === 'cone' ? ratSub(RAT_ONE, t) : RAT_ONE;
   const radial = vScale(
@@ -263,19 +264,19 @@ export function bodySurfacePoint(geometry: BodyGeometry, def: BodySurfaceDef): V
     case 'on-body':
       return pointOnBody(geometry, def);
     case 'rim-angle': {
-      const angle = rational(def.angle, 'Угол');
+      const angle = rational(def.angle, tr("Угол"));
       return typeof angle === 'string' ? angle : pointOnRim(geometry, def.cap, angle);
     }
     case 'sphere-angle': {
-      const latitude = rational(def.latitude, 'Широта');
+      const latitude = rational(def.latitude, tr("Широта"));
       if (typeof latitude === 'string') return latitude;
-      const longitude = rational(def.longitude, 'Долгота');
+      const longitude = rational(def.longitude, tr("Долгота"));
       return typeof longitude === 'string' ? longitude : pointOnSphereAngle(geometry, latitude, longitude);
     }
     case 'side-angle': {
-      const angle = rational(def.angle, 'Угол');
+      const angle = rational(def.angle, tr("Угол"));
       if (typeof angle === 'string') return angle;
-      const share = rational(def.t, 'Доля высоты');
+      const share = rational(def.t, tr("Доля высоты"));
       return typeof share === 'string' ? share : pointOnSide(geometry, angle, share);
     }
   }

@@ -33,8 +33,8 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      # Отдельным шагом, чтобы поломка сборки или упаковки была видна сразу,
-      # а не пряталась за «webServer не запустился».
+      # A separate step, so that a build or packaging breakage is visible at once and does not
+      # hide behind "webServer did not start".
       - name: Build
         run: npm run build
 
@@ -48,10 +48,10 @@ jobs:
             exit 1
           fi
 
-  # Браузерный набор идёт шардами: сорок минут на попытку превращали любой разбор
-  # падения в дневную работу, а те же тесты в четырёх машинах занимают около десяти
-  # при том же счёте оплаченных минут. Внутри шарда по-прежнему один worker: сцена
-  # и без того делит с ним процессор.
+  # The browser suite runs in shards: forty minutes per attempt turned any failure
+  # investigation into a day's work, while the same tests on four machines take about ten for
+  # the same count of paid minutes. Inside a shard there is still a single worker: the scene
+  # already shares the processor with it.
   browser:
     needs: check
     runs-on: ubuntu-latest
@@ -72,7 +72,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Браузер тяжёлый, а меняется только вместе с версией Playwright.
+      # The browser is heavy and changes only together with the Playwright version.
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
@@ -80,22 +80,22 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      # Этот Chromium и запускается: playwright.config.ts в CI не берёт браузер из
-      # образа runner'а, поэтому проверки не меняются вместе с чужим обновлением.
+      # This Chromium is the one that runs: in CI playwright.config.ts does not take the browser
+      # from the runner image, so the checks do not change with someone else's update.
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
       - name: Browser tests
         run: npm exec playwright test -- --shard=${{ matrix.shard }}/4
 
-      # Скриншоты и трассы сохраняются только при падении — забираем их лишь тогда.
-      # Один только отчёт: приложения из test-results он и так копирует в себя.
+      # Screenshots and traces are kept only on failure — we collect them only then.
+      # The report alone: it copies the attachments from test-results into itself anyway.
       #
-      # Три дня, а не неделя. Отчёт приватного репозитория расходует общую квоту хранилища
-      # (500 МБ на бесплатном тарифе), а один упавший прогон — это четыре отчёта примерно по
-      # шестьдесят мегабайт. При недельном сроке двух таких прогонов хватает, чтобы упереться
-      # в предел, и тогда падает уже сама выгрузка: `Artifact storage quota has been hit`.
-      # Разбирают падение в тот же день, поэтому длинный срок ничего не даёт.
+      # Three days, not a week. A private repository's report consumes the shared storage quota
+      # (500 MB on the free plan), and one failed run is four reports of about sixty megabytes
+      # each. With a one-week retention two such runs are enough to hit the limit, and then the
+      # upload itself fails: `Artifact storage quota has been hit`.
+      # A failure is investigated the same day, so a long retention gains nothing.
       - name: Upload Playwright report
         if: failure()
         continue-on-error: true

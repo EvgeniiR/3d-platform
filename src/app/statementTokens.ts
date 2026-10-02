@@ -13,7 +13,7 @@
  *   says the statement no longer names it.
  *
  * The rule is read from the field's value and never from the resolved label of the token:
- * «что сечём» draws the polyhedron and its vertices while the field itself is untouched.
+ * “what to cut” draws the polyhedron and its vertices while the field itself is untouched.
  */
 
 import type { StatementReference } from './document';
@@ -47,8 +47,8 @@ const sameIds = (one: readonly string[], two: readonly string[]): boolean =>
   one.length === two.length && [...one].sort().join('|') === [...two].sort().join('|');
 
 /**
- * «делит ребро BC, считая от вершины B»: one segment reference names both ends of the
- * segment a task's «Начало» and «Конец» fields hold. A textbook sentence names the segment
+ * “divides edge BC, counting from vertex B”: one segment reference names both ends of the
+ * segment a task's “First endpoint” and “Second endpoint” fields hold. A textbook sentence names the segment
  * once, and the field it cuts from is the only one it writes out as a placeholder; the other
  * end is stated by the segment itself, so it is not a field the statement has dropped.
  */
@@ -62,7 +62,7 @@ function namesSegmentEnds(state: AppState, slot: SlotSpec, reference: { a: strin
  * The statement names this field — either by its placeholder, or by naming the very object
  * the field holds.
  *
- * The second half matters: «Дан цилиндр OO₁ … постройте сечение плоскостью MNK» names what
+ * The second half matters: “Given a cylinder OO₁ … construct the section by plane MNK” names what
  * is being cut by the solid itself, and a lesson written that way is not out of step with
  * anything. What the checklist has to catch is the other case — the text saying one thing
  * while the solution takes another — so the comparison is with the field's current value.
@@ -86,8 +86,8 @@ export function statementNamesTaskField(state: AppState, key: string): boolean {
       if (reference.kind === 'figure') return target === FIGURE_TARGET;
       return false;
     }
-    // Пустое поле не назвать значением: называть нечего. A plane given by parallelism has
-    // no drawing object of its own to name it by — only its placeholder names it.
+    // An empty field cannot be named by a value: there is nothing to name. A plane given by
+    // parallelism has no drawing object of its own to name it by — only its placeholder names it.
     if (ids.length === 0 || isPlaneSlotValue(value)) return false;
     if (reference.kind === 'point') return ids.length === 1 && reference.pointId === ids[0];
     if (reference.kind === 'line') return sameIds([reference.a, reference.b], ids) || namesSegmentEnds(state, slot, reference);

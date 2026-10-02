@@ -1,18 +1,20 @@
 /**
- * Внешние провайдеры входа: Google и Яндекс ID.
+ * External sign-in providers: Google and Yandex ID.
  *
- * Маршруты входа знают о провайдере ровно две вещи: как построить адрес страницы
- * согласия и как превратить полученный `code` в профиль. Всё остальное — конкретные
- * адреса, форма ответа токенового эндпоинта, имена полей профиля — заперто здесь, за
- * узким интерфейсом `OAuthProvider`. Причин две.
+ * The sign-in routes know exactly two things about a provider: how to build the address of the
+ * consent page and how to turn the received `code` into a profile. Everything else — the
+ * concrete addresses, the shape of the token endpoint's response, the names of the profile
+ * fields — is locked in here, behind the narrow `OAuthProvider` interface. There are two
+ * reasons.
  *
- * Первая: тест входа не должен ходить в сеть. Подставив в реестр поддельного провайдера,
- * интеграционный тест проверяет весь путь — `state`, PKCE, ротацию сессии, создание
- * аккаунта — не завися ни от доступности Google, ни от секретов в окружении.
+ * First: the sign-in test must not go to the network. By putting a fake provider into the
+ * registry, an integration test checks the whole path — `state`, PKCE, session rotation,
+ * account creation — without depending on the availability of Google or on secrets in the
+ * environment.
  *
- * Вторая: у провайдеров совпадает только каркас (authorization code + PKCE), а детали
- * расходятся — вплоть до того, где в ответе лежит адрес почты. Когда флоу придётся
- * сверять с живой документацией, править нужно одну функцию, а не логику входа.
+ * Second: providers share only the skeleton (authorization code + PKCE), while the details
+ * diverge — down to where in the response the email address lies. When the flow has to be
+ * checked against the live documentation, one function needs to be fixed, not the sign-in logic.
  */
 
 import type { ProviderCredentials } from './providerEnv';
@@ -26,23 +28,24 @@ export function isProviderName(value: string): value is ProviderName {
   return (OAUTH_PROVIDERS as readonly string[]).includes(value);
 }
 
-/** Названия для текста, который читает учитель: «Вход через Яндекс ID», а не «через yandex». */
+/** Names for the text a teacher reads: “Sign in with Yandex ID”, not "via yandex". */
 export const PROVIDER_TITLES: Readonly<Record<ProviderName, string>> = {
   google: 'Google',
   yandex: 'Яндекс ID',
 };
 
 /**
- * Что площадка берёт у провайдера: его идентификатор аккаунта и адрес почты.
+ * What the platform takes from a provider: its account identifier and the email address.
  *
- * Почта нужна не для показа, а чтобы вход через провайдера приводил в тот же аккаунт, что
- * и вход паролем: адрес — общая точка всех трёх способов. Поэтому важен и `emailVerified`.
- * Слияние по неподтверждённому адресу означало бы, что провайдер, не проверяющий почту,
- * открывает чужую библиотеку — известный способ захвата аккаунта. Провайдер, который не
- * может назвать адрес подтверждённым, годится только на заведение нового аккаунта.
+ * The email is needed not for display but so that signing in through a provider leads to the
+ * same account as signing in with a password: the address is the common point of all three
+ * ways. That is why `emailVerified` matters too. Merging on an unverified address would mean
+ * that a provider that does not check email opens someone else's library — a known way of
+ * taking over an account. A provider that cannot call the address verified is only good for
+ * creating a new account.
  *
- * `scope` у обоих — наименьший, при котором выдаются эти два поля: ни имени, ни аватара
- * площадка не запрашивает и хранить не умеет.
+ * `scope` for both is the smallest one that yields these two fields: the platform requests
+ * neither a name nor an avatar and cannot store them.
  */
 export interface ProviderProfile {
   readonly providerUserId: string;
@@ -52,7 +55,7 @@ export interface ProviderProfile {
 
 export interface AuthorizationRequest {
   readonly state: string;
-  /** base64url(sha256(code_verifier)); сам verifier наружу не уходит никогда. */
+  /** base64url(sha256(code_verifier)); the verifier itself never goes out. */
   readonly codeChallenge: string;
   readonly redirectUri: string;
 }
@@ -66,12 +69,12 @@ export interface ExchangeRequest {
 export interface OAuthProvider {
   readonly name: ProviderName;
   authorizationUrl(request: AuthorizationRequest): string;
-  /** Обмен кода на токен и профиль. Любой сбой — исключение; частичный профиль недопустим. */
+  /** Exchange of the code for a token and a profile. Any failure is an exception; a partial profile is not allowed. */
   fetchProfile(request: ExchangeRequest): Promise<ProviderProfile>;
 }
 
 export interface ProviderRegistry {
-  /** `null` — провайдер не настроен в окружении: это неисправность сервера, не запроса. */
+  /** `null` — the provider is not configured in the environment: a server fault, not a request fault. */
   get(name: ProviderName): OAuthProvider | null;
 }
 
@@ -80,7 +83,7 @@ interface ProviderSpec {
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
   readonly scope: string;
-  /** Параметры сверх общих для authorization code + PKCE. */
+  /** Parameters beyond those common to authorization code + PKCE. */
   readonly authorizationExtras?: Readonly<Record<string, string>>;
   readProfile(tokens: TokenResponse, credentials: ProviderCredentials): Promise<ProviderProfile>;
 }
@@ -94,7 +97,7 @@ const GOOGLE: ProviderSpec = {
   name: 'google',
   authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
   tokenEndpoint: 'https://oauth2.googleapis.com/token',
-  // `profile` не запрашиваем: имя и аватар площадке негде хранить и незачем показывать.
+  // `profile` is not requested: the platform has nowhere to store a name and avatar and no reason to show them.
   scope: 'openid email',
   readProfile: async (tokens) => {
     const info = await getJson('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -103,8 +106,8 @@ const GOOGLE: ProviderSpec = {
     return {
       providerUserId: requireString(info.sub, 'google.sub'),
       email: requireString(info.email, 'google.email'),
-      // Google отдаёт признак честно, в том числе `false` для аккаунтов Workspace с
-      // неподтверждённым адресом. Значение приводим строго: любое не-`true` — это «нет».
+      // Google reports the flag honestly, including `false` for Workspace accounts with an
+      // unverified address. The value is coerced strictly: anything that is not `true` means "no".
       emailVerified: info.email_verified === true,
     };
   },
@@ -114,7 +117,7 @@ const YANDEX: ProviderSpec = {
   name: 'yandex',
   authorizationEndpoint: 'https://oauth.yandex.ru/authorize',
   tokenEndpoint: 'https://oauth.yandex.ru/token',
-  // `login:avatar` не нужен: аватар негде показывать.
+  // `login:avatar` is not needed: there is nowhere to show an avatar.
   scope: 'login:email login:info',
   readProfile: async (tokens) => {
     const info = await getJson('https://login.yandex.ru/info?format=json', {
@@ -123,9 +126,9 @@ const YANDEX: ProviderSpec = {
     return {
       providerUserId: requireString(info.id, 'yandex.id'),
       email: requireString(info.default_email, 'yandex.default_email'),
-      // Отдельного признака Яндекс не отдаёт: адрес привязан к его же аккаунту и проходит
-      // подтверждение на его стороне при добавлении. Отказ от слияния из-за отсутствия
-      // формального флага означал бы второй аккаунт у каждого, кто вошёл Яндексом.
+      // Yandex gives no separate flag: the address is bound to its own account and is verified
+      // on its side when added. Refusing to merge for want of a formal flag would mean a second
+      // account for everyone who signed in with Yandex.
       emailVerified: true,
     };
   },
@@ -158,7 +161,7 @@ function httpProvider(spec: ProviderSpec, credentials: ProviderCredentials): OAu
         code_verifier: request.codeVerifier,
         redirect_uri: request.redirectUri,
         client_id: credentials.clientId,
-        // Секрет уходит только отсюда, с сервера на сервер: в браузере его нет никогда.
+        // The secret goes out only from here, server to server: it is never in the browser.
         client_secret: credentials.clientSecret,
       });
       return spec.readProfile(tokens, credentials);
@@ -167,8 +170,8 @@ function httpProvider(spec: ProviderSpec, credentials: ProviderCredentials): OAu
 }
 
 /**
- * Реестр по окружению. Собирается лениво и заново на каждое обращение к незнакомому
- * провайдеру не пересобирается: конфигурация процесса не меняется на ходу.
+ * The registry from the environment. Built lazily and not rebuilt on every request to an
+ * unfamiliar provider: the process configuration does not change on the fly.
  */
 function envRegistry(): ProviderRegistry {
   const built = new Map<ProviderName, OAuthProvider | null>();
@@ -191,9 +194,9 @@ export function oauthProviders(): ProviderRegistry {
 }
 
 /**
- * Подмена реестра. Существует ради тестов: сеть в них недоступна и не нужна, а весь
- * смысл проверки входа — в том, что делает наш сервер вокруг ответа провайдера.
- * `null` возвращает реестр, собранный по окружению.
+ * Replacing the registry. It exists for the tests: the network is unavailable and not needed in
+ * them, and the whole point of testing sign-in is what our server does around the provider's
+ * response. `null` restores the registry built from the environment.
  */
 export function setOAuthProviders(next: ProviderRegistry | null): void {
   registry = next;
@@ -201,7 +204,7 @@ export function setOAuthProviders(next: ProviderRegistry | null): void {
 
 async function getJson(url: string, headers: Record<string, string>): Promise<Record<string, unknown>> {
   const response = await fetch(url, { headers });
-  if (!response.ok) throw new Error(`провайдер ответил ${response.status} на ${url}`);
+  if (!response.ok) throw new Error(`provider responded ${response.status} to ${url}`);
   return asRecord(await response.json());
 }
 
@@ -211,7 +214,7 @@ async function postForm(url: string, form: Record<string, string>): Promise<Reco
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(form).toString(),
   });
-  if (!response.ok) throw new Error(`провайдер ответил ${response.status} на ${url}`);
+  if (!response.ok) throw new Error(`provider responded ${response.status} to ${url}`);
   return asRecord(await response.json());
 }
 
@@ -220,14 +223,14 @@ function requireAccessToken(tokens: TokenResponse): string {
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) throw new Error('провайдер вернул не объект');
+  if (typeof value !== 'object' || value === null) throw new Error('provider returned a non-object');
   return value as Record<string, unknown>;
 }
 
-/** Идентификатор бывает и числом (Яндекс), и строкой (Google): приводим к строке. */
+/** The identifier may be a number (Yandex) or a string (Google): it is coerced to a string. */
 function requireString(value: unknown, what: string): string {
   if (typeof value === 'string' && value.length > 0) return value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  throw new Error(`в ответе провайдера нет обязательного поля ${what}`);
+  throw new Error(`the provider response has no required field ${what}`);
 }
 

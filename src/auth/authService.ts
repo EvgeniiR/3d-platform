@@ -1,21 +1,23 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 /**
- * Вход в аккаунт — единственное место приложения, знающее, как он устроен снаружи.
- * UI и хук `useAuth` работают через эти функции и тип `AuthUser`.
+ * Account sign-in is the only place in the application that knows how it works on the outside.
+ * The UI and the `useAuth` hook work through these functions and the `AuthUser` type.
  *
- * Способов войти три: пароль по адресу почты, Google и Яндекс ID. Ведут они в один и тот
- * же аккаунт, если адрес совпадает и подтверждён обеими сторонами (D-065).
+ * There are three ways to sign in: a password for an email address, Google and Yandex ID. They
+ * lead to the same account if the address matches and is confirmed by both sides (D-065).
  *
- * Пароль пересылается ровно в двух местах — вход и его задание по ссылке из письма — и
- * нигде не сохраняется: сессия живёт в `HttpOnly` cookie того же origin, поэтому в браузере
- * нет ни токена, ни логики его обновления. Задать пароль можно только по ссылке из письма,
- * так что форма заведения аккаунта спрашивает один адрес.
+ * The password is sent in exactly two places — signing in and setting it by the link from the
+ * email — and is never stored: the session lives in an `HttpOnly` cookie of the same origin, so
+ * the browser has neither a token nor token-refresh logic. A password can be set only through
+ * the link from the email, so the account-creation form asks for a single address.
  *
- * Вход через провайдера — **редирект**, а не всплывающее окно: всплывающие блокируются и
- * плохо работают в мобильных браузерах, а терять при переходе нечего — draft непрерывно
- * автосохраняется.
+ * Signing in through a provider is a **redirect**, not a pop-up: pop-ups are blocked and work
+ * badly in mobile browsers, and there is nothing to lose on the way — the draft is continuously
+ * autosaved.
  *
- * Когда облако не включено в сборке (офлайн-вариант, `file://`), любая попытка входа
- * осмысленно падает понятной ошибкой, а не «cannot read of null».
+ * When the cloud is not enabled in the build (offline variant, `file://`), any sign-in attempt
+ * fails meaningfully with a clear error rather than with "cannot read of null".
  */
 import { CLOUD_API_BASE, cloudConfigured } from '../cloud/config';
 import {
@@ -24,36 +26,36 @@ import {
   cloudE2eSignOut,
 } from '../testing/cloudE2e';
 
-/** Провайдеры входа. Яндекс ID — рабочий путь для сетей, где Google недоступен. */
+/** Sign-in providers. Yandex ID is the working path for networks where Google is unavailable. */
 export type AuthProvider = 'google' | 'yandex';
 
 export const AUTH_PROVIDER_TITLES: Record<AuthProvider, string> = {
   google: 'Google',
-  yandex: 'Яндекс ID',
+  yandex: tr("Яндекс ID"),
 };
 
 /**
- * Наш «плоский» пользователь: ровно то, что отдаёт `GET /api/auth/me`. Адрес почты — это
- * идентичность аккаунта, а не украшение профиля: все способы входа ведут в аккаунт с этим
- * адресом. Ни имени, ни аватара площадка не хранит и у провайдеров не запрашивает.
+ * Our "flat" user: exactly what `GET /api/auth/me` returns. The email address is the identity
+ * of the account, not a profile decoration: all sign-in methods lead to the account with this
+ * address. The platform stores no name or avatar and does not request them from providers.
  */
 export interface AuthUser {
   uid: string;
   email: string;
   emailVerified: boolean;
-  /** Заведён ли пароль: от этого зависит, что показывать в окне аккаунта. */
+  /** Whether a password has been set: what the account window shows depends on it. */
   hasPassword: boolean;
   providers: AuthProvider[];
 }
 
 export class AuthUnavailableError extends Error {
   constructor() {
-    super('Вход недоступен: приложение открыто в офлайн-режиме, без облака.');
+    super(tr("Вход недоступен: приложение открыто в офлайн-режиме, без облака."));
     this.name = 'AuthUnavailableError';
   }
 }
 
-/** Доступен ли вход вообще: в офлайн-сборке облака нет и говорить о нём нечего. */
+/** Whether sign-in is available at all: an offline build has no cloud, so nothing to say about it. */
 export const authAvailable = cloudConfigured || cloudE2eEnabled;
 
 type AuthListener = (user: AuthUser | null) => void;
@@ -61,9 +63,9 @@ type AuthListener = (user: AuthUser | null) => void;
 const listeners = new Set<AuthListener>();
 
 /**
- * Изменения пользователя, произошедшие без перезагрузки страницы: выход и потерянная
- * сессия. Вход происходит редиректом, поэтому его результат приезжает стартовым запросом
- * `GET /api/auth/me`, а не событием.
+ * User changes that happen without a page reload: sign-out and a lost session. Sign-in happens
+ * by redirect, so its result arrives with the initial `GET /api/auth/me` request, not as an
+ * event.
  */
 export function subscribeAuthUser(listener: AuthListener): () => void {
   listeners.add(listener);
@@ -75,9 +77,10 @@ function emit(user: AuthUser | null): void {
 }
 
 /**
- * Облако ответило `401`. Сессии больше нет — состояние входа обязано это отразить, иначе
- * учитель видит себя вошедшим и не понимает, почему очередь не уезжает. Локальный кэш
- * аккаунта при этом не трогается: namespace переживает выход и вход (D-022).
+ * The cloud answered `401`. The session is gone — the sign-in state must reflect that,
+ * otherwise the teacher sees themselves as signed in and does not understand why the queue does
+ * not leave. The local cache of the account is not touched: the namespace survives sign-out and
+ * sign-in (D-022).
  */
 export function reportSignedOut(): void {
   emit(null);
@@ -88,9 +91,9 @@ function isAuthProvider(value: unknown): value is AuthProvider {
 }
 
 /**
- * Идентификатор и адрес обязательны: без них не построить ни namespace библиотеки, ни
- * строку «вы вошли как». Незнакомый провайдер в списке просто отбрасывается — это не
- * повод отвергнуть весь ответ, в отличие от отсутствующего адреса.
+ * Identifier and address are mandatory: without them neither the library namespace nor the
+ * "signed in as" line can be built. An unknown provider in the list is simply dropped — that is
+ * no reason to reject the whole response, unlike a missing address.
  */
 function toAuthUser(raw: unknown): AuthUser | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -107,28 +110,29 @@ function toAuthUser(raw: unknown): AuthUser | null {
 }
 
 /**
- * Текущий пользователь. `401` — ожидаемый ответ при старте, а не ошибка: он означает
- * «не вошёл». Сетевой сбой отличается от него намеренно: он бросает, потому что «не
- * знаем» и «не вошёл» — разные состояния.
+ * The current user. `401` is an expected answer at startup, not an error: it means "not
+ * signed in". A network failure is deliberately different from it: it throws, because "we do not
+ * know" and "not signed in" are different states.
  */
 export async function fetchAuthUser(): Promise<AuthUser | null> {
   if (!authAvailable) throw new AuthUnavailableError();
   const response = await fetch(`${CLOUD_API_BASE}/auth/me`, {
     method: 'GET',
     credentials: 'same-origin',
-    headers: { accept: 'application/json' },
+    headers: { accept: 'application/json', 'accept-language': appLocale() },
   });
   if (response.status === 401) return null;
-  if (!response.ok) throw new Error('Не удалось проверить вход в аккаунт. Попробуйте позже.');
+  if (!response.ok) throw new Error(tr("Не удалось проверить вход в аккаунт. Попробуйте позже."));
   const user = toAuthUser(await response.json().catch(() => null));
-  if (!user) throw new Error('Не удалось проверить вход в аккаунт. Попробуйте позже.');
+  if (!user) throw new Error(tr("Не удалось проверить вход в аккаунт. Попробуйте позже."));
   return user;
 }
 
 /**
- * Отказ сервера на форме входа. Текст приходит с сервера готовым и показывается дословно —
- * он написан для учителя, а не для журнала. Код нужен интерфейсу ровно в одном месте:
- * неподтверждённый адрес требует не «попробуйте ещё раз», а «загляните в почту».
+ * A server refusal on the sign-in form. The text comes from the server ready-made and is shown
+ * verbatim — it is written for the teacher, not for the log. The interface needs the code in
+ * exactly one place: an unconfirmed address calls for "check your mail" rather than "try
+ * again".
  */
 export class AuthFormError extends Error {
   readonly code: string;
@@ -141,9 +145,9 @@ export class AuthFormError extends Error {
 }
 
 /**
- * Общая отправка формы входа. Успех — `204` без тела: состояние входа после него
- * перечитывается через `GET /api/auth/me`, а не собирается из ответа, чтобы у клиента был
- * ровно один источник правды о том, кто вошёл.
+ * Shared submission of the sign-in form. Success is `204` without a body: the sign-in state
+ * afterwards is re-read through `GET /api/auth/me` rather than assembled from the response, so
+ * that the client has exactly one source of truth about who is signed in.
  */
 async function postAuthForm(path: string, body: Record<string, string>): Promise<void> {
   if (!authAvailable) throw new AuthUnavailableError();
@@ -152,45 +156,45 @@ async function postAuthForm(path: string, body: Record<string, string>): Promise
     response = await fetch(`${CLOUD_API_BASE}/auth/${path}`, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      headers: { 'content-type': 'application/json', accept: 'application/json', 'accept-language': appLocale() },
       body: JSON.stringify(body),
     });
   } catch {
-    throw new AuthFormError('Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз.', 'offline');
+    throw new AuthFormError(tr("Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз."), 'offline');
   }
   if (response.ok) return;
 
   const payload = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
   throw new AuthFormError(
-    payload?.error?.message ?? 'Не получилось. Попробуйте ещё раз.',
+    payload?.error?.message ?? tr("Не получилось. Попробуйте ещё раз."),
     payload?.error?.code ?? 'unknown',
   );
 }
 
 /**
- * «Пришлите ссылку для входа»: одно действие и на заведение аккаунта, и на забытый пароль.
+ * "Send me a sign-in link": one action for both account creation and a forgotten password.
  *
- * Пароль здесь не участвует — его задают по ссылке из письма, то есть тот, у кого ящик
- * (D-065). Ответ одинаков при любом состоянии адреса, поэтому интерфейсу после успеха
- * говорить нечего, кроме «проверьте почту».
+ * The password does not take part here — it is set through the link from the email, that is, by
+ * whoever holds the mailbox (D-065). The answer is the same for any state of the address, so
+ * after success the interface has nothing to say except "check your mail".
  */
 export async function requestSignInLink(email: string): Promise<void> {
   await postAuthForm('send-link', { email });
 }
 
-/** Вход паролем. После успеха вызывающий перечитывает состояние входа. */
+/** Sign in with a password. After success the caller re-reads the sign-in state. */
 export async function signInWithPassword(email: string, password: string): Promise<void> {
   await postAuthForm('login', { email, password });
 }
 
-/** Пароль по ссылке из письма: он же вход, сессия выдаётся тут же. */
+/** A password set by the emailed link: it is also a sign-in, the session is issued right away. */
 export async function resetPassword(token: string, password: string): Promise<void> {
   await postAuthForm('reset', { token, password });
 }
 
 /**
- * Отвязать способ входа. Последний отвязать нельзя: сервер ответит отказом с объяснением,
- * а не оставит аккаунт без единой двери.
+ * Unlink a sign-in method. The last one cannot be unlinked: the server answers with a refusal
+ * and an explanation rather than leave the account without a single door.
  */
 export async function unlinkProvider(provider: AuthProvider): Promise<void> {
   if (!authAvailable) throw new AuthUnavailableError();
@@ -199,24 +203,24 @@ export async function unlinkProvider(provider: AuthProvider): Promise<void> {
     response = await fetch(`${CLOUD_API_BASE}/auth/${provider}`, {
       method: 'DELETE',
       credentials: 'same-origin',
-      headers: { accept: 'application/json' },
+      headers: { accept: 'application/json', 'accept-language': appLocale() },
     });
   } catch {
-    throw new AuthFormError('Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз.', 'offline');
+    throw new AuthFormError(tr("Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз."), 'offline');
   }
   if (response.ok) return;
   const payload = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
-  throw new AuthFormError(payload?.error?.message ?? 'Не получилось. Попробуйте ещё раз.', payload?.error?.code ?? 'unknown');
+  throw new AuthFormError(payload?.error?.message ?? tr("Не получилось. Попробуйте ещё раз."), payload?.error?.code ?? 'unknown');
 }
 
-/** Смена пароля изнутри сессии. Пустой `current` — у аккаунта пароля ещё не было. */
+/** Change the password inside a session. An empty `current` means the account had no password. */
 export async function changePassword(current: string, next: string): Promise<void> {
   await postAuthForm('password', { current, next });
 }
 
 /**
- * Начало входа: обычная навигация на `/api/auth/:provider`, дальше — страница согласия
- * провайдера и возврат на площадку. Функция не возвращается: страница уходит.
+ * Start of sign-in: an ordinary navigation to `/api/auth/:provider`, then the provider's
+ * consent page and the return to the platform. The function does not return: the page leaves.
  */
 export async function signInWithProvider(provider: AuthProvider): Promise<void> {
   if (cloudE2eEnabled) {
@@ -228,7 +232,7 @@ export async function signInWithProvider(provider: AuthProvider): Promise<void> 
   location.assign(`${CLOUD_API_BASE}/auth/${provider}?next=${encodeURIComponent(next)}`);
 }
 
-/** Выход идемпотентен и никогда не отвечает `401`; локальный кэш аккаунта остаётся цел. */
+/** Sign-out is idempotent and never answers `401`; the account's local cache stays intact. */
 export async function signOutUser(): Promise<void> {
   if (cloudE2eEnabled) {
     await cloudE2eSignOut();
@@ -239,11 +243,12 @@ export async function signOutUser(): Promise<void> {
     await fetch(`${CLOUD_API_BASE}/auth/logout`, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { accept: 'application/json' },
+      headers: { accept: 'application/json', 'accept-language': appLocale() },
     });
   } finally {
-    // Даже если ответ не доехал, здесь работать больше не с чем: cookie сервером снята
-    // либо станет недействительной, а держать интерфейс «вошедшим» нельзя.
+    // Even if the answer did not arrive, there is nothing more to work with here: the cookie has
+    // been cleared by the server or will become invalid, and the interface must not be kept
+    // "signed in".
     emit(null);
   }
 }

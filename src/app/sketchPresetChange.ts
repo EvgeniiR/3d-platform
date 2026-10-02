@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { isSketchEmpty } from '../model/sketch';
 import type { Sketch } from '../model/types';
 
@@ -31,28 +32,27 @@ export function sketchPresetReplacementConfirmation(
   presetTitle: string,
 ): SketchReplacementConfirmation | null {
   return confirmUnlessEmpty(sketch, {
-    title: 'Заменить набросок?',
-    consequence: `Текущий набросок будет заменён готовой схемой «${presetTitle}».`,
-    confirmLabel: 'Вставить схему',
+    title: tr("Заменить набросок?"),
+    consequence: tr("Текущий набросок будет заменён готовой схемой «{{0}}».", [presetTitle]),
+    confirmLabel: tr("Вставить схему"),
   });
 }
 
 /**
- * Same empty-sketch guard as `sketchPresetReplacementConfirmation`, worded for «Очистить
- * набросок» — the plain "wipe everything" action — instead of a replacement. Kept beside
+ * Same empty-sketch guard as `sketchPresetReplacementConfirmation`, worded for “Clear the sketch” — the plain "wipe everything" action — instead of a replacement. Kept beside
  * it rather than as a second, independently invented confirmation flow: both ask the same
  * question ("is there a drawing worth protecting right now"), so they share the one guard
  * and only their wording differs.
  */
 export function sketchClearConfirmation(sketch: Sketch): SketchReplacementConfirmation | null {
   return confirmUnlessEmpty(sketch, {
-    title: 'Очистить набросок?',
-    consequence: 'Все точки, линии, облака и надписи текущего наброска будут удалены.',
-    // Deliberately not the same wording as the trigger button («Очистить набросок»): a
+    title: tr("Очистить набросок?"),
+    consequence: tr("Все точки, линии, облака и надписи текущего наброска будут удалены."),
+    // Deliberately not the same wording as the trigger button (“Clear the sketch”): a
     // teacher scanning the confirm dialog for the button to press should not have to
     // tell it apart from the one that opened the dialog by anything but reading closely
     // — the same reason `taskReplacementConfirmation`'s dialog answers a question
-    // («Изменить тип задачи?») with a distinct action label, not a repeat of it.
-    confirmLabel: 'Да, очистить набросок',
+    // (“Change problem type?”) with a distinct action label, not a repeat of it.
+    confirmLabel: tr("Да, очистить набросок"),
   });
 }

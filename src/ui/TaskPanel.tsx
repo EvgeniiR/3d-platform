@@ -1,4 +1,5 @@
-/** Правая колонка: единая постановка задачи и управляемое раскрытие решения. */
+import { tr } from '../i18n/messages';
+/** The right column: a single statement of the task and a controlled reveal of the solution. */
 
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
@@ -32,11 +33,11 @@ export interface TaskPanelProps {
   /**
    * The scene's coordinates, resolved once above.
    *
-   * «Построить сечение на чертеже» needs them: whether that press is available is a
+   * “Construct a section in the drawing” needs them: whether that press is available is a
    * question of geometry, answered by the very `planSectionFromTask` the reducer obeys.
    */
   resolved: ResolvedScene;
-  /** Круглые тела сцены — из них выбирается предмет сечения. */
+  /** The round bodies of the scene — the subject of a section is chosen from them. */
   bodies: readonly { id: string; label: string }[];
   /** Polyhedra on chosen points — measured and named, never cut; `error` says why one cannot be built. */
   polyhedra: readonly { id: string; label: string; error: string | null }[];
@@ -49,9 +50,9 @@ export interface TaskPanelProps {
   /** Presentation exposes the prepared statement and solution, never its authoring form. */
   readOnly?: boolean;
   onEditStatement?: () => void;
-  /** «Взглянуть …»: fly the camera to a step's viewpoint (`SolutionStep.view`). */
+  /** “View …”: fly the camera to a step's viewpoint (`SolutionStep.view`). */
   onLookAlong?: (step: SolutionStep) => void;
-  /** «Вынести на плоскость»: stand the flat drawing on a step's own plane. */
+  /** “Show in a plane”: stand the flat drawing on a step's own plane. */
   onFlatten?: (step: SolutionStep) => void;
   dispatch: (action: Action) => void;
 }
@@ -119,7 +120,7 @@ export function TaskPanel({
   const refusedByEveryMethod = followedRefusal !== null && methodOptions.length > 0
     && methodOptions.every((option) => !option.available && option.reason === followedRefusal);
   const methodBlocked = ready && selectedMethod?.available === false && !refusedByEveryMethod
-    ? selectedMethod.reason ?? 'Этот метод недоступен для выбранных данных.'
+    ? selectedMethod.reason ?? tr("Этот метод недоступен для выбранных данных.")
     : null;
   const visibleParts = statementParts(state, faces.map((face) => face.ids));
   const hasTaskData = Object.values(state.slots).some(slotHasValue);
@@ -143,11 +144,11 @@ export function TaskPanel({
     else dispatch({ type: 'set-task-kind', kind });
   };
 
-  // Значения полей уже стоят в тексте условия плейсхолдерами. Перечислять их ещё раз
-  // строкой значит завести третий вид одного и того же; строка остаётся только для полей,
-  // которых условие не называет.
+  // The values of the fields already stand in the statement text as placeholders. Listing
+  // them once more as a line would create a third form of one and the same thing; the line
+  // stays only for fields the statement does not name.
   /**
-   * A «Сечение плоскостью» task whose plane is filled can put that cut on the drawing.
+   * A “Plane section” task whose plane is filled can put that cut on the drawing.
    * `null` for every other task and for an incomplete plane: there is nothing to build.
    *
    * Whether the press is available, and what it says when it is not, is decided by the one
@@ -181,7 +182,7 @@ export function TaskPanel({
    * When a linked statement names every task field, each field already stands in the
    * sentence as its own placeholder — clicked to arm it, crossed out to clear it, filled
    * by the very actions the rows below send (D-061). Repeating the rows underneath said
-   * nothing new and pushed «Решить», the main action of the product, past the bottom of
+   * nothing new and pushed “Solve”, the main action of the product, past the bottom of
    * the screen. So the block keeps its heading and gives the rows back on request.
    *
    * A field the statement does not name is the one case where the two views genuinely
@@ -200,44 +201,44 @@ export function TaskPanel({
     if (field.target) {
       const value = targetValue(field);
       const body = [...bodies, ...polyhedra].find((item) => item.id === value);
-      return field.label + ': ' + (body ? body.label : value === FIGURE_TARGET ? 'многогранник' : 'не выбрано');
+      return field.label + ': ' + (body ? body.label : value === FIGURE_TARGET ? tr("многогранник") : tr("не выбрано"));
     }
     const value = fieldText(field.key);
-    return `${field.label}: ${value || 'не выбрано'}`;
+    return `${field.label}: ${value || tr("не выбрано")}`;
   }).join('; ');
 
   return (
     <div className="panel task-panel" ref={panelRef}>
       {pendingKind ? (
         <ConfirmModal
-          title={taskReplacementConfirmation(state, pendingKind)?.title ?? 'Изменить тип задачи?'}
+          title={taskReplacementConfirmation(state, pendingKind)?.title ?? tr("Изменить тип задачи?")}
           consequence={taskReplacementConfirmation(state, pendingKind)?.consequence ?? ''}
-          confirmLabel={taskReplacementConfirmation(state, pendingKind)?.confirmLabel ?? 'Создать новый шаблон'}
+          confirmLabel={taskReplacementConfirmation(state, pendingKind)?.confirmLabel ?? tr("Создать новый шаблон")}
           onConfirm={() => dispatch({ type: 'set-task-kind', kind: pendingKind })}
           onClose={() => setPendingKind(null)}
         />
       ) : null}
 
       <Section
-        title="Задача"
-        actions={!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>Изменить</Button> : null}
+        title={tr("Задача")}
+        actions={!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
       >
         {readOnly || (state.solved && !editing) ? (
           <div className="task-summary">
             <span className="task-summary__kind">{spec.title}</span>
             <StatementView parts={visibleParts} activePointId={sceneHoverPointId} onFocus={onStatementReferenceFocus} />
             {dataSummary ? <p className="task-summary__data">{dataSummary}</p> : null}
-            {readOnly && !ready ? <Callout kind="info">Данные задачи ещё не заполнены. Завершите показ, чтобы указать их.</Callout> : null}
+            {readOnly && !ready ? <Callout kind="info">{tr("Данные задачи ещё не заполнены. Завершите показ, чтобы указать их.")}</Callout> : null}
           </div>
         ) : (
           <div className="task-setup">
             <label className="field">
-              <span className="field__label">Что найти</span>
+              <span className="field__label">{tr("Что найти")}</span>
               <select
                 className="select select--wide"
                 value={state.taskKind}
                 onChange={(event) => chooseKind(event.target.value as TaskKind)}
-                aria-label="Что найти"
+                aria-label={tr("Что найти")}
                 data-practice-target="task-kind"
               >
                 {TASK_GROUPS.map((group) => (
@@ -251,7 +252,7 @@ export function TaskPanel({
             </label>
 
             <div className="task-subsection">
-              <h3>Условие</h3>
+              <h3>{tr("Условие")}</h3>
               <StatementEditor
                 state={state}
                 faces={faces}
@@ -264,16 +265,13 @@ export function TaskPanel({
                 onCancelScenePick={onCancelStatementPick}
               />
               {unnamedFields.length > 0 ? (
-                <Callout kind="info">
-                  Условие не называет: {unnamedFields.map((field) => field.label).join(', ')}. Решение всё равно строится по
-                  этим полям — вернуть их в текст можно в «Данных задачи».
-                </Callout>
+                <Callout kind="info">{tr("Условие не называет: ")}{unnamedFields.map((field) => field.label).join(', ')}{tr(". Решение всё равно строится по этим полям — вернуть их в текст можно в «Данных задачи».")}</Callout>
               ) : null}
             </div>
 
             <div className="task-subsection" data-practice-target="task-data">
               <div className="task-subsection__head">
-                <h3>Данные задачи</h3>
+                <h3>{tr("Данные задачи")}</h3>
                 <div className="task-subsection__actions">
                   {/*
                     «Очистить данные» clears every field at once, so it belongs to the rows
@@ -283,7 +281,7 @@ export function TaskPanel({
                     that are not on screen would be the same defect in mirror.
                   */}
                   {dataShown ? (
-                    <Button size="sm" variant="ghost" disabled={!hasTaskData} onClick={() => dispatch({ type: 'clear-slots' })}>Очистить данные</Button>
+                    <Button size="sm" variant="ghost" disabled={!hasTaskData} onClick={() => dispatch({ type: 'clear-slots' })}>{tr("Очистить данные")}</Button>
                   ) : null}
                   {dataFoldable ? (
                     <Button
@@ -292,31 +290,29 @@ export function TaskPanel({
                       ariaControls="task-data-slots"
                       onClick={() => setDataOpen(!dataOpen)}
                     >
-                      {dataOpen ? 'Скрыть поля' : 'Показать поля'}
+                      {dataOpen ? tr("Скрыть поля") : tr("Показать поля")}
                     </Button>
                   ) : null}
                 </div>
               </div>
               <p className="hint hint--tight task-data-hint">
                 {dataShown
-                  ? 'Поля здесь и в условии связаны. Нажмите поле, затем укажите объект на чертеже.'
-                  : 'Все поля есть в условии. Нажмите нужное поле в тексте, затем укажите объект на чертеже.'}
+                  ? tr("Поля здесь и в условии связаны. Нажмите поле, затем укажите объект на чертеже.")
+                  : tr("Все поля есть в условии. Нажмите нужное поле в тексте, затем укажите объект на чертеже.")}
               </p>
               <div className="slots" id="task-data-slots" hidden={!dataShown}>
                 {spec.slots.map((field) => {
                   const named = statementNamesTaskField(state, field.key);
                   /**
-                   * Поле, которого условие не называет, — единственное место, где два вида
-                   * одного состояния расходятся: связанное условие учитель вправе написать
-                   * своими словами (D-012). Расхождение поэтому видно здесь и чинится одной
-                   * кнопкой, а не остаётся молчаливым.
+                   * A field the statement does not name is the only place where the two forms of
+                   * one state diverge: the teacher may write a linked statement in their own
+                   * words (D-012). The divergence is therefore visible here and is repaired with
+                   * one button instead of staying silent.
                    */
                   const unnamed = state.statement.mode === 'scene' && !named ? (
                     <p className="slot__unnamed">
-                      <span>Условие не называет это поле</span>
-                      <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'mention-task-field', key: field.key })}>
-                        Вернуть в условие
-                      </Button>
+                      <span>{tr("Условие не называет это поле")}</span>
+                      <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'mention-task-field', key: field.key })}>{tr("Вернуть в условие")}</Button>
                     </p>
                   ) : null;
                   const focusField = {
@@ -334,10 +330,10 @@ export function TaskPanel({
                     const offeredBodies = targetTakes(field.target, 'body') ? bodies : [];
                     const offeredPolyhedra = targetTakes(field.target, 'polyhedron') ? polyhedra : [];
                     const options = [
-                      ...(figureOption ? [{ value: FIGURE_TARGET, label: 'многогранник' }] : []),
-                      ...(figureOption ? [] : [{ value: '', label: offeredBodies.length + offeredPolyhedra.length > 0 ? 'выберите тело' : 'нет вычисляемых тел' }]),
+                      ...(figureOption ? [{ value: FIGURE_TARGET, label: tr("многогранник") }] : []),
+                      ...(figureOption ? [] : [{ value: '', label: offeredBodies.length + offeredPolyhedra.length > 0 ? tr("выберите тело") : tr("нет вычисляемых тел") }]),
                       ...offeredBodies.map((body) => ({ value: body.id, label: body.label })),
-                      ...offeredPolyhedra.map((item) => ({ value: item.id, label: item.error ? `${item.label} (не построен)` : item.label })),
+                      ...offeredPolyhedra.map((item) => ({ value: item.id, label: item.error ? tr("{{0}} (не построен)", [item.label]) : item.label })),
                     ];
                     return (
                       <div className={'slot' + (value ? ' is-full' : '')} key={field.key} {...focusField}>
@@ -355,7 +351,7 @@ export function TaskPanel({
                           disabled={bodies.length + polyhedra.length === 0 && !figureOption}
                           onClick={() => dispatch({ type: 'set-active-slot', key: state.activeSlot === field.key ? null : field.key })}
                         >
-                          {state.activeSlot === field.key ? 'Остановить выбор' : 'Выбрать на чертеже'}
+                          {state.activeSlot === field.key ? tr("Остановить выбор") : tr("Выбрать на чертеже")}
                         </Button>
                         {unnamed}
                       </div>
@@ -378,20 +374,20 @@ export function TaskPanel({
                           type="button"
                           className="slot__select"
                           aria-pressed={isActive}
-                          // Щелчок по строке делает то же, что щелчок по плейсхолдеру в тексте:
-                          // поле начинает ждать объект. Выбранное при этом не пропадает —
-                          // стирает его крестик, и он же стоит у плейсхолдера.
+                          // A click on the row does the same as a click on the placeholder in the text:
+                          // the field starts waiting for an object. The chosen value does not vanish —
+                          // the cross erases it, and the same cross stands at the placeholder.
                           onClick={() => dispatch({ type: 'set-active-slot', key: isActive ? null : field.key })}
                         >
                           <span className="slot__label">{field.label}</span>
                           {givenPlane ? null : <span className="slot__count" aria-live="polite">{chosen.length}/{field.count}</span>}
-                          <span className="slot__action">{isActive ? 'Остановить выбор' : 'Выбрать на чертеже'}</span>
+                          <span className="slot__action">{isActive ? tr("Остановить выбор") : tr("Выбрать на чертеже")}</span>
                         </button>
                         {chosen.length > 0 ? (
                           <button
                             type="button"
                             className="slot__clear"
-                            aria-label={`Очистить поле «${field.label}»`}
+                            aria-label={tr("Очистить поле «{{0}}»", [field.label])}
                             onClick={() => dispatch({ type: 'restart-slot', key: field.key })}
                           >
                             ×
@@ -402,7 +398,7 @@ export function TaskPanel({
                         {givenPlane ? (
                           <Chip
                             onRemove={() => dispatch({ type: 'slot-remove-point', key: field.key, index: 0 })}
-                            removeLabel={`Убрать плоскость из поля «${field.label}»`}
+                            removeLabel={tr("Убрать плоскость из поля «{{0}}»", [field.label])}
                           >
                             {fieldText(field.key)}
                           </Chip>
@@ -410,7 +406,7 @@ export function TaskPanel({
                           <Chip
                             key={`${id}-${index}`}
                             onRemove={() => dispatch({ type: 'slot-remove-point', key: field.key, index })}
-                            removeLabel={`Убрать точку ${nameOf(id)} из поля «${field.label}»`}
+                            removeLabel={tr("Убрать точку {{0}} из поля «{{1}}»", [nameOf(id), field.label])}
                           >
                             {nameOf(id)}
                           </Chip>
@@ -419,12 +415,12 @@ export function TaskPanel({
                           <select
                             className="slot__picker"
                             value=""
-                            aria-label={`Добавить точку: ${field.label}`}
+                            aria-label={tr("Добавить точку: {{0}}", [field.label])}
                             onChange={(event) => {
                               if (event.target.value) dispatch({ type: 'slot-add-point', key: field.key, id: event.target.value });
                             }}
                           >
-                            <option value="">+ точка</option>
+                            <option value="">{tr("+ точка")}</option>
                             {points.map((point) => <option key={point.id} value={point.id}>{displayName(point.name)}</option>)}
                           </select>
                         ) : null}
@@ -448,9 +444,7 @@ export function TaskPanel({
                     size="sm"
                     disabled={!sectionFromTask.ok || sectionFromTask.existing}
                     onClick={() => dispatch({ type: 'add-section-from-task' })}
-                  >
-                    Построить сечение на чертеже
-                  </Button>
+                  >{tr("Построить сечение на чертеже")}</Button>
                   {/*
                     A disabled press says why, in the sentence the object itself would
                     carry. When the cut is already there it is named, so the teacher can
@@ -492,13 +486,13 @@ export function TaskPanel({
           </div>
         )}
         {statementWarning ? <Callout kind="info" live="polite">
-          <strong>Условие нужно дополнить</strong>
+          <strong>{tr("Условие нужно дополнить")}</strong>
           <p>{statementWarning}</p>
           <Button onClick={() => {
             onEditStatement?.();
             setEditing(true);
-            requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('[aria-label="Условие, связанное с фигурой"]')?.focus());
-          }}>Дополнить условие</Button>
+            requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>(`[aria-label="${tr("Условие, связанное с фигурой")}"]`)?.focus());
+          }}>{tr("Дополнить условие")}</Button>
         </Callout> : null}
         <MethodChooser
           method={state.solutionMethod}
@@ -519,16 +513,14 @@ export function TaskPanel({
         />
         {!readOnly && (!state.solved || editing) ? (
           <div className="solve-row" data-practice-target="solve">
-            <Button variant="primary" practiceTarget="solve-run" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null || methodBlocked !== null}>
-              Решить
-            </Button>
-            {!ready ? <span className="hint hint--tight">Заполните все данные задачи.</span> : null}
+            <Button variant="primary" practiceTarget="solve-run" onClick={() => dispatch({ type: 'solve' })} disabled={!ready || solveBlocked !== null || methodBlocked !== null}>{tr("Решить")}</Button>
+            {!ready ? <span className="hint hint--tight">{tr("Заполните все данные задачи.")}</span> : null}
             {ready && solveBlocked ? <span className="hint hint--tight">{solveBlocked}</span> : null}
           </div>
         ) : null}
       </Section>
 
-      {state.solutionStale ? <Callout kind="info" live="polite">Задача изменилась — решите заново.</Callout> : null}
+      {state.solutionStale ? <Callout kind="info" live="polite">{tr("Задача изменилась — решите заново.")}</Callout> : null}
       {outcome && !outcome.ok && !methodBlocked && !followedRefusal ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
       {solution || followedRefusal ? <SolutionView state={state} solution={solution} refusal={followedRefusal} onLookAlong={onLookAlong} onFlatten={onFlatten} dispatch={dispatch} /> : null}
     </div>
@@ -548,8 +540,8 @@ function existingSectionHint(
   const section = sectionOnPlane(scene, sectionPlaneRef(plan), plan.target);
   const named = describeSection(scene, section ?? plan);
   return section && sectionShifted(section)
-    ? `На чертеже уже стоит ${named}: его плоскость перенесена параллельно, и «Вернуть» в свойствах сечения ставит её на эти три точки.`
-    : `На чертеже уже стоит ${named}.`;
+    ? tr("На чертеже уже стоит {{0}}: его плоскость перенесена параллельно, и «Вернуть» в свойствах сечения ставит её на эти три точки.", [named])
+    : tr("На чертеже уже стоит {{0}}.", [named]);
 }
 
 /**
@@ -597,13 +589,13 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
   if (formulaOnly) {
     const formula = options.find((option) => option.method === 'coordinate');
     return <div className="solution-method" data-practice-target="solution-method">
-      <span className="field__label">Метод решения</span>
+      <span className="field__label">{tr("Метод решения")}</span>
       <p className="solution-method__name">{formula?.label}</p>
       <p className="hint hint--tight">{formula?.description}</p>
       {reason ? <Callout kind="info" live="polite">
         <p className="solution-method__reason">{reason}</p>
         {method !== 'coordinate' && formula?.available
-          ? <Button onClick={() => onChange('coordinate')}>Выбрать: {formula.label}</Button> : null}
+          ? <Button onClick={() => onChange('coordinate')}>{tr("Выбрать: ")}{formula.label}</Button> : null}
       </Callout> : null}
     </div>;
   }
@@ -613,11 +605,11 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
   };
   const picker = <>
     <label className="field">
-      <span className="field__label">Метод решения</span>
-      <select className="select select--wide" aria-label="Метод решения" value={method}
+      <span className="field__label">{tr("Метод решения")}</span>
+      <select className="select select--wide" aria-label={tr("Метод решения")} value={method}
         onChange={(event) => onChange(event.target.value as SolutionMethod)}>
         {options.map((option) => <option key={option.method} value={option.method}>
-          {option.label}{ready && !option.available ? ' — недоступен' : ''}
+          {option.label}{ready && !option.available ? tr(" — недоступен") : ''}
         </option>)}
       </select>
     </label>
@@ -635,21 +627,21 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
     <div className="route-choice">
       {routes && routes.length >= 2 ? <>
         <label className="field">
-          <span className="field__label">Ход решения</span>
-          <select className="select select--wide" aria-label="Ход решения"
+          <span className="field__label">{tr("Ход решения")}</span>
+          <select className="select select--wide" aria-label={tr("Ход решения")}
             value={route ? routeKey(route) : routeKey(routes[0].code)}
             onChange={(event) => {
               const chosen = routes.find((option) => routeKey(option.code) === event.target.value);
               onRoute(!chosen || routeKey(chosen.code) === routeKey(routes[0].code) ? null : chosen.code);
             }}>
             {routes.map((option, index) => <option key={routeKey(option.code)} value={routeKey(option.code)}>
-              {option.label}{index === 0 ? ' — по умолчанию' : ''}
+              {option.label}{index === 0 ? tr(" — по умолчанию") : ''}
             </option>)}
           </select>
         </label>
-        <p className="hint hint--tight">Ответ тот же; меняются вспомогательные построения.</p>
+        <p className="hint hint--tight">{tr("Ответ тот же; меняются вспомогательные построения.")}</p>
       </> : null}
-      {routeFallback ? <p className="hint hint--tight route-choice__fallback">Выбранный ход не подходит к этим данным — показан ход по умолчанию.</p> : null}
+      {routeFallback ? <p className="hint hint--tight route-choice__fallback">{tr("Выбранный ход не подходит к этим данным — показан ход по умолчанию.")}</p> : null}
     </div>
   ) : null;
   const currentRoute = routes && routes.length >= 2
@@ -663,15 +655,15 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
       {option.method === method ? null : <p>{option.description}</p>}
       {ready ? <p className={option.available ? 'solution-method__available' : undefined}>
         {option.method === method
-          ? (option.available ? 'Выбран.' : reason ? 'Не подходит — причина выше.' : option.reason)
-          : (option.available ? 'Доступен для этой задачи.' : option.reason)}
+          ? (option.available ? tr("Выбран.") : reason ? tr("Не подходит — причина выше.") : option.reason)
+          : (option.available ? tr("Доступен для этой задачи.") : option.reason)}
       </p> : null}
     </li>)}
   </ul>;
   const refusal = reason ? (
     <Callout kind="info" live="polite">
       <p className="solution-method__reason">{reason}</p>
-      {alternative ? <Button onClick={() => onChange(alternative.method)}>Выбрать: {alternative.label}</Button> : null}
+      {alternative ? <Button onClick={() => onChange(alternative.method)}>{tr("Выбрать: ")}{alternative.label}</Button> : null}
     </Callout>
   ) : null;
   if (!summary) {
@@ -681,8 +673,8 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
         {routeChoice}
         {refusal}
         <details className="method-details">
-          <summary>Сравнить методы</summary>
-          <p className="hint">Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.</p>
+          <summary>{tr("Сравнить методы")}</summary>
+          <p className="hint">{tr("Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.")}</p>
           {comparison}
         </details>
       </div>
@@ -692,12 +684,11 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
     <div className="solution-method solution-method--line" data-practice-target="solution-method">
       <div className="method-line">
         <span className="method-line__text">
-          <span className="method-line__label">Метод</span>
+          <span className="method-line__label">{tr("Метод")}</span>
           <strong>{selected?.label}</strong>
           {currentRoute ? <span className="method-line__route"> · {currentRoute}</span> : null}
         </span>
-        <Button buttonRef={openerRef} ariaExpanded={opened} ariaControls={bodyId} onClick={() => setOpened(!opened)}>
-          Сменить {opened ? '▴' : '▾'}
+        <Button buttonRef={openerRef} ariaExpanded={opened} ariaControls={bodyId} onClick={() => setOpened(!opened)}>{tr("Сменить ")}{opened ? '▴' : '▾'}
         </Button>
       </div>
       {refusal}
@@ -705,9 +696,9 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
         <div className="method-body" id={bodyId}>
           {picker}
           {routeChoice}
-          <p className="hint">Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.</p>
+          <p className="hint">{tr("Смените метод, чтобы сравнить объяснения одной задачи. Ответ и шаги снова скроются; чертёж и условие сохранятся.")}</p>
           {comparison}
-          <Button onClick={close}>Готово</Button>
+          <Button onClick={close}>{tr("Готово")}</Button>
         </div>
       ) : null}
     </div>
@@ -731,11 +722,11 @@ export function FlattenButton({ plane, onPress, size = 'sm' }: { plane: StepPlan
   return (
     <Button
       size={size}
-      ariaLabel={visible ? undefined : `Вынести на плоскость: ${plane.name}`}
-      title={`Плоский чертёж рядом с фигурой: ${plane.name} в истинную величину`}
+      ariaLabel={visible ? undefined : tr("Вынести на плоскость: {{0}}", [plane.name])}
+      title={tr("Плоский чертёж рядом с фигурой: {{0}} в истинную величину", [plane.name])}
       onClick={onPress}
     >
-      {visible ? `Вынести на плоскость ${plane.short}` : 'Вынести на плоскость'}
+      {visible ? tr("Вынести на плоскость {{0}}", [plane.short]) : tr("Вынести на плоскость")}
     </Button>
   );
 }
@@ -759,8 +750,8 @@ function SolutionView({
   const steps = solution?.steps ?? [];
   const total = steps.length;
   const { revealed, waiting, allOpen, nextLabel } = stepProgress(state, total);
-  // Раскрытие считается по устойчивым именам шагов: после пересчёта решения показанное
-  // остаётся показанным, даже если список сдвинулся на шаг масштаба.
+  // The reveal is computed by the stable step names: after the solution is recomputed, what
+  // was shown stays shown, even if the list shifted by a scale step.
   const stepIds = steps.map((step) => step.id);
   const listRef = useRef<HTMLOListElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -822,27 +813,27 @@ function SolutionView({
   const followOffered = state.exploring || (solution !== null && !state.hideAnswer);
 
   return (
-    <Section title="Решение">
+    <Section title={tr("Решение")}>
       {solution ? <p className="solution__question">{solution.question}</p> : null}
 
       <div className="answer" aria-live="polite" data-practice-target="answer">
-        <span className="answer__label">Ответ</span>
+        <span className="answer__label">{tr("Ответ")}</span>
         {refusal !== null ? (
           <span className="answer__refusal" data-testid="answer-refusal">{refusal}</span>
         ) : state.hideAnswer || !solution ? (
-          <span className="answer__hidden">скрыт</span>
+          <span className="answer__hidden">{tr("скрыт")}</span>
         ) : (
           <span className="answer__value">
             {solution.answerText !== undefined ? <span className="answer__words" data-testid="answer-words">{solution.answerText}</span> : null}
             <Formula tex={solution.answerTex} />
           </span>
         )}
-        {/* Раскрытие ответа перед классом — явное основное действие крупной кнопкой,
-            а не переключатель до расчёта или ссылка рядом с самим ответом. Over a refusal
-            there is no answer to hide or show. */}
+        {/* Revealing the answer in front of the class is an explicit primary action with a large
+            button, not a switch before the calculation or a link next to the answer itself. Over
+            a refusal there is no answer to hide or show. */}
         {refusal === null ? (
           <Button variant="primary" practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-            {state.hideAnswer ? 'Показать ответ' : 'Скрыть ответ'}
+            {state.hideAnswer ? tr("Показать ответ") : tr("Скрыть ответ")}
           </Button>
         ) : null}
       </div>
@@ -852,12 +843,10 @@ function SolutionView({
           <Switch
             checked={state.exploring}
             onChange={(value) => dispatch({ type: 'set-exploring', value })}
-            label="Следить за ответом"
+            label={tr("Следить за ответом")}
           />
           {state.exploring ? (
-            <p className="hint hint--tight">
-              Двигайте точку или меняйте размер — ответ и открытые шаги пересчитаются. Другая правка задачи снова скроет ответ.
-            </p>
+            <p className="hint hint--tight">{tr("Двигайте точку или меняйте размер — ответ и открытые шаги пересчитаются. Другая правка задачи снова скроет ответ.")}</p>
           ) : null}
         </div>
       ) : null}
@@ -886,7 +875,7 @@ function SolutionView({
                     {atQuestion ? (
                       // The same card, visibly closed below its title: the class says what
                       // to compute before the teacher opens how.
-                      <span className="step__closed">Вычисление пока скрыто</span>
+                      <span className="step__closed">{tr("Вычисление пока скрыто")}</span>
                     ) : (
                       <>
                         <span className="step__lines">{step.lines.map((line, lineIndex) => <Formula key={lineIndex} tex={line} block />)}</span>
@@ -906,7 +895,7 @@ function SolutionView({
                   {step.view && active && (onLookAlong || onFlatten) ? (
                     <div className="step__views">
                       {onLookAlong ? (
-                        <Button size="sm" onClick={() => onLookAlong(step)}>{`Взглянуть ${step.view.along}`}</Button>
+                        <Button size="sm" onClick={() => onLookAlong(step)}>{tr("Взглянуть {{0}}", [step.view.along])}</Button>
                       ) : null}
                       {onFlatten && step.view.trueShape ? <FlattenButton plane={step.view.plane} onPress={() => onFlatten(step)} /> : null}
                     </div>
@@ -918,13 +907,11 @@ function SolutionView({
 
           {revealed > 0 ? (
             <div className="steps-footer">
-              <Button size="sm" variant={state.activeStepId === null ? 'default' : 'ghost'} onClick={() => dispatch({ type: 'set-active-step', id: null })}>
-                Итоговый чертёж
-              </Button>
+              <Button size="sm" variant={state.activeStepId === null ? 'default' : 'ghost'} onClick={() => dispatch({ type: 'set-active-step', id: null })}>{tr("Итоговый чертёж")}</Button>
               <span className="legend">
-                <span className="legend__item" style={{ color: 'var(--cue-a)' }}>первый объект</span>
-                <span className="legend__item" style={{ color: 'var(--cue-b)' }}>второй объект</span>
-                <span className="legend__item" style={{ color: 'var(--cue-result)' }}>ответ</span>
+                <span className="legend__item" style={{ color: 'var(--cue-a)' }}>{tr("первый объект")}</span>
+                <span className="legend__item" style={{ color: 'var(--cue-b)' }}>{tr("второй объект")}</span>
+                <span className="legend__item" style={{ color: 'var(--cue-result)' }}>{tr("ответ")}</span>
               </span>
             </div>
           ) : null}
@@ -952,14 +939,14 @@ function SolutionView({
                 {nextLabel}
               </Button>
             ) : (
-              <span className="steps-controls__done">Все шаги показаны</span>
+              <span className="steps-controls__done">{tr("Все шаги показаны")}</span>
             )}
-            <span className="steps-controls__counter" role="status" aria-live="polite">шаг {revealed} из {total}</span>
+            <span className="steps-controls__counter" role="status" aria-live="polite">{tr("шаг ")}{revealed}{tr(" из ")}{total}</span>
             <span className="steps-controls__jump">
               {!allOpen ? (
-                <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', stepIds })}>Показать все шаги</Button>
+                <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'reveal-all', stepIds })}>{tr("Показать все шаги")}</Button>
               ) : (
-                <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'collapse-steps' })}>Свернуть шаги</Button>
+                <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'collapse-steps' })}>{tr("Свернуть шаги")}</Button>
               )}
             </span>
           </div>

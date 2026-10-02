@@ -15,8 +15,8 @@ function faceOf(state: AppState): string[] {
   return faceRefsForDisplay(state.scene, face.ids);
 }
 
-describe('чем объект становится для поля задачи', () => {
-  it('параметр заготовки и само поле задачи объектами не являются', () => {
+describe('what an object becomes for a task field', () => {
+  it('a template parameter and the task field itself are not objects', () => {
     expect(referenceRole({ kind: 'parameter', key: 'a' })).toBeNull();
     expect(referenceRole({ kind: 'taskField', key: 'l1' })).toBeNull();
     const line = TASK_SPECS.find((spec) => spec.kind === 'angle-lines')!.slots[0];
@@ -24,7 +24,7 @@ describe('чем объект становится для поля задачи'
     expect(fillSlotActions(line, { kind: 'parameter', key: 'a' })).toBeNull();
   });
 
-  it('приём объекта полем — то же правило, что у щелчка по чертежу', () => {
+  it('a field accepting an object follows the same rule as a click on the drawing', () => {
     const cases: { reference: StatementReference; role: 'point' | 'line' | 'plane' | 'body' | 'polyhedron' }[] = [
       { reference: { kind: 'point', pointId: 'p' }, role: 'point' },
       { reference: { kind: 'line', a: 'p', b: 'q' }, role: 'line' },
@@ -41,7 +41,7 @@ describe('чем объект становится для поля задачи'
     }
   });
 
-  it('фигура идёт только в поле, которое её предлагает, а многогранник на точках — в поле, которое его принимает', () => {
+  it('a figure goes only into a field that offers it, and a polyhedron on points into a field that accepts it', () => {
     for (const spec of TASK_SPECS) {
       for (const slot of spec.slots) {
         expect(slotAcceptsReference(slot, { kind: 'figure' })).toBe(targetTakes(slot.target, 'figure'));
@@ -64,7 +64,7 @@ describe('чем объект становится для поля задачи'
     expect(targetTakes(undefined, 'figure')).toBe(false);
   });
 
-  it('заполнение из списка кладёт в поле ровно то же, что щелчок по чертежу', () => {
+  it('filling from the list puts exactly the same into the field as a click on the drawing', () => {
     const state = createInitialState();
     const face = faceOf(state);
     const plane = TASK_SPECS.find((spec) => spec.kind === 'plane-equation')!.slots[0];
@@ -82,7 +82,7 @@ describe('чем объект становится для поля задачи'
     expect(slotFilled(plane, byList.slots[plane.key])).toBe(true);
   });
 
-  it('прямая заполняет поле обоими концами, а точка — по одной', () => {
+  it('a line fills the field with both ends, while a point fills one at a time', () => {
     const state = createInitialState();
     const [a, b] = state.scene.points.map((point) => point.id);
     const line = TASK_SPECS.find((spec) => spec.kind === 'angle-lines')!.slots[0];
@@ -91,17 +91,17 @@ describe('чем объект становится для поля задачи'
     expect(run(state, ...fillSlotActions(line, { kind: 'point', pointId: a })!).slots[line.key]).toEqual([a]);
   });
 
-  it('поле ждёт объект после заполнения из списка ровно как после щелчка', () => {
+  it('the field keeps waiting for an object after filling from the list exactly as after a click', () => {
     const state = createInitialState();
     const [a] = state.scene.points.map((point) => point.id);
     const line = TASK_SPECS.find((spec) => spec.kind === 'angle-lines')!.slots[0];
     const next = run(state, ...fillSlotActions(line, { kind: 'point', pointId: a })!);
-    // Неполное поле остаётся ожидающим — иначе следующий объект пришлось бы просить заново.
+    // An incomplete field stays waiting — otherwise the next object would have to be requested again.
     expect(next.activeSlot).toBe(line.key);
     expect(next.mode).toBe('select');
   });
 
-  it('значение поля — не то же, что его заполненность', () => {
+  it('the value of a field is not the same as its being filled', () => {
     const line = TASK_SPECS.find((spec) => spec.kind === 'angle-lines')!.slots[0];
     expect(slotHasValue(undefined)).toBe(false);
     expect(slotHasValue([])).toBe(false);

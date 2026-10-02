@@ -1,67 +1,71 @@
 #!/usr/bin/env bash
-# Создание российского инстанса в Yandex Cloud: машина, реестр образов, бакет бэкапов.
+# Creating a Russian instance in Yandex Cloud: the machine, the image registry, the backup bucket.
 #
-# Скрипт лежит в репозитории, а не остаётся историей команд в терминале, по той же причине,
-# по которой здесь лежит `bootstrap.sh`: из чего собран инстанс, должно читаться, а не
-# вспоминаться. Пересоздание машины после отказа — это повторный запуск, а не археология.
+# The script lives in the repository rather than staying as a command history in a terminal,
+# for the same reason `bootstrap.sh` lives here: what the instance is made of should be
+# readable, not recalled. Recreating the machine after a failure is a re-run, not archaeology.
 #
-# Запускать можно многократно: каждый ресурс сначала ищется по имени и создаётся только
-# если его нет. Ничего не удаляется и не пересоздаётся — снос делается руками и осознанно.
+# It can be run many times: each resource is first looked up by name and created only if it
+# does not exist. Nothing is deleted or recreated — tearing down is done by hand and
+# deliberately.
 #
-# Что скрипт НЕ делает: не настраивает саму машину (это `bootstrap.sh` по ssh), не заводит
-# DNS (зона у регистратора домена) и не кладёт секреты в репозиторий — выданные ключи он
-# печатает в конце, чтобы вы вписали их в `.env` на машине и в секреты GitHub.
+# What the script does NOT do: it does not configure the machine itself (that is
+# `bootstrap.sh` over ssh), does not set up DNS (the zone is at the domain registrar) and does
+# not put secrets into the repository — it prints the issued keys at the end so that you enter
+# them into `.env` on the machine and into the GitHub secrets.
 
 set -euo pipefail
 
-# --- Параметры ---------------------------------------------------------------------
+# --- Parameters --------------------------------------------------------------------
 NAME="${NAME:-mathplatform}"
 DOMAIN="${DOMAIN:-mathplatform.app}"
 ZONE="${ZONE:-ru-central1-b}"
 CORES="${CORES:-2}"
 MEMORY="${MEMORY:-4}"
 DISK_GB="${DISK_GB:-20}"
-# Бакет виден всему Object Storage, поэтому имя обязано быть глобально уникальным.
+# The bucket is visible to all of Object Storage, so the name must be globally unique.
 BUCKET="${BUCKET:-$NAME-backups}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519.pub}"
-# Ключ сервисного аккаунта для GitHub Actions. Намеренно вне репозитория: это секрет.
+# The service account key for GitHub Actions. Deliberately outside the repository: it is a secret.
 CI_KEY_OUT="${CI_KEY_OUT:-$HOME/$NAME-yc-ci-key.json}"
 
 YC="${YC:-$HOME/yandex-cloud/bin/yc}"
 
 say() { printf '\n=== %s\n' "$1"; }
 
-# --- Проверки до первого платного действия -----------------------------------------
-[[ -r "$SSH_KEY" ]] || { echo "нет публичного ключа $SSH_KEY" >&2; exit 1; }
+# --- Checks before the first paid action -------------------------------------------
+[[ -r "$SSH_KEY" ]] || { echo "no public key $SSH_KEY" >&2; exit 1; }
 FOLDER_ID="$("$YC" config get folder-id)"
-[[ -n "$FOLDER_ID" ]] || { echo "yc не настроен: выполните yc init" >&2; exit 1; }
+[[ -n "$FOLDER_ID" ]] || { echo "yc is not configured: run yc init" >&2; exit 1; }
 
 NETWORK_ID="$("$YC" vpc network get --name default --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 SUBNET_ID="$("$YC" vpc subnet get --name "default-$ZONE" --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 
-# --- Публичный адрес ------------------------------------------------------------------
-# Адрес берётся автоматический, а не зарезервированный заранее, и это выстраданное
-# решение. Машина, созданная с `nat-address=<зарезервированный>`, оказывается недоступна
-# снаружи: наружу трафик идёт с правильного адреса, а входящие пакеты до неё не доходят
-# вовсе — `tcpdump` на её интерфейсе не видит ни одного SYN. Воспроизводится независимо от
-# зоны, версии ОС, группы безопасности и способа создания; с автоматическим адресом та же
-# машина работает сразу.
+# --- Public address -------------------------------------------------------------------
+# The address is automatic, not reserved in advance, and this is a decision learned the hard
+# way. A machine created with `nat-address=<reserved>` turns out to be unreachable from
+# outside: outgoing traffic leaves from the right address, but incoming packets never reach
+# it — `tcpdump` on its interface sees not a single SYN. It reproduces regardless of the
+# zone, the OS version, the security group and the way of creating; with an automatic address
+# the same machine works at once.
 #
-# Адрес закрепляется **после** создания, в консоли: «Сделать статическим». API этого не
-# позволяет («Permission denied to create specific address»), поэтому шаг ручной и назван
-# в конце вывода.
-say "адрес будет выдан автоматически"
+# The address is pinned **after** creation, in the console: "Make static". The API does not
+# allow this ("Permission denied to create specific address"), so the step is manual and is
+# named at the end of the output.
+say "the address will be assigned automatically"
 
-# --- Группа безопасности ------------------------------------------------------------
-# Нижняя граница исходящих портов — 1, а не 0: `yc` отбрасывает `from-port=0` как пустое
-# значение, и правило молча превращается в «только порт 65535», то есть запрещает ответные
-# пакеты. Снаружи это выглядит как полностью недоступная машина, и по правилам в консоли
-# ошибку не видно — она видна только в поле `ports` через API.
+# --- Security group -----------------------------------------------------------------
+# The lower bound of the outgoing ports is 1, not 0: `yc` drops `from-port=0` as an empty
+# value, and the rule silently turns into "only port 65535", that is, it forbids reply
+# packets. From outside this looks like a completely unreachable machine, and the error is
+# not visible in the rules in the console — it is visible only in the `ports` field through
+# the API.
 #
-# Порт 22 открыт всем намеренно. Выкат идёт по ssh из GitHub Actions, а их runner'ы ходят
-# с большого меняющегося пула адресов: ограничение по источнику сломало бы выкат в
-# случайный день. Защита здесь — ключи (парольного входа нет) и fail2ban из `bootstrap.sh`.
-say "группа безопасности"
+# Port 22 is open to everyone deliberately. The deploy goes over ssh from GitHub Actions, and
+# their runners come from a large, changing pool of addresses: a restriction by source would
+# break the deploy on a random day. The protection here is the keys (there is no password
+# login) and fail2ban from `bootstrap.sh`.
+say "security group"
 if ! "$YC" vpc security-group get --name "$NAME-sg" >/dev/null 2>&1; then
   "$YC" vpc security-group create --name "$NAME-sg" --network-id "$NETWORK_ID" \
     --rule "direction=ingress,port=80,protocol=tcp,v4-cidrs=[0.0.0.0/0]" \
@@ -71,11 +75,11 @@ if ! "$YC" vpc security-group get --name "$NAME-sg" >/dev/null 2>&1; then
 fi
 SG_ID="$("$YC" vpc security-group get --name "$NAME-sg" --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 
-# --- Сервисные аккаунты -------------------------------------------------------------
-# Три отдельных: у машины право только тянуть образы, у CI — только класть, у бэкапа —
-# только писать в хранилище. Один аккаунт «на всё» означал бы, что утечка ключа из CI даёт
-# доступ к бэкапам, то есть к тем самым данным, ради которых бэкап и делается.
-say "сервисные аккаунты"
+# --- Service accounts ---------------------------------------------------------------
+# Three separate ones: the machine may only pull images, CI may only push them, the backup
+# may only write to the storage. A single account "for everything" would mean that a key
+# leaking from CI gives access to the backups, that is, to the very data the backup is made for.
+say "service accounts"
 for sa in "$NAME-vm" "$NAME-ci" "$NAME-backup"; do
   "$YC" iam service-account get --name "$sa" >/dev/null 2>&1 || "$YC" iam service-account create --name "$sa" >/dev/null
 done
@@ -87,22 +91,22 @@ grant "$NAME-vm" container-registry.images.puller
 grant "$NAME-ci" container-registry.images.pusher
 grant "$NAME-backup" storage.editor
 
-# --- Реестр образов ------------------------------------------------------------------
-say "реестр образов"
+# --- Image registry ------------------------------------------------------------------
+say "image registry"
 "$YC" container registry get --name "$NAME" >/dev/null 2>&1 || "$YC" container registry create --name "$NAME" >/dev/null
 REGISTRY_ID="$("$YC" container registry get --name "$NAME" --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
 
-# --- Бакет бэкапов --------------------------------------------------------------------
-# Хранилище у того же поставщика, что и машина, — сознательное отступление от правила
-# «бэкап живёт у другого поставщика». Причина в том, что прежний внешний адресат (R2) из
-# России недоступен, а трансграничная передача персональных данных требует отдельного
-# уведомления. Компенсация — регулярная выгрузка проверенного дампа за пределы облака;
-# см. `infra/README.md`.
-say "бакет бэкапов"
+# --- Backup bucket --------------------------------------------------------------------
+# The storage is at the same provider as the machine — a deliberate departure from the rule
+# "the backup lives at a different provider". The reason is that the previous external
+# destination (R2) is unavailable from Russia, and cross-border transfer of personal data
+# requires a separate notification. The compensation is a regular upload of a verified dump
+# outside the cloud; see `infra/README.md`.
+say "backup bucket"
 "$YC" storage bucket get "$BUCKET" >/dev/null 2>&1 || "$YC" storage bucket create "$BUCKET" >/dev/null
 
-# --- Машина ---------------------------------------------------------------------------
-say "виртуальная машина"
+# --- Machine --------------------------------------------------------------------------
+say "virtual machine"
 if ! "$YC" compute instance get --name "$NAME" >/dev/null 2>&1; then
   "$YC" compute instance create \
     --name "$NAME" \
@@ -115,20 +119,21 @@ if ! "$YC" compute instance get --name "$NAME" >/dev/null 2>&1; then
     --ssh-key "$SSH_KEY" >/dev/null
 fi
 
-# Адрес выдан машиной, а не зарезервирован заранее — узнаём фактический.
+# The address is assigned by the machine, not reserved in advance — we look up the actual one.
 STATIC_IP="$("$YC" compute instance get --name "$NAME" --format json \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["network_interfaces"][0]["primary_v4_address"]["one_to_one_nat"]["address"])')"
-echo "адрес машины: $STATIC_IP"
+echo "machine address: $STATIC_IP"
 
-# --- Зона DNS ---------------------------------------------------------------------------
-# Зона переезжает сюда из панели прежнего хостинга: держать её у поставщика, которого мы
-# закрываем, значит потерять домен вместе с его аккаунтом. Записи ставятся с коротким TTL:
-# на переезде адрес меняется, и сутки кэша у резолверов — это сутки недоступной площадки.
+# --- DNS zone ---------------------------------------------------------------------------
+# The zone moves here from the former hosting's panel: keeping it at the provider we are
+# shutting down would mean losing the domain along with its account. The records are set with a
+# short TTL: the address changes during the move, and a day of cache at the resolvers is a day
+# of an unreachable platform.
 #
-# Смена NS у регистратора домена делается руками после этого шага: имена серверов зоны
-# печатаются в конце. Пока NS не переключены, зона существует, но никого не обслуживает —
-# это и позволяет подготовить её заранее и переключиться одним движением.
-say "зона DNS"
+# Changing the NS at the domain registrar is done by hand after this step: the names of the
+# zone's servers are printed at the end. Until the NS are switched, the zone exists but serves
+# nobody — which is what lets you prepare it in advance and switch in one move.
+say "DNS zone"
 if ! "$YC" dns zone get --name "$NAME-zone" >/dev/null 2>&1; then
   "$YC" dns zone create --name "$NAME-zone" --zone "$DOMAIN." --public-visibility >/dev/null
 fi
@@ -137,49 +142,49 @@ fi
   --record "www 300 A $STATIC_IP" >/dev/null
 
 
-# --- Ключи, которые нельзя достать второй раз -------------------------------------------
-say "ключи"
+# --- Keys that cannot be retrieved a second time ---------------------------------------
+say "keys"
 if [[ ! -f "$CI_KEY_OUT" ]]; then
   "$YC" iam key create --service-account-name "$NAME-ci" --output "$CI_KEY_OUT" >/dev/null
   chmod 600 "$CI_KEY_OUT"
-  echo "ключ CI: $CI_KEY_OUT (в секрет GitHub YC_CI_KEY, файл потом удалить)"
+  echo "CI key: $CI_KEY_OUT (into the GitHub secret YC_CI_KEY, then delete the file)"
 else
-  echo "ключ CI уже создан ранее: $CI_KEY_OUT"
+  echo "The CI key was already created earlier: $CI_KEY_OUT"
 fi
 
-# Секретная половина показывается ровно один раз, при создании, и восстановлению не
-# подлежит. Значит выдавать ключ на каждом запуске нельзя: у аккаунта копились бы пары,
-# каждая с полными правами, и ни одну нельзя было бы уверенно назвать лишней. Если ключ
-# уже есть, а секрет потерян, — старый удаляется руками, и только потом выпускается новый.
+# The secret half is shown exactly once, at creation, and cannot be recovered. So issuing a key
+# on every run is out of the question: the account would accumulate pairs, each with full
+# rights, and none could be confidently called superfluous. If a key already exists and the
+# secret is lost, the old one is deleted by hand, and only then is a new one issued.
 echo
-if [[ -n "$("$YC" iam access-key list --service-account-name "$NAME-backup" --format json | python3 -c 'import json,sys; print("да" if json.load(sys.stdin) else "")')" ]]; then
-  echo "Ключ для бэкапов уже выпущен ранее; секрет заново не показывается."
-  echo "Потерян — удалите старый: yc iam access-key delete <id> (список: yc iam access-key list --service-account-name $NAME-backup)"
+if [[ -n "$("$YC" iam access-key list --service-account-name "$NAME-backup" --format json | python3 -c 'import json,sys; print("yes" if json.load(sys.stdin) else "")')" ]]; then
+  echo "The backup key was already issued earlier; the secret is not shown again."
+  echo "If it is lost, delete the old one: yc iam access-key delete <id> (list: yc iam access-key list --service-account-name $NAME-backup)"
 else
-  echo "Статический ключ для бэкапов (секретная часть показывается один раз):"
+  echo "Static key for the backups (the secret part is shown once):"
   "$YC" iam access-key create --service-account-name "$NAME-backup" --format json \
     | python3 -c 'import json,sys; d=json.load(sys.stdin); print("RCLONE_CONFIG_S3_ACCESS_KEY_ID=" + d["access_key"]["key_id"]); print("RCLONE_CONFIG_S3_SECRET_ACCESS_KEY=" + d["secret"])'
 fi
 
-# Публичные зоны Cloud DNS обслуживаются общей парой серверов — своих имён на зону не
-# выдаётся, поэтому они и записаны здесь буквально, а не вычитываются из ответа API.
+# Public Cloud DNS zones are served by a shared pair of servers — no names of their own are
+# issued per zone, so they are written here literally rather than read from the API response.
 NAMESERVERS="ns1.yandexcloud.net ns2.yandexcloud.net"
 
 cat <<EOF
 
---- Готово -------------------------------------------------------------------------
-Адрес машины:      $STATIC_IP
-Реестр образов:    cr.yandex/$REGISTRY_ID
-Бакет бэкапов:     $BUCKET
-Зона DNS:          $DOMAIN -> $STATIC_IP (@ и www, TTL 300)
+--- Done ---------------------------------------------------------------------------
+Machine address:   $STATIC_IP
+Image registry:    cr.yandex/$REGISTRY_ID
+Backup bucket:     $BUCKET
+DNS zone:          $DOMAIN -> $STATIC_IP (@ and www, TTL 300)
 
-Дальше:
-  1. Закрепить адрес $STATIC_IP в консоли: VPC → IP-адреса → «Сделать статическим».
-     Пока он эфемерный, остановка машины его отберёт, и DNS будет указывать в пустоту.
-  2. NS домена у регистратора переключить на: $NAMESERVERS
-     Пока не переключены, домен обслуживает прежний DNS и на новую машину не смотрит.
+Next:
+  1. Pin the address $STATIC_IP in the console: VPC → IP addresses → "Make static".
+     While it is ephemeral, stopping the machine will take it away, and DNS will point at nothing.
+  2. Switch the domain's NS at the registrar to: $NAMESERVERS
+     Until they are switched, the domain is served by the old DNS and does not look at the new machine.
   3. scp infra/bootstrap.sh yc-user@$STATIC_IP: && ssh yc-user@$STATIC_IP 'sudo bash bootstrap.sh'
-  4. .env на машине: API_IMAGE=cr.yandex/$REGISTRY_ID/3d-platform:latest и ключи выше.
-  5. Секреты GitHub: YC_CI_KEY, YC_REGISTRY_ID=$REGISTRY_ID, DEPLOY_HOST=$STATIC_IP.
-  6. Убедиться, что домен резолвится на $STATIC_IP, и только потом гасить прежний хостинг.
+  4. .env on the machine: API_IMAGE=cr.yandex/$REGISTRY_ID/3d-platform:latest and the keys above.
+  5. GitHub secrets: YC_CI_KEY, YC_REGISTRY_ID=$REGISTRY_ID, DEPLOY_HOST=$STATIC_IP.
+  6. Make sure the domain resolves to $STATIC_IP, and only then shut down the old hosting.
 EOF

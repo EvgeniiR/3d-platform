@@ -1,5 +1,5 @@
 /**
- * Geometry of the «Карандаш» freehand stroke: thinning the raw pointer trail down to
+ * Geometry of the “Pencil” freehand stroke: thinning the raw pointer trail down to
  * what is worth storing, and turning what is stored into a curve rather than a chain of
  * facets.
  *

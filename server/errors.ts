@@ -1,12 +1,15 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requestLocale } from './requestLocale';
+import { tr } from '../src/i18n/messages';
+import type { AppLocale } from '../src/i18n/locale';
 
 /**
- * Единая форма ошибки из `docs/backend-api.md` и её единственный вход наружу.
+ * The single error shape from `docs/backend-api.md` and its only way out.
  *
- * Клиент принимает решения только по паре «HTTP-статус + `code`», а `message` показывает
- * учителю дословно: `CloudSync` кладёт текст исключения в `CloudStatus.error` и в
- * `OutboxOperation.lastError`. Поэтому сообщение — законченный русский текст про работу
- * учителя, без кодов, идентификаторов и слова «ошибка сервера».
+ * The client decides only by the pair "HTTP status + `code`" and shows `message` to the
+ * teacher verbatim: `CloudSync` puts the exception text into `CloudStatus.error` and into
+ * `OutboxOperation.lastError`. So the message is a complete Russian text about the
+ * teacher's work, without codes, identifiers or the words "server error".
  */
 export type ApiErrorCode =
   | 'invalid-publication'
@@ -27,8 +30,9 @@ export type ApiErrorCode =
   | 'missing-precondition'
   | 'unknown-provider'
   | 'oauth-state'
-  // Вход паролем. `bad-credentials` намеренно один на все причины отказа: неверный пароль,
-  // несуществующий адрес и аккаунт без пароля снаружи неразличимы.
+  // Password sign-in. `bad-credentials` is deliberately one code for every reason for refusal:
+  // a wrong password, a nonexistent address and an account without a password are
+  // indistinguishable from outside.
   | 'bad-credentials'
   | 'bad-email'
   | 'last-way-in'
@@ -47,11 +51,52 @@ export type ApiErrorCode =
   | 'body-too-large'
   | 'rate-limited'
   | 'internal'
-  // Только на время каркаса: маршрут объявлен, но ещё не написан. В контракте этого кода
-  // нет и быть не должно — он исчезает вместе с последней заготовкой.
+  // Only for the duration of the scaffolding: the route is declared but not yet written. This
+  // code is not in the contract and must not be: it disappears with the last stub.
   | 'not-implemented';
 
-/** Форма `DocumentIssue` (`src/app/persist.ts`): для журнала и тестов, не для показа. */
+/** Parameterized refusals keep their stable meaning even when their exact wording varies. */
+const ENGLISH_ERROR_FALLBACKS: Record<ApiErrorCode, string> = {
+  'invalid-publication': 'Check the problem title and description, then try publishing again.',
+  'invalid-public-name': 'Choose a public name or nickname within the length limit shown.',
+  'profile-required': 'Set a public name in your account before publishing, commenting, or rating a problem.',
+  'publication-exists': 'This publication already exists. Open your publications to find it.',
+  'invalid-discussion': 'Check the comment or rating and try again.',
+  'favorites-limit': 'Your favorites list is full. Remove an item before adding another.',
+  'comment-exists': 'This comment has already been posted.',
+  'invalid-telemetry': 'The usage event could not be accepted.',
+  'invalid-json': 'This request could not be read. Try again.',
+  'unsupported-content-type': 'The request uses an unsupported format.',
+  'invalid-document': 'This lesson could not be read. Keep the original file and check it in the application.',
+  'inconsistent-envelope': 'The saved lesson and its identifying information do not match. Export your work and try again.',
+  'invalid-document-id': 'The address for this saved lesson is invalid.',
+  'invalid-share-id': 'This sharing link is invalid.',
+  'invalid-cursor': 'The library update could not be read. Refresh and try again.',
+  'missing-precondition': 'The lesson version could not be checked. Refresh the library before saving again.',
+  'unknown-provider': 'This sign-in method is not available. Use another sign-in method.',
+  'oauth-state': 'Sign-in could not be completed. Try signing in again.',
+  'bad-credentials': 'The email address or password is incorrect.',
+  'bad-email': 'Enter a valid email address.',
+  'last-way-in': 'Add another sign-in method before removing the only one available for your account.',
+  'weak-password': 'Choose a password that meets the requirements shown in the form.',
+  'reset-token': 'This link is invalid or has expired. Request a new one.',
+  unauthenticated: 'Sign in to use cloud storage.',
+  'forbidden-origin': 'Open the application on its own website and try again.',
+  'quota-scenes': 'Your cloud library is full. Your work is saved locally; remove an old lesson and try again.',
+  'quota-bytes': 'Your cloud storage is full. Your work is saved locally; free some space and try again.',
+  'not-found': 'This item could not be found.',
+  'method-not-allowed': 'This action is not available at this address.',
+  conflict: 'This lesson changed on another device. Both versions will be kept.',
+  'share-exists': 'This sharing link has already been created.',
+  'payload-too-large': 'This lesson is too large for cloud storage. Your work is saved locally.',
+  'title-too-large': 'The title is too long. Shorten it and try again.',
+  'body-too-large': 'This lesson is too large for cloud storage. Your work is saved locally.',
+  'rate-limited': 'Too many requests. Wait a little and try again.',
+  internal: 'Cloud storage could not be reached. Your work is saved locally; try again later.',
+  'not-implemented': 'This part of cloud storage is not available yet.',
+};
+
+/** Shape of `DocumentIssue` (`src/app/persist.ts`): for the log and tests, not for display. */
 export interface ApiErrorDetail {
   readonly path: string;
   readonly message: string;
@@ -59,7 +104,8 @@ export interface ApiErrorDetail {
 
 export interface ApiErrorOptions {
   readonly details?: readonly ApiErrorDetail[];
-  /** Тело `current` ответа `409`; форма зависит от эндпоинта и описана в контракте. */
+  /** Body `current` of a `409` response; its shape depends on the endpoint and is described in the
+   * contract. */
   readonly current?: unknown;
   readonly cause?: unknown;
 }
@@ -81,8 +127,8 @@ export class ApiError extends Error {
 }
 
 /**
- * Текст ответа `500`. Нейтральный и одинаковый для любого внутреннего сбоя: наружу не
- * уходит ни причина, ни имя таблицы, ни стек — только в журнал.
+ * Text of the `500` response. Neutral and identical for any internal failure: neither the
+ * cause, nor a table name, nor a stack goes out — only into the log.
  */
 export const INTERNAL_ERROR_MESSAGE =
   'Не удалось связаться с облаком. Работа сохранена локально, попробуйте повторить позже.';
@@ -92,20 +138,21 @@ export function unauthenticated(): ApiError {
 }
 
 /**
- * Неизвестный адрес под `/api`. Текст намеренно нейтрален: этот же ответ отдаётся на любой
- * незнакомый путь, и говорить про ссылку на снимок здесь не о чем — для неё есть
+ * An unknown address under `/api`. The text is deliberately neutral: this same response is
+ * given for any unfamiliar path, and there is nothing to say here about a snapshot link — it
+ * has its own
  * `shareNotFound`.
  */
 export function notFound(): ApiError {
   return new ApiError(404, 'not-found', 'Такого адреса на этой площадке нет.');
 }
 
-/** Снимка по этому адресу нет — и это единственная причина его отсутствия (D-026). */
+/** There is no snapshot at this address, and that is the only reason it is absent (D-026). */
 export function shareNotFound(): ApiError {
   return new ApiError(404, 'not-found', 'Такой ссылки не существует.');
 }
 
-/** Заготовка маршрута: объявлен в фабрике, но ещё не написан. */
+/** A route stub: declared in the factory but not yet written. */
 export function notImplemented(): ApiError {
   return new ApiError(501, 'not-implemented', 'Эта часть облака ещё не включена.');
 }
@@ -115,23 +162,26 @@ interface ErrorBody {
   current?: unknown;
 }
 
-export function errorBody(error: ApiError): ErrorBody {
-  const body: ErrorBody = { error: { code: error.code, message: error.message } };
+export function errorBody(error: ApiError, locale: AppLocale = 'ru'): ErrorBody {
+  const translated = tr(error.message, [], locale);
+  const message = locale === 'en' && translated === error.message
+    ? ENGLISH_ERROR_FALLBACKS[error.code] : translated;
+  const body: ErrorBody = { error: { code: error.code, message } };
   if (error.details) body.error.details = error.details;
   if (error.current !== undefined) body.current = error.current;
   return body;
 }
 
 /**
- * Ошибки самого Fastify (разбор тела, тип содержимого, предел размера) обязаны выходить в
- * той же форме, иначе клиент, разбирающий ответ, наткнётся на чужую структуру ровно там,
- * где ему хуже всего — при отправке работы.
+ * Errors of Fastify itself (body parsing, content type, size limit) must come out in the same
+ * shape, otherwise a client parsing the response runs into a foreign structure exactly where
+ * it is worst for it — when submitting work.
  */
 function fromFrameworkError(error: FastifyError): ApiError | null {
   switch (error.code) {
     case 'FST_ERR_CTP_INVALID_MEDIA_TYPE':
-      // Контракт требует именно 400, а не родной для Fastify 415: клиент различает
-      // ответы по паре «статус + code», и лишний статус в таблице ему не нужен.
+      // The contract requires exactly 400, not Fastify's native 415: the client tells responses
+      // apart by the pair "status + code", and an extra status in the table is not needed.
       return new ApiError(400, 'unsupported-content-type', 'Запрос отправлен в неподдерживаемом формате.');
     case 'FST_ERR_CTP_INVALID_JSON_BODY':
     case 'FST_ERR_CTP_EMPTY_JSON_BODY':
@@ -139,7 +189,7 @@ function fromFrameworkError(error: FastifyError): ApiError | null {
     case 'FST_ERR_CTP_BODY_TOO_LARGE':
       return new ApiError(413, 'body-too-large', 'Работа слишком большая для облака. Она сохранена локально.');
     default:
-      // `@fastify/rate-limit` бросает обычную ошибку со статусом 429 и своим кодом.
+      // `@fastify/rate-limit` throws an ordinary error with status 429 and its own code.
       if (error.statusCode === 429) {
         return new ApiError(429, 'rate-limited', 'Слишком много обращений к облаку подряд. Попробуйте чуть позже.');
       }
@@ -154,34 +204,36 @@ interface FastifyError extends Error {
 
 export function registerErrorHandling(app: FastifyInstance): void {
   app.setNotFoundHandler((request: FastifyRequest, reply: FastifyReply) => {
-    // Под `/api` не отдаётся ни HTML, ни SPA-заглушка: клиентский разбор ответа не должен
-    // натыкаться на разметку вместо JSON.
+    reply.header('Vary', 'Accept-Language').header('Cache-Control', 'no-store');
+    // Under `/api` neither HTML nor an SPA fallback is served: the client's response parsing
+    // must not run into markup instead of JSON.
     //
-    // Путь, существующий под другим методом, — это не «нет такого адреса», а «сюда так не
-    // ходят». Клиент такого ответа не получает (он шлёт то, что описано в контракте), но
-    // тот, кто пишет клиента, получает — и разница между «опечатался в адресе» и
-    // «перепутал метод» экономит ему полчаса.
+    // A path that exists under another method is not "no such address" but "this is not how
+    // it is called". The client never gets such a response (it sends what the contract
+    // describes), but whoever writes a client does — and the difference between "mistyped the
+    // address" and "mixed up the method" saves them half an hour.
     const allowed = ['GET', 'POST', 'PUT', 'DELETE'].filter(
       (method) => method !== request.method && app.findRoute({ method, url: request.url }) !== null,
     );
     if (allowed.length > 0) {
       const error = new ApiError(405, 'method-not-allowed', 'К этому адресу так не обращаются.');
-      return reply.status(error.status).header('allow', allowed.join(', ')).send(errorBody(error));
+      return reply.status(error.status).header('allow', allowed.join(', ')).send(errorBody(error, requestLocale(request)));
     }
     const error = notFound();
-    return reply.status(error.status).send(errorBody(error));
+    return reply.status(error.status).send(errorBody(error, requestLocale(request)));
   });
 
   app.setErrorHandler((raw: FastifyError, request: FastifyRequest, reply: FastifyReply) => {
+    reply.header('Vary', 'Accept-Language').header('Cache-Control', 'no-store');
     const known = raw instanceof ApiError ? raw : fromFrameworkError(raw);
     if (known) {
-      if (known.status >= 500) request.log.error({ err: raw }, 'внутренний сбой');
-      return reply.status(known.status).send(errorBody(known));
+      if (known.status >= 500) request.log.error({ err: raw }, 'internal failure');
+      return reply.status(known.status).send(errorBody(known, requestLocale(request)));
     }
-    // Всё неопознанное — внутренний сбой: наружу нейтральный текст, в журнал причина
-    // целиком. Это единственное место, где решается, что именно не утекает.
-    request.log.error({ err: raw }, 'необработанный сбой обработчика');
+    // Everything unrecognized is an internal failure: a neutral text goes out, the whole cause
+    // goes into the log. This is the only place that decides what exactly does not leak out.
+    request.log.error({ err: raw }, 'unhandled handler failure');
     const internal = new ApiError(500, 'internal', INTERNAL_ERROR_MESSAGE);
-    return reply.status(internal.status).send(errorBody(internal));
+    return reply.status(internal.status).send(errorBody(internal, requestLocale(request)));
   });
 }

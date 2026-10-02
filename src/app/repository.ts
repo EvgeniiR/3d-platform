@@ -1,13 +1,15 @@
+import { tr } from '../i18n/messages';
+import type { AppLocale } from '../i18n/locale';
 import { copyDocument, envelopeDocument, type DocumentEnvelope, type DocumentState } from './document';
 import type { DraftHistoryRecord } from './history';
 import { validateDocumentState } from './persist';
 
 /**
- * Проверка на границе чтения.
+ * The check at the read boundary.
  *
- * Хранилище живёт дольше формата: запись, сделанная прежней версией, лежит в нём как
- * есть. Молча применить её нельзя — получится задача, которой пользователь не сохранял.
- * Удалить тоже нельзя: это его работа. Поэтому запись возвращается с пометкой.
+ * The storage outlives the format: a record made by an earlier version lies in it as is.
+ * Applying it silently is impossible — the result would be a task the user never saved.
+ * Deleting it is impossible too: it is their work. So the record is returned with a mark.
  */
 /**
  * Storage outlives the format, so every record is read through the parser rather than
@@ -36,7 +38,7 @@ export interface StorageUsage {
 
 export class RevisionConflictError extends Error {
   constructor() {
-    super('Сцена была изменена в другой вкладке');
+    super(tr("Сцена была изменена в другой вкладке"));
     this.name = 'RevisionConflictError';
   }
 }
@@ -48,7 +50,7 @@ export interface SceneOverwriteToken {
 
 export class SceneTitleConflictError extends Error {
   constructor(readonly scene: DocumentEnvelope) {
-    super(`Сцена «${scene.title}» уже существует`);
+    super(tr("Сцена «{{0}}» уже существует", [scene.title]));
     this.name = 'SceneTitleConflictError';
   }
 }
@@ -58,20 +60,20 @@ export function cleanSceneTitle(title: string): string {
 }
 
 /**
- * Ключ уникальности названия.
+ * The uniqueness key of a title.
  *
- * Приведение регистра намеренно не зависит от локали: `toLocaleLowerCase('ru-RU')`
- * означал бы, что одно и то же название уникально у одного пользователя и повторяется
- * у другого, — а ключ ещё и хранится (индекс здесь, документ-замок в облаке), так что
- * менять правило задним числом уже нельзя. `toLowerCase` — общее для всех правило
- * Unicode, одинаковое в любом браузере и на любом языке интерфейса.
+ * Case folding is deliberately locale-independent: `toLocaleLowerCase('ru-RU')` would mean
+ * that the same title is unique for one user and repeats for another — and the key is also
+ * stored (an index here, a lock document in the cloud), so the rule can no longer be changed
+ * retroactively. `toLowerCase` is the Unicode rule common to all, identical in any browser and
+ * in any interface language.
  */
 export function sceneTitleKey(title: string): string {
   return cleanSceneTitle(title).toLowerCase();
 }
 
 function nextUniqueTitle(baseTitle: string, usedKeys: ReadonlySet<string>, forceSuffix = false): string {
-  const base = cleanSceneTitle(baseTitle) || 'Без названия';
+  const base = cleanSceneTitle(baseTitle) || tr("Без названия");
   if (!forceSuffix && !usedKeys.has(sceneTitleKey(base))) return base;
   let suffix = 2;
   while (usedKeys.has(sceneTitleKey(`${base} (${suffix})`))) suffix += 1;
@@ -79,34 +81,34 @@ function nextUniqueTitle(baseTitle: string, usedKeys: ReadonlySet<string>, force
 }
 
 /**
- * Очередь исходящих изменений.
+ * The queue of outgoing changes.
  *
- * Запись в облако не может быть частью того же действия, что и запись на диск: сети
- * может не быть, а работа учителя ждать не должна. Поэтому каждое сохранение и удаление
- * именованной сцены ложится сюда в той же транзакции, что и сама сцена, — и остаётся
- * здесь, пока не подтвердится отправка. Порядок сохраняется: очередь читается по
- * возрастанию ключа.
+ * A write to the cloud cannot be part of the same action as a write to disk: the network may
+ * be absent, and the teacher's work must not wait. So every save and delete of a named scene
+ * goes here in the same transaction as the scene itself — and stays here until the send is
+ * confirmed. Order is kept: the queue is read in ascending key order.
  */
 export type OutboxOperation = (
   | { id: number; operation: 'put'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
   /**
-   * Удаление уносит с собой `seq` строки, который облако подтверждало на момент
-   * удаления: сама сцена к тому времени уже удалена локально, а спросить у неё
-   * предусловие записи будет негде. Без него отправка удаления предъявляла бы «строки
-   * не видел» и упиралась бы в конфликт на ровном месте.
+   * A deletion carries away the row's `seq` that the cloud had confirmed at the time of the
+   * deletion: by then the scene itself is already deleted locally, and there will be nowhere to
+   * ask it for the write precondition. Without it, sending the deletion would present "has not
+   * seen the row" and run into a conflict out of nowhere.
    */
   | { id: number; operation: 'delete'; documentId: string; seq: number | null; createdAt: string }
   | { id: number; operation: 'put-draft'; documentId: string; envelope: DocumentEnvelope; createdAt: string }
 ) & { lastError?: string };
 
 /**
- * Что облако подтвердило по строке: её `seq` — предусловие следующей записи (`If-Match`) —
- * и то, какая ревизия какого документа в этой строке лежит.
+ * What the cloud confirmed for a row: its `seq` — the precondition of the next write
+ * (`If-Match`) — and which revision of which document lies in that row.
  *
- * `seq` заменил собой подтверждённую ревизию в роли арбитра расхождений: с общего предка
- * обе стороны дают одинаковый номер ревизии, а `seq` двигает только запись. Ревизия
- * осталась свойством документа и хранится рядом ровно для одного: чтобы показать, доехала
- * ли **открытая сейчас** ревизия (`documentDurability`), а не строка вообще.
+ * `seq` took the place of the confirmed revision as the arbiter of divergence: from a common
+ * ancestor both sides give the same revision number, while `seq` is moved only by a write. The
+ * revision remained a property of the document and is stored alongside for exactly one thing:
+ * to show whether the **currently open** revision has arrived (`documentDurability`), not the
+ * row in general.
  */
 export interface CloudSyncPoint {
   documentId: string;
@@ -118,27 +120,31 @@ export type DurableKind = 'draft' | 'scene';
 export type DurableLocation = 'device' | 'queued' | 'synced' | 'failed';
 
 /**
- * Операция, отвергнутая облаком навсегда.
+ * An operation the cloud rejected for good.
  *
- * Сервер отказал так, что повтор того же тела даст тот же ответ: работа не помещается в
- * предел, исчерпана квота, запись собрана неверно. Держать такую операцию в очереди
- * нельзя — за ней не отправится ничего. Но и молча выбросить нельзя: локальная копия цела,
- * и учитель должен увидеть в окне аккаунта, что именно не уехало и почему.
+ * The server refused in a way that makes a repeat of the same body give the same answer: the
+ * work does not fit the limit, the quota is exhausted, the write is malformed. Keeping such an
+ * operation in the queue is impossible — nothing behind it would be sent. But silently
+ * discarding it is impossible too: the local copy is intact, and the teacher must see in the
+ * account window exactly what did not go through and why.
  */
 export interface RejectedOperation {
   id: number;
   operation: 'put' | 'delete' | 'put-draft';
   documentId: string;
-  /** Ревизия, которую отверг сервер; у удаления её нет. */
+  /** The revision the server rejected; a deletion has none. */
   revision: number | null;
-  /** Название на момент отказа: работу узнают по имени, а не по идентификатору. */
+  /** The title at the moment of rejection: work is recognised by name, not by identifier. */
   title: string;
-  /** Текст сервера, показываемый учителю дословно. */
+  /** Original server text, retained for diagnosis and shown in its original language. */
   reason: string;
+  /** Product errors keep their meaning when the interface language changes. */
+  code?: string;
+  locale?: AppLocale;
   rejectedAt: string;
 }
 
-/** Состояние ровно одной записанной ревизии, а не всего облачного обмена. */
+/** The state of exactly one written revision, not of the whole cloud exchange. */
 export interface DocumentDurability {
   kind: DurableKind;
   documentId: string;
@@ -158,18 +164,18 @@ export function isAccountPersistenceScope(scope: PersistenceScope): boolean {
 }
 
 export interface SceneRepository {
-  /** Данные устройства и кэш каждого аккаунта лежат в непересекающихся namespace. */
+  /** Device data and each account's cache lie in non-overlapping namespaces. */
   readonly scope: PersistenceScope;
   getDraft(): Promise<DocumentEnvelope | null>;
   /** Local undo companion; it never enters envelopes, exports, recovery, or cloud. */
   getDraftHistory(): Promise<DraftHistoryRecord | null>;
   saveDraftHistory(history: DraftHistoryRecord): Promise<void>;
   saveDraft(document: DocumentState): Promise<DocumentEnvelope>;
-  /** Одна транзакция: текущий draft → recovery, новый документ → draft, recovery ≤ 5. */
+  /** One transaction: the current draft → recovery, the new document → draft, recovery ≤ 5. */
   replaceDraft(document: DocumentState): Promise<DocumentEnvelope>;
   /**
-   * Черновики, отложенные при чтении: эта версия их не открыла, но и не потеряла.
-   * Открыть их нельзя — только выгрузить файлом или убрать по решению учителя.
+   * Drafts put aside on read: this version did not open them, but did not lose them either.
+   * They cannot be opened — only exported as a file or removed at the teacher's decision.
    */
   listUnreadableDrafts(): Promise<DocumentEnvelope[]>;
   discardUnreadableDraft(documentId: string): Promise<void>;
@@ -180,6 +186,8 @@ export interface SceneRepository {
     document: DocumentState,
     expectedRevision: number | null,
     overwrite?: SceneOverwriteToken,
+    /** Automatic import and recovery retain empty titles; ordinary Save requires a name. */
+    options?: { preserveGeneratedTitle: boolean },
   ): Promise<DocumentEnvelope>;
   deleteScene(documentId: string): Promise<void>;
   listScenes(cursor?: string | null, limit?: number): Promise<ScenePage>;
@@ -187,78 +195,79 @@ export interface SceneRepository {
   listAllScenes(): Promise<DocumentEnvelope[]>;
   listRecovery(limit?: number): Promise<DocumentEnvelope[]>;
   storageUsage(): Promise<StorageUsage | null>;
-  /** Изменения, ещё не отправленные в облако, в порядке появления. */
+  /** Changes not yet sent to the cloud, in the order they appeared. */
   pendingOperations(limit?: number): Promise<OutboxOperation[]>;
-  /** Отправка подтверждена — запись из очереди убирается. */
+  /** The send is confirmed — the record is removed from the queue. */
   completeOperation(id: number): Promise<void>;
-  /** Последняя попытка отправить именно эту операцию не удалась. */
+  /** The last attempt to send exactly this operation failed. */
   markOperationFailed(id: number, error: string): Promise<void>;
-  /** Постоянный отказ: операция уходит из очереди в видимый список «не отправлено». */
-  rejectOperation(id: number, reason: string): Promise<void>;
-  /** Что облако отвергло навсегда — с названием работы и причиной, для окна аккаунта. */
+  /** A permanent refusal: the operation leaves the queue for the visible «not sent» list. */
+  rejectOperation(id: number, reason: string, code?: string, locale?: AppLocale): Promise<void>;
+  /** What the cloud rejected for good — the work's title and the reason, for the account window. */
   listRejectedOperations(): Promise<RejectedOperation[]>;
   /**
-   * «Отправить заново». Без этого действия часть причин неустранима: учитель освободил
-   * место, но сцена с тех пор не менялась, новой операции не возникнет — и работа осталась
-   * бы вне облака навсегда. В очередь встаёт текущая местная копия, а не отвергнутая:
-   * очередь обязана оставаться историей того, что лежит на диске.
+   * «Отправить заново» (Send again). Without this action some reasons cannot be remedied: the
+   * teacher freed up space, but the scene has not changed since, so no new operation will arise
+   * — and the work would stay outside the cloud forever. What is queued is the current local
+   * copy, not the rejected one: the queue must remain the history of what lies on disk.
    */
   retryRejectedOperation(id: number): Promise<void>;
-  /** Какие сцены ждут отправки — для значка рядом с названием. */
+  /** Which scenes are waiting to be sent — for the badge next to the title. */
   pendingDocumentIds(): Promise<Set<string>>;
-  /** Приём сцены из облака: запись без постановки в очередь, чтобы не отправить её обратно. */
+  /** Accepting a scene from the cloud: a write without queueing, so as not to send it back. */
   acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void>;
-  /** Удаление, принятое из облака, не создаёт обратную операцию в outbox. */
+  /** A deletion accepted from the cloud does not create a reverse operation in the outbox. */
   removeRemoteScene(documentId: string): Promise<void>;
-  /** Облачный draft — отдельный документ аккаунта, а не именованная сцена. */
+  /** The cloud draft is a separate account document, not a named scene. */
   acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void>;
   preserveDraftRecovery(envelope: DocumentEnvelope): Promise<void>;
   /**
-   * Облачная ветка **именованной** сцены, которую застало здешнее удаление. Удаление
-   * исполняется — это решение учителя, — но чужая правка не исчезает бесследно.
+   * The cloud branch of a **named** scene that a local deletion caught up with. The deletion
+   * is carried out — it is the teacher's decision — but someone else's edit does not vanish
+   * without a trace.
    */
   preserveSceneRecovery(envelope: DocumentEnvelope): Promise<void>;
   draftSyncedPoint(): Promise<CloudSyncPoint | null>;
   markDraftSynced(point: CloudSyncPoint): Promise<void>;
   /**
-   * Строка, состояние которой подтвердило облако. По её `seq` собирается предусловие
-   * следующей записи, а расхождение определяет сервер: местная проверка «двигалось ли
-   * там» осталась оптимизацией, экономящей выгрузку.
+   * The row whose state the cloud confirmed. The precondition of the next write is assembled
+   * from its `seq`, and divergence is determined by the server: the local check of "did it
+   * move there" remained an optimisation that saves a download.
    */
   syncedPoint(documentId: string): Promise<CloudSyncPoint | null>;
   markSynced(point: CloudSyncPoint): Promise<void>;
-  /** Курсор инкрементального списка: последний `seq`, целиком применённый устройством. */
+  /** The cursor of the incremental list: the last `seq` fully applied by the device. */
   cloudCursor(): Promise<number>;
   setCloudCursor(seq: number): Promise<void>;
-  /** Durable state конкретного documentId+revision в draft либо именованной сцене. */
+  /** The durable state of a specific documentId+revision in the draft or a named scene. */
   documentDurability(kind: DurableKind, documentId: string, revision: number): Promise<DocumentDurability | null>;
 }
 
 /**
- * Явно добавляет device-документ в account-библиотеку как независимую работу.
- * Исходник не меняется и не удаляется; новый id и свободное имя исключают склейку
- * двух namespace даже при повторном переносе.
+ * Explicitly adds a device document to the account library as an independent work.
+ * The source is neither changed nor deleted; a new id and a free name rule out merging the
+ * two namespaces even on a repeated transfer.
  */
 export async function copyEnvelopeToAccount(
   source: DocumentEnvelope,
   target: SceneRepository,
-  fallbackTitle: string,
 ): Promise<DocumentEnvelope> {
-  if (!isAccountPersistenceScope(target.scope)) throw new Error('Копию можно добавить только в аккаунт');
-  if (source.incompatible) throw new Error('Задача записана в прежнем формате — сначала выгрузите её файлом');
-  const desired = cleanSceneTitle(source.title || source.payload.scene.title || fallbackTitle) || 'Без названия';
-  const title = await target.suggestUniqueSceneTitle(desired);
+  if (!isAccountPersistenceScope(target.scope)) throw new Error(tr("Копию можно добавить только в аккаунт"));
+  if (source.incompatible) throw new Error(tr("Задача записана в прежнем формате — сначала выгрузите её файлом"));
+  const desired = cleanSceneTitle(source.title || source.payload.scene.title);
+  const title = desired ? await target.suggestUniqueSceneTitle(desired) : '';
   const document = copyDocument({
     ...source.payload,
     scene: { ...source.payload.scene, title },
   }, 'user');
-  return target.saveScene(document, null);
+  return target.saveScene(document, null, undefined, { preserveGeneratedTitle: true });
 }
 
-// Новая scoped-схема создаётся отдельно. Пользовательских данных в прежней схеме ещё
-// нет, поэтому намеренно нет ни неявного переноса device-данных в аккаунт, ни миграции.
+// The new scoped schema is created separately. There is no user data in the earlier schema yet,
+// so there is deliberately neither an implicit transfer of device data into an account nor a
+// migration.
 const DB_NAME = 'stereometry-documents-scoped';
-/** 2 — хранилища `rejected` (список «не отправлено») и `sync` (курсор библиотеки). */
+/** 2 — the `rejected` store (the «not sent» list) and `sync` (the library cursor). */
 const DB_VERSION = 3;
 const DRAFT_KEY = 'current';
 /**
@@ -290,9 +299,9 @@ type StoredOutbox = OutboxOperation & { scope: PersistenceScope };
 type StoredRejected = RejectedOperation & { scope: PersistenceScope };
 type StoredCursor = { scope: PersistenceScope; seq: number };
 /**
- * `titleKey` — индекс уникальности, `synced` — состояние строки, подтверждённое облаком.
- * Оба поля производные и местные: в документ и в оболочку они не входят и наружу не
- * уезжают.
+ * `titleKey` — the uniqueness index, `synced` — the row state confirmed by the cloud. Both
+ * fields are derived and local: they are not part of the document or the envelope and do not
+ * leave the device.
  */
 type StoredScene = DocumentEnvelope & { scope: PersistenceScope; titleKey: string; synced?: CloudSyncPoint };
 
@@ -300,7 +309,7 @@ function toStoredScene(scope: PersistenceScope, envelope: DocumentEnvelope, sync
   return {
     ...envelope,
     scope,
-    titleKey: sceneTitleKey(envelope.title),
+    titleKey: envelope.title ? sceneTitleKey(envelope.title) : `\u0000${envelope.documentId}`,
     ...(synced === undefined ? {} : { synced }),
   };
 }
@@ -383,18 +392,18 @@ async function shelveUnreadableDraft(
 function request<T>(value: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     value.onsuccess = () => resolve(value.result);
-    value.onerror = () => reject(value.error ?? new Error('Ошибка IndexedDB'));
+    value.onerror = () => reject(value.error ?? new Error(tr("Ошибка IndexedDB")));
   });
 }
 
 /**
- * Транзакция, к концу которой можно присоединиться.
+ * A transaction whose end can be joined.
  *
- * Обработчики ставятся сразу при создании транзакции, а не после чтений: браузер
- * завершает транзакцию сам, как только у неё не осталось запросов, и обработчик,
- * поставленный после этого, не вызовется никогда. Обещание тогда не исполняется вовсе —
- * запись на диске есть, а код, который её ждёт, стоит навсегда. Поэтому создание
- * транзакции и ожидание её конца — одно действие.
+ * Handlers are installed immediately when the transaction is created, not after the reads: the
+ * browser completes a transaction by itself as soon as it has no requests left, and a handler
+ * installed after that will never be called. The promise is then never fulfilled — the record
+ * is on disk, while the code that waits for it stands forever. So creating the transaction and
+ * waiting for its end are one action.
  */
 function openTransaction(
   db: IDBDatabase,
@@ -404,16 +413,16 @@ function openTransaction(
   const tx = db.transaction(stores, mode);
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('Транзакция IndexedDB отменена'));
-    tx.onerror = () => reject(tx.error ?? new Error('Ошибка транзакции IndexedDB'));
+    tx.onabort = () => reject(tx.error ?? new Error(tr("Транзакция IndexedDB отменена")));
+    tx.onerror = () => reject(tx.error ?? new Error(tr("Ошибка транзакции IndexedDB")));
   });
   return { tx, done };
 }
 
 /**
- * В outbox достаточно последнего снимка draft: промежуточные автосохранения не являются
- * пользовательской историей. Удаление и добавление происходят в той же транзакции, что
- * и запись draft, и затрагивают только текущий account namespace.
+ * The outbox needs only the last draft snapshot: intermediate autosaves are not user history.
+ * Deletion and addition happen in the same transaction as the draft write, and touch only the
+ * current account namespace.
  */
 async function replacePendingDraftOperation(
   outbox: IDBObjectStore,
@@ -433,11 +442,13 @@ async function replacePendingDraftOperation(
   });
 }
 
-/** Отвергнутая операция запоминает название работы: список читает человек, а не машина. */
+/** A rejected operation remembers the work's title: a person reads the list, not a machine. */
 function toRejectedEntry(
   scope: PersistenceScope,
   operation: OutboxOperation,
   reason: string,
+  code?: string,
+  locale?: AppLocale,
 ): Omit<StoredRejected, 'id'> {
   return {
     scope,
@@ -446,6 +457,8 @@ function toRejectedEntry(
     revision: operation.operation === 'delete' ? null : operation.envelope.revision,
     title: operation.operation === 'delete' ? '' : operation.envelope.title,
     reason,
+    ...(code ? { code } : {}),
+    ...(locale ? { locale } : {}),
     rejectedAt: new Date().toISOString(),
   };
 }
@@ -461,7 +474,7 @@ function findRejection(
     item.operation === operation && item.documentId === documentId && item.revision === revision);
 }
 
-/** Ревизия доехала, только если облако подтвердило её именно у этого документа. */
+/** A revision has arrived only if the cloud confirmed it for exactly this document. */
 function isSyncedPoint(point: CloudSyncPoint | null, documentId: string, revision: number): boolean {
   return point !== null && point.documentId === documentId && point.revision === revision;
 }
@@ -494,7 +507,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
         try { localStorage.removeItem(OLD_LOCAL_KEY); } catch { /* storage can be unavailable */ }
         resolve(opening.result);
       };
-      opening.onerror = () => reject(opening.error ?? new Error('IndexedDB недоступна'));
+      opening.onerror = () => reject(opening.error ?? new Error(tr("IndexedDB недоступна")));
     });
     return this.database;
   }
@@ -569,9 +582,9 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const current = await request(drafts.get([this.scope, DRAFT_KEY]) as IDBRequest<StoredDraft | undefined>);
     if (current) await shelveRecovery(recovery, this.scope, current.value);
     const envelope = envelopeDocument(document);
-    // Подтверждённая точка принадлежит **строке** облачного draft, а не документу в ней:
-    // открытие другого документа заменяет содержимое той же строки одной записью с одним
-    // сдвигом `seq`. Сбросить её здесь значило бы объявить чужой правкой собственную.
+    // The confirmed point belongs to the **row** of the cloud draft, not to the document in it:
+    // opening another document replaces the content of the same row with one write and one `seq`
+    // shift. Resetting it here would declare one's own edit someone else's.
     drafts.put({ scope: this.scope, key: DRAFT_KEY, value: envelope, synced: current?.synced } satisfies StoredDraft);
     if (isAccountPersistenceScope(this.scope)) {
       await replacePendingDraftOperation(tx.objectStore('outbox'), this.scope, envelope);
@@ -608,9 +621,11 @@ export class IndexedDbSceneRepository implements SceneRepository {
     document: DocumentState,
     expectedRevision: number | null,
     overwrite?: SceneOverwriteToken,
+    /** Automatic import and recovery retain empty titles; ordinary Save requires a name. */
+    options?: { preserveGeneratedTitle: boolean },
   ): Promise<DocumentEnvelope> {
     const title = cleanSceneTitle(document.scene.title);
-    if (!title) throw new Error('Введите название сцены');
+    if (!title && !options?.preserveGeneratedTitle) throw new Error(tr("Введите название сцены"));
     const titledDocument = title === document.scene.title
       ? document
       : { ...document, scene: { ...document.scene, title } };
@@ -618,7 +633,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     const { tx, done } = openTransaction(db, ['scenes', 'outbox'], 'readwrite');
     const scenes = tx.objectStore('scenes');
     const current = await request(scenes.get([this.scope, document.documentId]) as IDBRequest<StoredScene | undefined>);
-    const match = await request(scenes.index('scopeTitleKey').get([this.scope, sceneTitleKey(title)]) as IDBRequest<StoredScene | undefined>);
+    const match = title ? await request(scenes.index('scopeTitleKey').get([this.scope, sceneTitleKey(title)]) as IDBRequest<StoredScene | undefined>) : undefined;
     if (expectedRevision !== null && (!current || current.revision !== expectedRevision)) {
       tx.abort();
       throw new RevisionConflictError();
@@ -674,16 +689,16 @@ export class IndexedDbSceneRepository implements SceneRepository {
     await done;
   }
 
-  async rejectOperation(id: number, reason: string): Promise<void> {
+  async rejectOperation(id: number, reason: string, code?: string, locale?: AppLocale): Promise<void> {
     const db = await this.open();
     const { tx, done } = openTransaction(db, ['outbox', 'rejected'], 'readwrite');
     const outbox = tx.objectStore('outbox');
     const operation = await request(outbox.get(id) as IDBRequest<StoredOutbox | undefined>);
     if (operation && operation.scope === this.scope) {
-      // Снятие с очереди и запись причины — одна транзакция: операция не должна ни
-      // исчезнуть молча, ни остаться заклинившей очередь.
+      // Taking off the queue and recording the reason are one transaction: the operation must
+      // neither vanish silently nor be left jamming the queue.
       outbox.delete(id);
-      tx.objectStore('rejected').add(toRejectedEntry(this.scope, operation, reason));
+      tx.objectStore('rejected').add(toRejectedEntry(this.scope, operation, reason, code, locale));
     }
     await done;
   }
@@ -715,8 +730,8 @@ export class IndexedDbSceneRepository implements SceneRepository {
       if (draft) await replacePendingDraftOperation(tx.objectStore('outbox'), this.scope, draft.value);
     } else {
       const scene = await request(tx.objectStore('scenes').get([this.scope, entry.documentId]) as IDBRequest<StoredScene | undefined>);
-      // Работы может уже не быть: её удалили после отказа. Тогда отправлять нечего, а
-      // запись из списка всё равно уходит — она больше ни о чём не говорит.
+      // The work may no longer exist: it was deleted after the refusal. Then there is nothing
+      // to send, and the record leaves the list anyway — it no longer says anything.
       if (scene) tx.objectStore('outbox').add({ scope: this.scope, operation: 'put', documentId: scene.documentId, envelope: fromStoredScene(scene), createdAt: new Date().toISOString() });
     }
     await done;
@@ -761,7 +776,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     await this.preserveRecovery(envelope);
   }
 
-  /** Recovery — общая полка на пять записей: удалённая ветка draft и сцены равноценны. */
+  /** Recovery is a shared shelf of five records: a deleted draft branch and a scene are equal. */
   private async preserveRecovery(envelope: DocumentEnvelope): Promise<void> {
     const db = await this.open();
     const { tx, done } = openTransaction(db, 'recovery', 'readwrite');
@@ -881,7 +896,7 @@ export function createSceneRepository(scope: PersistenceScope): SceneRepository 
   return new IndexedDbSceneRepository(scope);
 }
 
-/** Детерминированный адаптер того же контракта для unit-тестов lifecycle и ошибок квоты. */
+/** A deterministic adapter of the same contract for unit tests of the lifecycle and quota errors. */
 interface MemoryNamespace {
   draft: DocumentEnvelope | null;
   draftHistory: DraftHistoryRecord | null;
@@ -919,7 +934,7 @@ export class MemorySceneRepository implements SceneRepository {
     private readonly namespaces = new Map<PersistenceScope, MemoryNamespace>(),
   ) {}
 
-  /** Другой scope того же устройства — для проверки изоляции аккаунтов. */
+  /** Another scope of the same device — for checking account isolation. */
   inScope(scope: PersistenceScope): MemorySceneRepository {
     return new MemorySceneRepository(this.options, scope, this.namespaces);
   }
@@ -969,8 +984,8 @@ export class MemorySceneRepository implements SceneRepository {
     this.writable();
     if (this.data.draft) this.shelve(this.data.draft);
     this.data.draft = envelopeDocument(document);
-    // `draftSynced` описывает строку облачного draft, а её замена содержимым другого
-    // документа — обычная запись в ту же строку; сбрасывать подтверждение нечему.
+    // `draftSynced` describes the row of the cloud draft, and replacing it with another
+    // document's content is an ordinary write to the same row; there is nothing to reset.
     if (isAccountPersistenceScope(this.scope)) {
       this.data.outbox = this.data.outbox.filter((operation) => operation.operation !== 'put-draft');
       this.enqueue({ operation: 'put-draft', documentId: this.data.draft.documentId, envelope: this.data.draft, createdAt: this.data.draft.updatedAt });
@@ -994,17 +1009,19 @@ export class MemorySceneRepository implements SceneRepository {
     document: DocumentState,
     expectedRevision: number | null,
     overwrite?: SceneOverwriteToken,
+    /** Automatic import and recovery retain empty titles; ordinary Save requires a name. */
+    options?: { preserveGeneratedTitle: boolean },
   ): Promise<DocumentEnvelope> {
     this.writable();
     const title = cleanSceneTitle(document.scene.title);
-    if (!title) throw new Error('Введите название сцены');
+    if (!title && !options?.preserveGeneratedTitle) throw new Error(tr("Введите название сцены"));
     const titledDocument = title === document.scene.title
       ? document
       : { ...document, scene: { ...document.scene, title } };
     const current = this.data.scenes.get(document.documentId);
     if (expectedRevision !== null && (!current || current.revision !== expectedRevision)) throw new RevisionConflictError();
     const match = [...this.data.scenes.values()].find(
-      (item) => item.documentId !== document.documentId && sceneTitleKey(item.title) === sceneTitleKey(title),
+      (item) => Boolean(title) && item.documentId !== document.documentId && sceneTitleKey(item.title) === sceneTitleKey(title),
     );
     if (match) {
       if (!overwrite || overwrite.documentId !== match.documentId || overwrite.revision !== match.revision) {
@@ -1044,7 +1061,7 @@ export class MemorySceneRepository implements SceneRepository {
   async markOperationFailed(id: number, error: string): Promise<void> {
     this.data.outbox = this.data.outbox.map((item) => item.id === id ? { ...item, lastError: error } : item);
   }
-  async rejectOperation(id: number, reason: string): Promise<void> {
+  async rejectOperation(id: number, reason: string, code?: string, locale?: AppLocale): Promise<void> {
     const operation = this.data.outbox.find((item) => item.id === id);
     if (!operation) return;
     this.data.outbox = this.data.outbox.filter((item) => item.id !== id);
@@ -1055,6 +1072,8 @@ export class MemorySceneRepository implements SceneRepository {
       revision: operation.operation === 'delete' ? null : operation.envelope.revision,
       title: operation.operation === 'delete' ? '' : operation.envelope.title,
       reason,
+      ...(code ? { code } : {}),
+      ...(locale ? { locale } : {}),
       rejectedAt: new Date().toISOString(),
     }];
   }

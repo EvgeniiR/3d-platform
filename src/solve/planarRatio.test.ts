@@ -67,7 +67,7 @@ const lengthRatio = (u: V3, k: V3, v: V3): Rad => {
 const titles = (derivation: PlanarDerivation): string[] => derivation.steps.map((step) => step.title);
 
 describe('the textbook examples', () => {
-  it('§7 пр. 5: parallelogram BPC₁D₁, then the hourglass in ABCD gives BK : KC = 2 : 1', () => {
+  it('§7, example 5: parallelogram BPC₁D₁, then the hourglass in ABCD gives BK : KC = 2 : 1', () => {
     const w = world('cube', { a: '4' }, [{ name: 'M', a: 'C', b: 'D' }]);
     const by = (name: string) => w.points.find((p) => p.name === name)!;
     const [A, B, C, D, C1, D1, M] = ['A', 'B', 'C', 'D', 'C1', 'D1', 'M'].map(by);
@@ -90,7 +90,7 @@ describe('the textbook examples', () => {
     expect(derivation.steps[1].lines).toContain('BP=D_{1}C_{1}=CD=2\\,CM');
   });
 
-  describe('§8 пр. 4: BK : KD₁ = 2 : 1 in a 4 × 3 × 5 box', () => {
+  describe('§8, example 4: BK : KD₁ = 2 : 1 in a 4 × 3 × 5 box', () => {
     const w = world('box', { a: '4', b: '3', c: '5' }, []);
     const by = (name: string) => w.points.find((p) => p.name === name)!;
     const [A, B, C, D, A1, B1, C1, D1] = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'].map(by);
@@ -176,7 +176,7 @@ describe('the textbook examples', () => {
     expect(derivation.shape).toEqual(['lemma', 'lemma', 'lemma']);
   });
 
-  it('§10 пр. 1: two midlines and the hourglass give AK : KC = 1 : 2', () => {
+  it('§10, example 1: two midlines and the hourglass give AK : KC = 1 : 2', () => {
     const w = world('tetrahedron', { a: '6' }, [{ name: 'N', a: 'B', b: 'D' }, { name: 'M', a: 'B', b: 'C' }]);
     const by = (name: string) => w.points.find((p) => p.name === name)!;
     const [A, B, C, D, N, M] = ['A', 'B', 'C', 'D', 'N', 'M'].map(by);
@@ -208,7 +208,7 @@ describe('the textbook examples', () => {
     }
   });
 
-  it('§8 пр. 5 after the projection: CM extended to AK′, «пирамида», midline and the equation 3x = y + x/2', () => {
+  it('§8, example 5 after the projection: CM extended to AK′, “pyramid”, midline and the equation 3x = y + x/2', () => {
     // The face ABC with the images of the projection along BL: D′ with CB = BD′, K′ the midpoint of BD′, and P′
     // on AK′ with BP′ ∥ CM.
     const [A, B, C] = [point('A', v3int(0, 0, 0)), point('B', v3int(6, 0, 0)), point('C', v3int(0, 6, 0))];

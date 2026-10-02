@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /** Pure display geometry shared by sketch rendering, picking, marquee and fit. */
 
 import type { Sketch, SketchCircle, SketchLabelPlacement, SketchLine } from '../model/types';
@@ -290,7 +291,7 @@ export function sketchDisplayBounds(sketch: Sketch): SketchRect | null {
       bounds = includeRect(bounds, expandedSketchRect(pointRect([label.x, label.y]), SKETCH_UNIT * 0.42));
       bounds = includeRect(bounds, sketchTextBounds(
         [label.x + SKETCH_UNIT * 0.65, label.y],
-        'надпись…',
+        tr("надпись…"),
         SKETCH_UNIT * 0.85,
       ));
     } else {

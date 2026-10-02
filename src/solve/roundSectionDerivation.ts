@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /** Displayed radius and area arguments for the existing exact round sections. */
 import type { MeasureScale } from '../math/dimension';
 import { coordinateSymbols } from './dimensions';
@@ -31,16 +32,16 @@ export function roundSectionPlaneStep(plane: Plane, selected: readonly Pt[], sca
   const axis = coordinateAxis(normal);
   const axisLabel = axis ? coordinateSymbols(scale)[(['x', 'y', 'z'] as const).indexOf(axis)] : null;
   if (axis) return {
-    id: 'body-section-plane', title: 'Плоскость сечения',
+    id: 'body-section-plane', title: tr("Плоскость сечения"),
     lines: [`\\alpha:\\quad ${equation}`],
-    note: `Все три неколлинеарные точки имеют одну и ту же координату ${axisLabel}, поэтому задают эту плоскость. Она перпендикулярна оси ${axisLabel}.`,
+    note: tr("Все три неколлинеарные точки имеют одну и ту же координату {{0}}, поэтому задают эту плоскость. Она перпендикулярна оси {{1}}.", [axisLabel, axisLabel]),
     cues: [{ kind: 'plane', plane, color: 'a', label: 'α' }],
   };
   const names = selected.map(point => escapeName(point.name));
   const cross = `\\overrightarrow{${names[0]}${names[1]}}\\times\\overrightarrow{${names[0]}${names[2]}}`;
   return {
-    id: 'body-section-plane', title: 'Плоскость сечения',
-    note: `Нормаль получаем из векторного произведения ${selected[0].name}${selected[1].name} и ${selected[0].name}${selected[2].name}, сокращая общий ненулевой множитель. В уравнение плоскости с этой нормалью подставляем координаты первой точки; две остальные точки также удовлетворяют полученному уравнению.`,
+    id: 'body-section-plane', title: tr("Плоскость сечения"),
+    note: tr("Нормаль получаем из векторного произведения {{0}}{{1}} и {{2}}{{3}}, сокращая общий ненулевой множитель. В уравнение плоскости с этой нормалью подставляем координаты первой точки; две остальные точки также удовлетворяют полученному уравнению.", [selected[0].name, selected[1].name, selected[0].name, selected[2].name]),
     cues: [{ kind: 'plane', plane, color: 'a', label: 'α' }],
     // Keep the semantic cross-product expression visible for arbitrary orientations.
     lines: [`\\vec n\\parallel ${cross}`, `\\vec n=${vecToTex(normal)}`, `\\alpha:\\quad ${equation}`],
@@ -68,7 +69,7 @@ export function roundCircleRadiusSteps(
     const distanceSq = vLenSq(vSub(body.center, center));
     const distance = rootValue(distanceSq);
     return [{
-      id: 'body-section-distance', title: 'Расстояние от центра шара до плоскости',
+      id: 'body-section-distance', title: tr("Расстояние от центра шара до плоскости"),
       lines: coordinate ? [
         `\\vec c=${vecToTex(body.center)}`, `${centerTex}${vecToTex(center)}`,
         `d=|${factorTex(body.center[coordinate])}-${factorTex(center[coordinate])}|=${lengthAnswer(distance)}`,
@@ -81,16 +82,16 @@ export function roundCircleRadiusSteps(
         `d=${lengthAnswer(distance)}`,
       ],
       note: coordinate
-        ? `Плоскость α перпендикулярна оси ${coordinateLabel}. Поэтому основание перпендикуляра ${displayName(centerName)} сохраняет две другие координаты центра шара, а его координата ${coordinateLabel} равна значению в уравнении α. Расстояние d — модуль разности этих координат. При d = 0 центры совпадают.`
-        : `Здесь c — радиус-вектор центра шара, а k — правая часть найденного уравнения плоскости. ${displayName(centerName)} — основание перпендикуляра из центра шара на α: его координаты получаются из c − n(n·c − k)/|n|². Поэтому это центр круга сечения. Если d = 0, он совпадает с центром шара.`,
+        ? tr("Плоскость α перпендикулярна оси {{0}}. Поэтому основание перпендикуляра {{1}} сохраняет две другие координаты центра шара, а его координата {{2}} равна значению в уравнении α. Расстояние d — модуль разности этих координат. При d = 0 центры совпадают.", [coordinateLabel, displayName(centerName), coordinateLabel])
+        : tr("Здесь c — радиус-вектор центра шара, а k — правая часть найденного уравнения плоскости. {{0}} — основание перпендикуляра из центра шара на α: его координаты получаются из c − n(n·c − k)/|n|². Поэтому это центр круга сечения. Если d = 0, он совпадает с центром шара.", [displayName(centerName)]),
       cues: [planeCue, centerCue, { kind: 'segment', from: body.center, to: center, color: 'aux', label: 'd' }],
     }, {
-      id: 'body-section-circle', title: radIsZero(distanceSq) ? 'Большой круг' : 'Радиус сечения по теореме Пифагора',
+      id: 'body-section-circle', title: radIsZero(distanceSq) ? tr("Большой круг") : tr("Радиус сечения по теореме Пифагора"),
       lines: radIsZero(distanceSq) ? [`R=r=${lengthAnswer(bodyRadius)}`]
         : ['R^2=r^2-d^2', `R^2=${radToTex(body.radiusSq)}-${valueInContextTex(distanceSq, 'subtrahend')}=${radToTex(radiusSq)}`, `R=${lengthAnswer(radius)}`],
       note: radIsZero(distanceSq)
-        ? 'Расстояние d = 0: плоскость проходит через центр шара. Её сечение — большой круг с тем же центром и радиусом r.'
-        : 'Соединим любую точку окружности с центром шара и с основанием перпендикуляра. Так как d > 0, получаем невырожденный прямоугольный треугольник: гипотенуза r, катеты d и R.',
+        ? tr("Расстояние d = 0: плоскость проходит через центр шара. Её сечение — большой круг с тем же центром и радиусом r.")
+        : tr("Соединим любую точку окружности с центром шара и с основанием перпендикуляра. Так как d > 0, получаем невырожденный прямоугольный треугольник: гипотенуза r, катеты d и R."),
       cues: [planeCue, centerCue],
     }];
   }
@@ -104,7 +105,7 @@ export function roundCircleRadiusSteps(
   const h = rootValue(vLenSq(axis));
   const remaining = rootValue(vLenSq(vSub(far, center)));
   const location: SolutionStep = {
-    id: 'body-section-axis-intersection', title: 'Положение сечения на оси',
+    id: 'body-section-axis-intersection', title: tr("Положение сечения на оси"),
     lines: coordinate ? [
       `${coordinateLabel}_{b}=${radToTex(body.base[coordinate])},\\quad ${coordinateLabel}_{f}=${radToTex(far[coordinate])}`,
       `t=\\dfrac{${factorTex(center[coordinate])}-${factorTex(body.base[coordinate])}}{${factorTex(far[coordinate])}-${factorTex(body.base[coordinate])}}=${radToTex(t)}`,
@@ -116,33 +117,33 @@ export function roundCircleRadiusSteps(
       `${centerTex}${vecToTex(center)}`,
     ],
     note: coordinate
-      ? `Индексы b и f относятся к центру нижнего основания и ${body.kind === 'cone' ? 'вершине' : 'центру верхнего основания'}. Ось тела параллельна координатной оси ${coordinateLabel}, поэтому перпендикулярна α. Точка ${displayName(centerName)} имеет две неизменные координаты оси и координату ${coordinateLabel} из уравнения α. Доля t равна отношению направленных разностей координат: от нижнего центра до сечения и от нижнего до верхнего конца оси. Значение 0 ≤ t ≤ 1 подтверждает положение внутри тела.`
-      : `b и f — радиус-векторы центра нижнего основания и ${body.kind === 'cone' ? 'вершины' : 'центра верхнего основания'}. Направление оси параллельно нормали n, поэтому α перпендикулярна оси. Подставляем прямую ${coordinateSymbols(scale)[0]} = b + t(f − b) в уравнение α: t = (k − n·b)/(n·(f − b)). Полученная точка ${displayName(centerName)} — центр сечения; 0 ≤ t ≤ 1 подтверждает положение внутри тела.`,
+      ? tr("b и f обозначают нижний центр и {{0}}. Ось параллельна {{1}} и перпендикулярна α. У центра {{2}} две координаты постоянны, а {{3}} задана уравнением α. Доля t — отношение направленных разностей координат от b до сечения и от b до f. Неравенство 0 ≤ t ≤ 1 подтверждает положение внутри тела.", [body.kind === 'cone' ? tr("вершину") : tr("центр верхнего основания"), coordinateLabel, displayName(centerName), coordinateLabel])
+      : tr("b и f — радиус-векторы центра нижнего основания и {{0}}. Направление оси параллельно нормали n, поэтому α перпендикулярна оси. Подставляем прямую {{1}} = b + t(f − b) в уравнение α: t = (k − n·b)/(n·(f − b)). Полученная точка {{2}} — центр сечения; 0 ≤ t ≤ 1 подтверждает положение внутри тела.", [body.kind === 'cone' ? tr("вершины") : tr("центра верхнего основания"), coordinateSymbols(scale)[0], displayName(centerName)]),
     cues: [planeCue, centerCue, { kind: 'segment', from: body.base, to: far, color: 'aux' }],
   };
   if (body.kind === 'cylinder') {
     const atBase = radIsZero(t), atTop = radIsZero(ratio);
     return [location, {
-      id: 'body-section-circle', title: atBase || atTop ? 'Сечение совпадает с основанием' : 'Радиус параллельного сечения',
+      id: 'body-section-circle', title: atBase || atTop ? tr("Сечение совпадает с основанием") : tr("Радиус параллельного сечения"),
       lines: [`R = r = ${lengthAnswer(bodyRadius)}`],
       note: atBase || atTop
-        ? `При t = ${atBase ? '0' : '1'} плоскость сечения совпадает с плоскостью ${atBase ? 'нижнего' : 'верхнего'} основания. Само сечение — это основание цилиндра, поэтому его радиус равен r.`
-        : 'При 0 < t < 1 плоскость сечения строго между основаниями и параллельна им. Такое сечение прямого кругового цилиндра равно основанию.',
+        ? tr("При t = {{0}} плоскость сечения совпадает с плоскостью {{1}} основания. Само сечение — это основание цилиндра, поэтому его радиус равен r.", [atBase ? '0' : '1', atBase ? tr("нижнего") : tr("верхнего")])
+        : tr("При 0 < t < 1 плоскость сечения строго между основаниями и параллельна им. Такое сечение прямого кругового цилиндра равно основанию."),
       cues: [planeCue, centerCue],
     }];
   }
   const baseSection = radIsZero(t);
   return [location, {
-    id: 'body-section-circle', title: baseSection ? 'Сечение совпадает с основанием' : 'Радиус сечения из подобия',
+    id: 'body-section-circle', title: baseSection ? tr("Сечение совпадает с основанием") : tr("Радиус сечения из подобия"),
     lines: baseSection ? [`R=r=${lengthAnswer(bodyRadius)}`] : [
-      `h=${lengthAnswer(h)}`, `h_{\\text{мал}}=(1-t)h=${lengthAnswer(remaining)}`,
-      `\\dfrac{R}{r}=\\dfrac{h_{\\text{мал}}}{h}=1-t=${radToTex(ratio)}`,
+      `h=${lengthAnswer(h)}`, `h_1=(1-t)h=${lengthAnswer(remaining)}`,
+      `\\dfrac{R}{r}=\\dfrac{h_1}{h}=1-t=${radToTex(ratio)}`,
       `R^2=${valueInContextTex(body.radiusSq, 'factor')}\\cdot ${valueInContextTex(ratio, 'power-base')}^2=${radToTex(radiusSq)}`,
       `R=${lengthAnswer(radius)}`,
     ],
-    note: baseSection ? 'При t = 0 плоскость сечения является плоскостью основания, поэтому высота конуса для площади этого сечения не нужна.'
-      : 'Проведём осевую плоскость через радиус сечения. В ней радиусы основания и сечения параллельны, а ось перпендикулярна обоим. Прямоугольные треугольники с общей вершиной конуса подобны по двум углам. Поэтому радиусы относятся как высоты малого и исходного конусов; h малого конуса — расстояние от вершины до плоскости сечения.',
-    cues: [planeCue, centerCue, { kind: 'segment', from: center, to: far, color: 'aux', label: 'h мал.' }],
+    note: baseSection ? tr("При t = 0 плоскость сечения является плоскостью основания, поэтому высота конуса для площади этого сечения не нужна.")
+      : tr("В осевой плоскости радиусы основания и сечения параллельны и перпендикулярны оси. Прямоугольные треугольники с общей вершиной подобны по двум углам, поэтому радиусы относятся как высоты малого и исходного конусов. Высота h₁ — расстояние от вершины до плоскости сечения."),
+    cues: [planeCue, centerCue, { kind: 'segment', from: center, to: far, color: 'aux', label: 'h₁' }],
   }];
 }
 

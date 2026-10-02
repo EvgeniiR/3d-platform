@@ -3,12 +3,12 @@ import { expect, test } from './fixtures';
 import { clickScene, openFigureRoute, openObjectCatalog, SPOT, waitForScene } from './helpers';
 
 /**
- * Сплошная проверка целей.
+ * A sweeping check of the targets.
  *
- * Раньше её проходил только инспектор отрезка, а мельче 40 px оказывались как раз
- * те элементы, которыми пользуются постоянно: кнопки верхней панели, переключатели,
- * сворачивание колонки, удаление точки. Проверять по одному разделу — значит
- * гарантировать ровно этот раздел.
+ * Before, only the segment inspector passed it, while the elements below 40 px were exactly
+ * the ones used constantly: the top-bar buttons, the toggles,
+ * column collapsing, point deletion. Checking one section at a time means
+ * guaranteeing exactly that section.
  */
 
 interface Target {
@@ -20,9 +20,9 @@ interface Target {
 }
 
 /**
- * Эффективный прямоугольник цели: объединение самого элемента и его прозрачного
- * расширения `::after`. Именно он ловит указатель, а не то, насколько крупно
- * элемент нарисован.
+ * The effective rectangle of a target: the union of the element itself and its transparent
+ * `::after` extension. It is what catches the pointer, not how large
+ * the element is drawn.
  */
 async function targets(page: Page): Promise<Target[]> {
   return page.evaluate(() => {
@@ -30,7 +30,7 @@ async function targets(page: Page): Promise<Target[]> {
       'button:not(:disabled)',
       'input:not(:disabled)',
       'select:not(:disabled)',
-      // Сам чекбокс переключателя скрыт оформлением: нажатие ловит его подпись.
+      // The toggle's checkbox itself is hidden by the styling: the press is caught by its label.
       'label.switch',
       'a[href]',
     ].join(', ');
@@ -38,13 +38,13 @@ async function targets(page: Page): Promise<Target[]> {
 
     for (const element of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
       const box = element.getBoundingClientRect();
-      // Скрытые чекбоксы переключателей ловят нажатие через свой <label>.
+      // The hidden toggle checkboxes catch the press through their <label>.
       if (box.width === 0 || box.height === 0) continue;
       if (element.matches('.switch input')) continue;
       if (element.closest('[aria-hidden="true"]')) continue;
 
-      // Элемент, уехавший за край прокручиваемой колонки, геометрически остаётся на
-      // странице, но нажать по нему нельзя. Спрашиваем у браузера, кто там на самом деле.
+      // An element that moved off the edge of a scrollable column geometrically stays on
+      // the page, but cannot be pressed. Ask the browser who is really there.
       const atCenter = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       if (!atCenter || (!element.contains(atCenter) && !atCenter.contains(element))) continue;
 
@@ -68,7 +68,7 @@ async function targets(page: Page): Promise<Target[]> {
   });
 }
 
-/** Насколько две зоны перекрываются — в долях меньшей из них. */
+/** How much two zones overlap — as a fraction of the smaller one. */
 function overlapRatio(a: Target, b: Target): number {
   const width = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
   const height = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
@@ -109,7 +109,7 @@ const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] =
   [
     // The section inspector carries a slider, which a browser draws with no ::after to
     // enlarge — its height is its target — and three buttons around it. The plane is
-    // moved once, so «Вернуть» is enabled and counted too.
+    // moved once, so “Reset” is enabled and counted too.
     'открытый инспектор сечения с параллельным переносом',
     async (page) => {
       await openFigureRoute(page, 'add');
@@ -144,7 +144,7 @@ const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] =
 ];
 
 for (const [name, prepare, minimumCount = 10] of states) {
-  test(`цели не мельче зоны касания: ${name}`, async ({ page }) => {
+  test(`targets are no smaller than the touch zone: ${name}`, async ({ page }) => {
     await prepare(page);
     const target = await minimumTarget(page);
     const found = await targets(page);
@@ -156,7 +156,7 @@ for (const [name, prepare, minimumCount = 10] of states) {
 }
 
 for (const [name, prepare] of states) {
-  test(`зоны касания не отбирают нажатия друг у друга: ${name}`, async ({ page }) => {
+  test(`touch zones do not take presses from each other: ${name}`, async ({ page }) => {
     await prepare(page);
     const found = await targets(page);
     const collisions: string[] = [];

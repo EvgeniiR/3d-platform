@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import type { TaskKind } from '../solve/types';
 import { getTaskSpec, slotHasValue } from '../solve/types';
 import type { AppState } from './store';
@@ -23,8 +24,8 @@ export function taskReplacementConfirmation(
 ): TaskReplacementConfirmation | null {
   if (!hasMeaningfulTaskWork(state)) return null;
   return {
-    title: 'Изменить тип задачи?',
-    consequence: `Условие и заполненные данные будут заменены шаблоном «${getTaskSpec(kind).title}». Фигура и построения останутся без изменений.`,
-    confirmLabel: 'Создать новый шаблон',
+    title: tr("Изменить тип задачи?"),
+    consequence: tr("Условие и заполненные данные будут заменены шаблоном «{{0}}». Фигура и построения останутся без изменений.", [getTaskSpec(kind).title]),
+    confirmLabel: tr("Создать новый шаблон"),
   };
 }

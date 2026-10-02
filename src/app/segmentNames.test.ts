@@ -4,8 +4,8 @@
  * `lineEndsForDisplay` gave the statement one name for a line whichever way the click met
  * it (`src/tasks/statementNames.test.ts`), but the strip under the drawing kept calling a
  * *drawn* segment by the order its two ends happen to be stored in — the order the pencil
- * went. So a segment drawn from C to A read «Выбран отрезок CA» under a sentence that
- * called the same line AC, and «Прямая AC» in the list the statement editor offers.
+ * went. So a segment drawn from C to A read “Segment CA is selected” under a sentence that
+ * called the same line AC, and “Line AC” in the list the statement editor offers.
  *
  * The sweep is over the parameter the defect lived in: every pair of points that can carry
  * a segment, drawn both ways round, and points whose names run against the order they were
@@ -39,7 +39,7 @@ const cube = (): AppState => createInitialState();
 
 /**
  * A cube plus two constructed points whose names run against the order they were built in:
- * M is built first and K second, so «по порядку создания» and «по имени» disagree, and a
+ * M is built first and K second, so “by creation order” and “by name” disagree, and a
  * segment drawn between them tells the two rules apart.
  */
 function withBuiltPoints(): AppState {
@@ -186,31 +186,31 @@ function definitionNames(scene: Scene, a: string, b: string): { where: string; n
   const [c, d] = others;
   const face = faces[0].ids;
   return [
-    { where: 'определение середины', name: say({ kind: 'midpoint', a, b }).replace('середина ', '') },
+    { where: 'midpoint definition', name: say({ kind: 'midpoint', a, b }).replace('середина ', '') },
     {
-      where: 'определение точки в отношении',
+      where: 'ratio-point definition',
       name: say({ kind: 'ratio', a, b, m: '1', n: '3' })
         .replace(/^на (?:ребре|отрезке) /, '').replace(/,.*$/, ''),
     },
     {
-      where: 'определение точки на прямой',
+      where: 'on-line point definition',
       name: say({ kind: 'on-line', a, b, t: '1/3' }).replace(/^на прямой /, '').replace(/,.*$/, ''),
     },
     {
-      where: 'определение пересечения прямых',
+      where: 'line-intersection definition',
       name: say({ kind: 'cross-lines', a, b, c, d }).replace(/^пересечение /, '').replace(/ и .*$/, ''),
     },
     {
-      where: 'определение пересечения прямых, вторая из них',
+      where: 'line-intersection definition, the second of them',
       name: say({ kind: 'cross-lines', a: c, b: d, c: a, d: b }).replace(/^.* и /, ''),
     },
     {
-      where: 'определение пересечения с плоскостью',
+      where: 'line-plane intersection definition',
       name: say({ kind: 'cross-plane', a, b, refs: face })
         .replace(/^пересечение /, '').replace(/ с плоскостью.*$/, ''),
     },
     {
-      where: 'определение проекции на прямую',
+      where: 'projection-on-line definition',
       name: say({ kind: 'foot-line', point: c, a, b }).replace(/^проекция .* на прямую /, ''),
     },
   ];
@@ -238,11 +238,11 @@ function surfaceNames(state: AppState, a: string, b: string): { where: string; n
   const heading = describeSelection(state.scene, facesOf(state), selection);
   if (!heading) throw new Error('a line on the drawing must have a heading');
   const surfaces = [
-    { where: 'строка состояния', name: description.label.replace(/^(отрезок|ребро) /, '') },
-    { where: 'заголовок меню и инспектора', name: heading.replace(/^(Отрезок|Ребро) /, '') },
-    { where: 'токен условия', name: resolveStatementReference(state, { kind: 'line', a, b }).text },
+    { where: 'status line', name: description.label.replace(/^(отрезок|ребро) /, '') },
+    { where: 'menu and inspector heading', name: heading.replace(/^(Отрезок|Ребро) /, '') },
+    { where: 'statement token', name: resolveStatementReference(state, { kind: 'line', a, b }).text },
     {
-      where: 'условие обычным текстом',
+      where: 'statement as plain text',
       name: statementText(
         run(state, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-segment', ids: [a, b] }),
       ).replace(/^.*прямыми /, '').replace(/ и .*$/s, ''),
@@ -250,14 +250,14 @@ function surfaceNames(state: AppState, a: string, b: string): { where: string; n
     ...definitionNames(state.scene, a, b),
   ];
   if (!isSegment) return surfaces;
-  // Hiding and deleting speak about the object they take away, and a построение is the only
+  // Hiding and deleting speak about the object they take away, and a construction is the only
   // kind of line that can be hidden or deleted at all.
   const hidden = run(state, { type: 'set-object-hidden', object: { kind: 'segment', id }, hidden: true });
   const removed = run(state, { type: 'remove-segment', id });
   return [
     ...surfaces,
-    { where: 'сообщение о скрытии', name: (hidden.message?.text ?? '').replace('Отрезок ', '').replace(' скрыт', '') },
-    { where: 'сообщение об удалении', name: (removed.message?.text ?? '').replace('Отрезок ', '').replace(' удалён', '') },
+    { where: 'hide message', name: (hidden.message?.text ?? '').replace('Отрезок ', '').replace(' скрыт', '') },
+    { where: 'removal message', name: (removed.message?.text ?? '').replace('Отрезок ', '').replace(' удалён', '') },
   ];
 }
 
@@ -379,15 +379,15 @@ function objectPhrases(state: AppState, a: string, b: string): { where: string; 
   return [
     // «Выбран отрезок AC» — the gender of the noun is in there too, and «прямая» does not
     // share it with the other two.
-    { where: 'строка состояния', text: strip.message.replace(/ — .*$/s, '') },
-    { where: 'заголовок меню и инспектора', text: heading },
-    { where: 'подпись «Скрыть»', text: labelOf('hidden') },
-    { where: 'подпись толщины', text: labelOf('bold') },
-    { where: 'подпись «Удалить»', text: labelOf('remove-segment') },
-    { where: 'сообщение о скрытии', text: hidden.message?.text ?? '' },
-    { where: 'сообщение о показе', text: shown.message?.text ?? '' },
-    { where: 'сообщение об удалении', text: removed.message?.text ?? '' },
-    { where: 'правило строки каталога и переключателя', text: lineLabel(state.scene, segment) },
+    { where: 'status line', text: strip.message.replace(/ — .*$/s, '') },
+    { where: 'menu and inspector heading', text: heading },
+    { where: 'label of «Скрыть»', text: labelOf('hidden') },
+    { where: 'thickness label', text: labelOf('bold') },
+    { where: 'label of «Удалить»', text: labelOf('remove-segment') },
+    { where: 'hide message', text: hidden.message?.text ?? '' },
+    { where: 'show message', text: shown.message?.text ?? '' },
+    { where: 'removal message', text: removed.message?.text ?? '' },
+    { where: 'catalogue row and switch rule', text: lineLabel(state.scene, segment) },
   ];
 }
 
@@ -514,7 +514,7 @@ describe('the name of a vector is its direction', () => {
 
 describe('the statement is left talking about the undirected line', () => {
   /**
-   * A field of a task stands for a прямая and no field stands for a vector (`twoPointLine`,
+   * A field of a task stands for a «прямая» and no field stands for a vector (`twoPointLine`,
    * `src/solve/types.ts`), so a vector put into one is the line it lies on. The token, the
    * plain-text export and the object list of the statement editor therefore keep the
    * canonical name and never learn the word «вектор» — dressing the object up must not move
@@ -619,10 +619,10 @@ function edgePhrases(state: AppState, selection: SceneObjectSelection): { where:
   const heading = describeSelection(state.scene, faces, selection);
   if (!heading) throw new Error('an edge on the drawing must have a heading');
   return [
-    { where: 'строка состояния', text: strip.message.replace(/ — .*$/s, '') },
-    { where: 'заголовок меню и инспектора', text: heading },
-    { where: 'подпись толщины', text: bold.label },
-    { where: 'правило строки каталога', text: lineLabel(state.scene, edgeLine(selection.pointIds, style)) },
+    { where: 'status line', text: strip.message.replace(/ — .*$/s, '') },
+    { where: 'menu and inspector heading', text: heading },
+    { where: 'thickness label', text: bold.label },
+    { where: 'catalogue row rule', text: lineLabel(state.scene, edgeLine(selection.pointIds, style)) },
   ];
 }
 

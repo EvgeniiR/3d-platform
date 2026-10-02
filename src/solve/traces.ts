@@ -1,5 +1,7 @@
+import { sectionCoordinateSteps } from './sectionCoordinates';
+import { tr } from '../i18n/messages';
 /**
- * The trace method («Метод следов»): the section of a polyhedron built the way it is
+ * The trace method (“Trace method”): the section of a polyhedron built the way it is
  * built at the board, one face plane at a time.
  *
  * The cutting plane α is the task's plane field: three points, or points and the lines or
@@ -43,14 +45,14 @@
 
 import { crossLines, crossPlane } from '../geometry/cross';
 import { polygonName } from '../geometry/polygonKind';
-import { crossSection, planeFromPoints, type Plane } from '../geometry/section';
+import { crossSection, planeFromPoints, polygonArea, type Plane } from '../geometry/section';
 import { displayName, escapeName, lengthAnswer, plainName, radToPlain, radToTex, vecToTex } from '../math/format';
 import { RAD_ONE, radAbs, radDiv, radEq, radIsZero, radSign, radSub } from '../math/rad';
 import { type V3, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { faceRefsForDisplay } from '../model/scene';
 import { parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
 import { namedPlane, planeLabel, sectionInNamedOrder } from './planeNames';
-import { labelPolygon, lengthDerivation, nameLabel, polygonAreaLines, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, sectionAreaNote, vectorTex, type PolygonLabel } from './helpers';
+import { labelPolygon, lengthDerivation, nameLabel, polygonAreaSteps, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, vectorTex, type PolygonLabel } from './helpers';
 import { divisionRatio, meetingDistance, meetingPointName, segmentMeetsPlane } from './segmentPlane';
 import { constructedSection, sectionKindSteps } from './sectionKind';
 import { carrierName, type CarrierRef, type KnownPoint, type PointHow } from './planarRatio';
@@ -64,18 +66,18 @@ import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './metho
 import { FIGURE_TARGET, getTaskSpec, NOTE_BUDGET, usesBodyFormulas, type Cue, type GivenPlane, type Pt, type Solution, type SolutionStep, type SolveOutcome, type StepView, type TaskKind } from './types';
 
 /** The refusals a caller can recognise (the sweep in `traces.test.ts` tells them apart). */
-export const TRACE_NO_START = 'Ни одна пара из точек';
-export const TRACE_STUCK = 'След на грани';
-export const TRACE_INEXPRESSIBLE = 'Точку пересечения следа с прямой ребра не удалось выразить точно';
+export const TRACE_NO_START = tr("Ни одна пара из точек");
+export const TRACE_STUCK = tr("След на грани");
+export const TRACE_INEXPRESSIBLE = tr("Точку пересечения следа с прямой ребра не удалось выразить точно");
 /** The start refusal of a plane given by parallelism: its through points alone may not share a face. */
-export const TRACE_NO_PARALLEL_START = 'Методу следов не с чего начать';
-const CHOOSE_OTHER = 'Выберите геометрический или координатно-векторный метод.';
+export const TRACE_NO_PARALLEL_START = tr("Методу следов не с чего начать");
+const CHOOSE_OTHER = tr("Выберите геометрический или координатно-векторный метод.");
 /** The geometric method argues from three points only, so a plane given by parallelism has one alternative. */
-const CHOOSE_COORDINATE = 'Выберите координатно-векторный метод.';
+const CHOOSE_COORDINATE = tr("Выберите координатно-векторный метод.");
 /** A defect of the construction, never shown as a step: the drawing would claim what the model denies (D-069). */
-const MISMATCH_TEXT = 'Построение методом следов не совпало с точным сечением.';
+const MISMATCH_TEXT = tr("Построение методом следов не совпало с точным сечением.");
 const MISMATCH = `${MISMATCH_TEXT} ${CHOOSE_OTHER}`;
-const INEXPRESSIBLE = `${TRACE_INEXPRESSIBLE} в поддерживаемых радикалах. Выберите координатно-векторный метод.`;
+const INEXPRESSIBLE = tr("{{0}} в поддерживаемых радикалах. Выберите координатно-векторный метод.", [TRACE_INEXPRESSIBLE]);
 
 const NAME_ORDER = new Intl.Collator('ru-RU', { numeric: true, sensitivity: 'base' });
 /** Auxiliary trace points: one family, its base letter chosen so that the family starts at the bare letter. */
@@ -268,7 +270,7 @@ function readFaces(input: SolveInput, faces: readonly V3[][], chooseOther: strin
   for (const [index, vertices] of faces.entries()) {
     const points = vertices.map(nameAt);
     if (points.some((point) => point === undefined)) {
-      return { ok: false, error: `Не все вершины фигуры названы: метод следов записывает грани по именам вершин. ${chooseOther}` };
+      return { ok: false, error: tr("Не все вершины фигуры названы: метод следов записывает грани по именам вершин. {{0}}", [chooseOther]) };
     }
     const ids = points.map((point) => point!.id);
     const ordered = input.scene ? faceRefsForDisplay(input.scene, ids) : ids;
@@ -280,7 +282,7 @@ function readFaces(input: SolveInput, faces: readonly V3[][], chooseOther: strin
         for (let k = j + 1; k < vertices.length && !plane; k += 1) plane = planeFromPoints(vertices[i], vertices[j], vertices[k]);
       }
     }
-    if (!plane) return { ok: false, error: 'У фигуры есть вырожденная грань: метод следов не может работать с её плоскостью.' };
+    if (!plane) return { ok: false, error: tr("У фигуры есть вырожденная грань: метод следов не может работать с её плоскостью.") };
     const edges: FaceEdge[] = vertices.map((from, i) => {
       const to = vertices[(i + 1) % vertices.length];
       const key = [pointKey(from), pointKey(to)].sort().join('#');
@@ -298,7 +300,7 @@ function readFaces(input: SolveInput, faces: readonly V3[][], chooseOther: strin
     for (const edge of face.edges) {
       const both = owners.get(edge.key) ?? [];
       if (both.length !== 2) {
-        return { ok: false, error: input.surfaceError ?? 'Поверхность фигуры не замкнута: у ребра должно быть ровно две грани.' };
+        return { ok: false, error: input.surfaceError ?? tr("Поверхность фигуры не замкнута: у ребра должно быть ровно две грани.") };
       }
       edge.other = both[0] === face.index ? both[1] : both[0];
     }
@@ -312,27 +314,22 @@ function verticesStep(polygon: readonly V3[], labels: readonly PolygonLabel[], p
   const corners: Cue[] = polygon.map((at, index) => ({ kind: 'point', at, label: labels[index].display, color: 'result' }));
   const step: SolutionStep = {
     id: 'traces-vertices',
-    title: 'Вершины сечения',
-    lines: polygon.map((point, index) => `${labels[index].tex}${vecToTex(point)}`),
-    note: `Каждая вершина сечения — заданная точка или точка пересечения следа с ребром, и её координаты вычислены точно из этого пересечения. ${purpose}`,
+    title: tr("Вершины сечения"),
+    lines: [labels.map(label => label.tex).join('\\to ' )],
+    note: tr('Каждая вершина сечения — заданная точка или найденное пересечение следа с ребром. Перечисляем их в порядке обхода. {{0}}', [purpose]),
     cues: [polygonCue, ...corners],
   };
   return { step, polygonCue, corners };
 }
 
 /** The steps that close the area task's trace construction: the polygon, its coordinates, its area. */
-function measurementSteps(polygon: readonly V3[], labels: readonly PolygonLabel[]): { steps: SolutionStep[]; answerTex: string; cues: Cue[] } {
+function measurementSteps(input: SolveInput, polygon: readonly V3[], labels: readonly PolygonLabel[]): { steps: SolutionStep[]; answerTex: string; cues: Cue[] } {
   const name = labels.map((label) => label.display).join('');
-  const { step: vertices, polygonCue, corners } = verticesStep(polygon, labels, `По координатам вершин считаем площадь: сечение — ${polygonName(polygon.length)} ${name}.`);
-  const derivation = polygonAreaLines(labels.map((label) => label.tex), polygon);
-  const area: SolutionStep = {
-    id: 'section-area',
-    title: 'Площадь сечения',
-    lines: derivation.lines,
-    note: sectionAreaNote(labels[0].display, polygon.length),
-    cues: [polygonCue],
-  };
-  return { steps: [vertices, area], answerTex: `S = ${lengthAnswer(derivation.area)}`, cues: [polygonCue, ...corners] };
+  const { step: vertices, polygonCue, corners } = verticesStep(polygon, labels, tr("По координатам вершин считаем площадь: сечение — {{0}} {{1}}.", [polygonName(polygon.length), name]));
+  const given = planeOfSlot(input, 'plane');
+  const coordinates = typeof given === 'string' ? [] : sectionCoordinateSteps(input, given.plane, polygon, labels, { coordinates: true, idPrefix: 'traces-' });
+  const derivation = polygonArea(polygon);
+  return { steps: [...coordinates, vertices, ...polygonAreaSteps(labels, polygon, triangle => planeLabel(triangle, input)?.display ?? null)], answerTex: `S = ${lengthAnswer(derivation)}`, cues: [polygonCue, ...corners] };
 }
 
 /**
@@ -381,7 +378,7 @@ export function tracesOnPlane(input: SolveInput, carrier: CarrierRef, names: rea
   const work = traceWork(input, names, carrier.points.map((point) => point.position));
   if (!work.ok) return work;
   // A plane through a face is that face: it has no trace to draw on another plane of the figure.
-  if (!('partial' in work)) return { ok: false, error: `Секущая плоскость совпадает с плоскостью грани, и следа на плоскости ${carrierName(carrier)} метод следов не строит.` };
+  if (!('partial' in work)) return { ok: false, error: tr("Секущая плоскость совпадает с плоскостью грани, и следа на плоскости {{0}} метод следов не строит.", [carrierName(carrier)]) };
   return { ok: true, traces: work.partial.map((option) => ({ ok: true, steps: option.steps, line: option.line, points: option.points, shape: option.shape, carrier: option.carrier, route: option.code, label: option.label })) };
 }
 
@@ -400,7 +397,7 @@ type Work =
 function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[], target: readonly V3[] | null): Work {
   const faces = input.faces ?? [];
   if (faces.length === 0) {
-    return { ok: false, error: input.surfaceError ?? 'Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин' };
+    return { ok: false, error: input.surfaceError ?? tr("Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин") };
   }
   const field = planeOfSlot(input, 'plane');
   if (typeof field === 'string') return { ok: false, error: field };
@@ -412,7 +409,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
   const cut = crossSection(faces, alpha);
   if (!cut.ok) return { ok: false, error: cut.error };
   if (cut.section.kind !== 'polygon') {
-    return { ok: false, error: `Плоскость касается многогранника ${cut.section.kind === 'point' ? 'в точке' : 'по ребру'}: невырожденного многоугольника нет. Для объяснения этого случая выберите координатно-векторный метод.` };
+    return { ok: false, error: tr("Плоскость касается многогранника {{0}}: невырожденного многоугольника нет. Для объяснения этого случая выберите координатно-векторный метод.", [cut.section.kind === 'point' ? tr("в точке") : tr("по ребру")]) };
   }
   const read = readFaces(input, faces, chooseOther);
   if (!read.ok) return read;
@@ -486,17 +483,17 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
     const face = coincident;
     const outside = givenIntro.find((intro) => !intro.given!.memberships.has(face.index));
     if (outside) {
-      return { ok: false, error: `Плоскость совпадает с плоскостью грани ${face.name.display}, но точка ${outside.label.display} не лежит ни на этой грани, ни на прямой её ребра — методу следов нечем обосновать совпадение. Выберите координатно-векторный метод.` };
+      return { ok: false, error: tr("Плоскость совпадает с плоскостью грани {{0}}, но точка {{1}} не лежит ни на этой грани, ни на прямой её ребра — методу следов нечем обосновать совпадение. Выберите координатно-векторный метод.", [face.name.display, outside.label.display]) };
     }
     const step: SolutionStep = {
       id: 'traces-face',
-      title: `Плоскость совпадает с гранью ${face.name.display}`,
+      title: tr("Плоскость совпадает с гранью {{0}}", [face.name.display]),
       lines: [
         `\\alpha=${alphaTex}`,
         ...givenIntro.map((intro) => membershipLine(intro, face)),
         `\\alpha=(${face.name.tex}),\\qquad \\alpha\\cap\\mathcal P=${face.name.tex}`,
       ],
-      note: `Три точки секущей плоскости лежат в плоскости грани ${face.name.display}, а через три точки, не лежащие на одной прямой, проходит единственная плоскость — значит α совпадает с плоскостью этой грани. Выпуклый многогранник лежит по одну сторону от плоскости грани, поэтому сечение — сама грань ${face.name.display}.`,
+      note: tr("Три точки секущей плоскости лежат в плоскости грани {{0}}, а через три точки, не лежащие на одной прямой, проходит единственная плоскость — значит α совпадает с плоскостью этой грани. Выпуклый многогранник лежит по одну сторону от плоскости грани, поэтому сечение — сама грань {{1}}.", [face.name.display, face.name.display]),
       cues: [
         { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
         ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: sectionLabels[index].display, color: 'result' })),
@@ -575,19 +572,19 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
       ? (parallelFaces.get(face.index) ?? []).find(({ other }) => beta.every((ref) => inPlane(other, ref.position)))
       : undefined;
     if (!across) {
-      return { ok: false, error: `Секущая плоскость совпадает с плоскостью грани ${face.name.display}: сечение — сама эта грань, следов у него нет. ${CHOOSE_COORDINATE}` };
+      return { ok: false, error: tr("Секущая плоскость совпадает с плоскостью грани {{0}}: сечение — сама эта грань, следов у него нет. {{1}}", [face.name.display, CHOOSE_COORDINATE]) };
     }
     const betaName = joinNames(beta!.map((ref) => nameLabel(ref.name)));
     const step: SolutionStep = {
       id: 'traces-face',
-      title: `Плоскость совпадает с гранью ${face.name.display}`,
+      title: tr("Плоскость совпадает с гранью {{0}}", [face.name.display]),
       lines: [
         `\\alpha=${alphaTex}`,
         membershipLine(point, face),
         `(${betaName.tex})=(${across.other.name.tex})\\parallel(${face.name.tex})`,
         `\\alpha=(${face.name.tex}),\\qquad \\alpha\\cap\\mathcal P=${face.name.tex}`,
       ],
-      note: `Плоскость (${betaName.display}) — это плоскость грани ${across.other.name.display}, а она параллельна грани ${face.name.display} (${across.reason}), плоскость которой проходит через ${point.label.display}. Через точку проходит единственная плоскость, параллельная данной, поэтому α — плоскость грани ${face.name.display}, и сечение — сама эта грань.`,
+      note: tr("Плоскость ({{0}}) — это плоскость грани {{1}}, а она параллельна грани {{2}} ({{3}}), плоскость которой проходит через {{4}}. Через точку проходит единственная плоскость, параллельная данной, поэтому α — плоскость грани {{5}}, и сечение — сама эта грань.", [betaName.display, across.other.name.display, face.name.display, across.reason, point.label.display, face.name.display]),
       cues: [
         { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
         { kind: 'polygon', points: across.other.vertices, color: 'aux' },
@@ -699,7 +696,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
         index: read.faces.length + sections.length, vertices: section.vertices, plane: section.plane, edges, name, refs,
         section: {
           reason: section.reason, fact,
-          ...(parallelogram ? { parallelogram: `${parallelogram[0].name.display} ∥ ${parallelogram[1].name.display} и ${parallelogram[0].name.display} = ${parallelogram[1].name.display}` } : {}),
+          ...(parallelogram ? { parallelogram: tr("{{0}} ∥ {{1}} и {{2}} = {{3}}", [parallelogram[0].name.display, parallelogram[1].name.display, parallelogram[0].name.display, parallelogram[1].name.display]) } : {}),
         },
       });
     }
@@ -728,25 +725,25 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
     // Why the premise is parallel to α: the statement says so, or it lies in the plane β α is parallel to.
     const premiseLines = beta ? [`\\alpha\\parallel(${beta.tex})`] : [`${line.tex}\\parallel\\alpha`];
     const premiseWords = beta
-      ? `Плоскости α и (${beta.display}) параллельны по условию, прямая ${line.display} лежит в (${beta.display})`
-      : `Плоскость α параллельна ${line.display} по условию`;
-    const through = `— проводим её через ${a.label.display}.`;
-    const carried = `— проводим его через ${a.label.display}.`;
+      ? tr("Плоскости α и ({{0}}) параллельны по условию, прямая {{1}} лежит в ({{2}})", [beta.display, line.display, beta.display])
+      : tr("Плоскость α параллельна {{0}} по условию", [line.display]);
+    const through = tr("— проводим её через {{0}}.", [a.label.display]);
+    const carried = tr("— проводим его через {{0}}.", [a.label.display]);
     let lines: string[];
     let note: string;
     if (along) {
       lines = [...premiseLines, ...(beta ? [`${line.tex}\\subset(${beta.tex})`] : []), `${line.tex}\\parallel ${along.name.tex}`];
-      note = `${premiseWords}, а ${line.display} ∥ ${along.name.display} (${reason}), поэтому след α на плоскости грани ${f.display} параллелен ${reference.display} ${carried}`;
+      note = tr("{{0}}, а {{1}} ∥ {{2}} ({{3}}), поэтому след α на плоскости грани {{4}} параллелен {{5}} {{6}}", [premiseWords, line.display, along.name.display, reason, f.display, reference.display, carried]);
     } else if (parallelFace) {
       lines = [...premiseLines, `${line.tex}\\subset(${parallelFace.name.tex})`, `(${parallelFace.name.tex})\\parallel(${f.tex})`];
-      const lies = beta ? `${premiseWords} и` : `${premiseWords}, а ${line.display} лежит`;
-      note = `${lies} в плоскости грани ${parallelFace.name.display}, параллельной грани ${f.display} (${reason}), поэтому след α на плоскости грани ${f.display} параллелен ${line.display} ${carried}`;
+      const lies = beta ? tr("{{0}} и", [premiseWords]) : tr("{{0}}, а {{1}} лежит", [premiseWords, line.display]);
+      note = tr("{{0}} в плоскости грани {{1}}, параллельной грани {{2}} ({{3}}), поэтому след α на плоскости грани {{4}} параллелен {{5}} {{6}}", [lies, parallelFace.name.display, f.display, reason, f.display, line.display, carried]);
     } else if (beta) {
       lines = [...premiseLines, `(${f.tex})\\cap(${beta.tex})=${line.tex}`];
-      note = `Плоскости α и (${beta.display}) параллельны по условию, а плоскость грани ${f.display} пересекает (${beta.display}) по прямой ${line.display}, значит, α — по прямой, параллельной ${line.display}, ${through}`;
+      note = tr("Плоскости α и ({{0}}) параллельны по условию, а плоскость грани {{1}} пересекает ({{2}}) по прямой {{3}}, значит, α — по прямой, параллельной {{4}}, {{5}}", [beta.display, f.display, beta.display, line.display, line.display, through]);
     } else {
       lines = [...premiseLines, `${line.tex}\\subset(${f.tex})`];
-      note = `Плоскость α параллельна ${line.display} по условию, а ${line.display} лежит в плоскости грани ${f.display}, поэтому α пересекает её по прямой, параллельной ${line.display}, ${through}`;
+      note = tr("Плоскость α параллельна {{0}} по условию, а {{1}} лежит в плоскости грани {{2}}, поэтому α пересекает её по прямой, параллельной {{3}}, {{4}}", [line.display, line.display, f.display, line.display, through]);
     }
     lines.push(`\\alpha\\cap(${f.tex})=${trace}\\parallel ${reference.tex}`);
     const cues: Cue[] = [{ kind: 'segment', from: premise.from, to: premise.to, color: 'b', label: line.display }];
@@ -843,7 +840,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
     // ─── refusals the closure decides ───
     if (![...traceRound.values()].some((round) => round === 0)) {
       if (byParallel) return { ok: false, error: `${TRACE_NO_PARALLEL_START}: ${missingStart(field, givenIntro.some((intro) => [...intro.given!.memberships.keys()].some((index) => index < read.faces.length)))}. ${chooseOther}` };
-      return { ok: false, error: `${TRACE_NO_START} ${alphaDisplay} не лежит в одной грани многогранника: методу следов не с чего начать — первый след нужно строить вспомогательной плоскостью (внутренним проектированием). ${chooseOther}` };
+      return { ok: false, error: tr("{{0}} {{1}} не лежит в одной грани многогранника: методу следов не с чего начать — первый след нужно строить вспомогательной плоскостью (внутренним проектированием). {{2}}", [TRACE_NO_START, alphaDisplay, chooseOther]) };
     }
     // A section the closure never reaches cannot be drawn in, and one that brings no face plane
     // within reach sooner than the faces alone do adds nothing to argue with: either way the
@@ -854,7 +851,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
       return { ok: false, error: mismatch };
     }
     if (target && !traceRound.has(target.index)) {
-      return { ok: false, error: `След секущей плоскости на плоскости ${carrierWords(target)} методом следов не строится. ${chooseOther}` };
+      return { ok: false, error: tr("След секущей плоскости на плоскости {{0}} методом следов не строится. {{1}}", [carrierWords(target), chooseOther]) };
     }
     if (!chained) return { ok: false, error: mismatch };
     const unreachable = target ? undefined : chained.find((side) => !side.faces.some((index) => traceRound.has(index)));
@@ -862,16 +859,16 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
       const face = faceOf(unreachable.faces[0]);
       const have = knownIn(face);
       if (inexpressible) return { ok: false, error: INEXPRESSIBLE };
-      const lacking = `${TRACE_STUCK} ${face.name.display} не строится: в плоскости этой грани`;
+      const lacking = tr("{{0}} {{1}} не строится: в плоскости этой грани", [TRACE_STUCK, face.name.display]);
       const beyond = sections.length === 0
-        ? 'Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью, а этих построений метод следов не делает.'
-        : 'Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью; диагональные сечения фигуры здесь не помогают, а других построений метод следов не делает.';
-      if (have.length === 0) return { ok: false, error: `${lacking} не найдено ни одной точки секущей плоскости: построенные следы до неё не доходят. ${beyond} ${chooseOther}` };
-      const point = have[0].label.display || `точка на прямой ${have[0].onEdge?.name.display ?? ''}`.trim();
+        ? tr("Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью, а этих построений метод следов не делает.")
+        : tr("Продолжить можно параллельной прямой, которую нужно доказать отдельно (например, подобием), или вспомогательной плоскостью; диагональные сечения фигуры здесь не помогают, а других построений метод следов не делает.");
+      if (have.length === 0) return { ok: false, error: tr("{{0}} не найдено ни одной точки секущей плоскости: построенные следы до неё не доходят. {{1}} {{2}}", [lacking, beyond, chooseOther]) };
+      const point = have[0].label.display || tr("точка на прямой {{0}}", [have[0].onEdge?.name.display ?? '']).trim();
       const noDirection = byParallel
-        ? 'ни одна прямая из условия не лежит в этой грани и не параллельна её ребру, и следа на параллельной грани тоже нет'
-        : 'в секущей плоскости не найдено ни ребра, параллельного по определению фигуры ребру этой грани, ни следа на грани, параллельной этой';
-      return { ok: false, error: `${lacking} известна только одна точка секущей плоскости — ${point}, а направления следа нет: ${noDirection}. ${beyond} ${chooseOther}` };
+        ? tr("ни одна прямая из условия не лежит в этой грани и не параллельна её ребру, и следа на параллельной грани тоже нет")
+        : tr("в секущей плоскости не найдено ни ребра, параллельного по определению фигуры ребру этой грани, ни следа на грани, параллельной этой");
+      return { ok: false, error: tr("{{0}} известна только одна точка секущей плоскости — {{1}}, а направления следа нет: {{2}}. {{3}} {{4}}", [lacking, point, noDirection, beyond, chooseOther]) };
     }
 
     // ─── the walk ───
@@ -957,8 +954,8 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
         const { board } = recipe;
         // A diagonal crossed inside the face needs no continuation, only its meeting with the trace.
         const clause = inside
-          ? ` След пересекает ${edge.name.display} в точке ${point.label.display}.`
-          : ` Продолжим ${edge.name.display} до пересечения со следом — точка ${point.label.display}.`;
+          ? tr(" След пересекает {{0}} в точке {{1}}.", [edge.name.display, point.label.display])
+          : tr(" Продолжим {{0}} до пересечения со следом — точка {{1}}.", [edge.name.display, point.label.display]);
         const note = board.step.note ?? '';
         if (board.merged >= MAX_MERGES || note.length + clause.length > NOTE_BUDGET) return false;
         const [lo, hi] = extremes(board.shown, recipe.direction);
@@ -1009,9 +1006,9 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
           shape.push('listing');
           steps.push({
             id: `traces-through-${plainName(point.label.display)}`,
-            title: `След ${traceDisplay} проходит через вершину ${point.label.display}`,
+            title: tr("След {{0}} проходит через вершину {{1}}", [traceDisplay, point.label.display]),
             lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${point.label.tex}\\in\\alpha`],
-            note: `Прямая ${traceDisplay} — след секущей плоскости на плоскости ${carrierWords(source)}, все её точки лежат в α. Она проходит через вершину ${point.label.display} на ${edge.diagonal ? 'диагонали' : 'ребре'} ${edge.name.display}, поэтому ${point.label.display} принадлежит секущей плоскости.`,
+            note: tr("Прямая {{0}} — след секущей плоскости на плоскости {{1}}, все её точки лежат в α. Она проходит через вершину {{2}} на {{3}} {{4}}, поэтому {{5}} принадлежит секущей плоскости.", [traceDisplay, carrierWords(source), point.label.display, edge.diagonal ? tr("диагонали") : tr("ребре"), edge.name.display, point.label.display]),
             cues: [outline(source), ...previousSides(), { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true }, pointCue(point, 'result')],
             defines: point.label.display,
             view: onFace(source),
@@ -1019,13 +1016,13 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
           return point;
         }
         shape.push(inside ? 'listing' : 'outside-point');
-        const line = edge.diagonal ? 'диагональ' : 'ребро';
-        const meeting = inside ? `пересекаются в точке ${point.label.display}` : `пересекаются: продолжаем ${line} ${edge.name.display} за ${nearerEnd.name.display} до точки ${point.label.display}`;
+        const line = edge.diagonal ? tr("диагональ") : tr("ребро");
+        const meeting = inside ? tr("пересекаются в точке {{0}}", [point.label.display]) : tr("пересекаются: продолжаем {{0}} {{1}} за {{2}} до точки {{3}}", [line, edge.name.display, nearerEnd.name.display, point.label.display]);
         steps.push({
           id: `traces-continue-${plainName(edge.fromName.display)}-${plainName(edge.toName.display)}`,
-          title: inside ? `След ${traceDisplay} пересекает ${edge.name.display}` : `Продолжаем ${line} ${edge.name.display}`,
+          title: inside ? tr("След {{0}} пересекает {{1}}", [traceDisplay, edge.name.display]) : tr("Продолжаем {{0}} {{1}}", [line, edge.name.display]),
           lines: [`${trace}\\cap ${edge.name.tex}=${point.label.tex}`, `${point.label.tex}\\in ${edge.name.tex}\\subset(${other.name.tex})`],
-          note: `Прямые ${traceDisplay} и ${edge.name.display} лежат в плоскости ${carrierWords(source)} и не параллельны, поэтому ${meeting}. Прямая ${edge.name.display} лежит и в плоскости ${carrierWords(other)}, значит ${point.label.display} — точка секущей плоскости в плоскости ${other.section ? 'этого сечения' : 'этой грани'}.`,
+          note: tr("Прямые {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому {{3}}. Прямая {{4}} лежит и в плоскости {{5}}, значит {{6}} — точка секущей плоскости в плоскости {{7}}.", [traceDisplay, edge.name.display, carrierWords(source), meeting, edge.name.display, carrierWords(other), point.label.display, other.section ? tr("этого сечения") : tr("этой грани")]),
           cues: [
             outline(source),
             ...previousSides(),
@@ -1165,16 +1162,16 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
         const traceDisplay = `${ends[0].label.display}${ends[1].label.display}`;
         const name = section.name;
         const marks = hits.map((hit) => `${hit.point.label.tex}\\in ${hit.edge.name.tex}`);
-        const where = hits.map((hit) => `${hit.inside ? '' : 'прямой '}${hit.edge.name.display}`);
+        const where = hits.map((hit) => `${hit.inside ? '' : tr("прямой ")}${hit.edge.name.display}`);
         const letters = hits.map((hit) => hit.point.label.display);
-        const reach = hits.length === 0 ? '' : hits.length === 1 ? ` до ${where[0]} — точка ${letters[0]}` : ` до ${where.join(' и до ')} — точки ${letters.join(' и ')}`;
+        const reach = hits.length === 0 ? '' : hits.length === 1 ? tr(" до {{0}} — точка {{1}}", [where[0], letters[0]]) : tr(" до {{0}} — точки {{1}}", [where.join(tr(" и до ")), letters.join(tr(" и "))]);
         const lines = [...(first ? [`\\alpha=${alphaTex}`] : []), membershipLine(a, section)];
         let reference: PolygonLabel | null = null;
         let body: string;
         const cues: Cue[] = [outline(section), ...previousSides()];
         if (!parallel) {
           lines.push(membershipLine(b, section));
-          body = `${reasonText(a, section)}, ${reasonText(b, section)}: обе точки лежат в секущей плоскости и в плоскости сечения, поэтому прямая ${traceDisplay} — след α на ней${hits.length ? `; продолжаем её${reach}` : ''}.`;
+          body = tr("{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости сечения, поэтому прямая {{2}} — след α на ней{{3}}.", [reasonText(a, section), reasonText(b, section), traceDisplay, hits.length ? tr("; продолжаем её{{0}}", [reach]) : '']);
         } else {
           const { premise, along, reason } = parallel;
           const premiseName = premise.name;
@@ -1182,15 +1179,15 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
           reference = along && !onLine(along, a.at) ? along.name : premiseName;
           if (along) {
             lines.push(...(beta ? [`\\alpha\\parallel(${beta.tex})`, `${premiseName.tex}\\subset(${beta.tex}),\\ ${premiseName.tex}\\parallel ${along.name.tex}`] : [`${premiseName.tex}\\parallel\\alpha,\\ ${premiseName.tex}\\parallel ${along.name.tex}`]));
-            const words = beta ? `Плоскости α и (${beta.display}) параллельны по условию, прямая ${premiseName.display} лежит в (${beta.display})` : `Плоскость α параллельна ${premiseName.display} по условию`;
-            body = `${words}, а ${premiseName.display} ∥ ${along.name.display} (${reason}), поэтому след α на плоскости сечения параллелен ${reference.display}; проводим его через ${a.label.display}${reach}.`;
+            const words = beta ? tr("Плоскости α и ({{0}}) параллельны по условию, прямая {{1}} лежит в ({{2}})", [beta.display, premiseName.display, beta.display]) : tr("Плоскость α параллельна {{0}} по условию", [premiseName.display]);
+            body = tr("{{0}}, а {{1}} ∥ {{2}} ({{3}}), поэтому след α на плоскости сечения параллелен {{4}}; проводим его через {{5}}{{6}}.", [words, premiseName.display, along.name.display, reason, reference.display, a.label.display, reach]);
             cues.push({ kind: 'segment', from: along.from, to: along.to, color: 'b' });
           } else if (beta) {
             lines.push(`\\alpha\\parallel(${beta.tex}),\\ (${name.tex})\\cap(${beta.tex})=${premiseName.tex}`);
-            body = `Плоскости α и (${beta.display}) параллельны по условию, а плоскость сечения пересекает (${beta.display}) по прямой ${premiseName.display}, значит, α — по прямой, параллельной ${premiseName.display}; проводим её через ${a.label.display}${reach}.`;
+            body = tr("Плоскости α и ({{0}}) параллельны по условию, а плоскость сечения пересекает ({{1}}) по прямой {{2}}, значит, α — по прямой, параллельной {{3}}; проводим её через {{4}}{{5}}.", [beta.display, beta.display, premiseName.display, premiseName.display, a.label.display, reach]);
           } else {
             lines.push(`${premiseName.tex}\\subset(${name.tex}),\\ \\alpha\\parallel ${premiseName.tex}`);
-            body = `α ∥ ${premiseName.display} и ${premiseName.display} лежит в его плоскости, поэтому α пересекает её по прямой, параллельной ${premiseName.display}; проводим её через ${a.label.display}${reach}.`;
+            body = tr("α ∥ {{0}} и {{1}} лежит в его плоскости, поэтому α пересекает её по прямой, параллельной {{2}}; проводим её через {{3}}{{4}}.", [premiseName.display, premiseName.display, premiseName.display, a.label.display, reach]);
           }
           cues.push({ kind: 'segment', from: premise.from, to: premise.to, color: 'b', label: premiseName.display });
         }
@@ -1205,7 +1202,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
         if (whole.length > NOTE_BUDGET) {
           steps.push({
             id: `traces-section-${plainName(name.display)}-plane`,
-            title: `Диагональное сечение ${name.display}`,
+            title: tr("Диагональное сечение {{0}}", [name.display]),
             lines: [fact],
             note: reason,
             cues: [outline(section), ...previousSides()],
@@ -1214,7 +1211,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
         }
         const step: SolutionStep = {
           id: `traces-section-${plainName(name.display)}`,
-          title: `След на диагональном сечении ${name.display}${reference ? ` параллелен ${reference.display}` : ''}`,
+          title: tr("След на диагональном сечении {{0}}{{1}}", [name.display, reference ? tr(" параллелен {{0}}", [reference.display]) : '']),
           lines,
           note: whole.length > NOTE_BUDGET ? body : whole,
           cues,
@@ -1239,7 +1236,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
       const emitFace = (face: Face, visiting = new Set<number>(), wanted?: FaceEdge): void => {
         if (emitted.has(face.index) || failure) return;
         if (inheritTwin(face)) return;
-        if (visiting.has(face.index)) { failure = `Построение методом следов зациклилось на грани ${face.name.display}. ${chooseOther}`; return; }
+        if (visiting.has(face.index)) { failure = tr("Построение методом следов зациклилось на грани {{0}}. {{1}}", [face.name.display, chooseOther]); return; }
         if (visiting.size > 0) outOfTurn += 1;
         visiting.add(face.index);
         // A face not drawn yet may be drawn out of turn only from an earlier round of the
@@ -1257,7 +1254,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
             if (!plan || cost < plan.cost) plan = { point: points[0], direction, cost };
           }
         }
-        if (!plan) { failure = `${TRACE_STUCK} ${face.name.display} не строится. ${chooseOther}`; return; }
+        if (!plan) { failure = tr("{{0}} {{1}} не строится. {{2}}", [TRACE_STUCK, face.name.display, chooseOther]); return; }
         const realize = (candidate: Candidate): Introduced | null => {
           if (candidate.source && !emitted.has(candidate.source.index)) emitFace(candidate.source, visiting, candidate.edge);
           if (failure) return null;
@@ -1326,15 +1323,15 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
         const trace = `${traceFrom.label.tex}${traceTo.label.tex}`;
         const traceDisplay = `${traceFrom.label.display}${traceTo.label.display}`;
         const fresh = marked ? [marked] : endpoints.filter((p) => !ready.includes(p));
-        const ends = fresh.map((p) => (p.vertex ? `${p.label.display} — вершина фигуры` : `${p.label.display} на ребре ${edgeIn(p, face)!.name.display}`)).join(', ');
-        const sideText = side ? ` Внутри грани след — сторона сечения ${sideName}.${ends ? ` Её концы — вершины сечения: ${ends}.` : ''}` : '';
-        const shortSideText = side ? ` Сторона сечения — ${sideName}${ends ? `; ${ends}` : ''}.` : '';
+        const ends = fresh.map((p) => (p.vertex ? tr("{{0}} — вершина фигуры", [p.label.display]) : tr("{{0}} на ребре {{1}}", [p.label.display, edgeIn(p, face)!.name.display]))).join(', ');
+        const sideText = side ? tr(" Внутри грани след — сторона сечения {{0}}.{{1}}", [sideName, ends ? tr(" Её концы — вершины сечения: {{0}}.", [ends]) : '']) : '';
+        const shortSideText = side ? tr(" Сторона сечения — {{0}}{{1}}.", [sideName, ends ? `; ${ends}` : '']) : '';
         const cues: Cue[] = [outline(face), ...previousSides()];
         let title: string;
         let lines: string[];
         let note: string;
         if (!parallel) {
-          title = side ? `След на грани ${face.name.display}` : `След на плоскости грани ${face.name.display}`;
+          title = side ? tr("След на грани {{0}}", [face.name.display]) : tr("След на плоскости грани {{0}}", [face.name.display]);
           lines = [
             ...(first ? [`\\alpha=${alphaTex}`] : []),
             membershipLine(a, face),
@@ -1342,11 +1339,11 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
             `\\alpha\\cap(${face.name.tex})=${trace}`,
             ...fresh.map((p) => (p.vertex ? `${p.label.tex}\\in ${trace}` : `${trace}\\cap ${edgeIn(p, face)!.name.tex}=${p.label.tex}`)),
           ];
-          note = `${reasonText(a, face)}, ${reasonText(b, face)}: обе точки лежат в секущей плоскости и в плоскости грани ${face.name.display}, поэтому прямая ${traceDisplay} — след α на этой грани.`
-            + (side ? sideText : ' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.');
+          note = tr("{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости грани {{2}}, поэтому прямая {{3}} — след α на этой грани.", [reasonText(a, face), reasonText(b, face), face.name.display, traceDisplay])
+            + (side ? sideText : tr(" Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней."));
         } else if (parallel.kind === 'premise') {
           const premised = premiseStep(parallel, face, a, trace);
-          title = `${side ? 'След на грани' : 'След на плоскости грани'} ${face.name.display} параллелен ${premised.reference.display}`;
+          title = tr("{{0}} {{1}} параллелен {{2}}", [side ? tr("След на грани") : tr("След на плоскости грани"), face.name.display, premised.reference.display]);
           lines = [
             ...(first ? [`\\alpha=${alphaTex}`] : []),
             membershipLine(a, face),
@@ -1354,14 +1351,14 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
             ...fresh.filter((p) => !p.vertex).map((p) => `${p.label.tex}\\in ${edgeIn(p, face)!.name.tex}`),
           ];
           note = premised.note + (side ? shortSideText
-            : ` Стороны сечения этот след не даёт; он пересекает прямую ${edgeIn(marked!, face)!.name.display} в точке ${marked!.label.display}.`);
+            : tr(" Стороны сечения этот след не даёт; он пересекает прямую {{0}} в точке {{1}}.", [edgeIn(marked!, face)!.name.display, marked!.label.display]));
           cues.push(...premised.cues);
         } else {
           // The line through the known point parallel to an edge through that point is the edge
           // itself; the trace is then drawn parallel to the plane's own edge instead.
           const reference = parallel.kind === 'faces' ? carrier!.shown
             : onLine(parallel.along, a.at) ? parallel.edge.name : parallel.along.name;
-          title = `След на грани ${face.name.display} параллелен ${reference.display}`;
+          title = tr("След на грани {{0}} параллелен {{1}}", [face.name.display, reference.display]);
           lines = [
             ...(first ? [`\\alpha=${alphaTex}`] : []),
             membershipLine(a, face),
@@ -1373,8 +1370,8 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
             ...fresh.filter((p) => !p.vertex).map((p) => `${p.label.tex}\\in ${edgeIn(p, face)!.name.tex}`),
           ];
           note = (parallel.kind === 'line'
-            ? `Плоскость сечения проходит через прямую ${parallel.edge.name.display}, параллельную ${parallel.along.name.display} (${parallel.reason}), поэтому она пересекает плоскость грани ${face.name.display} по прямой, параллельной ${reference.display}, — проводим её через ${a.label.display}.`
-            : `Грани ${parallel.carrier.name.display} и ${face.name.display} параллельны (${parallel.reason}), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через ${a.label.display} параллельно ${reference.display}.`)
+            ? tr("Плоскость сечения проходит через прямую {{0}}, параллельную {{1}} ({{2}}), поэтому она пересекает плоскость грани {{3}} по прямой, параллельной {{4}}, — проводим её через {{5}}.", [parallel.edge.name.display, parallel.along.name.display, parallel.reason, face.name.display, reference.display, a.label.display])
+            : tr("Грани {{0}} и {{1}} параллельны ({{2}}), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через {{3}} параллельно {{4}}.", [parallel.carrier.name.display, face.name.display, parallel.reason, a.label.display, reference.display]))
             + shortSideText;
           if (parallel.kind === 'line') {
             cues.push({ kind: 'segment', from: parallel.edge.from, to: parallel.edge.to, color: 'b' }, { kind: 'segment', from: parallel.along.from, to: parallel.along.to, color: 'b' });
@@ -1499,9 +1496,9 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
     const name = sectionLabels.map((label) => label.display).join('');
     steps.push({
       id: 'traces-close',
-      title: 'Замыкаем многоугольник сечения',
+      title: tr("Замыкаем многоугольник сечения"),
       lines: [`\\alpha\\cap\\mathcal P=${sectionLabels.map((label) => label.tex).join('')}`],
-      note: `На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — ${polygonName(polygon.length)} ${name}.`,
+      note: tr("На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — {{0}} {{1}}.", [polygonName(polygon.length), name]),
       cues: [
         { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
         ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: sectionLabels[index].display, color: 'result' })),
@@ -1515,7 +1512,7 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
     ? [...read.faces, ...sections].find((carrier) => carrier.vertices.length === target.length && target.every((at) => carrier.vertices.some((v) => vEq(v, at)))) ?? null
     : null;
   if (target && !targetFace) {
-    return { ok: false, error: `Секущая плоскость не даёт следа, который метод следов строит на этой плоскости: она не грань и не диагональное сечение фигуры, или параллельна ей. ${chooseOther}` };
+    return { ok: false, error: tr("Секущая плоскость не даёт следа, который метод следов строит на этой плоскости: она не грань и не диагональное сечение фигуры, или параллельна ей. {{0}}", [chooseOther]) };
   }
   const runs: { route: Face[]; run: RouteRun }[] = [];
   const attempt = (route: Face[]): string | null => {
@@ -1555,11 +1552,11 @@ function traceWork(input: SolveInput, names: readonly { at: V3; name: string }[]
 function missingStart(field: GivenPlane, onSurface: boolean): string {
   const names = field.through.map((point) => displayName(point.name));
   if (!onSurface) {
-    return names.length === 1 ? `точка ${names[0]} не лежит ни на одной грани` : `ни точка ${names[0]}, ни точка ${names[1]} не лежит ни на одной грани`;
+    return names.length === 1 ? tr("точка {{0}} не лежит ни на одной грани", [names[0]]) : tr("ни точка {{0}}, ни точка {{1}} не лежит ни на одной грани", [names[0], names[1]]);
   }
   return names.length === 1
-    ? `на гранях с точкой ${names[0]} нет прямой из условия, по которой можно провести первый след`
-    : `точки ${names[0]} и ${names[1]} не лежат на одной грани, а на гранях с одной из них нет прямой из условия, по которой можно провести первый след`;
+    ? tr("на гранях с точкой {{0}} нет прямой из условия, по которой можно провести первый след", [names[0]])
+    : tr("точки {{0}} и {{1}} не лежат на одной грани, а на гранях с одной из них нет прямой из условия, по которой можно провести первый след", [names[0], names[1]]);
 }
 
 /**
@@ -1570,14 +1567,14 @@ function onFace(face: Face): StepView {
   if (face.section) {
     const name = face.name.display;
     // «диагональное сечение», not «сечение»: a drawing of the section α is named that way.
-    return lookAcross(face.plane.normal, `на плоскость сечения ${name}`, face.vertices[0], { full: `диагональное сечение ${name}`, short: name });
+    return lookAcross(face.plane.normal, tr("на плоскость сечения {{0}}", [name]), face.vertices[0], { full: tr("диагональное сечение {{0}}", [name]), short: name });
   }
   return faceView(face.plane.normal, face.name.display, face.vertices[0]);
 }
 
 /** The plane in a sentence, after «в плоскости»: «грани BCC₁B₁», «сечения BDD₁B₁». */
 function carrierWords(face: Face): string {
-  return `${face.section ? 'сечения' : 'грани'} ${face.name.display}`;
+  return `${face.section ? tr("сечения") : tr("грани")} ${face.name.display}`;
 }
 
 /** The plane as the planar ratio engine takes it; a diagonal section of a prism is a parallelogram by definition. */
@@ -1612,10 +1609,12 @@ function membershipLine(intro: Introduced, face: Face): string {
 /** The same fact in words, for the note. */
 function reasonText(intro: Introduced, face: Face): string {
   const name = intro.label.display;
-  if (intro.vertex) return `${name} — вершина ${face.section ? 'сечения' : 'грани'}`;
+  if (intro.vertex) return face.section
+    ? tr("{{0}} — вершина сечения {{1}}", [name, face.name.display])
+    : tr("{{0}} — вершина грани {{1}}", [name, face.name.display]);
   const edge = edgeIn(intro, face);
-  if (!edge) return `${name} лежит на грани ${face.name.display}`;
-  return withinSegment(edge, intro.at) ? `${name} лежит на ${edge.diagonal ? 'диагонали' : 'ребре'} ${edge.name.display}` : `${name} лежит на прямой ${edge.name.display}`;
+  if (!edge) return tr("{{0}} лежит на грани {{1}}", [name, face.name.display]);
+  return withinSegment(edge, intro.at) ? tr("{{0}} лежит на {{1}} {{2}}", [name, edge.diagonal ? tr("диагонали") : tr("ребре"), edge.name.display]) : tr("{{0}} лежит на прямой {{1}}", [name, edge.name.display]);
 }
 
 /** The sides in one cycle, each sharing an endpoint with the next; null if they do not form one. */
@@ -1651,7 +1650,7 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
   const [a] = input.slots.from;
   const [b] = input.slots.to;
   const meeting = segmentMeetsPlane(a.position, b.position, field.plane);
-  if (!meeting.ok) return { ok: false, error: 'Точка пересечения прямой с плоскостью не найдена. ' + chooseCoordinate };
+  if (!meeting.ok) return { ok: false, error: tr("Точка пересечения прямой с плоскостью не найдена. ") + chooseCoordinate };
   const start = displayName(a.name);
   const end = displayName(b.name);
   const label = `${start}${end}`;
@@ -1660,17 +1659,17 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
   const edges = (input.faces ?? []).flatMap((face) => face.map((from, index) => ({ from, to: face[(index + 1) % face.length] })));
   const edge = edges.find((candidate) => !vEq(candidate.from, candidate.to) && onLine(candidate, a.position) && onLine(candidate, b.position));
   if (!edge) {
-    return { ok: false, error: `Метод следов не находит, где плоскость пересекает отрезок ${label}: он умеет это только для отрезка на ребре фигуры. ${chooseCoordinate}` };
+    return { ok: false, error: tr("Метод следов не находит, где плоскость пересекает отрезок {{0}}: он умеет это только для отрезка на ребре фигуры. {{1}}", [label, chooseCoordinate]) };
   }
   const edgeNames = [nameOf(edge.from), nameOf(edge.to)];
   const edgeName = edgeNames.every((name) => name !== undefined)
     ? (NAME_ORDER.compare(plainName(edgeNames[0]!), plainName(edgeNames[1]!)) <= 0 ? edgeNames : [...edgeNames].reverse()).map((name) => displayName(name!)).join('')
     : label;
   if (meeting.where === 'from') {
-    return { ok: false, error: `Плоскость проходит через ${start}: точка пересечения — сама ${start}, и методом следов длину не найти. ${chooseCoordinate}` };
+    return { ok: false, error: tr("Плоскость проходит через {{0}}: точка пересечения — сама {{1}}, и методом следов длину не найти. {{2}}", [start, start, chooseCoordinate]) };
   }
   if (!withinSegment(edge, meeting.point)) {
-    return { ok: false, error: `Точка пересечения лежит вне ребра ${edgeName}, а сечение состоит из точек граней: метод следов её не строит. ${chooseCoordinate}` };
+    return { ok: false, error: tr("Точка пересечения лежит вне ребра {{0}}, а сечение состоит из точек граней: метод следов её не строит. {{1}}", [edgeName, chooseCoordinate]) };
   }
 
   const known: Pt[] = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
@@ -1694,8 +1693,8 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
   const second = `${nameTex}${escapeName(b.name)}`;
   const line = `${escapeName(a.name)}${escapeName(b.name)}`;
   const purpose = kind === 'segment-plane-ratio'
-    ? `По координатам вершины ${display} найдём, в каком отношении она делит отрезок ${label}.`
-    : `По координатам вершины ${display} найдём длину ${start}${display}.`;
+    ? tr("По координатам вершины {{0}} найдём, в каком отношении она делит отрезок {{1}}.", [display, label])
+    : tr("По координатам вершины {{0}} найдём длину {{1}}{{2}}.", [display, start, display]);
   const { step: vertices, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, purpose);
   const segmentCue: Cue = { kind: 'segment', from: a.position, to: b.position, color: 'b', label };
   const partCue = (from: V3, to: V3, text: string): Cue => ({ kind: 'segment', from, to, color: 'result', label: text });
@@ -1705,18 +1704,18 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
     `${vectorTex(a, point)}=t\\,${vectorTex(a, b)}`,
     `t=${quotientSubstitutionTex([{ tex: radToTex(along[axis]) }], [radToTex(across[axis])])}=${radToTex(t)}`,
   ];
-  const note = `Вершина ${display} сечения построена на ребре ${edgeName}; по её координатам, найденным из этого построения, `;
+  const note = tr("Вершина {{0}} сечения построена на ребре {{1}}; по её координатам, найденным из этого построения, ", [display, edgeName]);
   let division: SolutionStep;
   let answerTex: string;
   let closing: Cue[];
   if (kind === 'segment-plane-ratio') {
     const rest = radSub(RAD_ONE, t);
     const value = divisionRatio(t);
-    if (value === null) return { ok: false, error: `Отношение не удаётся записать точно. ${chooseCoordinate}` };
+    if (value === null) return { ok: false, error: tr("Отношение не удаётся записать точно. {{0}}", [chooseCoordinate]) };
     closing = [partCue(a.position, point.position, `${start}${display}`), partCue(point.position, b.position, `${display}${end}`)];
     division = {
       id: 'traces-division',
-      title: `Отношение ${start}${display} : ${display}${end}`,
+      title: tr("Отношение {{0}}{{1}} : {{2}}{{3}}", [start, display, display, end]),
       lines: [...parameterLines, `\\dfrac{${first}}{${second}}=\\dfrac{t}{1-t}=${quotientSubstitutionTex([{ tex: radToTex(t) }], [radToTex(rest)])}=${value.tex}`],
       note: `${note}${start}${display} : ${display}${end} = t : (1 − t).`,
       cues: [polygonCue, segmentCue, ...closing, ...corners],
@@ -1728,7 +1727,7 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
     closing = [partCue(a.position, point.position, `${start}${display}`)];
     division = {
       id: 'traces-length',
-      title: `Длина ${start}${display}`,
+      title: tr("Длина {{0}}{{1}}", [start, display]),
       lines: [...parameterLines, ...length.lines, `${first}=\\left|t\\right|\\cdot ${line}=${productSubstitutionTex([radAbs(t), length.value])}=${distance.tex}`],
       note: `${note}${start}${display} = |t|·${label}.`,
       cues: [polygonCue, segmentCue, ...closing, ...corners],
@@ -1739,7 +1738,7 @@ function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment-plane-
     ok: true,
     solution: routed(construction, input, (steps) => ({
       question: getTaskSpec(kind).title,
-      steps: [...steps, vertices, division],
+      steps: [...steps, ...sectionCoordinateSteps(input, field.plane, construction.polygon, construction.labels, { coordinates: true, idPrefix: 'traces-' }), vertices, division],
       answerTex,
       cues: [polygonCue, segmentCue, ...closing, ...corners],
       warnings: [],
@@ -1763,11 +1762,11 @@ function routed(construction: Extract<TraceOutcome, { ok: true }>, input: SolveI
 export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
   if (!KIND_METHODS[kind].includes('traces')) {
     return { ok: false, error: hasOriginalRefusals(kind)
-      ? 'Метод следов строит сечение многогранника плоскостью. Для этой задачи выберите геометрический или координатно-векторный метод.'
-      : `Метод следов только строит сечение многогранника и эту задачу не решает. ${otherMethodsSentence(kind, 'traces')}` };
+      ? tr("Метод следов строит сечение многогранника плоскостью. Для этой задачи выберите геометрический или координатно-векторный метод.")
+      : tr("Метод следов только строит сечение многогранника и эту задачу не решает. {{0}}", [otherMethodsSentence(kind, 'traces')]) };
   }
   if (usesBodyFormulas(kind, input.targets?.[kind] ?? FIGURE_TARGET)) {
-    return { ok: false, error: 'Метод следов строит сечение многогранника по его граням, а у круглого тела граней нет: его сечение находится по формулам самого тела. Выберите доступный метод в списке.' };
+    return { ok: false, error: tr("Метод следов строит сечение многогранника по его граням, а у круглого тела граней нет: его сечение находится по формулам самого тела. Выберите доступный метод в списке.") };
   }
   if (input.surfaceError) return { ok: false, error: input.surfaceError };
   if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input);
@@ -1776,7 +1775,7 @@ export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
   if (!construction.ok) return construction;
   if (kind === 'construct-section') {
     // The answer of a construction is the section built; the trace construction is the argument.
-    const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, 'Сечение построено: его вершины.');
+    const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, tr("Сечение построено: его вершины."));
     return {
       ok: true,
       solution: routed(construction, input, (steps) => ({
@@ -1792,13 +1791,15 @@ export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
     // The construction is the method's own; what the polygon is called is read from its exact
     // coordinates, the same metric part the area task has.
     const named = sectionKindSteps(construction.polygon, construction.labels);
+    const given = planeOfSlot(input, 'plane');
+    const coordinates = typeof given === 'string' ? [] : sectionCoordinateSteps(input, given.plane, construction.polygon, construction.labels, { coordinates: true, idPrefix: 'traces-' });
     const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels,
-      'По координатам вершин определяем вид сечения: найдём его стороны.');
+      tr("По координатам вершин определяем вид сечения: найдём его стороны."));
     return {
       ok: true,
       solution: routed(construction, input, (steps) => ({
         question: getTaskSpec(kind).title,
-        steps: [...steps, step, ...named.steps],
+        steps: [...steps, ...coordinates, step, ...named.steps],
         answerTex: named.answerTex,
         answerText: named.answerText,
         cues: [polygonCue, ...corners],
@@ -1806,7 +1807,7 @@ export function solveTraces(kind: TaskKind, input: SolveInput): SolveOutcome {
       })),
     };
   }
-  const measured = measurementSteps(construction.polygon, construction.labels);
+  const measured = measurementSteps(input, construction.polygon, construction.labels);
   return {
     ok: true,
     solution: routed(construction, input, (steps) => ({
@@ -1857,14 +1858,14 @@ function solveParallelSections(input: SolveInput): SolveOutcome {
       id: second ? 'plane-beta' : 'plane-alpha',
       title: pairPlaneTitle(given, second),
       lines: [`${symbol}\\supset ${own},\\quad ${symbol}\\parallel ${other}`],
-      note: `Плоскость ${second ? 'β' : 'α'} проходит через прямую ${displayName(p.name)}${displayName(q.name)} параллельно прямой ${displayName(c.name)}${displayName(d.name)}. `
-        + 'Для скрещивающихся прямых такая плоскость одна: сечение ею и строим следами.',
+      note: tr("Плоскость {{0}} проходит через прямую {{1}}{{2}} параллельно прямой {{3}}{{4}}. ", [second ? 'β' : 'α', displayName(p.name), displayName(q.name), displayName(c.name), displayName(d.name)])
+        + tr("Для скрещивающихся прямых такая плоскость одна: сечение ею и строим следами."),
       cues: [cue],
     };
   };
   const block = (construction: { steps: SolutionStep[]; polygon: V3[]; labels: PolygonLabel[] }, second: boolean): SolutionStep[] => {
     const color = second ? 'b' : 'a';
-    const { step } = verticesStep(construction.polygon, construction.labels, 'Сечение построено: его вершины.');
+    const { step } = verticesStep(construction.polygon, construction.labels, tr("Сечение построено: его вершины."));
     const all = [...construction.steps, step].map((one) => retinted(one, color));
     // The construction calls its plane α; the second one is β, and its steps must say so.
     const asBeta = (one: SolutionStep): SolutionStep => ({
@@ -1875,7 +1876,7 @@ function solveParallelSections(input: SolveInput): SolveOutcome {
       ...(one.note === undefined ? {} : { note: one.note.replaceAll('α', 'β') }),
     });
     // Both blocks follow the same steps on different planes, so each title says whose section it belongs to.
-    const owned = (one: SolutionStep): SolutionStep => ({ ...one, title: `${one.title} — ${second ? 'второе' : 'первое'} сечение` });
+    const owned = (one: SolutionStep): SolutionStep => ({ ...one, title: tr("{{0}} — {{1}} сечение", [one.title, second ? tr("второе") : tr("первое")]) });
     return (second ? all.map(asBeta) : all).map(owned);
   };
 

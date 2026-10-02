@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import type {
   CatalogBackend, CatalogDetail, CatalogPage, CatalogPublication, CatalogQuery,
   CatalogSubmission, CatalogViewResult, FavoriteEntry, PublicProfile, SocialSummary,
@@ -30,10 +31,10 @@ export function emptyMemoryCatalog(): MemoryCatalogState {
   return { profiles: {}, publications: {}, votes: {}, comments: {}, views: {}, favorites: {} };
 }
 
-const invalidCursor = () => new CatalogError('Параметры списка изменились. Откройте его заново.', 400, 'invalid-cursor');
-const invalidPublication = () => new CatalogError('Проверьте название и описание публикации.', 400, 'invalid-publication');
-const invalidDiscussion = () => new CatalogError('Проверьте текст комментария или оценку задачи.', 400, 'invalid-discussion');
-const discussionNotFound = () => new CatalogError('Такой задачи или комментария нет в задачнике.', 404, 'not-found');
+const invalidCursor = () => new CatalogError(tr("Параметры списка изменились. Откройте его заново."), 400, 'invalid-cursor');
+const invalidPublication = () => new CatalogError(tr("Проверьте название и описание публикации."), 400, 'invalid-publication');
+const invalidDiscussion = () => new CatalogError(tr("Проверьте текст комментария или оценку задачи."), 400, 'invalid-discussion');
+const discussionNotFound = () => new CatalogError(tr("Такой задачи или комментария нет в задачнике."), 404, 'not-found');
 const invalidMultiline = /[\p{Cf}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
@@ -70,17 +71,17 @@ export class MemoryCatalogBackend implements CatalogBackend {
   ) {}
   private owner(): string {
     this.before();
-    if (!this.uid) throw new CatalogError('Войдите в аккаунт, чтобы выполнить действие.', 401, 'unauthenticated');
+    if (!this.uid) throw new CatalogError(tr("Войдите в аккаунт, чтобы выполнить действие."), 401, 'unauthenticated');
     return this.uid;
   }
   private requireName(owner: string): void {
-    if (!this.state.profiles[owner]) throw new CatalogError('Укажите публичное имя в профиле. Оно будет подписью ко всем вашим публикациям и комментариям.', 409, 'profile-required');
+    if (!this.state.profiles[owner]) throw new CatalogError(tr("Укажите публичное имя в профиле. Оно будет подписью ко всем вашим публикациям и комментариям."), 409, 'profile-required');
   }
   private stored(id: string): StoredPublication {
     this.before();
-    if (!isPublicationId(id)) throw new CatalogError('Адрес публикации повреждён.', 400, 'invalid-publication');
+    if (!isPublicationId(id)) throw new CatalogError(tr("Адрес публикации повреждён."), 400, 'invalid-publication');
     const stored = this.state.publications[id];
-    if (!stored) throw new CatalogError('Такой публикации нет в задачнике.', 404, 'not-found');
+    if (!stored) throw new CatalogError(tr("Такой публикации нет в задачнике."), 404, 'not-found');
     return stored;
   }
   private detail(stored: StoredPublication): CatalogDetail {
@@ -90,7 +91,7 @@ export class MemoryCatalogBackend implements CatalogBackend {
   async updateProfile(raw: string): Promise<PublicProfile> {
     const owner = this.owner();
     const publicName = normalizePublicName(raw);
-    if (!publicName) throw new CatalogError('Введите имя или псевдоним: от 2 до 80 символов без управляющих знаков.', 400, 'invalid-public-name');
+    if (!publicName) throw new CatalogError(tr("Введите имя или псевдоним: от 2 до 80 символов без управляющих знаков."), 400, 'invalid-public-name');
     this.state.profiles[owner] = publicName;
     this.changed();
     return { publicName };
@@ -138,16 +139,16 @@ export class MemoryCatalogBackend implements CatalogBackend {
     if (!title || [...title].length > CATALOG_TITLE_MAX_LENGTH || [...description].length > CATALOG_DESCRIPTION_MAX_LENGTH
       || /[\p{Cc}\p{Cf}]/u.test(title) || invalidMultiline.test(description)) throw invalidPublication();
     const parsed = parseDocument(input.payload);
-    if (!parsed.ok) throw new CatalogError('Содержимое сцены не читается этой версией площадки.', 400, 'invalid-document');
+    if (!parsed.ok) throw new CatalogError(tr("Содержимое сцены не читается этой версией площадки."), 400, 'invalid-document');
     if (utf8ByteSize(JSON.stringify(parsed.document)) > CLOUD_PAYLOAD_MAX_BYTES) {
-      throw new CatalogError('Сцена слишком большая для публикации. Сохраните её в файл.', 413, 'payload-too-large');
+      throw new CatalogError(tr("Сцена слишком большая для публикации. Сохраните её в файл."), 413, 'payload-too-large');
     }
     this.requireName(owner);
     const existing = this.state.publications[input.publicationId];
     if (existing) {
       if (existing.owner !== owner || existing.value.title !== title || existing.value.description !== description
         || JSON.stringify(existing.value.payload) !== JSON.stringify(parsed.document)) {
-        throw new CatalogError('Адрес уже занят другой публикацией. Повторите публикацию с новым адресом.', 409, 'publication-exists');
+        throw new CatalogError(tr("Адрес уже занят другой публикацией. Повторите публикацию с новым адресом."), 409, 'publication-exists');
       }
       return this.detail(existing);
     }
@@ -165,13 +166,13 @@ export class MemoryCatalogBackend implements CatalogBackend {
     const owner = this.owner();
     if (typeof listed !== 'boolean') throw invalidPublication();
     const stored = this.stored(id);
-    if (stored.owner !== owner) throw new CatalogError('Такой публикации нет в задачнике.', 404, 'not-found');
+    if (stored.owner !== owner) throw new CatalogError(tr("Такой публикации нет в задачнике."), 404, 'not-found');
     stored.value.status = listed ? 'published' : 'withdrawn';
     this.changed();
     return this.detail(stored);
   }
   async recordView(id: string, token: string): Promise<CatalogViewResult> {
-    if (!isPublicationId(id) || !isPublicationId(token)) throw new CatalogError('Не удалось подтвердить просмотр сцены.', 400, 'invalid-publication');
+    if (!isPublicationId(id) || !isPublicationId(token)) throw new CatalogError(tr("Не удалось подтвердить просмотр сцены."), 400, 'invalid-publication');
     const stored = this.stored(id);
     const key = `${id}:${this.now().toISOString().slice(0, 10)}:${token}`;
     const accepted = this.uid !== stored.owner && !this.state.views[key];
@@ -207,7 +208,7 @@ export class MemoryCatalogBackend implements CatalogBackend {
     const key = this.target(target);
     if (marks[key]) return;
     if (Object.keys(marks).length >= FAVORITES_LIMIT) {
-      throw new CatalogError(`В избранном уже ${FAVORITES_LIMIT} задач. Снимите отметку с ненужных, чтобы добавить новые.`, 409, 'favorites-limit');
+      throw new CatalogError(tr("В избранном уже {{0}} задач. Снимите отметку с ненужных, чтобы добавить новые.", [FAVORITES_LIMIT]), 409, 'favorites-limit');
     }
     marks[key] = this.now().toISOString();
     this.changed();
@@ -280,7 +281,7 @@ export class MemoryCatalogBackend implements CatalogBackend {
     if (existing) {
       if (existing.deleted) throw discussionNotFound();
       if (existing.owner !== owner || existing.target !== key || existing.value.text !== text) {
-        throw new CatalogError('Этот комментарий уже отправлен с другим содержимым. Отправьте новый комментарий.', 409, 'comment-exists');
+        throw new CatalogError(tr("Этот комментарий уже отправлен с другим содержимым. Отправьте новый комментарий."), 409, 'comment-exists');
       }
       return this.comment(existing);
     }

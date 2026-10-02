@@ -1,11 +1,12 @@
+import { tr } from '../i18n/messages';
 /**
  * What a teacher can do with this object *together with* another one.
  *
  * One rule governs every such action: **it is offered on the object it starts from**. The
- * button names the whole result — «Построить точку пересечения с другой прямой» — and,
+ * button names the whole result — “Construct the intersection point with another line” — and,
  * once pressed, asks for what is still missing by pointing at the drawing. No action lives
  * only behind a selection that happens to have formed in the right combination; the
- * platform used to have exactly that, a button called «Выбрать второй объект» which a
+ * platform used to have exactly that, a button called “Select the second object” which a
  * teacher had to press *before* learning that anything could be done with a pair at all.
  *
  * So there is one table, and it is asked with whatever is chosen so far:
@@ -68,11 +69,11 @@ import type { Action } from './store';
 
 /** What a click on an object this step cannot take is answered with. */
 const REFUSALS: Record<OperandKind, string> = {
-  point: 'Нужна точка — вершина фигуры или построенная точка',
-  line: 'Нужна прямая — ребро фигуры или проведённый отрезок',
-  face: 'Нужна грань многогранника',
-  circle: 'Нужна окружность грани',
-  section: 'Нужно сечение',
+  point: tr("Нужна точка — вершина фигуры или построенная точка"),
+  line: tr("Нужна прямая — ребро фигуры или проведённый отрезок"),
+  face: tr("Нужна грань многогранника"),
+  circle: tr("Нужна окружность грани"),
+  section: tr("Нужно сечение"),
 };
 
 /**
@@ -202,7 +203,7 @@ const canFill = (
 
 /**
  * A point built from other objects: the projection onto a face or a line, and the two
- * symmetries. The definition is the very one the «+ Добавить объект» form writes, so a
+ * symmetries. The definition is the very one the “+ Add an object” form writes, so a
  * teacher who reaches the same point by either route reaches the same object (D-039), and
  * the point keeps following its parents through a resize.
  */
@@ -241,7 +242,7 @@ function derivedPointEntry(spec: {
       // it, unlike the very same construction pressed as a toggle on a face (D-093).
       effect: dispatch({ type: 'add-derived-point', def: done.def, reveal: true }),
       disabled: built !== null,
-      hint: built ? `Эта точка уже построена: ${displayName(built.name)}.` : undefined,
+      hint: built ? tr("Эта точка уже построена: {{0}}.", [displayName(built.name)]) : undefined,
       several: true,
     };
   };
@@ -261,18 +262,18 @@ const sectionByPoints: Entry = (operands, planner) => {
     if (planner.scene.points.length < 3) return null;
     return {
       id: 'section-points',
-      label: 'Построить сечение по трём точкам…',
+      label: tr("Построить сечение по трём точкам…"),
       effect: collect(
-        'Сечение по трём точкам',
+        tr("Сечение по трём точкам"),
         3,
         operands.count === 1
-          ? 'Укажите вторую точку секущей плоскости'
-          : 'Укажите третью точку секущей плоскости',
+          ? tr("Укажите вторую точку секущей плоскости")
+          : tr("Укажите третью точку секущей плоскости"),
         ['point'],
       ),
       menu: true,
       several: true,
-      nextStep: 'построить сечение по трём точкам',
+      nextStep: tr("построить сечение по трём точкам"),
     };
   }
   if (operands.points.length !== 3) return null;
@@ -284,11 +285,11 @@ const sectionByPoints: Entry = (operands, planner) => {
   const plan = planSectionByPoints(planner.scene, planner.resolved(), planner.faces, plane);
   return {
     id: 'section-points',
-    label: plan.ok ? plan.label : 'Построить сечение по трём точкам',
+    label: plan.ok ? plan.label : tr("Построить сечение по трём точкам"),
     effect: dispatch({ type: 'add-section', plane: { refs: plane } }),
     disabled: !plan.ok || plan.existing,
     hint: plan.ok
-      ? plan.existing ? 'Такое сечение уже построено.' : undefined
+      ? plan.existing ? tr("Такое сечение уже построено.") : undefined
       : plan.reason,
     menu: true,
     several: true,
@@ -305,22 +306,22 @@ const sectionByPair: Entry = (operands, planner) => {
     if (operands.anchorKind === 'line') {
       return {
         id: 'section-pair',
-        label: 'Построить сечение через эту прямую и точку…',
-        effect: collect('Сечение через прямую и точку', 2, 'Укажите точку вне этой прямой или вторую прямую', ['point', 'line']),
+        label: tr("Построить сечение через эту прямую и точку…"),
+        effect: collect(tr("Сечение через прямую и точку"), 2, tr("Укажите точку вне этой прямой или вторую прямую"), ['point', 'line']),
         menu: true,
         several: true,
-        nextStep: 'построить сечение через эту прямую и точку',
+        nextStep: tr("построить сечение через эту прямую и точку"),
       };
     }
     if (operands.anchorKind === 'point') {
       if (!canFill(planner, ['line'], operands.anchor)) return null;
       return {
         id: 'section-pair',
-        label: 'Построить сечение через эту точку и прямую…',
-        effect: collect('Сечение через точку и прямую', 2, 'Укажите прямую', ['line']),
+        label: tr("Построить сечение через эту точку и прямую…"),
+        effect: collect(tr("Сечение через точку и прямую"), 2, tr("Укажите прямую"), ['line']),
         menu: true,
         several: true,
-        nextStep: 'построить сечение через эту точку и прямую',
+        nextStep: tr("построить сечение через эту точку и прямую"),
       };
     }
     return null;
@@ -334,11 +335,11 @@ const sectionByPair: Entry = (operands, planner) => {
   ]);
   return {
     id: 'section-pair',
-    label: plan.ok ? plan.label : 'Построить сечение плоскостью',
+    label: plan.ok ? plan.label : tr("Построить сечение плоскостью"),
     effect: dispatch({ type: 'add-section-from-pair', selections: operands.all }),
     disabled: !plan.ok || plan.existing,
     hint: plan.ok
-      ? plan.existing ? 'Такое сечение уже построено.' : undefined
+      ? plan.existing ? tr("Такое сечение уже построено.") : undefined
       : plan.reason,
     menu: true,
     several: true,
@@ -357,15 +358,15 @@ const sectionByPair: Entry = (operands, planner) => {
 const sectionParallelLine: Entry = (operands, planner) => {
   if (operands.anchorKind !== 'point') return null;
   if (planner.faces.length === 0) return null;
-  const title = 'Сечение через точку параллельно прямой';
-  const label = 'Построить сечение через эту точку параллельно прямой…';
-  const nextStep = 'построить сечение через эту точку параллельно прямой';
+  const title = tr("Сечение через точку параллельно прямой");
+  const label = tr("Построить сечение через эту точку параллельно прямой…");
+  const nextStep = tr("построить сечение через эту точку параллельно прямой");
   if (operands.count === 1) {
     if (!canFill(planner, ['point', 'line'], operands.anchor)) return null;
     return {
       id: 'section-parallel-line',
       label,
-      effect: collect(title, 3, 'Укажите вторую точку плоскости или прямую, которой она параллельна', ['point', 'line']),
+      effect: collect(title, 3, tr("Укажите вторую точку плоскости или прямую, которой она параллельна"), ['point', 'line']),
       menu: true,
       several: true,
       nextStep,
@@ -381,8 +382,8 @@ const sectionParallelLine: Entry = (operands, planner) => {
         title,
         3,
         operands.points.length === 2
-          ? 'Укажите прямую, которой параллельна плоскость'
-          : 'Укажите вторую точку плоскости или вторую прямую, которой она параллельна',
+          ? tr("Укажите прямую, которой параллельна плоскость")
+          : tr("Укажите вторую точку плоскости или вторую прямую, которой она параллельна"),
         operands.points.length === 2 ? ['line'] : ['point', 'line'],
       ),
       menu: true,
@@ -396,10 +397,10 @@ const sectionParallelLine: Entry = (operands, planner) => {
     id: 'section-parallel-line',
     label: plan.ok
       ? plan.label
-      : operands.lines.length === 2 ? 'Построить сечение параллельно двум прямым' : 'Построить сечение параллельно прямой',
+      : operands.lines.length === 2 ? tr("Построить сечение параллельно двум прямым") : tr("Построить сечение параллельно прямой"),
     effect: ref ? dispatch({ type: 'add-section', plane: ref }) : dispatch(),
     disabled: !plan.ok || plan.existing,
-    hint: plan.ok ? (plan.existing ? 'Такое сечение уже построено.' : undefined) : plan.reason,
+    hint: plan.ok ? (plan.existing ? tr("Такое сечение уже построено.") : undefined) : plan.reason,
     menu: true,
     several: true,
   };
@@ -413,21 +414,21 @@ const sectionLineParallel: Entry = (operands, planner) => {
     if (!canFill(planner, ['line'], operands.anchor)) return null;
     return {
       id: 'section-line-parallel',
-      label: 'Построить сечение через эту прямую параллельно другой прямой…',
-      effect: collect('Сечение через прямую параллельно другой', 2, 'Укажите прямую, которой параллельна плоскость', ['line']),
+      label: tr("Построить сечение через эту прямую параллельно другой прямой…"),
+      effect: collect(tr("Сечение через прямую параллельно другой"), 2, tr("Укажите прямую, которой параллельна плоскость"), ['line']),
       menu: true,
       several: true,
-      nextStep: 'построить сечение через эту прямую параллельно другой прямой',
+      nextStep: tr("построить сечение через эту прямую параллельно другой прямой"),
     };
   }
   if (operands.count !== 2 || operands.lines.length !== 2) return null;
   const { ref, plan } = planSectionThrough(planner.scene, planner.resolved(), planner.faces, operands.all);
   return {
     id: 'section-line-parallel',
-    label: plan.ok ? plan.label : 'Построить сечение через эту прямую параллельно другой',
+    label: plan.ok ? plan.label : tr("Построить сечение через эту прямую параллельно другой"),
     effect: ref ? dispatch({ type: 'add-section', plane: ref }) : dispatch(),
     disabled: !plan.ok || plan.existing,
-    hint: plan.ok ? (plan.existing ? 'Такое сечение уже построено.' : undefined) : plan.reason,
+    hint: plan.ok ? (plan.existing ? tr("Такое сечение уже построено.") : undefined) : plan.reason,
     menu: true,
     several: true,
   };
@@ -446,34 +447,34 @@ const sectionParallelPlane: Entry = (operands, planner) => {
       if (!canFill(planner, ['face', 'section'], operands.anchor)) return null;
       return {
         id: 'section-parallel-plane',
-        label: 'Построить сечение через эту точку параллельно плоскости…',
+        label: tr("Построить сечение через эту точку параллельно плоскости…"),
         effect: collect(
-          'Сечение через точку параллельно плоскости',
+          tr("Сечение через точку параллельно плоскости"),
           2,
-          'Укажите грань многогранника или сечение — плоскость, которой параллельно сечение',
+          tr("Укажите грань многогранника или сечение — плоскость, которой параллельно сечение"),
           ['face', 'section'],
         ),
         menu: true,
         several: true,
-        nextStep: 'построить сечение через эту точку параллельно плоскости',
+        nextStep: tr("построить сечение через эту точку параллельно плоскости"),
       };
     }
     if (!canFill(planner, ['point'], operands.anchor)) return null;
     return {
       id: 'section-parallel-plane',
       label: kind === 'face'
-        ? 'Построить сечение параллельно этой грани через точку…'
-        : 'Построить сечение параллельно этому через точку…',
+        ? tr("Построить сечение параллельно этой грани через точку…")
+        : tr("Построить сечение параллельно этому через точку…"),
       effect: collect(
-        kind === 'face' ? 'Сечение параллельно грани' : 'Сечение параллельно сечению',
+        kind === 'face' ? tr("Сечение параллельно грани") : tr("Сечение параллельно сечению"),
         2,
-        'Укажите точку, через которую пройдёт сечение',
+        tr("Укажите точку, через которую пройдёт сечение"),
         ['point'],
       ),
       several: true,
       nextStep: kind === 'face'
-        ? 'построить сечение параллельно этой грани'
-        : 'построить сечение параллельно этому сечению',
+        ? tr("построить сечение параллельно этой грани")
+        : tr("построить сечение параллельно этому сечению"),
     };
   }
   if (operands.count !== 2 || operands.points.length !== 1 || operands.faces.length + operands.sections.length !== 1) {
@@ -482,10 +483,10 @@ const sectionParallelPlane: Entry = (operands, planner) => {
   const { ref, plan } = planSectionThrough(planner.scene, planner.resolved(), planner.faces, operands.all);
   return {
     id: 'section-parallel-plane',
-    label: plan.ok ? plan.label : 'Построить сечение параллельно плоскости',
+    label: plan.ok ? plan.label : tr("Построить сечение параллельно плоскости"),
     effect: ref ? dispatch({ type: 'add-section', plane: ref }) : dispatch(),
     disabled: !plan.ok || plan.existing,
-    hint: plan.ok ? (plan.existing ? 'Такое сечение уже построено.' : undefined) : plan.reason,
+    hint: plan.ok ? (plan.existing ? tr("Такое сечение уже построено.") : undefined) : plan.reason,
     several: true,
   };
 };
@@ -498,11 +499,11 @@ const sectionPairSkew: Entry = (operands, planner) => {
     if (!canFill(planner, ['line'], operands.anchor)) return null;
     return {
       id: 'section-pair-skew',
-      label: 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…',
-      effect: collect('Пара параллельных сечений', 2, 'Укажите скрещивающуюся прямую', ['line']),
+      label: tr("Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…"),
+      effect: collect(tr("Пара параллельных сечений"), 2, tr("Укажите скрещивающуюся прямую"), ['line']),
       menu: true,
       several: true,
-      nextStep: 'построить пару параллельных сечений через скрещивающиеся прямые',
+      nextStep: tr("построить пару параллельных сечений через скрещивающиеся прямые"),
     };
   }
   if (operands.count !== 2 || operands.lines.length !== 2) return null;
@@ -511,10 +512,10 @@ const sectionPairSkew: Entry = (operands, planner) => {
   const plan = planParallelSectionPair(planner.scene, planner.resolved(), planner.faces, [a, b]);
   return {
     id: 'section-pair-skew',
-    label: plan.ok ? plan.label : 'Построить пару параллельных сечений',
+    label: plan.ok ? plan.label : tr("Построить пару параллельных сечений"),
     effect: dispatch({ type: 'add-parallel-section-pair', a, b }),
     disabled: !plan.ok || plan.done,
-    hint: plan.ok ? (plan.done ? 'Оба сечения уже построены' : undefined) : plan.reason,
+    hint: plan.ok ? (plan.done ? tr("Оба сечения уже построены") : undefined) : plan.reason,
     menu: true,
     several: true,
   };
@@ -531,11 +532,11 @@ const intersectLines: Entry = (operands, planner) => {
     if (!canFill(planner, ['line'], operands.anchor)) return null;
     return {
       id: 'intersect-lines',
-      label: 'Построить точку пересечения с другой прямой…',
-      effect: collect('Точка пересечения прямых', 2, 'Укажите вторую прямую', ['line']),
+      label: tr("Построить точку пересечения с другой прямой…"),
+      effect: collect(tr("Точка пересечения прямых"), 2, tr("Укажите вторую прямую"), ['line']),
       menu: true,
       several: true,
-      nextStep: 'построить точку пересечения с другой прямой',
+      nextStep: tr("построить точку пересечения с другой прямой"),
     };
   }
   if (operands.count !== 2 || operands.lines.length !== 2) return null;
@@ -545,7 +546,7 @@ const intersectLines: Entry = (operands, planner) => {
   ]);
   return {
     id: 'intersect-lines',
-    label: plan.ok ? plan.label : 'Построить точку пересечения',
+    label: plan.ok ? plan.label : tr("Построить точку пересечения"),
     effect: dispatch({ type: 'intersect-lines', selections: operands.all }),
     disabled: !plan.ok || plan.done,
     hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
@@ -561,22 +562,22 @@ const intersectCircle: Entry = (operands, planner) => {
       if (!canFill(planner, ['line'], operands.anchor)) return null;
       return {
         id: 'intersect-circle',
-        label: 'Построить точки пересечения с прямой…',
-        effect: collect('Пересечение окружности и прямой', 2, 'Укажите прямую', ['line']),
+        label: tr("Построить точки пересечения с прямой…"),
+        effect: collect(tr("Пересечение окружности и прямой"), 2, tr("Укажите прямую"), ['line']),
         menu: true,
         several: true,
-        nextStep: 'построить точки её пересечения с прямой',
+        nextStep: tr("построить точки её пересечения с прямой"),
       };
     }
     if (operands.anchorKind === 'line') {
       if (!canFill(planner, ['circle'], operands.anchor)) return null;
       return {
         id: 'intersect-circle',
-        label: 'Построить точки пересечения с окружностью…',
-        effect: collect('Пересечение прямой и окружности', 2, 'Укажите окружность грани', ['circle']),
+        label: tr("Построить точки пересечения с окружностью…"),
+        effect: collect(tr("Пересечение прямой и окружности"), 2, tr("Укажите окружность грани"), ['circle']),
         menu: true,
         several: true,
-        nextStep: 'построить точки её пересечения с окружностью',
+        nextStep: tr("построить точки её пересечения с окружностью"),
       };
     }
     return null;
@@ -588,11 +589,11 @@ const intersectCircle: Entry = (operands, planner) => {
   const already = outcome.ok && outcome.scene === planner.scene;
   return {
     id: 'intersect-circle',
-    label: `Построить точки пересечения прямой ${lineName(planner.scene, operands.lines[0])} и окружности`,
+    label: tr("Построить точки пересечения прямой {{0}} и окружности", [lineName(planner.scene, operands.lines[0])]),
     effect: dispatch({ type: 'intersect-circle', id: circle.id, a, b }),
     disabled: !outcome.ok || already,
     hint: outcome.ok
-      ? already ? 'Все точки пересечения уже отмечены.' : undefined
+      ? already ? tr("Все точки пересечения уже отмечены.") : undefined
       : outcome.reason,
     menu: true,
     several: true,
@@ -612,18 +613,18 @@ const parallelLine: Entry = (operands, planner) => {
     return kind === 'point'
       ? {
           id: 'parallel-line',
-          label: 'Провести через эту точку прямую, параллельную…',
-          effect: collect('Прямая через точку параллельно прямой', 2, 'Укажите прямую, которой параллельна проводимая', ['line']),
+          label: tr("Провести через эту точку прямую, параллельную…"),
+          effect: collect(tr("Прямая через точку параллельно прямой"), 2, tr("Укажите прямую, которой параллельна проводимая"), ['line']),
           several: true,
-          nextStep: 'провести через эту точку прямую, параллельную другой',
+          nextStep: tr("провести через эту точку прямую, параллельную другой"),
         }
       : {
           id: 'parallel-line',
-          label: 'Провести через точку прямую, параллельную этой…',
-          effect: collect('Прямая через точку параллельно прямой', 2, 'Укажите точку, через которую пройдёт прямая', ['point']),
+          label: tr("Провести через точку прямую, параллельную этой…"),
+          effect: collect(tr("Прямая через точку параллельно прямой"), 2, tr("Укажите точку, через которую пройдёт прямая"), ['point']),
           menu: true,
           several: true,
-          nextStep: 'провести через точку прямую, параллельную этой',
+          nextStep: tr("провести через точку прямую, параллельную этой"),
         };
   }
   if (operands.count !== 2 || operands.points.length !== 1 || operands.lines.length !== 1) return null;
@@ -632,7 +633,7 @@ const parallelLine: Entry = (operands, planner) => {
   const plan = planParallelLine(planner.scene, planner.resolved(), planner.faces, point, line);
   return {
     id: 'parallel-line',
-    label: plan.ok ? plan.label : 'Провести прямую, параллельную данной',
+    label: plan.ok ? plan.label : tr("Провести прямую, параллельную данной"),
     effect: dispatch({ type: 'add-parallel-line', point, line }),
     disabled: !plan.ok,
     hint: plan.ok ? undefined : plan.reason,
@@ -649,21 +650,21 @@ const projectAlong: Entry = (operands, planner) => {
   if (kind !== 'point' && kind !== 'line' && kind !== 'section') return null;
   if (planner.faces.length === 0) return null;
   const subject = kind === 'point'
-    ? { start: 'Спроектировать точку на плоскость вдоль прямой', title: 'Проекция точки вдоль прямой' }
+    ? { start: tr("Спроектировать точку на плоскость вдоль прямой"), title: tr("Проекция точки вдоль прямой") }
     : kind === 'line'
-      ? { start: 'Спроектировать отрезок на плоскость вдоль прямой', title: 'Проекция отрезка вдоль прямой' }
-      : { start: 'Спроектировать сечение на плоскость вдоль прямой', title: 'Проекция сечения вдоль прямой' };
+      ? { start: tr("Спроектировать отрезок на плоскость вдоль прямой"), title: tr("Проекция отрезка вдоль прямой") }
+      : { start: tr("Спроектировать сечение на плоскость вдоль прямой"), title: tr("Проекция сечения вдоль прямой") };
   const nextStep = kind === 'point'
-    ? 'спроектировать точку на плоскость вдоль прямой'
+    ? tr("спроектировать точку на плоскость вдоль прямой")
     : kind === 'line'
-      ? 'спроектировать отрезок на плоскость вдоль прямой'
-      : 'спроектировать сечение на плоскость вдоль прямой';
+      ? tr("спроектировать отрезок на плоскость вдоль прямой")
+      : tr("спроектировать сечение на плоскость вдоль прямой");
   if (operands.count === 1) {
     if (!canFill(planner, ['line'], operands.anchor)) return null;
     return {
       id: 'project-along',
       label: `${subject.start}…`,
-      effect: collect(subject.title, 3, 'Укажите прямую, вдоль которой проектируем', ['line']),
+      effect: collect(subject.title, 3, tr("Укажите прямую, вдоль которой проектируем"), ['line']),
       menu: kind === 'line',
       several: true,
       nextStep,
@@ -675,7 +676,7 @@ const projectAlong: Entry = (operands, planner) => {
     return {
       id: 'project-along',
       label: `${subject.start}…`,
-      effect: collect(subject.title, 3, 'Укажите грань или сечение — плоскость проекции', ['face', 'section']),
+      effect: collect(subject.title, 3, tr("Укажите грань или сечение — плоскость проекции"), ['face', 'section']),
       several: true,
       nextStep,
     };
@@ -709,21 +710,21 @@ const segmentAlong: Entry = (operands, planner) => {
     if (!canFill(planner, ['line'], operands.anchor)) return null;
     return {
       id: 'segment-along',
-      label: 'Построить отрезок между этой и другой прямой параллельно прямой…',
-      effect: collect('Отрезок между прямыми параллельно прямой', 3, 'Укажите вторую прямую', ['line']),
+      label: tr("Построить отрезок между этой и другой прямой параллельно прямой…"),
+      effect: collect(tr("Отрезок между прямыми параллельно прямой"), 3, tr("Укажите вторую прямую"), ['line']),
       menu: true,
       several: true,
-      nextStep: 'построить отрезок между этой и другой прямой параллельно прямой',
+      nextStep: tr("построить отрезок между этой и другой прямой параллельно прямой"),
     };
   }
   if (operands.lines.length !== operands.count) return null;
   if (operands.count === 2) {
     return {
       id: 'segment-along',
-      label: 'Построить отрезок между этой и другой прямой параллельно прямой…',
-      effect: collect('Отрезок между прямыми параллельно прямой', 3, 'Укажите прямую, которой параллелен отрезок', ['line']),
+      label: tr("Построить отрезок между этой и другой прямой параллельно прямой…"),
+      effect: collect(tr("Отрезок между прямыми параллельно прямой"), 3, tr("Укажите прямую, которой параллелен отрезок"), ['line']),
       several: true,
-      nextStep: 'построить отрезок между этой и другой прямой параллельно прямой',
+      nextStep: tr("построить отрезок между этой и другой прямой параллельно прямой"),
     };
   }
   if (operands.count !== 3) return null;
@@ -731,7 +732,7 @@ const segmentAlong: Entry = (operands, planner) => {
   const plan = planSegmentAlong(planner.scene, planner.resolved(), planner.faces, first, second, along);
   return {
     id: 'segment-along',
-    label: plan.ok ? plan.label : 'Построить отрезок между прямыми параллельно прямой',
+    label: plan.ok ? plan.label : tr("Построить отрезок между прямыми параллельно прямой"),
     effect: dispatch({ type: 'add-segment-along', first, second, along }),
     disabled: !plan.ok || plan.done,
     hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
@@ -742,21 +743,21 @@ const segmentAlong: Entry = (operands, planner) => {
 const footOnPlane = derivedPointEntry({
   id: 'foot-plane',
   start: {
-    point: 'Построить проекцию на плоскость грани',
-    face: 'Построить проекцию точки на эту грань',
+    point: tr("Построить проекцию на плоскость грани"),
+    face: tr("Построить проекцию точки на эту грань"),
   },
   wants: {
-    point: { prompt: 'Укажите грань многогранника', accepts: ['face'] },
-    face: { prompt: 'Укажите точку, которую проецируем', accepts: ['point'] },
+    point: { prompt: tr("Укажите грань многогранника"), accepts: ['face'] },
+    face: { prompt: tr("Укажите точку, которую проецируем"), accepts: ['point'] },
   },
-  nextStep: 'построить проекцию на плоскость грани',
+  nextStep: tr("построить проекцию на плоскость грани"),
   complete: (operands, planner) => {
     if (operands.count !== 2 || operands.points.length !== 1 || operands.faces.length !== 1) return null;
     const point = operands.points[0].id;
     const refs = faceRefsForDisplay(planner.scene, operands.faces[0].ids);
     return {
       def: { kind: 'foot-plane', point, refs },
-      label: `Построить проекцию точки ${pointName(planner.scene, point)} на плоскость грани ${faceName(planner.scene, refs)}`,
+      label: tr("Построить проекцию точки {{0}} на плоскость грани {{1}}", [pointName(planner.scene, point), faceName(planner.scene, refs)]),
     };
   },
 });
@@ -764,14 +765,14 @@ const footOnPlane = derivedPointEntry({
 const footOnLine = derivedPointEntry({
   id: 'foot-line',
   start: {
-    point: 'Построить проекцию на прямую',
-    line: 'Построить проекцию точки на эту прямую',
+    point: tr("Построить проекцию на прямую"),
+    line: tr("Построить проекцию точки на эту прямую"),
   },
   wants: {
-    point: { prompt: 'Укажите прямую', accepts: ['line'] },
-    line: { prompt: 'Укажите точку, которую проецируем', accepts: ['point'] },
+    point: { prompt: tr("Укажите прямую"), accepts: ['line'] },
+    line: { prompt: tr("Укажите точку, которую проецируем"), accepts: ['point'] },
   },
-  nextStep: 'построить проекцию точки на прямую',
+  nextStep: tr("построить проекцию точки на прямую"),
   complete: (operands, planner) => {
     if (operands.count !== 2 || operands.points.length !== 1 || operands.lines.length !== 1) return null;
     const point = operands.points[0].id;
@@ -779,16 +780,16 @@ const footOnLine = derivedPointEntry({
     const [a, b] = lineEnds(planner.scene, line);
     return {
       def: { kind: 'foot-line', point, a, b },
-      label: `Построить проекцию точки ${pointName(planner.scene, point)} на прямую ${lineName(planner.scene, line)}`,
+      label: tr("Построить проекцию точки {{0}} на прямую {{1}}", [pointName(planner.scene, point), lineName(planner.scene, line)]),
     };
   },
 });
 
 const reflectInPoint = derivedPointEntry({
   id: 'reflect-point',
-  start: { point: 'Построить точку, симметричную относительно точки' },
-  wants: { point: { prompt: 'Укажите центр симметрии', accepts: ['point'] } },
-  nextStep: 'построить точку, симметричную относительно другой точки',
+  start: { point: tr("Построить точку, симметричную относительно точки") },
+  wants: { point: { prompt: tr("Укажите центр симметрии"), accepts: ['point'] } },
+  nextStep: tr("построить точку, симметричную относительно другой точки"),
   complete: (operands, planner) => {
     // The order of the two says which is which, and the finished label says it out loud:
     // the object the action started from is reflected, the one named after it is the centre.
@@ -797,7 +798,7 @@ const reflectInPoint = derivedPointEntry({
     const center = operands.points[1].id;
     return {
       def: { kind: 'reflect-point', point, center },
-      label: `Построить точку, симметричную ${pointName(planner.scene, point)} относительно точки ${pointName(planner.scene, center)}`,
+      label: tr("Построить точку, симметричную {{0}} относительно точки {{1}}", [pointName(planner.scene, point), pointName(planner.scene, center)]),
     };
   },
 });
@@ -805,21 +806,21 @@ const reflectInPoint = derivedPointEntry({
 const reflectInPlane = derivedPointEntry({
   id: 'reflect-plane',
   start: {
-    point: 'Построить точку, симметричную относительно плоскости грани',
-    face: 'Построить точку, симметричную относительно этой грани',
+    point: tr("Построить точку, симметричную относительно плоскости грани"),
+    face: tr("Построить точку, симметричную относительно этой грани"),
   },
   wants: {
-    point: { prompt: 'Укажите грань многогранника', accepts: ['face'] },
-    face: { prompt: 'Укажите точку, которую отражаем', accepts: ['point'] },
+    point: { prompt: tr("Укажите грань многогранника"), accepts: ['face'] },
+    face: { prompt: tr("Укажите точку, которую отражаем"), accepts: ['point'] },
   },
-  nextStep: 'построить точку, симметричную относительно плоскости грани',
+  nextStep: tr("построить точку, симметричную относительно плоскости грани"),
   complete: (operands, planner) => {
     if (operands.count !== 2 || operands.points.length !== 1 || operands.faces.length !== 1) return null;
     const point = operands.points[0].id;
     const refs = faceRefsForDisplay(planner.scene, operands.faces[0].ids);
     return {
       def: { kind: 'reflect-plane', point, refs },
-      label: `Построить точку, симметричную ${pointName(planner.scene, point)} относительно плоскости грани ${faceName(planner.scene, refs)}`,
+      label: tr("Построить точку, симметричную {{0}} относительно плоскости грани {{1}}", [pointName(planner.scene, point), faceName(planner.scene, refs)]),
     };
   },
 });
@@ -837,11 +838,11 @@ const reflectInPlane = derivedPointEntry({
  */
 const polyhedronOnPoints: Entry = (operands, planner) => {
   if (operands.anchorKind !== 'point' || operands.points.length !== operands.count) return null;
-  const title = 'Многогранник на точках';
+  const title = tr("Многогранник на точках");
   const more = request(
     title,
     MOST_POLYHEDRON_POINTS,
-    'Укажите ещё точки многогранника, затем нажмите «Готово»',
+    tr("Укажите ещё точки многогранника, затем нажмите «Готово»"),
     ['point'],
     LEAST_POLYHEDRON_POINTS,
   );
@@ -849,24 +850,24 @@ const polyhedronOnPoints: Entry = (operands, planner) => {
     if (planner.scene.points.length < LEAST_POLYHEDRON_POINTS) return null;
     return {
       id: 'polyhedron-points',
-      label: 'Построить многогранник на точках…',
+      label: tr("Построить многогранник на точках…"),
       effect: { kind: 'collect', request: more },
       menu: true,
       several: true,
-      nextStep: 'построить многогранник на точках',
+      nextStep: tr("построить многогранник на точках"),
     };
   }
   const plan = planPolyhedron(planner.scene, planner.resolved(), operands.points.map((point) => point.id));
   return {
     id: 'polyhedron-points',
-    label: 'Построить многогранник на этих точках',
+    label: tr("Построить многогранник на этих точках"),
     // An object that already stands on this very set is chosen, not built a second time (D-039).
     effect: plan.ok && plan.existing
       ? { kind: 'select', selection: { kind: 'polyhedron', id: plan.id } }
       : dispatch({ type: 'add-polyhedron', refs: operands.points.map((point) => point.id) }),
     disabled: !plan.ok,
     hint: plan.ok
-      ? plan.existing ? `Многогранник ${plan.letters} уже построен: нажатие выберет его.` : undefined
+      ? plan.existing ? tr("Многогранник {{0}} уже построен: нажатие выберет его.", [plan.letters]) : undefined
       : plan.reason,
     more,
     several: true,
@@ -910,7 +911,7 @@ function taskEntry(spec: {
       && Object.entries(task.slots).every(([key, value]) => sameSlotValue(value, state.slots[key]));
     return {
       id: spec.id,
-      label: prepared ? 'Задача уже задана' : task.label,
+      label: prepared ? tr("Задача уже задана") : task.label,
       effect: dispatch({ type: 'set-task-from-selection', selections: operands.all }),
       disabled: prepared,
       confirm: taskReplacementConfirmation(state, task.kind) ?? undefined,
@@ -922,23 +923,23 @@ function taskEntry(spec: {
 const angleBetweenLines = taskEntry({
   id: 'task-angle-lines',
   kind: 'angle-lines',
-  start: { line: 'Найти угол с другой прямой' },
-  wants: { line: { prompt: 'Укажите вторую прямую', accepts: ['line'] } },
-  nextStep: 'найти угол с другой прямой',
+  start: { line: tr("Найти угол с другой прямой") },
+  wants: { line: { prompt: tr("Укажите вторую прямую"), accepts: ['line'] } },
+  nextStep: tr("найти угол с другой прямой"),
 });
 
 const distanceToPlane = taskEntry({
   id: 'task-distance-point-plane',
   kind: 'distance-point-plane',
   start: {
-    point: 'Найти расстояние от этой точки до грани',
-    face: 'Найти расстояние от точки до этой грани',
+    point: tr("Найти расстояние от этой точки до грани"),
+    face: tr("Найти расстояние от точки до этой грани"),
   },
   wants: {
-    point: { prompt: 'Укажите грань многогранника', accepts: ['face'] },
-    face: { prompt: 'Укажите точку', accepts: ['point'] },
+    point: { prompt: tr("Укажите грань многогранника"), accepts: ['face'] },
+    face: { prompt: tr("Укажите точку"), accepts: ['point'] },
   },
-  nextStep: 'найти расстояние до плоскости грани',
+  nextStep: tr("найти расстояние до плоскости грани"),
 });
 
 /**
@@ -1049,8 +1050,8 @@ export function collectingAction(
 }
 
 /** The heading both surfaces put above the group, so a teacher sees that it exists. */
-export const SEVERAL_OBJECTS_HEADING = 'С другими объектами';
+export const SEVERAL_OBJECTS_HEADING = tr("С другими объектами");
 
 /** Why a chosen set offers nothing: the combinations that do have an action. */
 export const NO_SEVERAL_ACTION_HINT =
-  'Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или сечение, три точки, две точки и прямую или точку и две прямые.';
+  tr("Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или сечение, три точки, две точки и прямую или точку и две прямые.");

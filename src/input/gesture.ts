@@ -1,44 +1,44 @@
 /**
- * Арбитраж указателя: одно место, где решается «это щелчок или протяжка».
+ * Pointer arbitration: the one place that decides "is this a click or a drag".
  *
- * Раньше пороги жили по отдельности в трёх местах — в объёмной сцене и в двух плоских
- * чертежах, — и расходились: на развёртке дрожание пальца в 8 px уже считалось
- * панорамой, а на фигуре ещё нет. Правило должно быть одно, иначе один и тот же жест
- * означает у доски разное в зависимости от того, на какой чертёж смотрит учитель.
+ * The thresholds used to live separately in three places — the 3D scene and two flat drawings —
+ * and disagreed: on the net a finger tremor of 8 px already counted as a pan, while on the figure
+ * it did not yet. The rule must be single, otherwise the same gesture means different things at
+ * the board depending on which drawing the teacher is looking at.
  *
- * Модуль намеренно без React и без three.js: его импортируют и панели, и сцена.
+ * The module is deliberately free of React and three.js: both the panels and the scene import it.
  */
 
 export type PointerKind = 'mouse' | 'coarse';
 
 /**
- * Пороги, отделяющие щелчок от протяжки, в CSS-пикселях.
+ * Thresholds separating a click from a drag, in CSS pixels.
  *
- * Палец на интерактивной доске гуляет на 8–12 px даже при аккуратном касании, поэтому
- * порог щелчка обязан быть строго больше верхней границы этого разброса. Порог протяжки
- * меньше порога щелчка: начатое движение подхватывается раньше, чем касание перестаёт
- * считаться щелчком.
+ * A finger on an interactive whiteboard wanders by 8-12 px even on a careful touch, so the click
+ * threshold must be strictly greater than the upper bound of that spread. The drag threshold is
+ * smaller than the click threshold: a movement that has started is picked up before the touch
+ * stops counting as a click.
  */
 export const GESTURE_SLOP: Record<PointerKind, { click: number; drag: number }> = {
   mouse: { click: 5, drag: 4 },
   coarse: { click: 14, drag: 10 },
 };
 
-/** Экранный радиус выбора объекта, в CSS-пикселях. */
+/** Screen radius for picking an object, in CSS pixels. */
 const PICK_RADIUS: Record<PointerKind, number> = { mouse: 10, coarse: 20 };
 
 /**
- * Сколько палец стоит на месте, чтобы касание стало долгим нажатием.
+ * How long a finger stays in place for a touch to become a long press.
  *
- * Долгое нажатие открывает то же меню, что и правый щелчок: у интерактивной доски
- * правой кнопки нет. Своего порога смещения у жеста нет намеренно — им служит порог
- * протяжки того же указателя (`gestureSlop(pointerType, 'drag')`): палец, ушедший
- * дальше, уже вращает сцену, а два разных числа оставили бы промежуток, в котором
- * жест перестал быть нажатием и ещё не стал поворотом.
+ * A long press opens the same menu as a right click: an interactive whiteboard has no right
+ * button. The gesture deliberately has no displacement threshold of its own — the drag threshold
+ * of the same pointer serves (`gestureSlop(pointerType, 'drag')`): a finger that has moved
+ * farther is already rotating the scene, and two different numbers would leave a gap in which
+ * the gesture has stopped being a press and has not yet become a rotation.
  */
 export const LONG_PRESS_MS = 500;
 
-/** Перо ведёт себя как палец: точность у него выше, но опоры на стекло нет. */
+/** A pen behaves like a finger: it is more precise, but has no rest on the glass. */
 export function pointerKind(pointerType: string): PointerKind {
   return pointerType === 'mouse' ? 'mouse' : 'coarse';
 }
@@ -51,7 +51,7 @@ export function pickRadiusPx(pointerType: string): number {
   return PICK_RADIUS[pointerKind(pointerType)];
 }
 
-/** Ровно то, что нужно жесту от события: подходит и PointerEvent, и React.PointerEvent. */
+/** Exactly what the gesture needs from an event: both PointerEvent and React.PointerEvent fit. */
 export interface PointerSample {
   clientX: number;
   clientY: number;
@@ -67,7 +67,7 @@ export interface GestureSession<T> {
   readonly startX: number;
   readonly startY: number;
   readonly startTime: number;
-  /** Что жест держит на время своей жизни: viewBox панели, замороженная проекция сцены. */
+  /** What the gesture holds for its lifetime: the panel's viewBox, the frozen scene projection. */
   readonly payload: T;
   phase: GesturePhase;
 }
@@ -90,12 +90,13 @@ export type GestureMove =
   | { kind: 'moving'; dx: number; dy: number };
 
 /**
- * Смещение указателя от начала жеста — с вычтенным радиусом порога.
+ * Pointer offset from the start of the gesture, with the threshold radius subtracted.
  *
- * Без вычитания чертёж в момент срабатывания прыгал бы ровно на величину порога:
- * палец прошёл 12 px «незаметно», а панорама начиналась сразу с 12 px. Здесь в момент
- * перехода смещение равно нулю, а дальше растёт один к одному с пальцем. Возврат пальца
- * в точку нажатия возвращает и чертёж, а не уводит его в обратную сторону.
+ * Without the subtraction the drawing would jump by exactly the threshold at the moment of
+ * triggering: the finger has moved 12 px "unnoticed" and the pan would start straight away at
+ * 12 px. Here the offset is zero at the moment of the transition and then grows one to one with
+ * the finger. Returning the finger to the press point returns the drawing too, rather than
+ * pushing it the other way.
  */
 export function advanceGesture<T>(
   session: GestureSession<T>,
@@ -112,15 +113,15 @@ export function advanceGesture<T>(
   const started = session.phase === 'candidate';
   session.phase = 'moving';
 
-  // length > 0 гарантировано: либо мы прошли порог выше, либо жест уже двигался и
-  // нулевое смещение даёт нулевой сдвиг без деления.
+  // length > 0 is guaranteed: either we passed the threshold above, or the gesture was already
+  // moving, and a zero offset gives a zero shift without a division.
   const scale = length > 0 ? Math.max(0, (length - slop) / length) : 0;
   const dx = rawX * scale;
   const dy = rawY * scale;
   return started ? { kind: 'started', dx, dy } : { kind: 'moving', dx, dy };
 }
 
-/** Жест закончился щелчком: указатель так и не ушёл дальше порога. */
+/** The gesture ended as a click: the pointer never went beyond the threshold. */
 export function isTap<T>(session: GestureSession<T>, event: PointerSample): boolean {
   if (session.phase === 'moving') return false;
   const length = Math.hypot(event.clientX - session.startX, event.clientY - session.startY);
@@ -128,15 +129,15 @@ export function isTap<T>(session: GestureSession<T>, event: PointerSample): bool
 }
 
 /**
- * Захват берётся на устойчивом элементе, а не на том, что оказалось под пальцем:
- * иначе жест теряется, как только палец сходит с дочерней фигуры на соседнюю.
+ * The capture is taken on a stable element rather than on whatever is under the finger:
+ * otherwise the gesture is lost as soon as the finger moves from a child shape to a neighbour.
  */
 export function capturePointer(element: Element, event: PointerSample): void {
   try {
     element.setPointerCapture?.(event.pointerId);
   } catch {
-    // Синтетический или уже завершившийся pointer не участвует в active-pointer
-    // таблице браузера. Сам жест всё ещё можно обработать без capture.
+    // A synthetic or already finished pointer does not take part in the browser's active-pointer
+    // table. The gesture itself can still be handled without capture.
   }
 }
 

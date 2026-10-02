@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { dimensionalEquationTex, dimensionalPlain, measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from './dimension';
 import { setAppLocale } from '../i18n/locale';
 
-// Локаль по умолчанию берётся из браузера; тестам нужна определённость.
+// The default locale is taken from the browser; the tests need it fixed.
 beforeEach(() => setAppLocale('ru'));
 
-describe('размерностный слой масштаба a', () => {
-  it('добавляет масштаб к точному и приближённому членам ответа', () => {
+describe('dimension layer of the scale a', () => {
+  it('appends the scale to the exact and approximate terms of an answer', () => {
     expect(dimensionalEquationTex('d = \\sqrt{2} \\approx 1,4142', 1, SYMBOL_SCALE)).toBe(
       'd = \\sqrt{2}\\,a \\approx 1,4142\\,a',
     );
@@ -14,15 +14,15 @@ describe('размерностный слой масштаба a', () => {
     expect(dimensionalEquationTex('V = 0', 3, SYMBOL_SCALE)).toBe('V = 0');
   });
 
-  it('форматирует подписи чертежа с той же размерностью', () => {
+  it('formats drawing labels with the same dimension', () => {
     expect(dimensionalPlain('2√2', 1, SYMBOL_SCALE)).toBe('2√2a');
     expect(dimensionalPlain('≈ 1,4142', 1, SYMBOL_SCALE)).toBe('≈ 1,4142a');
     expect(dimensionalPlain('1', 2, SYMBOL_SCALE)).toBe('a²');
   });
 });
 
-describe('единицы измерения', () => {
-  it('подписывают ответ в нужной степени и прямым шрифтом', () => {
+describe('units of measurement', () => {
+  it('label an answer to the required power and in upright type', () => {
     const cm = unitScale('cm');
     expect(dimensionalEquationTex('d = \\sqrt{2} \\approx 1,4142', 1, cm)).toBe(
       'd = \\sqrt{2}\\,\\text{см} \\approx 1,4142\\,\\text{см}',
@@ -30,19 +30,19 @@ describe('единицы измерения', () => {
     expect(dimensionalEquationTex('S = 8', 2, cm)).toBe('S = 8\\,\\text{см}^{2}');
   });
 
-  it('в обычном тексте отделяются пробелом, а масштаб — нет', () => {
-    // Пробел неразрывный: «4» и «см» не должны разъехаться по разным строкам.
+  it('are separated by a space in plain text, the scale is not', () => {
+    // The space is non-breaking: «4» and “cm” must not end up on different lines.
     expect(dimensionalPlain('4', 1, unitScale('cm'))).toBe('4\u00a0см');
     expect(dimensionalPlain('4', 1, SYMBOL_SCALE)).toBe('4a');
   });
 
-  it('подпись поля зависит от вида величины', () => {
+  it('the field label depends on the kind of quantity', () => {
     expect(measuredLabel('x', PLAIN_SCALE)).toBe('x');
     expect(measuredLabel('x', SYMBOL_SCALE)).toBe('x/a');
     expect(measuredLabel('x', unitScale('m'))).toBe('x, м');
   });
 
-  it('подписывается по локали, а в документе остаётся кодом', () => {
+  it('is labelled by locale while the document keeps the code', () => {
     const cm = unitScale('cm');
     expect(cm).toEqual({ kind: 'unit', unit: 'cm' });
     setAppLocale('en');

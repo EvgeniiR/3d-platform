@@ -11,13 +11,13 @@ import {
 import { collectingMailer, createTestApp, useTestDatabase } from '../testing/harness';
 
 /**
- * Вход целиком, без единого обращения в сеть.
+ * Sign-in as a whole, without a single call to the network.
  *
- * В реестр провайдеров подставлен поддельный: он раздаёт профиль по коду и, как настоящий,
- * отказывается обменивать код второй раз. Всё остальное — маршруты, cookie, база — здесь
- * настоящее, поэтому проверяется именно то, что делает наш сервер вокруг ответа провайдера:
- * сверка `state`, PKCE, ротация сессии и то, что идентичности разных провайдеров не
- * склеиваются между собой.
+ * A fake provider is put into the provider registry: it hands out a profile by code and, like a
+ * real one, refuses to exchange a code a second time. Everything else — routes, cookies, the
+ * database — is real here, so what is checked is exactly what our server does around the
+ * provider's response: the `state` check, PKCE, session rotation and that the identities of
+ * different providers do not merge with each other.
  */
 
 const database = useTestDatabase();
@@ -30,24 +30,24 @@ const GOOGLE_TEACHER: ProviderProfile = {
   emailVerified: true,
 };
 
-/** Другой провайдер и другой человек: адрес другой, сливать не с чем. */
+/** Another provider and another person: a different address, nothing to merge with. */
 const YANDEX_TEACHER: ProviderProfile = {
   providerUserId: 'yandex-1',
   email: 'another@example.com',
   emailVerified: true,
 };
 
-/** Тот же аккаунт Google при повторном входе: код одноразовый, профиль тот же. */
+/** The same Google account on a repeated sign-in: the code is one-time, the profile is the same. */
 const GOOGLE_TEACHER_AGAIN: ProviderProfile = GOOGLE_TEACHER;
 
-/** Тот же адрес, что у учителя с паролем, но провайдер его не проверял. */
+/** The same address as the teacher with a password, but the provider did not verify it. */
 const GOOGLE_UNVERIFIED: ProviderProfile = {
   providerUserId: 'google-2',
   email: TEACHER_EMAIL,
   emailVerified: false,
 };
 
-/** Яндекс с адресом учителя: проверка слияния подтверждённого с подтверждённым. */
+/** Yandex with the teacher's address: a check of merging verified with verified. */
 const YANDEX_SAME_ADDRESS: ProviderProfile = {
   providerUserId: 'yandex-2',
   email: TEACHER_EMAIL,
@@ -67,20 +67,20 @@ function fakeProvider(name: ProviderName, profiles: Record<string, ProviderProfi
       return url.toString();
     },
     fetchProfile: async ({ code, codeVerifier }) => {
-      if (codeVerifier.length < 43) throw new Error('PKCE: code_verifier не доехал до обмена');
-      // Настоящий провайдер обменивает код ровно один раз: повтор — отказ, а не второй вход.
-      if (used.has(code)) throw new Error('код уже был обменян');
+      if (codeVerifier.length < 43) throw new Error('PKCE: code_verifier did not reach the exchange');
+      // A real provider exchanges a code exactly once: a repeat is a refusal, not a second sign-in.
+      if (used.has(code)) throw new Error('the code has already been exchanged');
       used.add(code);
       const profile = profiles[code];
-      if (!profile) throw new Error('неизвестный код');
+      if (!profile) throw new Error('unknown code');
       return profile;
     },
   };
 }
 
 beforeEach(() => {
-  // Реестр собирается один раз на тест: провайдер обязан помнить уже обменянные коды,
-  // а пересобранный на каждое обращение забывал бы их и пропускал повтор.
+  // The registry is built once per test: the provider must remember already exchanged codes,
+  // while one rebuilt on every call would forget them and let a repeat through.
   const providers: Record<ProviderName, OAuthProvider | null> = {
     google: fakeProvider('google', {
       'code-g': GOOGLE_TEACHER,
@@ -137,7 +137,7 @@ async function startLogin(app: FastifyInstance, provider = 'google', query = '')
   };
 }
 
-/** Полный вход: начало, возврат от провайдера, полученная cookie сессии. */
+/** A full sign-in: the start, the return from the provider, the received session cookie. */
 async function signIn(
   app: FastifyInstance,
   options: { provider?: string; code?: string; session?: string } = {},
@@ -161,8 +161,8 @@ async function countRows(table: 'users' | 'sessions' | 'identities'): Promise<nu
 
 const SAME_ORIGIN = { origin: 'http://localhost:5173' };
 
-describe('начало входа', () => {
-  it('ведёт к провайдеру и оставляет одноразовые cookie state и PKCE', async () => {
+describe('start of sign-in', () => {
+  it('leads to the provider and leaves one-time state and PKCE cookies', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
 
@@ -172,8 +172,8 @@ describe('начало входа', () => {
     expect(location.searchParams.get('state')).toBe(started.state);
     expect(location.searchParams.get('redirect_uri')).toBe('http://localhost:5173/api/auth/google/callback');
 
-    // В адрес уходит хеш verifier'а, а сам verifier остаётся в браузере: перехваченный
-    // код без него не обменивается.
+    // The hash of the verifier goes into the address, while the verifier itself stays in the
+    // browser: an intercepted code cannot be exchanged without it.
     const challenge = createHash('sha256').update(started.verifier).digest('base64url');
     expect(location.searchParams.get('code_challenge')).toBe(challenge);
     expect(location.searchParams.get('code_challenge_method')).toBe('S256');
@@ -188,7 +188,7 @@ describe('начало входа', () => {
     }
   });
 
-  it('помечает cookie входа Secure, когда площадка работает по https', async () => {
+  it('marks the sign-in cookies Secure when the platform runs over https', async () => {
     const app = await createTestApp(database.db, { config: { publicOrigin: 'https://example.org' } });
     const started = await startLogin(app);
     expect(cookieMap(started.response).get('oauth_state')?.secure).toBe(true);
@@ -196,7 +196,7 @@ describe('начало входа', () => {
       .toBe('https://example.org/api/auth/google/callback');
   });
 
-  it('отвергает неизвестного провайдера и не начинает вход', async () => {
+  it('rejects an unknown provider and does not start a sign-in', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/auth/facebook' });
     expect(response.statusCode).toBe(400);
@@ -204,14 +204,14 @@ describe('начало входа', () => {
     expect(cookieMap(response).has('oauth_state')).toBe(false);
   });
 
-  it('отвергает неизвестного провайдера и в возврате', async () => {
+  it('rejects an unknown provider on the return too', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/auth/facebook/callback?code=x&state=y' });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('unknown-provider');
   });
 
-  it('запоминает возврат только на собственный путь', async () => {
+  it('remembers a return only to its own path', async () => {
     const app = await createTestApp(database.db);
     const good = await startLogin(app, 'google', '?next=%2Fscenes%2F9e7c');
     expect(good.cookies.oauth_next).toBe('/scenes/9e7c');
@@ -223,8 +223,8 @@ describe('начало входа', () => {
   });
 });
 
-describe('возврат от провайдера', () => {
-  it('заводит аккаунт, ставит сессию и уводит на площадку', async () => {
+describe('return from the provider', () => {
+  it('creates an account, sets a session and leads to the platform', async () => {
     const app = await createTestApp(database.db);
     const { response, session } = await signIn(app);
 
@@ -237,8 +237,8 @@ describe('возврат от провайдера', () => {
 
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } });
     expect(me.statusCode).toBe(200);
-    // Весь профиль, который площадка знает о вошедшем: идентификатор и провайдер.
-    // Весь профиль, который площадка знает о вошедшем: адрес и способы в него войти.
+    // The whole profile the platform knows about the signed-in person: the identifier and the provider.
+    // The whole profile the platform knows about the signed-in person: the address and the ways to sign in to it.
     expect(me.json()).toEqual({
       uid: expect.any(String),
       email: TEACHER_EMAIL,
@@ -248,7 +248,7 @@ describe('возврат от провайдера', () => {
     });
   });
 
-  it('возвращает на сохранённый путь и снимает cookie входа при успехе', async () => {
+  it('returns to the saved path and clears the sign-in cookies on success', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app, 'google', '?next=%2Fscenes%2F9e7c');
     const response = await app.inject({
@@ -264,7 +264,7 @@ describe('возврат от провайдера', () => {
     }
   });
 
-  it('отвергает подделанный state и не оставляет за собой ничего', async () => {
+  it('rejects a forged state and leaves nothing behind', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
     const response = await app.inject({
@@ -278,11 +278,11 @@ describe('возврат от провайдера', () => {
     expect(cookieMap(response).has('session')).toBe(false);
     expect(await countRows('users')).toBe(0);
     expect(await countRows('sessions')).toBe(0);
-    // Cookie начатого входа сняты: повторить подделку с тем же state не выйдет.
+    // The cookies of the started sign-in are cleared: repeating the forgery with the same state will not work.
     expect(cookieMap(response).get('oauth_state')?.value).toBe('');
   });
 
-  it('отвергает возврат без state', async () => {
+  it('rejects a return without state', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
     const response = await app.inject({
@@ -294,7 +294,7 @@ describe('возврат от провайдера', () => {
     expect(await countRows('sessions')).toBe(0);
   });
 
-  it('отвергает state, для которого нет cookie: истёкшая или чужая ссылка', async () => {
+  it('rejects a state with no cookie: an expired or foreign link', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({
       method: 'GET',
@@ -304,7 +304,7 @@ describe('возврат от провайдера', () => {
     expect(await countRows('sessions')).toBe(0);
   });
 
-  it('отвечает кодом контракта на проверку state, когда его просят в JSON', async () => {
+  it('answers with the contract code on the state check when asked for JSON', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
     const response = await app.inject({
@@ -318,15 +318,15 @@ describe('возврат от провайдера', () => {
     expect(await countRows('sessions')).toBe(0);
   });
 
-  it('не обменивает код второй раз', async () => {
+  it('does not exchange a code a second time', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
     const url = `/api/auth/google/callback?code=code-g&state=${encodeURIComponent(started.state)}`;
     const first = await app.inject({ method: 'GET', url, cookies: started.cookies });
     expect(first.headers.location).toBe('/stereometry/');
 
-    // Тот же адрес и те же cookie ещё раз: провайдер отказывает в повторном обмене,
-    // и второй сессии не появляется.
+    // The same address and the same cookies once more: the provider refuses a repeated
+    // exchange, and no second session appears.
     const replay = await app.inject({ method: 'GET', url, cookies: started.cookies });
     expect(replay.statusCode).toBe(302);
     expect(replay.headers.location).toBe('/stereometry/?auth=failed');
@@ -335,7 +335,7 @@ describe('возврат от провайдера', () => {
     expect(await countRows('users')).toBe(1);
   });
 
-  it('спокойно принимает отказ учителя в согласии', async () => {
+  it('calmly accepts the teacher\'s refusal of consent', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
     const response = await app.inject({
@@ -351,7 +351,7 @@ describe('возврат от провайдера', () => {
     expect(cookieMap(response).get('oauth_verifier')?.value).toBe('');
   });
 
-  it('считает любую другую ошибку провайдера несостоявшимся входом', async () => {
+  it('treats any other provider error as a failed sign-in', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
     const response = await app.inject({
@@ -363,7 +363,7 @@ describe('возврат от провайдера', () => {
     expect(await countRows('sessions')).toBe(0);
   });
 
-  it('не создаёт сессию, когда обмен кода не удался', async () => {
+  it('does not create a session when the code exchange failed', async () => {
     const app = await createTestApp(database.db);
     const { response, session } = await signIn(app, { code: 'code-которого-нет' });
     expect(response.headers.location).toBe('/stereometry/?auth=failed');
@@ -372,8 +372,8 @@ describe('возврат от провайдера', () => {
   });
 });
 
-describe('аккаунты', () => {
-  it('разные адреса у двух провайдеров — два независимых аккаунта', async () => {
+describe('accounts', () => {
+  it('different addresses at two providers are two independent accounts', async () => {
     const app = await createTestApp(database.db);
     const google = await signIn(app, { provider: 'google', code: 'code-g' });
     const yandex = await signIn(app, { provider: 'yandex', code: 'code-y' });
@@ -386,7 +386,7 @@ describe('аккаунты', () => {
     expect(await countRows('identities')).toBe(2);
   });
 
-  it('один подтверждённый адрес у двух провайдеров — один аккаунт с двумя способами входа', async () => {
+  it('one verified address at two providers is one account with two ways to sign in', async () => {
     const app = await createTestApp(database.db);
     const google = await signIn(app, { provider: 'google', code: 'code-g' });
     const yandex = await signIn(app, { provider: 'yandex', code: 'code-y-same' });
@@ -394,14 +394,14 @@ describe('аккаунты', () => {
     const googleMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: google.session } });
     const yandexMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: yandex.session } });
 
-    // Ради этого адрес и стал идентичностью: учитель попадает в свою библиотеку любым путём.
+    // This is what the address became the identity for: the teacher gets into their library by any path.
     expect(yandexMe.json().uid).toBe(googleMe.json().uid);
     expect(yandexMe.json().providers).toEqual(['google', 'yandex']);
     expect(await countRows('users')).toBe(1);
     expect(await countRows('identities')).toBe(2);
   });
 
-  it('повторный вход тем же провайдером находит тот же аккаунт', async () => {
+  it('a repeated sign-in by the same provider finds the same account', async () => {
     const app = await createTestApp(database.db);
     const first = await signIn(app, { code: 'code-g' });
     const firstMe = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: first.session } });
@@ -415,13 +415,13 @@ describe('аккаунты', () => {
     expect(secondMe.json()).toMatchObject({ uid: firstMe.json().uid, providers: ['google'] });
   });
 
-  it('меняет сессию при входе: подсунутая заранее cookie перестаёт работать', async () => {
+  it('rotates the session on sign-in: a cookie planted in advance stops working', async () => {
     const app = await createTestApp(database.db);
     const first = await signIn(app, { code: 'code-g' });
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: first.session } })).statusCode)
       .toBe(200);
 
-    // Вход при уже имеющейся cookie — ровно то, чем пользуется фиксация сессии.
+    // Signing in with an already present cookie is exactly what session fixation uses.
     const second = await signIn(app, { code: 'code-g2', session: first.session });
     expect(second.session).not.toBe('');
     expect(second.session).not.toBe(first.session);
@@ -434,15 +434,15 @@ describe('аккаунты', () => {
   });
 });
 
-describe('состояние сессии', () => {
-  it('без cookie отвечает 401 — это ожидаемый ответ при старте', async () => {
+describe('session state', () => {
+  it('answers 401 without a cookie — this is the expected response at startup', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/auth/me' });
     expect(response.statusCode).toBe(401);
     expect(response.json().error.code).toBe('unauthenticated');
   });
 
-  it('с протухшей сессией отвечает 401 и убирает мёртвую запись', async () => {
+  it('answers 401 for a stale session and removes the dead record', async () => {
     const app = await createTestApp(database.db);
     const user = await database.db.query<{ id: string }>(
       "insert into users (email, email_verified) values ('expired@example.com', true) returning id",
@@ -459,15 +459,15 @@ describe('состояние сессии', () => {
     expect(await countRows('sessions')).toBe(0);
   });
 
-  it('с неизвестным токеном отвечает 401', async () => {
+  it('answers 401 for an unknown token', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: 'нет-такого' } });
     expect(response.statusCode).toBe(401);
   });
 });
 
-describe('выход', () => {
-  it('снимает cookie и удаляет запись сессии', async () => {
+describe('sign-out', () => {
+  it('clears the cookie and deletes the session record', async () => {
     const app = await createTestApp(database.db);
     const { session } = await signIn(app);
 
@@ -483,11 +483,11 @@ describe('выход', () => {
     expect(cookieMap(response).get('session')?.value).toBe('');
     expect(await countRows('sessions')).toBe(0);
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } })).statusCode).toBe(401);
-    // Аккаунт выход не трогает: местные данные учителя переживают выход и вход.
+    // Sign-out does not touch the account: the teacher's local data survives signing out and in.
     expect(await countRows('users')).toBe(1);
   });
 
-  it('идемпотентен: без cookie и с недействительной всё равно 204', async () => {
+  it('is idempotent: without a cookie and with an invalid one still 204', async () => {
     const app = await createTestApp(database.db);
     const withoutCookie = await app.inject({ method: 'POST', url: '/api/auth/logout', headers: SAME_ORIGIN });
     expect(withoutCookie.statusCode).toBe(204);
@@ -502,19 +502,19 @@ describe('выход', () => {
   });
 
   /**
-   * Проверка происхождения стоит хуком приложения на всех изменяющих методах
-   * (`server/requestOrigin.ts`), и возврат от провайдера обязан её пережить: это `GET`,
-   * переход по адресу, который делает сам провайдер — ни `Origin` площадки, ни
-   * `Sec-Fetch-Site: same-origin` у него нет и быть не может.
+   * The origin check stands as an application hook on all mutating methods
+   * (`server/requestOrigin.ts`), and the return from the provider must survive it: it is a
+   * `GET`, a navigation made by the provider itself — it has neither the platform's `Origin`
+   * nor `Sec-Fetch-Site: same-origin` and cannot have them.
    */
-  it('завершает вход возвратом провайдера без единого заголовка происхождения', async () => {
+  it('completes a sign-in by the provider return without a single origin header', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
     const response = await app.inject({
       method: 'GET',
       url: `/api/auth/google/callback?code=code-g&state=${encodeURIComponent(started.state)}`,
       cookies: started.cookies,
-      // Заголовков происхождения нет намеренно: так этот запрос и приходит из браузера.
+      // There are deliberately no origin headers: that is how this request comes from a browser.
       headers: { 'sec-fetch-site': 'cross-site' },
     });
 
@@ -523,7 +523,7 @@ describe('выход', () => {
     expect(await countRows('sessions')).toBe(1);
   });
 
-  it('принимает выход по Sec-Fetch-Site и отвергает запрос с чужой страницы', async () => {
+  it('accepts sign-out by Sec-Fetch-Site and rejects a request from a foreign page', async () => {
     const app = await createTestApp(database.db);
     const { session } = await signIn(app);
 
@@ -548,23 +548,23 @@ describe('выход', () => {
   });
 });
 
-describe('ненастроенный провайдер', () => {
-  it('отвечает отказом по контракту, а не внутренней ошибкой', async () => {
-    // Реестр без единого настроенного провайдера — площадка, где завели только пароль.
+describe('unconfigured provider', () => {
+  it('answers with a refusal per the contract, not an internal error', async () => {
+    // A registry without a single configured provider — a platform where only a password was set up.
     setOAuthProviders({ get: () => null });
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/auth/yandex' });
 
-    // Не заведённый в окружении провайдер — предсказуемое состояние развёртывания:
-    // способа входа здесь нет, повторять нечего, счётчик внутренних сбоев не двигается.
+    // A provider not set up in the environment is a predictable state of the deployment:
+    // there is no way to sign in here, nothing to retry, the internal failure counter does not move.
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('unknown-provider');
     expect(response.json().error.message).toContain('Яндекс ID');
     expect(cookieMap(response).has('oauth_state')).toBe(false);
   });
 
-  it('без переменных окружения не падает, а называет их в журнале', async () => {
-    // Настоящий реестр, собираемый по окружению: переменных провайдеров в тестах нет.
+  it('does not crash without environment variables but names them in the log', async () => {
+    // The real registry, built from the environment: there are no provider variables in tests.
     setOAuthProviders(null);
     const logged: string[] = [];
     const app = await createTestApp(database.db, {
@@ -574,13 +574,13 @@ describe('ненастроенный провайдер', () => {
     const response = await app.inject({ method: 'GET', url: '/api/auth/google' });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('unknown-provider');
-    // Наружу имена переменных сервера не уходят — только в журнал администратору.
+    // The names of the server's variables do not go outward — only into the log for the administrator.
     expect(response.body).not.toContain('OAUTH_GOOGLE_CLIENT_ID');
     expect(logged.join('\n')).toContain('OAUTH_GOOGLE_CLIENT_ID');
     expect(logged.join('\n')).toContain('OAUTH_GOOGLE_CLIENT_SECRET');
   });
 
-  it('поднимает провайдера по переменным окружения и ведёт на его страницу согласия', async () => {
+  it('brings up a provider from the environment variables and leads to its consent page', async () => {
     process.env.OAUTH_GOOGLE_CLIENT_ID = 'client-id-из-окружения';
     process.env.OAUTH_GOOGLE_CLIENT_SECRET = 'секрет-который-не-уходит-в-браузер';
     setOAuthProviders(null);
@@ -594,7 +594,7 @@ describe('ненастроенный провайдер', () => {
       expect(location.searchParams.get('response_type')).toBe('code');
       expect(location.searchParams.get('code_challenge_method')).toBe('S256');
       expect(location.searchParams.get('state')).toBe(started.state);
-      // Секрет приложения живёт только на сервере: в адресе согласия его нет.
+      // The application secret lives only on the server: it is not in the consent address.
       expect(started.response.headers.location).not.toContain('секрет-который-не-уходит-в-браузер');
     } finally {
       delete process.env.OAUTH_GOOGLE_CLIENT_ID;
@@ -604,13 +604,13 @@ describe('ненастроенный провайдер', () => {
 });
 
 /**
- * Вход паролем целиком: заведение аккаунта, подтверждение адреса, вход, восстановление.
+ * Password sign-in as a whole: creating an account, confirming the address, signing in, recovery.
  *
- * Письма собираются в память — не ради изоляции от сети (её в прогоне и так нет), а
- * потому, что ссылка из письма и есть единственный способ получить токен: наружу он не
- * уходит больше нигде, и тест ходит тем же путём, что учитель.
+ * Letters are collected in memory — not for isolation from the network (there is none in the
+ * run anyway), but because the link from the letter is the only way to get the token: it goes
+ * outward nowhere else, and the test goes by the same path as the teacher.
  */
-describe('вход паролем', () => {
+describe('password sign-in', () => {
   const PASSWORD = 'сорок два кузнечика';
   const EMAIL = 'ivanova@example.com';
 
@@ -623,12 +623,12 @@ describe('вход паролем', () => {
     return app.inject({ method: 'POST', url, payload: payload as object, headers: SAME_ORIGIN });
   }
 
-  /** Токен из последнего письма: он приходит только в ссылке и больше нигде. */
+  /** The token from the last letter: it comes only in the link and nowhere else. */
   function tokenFrom(mail: ReturnType<typeof collectingMailer>, email = EMAIL): string {
     return decodeURIComponent((mail.linkTo(email) ?? '').split('#reset=')[1] ?? '');
   }
 
-  /** Заведение аккаунта целиком: адрес, письмо, пароль по ссылке. Возвращает сессию. */
+  /** Creating an account as a whole: the address, the letter, the password by the link. Returns the session. */
   async function register(
     app: FastifyInstance,
     mail: ReturnType<typeof collectingMailer>,
@@ -640,12 +640,12 @@ describe('вход паролем', () => {
     return cookieMap(done).get('session')?.value ?? '';
   }
 
-  it('заводит аккаунт по адресу, а пароль задаётся по ссылке из письма', async () => {
+  it('creates an account by an address, and the password is set by the link from the letter', async () => {
     const { app, mail } = await appWithMail();
 
     await post(app, '/api/auth/send-link', { email: EMAIL });
     expect(mail.lastTo(EMAIL)?.subject).toBe('MathPlatform · Стереометрия: задайте пароль');
-    // Пока по ссылке не перешли, аккаунт есть, но войти им нельзя ничем.
+    // Until the link is followed the account exists, but one cannot sign in with it by any means.
     expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
 
     const done = await post(app, '/api/auth/reset', { token: tokenFrom(mail), password: PASSWORD });
@@ -662,21 +662,21 @@ describe('вход паролем', () => {
     });
   });
 
-  it('на занятый адрес отвечает так же, второго аккаунта не заводит и пароль не трогает', async () => {
+  it('answers the same for a taken address, creates no second account and does not touch the password', async () => {
     const { app, mail } = await appWithMail();
     await register(app, mail);
 
     const second = await post(app, '/api/auth/send-link', { email: EMAIL });
-    // Ответ неотличим от того, что получает новый адрес: иначе форма показывает, есть ли
-    // здесь такой аккаунт. Разница только в теме письма, которое видит владелец ящика.
+    // The answer is indistinguishable from what a new address gets: otherwise the form shows
+    // whether there is such an account here. The only difference is the subject of the letter, which the mailbox owner sees.
     expect(second.statusCode).toBe(204);
     expect(mail.lastTo(EMAIL)?.subject).toBe('MathPlatform · Стереометрия: восстановление доступа');
     expect(await countRows('users')).toBe(1);
-    // Пока по новой ссылке не перешли, прежний пароль работает.
+    // Until the new link is followed, the previous password works.
     expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(204);
   });
 
-  it('неверный пароль и несуществующий адрес отвечают одинаково', async () => {
+  it('a wrong password and a nonexistent address answer the same', async () => {
     const { app, mail } = await appWithMail();
     await register(app, mail);
 
@@ -688,7 +688,7 @@ describe('вход паролем', () => {
     expect(wrongPassword.json()).toEqual(noAccount.json());
   });
 
-  it('отвергает кривой адрес до всякой отправки, а короткий пароль — при задании', async () => {
+  it('rejects a malformed address before any sending, and a short password at setting', async () => {
     const { app, mail } = await appWithMail();
 
     expect((await post(app, '/api/auth/send-link', { email: 'не адрес' })).json().error.code).toBe('bad-email');
@@ -699,11 +699,11 @@ describe('вход паролем', () => {
     const token = tokenFrom(mail);
     expect((await post(app, '/api/auth/reset', { token, password: 'короткий' })).json().error.code)
       .toBe('weak-password');
-    // Ссылка не сгорела от неудачной попытки: пароль проверяется до гашения токена.
+    // The link did not burn from a failed attempt: the password is checked before the token is consumed.
     expect((await post(app, '/api/auth/reset', { token, password: PASSWORD })).statusCode).toBe(204);
   });
 
-  it('восстановление: письмо, новый пароль и смерть всех прежних сессий', async () => {
+  it('recovery: a letter, a new password and the death of all previous sessions', async () => {
     const { app, mail } = await appWithMail();
     const oldSession = await register(app, mail);
 
@@ -714,26 +714,26 @@ describe('вход паролем', () => {
     const reset = await post(app, '/api/auth/reset', { token, password: 'новый длинный пароль' });
     expect(reset.statusCode).toBe(204);
 
-    // Прежняя сессия мертва: восстанавливают пароль как раз тогда, когда в аккаунт вошёл чужой.
+    // The previous session is dead: a password is recovered exactly when a stranger got into the account.
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: oldSession } })).statusCode)
       .toBe(401);
-    // Новая выдана сразу, повторный вход не нужен.
+    // A new one is issued at once, a repeated sign-in is not needed.
     expect(cookieMap(reset).get('session')?.value).toBeTruthy();
     expect((await post(app, '/api/auth/login', { email: EMAIL, password: 'новый длинный пароль' })).statusCode).toBe(204);
     expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
   });
 
-  it('незнакомому адресу заводит аккаунт и шлёт ту же ссылку — снаружи отличий нет', async () => {
+  it('for an unfamiliar address creates an account and sends the same link — no difference from outside', async () => {
     const { app, mail } = await appWithMail();
     const response = await post(app, '/api/auth/send-link', { email: 'никого@example.com' });
     expect(response.statusCode).toBe(204);
     expect(mail.lastTo('никого@example.com')?.subject).toBe('MathPlatform · Стереометрия: задайте пароль');
-    // Войти этим аккаунтом нельзя, пока по ссылке не перешли: пароля у него нет.
+    // One cannot sign in with this account until the link is followed: it has no password.
     expect((await post(app, '/api/auth/login', { email: 'никого@example.com', password: PASSWORD })).statusCode)
       .toBe(401);
   });
 
-  it('ссылка восстановления одноразовая', async () => {
+  it('the recovery link is one-time', async () => {
     const { app, mail } = await appWithMail();
     await register(app, mail);
     await post(app, '/api/auth/send-link', { email: EMAIL });
@@ -744,7 +744,7 @@ describe('вход паролем', () => {
       .toBe('reset-token');
   });
 
-  it('смена пароля изнутри сессии требует прежнего', async () => {
+  it('changing the password from inside a session requires the previous one', async () => {
     const { app, mail } = await appWithMail();
     const session = await register(app, mail);
 
@@ -765,8 +765,8 @@ describe('вход паролем', () => {
       cookies: { session },
     });
     expect(right.statusCode).toBe(204);
-    // Работа не прерывается: взамен сразу выдана новая cookie. А прежний токен мёртв —
-    // пароль меняют как раз тогда, когда сессия утекла на чужой компьютер.
+    // The work is not interrupted: a new cookie is issued in exchange right away. And the
+    // previous token is dead — a password is changed exactly when the session leaked to someone else's computer.
     const renewed = cookieMap(right).get('session')?.value ?? '';
     expect(renewed).not.toBe(session);
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: renewed } })).statusCode)
@@ -775,10 +775,10 @@ describe('вход паролем', () => {
   });
 });
 
-describe('пароль и провайдеры вместе', () => {
+describe('password and providers together', () => {
   const PASSWORD = 'сорок два кузнечика';
 
-  /** Аккаунт с подтверждённым адресом и паролем: адрес, письмо, пароль по ссылке. */
+  /** An account with a verified address and a password: the address, the letter, the password by the link. */
   async function registerWithLetter(
     app: FastifyInstance,
     mail: ReturnType<typeof collectingMailer>,
@@ -792,7 +792,7 @@ describe('пароль и провайдеры вместе', () => {
     });
   }
 
-  it('вход провайдером приводит в аккаунт с тем же подтверждённым адресом', async () => {
+  it('signing in by a provider leads to the account with the same verified address', async () => {
     const mail = collectingMailer();
     const app = await createTestApp(database.db, { mailer: mail });
 
@@ -805,23 +805,23 @@ describe('пароль и провайдеры вместе', () => {
     expect(me.json()).toMatchObject({ email: TEACHER_EMAIL, hasPassword: true, providers: ['google'] });
   });
 
-  it('адрес забирает тот, кто доказал владение: пароль на неподтверждённом адресе обнуляется', async () => {
+  it('the address is taken by whoever proved ownership: the password on an unverified address is reset', async () => {
     const mail = collectingMailer();
     const app = await createTestApp(database.db, { mailer: mail });
 
-    // Кто-то завёл аккаунт на чужой адрес — и дальше письма не видел, а значит пароля
-    // задать не смог: запись висит без единого способа войти.
+    // Someone created an account on another person's address — and did not see the letter
+    // further, so could not set a password: the record hangs with no way to sign in.
     await app.inject({
       method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: TEACHER_EMAIL },
     });
 
-    // Настоящая владелица входит через Google, который адрес проверил.
+    // The real owner signs in through Google, which verified the address.
     const google = await signIn(app, { code: 'code-g' });
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: google.session } });
 
     expect(await countRows('users')).toBe(1);
     expect(me.json()).toMatchObject({ email: TEACHER_EMAIL, emailVerified: true, hasPassword: false });
-    // Чужой пароль перестал существовать вместе с попыткой занять адрес.
+    // The other person's password ceased to exist together with the attempt to take the address.
     const login = await app.inject({
       method: 'POST', url: '/api/auth/login', headers: SAME_ORIGIN,
       payload: { email: TEACHER_EMAIL, password: PASSWORD },
@@ -829,13 +829,13 @@ describe('пароль и провайдеры вместе', () => {
     expect(login.statusCode).toBe(401);
   });
 
-  it('провайдер с неподтверждённым адресом не входит в чужой аккаунт', async () => {
+  it('a provider with an unverified address does not enter someone else\'s account', async () => {
     const mail = collectingMailer();
     const app = await createTestApp(database.db, { mailer: mail });
 
     await registerWithLetter(app, mail, TEACHER_EMAIL, PASSWORD);
 
-    // Google не поручился за адрес — значит и слить его с чужим аккаунтом нельзя.
+    // Google did not vouch for the address — so it cannot be merged with someone else's account.
     const attempt = await signIn(app, { code: 'code-unverified' });
     expect(attempt.session).toBe('');
     expect(attempt.response.headers.location).toBe('/stereometry/?auth=failed');
@@ -845,18 +845,18 @@ describe('пароль и провайдеры вместе', () => {
 });
 
 /**
- * Продление cookie сессии не должно спорить с её сменой.
+ * The extension of the session cookie must not argue with its change.
  *
- * Хук `onSend` досылает продлённую cookie, если сессия давно не обновлялась. Обработчик,
- * который в том же запросе выдал новую сессию, обязан эту метку снять: иначе в ответе
- * оказываются два `Set-Cookie`, и браузер применяет последний — с токеном, только что
- * удалённым из базы.
+ * The `onSend` hook sends the extended cookie if the session has not been refreshed for a long
+ * time. A handler that issued a new session in the same request must clear this flag:
+ * otherwise the response contains two `Set-Cookie`s, and the browser applies the last one —
+ * with a token just deleted from the database.
  */
-describe('продление cookie и смена сессии', () => {
+describe('cookie extension and session change', () => {
   const PASSWORD = 'сорок два кузнечика';
   const EMAIL = 'renewal@example.com';
 
-  /** Состаривает сессию: продление срабатывает, когда до конца срока больше суток. */
+  /** Ages the session: the extension fires when more than a day remains until the end of the term. */
   async function ageSession(session: string): Promise<void> {
     const { createHash } = await import('node:crypto');
     await database.db.query(
@@ -865,7 +865,7 @@ describe('продление cookie и смена сессии', () => {
     );
   }
 
-  it('после смены пароля отдаёт ровно одну cookie, и она рабочая', async () => {
+  it('after a password change gives exactly one cookie, and it works', async () => {
     const mail = collectingMailer();
     const app = await createTestApp(database.db, { mailer: mail });
 
@@ -892,7 +892,7 @@ describe('продление cookie и смена сессии', () => {
       .toBe(200);
   });
 
-  it('выход не возвращает продлённую cookie мёртвой сессии', async () => {
+  it('sign-out does not return an extended cookie of a dead session', async () => {
     const mail = collectingMailer();
     const app = await createTestApp(database.db, { mailer: mail });
 
@@ -914,10 +914,10 @@ describe('продление cookie и смена сессии', () => {
 });
 
 /**
- * Пределы частоты на входе: два разных, и каждый закрывает то, чего не закрывает другой.
+ * Rate limits on sign-in: two different ones, and each closes what the other does not.
  */
-describe('пределы попыток входа', () => {
-  it('перебор одного аккаунта режется, а сосед по общей сети продолжает работать', async () => {
+describe('sign-in attempt limits', () => {
+  it('guessing one account is cut off while a neighbor on the shared network keeps working', async () => {
     const app = await createTestApp(database.db);
     const attempt = (email: string): Promise<LightMyRequestResponse> => app.inject({
       method: 'POST', url: '/api/auth/login', headers: SAME_ORIGIN,
@@ -929,17 +929,17 @@ describe('пределы попыток входа', () => {
     expect(codes.slice(0, 10).every((code) => code === 401)).toBe(true);
     expect(codes.slice(10)).toEqual([429, 429]);
 
-    // Тот же адрес запроса, другой аккаунт: за школьным NAT сидит целый кабинет, и промахи
-    // одного учителя не должны закрывать вход остальным.
+    // The same request address, another account: a whole classroom sits behind a school NAT,
+    // and one teacher's misses must not close sign-in to the rest.
     expect((await attempt('two@example.com')).statusCode).toBe(401);
   });
 
-  it('общий потолок по адресу запроса останавливает перебор по списку чужих адресов', async () => {
+  it('the common ceiling by request address stops guessing across a list of other people\'s addresses', async () => {
     const app = await createTestApp(database.db);
     const codes: number[] = [];
-    // Каждый раз новый адрес — пер-аккаунтный предел такой перебор не видит по построению.
-    // Проверяется на `/forgot`: он под тем же потолком, но не считает `scrypt`, поэтому
-    // шесть десятков обращений укладываются в обычный тест, а не в минуту ожидания.
+    // Each time a new address — the per-account limit does not see such guessing by construction.
+    // It is checked on `/forgot`: it is under the same ceiling but does not compute `scrypt`, so
+    // six dozen requests fit into an ordinary test, not into a minute of waiting.
     for (let i = 0; i < 62; i += 1) {
       const response = await app.inject({
         method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN,
@@ -953,20 +953,20 @@ describe('пределы попыток входа', () => {
 });
 
 /**
- * Добавление способа входа изнутри сессии.
+ * Adding a way to sign in from inside a session.
  *
- * Без этого пути учитель, чей провайдер не подтверждает адрес, терял кнопку провайдера
- * навсегда: адрес занят его же аккаунтом, привязки нет, слияние по неподтверждённому
- * адресу запрещено — и каждая попытка кончалась бы «войти этим способом не получилось».
+ * Without this path a teacher whose provider does not verify the address lost the provider's
+ * button forever: the address is taken by their own account, there is no link, merging on an
+ * unverified address is forbidden — and every attempt would end with "signing in this way did not work".
  */
-describe('привязка провайдера к своему аккаунту', () => {
+describe('linking a provider to one\'s own account', () => {
   const PASSWORD = 'сорок два кузнечика';
 
-  it('вход провайдером при открытой сессии добавляет способ входа, а не заводит второй аккаунт', async () => {
+  it('a provider sign-in with an open session adds a way to sign in, not a second account', async () => {
     const mail = collectingMailer();
     const app = await createTestApp(database.db, { mailer: mail });
 
-    // Аккаунт заведён паролем на адрес, за который Google не поручается.
+    // The account was created by a password on an address that Google does not vouch for.
     await app.inject({
       method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: TEACHER_EMAIL },
     });
@@ -976,14 +976,14 @@ describe('привязка провайдера к своему аккаунту
     });
     const session = cookieMap(started).get('session')?.value ?? '';
 
-    // «Через Google» изнутри открытой сессии, провайдер адрес не подтверждает.
+    // «Через Google» from inside an open session, the provider does not verify the address.
     const linked = await signIn(app, { code: 'code-unverified', session });
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: linked.session } });
 
     expect(await countRows('users')).toBe(1);
     expect(me.json()).toMatchObject({ email: TEACHER_EMAIL, hasPassword: true, providers: ['google'] });
 
-    // И теперь этим провайдером можно входить обычным порядком, уже без сессии.
+    // And now this provider can be used to sign in in the ordinary way, already without a session.
     const again = await signIn(app, { code: 'code-unverified-again' });
     const meAgain = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: again.session } });
     expect(meAgain.json().uid).toBe(me.json().uid);
@@ -992,23 +992,23 @@ describe('привязка провайдера к своему аккаунту
 });
 
 /**
- * Общий потолок не должен задевать то, что не является перебором.
+ * The common ceiling must not touch what is not guessing.
  *
- * `/me` клиент запрашивает при каждом открытии страницы, `/logout` — при каждом выходе.
- * Класс за школьным NAT исчерпал бы счётчик за перемену, и учитель увидел бы «не удалось
- * проверить вход» при живой сессии.
+ * The client requests `/me` on every page open, `/logout` on every sign-out. A class behind a
+ * school NAT would exhaust the counter in a break, and the teacher would see "could not check
+ * the sign-in" with a live session.
  */
-describe('область общего потолка', () => {
-  it('проверка входа не тратит счётчик перебора и не отказывает', async () => {
+describe('scope of the common ceiling', () => {
+  it('the sign-in check does not spend the guessing counter and does not refuse', async () => {
     const app = await createTestApp(database.db);
     const codes: number[] = [];
     for (let i = 0; i < 70; i += 1) {
       codes.push((await app.inject({ method: 'GET', url: '/api/auth/me' })).statusCode);
     }
-    // Все семьдесят — обычное «не вошёл», ни одного отказа по частоте.
+    // All seventy are an ordinary "not signed in", not a single refusal by rate.
     expect(codes.every((code) => code === 401)).toBe(true);
 
-    // И счётчик перебора при этом остался нетронутым.
+    // And the guessing counter stayed untouched meanwhile.
     const link = await app.inject({
       method: 'POST', url: '/api/auth/send-link', headers: SAME_ORIGIN, payload: { email: 'after@example.com' },
     });
@@ -1017,12 +1017,12 @@ describe('область общего потолка', () => {
 });
 
 /**
- * Отвязка способа входа — единственная защита от необратимости привязки.
+ * Unlinking a way to sign in is the only defence against the irreversibility of linking.
  */
-describe('отвязка провайдера', () => {
+describe('unlinking a provider', () => {
   const PASSWORD = 'сорок два кузнечика';
 
-  /** Аккаунт с паролем и привязанным Google. */
+  /** An account with a password and a linked Google. */
   async function accountWithBoth(): Promise<{ app: FastifyInstance; session: string }> {
     const mail = collectingMailer();
     const app = await createTestApp(database.db, { mailer: mail });
@@ -1038,7 +1038,7 @@ describe('отвязка провайдера', () => {
     return { app, session: linked.session };
   }
 
-  it('отвязывает провайдера, оставляя пароль рабочим', async () => {
+  it('unlinks the provider, leaving the password working', async () => {
     const { app, session } = await accountWithBoth();
 
     const removed = await app.inject({
@@ -1050,7 +1050,7 @@ describe('отвязка провайдера', () => {
     expect(me.json().providers).toEqual([]);
     expect(await countRows('identities')).toBe(0);
 
-    // Вход паролем цел, а вход через Google заводит уже отдельный аккаунт.
+    // Password sign-in is intact, while signing in through Google creates a separate account.
     const entered = await app.inject({
       method: 'POST', url: '/api/auth/login', headers: SAME_ORIGIN,
       payload: { email: TEACHER_EMAIL, password: PASSWORD },
@@ -1058,9 +1058,9 @@ describe('отвязка провайдера', () => {
     expect(entered.statusCode).toBe(204);
   });
 
-  it('не отдаёт последний способ войти', async () => {
+  it('does not give up the last way to sign in', async () => {
     const app = await createTestApp(database.db);
-    // Аккаунт заведён провайдером: пароля нет, привязка одна.
+    // The account was created by a provider: there is no password, there is one link.
     const google = await signIn(app, { code: 'code-g' });
 
     const refused = await app.inject({
@@ -1073,22 +1073,22 @@ describe('отвязка провайдера', () => {
 });
 
 /**
- * Потолок нельзя обойти, написав тот же путь иначе.
+ * The ceiling cannot be bypassed by writing the same path differently.
  *
- * Роутер декодирует адрес при подборе маршрута, а сырой `request.url` остаётся с
- * процентными кодами: сравнение текстом пропускало бы `/api/auth/%6Cogin` мимо счётчика,
- * хотя обработчик входа при этом отрабатывает и считает `scrypt`.
+ * The router decodes the address when matching a route, while the raw `request.url` stays with
+ * percent codes: a text comparison would let `/api/auth/%6Cogin` past the counter, though the
+ * sign-in handler runs and computes `scrypt` all the same.
  */
-describe('потолок и написание пути', () => {
-  it('кодированный путь считается тем же маршрутом', async () => {
+describe('ceiling and path spelling', () => {
+  it('an encoded path counts as the same route', async () => {
     const app = await createTestApp(database.db);
     const codes: number[] = [];
     for (let i = 0; i < 62; i += 1) {
       const response = await app.inject({
         method: 'POST',
-        // `%73` — это `s`: для роутера тот же `send-link`, для строкового сравнения — другой
-        // путь. Проверяется на нём, а не на входе, чтобы шесть десятков обращений не считали
-        // столько же `scrypt` и уложились в обычный тест.
+        // `%73` is `s`: for the router it is the same `send-link`, for a string comparison — a
+        // different path. It is checked on it, not on sign-in, so that six dozen requests do not
+        // compute as many `scrypt`s and fit into an ordinary test.
         url: '/api/auth/%73end-link',
         headers: SAME_ORIGIN,
         payload: { email: `teacher-${i}@example.com` },
@@ -1100,15 +1100,15 @@ describe('потолок и написание пути', () => {
 });
 
 /**
- * Два аккаунта одного провайдера у одного человека — рабочий и личный. Отвязка снимает
- * обе записи разом, поэтому считать их как два способа входа нельзя.
+ * Two accounts of one provider for one person — a work one and a personal one. Unlinking
+ * removes both records at once, so they cannot be counted as two ways to sign in.
  */
-describe('отвязка при двух записях одного провайдера', () => {
-  it('не оставляет аккаунт без единого способа войти', async () => {
+describe('unlinking with two records of one provider', () => {
+  it('does not leave the account without a single way to sign in', async () => {
     const app = await createTestApp(database.db);
     const first = await signIn(app, { code: 'code-g' });
-    // Второй google-аккаунт того же человека, привязанный изнутри сессии. Возврат от
-    // провайдера всегда меняет сессию, поэтому дальше работает уже новая cookie.
+    // A second google account of the same person, linked from inside a session. The return from
+    // the provider always changes the session, so from here on the new cookie is the working one.
     const second = await signIn(app, { code: 'code-second-google', session: first.session });
 
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: second.session } });

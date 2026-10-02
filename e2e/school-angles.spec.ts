@@ -1,6 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {test,expect} from './fixtures';
-import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork, expectOpenedTask } from './helpers';
 
 const evidence='walkthrough/2026-09-13-school-kernel3';
 for(const profile of ['desktop','touch-board'] as const){
@@ -24,7 +24,7 @@ for(const profile of ['desktop','touch-board'] as const){
       // with it: a method chosen before it lands is overwritten by the one the task carries,
       // and the steps that follow are then the other method's. The name is the task saying
       // it is on the board.
-      await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(title);
+      await expectOpenedTask(page, title);
       await chooseMethod(page, 'synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();

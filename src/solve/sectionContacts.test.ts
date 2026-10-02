@@ -102,7 +102,8 @@ describe('exact polyhedron contact dimension', () => {
     for (const selected of [[a, a1, x], [a, x, y]]) {
       const result = solve('section', { slots: { plane: selected }, faces, allPoints: [...points, x, y] });
       expect(result.ok).toBe(true); if (!result.ok) continue;
-      const coordinates = result.solution.steps.find(step => step.id === 'coords')!;
+      const coordinateSteps = result.solution.steps.filter(step => /^coords(?:-|$)/.test(step.id));
+      const coordinates = { lines: coordinateSteps.flatMap(step => step.lines), cues: coordinateSteps.flatMap(step => step.cues) };
       expect(coordinates.lines).toHaveLength(selected[1] === a1 ? 9 : 10);
       expect(new Set(coordinates.lines).size).toBe(coordinates.lines.length);
       const shownNames = coordinates.cues.flatMap(cue => cue.kind === 'point' && cue.label ? [cue.label] : []);

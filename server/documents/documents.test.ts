@@ -10,13 +10,13 @@ import { createTestApp, TEST_CONFIG, useTestDatabase } from '../testing/harness'
 import { QUOTA_BYTES, QUOTA_SCENES } from './quota';
 
 /**
- * Сцены и account draft проверяются одним файлом, потому что это один механизм: разные
- * адреса, одна таблица и одно правило записи — условный `UPDATE` по `seq` в транзакции с
- * инкрементом счётчика пользователя. Разводить их по двум сьютам значило бы дважды
- * поднимать PGlite ради проверки одного и того же кода.
+ * Scenes and the account draft are checked in one file because they are one mechanism:
+ * different addresses, one table and one write rule — a conditional `UPDATE` by `seq` in a
+ * transaction with an increment of the user's counter. Splitting them into two suites would
+ * mean starting PGlite twice to check one and the same code.
  *
- * Тесты идут через `app.inject`, а не мимо HTTP: проверяется контракт целиком — коды,
- * заголовки и тело, — а не удобство внутренних функций.
+ * The tests go through `app.inject`, not around HTTP: the contract is checked as a whole —
+ * codes, headers and body — not the convenience of internal functions.
  */
 
 const database = useTestDatabase();
@@ -32,8 +32,8 @@ async function createAccount(): Promise<Account> {
     + " values (gen_random_uuid()::text || '@example.test', true) returning id",
   );
   const userId = inserted.rows[0].id;
-  // Сессия заводится напрямую в базе: вход через провайдера к области документов не
-  // относится, а `requireSession` знает только про хеш токена.
+  // The session is created directly in the database: sign-in through a provider has no bearing
+  // on the documents area, and `requireSession` knows only about the token hash.
   const token = randomBytes(32).toString('base64url');
   await database.db.query(
     'insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)',
@@ -63,8 +63,8 @@ interface DocumentRecordBody {
 }
 
 /**
- * Запись документа ровно той формы, которую соберёт клиент: оболочка согласована с
- * содержимым, потому что содержимое пропущено через тот же `parseDocument`.
+ * A document record of exactly the shape the client will build: the envelope is consistent
+ * with the content because the content has passed through the same `parseDocument`.
  */
 function documentRecord(input: RecordInput = {}): DocumentRecordBody {
   const documentId = input.documentId ?? 'scene_1';
@@ -82,7 +82,7 @@ function documentRecord(input: RecordInput = {}): DocumentRecordBody {
     statement: { mode: 'plain', text: input.text ?? 'Найдите угол между прямыми.', edited: false },
     provenance: { source, templateId: 'cube', libraryTaskId: null },
   });
-  if (!parsed.ok) throw new Error(`фикстура документа невалидна: ${JSON.stringify(parsed.errors)}`);
+  if (!parsed.ok) throw new Error(`the document fixture is invalid: ${JSON.stringify(parsed.errors)}`);
   return {
     documentId,
     revision,
@@ -110,8 +110,8 @@ function write(
 ): Promise<InjectResponse> {
   const { precondition, origin, ...rest } = options;
   const headers: Record<string, string> = { ...preconditionHeaders(precondition) };
-  // Тип содержимого объявляется только вместе с телом: у `DELETE` тела нет, а пустое
-  // `application/json` Fastify справедливо считает повреждённым запросом.
+  // The content type is declared only together with a body: `DELETE` has no body, and Fastify
+  // rightly considers an empty `application/json` a corrupted request.
   if (rest.payload !== undefined) headers['content-type'] = 'application/json';
   if (origin !== null) headers.origin = origin ?? TEST_CONFIG.publicOrigin;
   return app.inject({ ...rest, headers, ...(account ? { cookies: account.cookies } : {}) });
@@ -155,7 +155,7 @@ function get(app: FastifyInstance, account: Account | null, url: string): Promis
   return app.inject({ method: 'GET', url, ...(account ? { cookies: account.cookies } : {}) });
 }
 
-/** Кладёт строки мимо HTTP: квоты проверяются на объёмах, которые незачем гонять через API. */
+/** Puts rows in bypassing HTTP: quotas are checked on volumes that are pointless to run through the API. */
 async function seedScenes(userId: string, count: number, payloadBytes: number): Promise<void> {
   await database.db.query(
     `insert into documents (user_id, kind, document_id, seq, title, revision, created_at, updated_at, source, payload)
@@ -167,8 +167,8 @@ async function seedScenes(userId: string, count: number, payloadBytes: number): 
   await database.db.query('update users set doc_seq = $2 where id = $1', [userId, count]);
 }
 
-describe('документы: сцены', () => {
-  it('создаёт сцену по If-None-Match и отдаёт её полным списком', async () => {
+describe('documents: scenes', () => {
+  it('creates a scene by If-None-Match and returns it in the full list', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
 
@@ -192,11 +192,11 @@ describe('документы: сцены', () => {
       createdAt: '2026-08-10T09:12:03.114Z',
       updatedAt: '2026-08-10T10:41:55.902Z',
     });
-    // Payload возвращается объектом и остаётся разбираемым тем же валидатором.
+    // The payload is returned as an object and stays parsable by the same validator.
     expect(parseDocument(body.changes[0].payload).ok).toBe(true);
   });
 
-  it('обновляет сцену по If-Match и двигает seq строки', async () => {
+  it('updates a scene by If-Match and advances the row\'s seq', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -215,7 +215,7 @@ describe('документы: сцены', () => {
     expect(list.json().changes[0]).toMatchObject({ seq: 2, revision: 2, title: 'Сечение призмы' });
   });
 
-  it('не даёт писать без сессии и читать чужую библиотеку', async () => {
+  it('does not allow writing without a session or reading someone else\'s library', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -227,8 +227,8 @@ describe('документы: сцены', () => {
     const anonymousRead = await get(app, null, '/api/scenes');
     expect(anonymousRead.statusCode).toBe(401);
 
-    // Удаление разрушительно и требует сессии ровно так же, как запись: заголовок
-    // происхождения у этого запроса свой, поэтому до сессии он доходит.
+    // Deletion is destructive and requires a session exactly like a write: the origin header
+    // of this request is its own, so it reaches the session.
     const anonymousDelete = await deleteScene(app, null, 'scene_1', 1);
     expect(anonymousDelete.statusCode).toBe(401);
     expect(anonymousDelete.json().error.code).toBe('unauthenticated');
@@ -238,13 +238,13 @@ describe('документы: сцены', () => {
     expect((await get(app, stranger, '/api/scenes')).json()).toMatchObject({ seq: 0, full: true, changes: [] });
   });
 
-  it('запись в тот же documentId другим человеком не трогает чужую строку', async () => {
+  it('a write to the same documentId by another person does not touch someone else\'s row', async () => {
     const app = await createTestApp(database.db);
     const owner = await createAccount();
     const stranger = await createAccount();
     await putScene(app, owner, documentRecord({ title: 'Работа владельца' }), '*');
 
-    // Одинаковый идентификатор — это разные строки: ключ включает пользователя.
+    // The same identifier means different rows: the key includes the user.
     const foreign = await putScene(app, stranger, documentRecord({ title: 'Чужая работа' }), '*');
     expect(foreign.statusCode).toBe(200);
 
@@ -252,12 +252,12 @@ describe('документы: сцены', () => {
     expect(ownerList.json().changes).toHaveLength(1);
     expect(ownerList.json().changes[0].title).toBe('Работа владельца');
 
-    // И удаление чужой строкой не касается: у каждого своя.
+    // And a deletion does not touch someone else's row either: each has their own.
     expect((await deleteScene(app, stranger, 'scene_1', 1)).statusCode).toBe(200);
     expect((await get(app, owner, '/api/scenes')).json().changes).toHaveLength(1);
   });
 
-  it('требует ровно одно предусловие записи', async () => {
+  it('requires exactly one write precondition', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
 
@@ -285,7 +285,7 @@ describe('документы: сцены', () => {
     expect(quoted.json().error.code).toBe('missing-precondition');
   });
 
-  it('отвергает изменяющий запрос с чужого origin', async () => {
+  it('rejects a mutating request from a foreign origin', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const response = await putScene(app, account, documentRecord(), '*', { origin: 'https://attacker.example' });
@@ -294,16 +294,16 @@ describe('документы: сцены', () => {
     expect((await get(app, account, '/api/scenes')).json().changes).toEqual([]);
   });
 
-  it('при устаревшем seq отвечает 409, и обе версии уцелели', async () => {
+  it('answers 409 on a stale seq, and both versions survived', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord({ title: 'Общий предок' }), '*');
 
-    // Устройство B успело записать свою правку.
+    // Device B managed to write its edit.
     const theirs = documentRecord({ revision: 2, title: 'Правка B', updatedAt: '2026-08-10T12:00:00.000Z' });
     expect((await putScene(app, account, theirs, 1)).statusCode).toBe(200);
 
-    // Устройство A видело сцену с seq 1 и пишет поверх — это и есть гонка pull/push.
+    // Device A saw the scene at seq 1 and writes over it — this is the pull/push race.
     const mine = documentRecord({ revision: 2, title: 'Правка A', updatedAt: '2026-08-10T12:30:00.000Z' });
     const conflict = await putScene(app, account, mine, 1);
     expect(conflict.statusCode).toBe(409);
@@ -311,7 +311,7 @@ describe('документы: сцены', () => {
     expect(body.error.code).toBe('conflict');
     expect(body.current.seq).toBe(2);
     expect(body.current.deleted).toBe(false);
-    // Облачная версия приезжает целиком: клиент кладёт её рядом отдельной сценой.
+    // The cloud version arrives in full: the client puts it beside as a separate scene.
     expect(body.current.document).toMatchObject({ documentId: 'scene_1', revision: 2, title: 'Правка B' });
     expect(parseDocument(body.current.document.payload).ok).toBe(true);
 
@@ -320,7 +320,7 @@ describe('документы: сцены', () => {
     expect(list.json().changes[0].title).toBe('Правка B');
   });
 
-  it('повтор той же записи после потерянного ответа даёт 200 и не создаёт дубликат', async () => {
+  it('a repeat of the same write after a lost response gives 200 and creates no duplicate', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -328,18 +328,18 @@ describe('документы: сцены', () => {
     const first = await putScene(app, account, record, 1);
     expect(first.json()).toEqual({ documentId: 'scene_1', seq: 2 });
 
-    // Ответ до устройства не доехал: операция осталась в очереди и уходит ещё раз — с тем
-    // же устаревшим `If-Match`. Это тот же факт, а не расхождение.
+    // The response did not reach the device: the operation stayed in the queue and goes out
+    // once more — with the same stale `If-Match`. It is the same fact, not a mismatch.
     const repeat = await putScene(app, account, record, 1);
     expect(repeat.statusCode).toBe(200);
     expect(repeat.json()).toEqual({ documentId: 'scene_1', seq: 2 });
 
-    // Повтор не двигает ни счётчик, ни содержимое: второй копии работы не появилось.
+    // The repeat moves neither the counter nor the content: no second copy of the work appeared.
     const list = await get(app, account, '/api/scenes');
     expect(list.json().seq).toBe(2);
     expect(list.json().changes).toHaveLength(1);
 
-    // Повтор создания ведёт себя так же: `If-None-Match: *` поверх той же самой записи.
+    // A repeated creation behaves the same way: `If-None-Match: *` over the very same record.
     const created = documentRecord({ documentId: 'scene_2' });
     const initial = await putScene(app, account, created, '*');
     const again = await putScene(app, account, created, '*');
@@ -348,14 +348,14 @@ describe('документы: сцены', () => {
     expect((await get(app, account, '/api/scenes')).json().changes).toHaveLength(2);
   });
 
-  it('запись в другую сцену двигает счётчик, но не делает эту конфликтной', async () => {
+  it('a write to another scene advances the counter but does not make this one conflicting', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord({ documentId: 'scene_1' }), '*');
     await putScene(app, account, documentRecord({ documentId: 'scene_2' }), '*');
     await putScene(app, account, documentRecord({ documentId: 'scene_3' }), '*');
 
-    // Счётчик ушёл на 3, но `seq` первой строки остался прежним — ложного 409 нет.
+    // The counter went to 3, but the first row's `seq` stayed as it was — there is no false 409.
     const updated = await putScene(
       app,
       account,
@@ -367,8 +367,8 @@ describe('документы: сцены', () => {
   });
 });
 
-describe('документы: инкрементальный список', () => {
-  it('отдаёт только изменившееся и явный факт удаления', async () => {
+describe('documents: incremental list', () => {
+  it('returns only what changed and an explicit fact of deletion', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord({ documentId: 'scene_1' }), '*');
@@ -388,18 +388,18 @@ describe('документы: инкрементальный список', () =
     const body = changes.json();
     expect(body.full).toBe(false);
     expect(body.seq).toBe(4);
-    // Неизменившегося в ответе нет вовсе; изменившееся — с полным payload.
+    // What did not change is absent from the response entirely; what changed — with the full payload.
     expect(body.changes.map((item: { documentId: string }) => item.documentId)).toEqual(['scene_2']);
     expect(body.changes[0].seq).toBe(3);
-    // Удаление — явный факт, а не вывод из отсутствия в списке.
+    // Deletion is an explicit fact, not a conclusion from absence in the list.
     expect(body.deleted).toEqual([{ seq: 4, documentId: 'scene_1' }]);
 
-    // Курсор в хвосте: повторный запрос не отдаёт ничего.
+    // The cursor at the tail: a repeated request returns nothing.
     const nothing = await get(app, account, `/api/scenes?since=${body.seq}`);
     expect(nothing.json()).toMatchObject({ seq: 4, full: false, changes: [], deleted: [] });
   });
 
-  it('полный список не содержит удалённых сцен и объявляет себя полным', async () => {
+  it('the full list contains no deleted scenes and declares itself full', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord({ documentId: 'scene_1' }), '*');
@@ -410,13 +410,13 @@ describe('документы: инкрементальный список', () =
     expect(full.json()).toMatchObject({ full: true, deleted: [] });
     expect(full.json().changes.map((item: { documentId: string }) => item.documentId)).toEqual(['scene_2']);
 
-    // Курсор больше текущего — из чужого аккаунта или после восстановления базы.
+    // The cursor is greater than the current one — from another account or after the database was restored.
     const beyond = await get(app, account, '/api/scenes?since=9999');
     expect(beyond.json().full).toBe(true);
     expect(beyond.json().changes).toHaveLength(1);
   });
 
-  it('отвергает нечисловой курсор', async () => {
+  it('rejects a non-numeric cursor', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const response = await get(app, account, '/api/scenes?since=вчера');
@@ -425,8 +425,8 @@ describe('документы: инкрементальный список', () =
   });
 });
 
-describe('документы: удаление', () => {
-  it('оставляет tombstone, идемпотентно и не знает 404', async () => {
+describe('documents: deletion', () => {
+  it('leaves a tombstone, is idempotent and knows no 404', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -439,23 +439,23 @@ describe('документы: удаление', () => {
       "select deleted_at, payload from documents where user_id = $1 and kind = 'scene'",
       [account.userId],
     );
-    // Строка остаётся, содержимое вычищено: место освобождается сразу.
+    // The row stays, the content is cleared: the space is freed at once.
     expect(row.rows).toHaveLength(1);
     expect(row.rows[0].payload).toBeNull();
     expect(row.rows[0].deleted_at).not.toBeNull();
 
-    // Повтор удаления — тот же факт, независимо от предъявленного `If-Match`.
+    // A repeated deletion is the same fact, regardless of the `If-Match` presented.
     const repeat = await deleteScene(app, account, 'scene_1', 1);
     expect(repeat.statusCode).toBe(200);
     expect(repeat.json()).toEqual({ documentId: 'scene_1', seq: 2 });
 
-    // Строки не было никогда — тоже 200, с текущим счётчиком пользователя.
+    // The row never existed — also 200, with the user's current counter.
     const missing = await deleteScene(app, account, 'scene_missing', 7);
     expect(missing.statusCode).toBe(200);
     expect(missing.json()).toEqual({ documentId: 'scene_missing', seq: 2 });
   });
 
-  it('отвечает 409 только когда живую строку изменили на другом устройстве', async () => {
+  it('answers 409 only when a live row was changed on another device', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -466,11 +466,11 @@ describe('документы: удаление', () => {
     expect(conflict.json().current).toMatchObject({ seq: 2, deleted: false });
     expect(conflict.json().current.document).toMatchObject({ revision: 2 });
 
-    // Повтор с новым `seq` исполняет удаление: решение учителя должно быть выполнено.
+    // A repeat with the new `seq` carries out the deletion: the teacher's decision must be carried out.
     expect((await deleteScene(app, account, 'scene_1', 2)).statusCode).toBe(200);
   });
 
-  it('не даёт воскресить удалённую сцену заголовком If-None-Match', async () => {
+  it('does not allow resurrecting a deleted scene with an If-None-Match header', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -480,7 +480,7 @@ describe('документы: удаление', () => {
     expect(resurrect.statusCode).toBe(409);
     expect(resurrect.json().current).toEqual({ seq: 2, deleted: true, document: null });
 
-    // Правка поверх удаления — тот же ответ: удаление побеждает в обе стороны.
+    // An edit over a deletion — the same answer: deletion wins in both directions.
     const overwrite = await putScene(app, account, documentRecord({ revision: 3 }), 1);
     expect(overwrite.statusCode).toBe(409);
     expect(overwrite.json().current.deleted).toBe(true);
@@ -489,7 +489,7 @@ describe('документы: удаление', () => {
     expect(row.rows[0]).toEqual({ payload: null });
   });
 
-  it('на If-Match по несуществующей строке отвечает 409 с пустым current', async () => {
+  it('answers 409 with an empty current on If-Match for a nonexistent row', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const response = await putScene(app, account, documentRecord(), 5);
@@ -498,8 +498,8 @@ describe('документы: удаление', () => {
   });
 });
 
-describe('документы: серверная валидация и пределы', () => {
-  it('отвергает невалидный документ до записи', async () => {
+describe('documents: server validation and limits', () => {
+  it('rejects an invalid document before the write', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const record = documentRecord();
@@ -510,8 +510,8 @@ describe('документы: серверная валидация и пред�
     expect(response.json().error.code).toBe('invalid-document');
     expect(response.json().error.details[0]).toMatchObject({ path: 'taskKind' });
 
-    // Формат и версия содержимого — тоже часть проверки: раньше их дублировала оболочка
-    // (`payloadFormat`/`payloadVersion` в правилах), теперь их читают в самом документе.
+    // The format and version of the content are also part of the check: they used to be
+    // duplicated by the envelope (`payloadFormat`/`payloadVersion` in the rules), now they are read in the document itself.
     for (const [field, value] of [['format', 'что-то своё'], ['version', 5]] as const) {
       const alien = { ...record, payload: { ...(record.payload as object), [field]: value } };
       const rejected = await putScene(app, account, alien as typeof record, '*');
@@ -523,7 +523,7 @@ describe('документы: серверная валидация и пред�
     expect((await get(app, account, '/api/scenes')).json().changes).toEqual([]);
   });
 
-  it('отвергает оболочку, разъехавшуюся с содержимым', async () => {
+  it('rejects an envelope that diverged from the content', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const record = documentRecord();
@@ -538,11 +538,11 @@ describe('документы: серверная валидация и пред�
     const sources = await putScene(app, account, { ...record, source: 'import' }, '*');
     expect(sources.json().error.code).toBe('inconsistent-envelope');
 
-    // Идентификатор адреса тоже часть оболочки.
+    // The address identifier is part of the envelope too.
     const address = await putScene(app, account, record, '*', { url: '/api/scenes/scene_other' });
     expect(address.json().error.code).toBe('inconsistent-envelope');
 
-    // И идентификатор, который вообще нельзя использовать в адресе.
+    // And an identifier that cannot be used in an address at all.
     const badId = await putScene(app, account, { ...record, documentId: 'сцена/1' }, '*', {
       url: '/api/scenes/scene_1',
     });
@@ -552,31 +552,31 @@ describe('документы: серверная валидация и пред�
   });
 
   /**
-   * Внешняя оболочка проверяется по типам и диапазонам целиком, а не только там, где она
-   * сверяется с содержимым. Это наследник правила `validEnvelope`: до сервера оболочку
-   * проверяли Firestore Rules, и её поля — единственное, что попадало в список сцен
-   * денормализованным, то есть могло разъехаться с документом молча.
+   * The outer envelope is checked by types and ranges entirely, not only where it is compared
+   * with the content. This is the successor of the `validEnvelope` rule: before the server the
+   * envelope was checked by Firestore Rules, and its fields were the only thing that got into
+   * the scene list denormalized, that is could diverge from the document silently.
    */
-  it('отвергает оболочку с неверным типом или значением вне диапазона', async () => {
+  it('rejects an envelope with a wrong type or a value out of range', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const record = documentRecord();
 
     const broken: [string, unknown, string][] = [
-      // Ревизия: целое от 1 до 2147483647 — верхняя граница выбрана под int хранилища.
+      // The revision: an integer from 1 to 2147483647 — the upper bound is chosen for the storage's int.
       ['revision', { ...record, revision: '1' }, 'revision'],
       ['revision', { ...record, revision: 0 }, 'revision'],
       ['revision', { ...record, revision: 2_147_483_648 }, 'revision'],
       ['revision', { ...record, revision: 1.5 }, 'revision'],
-      // Отметки времени — строки не длиннее 64 байт UTF-8: 33 кириллических символа это 66.
+      // Timestamps are strings no longer than 64 UTF-8 bytes: 33 Cyrillic characters are 66.
       ['createdAt', { ...record, createdAt: 'я'.repeat(33) }, 'createdAt'],
       ['createdAt', { ...record, createdAt: 42 }, 'createdAt'],
       ['updatedAt', { ...record, updatedAt: 'я'.repeat(33) }, 'updatedAt'],
       ['title', { ...record, title: 42 }, 'title'],
       ['source', { ...record, source: 42 }, 'source'],
-      // Тело — исправный JSON, но не запись документа: ни строка, ни массив ею не являются.
-      ['тело', '"не запись документа"', ''],
-      ['тело', [record], ''],
+      // The body is a sound JSON but not a document record: neither a string nor an array is one.
+      ['body', '"не запись документа"', ''],
+      ['body', [record], ''],
     ];
     for (const [field, body, path] of broken) {
       const response = await putScene(app, account, body as typeof record, '*', { url: '/api/scenes/scene_1' });
@@ -588,12 +588,12 @@ describe('документы: серверная валидация и пред�
     expect((await get(app, account, '/api/scenes')).json().changes).toEqual([]);
   });
 
-  it('отвергает происхождение вне известного набора', async () => {
+  it('rejects a provenance outside the known set', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const record = documentRecord();
-    // `source` денормализован ради списка, но авторитет у содержимого: закрытый союз
-    // проверяет `parseDocument`, а не `CHECK` на колонке.
+    // `source` is denormalized for the list, but the authority is the content: the closed union
+    // is checked by `parseDocument`, not by a `CHECK` on the column.
     const payload = { ...(record.payload as object), provenance: { source: 'выдумка', templateId: 'cube' } };
 
     const invented = { ...record, source: 'выдумка', payload } as unknown as DocumentRecordBody;
@@ -605,12 +605,13 @@ describe('документы: серверная валидация и пред�
   });
 
   /**
-   * Наследник `hasOnly` из правил Firestore, но с другим механизмом: сервер не отвергает
-   * лишнее поле, а не берёт его вовсе — в базу ложится каноническая запись разобранного
-   * документа. Проверяется именно результат: чего нет в контракте, того нет и в хранилище,
-   * а серверное время записи (`synced_at`) клиент подделать не может.
+   * The successor of `hasOnly` from the Firestore rules, but with a different mechanism: the
+   * server does not reject an extra field but simply does not take it — what lands in the
+   * database is the canonical record of the parsed document. The result is what is checked:
+   * what is not in the contract is not in the storage either, and the server write time
+   * (`synced_at`) cannot be forged by the client.
    */
-  it('не пропускает в хранилище полей, которых нет в контракте', async () => {
+  it('does not let into the storage fields that are not in the contract', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const record = documentRecord();
@@ -637,17 +638,17 @@ describe('документы: серверная валидация и пред�
       "select synced_at from documents where user_id = $1 and kind = 'scene'",
       [account.userId],
     );
-    // Отметку синхронизации ставит сервер: присланная клиентом до строки не доезжает.
+    // The sync mark is set by the server: one sent by the client does not reach the row.
     expect(row.rows[0].synced_at.getUTCFullYear()).toBeGreaterThan(2000);
   });
 
-  it('меряет предел payload в байтах UTF-8, а не в символах', async () => {
+  it('measures the payload limit in UTF-8 bytes, not in characters', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const size = (text: string) => utf8ByteSize(JSON.stringify(documentRecord({ text }).payload));
 
-    // Кириллица занимает два байта на символ: считать символы значило бы пропустить вдвое
-    // большую работу. Условие добивается до предела ровно, до последнего байта.
+    // Cyrillic takes two bytes per character: counting characters would let through work twice
+    // as large. The text is brought to the limit exactly, to the last byte.
     const room = CLOUD_PAYLOAD_MAX_BYTES - size('');
     const exact = 'я'.repeat(Math.floor(room / 2)) + 'a'.repeat(room % 2);
     expect(size(exact)).toBe(CLOUD_PAYLOAD_MAX_BYTES);
@@ -655,7 +656,7 @@ describe('документы: серверная валидация и пред�
     const accepted = await putScene(app, account, documentRecord({ text: exact }), '*');
     expect(accepted.statusCode).toBe(200);
 
-    // На один символ больше — уже два байта за пределом.
+    // One character more — already two bytes over the limit.
     const over = await putScene(
       app,
       account,
@@ -667,13 +668,13 @@ describe('документы: серверная валидация и пред�
     expect((await get(app, account, '/api/scenes')).json().changes).toHaveLength(1);
   });
 
-  it('отвергает работу, не помещающуюся в облачный предел', async () => {
+  it('rejects a work that does not fit the cloud limit', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
-    // Размеры считаются от констант, а не от чисел: предел меняется (192 КиБ → 1 МиБ),
-    // и тест, знающий число наизусть, молча перестал бы проверять то, ради чего написан.
-    // Кириллица — два байта на символ, поэтому половина предела в символах и есть предел
-    // в байтах; лишний символ уводит за него, оставаясь далеко от предела тела запроса.
+    // The sizes are computed from constants, not from numbers: the limit changes (192 KiB → 1 MiB),
+    // and a test that knows the number by heart would silently stop checking what it was written for.
+    // Cyrillic is two bytes per character, so half the limit in characters is the limit in
+    // bytes; one extra character goes over it while staying far from the request body limit.
     const huge = documentRecord({ text: 'я'.repeat(CLOUD_PAYLOAD_MAX_BYTES / 2 + 1) });
 
     const response = await putScene(app, account, huge, '*');
@@ -686,7 +687,7 @@ describe('документы: серверная валидация и пред�
     expect(title.json().error.code).toBe('title-too-large');
   });
 
-  it('останавливает запись, когда исчерпана квота на число сцен', async () => {
+  it('stops the write when the quota on the number of scenes is exhausted', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await seedScenes(account.userId, QUOTA_SCENES, 16);
@@ -695,12 +696,12 @@ describe('документы: серверная валидация и пред�
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe('quota-scenes');
 
-    // Правка существующей сцены числа сцен не увеличивает и проходит.
+    // Editing an existing scene does not increase the number of scenes and goes through.
     const existing = documentRecord({ documentId: 'seeded_1' });
     expect((await putScene(app, account, existing, 1)).statusCode).toBe(200);
   });
 
-  it('останавливает запись, когда исчерпана квота на объём', async () => {
+  it('stops the write when the volume quota is exhausted', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const rows = 128;
@@ -712,8 +713,8 @@ describe('документы: серверная валидация и пред�
   });
 });
 
-describe('документы: account draft', () => {
-  it('отсутствующий draft — это 200 с пустыми полями, а не 404', async () => {
+describe('documents: account draft', () => {
+  it('an absent draft is a 200 with empty fields, not a 404', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const response = await get(app, account, '/api/draft');
@@ -721,7 +722,7 @@ describe('документы: account draft', () => {
     expect(response.json()).toEqual({ seq: null, document: null });
   });
 
-  it('пишет и отдаёт draft вместе с его собственным seq', async () => {
+  it('writes and returns the draft together with its own seq', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
 
@@ -733,31 +734,31 @@ describe('документы: account draft', () => {
     expect(read.json().seq).toBe(1);
     expect(read.json().document).toMatchObject({ documentId: 'draft_1', revision: 1 });
 
-    // Draft не участвует в списке сцен, хотя и двигает общий счётчик.
+    // The draft does not take part in the scene list, though it advances the common counter.
     const scenes = await get(app, account, '/api/scenes');
     expect(scenes.json()).toMatchObject({ seq: 1, changes: [], deleted: [] });
   });
 
-  it('заменяет draft с новым documentId одной транзакцией и одним шагом seq', async () => {
+  it('replaces a draft with a new documentId in one transaction and one seq step', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putDraft(app, account, documentRecord({ documentId: 'draft_1' }), '*');
 
     const replaced = await putDraft(app, account, documentRecord({ documentId: 'draft_2' }), 1);
     expect(replaced.statusCode).toBe(200);
-    // Один шаг счётчика на одну операцию клиента: промежуточного состояния не было.
+    // One counter step per client operation: there was no intermediate state.
     expect(replaced.json()).toEqual({ documentId: 'draft_2', seq: 2 });
 
     const rows = await database.db.query<{ document_id: string; deleted_at: Date | null }>(
       "select document_id, deleted_at from documents where user_id = $1 and kind = 'draft'",
       [account.userId],
     );
-    // Старая строка удалена без tombstone: draft его не получает никогда.
+    // The old row is deleted without a tombstone: the draft never gets one.
     expect(rows.rows).toEqual([{ document_id: 'draft_2', deleted_at: null }]);
     expect((await get(app, account, '/api/draft')).json().document.documentId).toBe('draft_2');
   });
 
-  it('на расхождении отдаёт облачный draft целиком — он нужен для recovery', async () => {
+  it('on a mismatch returns the cloud draft in full — it is needed for recovery', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putDraft(app, account, documentRecord({ documentId: 'draft_1' }), '*');
@@ -779,7 +780,7 @@ describe('документы: account draft', () => {
     expect(conflict.json().current.document).toMatchObject({ documentId: 'draft_1', revision: 2 });
     expect(parseDocument(conflict.json().current.document.payload).ok).toBe(true);
 
-    // Повтор с полученным `seq` проходит — расхождение разрешается за конечное число шагов.
+    // A repeat with the received `seq` goes through — the mismatch resolves in a finite number of steps.
     const retry = await putDraft(
       app,
       account,
@@ -789,7 +790,7 @@ describe('документы: account draft', () => {
     expect(retry.statusCode).toBe(200);
   });
 
-  it('повтор записи draft после потерянного ответа даёт 200', async () => {
+  it('a repeat of a draft write after a lost response gives 200', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     const record = documentRecord({ documentId: 'draft_1' });
@@ -804,7 +805,7 @@ describe('документы: account draft', () => {
     expect(rows.rows).toHaveLength(1);
   });
 
-  it('требует сессию и собственный origin', async () => {
+  it('requires a session and its own origin', async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     expect((await get(app, null, '/api/draft')).statusCode).toBe(401);

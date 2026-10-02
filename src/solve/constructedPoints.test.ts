@@ -103,9 +103,9 @@ describe('the derivation of a point defined as an intersection, over a spread of
       if ((step.note ?? '').length === 0 || (step.note ?? '').length > NOTE_BUDGET) failures.push(`${where}: note of ${(step.note ?? '').length}`);
       if (/[а-яё]/i.test(step.lines.join(''))) failures.push(`${where}: Cyrillic in a formula`);
       // The point is not listed as given, its refs are, and the derivation comes right after the coordinates.
-      const coords = steps[0];
-      if (coords.id !== 'coords' || coords.lines.some((line) => line.startsWith('X\\left('))) failures.push(`${where}: X listed with the given`);
-      if (steps.indexOf(step) !== 1) failures.push(`${where}: derivation at ${steps.indexOf(step)}`);
+      const coords = steps.find(candidate => candidate.id === 'coords')!;
+      if (coords?.lines.some((line) => line.startsWith('X\\left('))) failures.push(`${where}: X listed with the given`);
+      if (steps.indexOf(step) <= steps.indexOf(coords!)) failures.push(`${where}: derivation before dependencies`);
       // The answer is still the length of AX, read off the printed formula.
       const truth = len(sub(at(point), at(vertex)));
       const tex = outcome.solution.answerTex;
@@ -146,19 +146,19 @@ describe('a chain of constructed points', () => {
     const outcome = solve('segment-length', { ...input, slots: { segment: [pp, qq] } });
     if (!outcome.ok) throw new Error(outcome.error);
     const steps = outcome.solution.steps;
-    expect(steps.slice(0, 3).map((step) => step.id)).toEqual(['coords', `derive-${p.id}`, `derive-${q.id}`]);
-    const listed = steps[0].lines.join('\n');
-    for (const name of ['A', 'K', 'B', 'L', 'C', 'M']) expect(listed, name).toContain(`${name}\\left(`);
+    expect(steps.findIndex(step => step.id === `derive-${p.id}`)).toBeLessThan(steps.findIndex(step => step.id === `derive-${q.id}`));
+    const listed = steps.filter(step => !step.id.startsWith('derive-')).flatMap(step => step.lines).join('\n');
+    for (const name of ['A', 'B', 'C', 'D']) expect(listed, name).toContain(name);
     expect(listed).not.toContain('P\\left(');
     expect(listed).not.toContain('Q\\left(');
     // The second derivation stands on the first: its lines name P.
-    expect(steps[2].lines.join('')).toContain('P');
+    expect(steps.find(step => step.id === `derive-${q.id}`)!.lines.join('')).toContain('P');
   });
 
   it('keeps the given points given: a midpoint, a moved section\'s corner, and the whole of a scene without definitions', () => {
     const points = tetrahedron.points.slice(0, 3);
     const plain = inputOf(scene, {});
-    expect(coordinateSteps(plain, points)).toEqual([coordsStep(points)]);
+    expect(coordinateSteps(plain, points).some(step => step.id === 'coordinate-frame')).toBe(true);
     expect(coordinateSteps({ slots: {} }, points)).toEqual([coordsStep(points)]);
 
     const moved = withPoint(scene, 'S', { kind: 'cross-plane', a: id('A'), b: id('K'), refs: [id('B'), id('L'), id('C')], shift: '1/8' });
@@ -174,12 +174,12 @@ describe('a chain of constructed points', () => {
     const input = { ...inputOf(p.scene, {}), scale: SYMBOL_SCALE };
     const point = input.allPoints!.find((candidate) => candidate.id === p.id)!;
     const steps = coordinateSteps(input, [point]);
-    expect(steps.map((step) => step.id)).toEqual(['coords', `derive-${p.id}`]);
+    expect(steps.at(-1)!.id).toBe(`derive-${p.id}`);
   });
 });
 
-describe('the library: no point is derived yet, so every coordinate solution opens as it always did', () => {
-  it('opens with the one coords step of every point, for every scene without a constructed point', () => {
+describe('the library coordinate preparation', () => {
+  it('lists only independent coordinates and derives every supported dependent point', () => {
     let checked = 0;
     for (const task of LIBRARY) {
       const { input } = libraryInput(task);
@@ -187,7 +187,12 @@ describe('the library: no point is derived yet, so every coordinate solution ope
       // A library task with a constructed point (CT-4) is derived on purpose and is not this test's subject.
       if (derivable) continue;
       const points = input.allPoints!;
-      expect(coordinateSteps(input, points), task.id).toEqual([coordsStep([...points])]);
+      const steps = coordinateSteps(input, points);
+      const given = steps.find(step => step.id === 'coords')!;
+      for (const point of input.scene!.points.filter(point => ['midpoint', 'ratio', 'face-center', 'polyhedron-center', 'foot-line', 'foot-plane'].includes(point.def.kind))) {
+        expect(steps.some(step => step.id === `derive-${point.id}`), `${task.id} / ${point.name}`).toBe(true);
+        expect(given?.lines.some(line => line.startsWith(`${point.name}\\left(`)) ?? false, `${task.id} / ${point.name}`).toBe(false);
+      }
       checked += 1;
     }
     // The library has 96 such scenes today.

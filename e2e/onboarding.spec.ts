@@ -157,7 +157,7 @@ for (const width of [1280, 1920]) {
     await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
     await waitForStoredWork(page); await page.reload(); await waitForScene(page, false);
     await expect(guide(page)).toHaveCount(0); await expect(page.locator('.practice-target,.practice-unavailable,.practice-point-target')).toHaveCount(0); await expect(page.locator('.column--right')).toHaveCount(1);
-    await expect(page.getByLabel('Название задачи')).toHaveValue(chosen.title);
+    await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
     await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
     await click(page, 'Оформление ▾');
     await expect(page.getByRole('button', { name: 'По умолчанию', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -274,7 +274,7 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
   await expect(page.locator('.column--right')).toHaveCount(0);
   await expect(guide(page).locator('.practice-guide__statement p')).not.toBeEmpty();
   await click(page, 'Продолжить работу с этой задачей');
-  await expect(page.getByLabel('Название задачи')).toHaveValue(chosen.title);
+  await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
   await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
 });
 test('a teacher with work of their own can take the chosen exercise through the ordinary question', async ({ page }) => {
@@ -294,7 +294,7 @@ test('a teacher with work of their own can take the chosen exercise through the 
   await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
   await click(page, 'Взять эту задачу в работу');
   await page.getByRole('dialog', { name: 'Открыть другую сцену?' }).getByRole('button', { name: 'Открыть сцену', exact: true }).click();
-  await expect(page.getByLabel('Название задачи')).toHaveValue(chosen.title);
+  await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
   await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
   // The replaced lesson waits where the platform's own dialog promised it would.
   await click(page, 'Библиотека');

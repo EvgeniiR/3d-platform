@@ -142,7 +142,7 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
  * The instruction card as a row above the workspace, not a column beside it.
  *
  * Below 1400 px there is no room for a third column, and in the closing chapter there is
- * no room of another kind: «Задача и решение» needs that column back, because the step is
+ * no room of another kind: “Problem and solution” needs that column back, because the step is
  * pressed inside it. Both cases are the same layout, so the workspace says which one it is
  * (`workspace--practice-row`) instead of the stylesheet guessing from the width alone.
  */
@@ -159,7 +159,7 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
  * The instruction card as a row above the workspace, not a column beside it.
  *
  * Below 1400 px there is no room for a third column, and in the closing chapter there is
- * no room of another kind: «Задача и решение» needs that column back, because the step is
+ * no room of another kind: “Problem and solution” needs that column back, because the step is
  * pressed inside it. Both cases are the same layout, so the workspace says which one it is
  * (`workspace--practice-row`) instead of the stylesheet guessing from the width alone.
  */
@@ -203,7 +203,7 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
 
 /*
  * Only where the columns are really grid items. In the closing chapter the row layout is
- * asked for at any width, and above 1400 px «Построение» and «Задача и решение» stand in
+ * asked for at any width, and above 1400 px “Construction” and “Problem and solution” stand in
  * the grid: without a row of their own they would be dealt into the card's. Below that
  * they are drawers, and a grid area would become the containing block their `top` is
  * measured from — which would push them off the screen.
@@ -289,7 +289,7 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
 }
 /* A finished lesson says more than a step does, and a board says it in larger type. The row
    does not grow for it: the drawing would leave the screen. The reference routes step aside
-   instead — «Справка» in the top bar leads to the same two topics. */
+   instead — “Help” in the top bar leads to the same two topics. */
 @media (pointer: coarse) and (max-width: 1400px) {
   .practice-guide__completion .practice-guide__next { display: none; }
 }

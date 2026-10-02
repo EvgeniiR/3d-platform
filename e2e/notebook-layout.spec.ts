@@ -16,7 +16,7 @@ async function start(page: Page): Promise<void> {
   await nextFrames(page);
 }
 
-test('«Оформление» opens whole: every setting is in view and nothing scrolls', async ({ page }) => {
+test('“Appearance” opens whole: every setting is in view and nothing scrolls', async ({ page }) => {
   await start(page);
   await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
   const panel = page.locator('.popover__panel');
@@ -32,7 +32,7 @@ test('«Оформление» opens whole: every setting is in view and nothing
   expect(theme.height).toBeGreaterThanOrEqual(40);
 });
 
-test('the taskbook shows at least three cards whole, each with a 40 px «Избранное»', async ({ page }) => {
+test('the taskbook shows at least three cards whole, each with a 40 px “Favorites”', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });

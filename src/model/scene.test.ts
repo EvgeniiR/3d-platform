@@ -5,7 +5,7 @@ import { addPoint, allocateId, isSceneEmpty, describeBody, describeDefinition, e
 import { addSketchPoint } from './sketch';
 import type { Scene } from './types';
 
-/** Куб с ребром 2: вершины A…H, грани выводятся из координат. */
+/** A cube with edge 2: vertices A…H, faces derived from the coordinates. */
 function cube(): Scene {
   const built = sceneFromTemplate('cube', { a: '2' });
   if (!built.ok) throw new Error(built.error);
@@ -20,14 +20,14 @@ function edgesOf(scene: Scene): Set<string> {
   return topologyEdgeKeys(facesOf(scene));
 }
 
-/** Вершины первой грани фигуры по обходу. */
+/** The vertices of the figure's first face in traversal order. */
 function faceIds(scene: Scene): string[] {
   const faces = facesOf(scene);
-  if (faces.length === 0) throw new Error('у куба должны быть грани');
+  if (faces.length === 0) throw new Error('the cube must have faces');
   return faces[0].ids;
 }
 
-describe('точка на грани', () => {
+describe('point on a face', () => {
   it('uses one face name for every rotation and traversal direction', () => {
     const scene = cube();
     const face = facesOf(scene).find((candidate) =>
@@ -55,7 +55,7 @@ describe('точка на грани', () => {
     expect(text).toBe('на грани ABCD: 1/2 по AB, 1/4 по AD');
   });
 
-  it('раскладывается по двум рёбрам первого угла', () => {
+  it('decomposes along the two edges of the first corner', () => {
     const base = cube();
     const face = faceIds(base);
     const { scene, id } = addPoint(base, {
@@ -71,7 +71,7 @@ describe('точка на грани', () => {
     const along = resolved.byId.get(face[1])?.position;
     const across = resolved.byId.get(face[face.length - 1])?.position;
     const point = resolved.byId.get(id)?.position;
-    if (!corner || !along || !across || !point) throw new Error('точки не вычислились');
+    if (!corner || !along || !across || !point) throw new Error('the points were not computed');
 
     for (const axis of ['x', 'y', 'z'] as const) {
       const expected =
@@ -82,7 +82,7 @@ describe('точка на грани', () => {
     }
   });
 
-  it('остаётся точной: центр грани получается ровно из четвертей', () => {
+  it('stays exact: the face center comes out exactly from quarters', () => {
     const base = cube();
     const face = faceIds(base);
     const { scene, id } = addPoint(base, {
@@ -99,7 +99,7 @@ describe('точка на грани', () => {
     const resolved = resolveScene(withCentre);
     const a = resolved.byId.get(id)?.position;
     const b = resolved.byId.get(centreId)?.position;
-    if (!a || !b) throw new Error('точки не вычислились');
+    if (!a || !b) throw new Error('the points were not computed');
     for (const axis of ['x', 'y', 'z'] as const) {
       expect(radToNumber(a[axis])).toBeCloseTo(radToNumber(b[axis]), 12);
     }
@@ -125,7 +125,7 @@ describe('точка на грани', () => {
     expect(resolved.errors).toHaveLength(0);
     const inside = resolved.byId.get(inId)?.position;
     const around = resolved.byId.get(outId)?.position;
-    if (!inside || !around) throw new Error('точки не вычислились');
+    if (!inside || !around) throw new Error('the points were not computed');
     for (const axis of ['x', 'y', 'z'] as const) {
       expect(radToNumber(inside[axis])).toBeCloseTo(radToNumber(around[axis]), 12);
     }
@@ -143,7 +143,7 @@ describe('точка на грани', () => {
       ));
       return Math.max(...heights) !== Math.min(...heights);
     });
-    if (!side) throw new Error('у коробки должна быть боковая грань');
+    if (!side) throw new Error('the box must have a lateral face');
 
     const { scene } = addPoint(built.scene, {
       name: 'M',
@@ -155,7 +155,7 @@ describe('точка на грани', () => {
     expect(resolved.errors[0].message).toContain('Вписанная окружность не построена');
   });
 
-  it('жалуется, когда вершин грани меньше трёх', () => {
+  it('complains when the face has fewer than three vertices', () => {
     const base = cube();
     const { scene } = addPoint(base, {
       name: 'M',
@@ -167,7 +167,7 @@ describe('точка на грани', () => {
     expect(resolved.errors[0].message).toContain('три вершины');
   });
 
-  it('исчезает вместе с вершиной грани', () => {
+  it('disappears together with a vertex of the face', () => {
     const base = cube();
     const face = faceIds(base);
     const { scene, id } = addPoint(base, {
@@ -179,21 +179,21 @@ describe('точка на грани', () => {
     expect(trimmed.points.find((p) => p.id === id)).toBeUndefined();
   });
 
-  it('описывается по-русски', () => {
+  it('is described in Russian', () => {
     const base = cube();
     const face = faceIds(base);
     const text = describeDefinition(base, edgesOf(base), { kind: 'on-face', refs: face, u: '1/4', v: '1/2' });
     expect(text).toBe('на грани ABCD: 1/4 по AB, 1/2 по AD');
   });
 
-  it('точка тела называет себя тем, чем она является', () => {
+  it('a point of a solid names itself for what it is', () => {
     const scene = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!scene.ok) throw new Error(scene.error);
     const body = scene.scene.bodies[0];
     const describe = (def: Parameters<typeof describeDefinition>[2]) =>
       describeDefinition(scene.scene, new Set(), def);
 
-    // u² + v² = 1 — это окружность основания, а не «где-то в основании».
+    // u² + v² = 1 is the base circle, not "somewhere in the base".
     expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '1', v: '0' }))
       .toContain('на окружности нижнего основания');
     expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '1/2', v: '0' }))
@@ -202,7 +202,7 @@ describe('точка на грани', () => {
       .toContain('на окружности нижнего основания');
   });
 
-  it('полюс шара называется полюсом, а не точкой на сфере', () => {
+  it('a sphere pole is called a pole, not a point on the sphere', () => {
     const scene = sceneFromTemplate('sphere', { r: '3' });
     if (!scene.ok) throw new Error(scene.error);
     const body = scene.scene.bodies[0];
@@ -211,7 +211,7 @@ describe('точка на грани', () => {
     });
     expect(describe('positive')).toContain('верхняя точка');
     expect(describe('negative')).toContain('нижняя точка');
-    // Не полюс — обычная точка сферы.
+    // Not a pole — an ordinary point of the sphere.
     expect(describeDefinition(scene.scene, new Set(), {
       kind: 'on-body', bodyId: body.id, surface: 'sphere', chart: 'positive', u: '1/2', v: '0',
     })).toContain('на сфере');
@@ -248,7 +248,7 @@ describe('точка на грани', () => {
     expect(text).toContain('1 : 2 по образующей');
   });
 
-  it('точка на ребре описывается отношением и говорит, от какого конца', () => {
+  it('a point on an edge is described by a ratio and says from which endpoint', () => {
     const base = cube();
     const [a, b] = base.points;
     const text = describeDefinition(base, edgesOf(base), { kind: 'ratio', a: a.id, b: b.id, m: '1', n: '3' });
@@ -256,20 +256,20 @@ describe('точка на грани', () => {
   });
 });
 
-describe('грани после правки фигуры', () => {
-  it('удаление вершины оставляет фигуру целой, а не огрызок куба', () => {
+describe('faces after editing the figure', () => {
+  it('removing a vertex leaves a whole figure, not a stump of a cube', () => {
     const base = cube();
     expect(facesOf(base)).toHaveLength(6);
 
     const trimmed = withoutPoint(base, base.points[0].id);
     const geometry = computeFigure(trimmed, resolveScene(trimmed));
-    // Семь вершин куба без угла — это призма со срезанным углом: пять граней от куба
-    // и треугольник на месте среза.
+    // Seven cube vertices without a corner make a prism with a cut-off corner: five faces from the cube
+    // and a triangle where the cut was.
     expect(geometry.analysis.status).toBe('valid');
     expect(geometry.faces).toHaveLength(7);
   });
 
-  it('удаление вспомогательной точки грани не трогает', () => {
+  it('removing an auxiliary point does not touch the faces', () => {
     const base = cube();
     const { scene, id } = addPoint(base, {
       name: 'M',
@@ -281,8 +281,8 @@ describe('грани после правки фигуры', () => {
   });
 });
 
-describe('идентификаторы точек', () => {
-  it('выводятся из имени и читаются в документе', () => {
+describe('point identifiers', () => {
+  it('are derived from the name and readable in the document', () => {
     const built = sceneFromTemplate('cube', { a: '4' });
     expect(built.ok).toBe(true);
     if (!built.ok) return;
@@ -290,11 +290,11 @@ describe('идентификаторы точек', () => {
   });
 
   /**
-   * Прежний сквозной счётчик сеанса выдавал `p1`, `p2`, … и не знал об открытом
-   * документе: после загрузки сцены, где точек больше, чем он успел раздать,
-   * следующая точка получала уже занятый id — и всё, что на неё ссылалось, съезжало.
+   * The former session-wide counter issued `p1`, `p2`, … and knew nothing about the open
+   * document: after loading a scene with more points than it had handed out,
+   * the next point received an id already taken — and everything that referred to it shifted.
    */
-  it('не сталкиваются с идентификаторами открытого документа', () => {
+  it('do not collide with the identifiers of the open document', () => {
     const built = sceneFromTemplate('cube', { a: '4' });
     if (!built.ok) return;
     let scene = built.scene;
@@ -305,15 +305,15 @@ describe('идентификаторы точек', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('занятое имя получает суффикс, а недопустимые символы отбрасываются', () => {
+  it('a taken name gets a suffix and invalid characters are dropped', () => {
     expect(allocateId('A', new Set(['A']))).toBe('A_2');
     expect(allocateId('A', new Set(['A', 'A_2']))).toBe('A_3');
-    // Вертикальная черта разделяет концы в ключе ребра — в id ей места нет.
+    // The vertical bar separates the endpoints in an edge key — it has no place in an id.
     expect(idFromName('A|B')).toBe('AB');
     expect(idFromName('   ')).toBe('p');
   });
 
-  it('id отрезка не зависит от порядка концов', () => {
+  it('a segment id does not depend on the order of its endpoints', () => {
     const built = sceneFromTemplate('cube', { a: '4' });
     if (!built.ok) return;
     const scene = withSegment(built.scene, edgesOf(built.scene), 'C1', 'A');
@@ -322,8 +322,8 @@ describe('идентификаторы точек', () => {
   });
 });
 
-describe('проекции, симметрия и точка окружности основания', () => {
-  /** Куб с ребром 2 и свободная точка над ним. */
+describe('projections, symmetry and a point of the base circle', () => {
+  /** A cube with edge 2 and a free point above it. */
   function cubeWithPoint(x: string, y: string, z: string) {
     const base = cube();
     const added = addPoint(base, { name: 'P', role: 'aux', def: { kind: 'coords', x, y, z } });
@@ -332,18 +332,18 @@ describe('проекции, симметрия и точка окружност�
 
   const positionOf = (scene: Scene, id: string) => {
     const at = resolveScene(scene).byId.get(id);
-    if (!at?.position) throw new Error(at?.error ?? 'точка не вычислилась');
+    if (!at?.position) throw new Error(at?.error ?? 'the point was not computed');
     return [at.position.x, at.position.y, at.position.z].map(radToNumber);
   };
 
-  /** Грань куба в плоскости z = 0 — по ней проверяются проекция и симметрия. */
+  /** The cube face in the plane z = 0 — projection and symmetry are checked against it. */
   function bottomFace(scene: Scene): string[] {
     const face = facesOf(scene).find((candidate) => candidate.positions.every((at) => radToNumber(at.z) === 0));
-    if (!face) throw new Error('у куба есть грань z = 0');
+    if (!face) throw new Error('the cube has a face z = 0');
     return face.ids;
   }
 
-  it('проекция точки на плоскость грани — основание перпендикуляра', () => {
+  it('the projection of a point onto a face plane is the foot of the perpendicular', () => {
     const { scene, id } = cubeWithPoint('1/2', '3/2', '5');
     const refs = bottomFace(scene);
     const added = addPoint(scene, { name: 'H', role: 'aux', def: { kind: 'foot-plane', point: id, refs } });
@@ -352,27 +352,27 @@ describe('проекции, симметрия и точка окружност�
       .toMatch(/^проекция P на плоскость [A-Z0-9]+$/);
   });
 
-  it('симметрия относительно плоскости уводит точку на столько же за неё', () => {
+  it('reflection in a plane takes the point as far beyond it', () => {
     const { scene, id } = cubeWithPoint('1/2', '3/2', '5');
     const refs = bottomFace(scene);
     const added = addPoint(scene, { name: 'P1', role: 'aux', def: { kind: 'reflect-plane', point: id, refs } });
     expect(positionOf(added.scene, added.id)).toEqual([0.5, 1.5, -5]);
   });
 
-  it('проекция точки на прямую — основание перпендикуляра к ней', () => {
+  it('the projection of a point onto a line is the foot of the perpendicular to it', () => {
     const { scene, id } = cubeWithPoint('1', '1', '3');
     const [a, b] = scene.points.filter((point) => point.role === 'vertex').slice(0, 2);
     const added = addPoint(scene, { name: 'H', role: 'aux', def: { kind: 'foot-line', point: id, a: a.id, b: b.id } });
     const foot = positionOf(added.scene, added.id);
     const from = positionOf(added.scene, a.id);
     const to = positionOf(added.scene, b.id);
-    // Основание лежит на прямой AB, и перпендикуляр к ней действительно перпендикулярен.
+    // The foot lies on the line AB, and the perpendicular to it really is perpendicular.
     const along = to.map((value, axis) => value - from[axis]);
     const leg = foot.map((value, axis) => value - positionOf(added.scene, id)[axis]);
     expect(along.reduce((sum, value, axis) => sum + value * leg[axis], 0)).toBeCloseTo(0, 12);
   });
 
-  it('симметрия относительно точки даёт диаметрально противоположную', () => {
+  it('reflection in a point gives the diametrically opposite one', () => {
     const { scene, id } = cubeWithPoint('0', '0', '3');
     const center = addPoint(scene, { name: 'O', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '1' } });
     const added = addPoint(center.scene, {
@@ -385,7 +385,7 @@ describe('проекции, симметрия и точка окружност�
       .toBe('симметрична P относительно O');
   });
 
-  it('точка окружности основания: угол кратен 15°, иначе площадка отказывает', () => {
+  it('a point of the base circle: the angle is a multiple of 15°, otherwise the platform refuses', () => {
     const built = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!built.ok) throw new Error(built.error);
     const scene = built.scene;
@@ -395,7 +395,7 @@ describe('проекции, симметрия и точка окружност�
     const half = addPoint(zero.scene, { name: 'L', role: 'aux', def: { kind: 'rim-angle', bodyId, cap: 'base', angle: '180' } });
     const at = positionOf(half.scene, zero.id);
     const opposite = positionOf(half.scene, half.id);
-    // Обе точки на окружности радиуса 2 в плоскости основания и диаметрально противоположны.
+    // Both points lie on the circle of radius 2 in the base plane and are diametrically opposite.
     expect(Math.hypot(at[0], at[1])).toBeCloseTo(2, 12);
     expect(at[2]).toBe(0);
     expect(opposite.map((value, axis) => value + at[axis])).toEqual([0, 0, 0]);
@@ -403,7 +403,7 @@ describe('проекции, симметрия и точка окружност�
     const top = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'rim-angle', bodyId, cap: 'top', angle: '90' } });
     expect(positionOf(top.scene, top.id)[2]).toBe(5);
 
-    // 20° точным косинусом не выражается — площадка говорит это, а не приближает.
+    // 20° has no exact cosine expression — the platform says so rather than approximating.
     const rough = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'rim-angle', bodyId, cap: 'base', angle: '20' } });
     expect(resolveScene(rough.scene).byId.get(rough.id)?.error).toMatch(/поддерживаются углы, кратные 15/);
   });
@@ -443,7 +443,7 @@ describe('проекции, симметрия и точка окружност�
       .toBe(false);
   });
 
-  it('у шара окружности основания нет, и площадка говорит это', () => {
+  it('a sphere has no base circle, and the platform says so', () => {
     const built = sceneFromTemplate('sphere', { r: '3' });
     if (!built.ok) throw new Error(built.error);
     const bodyId = built.scene.bodies[0].id;
@@ -456,8 +456,8 @@ describe('проекции, симметрия и точка окружност�
   });
 });
 
-describe('имя, показанное человеку', () => {
-  it('пишет индекс подстрочным знаком, а документ оставляет как есть', () => {
+describe('the name shown to a person', () => {
+  it('writes the index as a subscript while leaving the document as is', () => {
     const scene = cube();
     expect(pointName(scene, 'A1')).toBe('A₁');
     expect(storedPointName(scene, 'A1')).toBe('A1');
@@ -465,7 +465,7 @@ describe('имя, показанное человеку', () => {
     expect(scene.points.every((point) => /^[A-Za-z0-9]*$/.test(point.name))).toBe(true);
   });
 
-  it('одинаково пишет ребро, грань и определение точки', () => {
+  it('writes an edge, a face and a point definition alike', () => {
     const scene = cube();
     expect(edgeName(scene, 'A', 'A1')).toBe('AA₁');
     expect(faceName(scene, ['A', 'A1', 'B1', 'B'])).toBe('AA₁B₁B');
@@ -474,14 +474,14 @@ describe('имя, показанное человеку', () => {
       .toBe('середина AC₁');
   });
 
-  it('обход грани выбирается по имени в документе, а не по его начертанию', () => {
-    // Подстрочные знаки сортируются коллятором по своим правилам; если бы обход зависел
-    // от них, «Грань AA₁B₁B» пришлось бы искать в каталоге под другим именем.
+  it('the face traversal is chosen by the name in the document, not by its glyphs', () => {
+    // Subscript characters are sorted by the collator under its own rules; if the traversal depended
+    // on them, «Грань AA₁B₁B» would have to be looked up in the catalogue under another name.
     const scene = cube();
     expect(faceRefsForDisplay(scene, ['B', 'B1', 'A1', 'A'])).toEqual(['A', 'A1', 'B1', 'B']);
   });
 
-  it('доводит индекс до описания круглого тела', () => {
+  it('carries the index through to the description of a round solid', () => {
     const built = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!built.ok) return;
     const body = built.scene.bodies[0];
@@ -489,7 +489,7 @@ describe('имя, показанное человеку', () => {
   });
 });
 
-/** Документ без фигуры — та самая «Пустая сцена» из списка заготовок. */
+/** A document without a figure — the very «Пустая сцена» (empty scene) of the template list. */
 function emptyScene(): Scene {
   const built = sceneFromTemplate('empty', {});
   if (!built.ok) throw new Error(built.error);
@@ -502,7 +502,7 @@ describe('isSceneEmpty', () => {
     expect(isSceneEmpty(empty)).toBe(true);
     expect(isSceneEmpty(cube())).toBe(false);
 
-    // Одна построенная вручную вершина — уже фигура, рядом с которой есть что поставить.
+    // One hand-built vertex is already a figure, next to which there is something to place.
     const withOne = addPoint(empty, { name: 'A', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } });
     expect(isSceneEmpty(withOne.scene)).toBe(false);
   });

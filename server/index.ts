@@ -6,13 +6,13 @@ import { PgDatabase } from './db/pgDatabase';
 import { startMaintenance } from './maintenance/maintenance';
 
 /**
- * Точка входа боевого сервера: конфигурация → база → миграции → прослушивание порта.
+ * Entry point of the production server: configuration → database → migrations → listening on the port.
  *
- * Миграции применяются при старте, а не отдельным шагом выката. Это допустимо ровно
- * потому, что развёртывание — один контейнер на одной машине: runner идемпотентен и
- * транзакционен, а «применить миграции» и «поднять код, который их ждёт» перестают быть
- * двумя действиями, между которыми можно забыть первое. При переходе на несколько
- * экземпляров этот вызов придётся вынести в отдельный шаг.
+ * Migrations are applied at startup rather than as a separate deployment step. That is
+ * acceptable precisely because the deployment is one container on one machine: the runner is
+ * idempotent and transactional, and "apply the migrations" and "start the code that expects
+ * them" stop being two actions where the first could be forgotten. When moving to several
+ * instances this call will have to become a separate step.
  */
 const config = loadConfig();
 const db = PgDatabase.fromUrl(config.databaseUrl);
@@ -37,20 +37,21 @@ if (locationProblem !== null) {
 }
 
 const applied = await migrate(db);
-if (applied.length > 0) app.log.info({ applied }, 'применены миграции');
+if (applied.length > 0) app.log.info({ applied }, 'migrations applied');
 
 /**
- * Фоновое обслуживание базы заводится здесь, а не в фабрике приложения: расписание — часть
- * боевого процесса, а не приложения как такового, и тестовое приложение не должно ничего
- * запускать по таймеру. Почему таймер, а не cron — в `maintenance/maintenance.ts`.
+ * Background database maintenance is started here rather than in the application factory: the
+ * schedule is part of the production process, not of the application as such, and the test
+ * application must not start anything on a timer. Why a timer and not cron is explained in
+ * `maintenance/maintenance.ts`.
  */
 const maintenance = startMaintenance({ db, log: app.log });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
-    // Сначала перестаём принимать запросы, потом отпускаем пул: незавершённая транзакция
-    // не должна оборваться на середине записи документа. Расписание снимается первым,
-    // чтобы новый прогон не начался уже после закрытия пула.
+    // Stop accepting requests first, then release the pool: an unfinished transaction must not
+    // be cut off in the middle of writing a document. The schedule is cancelled first so that a
+    // new run does not begin after the pool has been closed.
     maintenance.stop();
     void app.close().then(() => db.close()).then(() => process.exit(0));
   });

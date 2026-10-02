@@ -1,10 +1,11 @@
+import { tr } from '../i18n/messages';
 /**
- * Сечение многогранника плоскостью — точно, без приближений.
+ * Section of a polyhedron by a plane — exact, without approximations.
  *
- * Для каждой грани находится отрезок, по которому её пересекает плоскость,
- * затем отрезки сшиваются в многоугольник. Совпадение концов проверяется точным
- * равенством координат, поэтому в местах, где сечение проходит ровно через
- * вершину, многоугольник не «рвётся» из-за погрешности.
+ * For each face the segment along which the plane cuts it is found, then the segments are
+ * stitched into a polygon. Coincidence of endpoints is checked by exact equality of
+ * coordinates, so where the section passes exactly through a vertex the polygon does not
+ * "tear" because of an error.
  */
 
 import { type Rad, radCmp, radDiv, radFromRat, radIsZero, radMul, radSign, radSub } from '../math/rad';
@@ -13,9 +14,9 @@ import { radToPlain, rootValue, type RootValue } from '../math/format';
 import { type V3, V3_ZERO, vAdd, vCross, vDot, vIsZero, vScale, vSub } from '../math/vec3';
 
 export interface Plane {
-  /** Точка плоскости. */
+  /** A point of the plane. */
   point: V3;
-  /** Нормаль (не обязательно единичная). */
+  /** The normal (not necessarily a unit vector). */
   normal: V3;
 }
 
@@ -24,7 +25,7 @@ export interface Plane {
  *
  * The walk below already knows it — a crossing is either the face's own corner
  * (`radIsZero`) or a point strictly inside the edge (i, j) — and a section that is an
- * object of the scene has to be able to say it: «M делит AB» is what a teacher writes
+ * object of the scene has to be able to say it: “M divides AB” is what a teacher writes
  * beside the drawing, and a named point can only be built on a support that is recorded.
  * Positions rather than identifiers, because this module is given bare coordinates;
  * `model/sections.ts` turns them back into point names.
@@ -99,8 +100,8 @@ export function shareAt(plane: Plane, value: Rad, sweep: PlaneSweep): Rad | null
 }
 
 /**
- * Основание перпендикуляра, опущенного из точки на плоскость, — её проекция.
- * null, если частное не выражается через наши радикалы.
+ * The foot of the perpendicular dropped from a point onto a plane — its projection.
+ * null if the quotient is not expressible through our radicals.
  */
 export function footOnPlane(point: V3, plane: Plane): V3 | null {
   const t = radDiv(vDot(plane.normal, vSub(point, plane.point)), vDot(plane.normal, plane.normal));
@@ -108,8 +109,8 @@ export function footOnPlane(point: V3, plane: Plane): V3 | null {
 }
 
 /**
- * Основание перпендикуляра, опущенного из точки на прямую AB, — её проекция на прямую.
- * null, если частное не выражается через наши радикалы или прямая вырождена в точку.
+ * The foot of the perpendicular dropped from a point onto the line AB — its projection onto the line.
+ * null if the quotient is not expressible through our radicals or the line degenerates to a point.
  */
 export function footOnLine(point: V3, a: V3, b: V3): V3 | null {
   const along = vSub(b, a);
@@ -123,7 +124,7 @@ function pointKey(p: V3): string {
   return `${radToPlain(p.x)}|${radToPlain(p.y)}|${radToPlain(p.z)}`;
 }
 
-/** Знаковое «расстояние» до плоскости с точностью до множителя |n|. */
+/** The signed "distance" to a plane up to the factor |n|. */
 function sideValue(plane: Plane, p: V3): Rad {
   return vDot(plane.normal, vSub(p, plane.point));
 }
@@ -133,9 +134,9 @@ export type SectionOutcome =
   | { ok: false; error: string };
 
 export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutcome {
-  if (faces.length === 0) return { ok: false, error: 'У фигуры не определены грани' };
+  if (faces.length === 0) return { ok: false, error: tr("У фигуры не определены грани") };
 
-  // Если плоскость совпадает с плоскостью грани, сечение — сама эта грань.
+  // If the plane coincides with the plane of a face, the section is that face itself.
   for (const face of faces) {
     if (face.length >= 3 && face.every((v) => radIsZero(sideValue(plane, v)))) {
       return { ok: true, section: {
@@ -157,7 +158,7 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   for (const face of faces) {
     const crossings = faceCrossings(face, plane);
     if (crossings === null) {
-      return { ok: false, error: 'Сечение не удаётся вычислить точно для этих координат' };
+      return { ok: false, error: tr("Сечение не удаётся вычислить точно для этих координат") };
     }
     for (const crossing of crossings) {
       const key = pointKey(crossing.point);
@@ -168,7 +169,7 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   }
 
   if (contacts.size === 0) {
-    return { ok: false, error: 'Плоскость не пересекает фигуру' };
+    return { ok: false, error: tr("Плоскость не пересекает фигуру") };
   }
 
   const area = rootValue(radFromRat(rat(0n)));
@@ -178,7 +179,7 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
 
   const polygon = chainSegments(segments);
   if (polygon === null) {
-    return { ok: false, error: 'Не удалось замкнуть многоугольник сечения' };
+    return { ok: false, error: tr("Не удалось замкнуть многоугольник сечения") };
   }
   return { ok: true, section: {
     kind: 'polygon',
@@ -189,7 +190,7 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   } };
 }
 
-/** Точки, в которых плоскость пересекает границу одной грани. null — если точно не получается. */
+/** The points where the plane crosses the boundary of one face. null if it cannot be done exactly. */
 function faceCrossings(
   face: readonly V3[],
   plane: Plane,
@@ -222,14 +223,14 @@ function faceCrossings(
   }
 
   if (collected.length > 2) {
-    // Плоскость проходит через грань не по отрезку — такую грань пропускаем,
-    // её вклад дадут соседние грани.
+    // The plane passes through the face not along a segment — we skip such a face,
+    // its contribution will come from the neighbouring faces.
     return [];
   }
   return collected;
 }
 
-/** Сшивание отрезков в замкнутую ломаную. */
+/** Stitching segments into a closed polyline. */
 function chainSegments(segments: readonly [V3, V3][]): V3[] | null {
   const nodes = new Map<string, V3>();
   const links = new Map<string, string[]>();
@@ -257,7 +258,7 @@ function chainSegments(segments: readonly [V3, V3][]): V3[] | null {
     current = next;
   }
   if (order.length !== nodes.size) return null;
-  // Ломаная должна замкнуться на исходную вершину.
+  // The polyline must close back at the initial vertex.
   if (!(links.get(current) ?? []).includes(start)) return null;
   return order.map((key) => nodes.get(key) as V3);
 }
@@ -283,7 +284,7 @@ export function polygonAreaVector(polygon: readonly V3[]): V3 {
   return sum;
 }
 
-/** Точная площадь плоского многоугольника: S = ½·|Σ (Pᵢ−P₀) × (Pᵢ₊₁−P₀)|. */
+/** The exact area of a planar polygon: S = ½·|Σ (Pᵢ−P₀) × (Pᵢ₊₁−P₀)|. */
 export function polygonArea(polygon: readonly V3[]): RootValue {
   if (polygon.length < 3) return rootValue(radFromRat(rat(0n)));
   const sum = polygonAreaVector(polygon);

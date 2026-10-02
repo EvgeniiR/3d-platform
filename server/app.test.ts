@@ -8,10 +8,10 @@ type InjectMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 const database = useTestDatabase();
 
-/** Заголовок, который на изменяющем запросе проставляет сам браузер. См. `./requestOrigin.ts`. */
+/** The header that the browser itself sets on a mutating request. See `./requestOrigin.ts`. */
 const SAME_ORIGIN = { origin: TEST_CONFIG.publicOrigin };
 
-/** Все изменяющие маршруты контракта: правило происхождения обязано покрывать каждый. */
+/** All mutating routes of the contract: the origin rule must cover every one. */
 const MUTATING_ROUTES: [InjectMethod, string][] = [
   ['PUT', '/api/scenes/scene_1'],
   ['DELETE', '/api/scenes/scene_1'],
@@ -20,8 +20,8 @@ const MUTATING_ROUTES: [InjectMethod, string][] = [
   ['POST', '/api/auth/logout'],
 ];
 
-describe('приложение', () => {
-  it('отвечает на проверку живости и подтверждает связь с базой', async () => {
+describe('application', () => {
+  it('answers the liveness check and confirms the connection to the database', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/health' });
     expect(response.statusCode).toBe(200);
@@ -29,7 +29,7 @@ describe('приложение', () => {
     expect(response.headers['content-type']).toContain('application/json');
   });
 
-  it('отдаёт неизвестный путь под /api как JSON, а не как разметку', async () => {
+  it('returns an unknown path under /api as JSON, not as markup', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/nothing-here' });
     expect(response.statusCode).toBe(404);
@@ -38,12 +38,12 @@ describe('приложение', () => {
   });
 
   /**
-   * Клиент этих ответов не получает — он шлёт то, что описано в контракте. Получает их
-   * тот, кто клиента пишет, и разница между «опечатался в адресе» и «перепутал метод»
-   * экономит ему полчаса. Заодно проверяется, что текст про ссылку на снимок не отдаётся
-   * на адреса, к публикациям отношения не имеющие.
+   * The client does not receive these responses — it sends what the contract describes. They
+   * are received by whoever writes a client, and the difference between "mistyped the address"
+   * and "mixed up the method" saves them half an hour. It also checks that the text about a
+   * snapshot link is not given for addresses that have nothing to do with publications.
    */
-  it('отличает неизвестный адрес от неверного метода на известном', async () => {
+  it('tells an unknown address from a wrong method on a known one', async () => {
     const app = await createTestApp(database.db);
 
     const unknown = await app.inject({ method: 'GET', url: '/api/nothing-here' });
@@ -61,7 +61,7 @@ describe('приложение', () => {
     }
   });
 
-  it('объявляет все маршруты контракта и ни одного не оставляет заготовкой', async () => {
+  it('declares all the routes of the contract and leaves none as a stub', async () => {
     const app = await createTestApp(database.db);
     const routes: [InjectMethod, string][] = [
       ['GET', '/api/auth/google'],
@@ -79,14 +79,14 @@ describe('приложение', () => {
     ];
     for (const [method, url] of routes) {
       const response = await app.inject({ method, url });
-      // Маршрут зарегистрирован: неизвестный путь под /api даёт 404 `not-found`
-      // (см. соседний тест), а `not-implemented` остался бы от заготовки каркаса.
+      // The route is registered: an unknown path under /api gives 404 `not-found` (see the
+      // neighboring test), while `not-implemented` would remain from a scaffolding stub.
       expect([url, response.statusCode]).not.toEqual([url, 501]);
       const code = response.statusCode === 204 ? null : response.json().error?.code ?? null;
       expect([url, code]).not.toEqual([url, 'not-implemented']);
-      // `not-found` здесь не признак незарегистрированного маршрута: у публичного чтения
-      // снимка это законный ответ о самом снимке. Для остальных путей он означал бы, что
-      // запрос провалился в обработчик неизвестного пути.
+      // `not-found` here is not a sign of an unregistered route: for public reading of a
+      // snapshot it is a legitimate answer about the snapshot itself. For the other paths it
+      // would mean the request fell into the unknown-path handler.
       if (!url.startsWith('/api/shares/')) {
         expect([url, code]).not.toEqual([url, 'not-found']);
       }
@@ -94,12 +94,12 @@ describe('приложение', () => {
   });
 
   /**
-   * Инвариант уровня приложения, а не отдельной области: маршрут, забывший спросить
-   * сессию, — это чужая библиотека, отданная анониму. Проверяются только GET: у PUT и
-   * POST разбор тела и проверка происхождения срабатывают раньше сессии, и код ответа
-   * там законно другой.
+   * An application-level invariant, not of a single area: a route that forgot to ask for the
+   * session is someone else's library handed to an anonymous visitor. Only GET is checked: for
+   * PUT and POST the body parsing and the origin check fire before the session, and the
+   * response code there is legitimately different.
    */
-  it('не отдаёт данные аккаунта без сессии', async () => {
+  it('does not give out account data without a session', async () => {
     const app = await createTestApp(database.db);
     for (const url of ['/api/scenes', '/api/draft', '/api/shares', '/api/auth/me']) {
       const response = await app.inject({ method: 'GET', url });
@@ -108,7 +108,7 @@ describe('приложение', () => {
     }
   });
 
-  it('отдаёт брошенную ApiError в общей форме тела', async () => {
+  it('returns a thrown ApiError in the common body shape', async () => {
     const app = await createTestApp(database.db);
     app.get('/api/test-conflict', async () => {
       throw new ApiError(409, 'conflict', 'Сцена изменена на другом устройстве.', {
@@ -123,13 +123,13 @@ describe('приложение', () => {
     });
   });
 
-  it('не выпускает наружу подробности внутреннего сбоя, но пишет их в журнал', async () => {
+  it('does not let the details of an internal failure out, but writes them to the log', async () => {
     const logged: string[] = [];
     const app = await createTestApp(database.db, {
       logger: { level: 'error', stream: { write: (line: string) => void logged.push(line) } },
     });
     app.get('/api/test-broken', async () => {
-      throw new Error('пароль базы qwerty, таблица sessions');
+      throw new Error('database password qwerty, table sessions');
     });
 
     const response = await app.inject({ method: 'GET', url: '/api/test-broken' });
@@ -140,12 +140,12 @@ describe('приложение', () => {
   });
 
   /**
-   * Заголовок происхождения в этих трёх запросах не украшение: проверка стоит на
-   * `onRequest`, то есть **до** разбора тела, и запрос без него до разбора не доходит вовсе.
-   * Настоящий браузер этот заголовок шлёт всегда, поэтому запрос без него — не «повреждённое
-   * тело со своей страницы», а чужой запрос, и код у него другой по построению.
+   * The origin header in these three requests is not decoration: the check stands on
+   * `onRequest`, that is **before** the body is parsed, and a request without it does not reach
+   * the parsing at all. A real browser always sends this header, so a request without it is not
+   * a "corrupted body from its own page" but a foreign request, and its code is different by construction.
    */
-  it('превращает повреждённый JSON в ошибку контракта, а не в сбой сервера', async () => {
+  it('turns corrupted JSON into a contract error, not a server failure', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({
       method: 'PUT',
@@ -157,7 +157,7 @@ describe('приложение', () => {
     expect(response.json().error.code).toBe('invalid-json');
   });
 
-  it('отвергает тело не в JSON кодом контракта, а не родным для Fastify 415', async () => {
+  it('rejects a non-JSON body with the contract code, not Fastify\'s native 415', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({
       method: 'PUT',
@@ -169,7 +169,7 @@ describe('приложение', () => {
     expect(response.json().error.code).toBe('unsupported-content-type');
   });
 
-  it('обрывает тело сверх предела запроса', async () => {
+  it('cuts off a body over the request limit', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({
       method: 'PUT',
@@ -183,13 +183,13 @@ describe('приложение', () => {
 });
 
 /**
- * Проверка происхождения — правило уровня приложения, а не области: раньше оно жило тремя
- * независимыми копиями в аутентификации, документах и публикациях, и обработчик, забывший
- * её вызвать, ничем бы себя не выдал. Здесь она проверяется списком маршрутов целиком,
- * чтобы новый изменяющий маршрут либо попал под правило, либо уронил этот тест.
+ * The origin check is an application-level rule, not of an area: it used to live as three
+ * independent copies in authentication, documents and publications, and a handler that forgot
+ * to call it would have given nothing away. Here it is checked against the whole list of
+ * routes, so that a new mutating route either falls under the rule or breaks this test.
  */
-describe('происхождение изменяющего запроса', () => {
-  it('отвергает любой изменяющий маршрут без заголовков происхождения', async () => {
+describe('origin of a mutating request', () => {
+  it('rejects any mutating route without origin headers', async () => {
     const app = await createTestApp(database.db);
     for (const [method, url] of MUTATING_ROUTES) {
       const response = await app.inject({ method, url });
@@ -198,7 +198,7 @@ describe('происхождение изменяющего запроса', () 
     }
   });
 
-  it('отвергает изменяющий маршрут с чужого origin', async () => {
+  it('rejects a mutating route from a foreign origin', async () => {
     const app = await createTestApp(database.db);
     for (const [method, url] of MUTATING_ROUTES) {
       const response = await app.inject({ method, url, headers: { origin: 'https://attacker.example' } });
@@ -206,9 +206,9 @@ describe('происхождение изменяющего запроса', () 
     }
   });
 
-  it('пропускает запрос со своего origin и запрос с Sec-Fetch-Site: same-origin', async () => {
+  it('lets through a request from its own origin and a request with Sec-Fetch-Site: same-origin', async () => {
     const app = await createTestApp(database.db);
-    // Дальше запрос упирается в отсутствие сессии или в предусловие — важно, что не в 403.
+    // Further on the request runs into the absence of a session or a precondition — what matters is that it is not a 403.
     for (const headers of [SAME_ORIGIN, { 'sec-fetch-site': 'same-origin' }]) {
       for (const [method, url] of MUTATING_ROUTES) {
         const response = await app.inject({ method, url, headers });
@@ -217,7 +217,7 @@ describe('происхождение изменяющего запроса', () 
     }
   });
 
-  it('не трогает чтения: без заголовков происхождения они отвечают по-своему', async () => {
+  it('does not touch reads: without origin headers they answer in their own way', async () => {
     const app = await createTestApp(database.db);
     for (const url of ['/api/health', '/api/scenes', '/api/draft', '/api/shares', '/api/auth/me']) {
       const response = await app.inject({ method: 'GET', url });
@@ -226,25 +226,25 @@ describe('происхождение изменяющего запроса', () 
   });
 
   /**
-   * Возврат от провайдера — переход по адресу, который делает сам провайдер: заголовка
-   * происхождения площадки у него нет и быть не может. Правило по методу, а не по списку
-   * маршрутов, ровно поэтому: `GET` под него не попадает никогда.
+   * The return from the provider is a navigation made by the provider itself: it has no
+   * platform origin header and cannot have one. The rule is by method, not by a list of
+   * routes, exactly for this reason: `GET` never falls under it.
    */
-  it('пропускает возврат OAuth без заголовков происхождения до самого обработчика', async () => {
+  it('lets the OAuth return through without origin headers right up to the handler', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/auth/google/callback?code=x&state=y' });
-    // Ответ здесь — отказ маршрута (в этом файле провайдеры не настроены), а не отказ хука:
-    // важно, что запрос до маршрута дошёл. Полный вход с этим же возвратом и без единого
-    // заголовка происхождения проходит в `routes/auth.test.ts`.
+    // The answer here is the route's refusal (in this file the providers are not configured), not
+    // the hook's refusal: what matters is that the request reached the route. The full sign-in
+    // with this same return and without a single origin header is in `routes/auth.test.ts`.
     expect(response.statusCode).not.toBe(403);
     expect(response.json().error.code).toBe('unknown-provider');
   });
 });
 
-describe('пределы частоты', () => {
-  it('ограничивает чтения документов и считает записи отдельно', async () => {
+describe('rate limits', () => {
+  it('limits document reads and counts writes separately', async () => {
     const app = await createTestApp(database.db);
-    // Ключ анонимного запроса — адрес; сессия здесь не нужна, предел стоит до обработчика.
+    // The key of an anonymous request is the address; no session is needed here, the limit stands before the handler.
     for (let index = 0; index < DOCUMENT_READS_PER_MINUTE; index += 1) {
       const allowed = await app.inject({ method: 'GET', url: '/api/scenes' });
       expect([index, allowed.statusCode]).toEqual([index, 401]);
@@ -253,11 +253,11 @@ describe('пределы частоты', () => {
     const limited = await app.inject({ method: 'GET', url: '/api/scenes' });
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error.code).toBe('rate-limited');
-    // Контракт требует срок в заголовке: клиент показывает его человеку дословно.
+    // The contract requires the period in a header: the client shows it to a person verbatim.
     expect(limited.headers['retry-after']).toBeDefined();
 
-    // Записи — отдельная группа со своим, вчетверо большим пределом: исчерпанное чтение не
-    // должно закрывать отправку работы, иначе один зациклившийся pull запирал бы push.
+    // Writes are a separate group with its own limit, four times larger: an exhausted read must
+    // not close the sending of work, otherwise one looping pull would lock out the push.
     const write = () => app.inject({
       method: 'PUT',
       url: '/api/draft',

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * What the crash screen carries across a reload, and the letter it offers to send.
  *
@@ -122,7 +123,7 @@ export function describeError(error: unknown): string {
       : String(error);
     return text.length > MESSAGE_LIMIT ? `${text.slice(0, MESSAGE_LIMIT)}…` : text;
   } catch {
-    return 'Неизвестная ошибка';
+    return tr("Неизвестная ошибка");
   }
 }
 
@@ -133,7 +134,7 @@ export function describeError(error: unknown): string {
  * The teacher can add what happened in their own words before sending.
  */
 export function developerMailto(error: string, buildId: string): string {
-  const subject = 'Ошибка на площадке «Стереометрия»';
-  const body = `Ошибка: ${error}\r\nВерсия площадки: ${buildId}\r\n`;
+  const subject = tr("Ошибка на площадке «Стереометрия»");
+  const body = tr("Ошибка: {{0}}\r\nВерсия площадки: {{1}}\r\n", [error, buildId]);
   return `mailto:${DEVELOPER_ADDRESS}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

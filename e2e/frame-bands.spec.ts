@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, nextFrames, pointCentres, pointLabelAnchors, steadyReading, waitForScene } from './helpers';
+import { canvas, clickScene, nextFrames, pointCentres, pointLabelAnchors, steadyReading, waitForScene, expectOpenedTask } from './helpers';
 
 /**
  * What stands over the drawing, and what the frame does for it.
@@ -23,7 +23,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).first().click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
   const toggle = page.getByRole('button', { name: 'Задача и решение', exact: true });

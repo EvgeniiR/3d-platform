@@ -10,13 +10,13 @@ import {
 } from './repository';
 import { createInitialState, reducer, toDocumentState, toDraftHistoryRecord } from './store';
 
-/** Именованная сцена всегда имеет введённое человеком название — пустое отвергается. */
+/** A named scene always has a title typed by a person — an empty one is rejected. */
 function named(title: string): DocumentState {
   return toDocumentState(reducer(createInitialState(), { type: 'set-scene-title', title }));
 }
 
 describe('SceneRepository lifecycle', () => {
-  it('хранит draft отдельно от именованной сцены', async () => {
+  it('stores the draft separately from a named scene', async () => {
     const repository = new MemorySceneRepository();
     const original = named('Именованная');
     await repository.saveScene(original, null);
@@ -41,7 +41,7 @@ describe('SceneRepository lifecycle', () => {
     expect(JSON.stringify(await repository.getDraft())).not.toContain('"history"');
   });
 
-  it('атомарная замена оставляет только пять последних recovery', async () => {
+  it('an atomic replacement keeps only the last five recovery records', async () => {
     const repository = new MemorySceneRepository();
     let document = toDocumentState(createInitialState());
     await repository.saveDraft(document);
@@ -75,7 +75,7 @@ describe('SceneRepository lifecycle', () => {
     expect(shelved.filter((item) => item.documentId === first.documentId)).toHaveLength(1);
   });
 
-  it('сообщает о квоте, ошибке записи и optimistic revision conflict', async () => {
+  it('reports quota, write errors and an optimistic revision conflict', async () => {
     const full = new MemorySceneRepository({ usage: 81, quota: 100 });
     expect((await full.storageUsage())?.warning).toBe(true);
 
@@ -88,7 +88,7 @@ describe('SceneRepository lifecycle', () => {
     await expect(repository.saveScene({ ...document, revision: 2 }, 99)).rejects.toBeInstanceOf(RevisionConflictError);
   });
 
-  it('сравнивает названия без учёта регистра и крайних пробелов', async () => {
+  it('compares titles ignoring case and surrounding whitespace', async () => {
     expect(cleanSceneTitle('  Куб  ')).toBe('Куб');
     expect(sceneTitleKey('  КУБ  ')).toBe(sceneTitleKey('куб'));
 
@@ -106,7 +106,7 @@ describe('SceneRepository lifecycle', () => {
     }), null)).rejects.toThrow('Введите название сцены');
   });
 
-  it('подбирает суффикс и атомарно перезаписывает подтверждённое совпадение', async () => {
+  it('picks a suffix and atomically overwrites a confirmed match', async () => {
     const repository = new MemorySceneRepository();
     const first = named('Первая сцена');
     const second = copyDocument({ ...first, scene: { ...first.scene, title: 'Вторая сцена' } });
@@ -133,7 +133,7 @@ describe('SceneRepository lifecycle', () => {
     expect((await repository.listScenes()).items).toHaveLength(1);
   });
 
-  it('не принимает устаревшее подтверждение перезаписи', async () => {
+  it('does not accept a stale overwrite confirmation', async () => {
     const repository = new MemorySceneRepository();
     const first = named('Исходная сцена');
     const second = copyDocument({ ...first, scene: { ...first.scene, title: 'Другая сцена' } });
@@ -149,7 +149,7 @@ describe('SceneRepository lifecycle', () => {
 });
 
 describe('device/account namespaces', () => {
-  it('возвращает durable state конкретной draft/scene revision и ошибку её операции', async () => {
+  it('returns the durable state of a specific draft/scene revision and the error of its operation', async () => {
     const repository = new MemorySceneRepository({}, 'account:first');
     const document = named('Текущая');
     const scene = await repository.saveScene(document, null);
@@ -169,14 +169,14 @@ describe('device/account namespaces', () => {
     expect(await repository.documentDurability('scene', scene.documentId, scene.revision)).toMatchObject({ location: 'synced' });
   });
 
-  it('явно копирует device-записи в account с новыми id и именами, не удаляя оригиналы', async () => {
+  it('explicitly copies device records into the account with new ids and names, keeping the originals', async () => {
     const device = new MemorySceneRepository();
     const account = device.inScope('account:first');
     const original = await device.saveScene(named('Урок'), null);
     await account.saveScene(named('Урок'), null);
 
-    const first = await copyEnvelopeToAccount(original, account, 'Без названия');
-    const second = await copyEnvelopeToAccount(original, account, 'Без названия');
+    const first = await copyEnvelopeToAccount(original, account);
+    const second = await copyEnvelopeToAccount(original, account);
 
     expect(first.documentId).not.toBe(original.documentId);
     expect(second.documentId).not.toBe(first.documentId);
@@ -185,14 +185,14 @@ describe('device/account namespaces', () => {
     expect((await account.listScenes()).items).toHaveLength(3);
   });
 
-  it('изолирует draft, recovery, scenes, outbox и sync metadata для device и двух uid', async () => {
+  it('isolates draft, recovery, scenes, outbox and sync metadata for the device and two uids', async () => {
     const device = new MemorySceneRepository();
     const first = device.inScope('account:first');
     const second = device.inScope('account:second');
 
     const deviceDocument = named('На устройстве');
     const firstDocument = copyDocument({ ...deviceDocument, scene: { ...deviceDocument.scene, title: 'Первый' } });
-    // Один documentId допустим в двух uid: scope — часть локальной идентичности.
+    // One documentId is allowed in two uids: the scope is part of the local identity.
     const secondDocument = { ...firstDocument, scene: { ...firstDocument.scene, title: 'Второй' } };
 
     await device.saveDraft(deviceDocument);
@@ -230,7 +230,7 @@ describe('device/account namespaces', () => {
     expect((await second.draftSyncedPoint())?.seq).toBe(44);
   });
 
-  it('переключение scope не очищает прежний account cache и не переносит device outbox', async () => {
+  it('switching the scope does not clear the earlier account cache and does not carry the device outbox over', async () => {
     const device = new MemorySceneRepository();
     const first = device.inScope('account:first');
     const second = device.inScope('account:second');
@@ -247,7 +247,7 @@ describe('device/account namespaces', () => {
     expect(await device.pendingOperations()).toEqual([]);
   });
 
-  it('несколько автосохранений оставляют одну последнюю put-draft', async () => {
+  it('several autosaves leave one last put-draft', async () => {
     const repository = new MemorySceneRepository({}, 'account:first');
     const first = named('Первый снимок');
     const second = { ...first, revision: first.revision + 1, scene: { ...first.scene, title: 'Второй снимок' } };
@@ -265,7 +265,7 @@ describe('device/account namespaces', () => {
     expect(pending[0]).toMatchObject({ operation: 'put-draft', envelope: { title: 'Последний снимок' } });
   });
 
-  it('coalescing draft не удаляет put/delete именованных сцен', async () => {
+  it('draft coalescing does not remove put/delete of named scenes', async () => {
     const repository = new MemorySceneRepository({}, 'account:first');
     const scene = named('Именованная');
     await repository.saveScene(scene, null);
@@ -276,7 +276,7 @@ describe('device/account namespaces', () => {
     expect((await repository.pendingOperations()).map((item) => item.operation)).toEqual(['put', 'delete', 'put-draft']);
   });
 
-  it('coalescing одного uid не затрагивает put-draft другого uid', async () => {
+  it('coalescing of one uid does not touch the put-draft of another uid', async () => {
     const first = new MemorySceneRepository({}, 'account:first');
     const second = first.inScope('account:second');
     await first.saveDraft(named('Первый uid, старая'));
@@ -291,13 +291,13 @@ describe('device/account namespaces', () => {
   });
 });
 
-describe('запись прежнего формата', () => {
-  /** Документ, записанный версией, которую эта сборка открыть не может. */
+describe('a record of the earlier format', () => {
+  /** A document written by a version this build cannot open. */
   function outdated(): DocumentState {
     return { ...named('Старая сцена'), version: 4 } as unknown as DocumentState;
   }
 
-  it('черновик помечается и не выдаётся как рабочий', async () => {
+  it('the draft is marked and not handed out as a working one', async () => {
     const repository = new MemorySceneRepository();
     await repository.saveDraft(outdated());
     const draft = await repository.getDraft();
@@ -305,7 +305,7 @@ describe('запись прежнего формата', () => {
     expect(draft?.incompatible).toBe(true);
   });
 
-  it('сцена остаётся в списке с пометкой, а не пропадает', async () => {
+  it('the scene stays in the list with a mark instead of disappearing', async () => {
     const repository = new MemorySceneRepository();
     const stale = outdated();
     await repository.saveScene(stale, null);
@@ -323,22 +323,22 @@ describe('запись прежнего формата', () => {
   });
 });
 
-describe('черновик, который эта версия не прочитала', () => {
+describe('a draft this version did not read', () => {
   /**
-   * По D-076 формат мигрирует только вперёд, поэтому запись более новой версии —
-   * не ошибка, а обещанное положение дел: откат площадки, школа со старой сборкой.
+   * By D-076 the format migrates only forward, so a record of a newer version is not an error
+   * but the promised state of affairs: a platform rollback, a school with an old build.
    */
   function fromFuture(title: string): DocumentState {
     return { ...named(title), version: DOCUMENT_VERSION + 1 } as unknown as DocumentState;
   }
 
-  it('откладывается при чтении и переживает автосохранение поверх черновика', async () => {
+  it('is put aside on read and survives an autosave over the draft', async () => {
     const repository = new MemorySceneRepository();
     const lesson = fromFuture('Урок про пирамиду');
     await repository.saveDraft(lesson);
 
     expect((await repository.getDraft())?.incompatible).toBe(true);
-    // Строка черновика одна: следующий кадр автосохранения ложится ровно на неё.
+    // There is one draft row: the next autosave frame lies exactly on it.
     await repository.saveDraft(toDocumentState(createInitialState()));
 
     expect((await repository.getDraft())?.incompatible).toBeUndefined();
@@ -347,7 +347,7 @@ describe('черновик, который эта версия не прочит
     expect(put[0].payload).toEqual(lesson);
   });
 
-  it('не плодит копий при повторных чтениях одной записи', async () => {
+  it('does not breed copies on repeated reads of one record', async () => {
     const repository = new MemorySceneRepository();
     await repository.saveDraft(fromFuture('Один и тот же'));
     await repository.getDraft();
@@ -357,7 +357,7 @@ describe('черновик, который эта версия не прочит
     expect(await repository.listUnreadableDrafts()).toHaveLength(1);
   });
 
-  it('держит пять разных работ и вытесняет самую старую шестой', async () => {
+  it('keeps five different works and displaces the oldest with the sixth', async () => {
     const repository = new MemorySceneRepository();
     const titles = ['Первая', 'Вторая', 'Третья', 'Четвёртая', 'Пятая', 'Шестая'];
     for (const title of titles) {
@@ -371,7 +371,7 @@ describe('черновик, который эта версия не прочит
     expect(kept).toContain('Шестая');
   });
 
-  it('уходит только по решению учителя', async () => {
+  it('goes away only when the teacher decides', async () => {
     const repository = new MemorySceneRepository();
     const lesson = fromFuture('Ненужный');
     await repository.saveDraft(lesson);
@@ -381,7 +381,7 @@ describe('черновик, который эта версия не прочит
     expect(await repository.listUnreadableDrafts()).toHaveLength(0);
   });
 
-  it('не переходит между устройством и аккаунтом', async () => {
+  it('does not move between the device and the account', async () => {
     const device = new MemorySceneRepository();
     await device.saveDraft(fromFuture('Только на устройстве'));
     await device.getDraft();
@@ -391,18 +391,18 @@ describe('черновик, который эта версия не прочит
   });
 
   /**
-   * Отказ живёт не в одном подобранном примере, а в диапазоне форм: версия из будущего,
-   * чужой формат, неизвестный тип задачи, разрушенная сцена. Откладывать нужно любую —
-   * и отдавать её байт в байт, потому что разобрать их сможет только другая площадка.
+   * The refusal lives not in one picked example but in a range of shapes: a version from the
+   * future, a foreign format, an unknown task type, a destroyed scene. Any of them must be put
+   * aside — and handed back byte for byte, because only another platform will be able to parse them.
    */
-  it('откладывает запись любой формы и отдаёт её неизменной', async () => {
+  it('puts aside a record of any shape and hands it back unchanged', async () => {
     const base = named('Пострадавшая работа');
     const shapes: Record<string, unknown> = {
-      'версия из будущего': { ...base, version: DOCUMENT_VERSION + 1 },
-      'чужой формат': { ...base, format: 'other-editor-document' },
-      'неизвестный тип задачи': { ...base, taskKind: 'не-существует' },
-      'разрушенная сцена': { ...base, scene: { ...base.scene, points: 'не массив' } },
-      'сцены нет вовсе': { ...base, scene: { title: '' } },
+      'version from the future': { ...base, version: DOCUMENT_VERSION + 1 },
+      'foreign format': { ...base, format: 'other-editor-document' },
+      'unknown task type': { ...base, taskKind: 'не-существует' },
+      'destroyed scene': { ...base, scene: { ...base.scene, points: 'не массив' } },
+      'no scene at all': { ...base, scene: { title: '' } },
     };
 
     for (const [shape, payload] of Object.entries(shapes)) {

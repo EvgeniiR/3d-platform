@@ -36,7 +36,7 @@ function sceneOf(points: ScenePoint[]): Scene {
     polyhedra: [], sections: [], bodies: [], edgeStyles: [], faceStyles: [], sketch: emptySketch() };
 }
 
-/** Плоская ли грань: смешанное произведение равно нулю точно, без epsilon. */
+/** Whether a face is planar: the scalar triple product is exactly zero, with no epsilon. */
 function isPlanar(positions: readonly V3[]): boolean {
   if (positions.length <= 3) return true;
   const legA = vSub(positions[1], positions[0]);
@@ -48,7 +48,7 @@ function isPlanar(positions: readonly V3[]): boolean {
   return true;
 }
 
-/** Замкнута ли поверхность: у каждого ребра ровно две грани. */
+/** Whether the surface is closed: every edge has exactly two faces. */
 function isClosed(faces: readonly FigureFace[]): boolean {
   const owners = new Map<string, number>();
   for (const face of faces) {
@@ -62,13 +62,13 @@ function isClosed(faces: readonly FigureFace[]): boolean {
   return [...owners.values()].every((count) => count === 2);
 }
 
-describe('фигура строится по вершинам', () => {
-  it('у каждой заготовки грани совпадают с выпуклой оболочкой её вершин', () => {
+describe('the figure is built from its vertices', () => {
+  it('for every template the faces match the convex hull of its vertices', () => {
     for (const template of TEMPLATES) {
       const built = sceneFromTemplate(template.id, defaultParams(template));
       if (!built.ok) throw new Error(built.error);
-      // Заготовка круглого тела вершин не даёт вовсе: у цилиндра их нет, и сверять
-      // с оболочкой тут нечего. Пустая сцена — тоже.
+      // A round-solid template gives no vertices at all: a cylinder has none, and there is
+      // nothing to compare with the hull. The empty scene too.
       if (built.scene.points.every((point) => point.role !== 'vertex')) continue;
       const geometry = figureOf(built.scene);
       expect(geometry.analysis.status, template.id).toBe('valid');
@@ -80,19 +80,19 @@ describe('фигура строится по вершинам', () => {
   it('a round solid template gives the body and no vertices to hull', () => {
     for (const id of ['cylinder', 'cone', 'sphere']) {
       const template = TEMPLATES.find((item) => item.id === id);
-      if (!template) throw new Error(`нет заготовки ${id}`);
+      if (!template) throw new Error(`no template ${id}`);
       const built = sceneFromTemplate(id, defaultParams(template));
       if (!built.ok) throw new Error(built.error);
 
       expect(built.scene.bodies, id).toHaveLength(1);
       expect(built.scene.points.some((point) => point.role === 'vertex'), id).toBe(false);
-      // Тело ссылается на точки заготовки по их настоящим идентификаторам.
+      // The solid refers to the template points by their real identifiers.
       const ids = new Set(built.scene.points.map((point) => point.id));
       expect(bodyRefs(built.scene.bodies[0]).every((ref) => ids.has(ref)), id).toBe(true);
     }
   });
 
-  it('у целого куба шесть граней и двенадцать рёбер', () => {
+  it('a whole cube has six faces and twelve edges', () => {
     const geometry = figureOf(cube());
     expect(geometry.faces).toHaveLength(6);
     expect(faceBoundaryEdges(geometry.faces)).toHaveLength(12);
@@ -101,12 +101,12 @@ describe('фигура строится по вершинам', () => {
 });
 
 /**
- * Главное обещание: вершину можно двигать. Прежде площадка выводила рёбра только из
- * граней, объявленных заготовкой, и первое же смещение вершины делало грань неплоской —
- * фигура теряла разом все грани и весь каркас, оставляя в воздухе подписанные точки.
+ * The main promise: a vertex can be moved. The platform used to derive edges only from
+ * the faces declared by the template, and the very first vertex shift made a face non-planar —
+ * the figure lost all its faces and the whole wireframe at once, leaving labeled points hanging in the air.
  */
-describe('перенос вершины', () => {
-  it('уведённая из плоскости вершина не разрушает фигуру', () => {
+describe('moving a vertex', () => {
+  it('a vertex moved out of its plane does not destroy the figure', () => {
     const scene = moveTo(cube(), 'B', '5/2', '1/2', '1/2');
     const geometry = figureOf(scene);
 
@@ -114,22 +114,22 @@ describe('перенос вершины', () => {
     expect(geometry.analysis.issues).toEqual([]);
     expect(geometry.faces.every((face) => isPlanar(face.positions))).toBe(true);
     expect(isClosed(geometry.faces)).toBe(true);
-    // Каркас на месте, и переехавшая вершина осталась его углом.
+    // The wireframe is intact, and the moved vertex is still its corner.
     expect(faceBoundaryEdges(geometry.faces).length).toBeGreaterThanOrEqual(12);
     expect(geometry.faces.some((face) => face.ids.includes('B'))).toBe(true);
   });
 
-  it('смещение на одну тысячную не тонет в epsilon: грань распадается честно', () => {
+  it('a shift by one thousandth does not drown in epsilon: the face splits honestly', () => {
     const scene = moveTo(cube(), 'B', '2', '0', '1/1000');
     const geometry = figureOf(scene);
 
     expect(geometry.analysis.status).toBe('valid');
-    // Погнутый четырёхугольник — это два треугольника, а не «почти плоская» грань.
+    // A bent quadrilateral is two triangles, not an "almost planar" face.
     expect(geometry.faces.length).toBeGreaterThan(6);
     expect(geometry.faces.every((face) => isPlanar(face.positions))).toBe(true);
   });
 
-  it('вершина, уведённая внутрь тела, теряет поверхность, но не фигуру', () => {
+  it('a vertex moved inside the solid loses the surface but not the figure', () => {
     const scene = moveTo(cube(), 'B', '1', '1', '1');
     const geometry = figureOf(scene);
 
@@ -138,7 +138,7 @@ describe('перенос вершины', () => {
     expect(geometry.analysis.issues.map((issue) => issue.code)).toContain('interior-vertex');
   });
 
-  it('вершина, оказавшаяся внутри грани, не заплетается в её контур', () => {
+  it('a vertex that ends up inside a face does not get tangled into its outline', () => {
     const base = cube();
     const scene: Scene = { ...base, points: [...base.points, vertex('M', '1', '1/2', '0')] };
     const geometry = figureOf(scene);
@@ -146,21 +146,21 @@ describe('перенос вершины', () => {
     expect(geometry.analysis.status).toBe('valid');
     const issue = geometry.analysis.issues.find((item) => item.code === 'vertex-on-face');
     expect(issue?.pointIds).toEqual(['M']);
-    // Основание осталось четырёхугольником: вставленная в обход вершина сложила бы его
-    // саму на себя и провела бы ребро в никуда.
+    // The base remained a quadrilateral: a vertex inserted into the traversal would have folded it
+    // onto itself and drawn an edge to nowhere.
     expect(geometry.faces.some((face) => face.ids.includes('M'))).toBe(false);
     expect(geometry.faces).toHaveLength(6);
     expect(geometry.faces.every((face) => isPlanar(face.positions))).toBe(true);
   });
 
-  it('вершина на ребре остаётся углом обеих граней и делит ребро надвое', () => {
+  it('a vertex on an edge stays a corner of both faces and splits the edge in two', () => {
     const base = cube();
     const scene: Scene = { ...base, points: [...base.points, vertex('M', '1', '0', '0')] };
     const geometry = figureOf(scene);
 
     expect(geometry.analysis.status).toBe('valid');
     expect(geometry.analysis.issues).toEqual([]);
-    // M стоит на ребре AB: обе грани, которым это ребро принадлежит, проходят через неё.
+    // M lies on the edge AB: both faces that the edge belongs to pass through it.
     expect(geometry.faces.filter((face) => face.ids.includes('M'))).toHaveLength(2);
     const edges = faceBoundaryEdges(geometry.faces).map(([a, b]) => (a < b ? `${a}|${b}` : `${b}|${a}`));
     expect(edges).toContain('A|M');
@@ -168,7 +168,7 @@ describe('перенос вершины', () => {
     expect(edges).not.toContain('A|B');
   });
 
-  it('вершина, наложенная на соседнюю, названа по имени', () => {
+  it('a vertex placed on a neighbor is named by its name', () => {
     const scene = moveTo(cube(), 'B', '2', '2', '0');
     const geometry = figureOf(scene);
 
@@ -177,7 +177,7 @@ describe('перенос вершины', () => {
     expect(issue?.message).toContain('C');
   });
 
-  it('расплющенная фигура блокируется с объяснением', () => {
+  it('a flattened figure is blocked with an explanation', () => {
     const scene = sceneOf([
       vertex('A', '0', '0', '0'),
       vertex('B', '2', '0', '0'),
@@ -193,14 +193,14 @@ describe('перенос вершины', () => {
   });
 });
 
-describe('грани из файла', () => {
-  it('совпавшие с оболочкой не вызывают замечаний', () => {
+describe('faces from a file', () => {
+  it('faces matching the hull raise no remarks', () => {
     const geometry = figureOf(cube());
     const declared = geometry.faces.map((face) => face.ids);
     expect(describeFacesMismatch(declared, geometry.faces)).toBeNull();
   });
 
-  it('разошедшиеся с вершинами разбираются как замечание, а не как поломка', () => {
+  it('faces diverging from the vertices are handled as a remark, not as a breakage', () => {
     const geometry = figureOf(cube());
     const declared = geometry.faces.slice(1).map((face) => face.ids);
     expect(describeFacesMismatch(declared, geometry.faces)).toContain('не совпадают');

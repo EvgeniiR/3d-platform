@@ -3,7 +3,7 @@
  * there.
  *
  * There are three surfaces that fill a task field — the click that lands on the drawing
- * while a field is waiting, the entry «В условие: …» of an object menu, and the list that
+ * while a field is waiting, the entry “Into the statement: …” of an object menu, and the list that
  * opens at the field's own placeholder in the statement. They must not grow three rules of
  * their own: a vertex has to be refused by a plane field in exactly the same words wherever
  * the refusal comes from, and a field has to end up holding exactly the same value whichever
@@ -46,7 +46,7 @@ export function referenceRole(reference: StatementReference): StatementRole | nu
 export function slotAcceptsReference(spec: SlotSpec, reference: StatementReference): boolean {
   const role = referenceRole(reference);
   if (role === null) return false;
-  // A field of a round solid is not filled by the figure: «объём круглого тела» has no
+  // A field of a round solid is not filled by the figure: «volume of a round solid» has no
   // answer for a cube. Only a field that offers the figure accepts it (`targetTakes`).
   if (reference.kind === 'figure') return targetTakes(spec.target, 'figure');
   return slotTakes(spec, role);

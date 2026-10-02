@@ -1,7 +1,8 @@
+import { appLocale } from '../i18n/locale';
 import type { DocumentEnvelope, DocumentState } from '../app/document';
 import { applyDocumentState, createInitialState } from '../app/store';
 import { statementText } from '../tasks/statement';
-import { sceneDisplayTitle } from '../model/scene';
+import { documentDisplayTitle } from '../app/displayTitle';
 
 const statements = new WeakMap<DocumentState, string>();
 
@@ -16,15 +17,25 @@ export function documentStatement(document: DocumentState): string {
 }
 
 export function searchKey(value: string): string {
-  return value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('ru-RU');
+  return value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase(appLocale());
+}
+
+/** Match familiar mathematical synonyms without changing displayed or saved wording. */
+export function collectionSearchMatches(text: string, query: string): boolean {
+  const normalize = (value: string) => {
+    const key = searchKey(value);
+    return appLocale() === 'en'
+      ? key.replace(/\b(?:rectangular prisms?|rectangular cuboids?|cuboids?)\b/gu, 'cuboid')
+      : key;
+  };
+  return normalize(text).includes(normalize(query));
 }
 
 export function filterSceneCollection(
   items: readonly DocumentEnvelope[], query: string, sort: 'newest' | 'title',
 ): DocumentEnvelope[] {
-  const needle = searchKey(query);
-  return items.filter((item) => !needle || searchKey(`${item.title} ${item.incompatible ? '' : documentStatement(item.payload)}`).includes(needle))
+  return items.filter((item) => collectionSearchMatches(`${item.title} ${item.incompatible ? '' : documentStatement(item.payload)}`, query))
     .sort((a, b) => sort === 'title'
-      ? (a.title || sceneDisplayTitle(a.payload.scene)).localeCompare(b.title || sceneDisplayTitle(b.payload.scene), 'ru') || a.documentId.localeCompare(b.documentId)
+      ? (a.title || documentDisplayTitle(a.payload)).localeCompare(b.title || documentDisplayTitle(b.payload), appLocale()) || a.documentId.localeCompare(b.documentId)
       : b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId));
 }

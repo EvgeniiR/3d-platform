@@ -101,7 +101,7 @@ test('the first click on an edge already offers what it can do with another obje
 test('the menu of an edge offers the parallel constructions and starts the same request', async ({ page }) => {
   const [a, b] = await pointCentres(page, ['A', 'B']);
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   const spot = middle(a, b);
   await page.mouse.click(box.x + box.width * spot[0], box.y + box.height * spot[1], { button: 'right' });
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
@@ -131,7 +131,7 @@ test('the menu of a point offers the polyhedron on points and starts its request
   await page.setViewportSize({ width: 1366, height: 768 });
   const [a] = await pointCentres(page, ['A']);
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   await page.mouse.click(box.x + box.width * a[0], box.y + box.height * a[1], { button: 'right' });
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
   await expect(menu).toBeVisible();
@@ -140,7 +140,7 @@ test('the menu of a point offers the polyhedron on points and starts its request
   await expect(item).toBeVisible();
   // The menu stays inside the window; a tall one scrolls instead of running off the screen.
   const frame = await menu.boundingBox();
-  if (!frame) throw new Error('Меню не отрисовано');
+  if (!frame) throw new Error('The menu is not drawn');
   expect(frame.y).toBeGreaterThanOrEqual(0);
   expect(frame.y + frame.height).toBeLessThanOrEqual(768 + 1);
   await page.screenshot({ path: process.env.MENU_SHOT ?? 'test-results-s5m/point-menu.png' });
@@ -302,7 +302,7 @@ test('a click the waiting step cannot take is answered, and the request stands',
 
   // A click past everything: the request repeats what it waits for instead of ending.
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   await page.mouse.click(box.x + 12, box.y + box.height - 12);
   await expect(page.locator('.toast')).toHaveText(`Объект не выбран. ${prompt}`);
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
@@ -403,7 +403,7 @@ test('a right press during a request names the object and opens no menu', async 
   await expect(captureBar(page)).toBeVisible();
 
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   const spot = middle(b, b1);
   await page.mouse.click(box.x + box.width * spot[0], box.y + box.height * spot[1], { button: 'right' });
 

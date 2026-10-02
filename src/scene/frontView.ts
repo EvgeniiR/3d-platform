@@ -12,7 +12,7 @@ import { add, cross, dot, reject, scale, unit, type Vec } from '../geometry/vec'
  * so the camera can reach it, and it is the closest standard drawing to the cabinet
  * drawing a textbook shows.
  *
- * The face is deliberately not seen exactly face-on (that is «Смотреть на эту грань»):
+ * The face is deliberately not seen exactly face-on (that is “View this face”):
  * a face-on view hides the neighbours and reads as a flat drawing, not as a solid.
  *
  * A lateral face is shown upright, independent of where the camera stood. A base or a top

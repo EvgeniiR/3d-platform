@@ -1,7 +1,7 @@
 import {mkdirSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import { chooseMethod, addPointByCoords,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, addPointByCoords,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork, expectOpenedTask } from './helpers';
 const evidence='walkthrough/2026-09-13-school-kernel6';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
@@ -11,7 +11,7 @@ async function openTask(page:Page,title:string,figure:string){
   await modal.locator('.library-item').filter({hasText:title}).click();await modal.getByRole('button',{name:'Открыть задачу',exact:true}).click();
   const replacement=page.getByRole('dialog',{name:'Открыть другую сцену?',exact:true});
   if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть сцену',exact:true}).click();
-  await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(title);
+  await expectOpenedTask(page, title);
 }
 async function snapshot(page:Page,file:string){
   await expect(page.locator('.katex-error')).toHaveCount(0);

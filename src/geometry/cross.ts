@@ -1,15 +1,16 @@
+import { tr } from '../i18n/messages';
 /**
- * Пересечения прямых друг с другом и с плоскостями — точно, без epsilon.
+ * Intersections of lines with each other and with planes — exact, without epsilon.
  *
- * Две прямые в пространстве почти никогда не пересекаются: они либо скрещиваются,
- * либо параллельны. Отличить настоящее пересечение от «почти» — как раз то, ради чего
- * заведена точная арифметика: решаем систему, получаем ближайшие точки на обеих прямых
- * и сравниваем их **точным** равенством. Совпали — пересечение есть, и оно ровно там.
+ * Two lines in space almost never intersect: they are either skew or parallel. Telling a
+ * true intersection from an "almost" one is exactly what the exact arithmetic exists for:
+ * we solve the system, get the nearest points on both lines and compare them with **exact**
+ * equality. If they coincide, the intersection exists, and it is right there.
  *
- * Деление в точных числах выразимо не всегда (`radDiv` отдаёт null, когда в знаменателе
- * больше четырёх независимых радикалов), поэтому неудача разделена на причины: молчать
- * о ней нельзя, иначе учитель решит, что прямые не пересекаются, хотя площадка просто
- * не смогла.
+ * Division in exact numbers is not always expressible (`radDiv` returns null when the
+ * denominator holds more than four independent radicals), so a failure is split by cause:
+ * it must not be silent, otherwise the teacher would conclude that the lines do not
+ * intersect when the platform simply could not tell.
  */
 
 import { radDiv, radIsZero, radMul, radSub } from '../math/rad';
@@ -21,11 +22,11 @@ export type CrossFailure = 'parallel' | 'skew' | 'inexpressible';
 export type CrossOutcome = { ok: true; at: V3 } | { ok: false; why: CrossFailure };
 
 /**
- * Точка пересечения прямых (p1, d1) и (p2, d2).
+ * The intersection point of lines (p1, d1) and (p2, d2).
  *
- * Система та же, что у общего перпендикуляра скрещивающихся прямых: минимизируем
- * расстояние между точками прямых. Если прямые пересекаются, минимум равен нулю,
- * и обе точки совпадают — это и проверяем.
+ * The system is the same as for the common perpendicular of skew lines: we minimize the
+ * distance between points of the lines. If the lines intersect, the minimum is zero and
+ * both points coincide — that is what we check.
  */
 export function crossLines(p1: V3, d1: V3, p2: V3, d2: V3): CrossOutcome {
   if (vIsZero(d1) || vIsZero(d2)) return { ok: false, why: 'parallel' };
@@ -47,14 +48,14 @@ export function crossLines(p1: V3, d1: V3, p2: V3, d2: V3): CrossOutcome {
 
   const onFirst = vAdd(p1, vScale(d1, t));
   const onSecond = vAdd(p2, vScale(d2, s));
-  // Точки совпали ⇔ прямые пересекаются. Сравнение точное: приведённая разность
-  // равна нулю тогда и только тогда, когда в ней не осталось слагаемых.
+  // The points coincide ⇔ the lines intersect. The comparison is exact: the reduced difference
+  // is zero if and only if no terms are left in it.
   return vEq(onFirst, onSecond) ? { ok: true, at: onFirst } : { ok: false, why: 'skew' };
 }
 
 /**
- * Точка пересечения прямой (p, d) с плоскостью.
- * Прямая, лежащая в плоскости, считается непересекающей: точка не определена однозначно.
+ * The intersection point of a line (p, d) with a plane.
+ * A line lying in the plane counts as non-intersecting: the point is not uniquely defined.
  */
 export function crossPlane(p: V3, d: V3, plane: Plane): CrossOutcome {
   if (vIsZero(d)) return { ok: false, why: 'parallel' };
@@ -67,14 +68,14 @@ export function crossPlane(p: V3, d: V3, plane: Plane): CrossOutcome {
   return { ok: true, at: vAdd(p, vScale(d, t)) };
 }
 
-/** Почему пересечение не получилось — словами, для сообщения об ошибке. */
+/** Why the intersection failed — in words, for the error message. */
 export function crossFailureText(why: CrossFailure): string {
   switch (why) {
     case 'parallel':
-      return 'прямые параллельны или совпадают';
+      return tr("прямые параллельны или совпадают");
     case 'skew':
-      return 'прямые скрещиваются и не пересекаются';
+      return tr("прямые скрещиваются и не пересекаются");
     default:
-      return 'точку пересечения не удалось выразить точно';
+      return tr("точку пересечения не удалось выразить точно");
   }
 }

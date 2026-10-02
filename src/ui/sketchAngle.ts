@@ -1,5 +1,5 @@
 /**
- * Geometry of the «Пометка угла» mark: the arcs a textbook draws inside a corner, the
+ * Geometry of the “Angle mark” mark: the arcs a textbook draws inside a corner, the
  * little square it draws instead for a right angle, and where the caption sits.
  *
  * Pure arithmetic and no markup, like `sketchCloud.ts` and `sketchStroke.ts` beside it.

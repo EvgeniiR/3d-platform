@@ -1,3 +1,4 @@
+import { tr } from '../../i18n/messages';
 import { displayName } from '../../math/format';
 import { pointName } from '../../model/scene';
 import { edgeLine, lineNaming } from '../../app/segmentNames';
@@ -13,11 +14,11 @@ export interface GuidanceCopy {
  *
  * They are read from the document rather than written into the sentences: the platform
  * names an auxiliary point itself and renames a line it continues, and a lesson that
- * promised «M» or «отрезок AM» while the drawing said something else would be teaching
+ * promised «M» or “segment AM” while the drawing said something else would be teaching
  * the teacher to distrust the drawing.
  */
 export type GuidanceNames = PracticeNames;
-const NAMES: GuidanceNames = { midpoint: 'M', trace: 'N', cut: 'отрезок AM', face: 'AA₁B₁B' };
+const NAMES: GuidanceNames = { midpoint: 'M', trace: 'N', cut: tr("отрезок AM"), face: 'AA₁B₁B' };
 
 /** The vertex that completes the cutting plane, spelled as the drawing spells it. */
 const SECTION_VERTEX = 'D₁';
@@ -25,13 +26,13 @@ const SECTION_VERTEX = 'D₁';
 export function guidanceCopy(step: number, target: string, first: string | null, names: GuidanceNames = NAMES): GuidanceCopy {
   const cut = `A${names.midpoint}`;
   if (step === 0) return target === 'template'
-    ? { title: 'Выберите параллелепипед', instruction: 'В списке «Заготовка» выберите «Прямоугольный параллелепипед».', purpose: 'Проведём диагональ его боковой грани и рассмотрим её с разных сторон.' }
-    : { title: 'Начните с фигуры', instruction: 'Нажмите «Изменить» в панели «Построение».', purpose: 'Здесь можно выбрать многогранник для своей задачи.' };
-  if (step === 1 && target !== 'endpoint') return { title: 'Проведите диагональ грани', instruction: 'Включите «Построить отрезок» слева от чертежа.', purpose: 'Затем укажем две вершины прямо на фигуре.' };
+    ? { title: tr("Выберите параллелепипед"), instruction: tr("В списке «Заготовка» выберите «Прямоугольный параллелепипед»."), purpose: tr("Проведём диагональ его боковой грани и рассмотрим её с разных сторон.") }
+    : { title: tr("Начните с фигуры"), instruction: tr("Нажмите «Изменить» в панели «Построение»."), purpose: tr("Здесь можно выбрать многогранник для своей задачи.") };
+  if (step === 1 && target !== 'endpoint') return { title: tr("Проведите диагональ грани"), instruction: tr("Включите «Построить отрезок» слева от чертежа."), purpose: tr("Затем укажем две вершины прямо на фигуре.") };
   if (step === 1) return first
-    ? { title: 'Соедините две вершины', instruction: `Теперь нажмите ${first === 'A' ? 'B₁' : 'A'}.`, purpose: 'Первый конец отмечен. Получится диагональ AB₁ боковой грани.', tip: 'Выбрать начало заново — «Отменить отрезок» под чертежом.' }
-    : { title: 'Отметьте начало отрезка', instruction: 'Нажмите выделенную вершину A.', purpose: 'Короткое нажатие выбирает точку. Чтобы повернуть фигуру, потяните её мышью или одним пальцем.' };
-  if (step === 2) return { title: 'Диагональ AB₁ проведена', instruction: 'Нажмите «Выбрать», чтобы закончить построение.', purpose: 'Оранжевый отрезок соединяет противоположные вершины одной грани.' };
+    ? { title: tr("Соедините две вершины"), instruction: tr("Теперь нажмите {{0}}.", [first === 'A' ? 'B₁' : 'A']), purpose: tr("Первый конец отмечен. Получится диагональ AB₁ боковой грани."), tip: tr("Выбрать начало заново — «Отменить отрезок» под чертежом.") }
+    : { title: tr("Отметьте начало отрезка"), instruction: tr("Нажмите выделенную вершину A."), purpose: tr("Короткое нажатие выбирает точку. Чтобы повернуть фигуру, потяните её мышью или одним пальцем.") };
+  if (step === 2) return { title: tr("Диагональ AB₁ проведена"), instruction: tr("Нажмите «Выбрать», чтобы закончить построение."), purpose: tr("Оранжевый отрезок соединяет противоположные вершины одной грани.") };
 
   /*
    * The chapter that builds a section. Four milestones and one school construction: the
@@ -41,17 +42,17 @@ export function guidanceCopy(step: number, target: string, first: string | null,
    * about this platform a teacher is least likely to discover alone.
    */
   if (step === 3) return target === 'midpoint'
-    ? { title: 'Ребро BB₁ выбрано', instruction: 'Нажмите «Добавить середину».', purpose: `Точка ${names.midpoint} останется серединой ребра, даже если изменить размеры фигуры.` }
-    : { title: 'Отметьте середину ребра', instruction: 'Нажмите выделенное ребро BB₁ на чертеже.', purpose: 'Через эту точку пройдёт секущая плоскость. Слева откроются свойства выбранного объекта.' };
-  if (step === 4 && target !== 'endpoint') return { title: `Проведите ${names.cut}`, instruction: 'Снова включите «Построить отрезок».', purpose: 'Это будет первая сторона будущего сечения.' };
+    ? { title: tr("Ребро BB₁ выбрано"), instruction: tr("Нажмите «Добавить середину»."), purpose: tr("Точка {{0}} останется серединой ребра, даже если изменить размеры фигуры.", [names.midpoint]) }
+    : { title: tr("Отметьте середину ребра"), instruction: tr("Нажмите выделенное ребро BB₁ на чертеже."), purpose: tr("Через эту точку пройдёт секущая плоскость. Слева откроются свойства выбранного объекта.") };
+  if (step === 4 && target !== 'endpoint') return { title: tr("Проведите {{0}}", [names.cut]), instruction: tr("Снова включите «Построить отрезок»."), purpose: tr("Это будет первая сторона будущего сечения.") };
   if (step === 4) return first
-    ? { title: 'Второй конец отрезка', instruction: `Теперь нажмите ${first === 'A' ? names.midpoint : 'A'}.`, purpose: `Этот отрезок задаст секущую плоскость вместе с вершиной ${SECTION_VERTEX}.`, tip: 'Выбрать начало заново — «Отменить отрезок» под чертежом.' }
-    : { title: 'Отметьте начало отрезка', instruction: 'Нажмите вершину A.', purpose: `Отрезок пойдёт из A в середину ${names.midpoint}.` };
+    ? { title: tr("Второй конец отрезка"), instruction: tr("Теперь нажмите {{0}}.", [first === 'A' ? names.midpoint : 'A']), purpose: tr("Этот отрезок задаст секущую плоскость вместе с вершиной {{0}}.", [SECTION_VERTEX]), tip: tr("Выбрать начало заново — «Отменить отрезок» под чертежом.") }
+    : { title: tr("Отметьте начало отрезка"), instruction: tr("Нажмите вершину A."), purpose: tr("Отрезок пойдёт из A в середину {{0}}.", [names.midpoint]) };
   if (step === 5) {
-    if (target === 'select-tool') return { title: 'Вернитесь к выбору', instruction: 'Нажмите «Выбрать» слева от чертежа.', purpose: 'Дальше объекты нужно выбирать, а не строить.' };
-    if (target === 'object') return { title: `Выберите ${names.cut}`, instruction: `Нажмите ${names.cut} на чертеже.`, purpose: 'В свойствах объекта есть раздел «С другими объектами»: это действия, которым нужен второй объект.' };
-    if (target === 'intersect-lines') return { title: 'Где прямая встречает ребро', instruction: 'Нажмите «Построить точку пересечения с другой прямой…».', purpose: 'Целиться пальцем в само пересечение не нужно — достаточно назвать вторую прямую.' };
-    return { title: 'Укажите ребро A₁B₁', instruction: 'Нажмите ребро A₁B₁ на чертеже.', purpose: `Прямые ${cut} и A₁B₁ встречаются за фигурой: одно нажатие продолжит обе пунктиром и поставит точку ${names.trace}.`, tip: 'Прервать — «Остановить выбор» под чертежом.' };
+    if (target === 'select-tool') return { title: tr("Вернитесь к выбору"), instruction: tr("Нажмите «Выбрать» слева от чертежа."), purpose: tr("Дальше объекты нужно выбирать, а не строить.") };
+    if (target === 'object') return { title: tr("Выберите {{0}}", [names.cut]), instruction: tr("Нажмите {{0}} на чертеже.", [names.cut]), purpose: tr("В свойствах объекта есть раздел «С другими объектами»: это действия, которым нужен второй объект.") };
+    if (target === 'intersect-lines') return { title: tr("Где прямая встречает ребро"), instruction: tr("Нажмите «Построить точку пересечения с другой прямой…»."), purpose: tr("Целиться пальцем в само пересечение не нужно — достаточно назвать вторую прямую.") };
+    return { title: tr("Укажите ребро A₁B₁"), instruction: tr("Нажмите ребро A₁B₁ на чертеже."), purpose: tr("Прямые {{0}} и A₁B₁ встречаются за фигурой: одно нажатие продолжит обе пунктиром и поставит точку {{1}}.", [cut, names.trace]), tip: tr("Прервать — «Остановить выбор» под чертежом.") };
   }
   /*
    * The trace line, drawn rather than asserted. The platform builds a section from three
@@ -60,42 +61,42 @@ export function guidanceCopy(step: number, target: string, first: string | null,
    * the edge B₁C₁, and the section then lands on it — which is the move they make at the
    * board and the reason the trace was built at all.
    */
-  if (step === 6 && target !== 'endpoint') return { title: 'Проведите след на верхней грани', instruction: 'Снова включите «Построить отрезок».', purpose: `Точка ${names.trace} и вершина ${SECTION_VERTEX} лежат и в секущей плоскости, и в плоскости верхней грани. Прямая через них — след: по нему плоскость пересекает верхнюю грань.` };
+  if (step === 6 && target !== 'endpoint') return { title: tr("Проведите след на верхней грани"), instruction: tr("Снова включите «Построить отрезок»."), purpose: tr("Точка {{0}} и вершина {{1}} лежат и в секущей плоскости, и в плоскости верхней грани. Прямая через них — след: по нему плоскость пересекает верхнюю грань.", [names.trace, SECTION_VERTEX]) };
   if (step === 6) return first
     // `first` is the id of the end already marked, and the vertex's id carries no subscript.
-    ? { title: 'Проведите след', instruction: `Теперь нажмите ${first === 'D1' ? names.trace : SECTION_VERTEX}.`, purpose: 'Там, где след пересечёт ребро B₁C₁, и будет вершина сечения.', tip: 'Выбрать начало заново — «Отменить отрезок» под чертежом.' }
-    : { title: 'Отметьте начало следа', instruction: `Нажмите вершину ${SECTION_VERTEX}.`, purpose: `След пойдёт из ${SECTION_VERTEX} в точку ${names.trace}.`, tip: `Координаты ${names.trace} площадка знает точно — они в свойствах слева.` };
+    ? { title: tr("Проведите след"), instruction: tr("Теперь нажмите {{0}}.", [first === 'D1' ? names.trace : SECTION_VERTEX]), purpose: tr("Там, где след пересечёт ребро B₁C₁, и будет вершина сечения."), tip: tr("Выбрать начало заново — «Отменить отрезок» под чертежом.") }
+    : { title: tr("Отметьте начало следа"), instruction: tr("Нажмите вершину {{0}}.", [SECTION_VERTEX]), purpose: tr("След пойдёт из {{0}} в точку {{1}}.", [SECTION_VERTEX, names.trace]), tip: tr("Координаты {{0}} площадка знает точно — они в свойствах слева.", [names.trace]) };
   if (step === 7) {
-    if (target === 'select-tool') return { title: 'Вернитесь к выбору', instruction: 'Нажмите «Выбрать» слева от чертежа.', purpose: 'Сечение строится над выбранным объектом.' };
-    if (target === 'object') return { title: 'Теперь само сечение', instruction: `Снова нажмите ${names.cut}.`, purpose: 'Одна сторона сечения уже проведена, вторая лежит на следе. Площадке хватит прямой и точки, чтобы достроить остальное.' };
-    if (target === 'section-pair') return { title: 'Сечение через прямую и точку', instruction: 'Нажмите «Построить сечение через эту прямую и точку…».', purpose: 'Прямая и точка вне её задают плоскость — этого хватает для сечения.' };
-    return { title: `Укажите вершину ${SECTION_VERTEX}`, instruction: `Нажмите вершину ${SECTION_VERTEX}.`, purpose: `Секущая плоскость пройдёт через A, ${names.midpoint} и ${SECTION_VERTEX}.` };
+    if (target === 'select-tool') return { title: tr("Вернитесь к выбору"), instruction: tr("Нажмите «Выбрать» слева от чертежа."), purpose: tr("Сечение строится над выбранным объектом.") };
+    if (target === 'object') return { title: tr("Теперь само сечение"), instruction: tr("Снова нажмите {{0}}.", [names.cut]), purpose: tr("Одна сторона сечения уже проведена, вторая лежит на следе. Площадке хватит прямой и точки, чтобы достроить остальное.") };
+    if (target === 'section-pair') return { title: tr("Сечение через прямую и точку"), instruction: tr("Нажмите «Построить сечение через эту прямую и точку…»."), purpose: tr("Прямая и точка вне её задают плоскость — этого хватает для сечения.") };
+    return { title: tr("Укажите вершину {{0}}", [SECTION_VERTEX]), instruction: tr("Нажмите вершину {{0}}.", [SECTION_VERTEX]), purpose: tr("Секущая плоскость пройдёт через A, {{0}} и {{1}}.", [names.midpoint, SECTION_VERTEX]) };
   }
-  if (step === 8) return { title: `Сечение ${cut}${SECTION_VERTEX} построено`, instruction: 'Нажмите «Разложить» слева от чертежа.', purpose: `Верхняя сторона сечения легла на проведённый след — от ${SECTION_VERTEX} до ребра B₁C₁, которое он пересекает. А теперь посмотрим на ту же фигуру иначе.` };
-  if (step === 9) return { title: 'Фигура раскладывается', instruction: 'Та же кнопка собирает её обратно — нажмите «Сложить».', purpose: 'Грани разошлись на плоскость вместе со сторонами сечения: видно, по каким из них прошёл разрез.' };
-  if (step === 10) return { title: 'Фигура снова собрана', instruction: 'Откройте «Развёртка» над чертежом.', purpose: 'То же самое, но неподвижным чертежом, который можно показать классу.' };
-  if (step === 11) return { title: 'Разрез на развёртке', instruction: 'Откройте «Проекция» над чертежом.', purpose: 'На развёрнутых гранях видны стороны сечения — по каким граням прошла секущая плоскость.', tip: 'Увеличить чертёж — кнопка «+» над ним.' };
-  if (step === 12) return { title: 'Выберите направление взгляда', instruction: 'В списке «относительно» выберите A в группе «Вершины».', purpose: 'Проекция покажет фигуру со стороны этой вершины.' };
-  if (step === 13) return { title: 'Проекции A и C₁ совпали', instruction: `Теперь выберите в том же списке грань ${names.face} — она в группе «Грани».`, purpose: 'Обе вершины на линии взгляда — на чертеже это отмечено A(C₁).' };
-  if (step === 14) return { title: 'Плоский чертёж', instruction: 'Рассмотрите чертёж, затем — «Фигура».', purpose: 'Дальние вершины совпали с ближними — A(D), B₁(C₁), диагональ AB₁ стала диагональю прямоугольника. Такой чертёж рисуют в тетради.' };
+  if (step === 8) return { title: tr("Сечение {{0}}{{1}} построено", [cut, SECTION_VERTEX]), instruction: tr("Нажмите «Разложить» слева от чертежа."), purpose: tr("Верхняя сторона сечения легла на проведённый след — от {{0}} до ребра B₁C₁, которое он пересекает. А теперь посмотрим на ту же фигуру иначе.", [SECTION_VERTEX]) };
+  if (step === 9) return { title: tr("Фигура раскладывается"), instruction: tr("Та же кнопка собирает её обратно — нажмите «Сложить»."), purpose: tr("Грани разошлись на плоскость вместе со сторонами сечения: видно, по каким из них прошёл разрез.") };
+  if (step === 10) return { title: tr("Фигура снова собрана"), instruction: tr("Откройте «Развёртка» над чертежом."), purpose: tr("То же самое, но неподвижным чертежом, который можно показать классу.") };
+  if (step === 11) return { title: tr("Разрез на развёртке"), instruction: tr("Откройте «Проекция» над чертежом."), purpose: tr("На развёрнутых гранях видны стороны сечения — по каким граням прошла секущая плоскость."), tip: tr("Увеличить чертёж — кнопка «+» над ним.") };
+  if (step === 12) return { title: tr("Выберите направление взгляда"), instruction: tr("В списке «относительно» выберите A в группе «Вершины»."), purpose: tr("Проекция покажет фигуру со стороны этой вершины.") };
+  if (step === 13) return { title: tr("Проекции A и C₁ совпали"), instruction: tr("Теперь выберите в том же списке грань {{0}} — она в группе «Грани».", [names.face]), purpose: tr("Обе вершины на линии взгляда — на чертеже это отмечено A(C₁).") };
+  if (step === 14) return { title: tr("Плоский чертёж"), instruction: tr("Рассмотрите чертёж, затем — «Фигура»."), purpose: tr("Дальние вершины совпали с ближними — A(D), B₁(C₁), диагональ AB₁ стала диагональю прямоугольника. Такой чертёж рисуют в тетради.") };
   if (step === 15) return target === 'appearance'
-    ? { title: 'Подготовьте вид для объяснения', instruction: 'Откройте «Оформление» под чертежом.', purpose: 'Здесь можно убрать заливку и сосредоточить внимание на рёбрах.' }
-    : { title: 'Покажите только линии', instruction: 'В разделе «Быстрый вид» нажмите «Каркас».', purpose: 'Рёбра и ваши построения будут видны без заливки граней.' };
+    ? { title: tr("Подготовьте вид для объяснения"), instruction: tr("Откройте «Оформление» под чертежом."), purpose: tr("Здесь можно убрать заливку и сосредоточить внимание на рёбрах.") }
+    : { title: tr("Покажите только линии"), instruction: tr("В разделе «Быстрый вид» нажмите «Каркас»."), purpose: tr("Рёбра и ваши построения будут видны без заливки граней.") };
   if (step < PRACTICE_TASKBOOK) return target === 'appearance'
-    ? { title: 'Верните заливку граней', instruction: 'Откройте «Оформление» и нажмите «По умолчанию».', purpose: 'Фигура и построения сохраняются при смене оформления.' }
-    : { title: 'Каркас включён', instruction: 'Рассмотрите чертёж, затем нажмите «По умолчанию».', purpose: 'Вернётся обычный вид с заливкой граней, осями и сеткой.' };
+    ? { title: tr("Верните заливку граней"), instruction: tr("Откройте «Оформление» и нажмите «По умолчанию»."), purpose: tr("Фигура и построения сохраняются при смене оформления.") }
+    : { title: tr("Каркас включён"), instruction: tr("Рассмотрите чертёж, затем нажмите «По умолчанию»."), purpose: tr("Вернётся обычный вид с заливкой граней, осями и сеткой.") };
   /*
    * The closing chapter, in the task's own column. The exercise arrived from the taskbook
    * with its data filled, so the platform can be asked for the exact solution at once —
    * and the answer stays hidden until the teacher opens it, which is the promise the
    * previous chapter made out loud.
    */
-  if (step === PRACTICE_SOLVE) return { title: 'Задача на доске', instruction: 'Нажмите «Решить» в колонке «Задача и решение».', purpose: 'Площадка посчитает точно, по данным задачи. Ответ появится скрытым — пока вы не откроете его сами.' };
-  if (step === PRACTICE_SOLVE + 1) return { title: 'Решение готово', instruction: 'Нажмите «Показать первый шаг».', purpose: 'Шаги открываются по одному: класс идёт по решению вместе с вами, а не читает его целиком.' };
-  if (step === PRACTICE_SOLVE + 2) return { title: 'Первый шаг открыт', instruction: 'Нажмите «Показать ответ».', purpose: 'До этого ответ был скрыт. Остальные шаги открывает кнопка «Следующий шаг».' };
-  if (target === 'library') return { title: 'Откройте задачник', instruction: 'Нажмите «Библиотека» вверху.', purpose: 'Она откроется на «Задачнике»: по готовой задаче площадки можно вести урок, не строя чертёж заново.' };
-  if (target === 'library-open') return { title: 'Перенесите задачу на доску', instruction: 'Нажмите «Открыть задачу».', purpose: 'На доску ляжет ваша независимая копия: фигура, условие и данные задачи. Ответ останется скрытым, пока вы не раскроете его сами.', tip: 'Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Восстановление».' };
-  return { title: 'Выберите готовую задачу', instruction: 'Нажмите любую карточку в списке «Готовые задачи».', purpose: 'Откроется условие — по нему видно, подходит ли задача для урока.', tip: 'Сузить список помогают поиск и отбор по типу задачи, фигуре, способу решения и уровню.' };
+  if (step === PRACTICE_SOLVE) return { title: tr("Задача на доске"), instruction: tr("Нажмите «Решить» в колонке «Задача и решение»."), purpose: tr("Площадка посчитает точно, по данным задачи. Ответ появится скрытым — пока вы не откроете его сами.") };
+  if (step === PRACTICE_SOLVE + 1) return { title: tr("Решение готово"), instruction: tr("Нажмите «Показать первый шаг»."), purpose: tr("Шаги открываются по одному: класс идёт по решению вместе с вами, а не читает его целиком.") };
+  if (step === PRACTICE_SOLVE + 2) return { title: tr("Первый шаг открыт"), instruction: tr("Нажмите «Показать ответ»."), purpose: tr("До этого ответ был скрыт. Остальные шаги открывает кнопка «Следующий шаг».") };
+  if (target === 'library') return { title: tr("Откройте задачник"), instruction: tr("Нажмите «Библиотека» вверху."), purpose: tr("Она откроется на «Задачнике»: по готовой задаче площадки можно вести урок, не строя чертёж заново.") };
+  if (target === 'library-open') return { title: tr("Перенесите задачу на доску"), instruction: tr("Нажмите «Открыть задачу»."), purpose: tr("На доску ляжет ваша независимая копия: фигура, условие и данные задачи. Ответ останется скрытым, пока вы не раскроете его сами."), tip: tr("Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Восстановление».") };
+  return { title: tr("Выберите готовую задачу"), instruction: tr("Нажмите любую карточку в списке «Готовые задачи»."), purpose: tr("Откроется условие — по нему видно, подходит ли задача для урока."), tip: tr("Сузить список помогают поиск и отбор по типу задачи, фигуре, способу решения и уровню.") };
 }
 
 /**
@@ -108,7 +109,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
  */
 export function guidanceMiss(state: AppState, step: number, wait: PracticeWait | null): string | null {
   if (!wait || wait.kind === 'tool' || wait.kind === 'action') {
-    return 'Сейчас отвечает выделенная кнопка: нажатия по чертежу ничего не строят.';
+    return tr("Сейчас отвечает выделенная кнопка: нажатия по чертежу ничего не строят.");
   }
   const name = (id: string) => displayName(pointName(state.scene, id));
   if (wait.kind === 'line') {
@@ -118,17 +119,17 @@ export function guidanceMiss(state: AppState, step: number, wait: PracticeWait |
     const drawn = state.scene.segments.find((segment) =>
       (segment.a === wait.a && segment.b === wait.b) || (segment.a === wait.b && segment.b === wait.a));
     const { noun, name } = lineNaming(state.scene, drawn ?? edgeLine([wait.a, wait.b]));
-    return `Это другой объект. Нажмите ${noun.it} ${name} на чертеже.`;
+    return tr("Это другой объект. Нажмите {{0}} {{1}} на чертеже.", [noun.it, name]);
   }
   if (wait.role !== 'endpoint') {
     const point = state.scene.points.find((candidate) => candidate.id === wait.id);
-    return `Это другой объект. Нажмите ${point?.role === 'vertex' ? 'вершину' : 'точку'} ${name(wait.id)} на чертеже.`;
+    return tr("Это другой объект. Нажмите {{0}} {{1}} на чертеже.", [point?.role === 'vertex' ? tr("вершину") : tr("точку"), name(wait.id)]);
   }
   if (state.pendingSegmentStart) {
-    return `Нажмите ${name(wait.id)} — второй конец отрезка. Начало можно сбросить кнопкой «Отменить отрезок».`;
+    return tr("Нажмите {{0}} — второй конец отрезка. Начало можно сбросить кнопкой «Отменить отрезок».", [name(wait.id)]);
   }
   const ends = practiceEndpoints(state, step);
   return ends
-    ? `Для этого отрезка выберите ${name(ends[0])} или ${name(ends[1])}. Другие нажатия не создают построений.`
+    ? tr("Для этого отрезка выберите {{0}} или {{1}}. Другие нажатия не создают построений.", [name(ends[0]), name(ends[1])])
     : null;
 }

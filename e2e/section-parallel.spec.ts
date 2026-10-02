@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { clickScene, nextFrames, openFigureRoute, openObjectCatalog, openTaskFields, pointCentres, waitForScene, waitForStoredWork } from './helpers';
 
 /**
- * The plane field of «Сечение плоскостью» holding a plane given by parallelism (D-097).
+ * The plane field of “Plane section” holding a plane given by parallelism (D-097).
  *
  * The plane enters the field from a section — a click on its fill while the field waits —
  * and is shown whole: one chip and one statement token, «(K, L ∥ BB₁)», never three or four

@@ -1,7 +1,7 @@
 /**
  * The name a face or a plane is written with, taken from where the task itself names it.
  *
- * A textbook statement says «грани ADD₁A₁ и BCC₁B₁», and a solution that then calls the same
+ * A textbook statement says “faces ADD₁A₁ and BCC₁B₁”, and a solution that then calls the same
  * face «AA₁D₁D» makes the reader translate. So the order of the letters comes from the task
  * wherever the task gives one, in this order of precedence (the order of `SolveInput.planeNames`):
  * a `{face:…}` token of the statement, a plane field, a point defined on a face. A face that

@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('«Другие числа» cycles a cube task through prepared dimension variants and opens one with the answer hidden', async ({ page }) => {
+test('“Different values” cycles a cube task through prepared dimension variants and opens one with the answer hidden', async ({ page }) => {
   const dialog = await openSchoolBook(page);
   await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill('Куб: расстояние от A до плоскости BDC₁');
   await expect(dialog.locator('.library-item')).toHaveCount(1);
@@ -49,7 +49,7 @@ test('«Другие числа» cycles a cube task through prepared dimension 
   await expect(preview.getByText(/^Вариант /)).toHaveCount(0);
   await expect(preview.locator('.catalog-statement')).toContainText('с ребром 4');
 
-  // Back on variant 2, «Открыть задачу» opens that variant, not the original.
+  // Back on variant 2, “Open problem” opens that variant, not the original.
   await variantButton.click();
   await expect(preview.getByText('Вариант 2 из 5')).toBeVisible();
   await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
@@ -60,7 +60,7 @@ test('«Другие числа» cycles a cube task through prepared dimension 
 
   // The board carries the variant's dimension — the figure editor's own overview reads
   // it back from `templateParams`, and the generated statement repeats it.
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Куб: расстояние от A до плоскости BDC₁');
+  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Куб: расстояние от A до плоскости BDC₁');
   await expect(page.locator('.column--left .overview-card__summary').first()).toContainText('длина ребра 2');
   await expect(page.locator('.statement-editor__surface')).toContainText('с ребром 2');
   await expect(page.locator('.answer__value')).toHaveCount(0);

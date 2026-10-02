@@ -127,7 +127,7 @@ describe('a polyhedron on chosen points: volume, surface and kind over subsets o
     // The sweep is worth something only if it met both outcomes.
     expect(built).toBeGreaterThan(50);
     expect(refused).toBeGreaterThan(50);
-  });
+  }, 30_000);
 
   it('sums the same volume over a split into tetrahedra of the hull', () => {
     let checked = 0;

@@ -26,7 +26,7 @@ describe('circles of the scene', () => {
     expect(circle.geometry).not.toBeNull();
     if (!circle.geometry) return;
     expect(radToNumber(circle.geometry.radiusSq)).toBeCloseTo(4, 12);
-    // Нормаль грани перпендикулярна ей: у нижней грани куба это ось z.
+    // A face normal is perpendicular to it: for the bottom face of a cube it is the z axis.
     const normal = circle.geometry.normal;
     expect(radToNumber(normal.x)).toBeCloseTo(0, 12);
     expect(radToNumber(normal.y)).toBeCloseTo(0, 12);
@@ -34,14 +34,14 @@ describe('circles of the scene', () => {
   });
 
   it('says why a face has no such circle instead of drawing something similar', () => {
-    // Такой документ можно написать руками: у прямоугольной грани вписанной окружности нет.
+    // Such a document can be written by hand: a rectangular face has no inscribed circle.
     const box = scene('box', { a: '4', b: '3', c: '5' });
     const side = facesOf(box).find((face) => {
       const resolved = resolveScene(box);
       const heights = face.ids.map((id) => radToNumber(resolved.byId.get(id)?.position?.z ?? { terms: [] }));
       return Math.max(...heights) !== Math.min(...heights);
     });
-    if (!side) throw new Error('у коробки должна быть боковая грань');
+    if (!side) throw new Error('the box must have a lateral face');
 
     const withDrawn = withCircle(box, 'face-incircle', side.ids);
     const [circle] = resolveCircles(withDrawn, resolveScene(withDrawn));
@@ -52,7 +52,7 @@ describe('circles of the scene', () => {
   it('reports a vertex the face has lost rather than throwing', () => {
     const cube = scene('cube', { a: '4' });
     const face = facesOf(cube)[0];
-    // Точку удаляют помимо окружности только в документе: сама сцена уносит её вместе.
+    // A point is removed apart from its circle only in the document: the scene itself takes it away together with the circle.
     const orphaned = { ...withoutPoint(cube, face.ids[0]), circles: withCircle(cube, 'face-incircle', face.ids).circles };
 
     const [circle] = resolveCircles(orphaned, resolveScene(orphaned));

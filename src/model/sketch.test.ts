@@ -824,8 +824,8 @@ describe('sketchBounds', () => {
 });
 
 /**
- * Isolation: a sketch is illustration, not mathematics (AGENTS.md, "не выдавайте
- * приближённую визуализацию за точную математику"). This checks the boundary at
+ * Isolation: a sketch is illustration, not mathematics (AGENTS.md, "Do not present an
+ * approximate visualization as exact mathematics"). This checks the boundary at
  * runtime rather than trusting that nothing was ever wired up by accident.
  */
 describe('a sketch never reaches the solvers or coordinate export', () => {
@@ -1232,7 +1232,7 @@ describe('sketchLineMidpoint and sketchPointAt', () => {
     const a = addSketchPoint(emptySketch(), ax, ay);
     const b = addSketchPoint(a.sketch, bx, by);
     const line = addSketchLine(b.sketch, a.id, b.id);
-    if (!line) throw new Error('линия не построилась');
+    if (!line) throw new Error('the line was not built');
     return { sketch: line.sketch, lineId: line.id };
   }
 

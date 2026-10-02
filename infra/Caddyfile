@@ -1,16 +1,16 @@
-# Caddy: TLS, статика и проксирование `/api`.
+# Caddy: TLS, static files and proxying of `/api`.
 #
-# Пути здесь навсегда: ссылка на публикацию строится из адреса страницы
-# (`src/app/share.ts`), а публикации неотзываемы. Значит `/stereometry/` менять нельзя
-# после первой же выданной учителю ссылки.
+# The paths here are forever: a publication link is built from the page address
+# (`src/app/share.ts`), and publications are irrevocable. So `/stereometry/` cannot be changed
+# after the very first link handed to a teacher.
 
 {
 	email {$ACME_EMAIL}
 
-	# HTTP/3 не анонсируем. Наружу в compose опубликован только TCP 443 (короткий
-	# синтаксис `443:443` — это TCP), поэтому alt-svc звал браузеры на UDP-порт, куда
-	# ничего не доходит, а заголовок браузер кэширует на месяц. Вдобавок QUIC у
-	# российских операторов режут, так что даже с открытым UDP анонс скорее вредит.
+	# We do not announce HTTP/3. Compose publishes only TCP 443 (the short syntax `443:443`
+	# means TCP), so alt-svc was calling browsers to a UDP port where nothing arrives, and the
+	# browser caches that header for a month. On top of that, Russian operators throttle QUIC,
+	# so even with UDP open the announcement would do more harm than good.
 	servers {
 		protocols h1 h2
 	}
@@ -19,20 +19,20 @@
 {$PUBLIC_DOMAIN} {
 	encode zstd gzip
 
-	# Сервер отвечает на `/api/*` и только на него: `/api/health`, вход, синхронизация,
-	# публикации. Всё остальное — статика.
+	# The server answers `/api/*` and only it: `/api/health`, sign-in, synchronization,
+	# publications. Everything else is static files.
 	handle /api/* {
 		reverse_proxy api:3000
 	}
 
-	# Service worker лежит в папке приложения, а обслуживать обязан весь домен: на
-	# `mathplatform.app` без интернета браузер не выполнит редирект на `/stereometry/`
-	# и покажет свою страницу ошибки вместо сохранённой копии. Заголовок разрешает
-	# воркеру область шире собственной папки; без него регистрация такой области
-	# отвергается браузером (`public/sw.js`, `src/main.tsx`).
+	# The service worker lives in the application folder but has to serve the whole domain: on
+	# `mathplatform.app` without internet the browser will not perform the redirect to
+	# `/stereometry/` and will show its own error page instead of the saved copy. The header
+	# allows the worker a scope wider than its own folder; without it the browser rejects
+	# registering such a scope (`public/sw.js`, `src/main.tsx`).
 	header /stereometry/sw.js Service-Worker-Allowed "/"
 
-	# handle_path срезает префикс, поэтому в томе лежит обычная сборка: /srv/index.html.
+	# handle_path strips the prefix, so the volume holds an ordinary build: /srv/index.html.
 	handle_path /stereometry/* {
 		root * /srv
 		# Without an explicit lifetime a browser is free to invent one from the file's age,
@@ -45,17 +45,28 @@
 		# not by the HTTP cache.
 		header Cache-Control "no-cache"
 		file_server
-		# Приложение односраничное и маршрутизируется хешем, но прямое обращение к
-		# несуществующему файлу должно давать страницу, а не голый 404 от Caddy.
+		# The application is single-page and routed by hash, but a direct request for a
+		# nonexistent file must yield a page, not a bare 404 from Caddy.
 		try_files {path} /index.html
 	}
 
-	# Политика конфиденциальности и условия использования — статические страницы,
-	# нужные внешним провайдерам входа (Google, Яндекс ID) при регистрации приложения:
-	# `docs/backend.md`. Адреса на корне домена, а не под `/stereometry/`, потому что это
-	# документы площадки в целом, а не самого приложения. Файлы собираются вместе с ним
-	# из `public/legal/` (`vite.config.ts` копирует `public/` как есть) и лежат в том же
-	# томе `/srv`.
+	# The privacy policy and the terms of use are static pages required by the external
+	# sign-in providers (Google, Yandex ID) when registering the application:
+	# `docs/backend.md`. The addresses are at the domain root, not under `/stereometry/`,
+	# because these are documents of the platform as a whole, not of the application itself.
+	# The files are built together with it from `public/legal/` (`vite.config.ts` copies
+	# `public/` as is) and live in the same `/srv` volume.
+	# English legal pages accompany the localized account flow.
+	handle /privacy/en {
+		root * /srv
+		rewrite * /legal/privacy.en.html
+		file_server
+	}
+	handle /terms/en {
+		root * /srv
+		rewrite * /legal/terms.en.html
+		file_server
+	}
 	handle /privacy {
 		root * /srv
 		rewrite * /legal/privacy.html
@@ -67,11 +78,12 @@
 		file_server
 	}
 
-	# Витрины семейства приложений пока нет, поэтому корень и всё неопознанное ведут в
-	# стереометрию. Когда витрина появится — этот блок заменяется на её раздачу, а
-	# `/stereometry/` остаётся на месте: ссылки, выданные классам, продолжают работать.
-	# Матчер `*` обязателен: токен, начинающийся со слэша, Caddy принимает за матчер пути,
-	# и `redir /stereometry/ 308` молча превращается в «редирект только для /stereometry/».
+	# There is no showcase of the application family yet, so the root and everything
+	# unrecognized lead to stereometry. When the showcase appears, this block is replaced by
+	# serving it, while `/stereometry/` stays in place: the links handed to classes keep
+	# working. The `*` matcher is mandatory: Caddy takes a token starting with a slash for a
+	# path matcher, and `redir /stereometry/ 308` silently turns into "a redirect only for
+	# /stereometry/".
 	handle {
 		redir * /stereometry/ 308
 	}

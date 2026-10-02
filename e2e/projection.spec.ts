@@ -25,9 +25,9 @@ import {
 } from './helpers';
 
 /**
- * Выносной чертёж. Проверяется то, чего не видит модуль: что чертёж дошёл до экрана,
- * что смена базы его перестраивает и что щелчок по нему ставит ту же точку,
- * что и щелчок по фигуре.
+ * The detached drawing. Checks what the module does not see: that the drawing reached the screen,
+ * that changing the base rebuilds it and that a click on it places the same point
+ * as a click on the figure.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -41,34 +41,34 @@ async function openProjection(page: import('@playwright/test').Page): Promise<vo
   await expect(page.getByTestId('projection')).toBeVisible();
 }
 
-/** Список выбора базы: грани и вершины. */
+/** The base picker list: faces and vertices. */
 function basePicker(page: import('@playwright/test').Page) {
   return page.getByLabel('Относительно чего строить чертёж');
 }
 
-test('вид на грань куба — квадрат из четырёх сплошных линий', async ({ page }) => {
+test('a view onto a cube face is a square of four solid lines', async ({ page }) => {
   await openProjection(page);
 
-  // Из двенадцати рёбер четыре боковых сошлись в точки, а четыре верхних легли
-  // ровно на нижние: остаётся квадрат, и ни одной пунктирной линии под ним.
+  // Of the twelve edges four lateral ones converged into points, and the four upper ones lay
+  // exactly on the lower ones: a square remains, and not one dashed line under it.
   await expect(page.getByTestId('projection-edge')).toHaveCount(4);
   await expect(page.getByTestId('projection-hidden')).toHaveCount(0);
 
-  // Куб со стороной 4: все подписанные длины — четвёрки.
+  // A cube with side 4: all labelled lengths are fours.
   const lengths = await page.getByTestId('projection-length').allTextContents();
   expect(lengths.length).toBeGreaterThan(0);
   expect(new Set(lengths)).toEqual(new Set(['4']));
 
-  // Углы квадрата прямые, и чертёж их такими и показывает.
+  // The square's angles are right, and the drawing shows them as such.
   await expect(page.getByTestId('projection-right-angle')).toHaveCount(4);
 });
 
 /**
- * Наведение на строку списка отвечает на вопрос «который это объект»: список знает имя,
- * а показать может только чертёж. Проверяется на выносном чертеже — там подсказка
- * рисуется в SVG, и её видно измерению.
+ * Hovering a list row answers the question «which object is this»: the list knows the name,
+ * while only the drawing can show it. Checked on the detached drawing — there the hint
+ * is drawn in SVG, and a measurement can see it.
  */
-test('наведение на строку списка подсвечивает объект на чертеже', async ({ page }) => {
+test('hovering a list row highlights the object on the drawing', async ({ page }) => {
   await openProjection(page);
   const cues = page.locator('.proj-cue-line');
   await expect(cues).toHaveCount(0);
@@ -79,7 +79,7 @@ test('наведение на строку списка подсвечивает
   await row.hover();
   await expect(cues).toHaveCount(1);
 
-  // Наведение ничего не открывает: инспектор появляется только по щелчку.
+  // Hovering opens nothing: the inspector appears only on a click.
   await expect(page.locator('.column--left .object-inspector')).toHaveCount(0);
 
   await page.mouse.move(0, 0);
@@ -146,8 +146,8 @@ test('object selection is shared by the projection and the net', async ({ page }
 });
 
 /**
- * Правый щелчок выбирает объект так же, как левый: меню и инспектор говорят об одном и
- * том же. Проверяется и то, что пункт меню всё-таки делает своё дело.
+ * A right click selects an object the same way as a left one: the menu and the inspector speak of one and
+ * the same thing. It is also checked that a menu item still does its job.
  */
 test('right click selects the object the menu speaks about', async ({ page }) => {
   await page.locator('.column--left .context-panel__head .btn').first().click();
@@ -292,11 +292,11 @@ test('context-menu deletion cannot bypass the vertex confirmation', async ({ pag
 });
 
 /**
- * Центр грани и точка на грани — разные построения, и кнопка каждого говорит о своём.
- * Проверяется главное: обе убираются той же кнопкой, что их создала, и вторая не ставит
- * точку в центр — иначе два разных объекта совпали бы на чертеже.
+ * A face centre and a point on a face are different constructions, and each one's button speaks of its own.
+ * The main thing is checked: both are removed by the same button that created them, and the second does not place
+ * a point at the centre — otherwise two different objects would coincide on the drawing.
  */
-test('построения грани убираются той же кнопкой и не путаются между собой', async ({ page }) => {
+test('face constructions are removed by the same button and are not confused with each other', async ({ page }) => {
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await page.getByTestId('net-face').first().click({ force: true });
   const inspector = page.locator('.column--left .object-inspector');
@@ -307,15 +307,15 @@ test('построения грани убираются той же кнопк�
   await inspector.getByRole('button', { name: 'Добавить точку на грани' }).click();
   await expect(inspector.getByRole('button', { name: /^Убрать точку на грани/ })).toBeVisible();
 
-  // Две точки, а не одна: точка на грани стоит на четверти, а не в центре.
+  // Two points, not one: a point on a face stands at a quarter, not at the centre.
   await openObjectCatalog(page);
   const defs = page.getByTestId('point-def');
   await expect(defs).toHaveCount(2);
   await expect(defs.filter({ hasText: 'центр грани' })).toHaveCount(1);
   await expect(defs.filter({ hasText: '1/4' })).toHaveCount(1);
 
-  // Обратно к грани — через список: в центре грани теперь стоит точка, и щелчок по
-  // тому же месту чертежа достался бы ей, а не грани.
+  // Back to the face — through the list: a point now stands at the face centre, and a click on
+  // the same place of the drawing would go to it, not to the face.
   const faces = page.locator('[data-catalog-group="faces"]');
   await faces.getByRole('button').first().click();
   await faces.locator('.object-row').first().click();
@@ -332,8 +332,8 @@ test('face inspector toggles existing circles and keeps back controls aligned', 
 
   const inspector = page.locator('.column--left .object-inspector');
   await expect(inspector).toBeVisible();
-  // Площадь и периметр грани куба с ребром 4 — точные числа, а не приближения. Инспектор
-  // отдаёт их по нажатию: сами по себе они на глаза классу не попадают.
+  // The area and perimeter of a cube face with edge 4 are exact numbers, not approximations. The inspector
+  // gives them on a press: by themselves they do not catch the class's eye.
   await expect(inspector.getByTestId('measure-row')).toHaveCount(0);
   await revealMeasures(inspector);
   await expect(inspector.getByTestId('measure-row')).toHaveText(['Площадь16', 'Периметр16']);
@@ -368,7 +368,7 @@ test('topology edges open a real inspector instead of an unavailable object', as
   await expect(inspector).not.toContainText('Объект недоступен');
   await expect(edge).toHaveAttribute('data-selected', 'true');
 
-  // Инспектор отвечает и размером, когда его об этом просят: ребро стартового куба равно 4.
+  // The inspector answers with a size too, when asked: the starting cube's edge is 4.
   await revealMeasures(inspector);
   await expect(inspector.getByTestId('measure-row').first()).toHaveText('Длина4');
 });
@@ -391,22 +391,22 @@ test('task capture does not replace the inspector with an overlapping circle', a
   await expect(page.locator('.capture-bar')).toBeVisible();
 });
 
-test('взгляд из вершины даёт шестиугольник с тремя невидимыми рёбрами', async ({ page }) => {
+test('a view from a vertex gives a hexagon with three hidden edges', async ({ page }) => {
   await openProjection(page);
   await basePicker(page).selectOption({ label: 'A' });
 
-  // Смотрим вдоль диагонали AC₁: двенадцать рёбер, три из них закрыты телом.
+  // Looking along the diagonal AC₁: twelve edges, three of them covered by the solid.
   await expect(page.getByTestId('projection-hidden')).toHaveCount(3);
   await expect(page.getByTestId('projection-edge')).toHaveCount(9);
 
-  // Глобальный режим относится и к выносному чертежу: геометрическая скрытость
-  // остаётся известна, но по просьбе пользователя линии становятся сплошными.
+  // The global mode applies to the detached drawing too: geometric hiddenness
+  // remains known, but at the user's request the lines become solid.
   await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(3);
   await (await displaySwitch(page, 'пунктир')).click();
   await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(0);
 });
 
-test('положительный масштаб a применяется к координатам и размерным подписям', async ({ page }) => {
+test('a positive scale a applies to coordinates and dimension labels', async ({ page }) => {
   await openFigureRoute(page, 'overview');
   const scale = page.getByLabel('Единица длины');
   await expect(scale).toHaveValue('plain');
@@ -420,7 +420,7 @@ test('положительный масштаб a применяется к ко
   expect(new Set(lengths)).toEqual(new Set(['4a']));
   await expect(page.getByTestId('projection-height').first()).toHaveText('4a');
 
-  // Масштаб — часть задачи, а не локальное состояние панели.
+  // The scale is part of the task, not local panel state.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const url = await copyShareLink(page);
   expect(url).toContain('#s=');
@@ -437,32 +437,32 @@ test('положительный масштаб a применяется к ко
   await expect(page.getByLabel('Единица длины')).toHaveValue('symbol');
 });
 
-test('единица длины подписывает размеры на чертеже', async ({ page }) => {
+test('the unit of length labels the dimensions on the drawing', async ({ page }) => {
   await chooseScale(page, 'см');
   await openFigureEditor(page);
   await expect(page.locator('.coords thead')).toContainText('x, смy, смz, см');
 
   await openProjection(page);
   const lengths = await page.getByTestId('projection-length').allTextContents();
-  // Пробел между числом и единицей неразрывный: они не должны разъехаться по строкам.
+  // The space between the number and the unit is non-breaking: they must not drift onto separate lines.
   expect(new Set(lengths)).toEqual(new Set(['4\u00a0см']));
 });
 
-test('щелчок по чертежу ставит точку на грани, как и щелчок по фигуре', async ({ page }) => {
+test('a click on the drawing places a point on a face, like a click on the figure', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openProjection(page);
 
   const box = await page.getByTestId('projection').boundingBox();
-  if (!box) throw new Error('Чертёж не отрисован');
+  if (!box) throw new Error('The drawing is not drawn');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 
   await expect(pointDefs(page)).toHaveCount(1);
-  // Центр грани узнаётся отдельно и называется своим именем — та же привязка,
-  // что и в 3D: чертёж не заводит своей математики.
+  // A face centre is recognised separately and is called by its own name — the same binding
+  // as in 3D: the drawing does not introduce its own mathematics.
   await expect(pointDefs(page).first()).toHaveText(new RegExp(`^центр грани ${SHOWN_NAME_PATTERN}$`));
 });
 
-test('точка с чертежа видна на фигуре, и наоборот', async ({ page }) => {
+test('a point from the drawing is visible on the figure, and vice versa', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openProjection(page);
   await expect(page.getByTestId('projection')).toBeVisible();
@@ -470,27 +470,27 @@ test('точка с чертежа видна на фигуре, и наобор
   const labels = page.locator('.viewport-labels .scene-label');
   const labelsBefore = await labels.count();
   const box = await page.getByTestId('projection').boundingBox();
-  if (!box) throw new Error('Чертёж не отрисован');
+  if (!box) throw new Error('The drawing is not drawn');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 
   await expect(pointDefs(page)).toHaveCount(1);
-  // Точка появилась и в 3D-сцене: подпись рисует уже сцена, а не чертёж.
+  // The point appeared in the 3D scene too: the label is drawn by the scene, not by the drawing.
   await expect(labels).toHaveCount(labelsBefore + 1);
 
-  // Ставим в сцене — чертёж подхватывает.
+  // Place it in the scene — the drawing picks it up.
   const before = await page.getByTestId('projection-name').count();
   await clickScene(page, await faceSpot(page));
   await expect(pointDefs(page)).toHaveCount(2);
   expect(await page.getByTestId('projection-name').count()).toBeGreaterThan(before);
 });
 
-test.describe('жест пальцем', () => {
+test.describe('finger gesture', () => {
   test.use({ hasTouch: true });
 
-  /** Центр холста проекции куба. */
+  /** The centre of a cube projection canvas. */
   async function center(page: import('@playwright/test').Page): Promise<{ x: number; y: number }> {
     const box = await page.getByTestId('projection').boundingBox();
-    if (!box) throw new Error('Чертёж не отрисован');
+    if (!box) throw new Error('The drawing is not drawn');
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
 
@@ -499,7 +499,7 @@ test.describe('жест пальцем', () => {
     await openProjection(page);
   });
 
-  test('осознанная протяжка панорамирует и точку не ставит', async ({ page }) => {
+  test('a deliberate drag pans and does not place a point', async ({ page }) => {
     const projection = page.getByTestId('projection');
     const before = await viewBoxOf(projection);
     await svgTouchDrag(projection, await center(page), 60, 0);
@@ -508,11 +508,11 @@ test.describe('жест пальцем', () => {
     expect((await viewBoxOf(projection))[0]).not.toBeCloseTo(before[0], 6);
   });
 
-  test('панорама начинается с нуля, а не прыгает на величину порога', async ({ page }) => {
+  test('panning starts from zero and does not jump by the threshold amount', async ({ page }) => {
     const projection = page.getByTestId('projection');
     const box = await projection.boundingBox();
     const before = await viewBoxOf(projection);
-    if (!box) throw new Error('Чертёж не отрисован');
+    if (!box) throw new Error('The drawing is not drawn');
 
     await svgTouchDrag(projection, await center(page), 15, 0);
 
@@ -521,35 +521,35 @@ test.describe('жест пальцем', () => {
     expect(shiftPx).toBeLessThan(2);
   });
 
-  test('оборванное касание не оставляет жест висеть', async ({ page }) => {
+  test('an interrupted touch does not leave a gesture hanging', async ({ page }) => {
     await svgTouchCancel(page.getByTestId('projection'), await center(page), 40, 0);
     await svgTouchDrag(page.getByTestId('projection'), await center(page), 0, 0, 1);
     await expect(pointDefs(page)).toHaveCount(1);
   });
 });
 
-test('рядом с фигурой чертёж меняется, а сцена остаётся на месте', async ({ page }) => {
+test('beside the figure the drawing changes while the scene stays in place', async ({ page }) => {
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(sceneSwitch(page, 'фигура рядом').locator('input')).toBeChecked();
   await expect(canvas(page)).toBeVisible();
   await expect(page.getByTestId('net')).toBeVisible();
 
-  // Один щелчок по ленте меняет только чертёж: сцена не мигает и не пропадает,
-  // а подсветка ленты говорит правду о том, что сейчас на экране.
+  // One click on the ribbon changes only the drawing: the scene does not blink and does not disappear,
+  // and the ribbon highlight tells the truth about what is on screen now.
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(canvas(page)).toBeVisible();
   await expect(page.getByTestId('projection')).toBeVisible();
   await expect(page.getByTestId('net')).toHaveCount(0);
 
-  // Переключатель не сбросился сменой чертежа — скрытой памяти в ленте больше нет.
+  // The toggle was not reset by switching the drawing — there is no hidden memory in the ribbon any more.
   await sceneSwitch(page, 'фигура рядом').click();
   await expect(canvas(page)).toHaveCount(0);
   await expect(page.getByTestId('projection')).toBeVisible();
 });
 
-test('при выбранной фигуре переключатель «фигура рядом» скрыт, но место держит', async ({ page }) => {
-  // Место за ним остаётся: иначе панель меняла бы высоту и чертёж прыгал при
-  // каждом переключении вида.
+test('with a figure selected the “figure alongside” toggle is hidden but keeps its place', async ({ page }) => {
+  // Its place remains: otherwise the panel would change height and the drawing would jump on
+  // every switch of view.
   await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(sceneSwitch(page, 'фигура рядом')).toBeVisible();
@@ -557,22 +557,22 @@ test('при выбранной фигуре переключатель «фиг
   await expect(sceneSwitch(page, 'фигура рядом')).toBeHidden();
 });
 
-test('под курсором показано, что появится по щелчку', { tag: '@mouse' }, async ({ page }) => {
+test('the cursor shows what will appear on click', { tag: '@mouse' }, async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openProjection(page);
   await expect(page.getByTestId('projection-preview')).toHaveCount(0);
 
   const box = await page.getByTestId('projection').boundingBox();
-  if (!box) throw new Error('Чертёж не отрисован');
+  if (!box) throw new Error('The drawing is not drawn');
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  // Та же функция, что и щелчок, — разойтись подсветка с делом не может.
+  // The same function as the click — the highlight cannot diverge from the action.
   await expect(page.getByTestId('projection-preview')).toHaveCount(1);
   await expect(page.getByTestId('projection-preview')).toContainText(/центр/);
 });
 
-test('переключатель высот убирает подписи расстояний до плоскости', async ({ page }) => {
+test('the height toggle removes the distance-to-plane labels', async ({ page }) => {
   await openProjection(page);
-  // У куба верхнее основание поднято над плоскостью чертежа ровно на 4.
+  // For the cube the upper base is raised above the drawing plane by exactly 4.
   await expect(page.getByTestId('projection-height').first()).toBeVisible();
   expect(await page.getByTestId('projection-height').first().textContent()).toBe('4');
 
@@ -586,7 +586,7 @@ test('переключатель высот убирает подписи рас
  * face, the menu entry, the «Проекция» tab open, the drawing built on that very face and
  * the same face marked in the list.
  */
-test('«Смотреть на эту грань» builds the drawing on the face that was clicked', async ({ page }) => {
+test('“View this face” builds the drawing on the face that was clicked', async ({ page }) => {
   await openProjection(page);
   // The default base is the bottom face: the drawing starts there on its own.
   const defaultBase = await page.getByLabel('Относительно чего строить чертёж').inputValue();
@@ -628,7 +628,7 @@ test('«Смотреть на эту грань» builds the drawing on the face
 });
 
 /** The same door at a vertex: the drawing stands on the look out of it. */
-test('«Смотреть из этой вершины» opens the drawing on that vertex', async ({ page }) => {
+test('“View from this vertex” opens the drawing on that vertex', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
@@ -646,8 +646,8 @@ test('«Смотреть из этой вершины» opens the drawing on tha
   expect(selected).toBe('A');
 });
 
-/** То же правило на выносном чертеже: скрытая точка не рисуется и там. */
-test('скрытая точка пропадает и с выносного чертежа', async ({ page }) => {
+/** The same rule on the detached drawing: a hidden point is not drawn there either. */
+test('a hidden point disappears from the detached drawing too', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, await faceSpot(page));
   await openObjectCatalog(page);

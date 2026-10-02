@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Modal } from './Modals';
 import { IntroDrawing } from './help/IntroDrawing';
@@ -38,13 +39,13 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
   }, [scrollKey, session.scroll]);
 
 
-  return <Modal title="Как работать с площадкой" className="modal--help" closeText="Закрыть" onClose={onClose}>
+  return <Modal title={tr("Как работать с площадкой")} className="modal--help" closeText={tr("Закрыть")} onClose={onClose}>
     <HelpSessionContext.Provider value={session}>
       <div className="help-shell">
         <aside className={`help-navigation${topicsExpanded ? ' is-expanded' : ''}`}>
           <button className="help-topic-toggle help-button" type="button" aria-expanded={topicsExpanded}
-            aria-controls="help-topics" onClick={() => setTopicsExpanded(!topicsExpanded)}>Разделы справки · {current.title}</button>
-          <div id="help-topics" ref={tabsRef} className="help-navigation__tabs" role="tablist" aria-label="Темы справки" aria-orientation="vertical"
+            aria-controls="help-topics" onClick={() => setTopicsExpanded(!topicsExpanded)}>{tr("Разделы справки · ")}{current.title}</button>
+          <div id="help-topics" ref={tabsRef} className="help-navigation__tabs" role="tablist" aria-label={tr("Темы справки")} aria-orientation="vertical"
             onKeyDown={(event) => {
               const index = HELP_TOPICS.findIndex((item) => item.id === topic);
               const delta = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
@@ -57,7 +58,7 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
               tabsRef.current?.querySelector<HTMLButtonElement>(`#help-tab-${HELP_TOPICS[next].id}`)?.focus();
             }}>
             {HELP_TOPICS.map((item, index) => <div className="help-navigation__item" key={item.id} role="presentation">
-              {index === 0 || index === 1 ? <p className="help-navigation__label">{index === 0 ? 'Знакомство' : 'Справочник'}</p> : null}
+              {index === 0 || index === 1 ? <p className="help-navigation__label">{index === 0 ? tr("Знакомство") : tr("Справочник")}</p> : null}
               <button id={`help-tab-${item.id}`} className={`help-navigation__tab${item.id === topic ? ' is-active' : ''}`}
                 type="button" role="tab" aria-selected={item.id === topic} aria-controls={`help-panel-${item.id}`}
                 tabIndex={item.id === topic ? 0 : -1} onClick={() => selectTopic(item.id)}>
@@ -65,47 +66,45 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
               </button>
             </div>)}
           </div>
-          {!(practiceActive && topic === 'start' && onTry) ? <button type="button" className="help-link help-navigation__exit" onClick={onClose}>{practiceActive ? 'Продолжить знакомство' : 'Вернуться к работе'}</button> : null}
+          {!(practiceActive && topic === 'start' && onTry) ? <button type="button" className="help-link help-navigation__exit" onClick={onClose}>{practiceActive ? tr("Продолжить знакомство") : tr("Вернуться к работе")}</button> : null}
         </aside>
         <div className="help-content">
           <div ref={articleRef} className="help-article" role="tabpanel" id={`help-panel-${topic}`}
             aria-labelledby={`help-tab-${topic}`} tabIndex={0}
             onScroll={(event) => { session.scroll.current[scrollKey] = event.currentTarget.scrollTop; }}>
             {returnToStart && topic !== 'start' ? <button type="button" className="help-link help-return"
-              onClick={() => { focusArticleAfterRoute.current = true; session.selectTopic('start'); }}>
-              ← Вернуться к знакомству
-            </button> : null}
+              onClick={() => { focusArticleAfterRoute.current = true; session.selectTopic('start'); }}>{tr("← Вернуться к знакомству")}</button> : null}
             {topic === 'start' ? <div className="help-start">
               <div className="help-start__hero">
                 <div className="help-start__copy">
-                  <p className="help-start__eyebrow">Попробуйте вместе с подсказками</p>
-                  <h3>Первый чертёж для урока</h3>
-                  <p className="help-lead">Проведите диагональ грани, постройте сечение параллелепипеда, рассмотрите чертёж на развёртке и проекции. В конце откройте готовую задачу из задачника и решите её — с шагами и скрытым до времени ответом.</p>
-                  <p className="help-start__meta">Около 10 минут · Мышь или касание</p>
-                  {onTry ? <button type="button" className="help-button help-button--primary" onClick={onTry}>{practiceActive || hasPractice ? 'Продолжить знакомство' : 'Начать знакомство'}</button> : null}
+                  <p className="help-start__eyebrow">{tr("Попробуйте вместе с подсказками")}</p>
+                  <h3>{tr("Первый чертёж для урока")}</h3>
+                  <p className="help-lead">{tr("Проведите диагональ грани, постройте сечение параллелепипеда, рассмотрите чертёж на развёртке и проекции. В конце откройте готовую задачу из задачника и решите её — с шагами и скрытым до времени ответом.")}</p>
+                  <p className="help-start__meta">{tr("Около 10 минут · Мышь или касание")}</p>
+                  {onTry ? <button type="button" className="help-button help-button--primary" onClick={onTry}>{practiceActive || hasPractice ? tr("Продолжить знакомство") : tr("Начать знакомство")}</button> : null}
                   <p className="help-start__safety">{practiceActive || hasPractice
-                    ? 'Продолжите с того места, где остановились. Ваша работа осталась на месте.'
-                    : 'Учебный пример откроется отдельно. Ваша работа останется на месте.'} Пример доступен до перезагрузки страницы.</p>
+                    ? tr("Продолжите с того места, где остановились. Ваша работа осталась на месте.")
+                    : tr("Учебный пример откроется отдельно. Ваша работа останется на месте.")}{tr(" Пример доступен до перезагрузки страницы.")}</p>
                 </div>
                 <figure className="help-start__visual help-lesson-visual">
                   <IntroDrawing />
-                  <figcaption>Это сечение вы построите сами — так, как его строят у доски: по следу секущей плоскости в точке N.</figcaption>
+                  <figcaption>{tr("Это сечение вы построите сами по следу через точку N. След — прямая пересечения секущей плоскости с плоскостью грани.")}</figcaption>
                 </figure>
               </div>
-              <p className="help-start__orientation">В рабочем окне слева — «Построение», в центре — чертёж, справа — «Задача и решение». Закрытые панели открываются одноимёнными кнопками над чертежом.</p>
-              <h4>Что пригодится дальше</h4>
+              <p className="help-start__orientation">{tr("В рабочем окне слева — «Построение», в центре — чертёж, справа — «Задача и решение». Закрытые панели открываются одноимёнными кнопками над чертежом.")}</p>
+              <h4>{tr("Что пригодится дальше")}</h4>
               <div className="help-start__routes">
-                <button type="button" className="help-start__route" aria-label="Построить и изменить" onClick={() => reference('build')}>
-                  <strong>Построить и изменить</strong>
-                  <span>Добавьте середину ребра, соедините точки и задайте размеры.</span>
+                <button type="button" className="help-start__route" aria-label={tr("Построить и изменить")} onClick={() => reference('build')}>
+                  <strong>{tr("Построить и изменить")}</strong>
+                  <span>{tr("Добавьте середину ребра, соедините точки и задайте размеры.")}</span>
                 </button>
-                <button type="button" className="help-start__route" aria-label="Задать и решить задачу" onClick={() => reference('solve')}>
-                  <strong>Задать и решить задачу</strong>
-                  <span>Выберите вопрос и раскрывайте шаги решения вместе с классом.</span>
+                <button type="button" className="help-start__route" aria-label={tr("Задать и решить задачу")} onClick={() => reference('solve')}>
+                  <strong>{tr("Задать и решить задачу")}</strong>
+                  <span>{tr("Выберите вопрос и раскрывайте шаги решения вместе с классом.")}</span>
                 </button>
-                <button type="button" className="help-start__route" aria-label="Сохранить и показать" onClick={() => reference('save')}>
-                  <strong>Сохранить и показать</strong>
-                  <span>Сохраните подготовку к уроку и откройте её на доске.</span>
+                <button type="button" className="help-start__route" aria-label={tr("Сохранить и показать")} onClick={() => reference('save')}>
+                  <strong>{tr("Сохранить и показать")}</strong>
+                  <span>{tr("Сохраните подготовку к уроку и откройте её на доске.")}</span>
                 </button>
               </div>
             </div> : <><h3>{current.title}</h3><ReferenceTopic key={topic} topic={topic} reference={reference} /></>}

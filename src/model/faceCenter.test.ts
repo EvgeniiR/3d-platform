@@ -5,8 +5,8 @@ import { recognizeFaceCenter } from './faceCenter';
 
 const point = (x: string, y: string, z = '0'): V3 => ({ x: parseExact(x), y: parseExact(y), z: parseExact(z) });
 
-describe('центр валидированной грани', () => {
-  it('распознаёт треугольник и параллелограмм', () => {
+describe('center of a validated face', () => {
+  it('recognizes a triangle and a parallelogram', () => {
     expect(recognizeFaceCenter([point('0', '0'), point('3', '0'), point('0', '2')])).toMatchObject({
       supported: true,
       definition: 'triangle-medians',
@@ -17,7 +17,7 @@ describe('центр валидированной грани', () => {
     });
   });
 
-  it('отклоняет произвольный четырёхугольник с конкретной причиной', () => {
+  it('rejects an arbitrary quadrilateral with a specific reason', () => {
     const result = recognizeFaceCenter([point('0', '0'), point('3', '0'), point('2', '2'), point('0', '1')]);
     expect(result.supported).toBe(false);
     if (!result.supported) expect(result.reason).toContain('не определён однозначно');

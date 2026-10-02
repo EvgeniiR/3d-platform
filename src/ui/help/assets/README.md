@@ -1,6 +1,7 @@
 # Help screenshots
 
-These lossless WebP crops come from the actual interface. The worked example is a cube
+These lossless WebP crops come from the actual interface. Russian crops live here; English
+crops live in `en/`, and help selects the matching set at display time. The worked example is a cube
 with edge 4, its midpoint M on AB, and the distance from M to CC₁, whose answer is 2√5.
 The help illustrates a separate lesson; viewing it does not change the current work.
 
@@ -38,6 +39,10 @@ HELP_BASE_URL=http://127.0.0.1:5173 HELP_CAPTURE=reference node scripts/capture-
 # Editor/task/save/transfer controls only, leaving the comparison views intact.
 HELP_BASE_URL=http://127.0.0.1:5173 HELP_CAPTURE=controls node scripts/capture-help.mjs
 ```
+
+Set `HELP_LOCALE=en` on any command to capture the English version into `en/`.
+The default is `ru`; each fresh browser context uses the requested browser language.
+Selectors use the same message catalog as the product, including interpolated field labels.
 
 The capture requires Playwright and FFmpeg. Set `PLAYWRIGHT_CHROMIUM` when the browser
 executable must be selected explicitly. Each run starts a fresh browser context, operates

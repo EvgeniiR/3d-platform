@@ -73,7 +73,7 @@ function geometryOf(state: AppState, id: string) {
   const resolved = resolveScene(state.scene);
   const found = resolveSections(state.scene, resolved, facesOf(state.scene))
     .find((candidate) => candidate.id === id);
-  if (found?.geometry?.kind !== 'polygon') throw new Error('у сечения нет многоугольника');
+  if (found?.geometry?.kind !== 'polygon') throw new Error('the section has no polygon');
   return found.geometry;
 }
 
@@ -171,7 +171,7 @@ describe('the corners a section is given', () => {
     const { state, section } = hexagon();
     const built = run(state, { type: 'add-section-parts', id: section });
     const corner = built.scene.points.find((point) => point.def.kind === 'cross-plane');
-    if (!corner) throw new Error('угол сечения не построен');
+    if (!corner) throw new Error('the section corner is not built');
     const inTask = { ...built, slots: { ...built.slots, plane: [corner.id] } };
     const removed = run(inTask, { type: 'remove-section-parts', id: section });
     expect(removed.scene.points.some((point) => point.id === corner.id)).toBe(true);
@@ -363,7 +363,7 @@ describe('the two bridges between a section and its task', () => {
 
 /**
  * A prism with a cylinder inscribed in its base — an ordinary picture, and the one that
- * makes «что рассекается» a real question rather than a formality: one plane meets both
+ * makes «what is being cut» a real question rather than a formality: one plane meets both
  * bodies, and the two cuts are different shapes.
  */
 function prismWithCylinder(): { state: AppState; bodyId: string } {
@@ -444,7 +444,7 @@ describe('the task bridge obeys what the task cuts', () => {
   });
 });
 
-describe('one answer to «какое сечение стоит в этом поле»', () => {
+describe('one answer to «which section stands in this field»', () => {
   it('recognises the section a plane field names, and the field a section answers', () => {
     const { state, section } = cut();
     const asked = run(state, { type: 'set-task-from-section', id: section });
@@ -520,8 +520,8 @@ describe('a round cut is offered its centre, never vertices it has not got', () 
     const sphere = run(createInitialState(), { type: 'set-template', id: 'sphere' });
     const bodyId = sphere.scene.bodies[0].id;
     let scene = sphere.scene;
-    // Три точки плоскости z = 1, ни одна из которых не стоит в центре круга сечения:
-    // иначе она была бы им и переиспользовалась вместо нового построения (D-039).
+    // Three points of the plane z = 1, none of which stands at the centre of the section's circle:
+    // otherwise it would be the centre and would be reused instead of a new construction (D-039).
     for (const [name, x, y] of [['P', '1', '0'], ['Q', '0', '1'], ['R', '-1', '0']] as const) {
       scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z: '1' } }).scene;
     }
@@ -576,7 +576,7 @@ describe('a round cut is offered its centre, never vertices it has not got', () 
 /**
  * One object is one colour.
  *
- * «Построить вершины и стороны» hands the outline over to ordinary segments, and from then
+ * “Construct vertices and sides” hands the outline over to ordinary segments, and from then
  * on the section draws no line of its own there. Unless those segments answer to the
  * object, the swatch in the inspector describes one thing and the class sees another
  * (D-092).
@@ -615,7 +615,7 @@ describe('the look of a section reaches the sides it drew', () => {
     expect(stranger.scene.segments.find((segment) => segment.id === strangerId)?.color).toBeUndefined();
   });
 
-  it('answers «чья это сторона», so the part leads back to the whole', () => {
+  it('answers «what is this a side of», so the part leads back to the whole', () => {
     const { state, section } = hexagon();
     const built = run(state, { type: 'add-section-parts', id: section });
     const [side] = sidesOf(built, section);
@@ -631,12 +631,12 @@ describe('the look of a section reaches the sides it drew', () => {
 });
 
 /**
- * What «Убрать вершины и стороны» would take is the section's own construction, and
+ * What “Remove vertices and sides” would take is the section's own construction, and
  * nothing else.
  *
  * A corner that fell on a vertex of the figure is named by that vertex and belongs to
  * nobody, so `built` counts it while the press cannot touch it. A cut whose every corner
- * is a vertex therefore read «построено: 3» from the moment it was created — and the red
+ * is a vertex therefore read “constructed: 3” from the moment it was created — and the red
  * button stood ready to remove nothing at all.
  */
 describe('how much of a section is its own', () => {
@@ -795,13 +795,13 @@ describe('a section given by parallelism gives its letters like any other', () =
     const centre = plan.scene.points.find((point) => point.id === plan.pointId);
     expect(centre?.def).toMatchObject({ kind: 'foot-plane', refs: ['M', 'P', 'Q', 'R'], form: 'parallel-plane' });
     const found = resolveSections(plan.scene, resolveScene(plan.scene), facesOf(plan.scene)).find((section) => section.id === id);
-    if (found?.geometry?.kind !== 'circle') throw new Error('круг обязан быть кругом');
+    if (found?.geometry?.kind !== 'circle') throw new Error('the circle must be a circle');
     expect(vEq(resolveScene(plan.scene).byId.get(plan.pointId)?.position as never, found.geometry.center)).toBe(true);
   });
 });
 
 /**
- * The planners behind «Построить сечение через эту точку параллельно…»: the plane they
+ * The planners behind “Construct a section through this point parallel to…”: the plane they
  * store is the one worked out by hand, and every refusal carries its own sentence.
  */
 describe('the sections built by parallelism', () => {
@@ -851,7 +851,7 @@ describe('the sections built by parallelism', () => {
     return { ref, plan, built, id: built.scene.sections.at(-1)!.id };
   }
 
-  it('§7 упр. 7б: through A₁ and the midpoint of D₁C₁, parallel to BC₁', () => {
+  it('§7, exercise 7b: through A₁ and the midpoint of D₁C₁, parallel to BC₁', () => {
     const state = withMidpoints(template('cube'), ['D1', 'C1']);
     const m = state.scene.points.at(-1)!.name;
     const { ref, built, id, plan } = build(state, [point(state, 'A1'), point(state, m), line(state, 'B', 'C1')]);
@@ -866,7 +866,7 @@ describe('the sections built by parallelism', () => {
     expect(onPlane(plane, positionOf(built, 'B'))).toBe(false);
   });
 
-  it('§7 упр. 8б: a point and two lines fix the plane parallel to both', () => {
+  it('§7, exercise 8b: a point and two lines fix the plane parallel to both', () => {
     const state = template('cube');
     const { ref, built, id } = build(state, [point(state, 'A1'), line(state, 'B', 'C'), line(state, 'B', 'D')]);
     expect(ref.form).toBe('parallel-lines');
@@ -878,7 +878,7 @@ describe('the sections built by parallelism', () => {
     expect(onPlane(plane, positionOf(built, 'B1'))).toBe(true);
   });
 
-  it('§9 упр. 2е: through D₁ parallel to the plane of A, M, N', () => {
+  it('§9, exercise 2f: through D₁ parallel to the plane of A, M, N', () => {
     const state = withMidpoints(template('cube'), ['D', 'D1'], ['B', 'C']);
     const [m, n] = state.scene.points.slice(-2).map((p) => p.name);
     // The plane AMN is given as a section first, then a parallel one is built without nesting.
@@ -894,7 +894,7 @@ describe('the sections built by parallelism', () => {
     expect(onPlane(one, positionOf(second.built, 'D1'))).toBe(false);
   });
 
-  it('§9 упр. 2а: a face and a point on a pyramid write the face in its display traversal', () => {
+  it('§9, exercise 2a: a face and a point on a pyramid write the face in its display traversal', () => {
     const state = template('pyramid');
     const faces = facesOf(state.scene);
     const face = faces.find((candidate) => candidate.ids.length === 3);
@@ -908,7 +908,7 @@ describe('the sections built by parallelism', () => {
     expect(new Set(ref?.refs.slice(1))).toEqual(new Set(face.ids));
   });
 
-  it('§10 пр. 1: the pair of parallel sections through AN and DM on a tetrahedron', () => {
+  it('§10, example 1: the pair of parallel sections through AN and DM on a tetrahedron', () => {
     const state = withMidpoints(template('tetrahedron'), ['B', 'D'], ['B', 'C']);
     const [n, m] = state.scene.points.slice(-2).map((p) => p.name);
     const resolved = resolveScene(state.scene);

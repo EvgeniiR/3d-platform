@@ -125,8 +125,8 @@ function sweep(scene: Scene, pool: string[], seed: number) {
   return seenKinds;
 }
 
-describe('многогранник на выбранных точках', () => {
-  it('на вершинах, центрах граней и центре куба ошибка ровно тогда, когда точки плоские, совпадают или лежат внутри', () => {
+describe('polyhedron on chosen points', () => {
+  it('on vertices, face centers and the cube center an error occurs exactly when the points are coplanar, coincide or lie inside', () => {
     const scene = cubeWithCentres();
     const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
     const kinds = sweep(scene, [...vertices, 'K', 'L', 'M', 'N', 'P', 'Q', 'T'], 7);
@@ -134,7 +134,7 @@ describe('многогранник на выбранных точках', () => 
     expect([...kinds].sort()).toEqual(['flat', 'inner', 'ok']);
   });
 
-  it('на вершинах и серединах рёбер тетраэдра: середины на рёбрах, внутри и в одной плоскости', () => {
+  it('on tetrahedron vertices and edge midpoints: midpoints on edges, inside, and coplanar', () => {
     const scene = tetrahedronWithMidpoints();
     const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
     const kinds = sweep(scene, [...vertices, ...MID_NAMES], 11);
@@ -143,7 +143,7 @@ describe('многогранник на выбранных точках', () => 
     expect(kinds.has('flat')).toBe(true);
   });
 
-  it('называет причину словами и точку, о которой речь', () => {
+  it('names the reason in words and the point in question', () => {
     const scene = cubeWithCentres();
     const messageOf = (refs: string[]) => resolvePolyhedra(withPolyhedron(scene, refs), resolveScene(withPolyhedron(scene, refs)))[0].error;
     expect(messageOf(['K', 'L', 'M', 'N', 'P', 'Q'])).toBeNull();
@@ -153,7 +153,7 @@ describe('многогранник на выбранных точках', () => 
     expect(messageOf(['K', 'L', 'M', 'N', 'P', 'T'])).toContain('Точка T лежит внутри многогранника');
   });
 
-  it('не строится без координат, без четырёх точек и с совпадающими точками', () => {
+  it('is not built without coordinates, without four points, or with coinciding points', () => {
     let scene = cubeWithCentres();
     scene = aux(scene, 'twin', { kind: 'midpoint', a: 'K', b: 'K' });
     const messageOf = (s: Scene, refs: string[]) => {
@@ -166,7 +166,7 @@ describe('многогранник на выбранных точках', () => 
     expect(messageOf(broken, ['K', 'L', 'M', 'bad'])).toContain('У точки bad нет координат');
   });
 
-  it('id не зависит от порядка, порядок хранится и даёт имя', () => {
+  it('the id does not depend on the order, the order is stored and gives the name', () => {
     const scene = cubeWithCentres();
     const refs = ['N', 'K', 'Q', 'L', 'P', 'M'];
     const built = withPolyhedron(scene, refs);
@@ -178,7 +178,7 @@ describe('многогранник на выбранных точках', () => 
     expect(updatePolyhedron(built, built.polyhedra[0].id, { hidden: true }).polyhedra[0].hidden).toBe(true);
   });
 
-  it('удаление точки уносит многогранник и называет его в потерях', () => {
+  it('removing a point takes the polyhedron with it and names it among the losses', () => {
     const scene = withPolyhedron(cubeWithCentres(), ['K', 'L', 'M', 'N', 'P', 'Q']);
     const after = withoutPoint(scene, 'M');
     expect(after.polyhedra).toEqual([]);

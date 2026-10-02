@@ -28,7 +28,7 @@ export function libraryProjectionInput(scene: Scene): ProjectionInput {
   const topologyEdges = faceBoundaryEdges(geometry.faces);
   const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
   const segments = [
-    // A task's own construction — «Открыть задачу» never adds one, only `task.drawn` does.
+    // A task's own construction — “Open problem” never adds one, only `task.drawn` does.
     ...scene.segments
       .filter((segment) => at.has(segment.a) && at.has(segment.b) && !topologyKeys.has(canonicalEdgeKey(segment.a, segment.b)))
       .map((segment) => ({

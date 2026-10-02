@@ -6,8 +6,8 @@ import { ReplaceDocumentModal, type ReplaceDocumentKind } from './Modals';
  * One dialog, three occasions — and each of them has to name its own action.
  *
  * The dialog replaces the document on the screen no matter who asked for it, so the
- * mechanics are shared. What must not be shared is the wording: «Новая задача» opens
- * nothing, and a teacher who pressed it and read «Открыть сцену» was answering a
+ * mechanics are shared. What must not be shared is the wording: “New problem” opens
+ * nothing, and a teacher who pressed it and read “Open scene” was answering a
  * question about an action that was never going to happen. The checks below therefore
  * read the dialog the way a teacher does — its title and the label of the button that
  * goes through with it.
@@ -57,7 +57,7 @@ describe('ReplaceDocumentModal', () => {
 
   it('keeps the promise that makes the replacement undoable in all three', () => {
     // `replaceDocument` in App.tsx takes the same route for every occasion: the current
-    // work goes to the draft and to «Недавние замены» before the new document arrives.
+    // work goes to the draft and to “Recent replacements” before the new document arrives.
     // The sentence is the only place a teacher can learn that, so no variant may drop it.
     for (const kind of KINDS) {
       expect(markup(kind), kind).toContain(

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * Which arguments can ever answer a task kind.
  *
@@ -43,7 +44,7 @@ export const KIND_METHODS: Record<TaskKind, readonly SolutionMethod[]> = {
   'polyhedron-kind': BOTH,
   section: [...BOTH, 'traces'],
   // No geometric argument: parallelism, equality and perpendicularity of sides are not derived from the condition.
-  'section-kind': ['coordinate', 'traces'],
+  'section-kind': [...BOTH, 'traces'],
   // A construction is answered by the object built. The school side of it is the trace method:
   // a section by an auxiliary plane and what is drawn inside it; the geometric method derives
   // lengths and angles, and refuses.
@@ -67,25 +68,25 @@ export function hasOriginalRefusals(kind: TaskKind): boolean {
   return ORIGINAL_KINDS.has(kind);
 }
 
-/** How a method is named inside «Выберите …», and in which order the arguments are offered. */
+/** How a method is named inside “Choose …”, and in which order the arguments are offered. */
 const OFFERED: readonly { method: SolutionMethod; name: string }[] = [
-  { method: 'synthetic', name: 'геометрический' },
-  { method: 'traces', name: 'метод следов' },
-  { method: 'coordinate', name: 'координатно-векторный' },
+  { method: 'synthetic', name: tr("геометрический") },
+  { method: 'traces', name: tr("метод следов") },
+  { method: 'coordinate', name: tr("координатно-векторный") },
 ];
 
 /**
- * The «Выберите …» tail of a refusal of `refused`: the other arguments this kind has.
+ * The “Choose …” tail of a refusal of `refused`: the other arguments this kind has.
  * The volume argument is never suggested — it answers two kinds of distance and is offered
  * there by their own refusals.
  */
 export function otherMethodsSentence(kind: TaskKind, refused: SolutionMethod): string {
   const names = OFFERED.filter(({ method }) => method !== refused && KIND_METHODS[kind].includes(method)).map(({ name }) => name);
-  if (names.length === 0) return 'Выберите другой метод из списка.';
+  if (names.length === 0) return tr("Выберите другой метод из списка.");
   const last = names[names.length - 1];
   const head = names.slice(0, -1);
-  if (head.length === 0) return last === 'метод следов' ? 'Выберите метод следов.' : `Выберите ${last} метод.`;
-  // «геометрический или координатно-векторный метод», «метод следов или координатно-векторный».
-  const methodWord = head.every((name) => name !== 'метод следов') && last !== 'метод следов' ? ' метод' : '';
-  return `Выберите ${head.join(', ')} или ${last}${methodWord}.`;
+  if (head.length === 0) return last === tr("метод следов") ? tr("Выберите метод следов.") : tr("Выберите {{0}} метод.", [last]);
+  // “geometric or coordinate-vector method”, “trace method or coordinate-vector method”.
+  const methodWord = head.every((name) => name !== tr("метод следов")) && last !== tr("метод следов") ? tr(" метод") : '';
+  return tr("Выберите {{0}} или {{1}}{{2}}.", [head.join(', '), last, methodWord]);
 }

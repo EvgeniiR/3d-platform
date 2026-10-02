@@ -1,29 +1,29 @@
 /**
- * Доступ к базе данных, о котором остальной серверный код знает всё, что ему нужно.
+ * Database access, about which the rest of the server code knows all it needs to.
  *
- * Интерфейс намеренно узкий — запрос, многооператорный скрипт и транзакция, — потому что
- * у нас две реализации: `pg.Pool` против настоящего PostgreSQL в бою и PGlite (тот же
- * PostgreSQL, собранный в WASM) в тестах. Ни один маршрут, ни миграционный runner не
- * должны знать, к чему они подключены: это то, что позволяет прогнать один и тот же
- * интеграционный сьют против PGlite локально (где нет Docker) и против настоящего
- * PostgreSQL в CI без единой правки в коде.
+ * The interface is deliberately narrow — a query, a multi-statement script and a transaction —
+ * because we have two implementations: `pg.Pool` against real PostgreSQL in production and
+ * PGlite (the same PostgreSQL built to WASM) in tests. Neither a route nor the migration
+ * runner should know what they are connected to: that is what allows running one and the same
+ * integration suite against PGlite locally (where there is no Docker) and against real
+ * PostgreSQL in CI without a single code change.
  *
- * Отсюда же следует запрет на протечку типов драйвера наружу: `QueryResult` описан здесь,
- * а не импортируется из `pg`.
+ * From this also follows the ban on leaking driver types outward: `QueryResult` is described
+ * here and is not imported from `pg`.
  */
 
 export interface QueryResult<Row extends object = Record<string, unknown>> {
   /**
-   * Строки в том виде, в каком их разбирает драйвер. Обе реализации обязаны разбирать
-   * одинаково, поэтому расхождения драйверов чинятся в них самих, а не у вызывающего:
-   * `int8` (`bigint`, `count`, `sum`) приходит сюда **числом** — иначе `seq` был бы строкой
-   * в бою и числом в тестах.
+   * Rows as the driver parses them. Both implementations must parse them identically, so
+   * driver discrepancies are fixed in them, not at the caller: `int8` (`bigint`, `count`,
+   * `sum`) arrives here as a **number** — otherwise `seq` would be a string in production and
+   * a number in tests.
    */
   readonly rows: Row[];
   /**
-   * Число затронутых строк. Для условной записи (`update … where seq = $1`) это
-   * единственный источник ответа «предусловие не выполнено» → `409`, поэтому обе
-   * реализации обязаны считать его одинаково.
+   * The number of affected rows. For a conditional write (`update … where seq = $1`) it is the
+   * only source of the "precondition not met" → `409` answer, so both implementations must
+   * count it identically.
    */
   readonly rowCount: number;
 }
@@ -35,18 +35,18 @@ export interface Queryable {
   ): Promise<QueryResult<Row>>;
 
   /**
-   * Выполнить скрипт из нескольких операторов без параметров. Нужен миграциям: файл
-   * миграции — это скрипт, а не один оператор. Параметров здесь нет намеренно —
-   * подстановка значений в многооператорный текст была бы приглашением к SQL-инъекции.
+   * Run a script of several statements without parameters. Migrations need it: a migration
+   * file is a script, not a single statement. There are deliberately no parameters —
+   * substituting values into multi-statement text would be an invitation to SQL injection.
    */
   exec(sql: string): Promise<void>;
 }
 
 export interface Database extends Queryable {
   /**
-   * Выполнить работу в одной транзакции. Бросок внутри `run` откатывает её целиком:
-   * инкремент `users.doc_seq`, запись документа и проверка квоты обязаны быть атомарны,
-   * иначе счётчик разъедется с содержимым библиотеки.
+   * Run work in one transaction. A throw inside `run` rolls it back entirely: the increment of
+   * `users.doc_seq`, the document write and the quota check must be atomic, otherwise the
+   * counter would drift from the contents of the library.
    */
   transaction<T>(run: (tx: Queryable) => Promise<T>): Promise<T>;
 

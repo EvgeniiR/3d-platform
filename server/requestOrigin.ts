@@ -1,33 +1,33 @@
 /**
- * Проверка происхождения изменяющего запроса — единственная на всё приложение.
+ * The origin check of a mutating request — the only one in the whole application.
  *
- * `SameSite=Lax` уже не пускает cookie в кросс-сайтовый `POST`/`PUT`/`DELETE`, но полагаться
- * только на него нельзя: правило живёт в браузере, а не на сервере. Поэтому изменяющий
- * запрос обязан назвать себя — либо `Origin`, равным origin площадки, либо
- * `Sec-Fetch-Site: same-origin`. Оба заголовка проставляет сам браузер, подделать их со
- * страницы нельзя, поэтому отдельного CSRF-токена в контракте нет и не нужно.
+ * `SameSite=Lax` already keeps the cookie out of a cross-site `POST`/`PUT`/`DELETE`, but one
+ * cannot rely on it alone: that rule lives in the browser, not on the server. So a mutating
+ * request must identify itself — either by an `Origin` equal to the platform's origin, or by
+ * `Sec-Fetch-Site: same-origin`. Both headers are set by the browser itself and cannot be
+ * forged from a page, so the contract has no separate CSRF token and needs none.
  *
- * Правило сквозное, поэтому и живёт оно одним хуком приложения, а не вызовом в каждом
- * обработчике: обработчик, который забыли пометить, — это дыра, которую не видно ни в
- * коде маршрута, ни в тесте области.
+ * The rule is cross-cutting, so it lives in one application hook rather than in a call in
+ * every handler: a handler that was forgotten to be marked is a hole that is visible neither
+ * in the route code nor in an area's test.
  *
- * **Почему `onRequest`, а не `preHandler`.** Хук срабатывает до разбора тела, поэтому
- * запрос со стороннего сайта отклоняется, не потратив ни байта на чтение своих двух
- * мегабайт. Плата — `403` вместо `400 invalid-json` у запроса, который одновременно и не с
- * этой площадки, и с повреждённым телом; это правильный порядок: чужому запросу незачем
- * сообщать, что именно в его теле не так.
+ * **Why `onRequest` and not `preHandler`.** The hook fires before the body is parsed, so a
+ * request from a foreign site is rejected without spending a byte on reading its two
+ * megabytes. The price is `403` instead of `400 invalid-json` for a request that is both not
+ * from this platform and has a corrupted body; this is the right order: there is no reason to
+ * tell a foreign request what exactly is wrong with its body.
  */
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 import { ApiError } from './errors';
 
-/** Методы, меняющие состояние. `GET`/`HEAD` сюда не входят: переход по адресу — не запись. */
+/** Methods that change state. `GET`/`HEAD` are not included: following an address is not a write. */
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function forbiddenOrigin(): ApiError {
-  // Правильно работающий клиент этого ответа не получает никогда: он означает
-  // неисправность или подделку запроса, и повтор её не исправит.
+  // A correctly working client never receives this response: it means a malfunction or a forged
+  // request, and a retry will not fix it.
   return new ApiError(
     403,
     'forbidden-origin',
@@ -41,11 +41,12 @@ export function isSameOrigin(request: FastifyRequest, publicOrigin: string): boo
 }
 
 /**
- * Вешает проверку на все изменяющие запросы под `/api`.
+ * Attaches the check to all mutating requests under `/api`.
  *
- * Возврат OAuth (`GET /api/auth/:provider/callback`) под правило не попадает намеренно: это
- * переход по адресу, который делает сам провайдер, заголовка происхождения площадки у него
- * нет и быть не может. Именно поэтому проверка смотрит на метод, а не на список маршрутов.
+ * The OAuth return (`GET /api/auth/:provider/callback`) deliberately falls outside the rule:
+ * it is a navigation made by the provider itself, which has no platform origin header and
+ * cannot have one. That is exactly why the check looks at the method and not at a list of
+ * routes.
  */
 export function registerOriginCheck(app: FastifyInstance): void {
   app.addHook('onRequest', async (request) => {

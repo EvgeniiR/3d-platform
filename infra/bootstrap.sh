@@ -1,43 +1,43 @@
 #!/usr/bin/env bash
 #
-# Первичная настройка машины под площадку. Ubuntu 24.04 LTS, запуск от root
-# на свежем сервере:
+# Initial setup of the machine for the platform. Ubuntu 24.04 LTS, run as root
+# on a fresh server:
 #
 #   scp infra/bootstrap.sh root@<ip>:/root/
 #   ssh root@<ip> 'bash /root/bootstrap.sh'
 #
-# Скрипт идемпотентен: повторный запуск ничего не ломает и доводит машину до того
-# же состояния. Вход по паролю и вход root по SSH отключаются в самом конце —
-# после того, как проверено, что ключи легли пользователю deploy. Порядок такой
-# намеренно: закрыть себе дверь до появления второго ключа значит потерять машину.
+# The script is idempotent: running it again breaks nothing and brings the machine to the
+# same state. Password login and root login over SSH are disabled at the very end — after
+# checking that the keys have landed with the deploy user. The order is deliberate: closing
+# the door on yourself before the second key exists means losing the machine.
 
 set -euo pipefail
 
 DEPLOY_USER=deploy
 SWAP_SIZE=2G
 
-# Ждать блокировку dpkg, а не падать на ней. Автообновления, которые скрипт сам же
-# включает, стартуют в произвольный момент и держат /var/lib/dpkg/lock-frontend;
-# без таймаута установка Docker разбивается об это на свежей машине.
+# Wait for the dpkg lock instead of failing on it. The automatic updates that the script itself
+# enables start at an arbitrary moment and hold /var/lib/dpkg/lock-frontend; without a
+# timeout the Docker installation breaks on this on a fresh machine.
 APT=(apt-get -o DPkg::Lock::Timeout=600)
 
 log() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Запускать от root на самом сервере." >&2
+  echo "Run as root on the server itself." >&2
   exit 1
 fi
 
-log "Пакеты"
+log "Packages"
 export DEBIAN_FRONTEND=noninteractive
 "${APT[@]}" update -qq
 "${APT[@]}" upgrade -y -qq
 "${APT[@]}" install -y -qq ca-certificates curl gnupg unzip ufw fail2ban unattended-upgrades
 
 log "rclone"
-# Из репозитория Ubuntu приезжает сборка 2022 года с известными расхождениями в работе с
-# S3-совместимыми хранилищами не от Amazon — а бэкапы уезжают именно в такое (Yandex
-# Object Storage). Ставим официальную сборку с проверкой контрольной суммы.
+# The Ubuntu repository ships a 2022 build with known discrepancies when working with
+# S3-compatible storage that is not Amazon's — and the backups go exactly to such storage
+# (Yandex Object Storage). We install the official build with a checksum verification.
 RCLONE_VERSION=$(curl -fsSL https://downloads.rclone.org/version.txt | awk '{print $2}')
 if [[ "$(rclone version 2>/dev/null | head -1)" != "rclone $RCLONE_VERSION" ]]; then
   tmp=$(mktemp -d)
@@ -52,20 +52,21 @@ if [[ "$(rclone version 2>/dev/null | head -1)" != "rclone $RCLONE_VERSION" ]]; 
   rm -rf "$tmp"
 fi
 
-log "Пользователь $DEPLOY_USER"
+log "User $DEPLOY_USER"
 if ! id -u "$DEPLOY_USER" >/dev/null 2>&1; then
   adduser --disabled-password --gecos '' "$DEPLOY_USER"
 fi
 usermod -aG sudo "$DEPLOY_USER"
 
-# Ключи переносим от того, кто уже вошёл: своих у нового пользователя нет, а пароля у него
-# не будет вовсе. Откуда именно — зависит от провайдера. На машине, куда пускают root, ключ
-# лежит у него. В Yandex Cloud root по ssh не пускают вовсе: машина создаётся с
-# пользователем `yc-user`, скрипт запускается через sudo, и единственный ключ лежит у него.
-# Ищется именно ключ, а не непустой файл. У облачных образов `/root/.ssh/authorized_keys`
-# не пуст: там лежит заглушка вида `command="echo 'Please login as the user ...'"`,
-# запрещающая вход root. Проверка на размер принимала её за ключ и копировала новому
-# пользователю — тот оставался без единого способа войти.
+# We carry the keys over from whoever is already logged in: the new user has none of its own,
+# and will have no password at all. Where exactly they come from depends on the provider. On
+# a machine that lets root in, the key is root's. Yandex Cloud does not let root in over ssh
+# at all: the machine is created with the user `yc-user`, the script is run through sudo, and
+# the only key is that user's.
+# What is searched for is a key, not a non-empty file. On cloud images
+# `/root/.ssh/authorized_keys` is not empty: it holds a stub like
+# `command="echo 'Please login as the user ...'"` that forbids root login. A size check took
+# it for a key and copied it to the new user, who was left with no way to log in.
 has_ssh_key() { grep -qE '^(ssh|ecdsa)-' "$1" 2>/dev/null; }
 
 KEY_SOURCE=/root/.ssh/authorized_keys
@@ -73,7 +74,7 @@ if ! has_ssh_key "$KEY_SOURCE" && [[ -n "${SUDO_USER:-}" ]]; then
   KEY_SOURCE="/home/$SUDO_USER/.ssh/authorized_keys"
 fi
 if ! has_ssh_key "$KEY_SOURCE"; then
-  echo "не нашёл ни одного ключа (проверены /root и \$SUDO_USER) — прекращаю, иначе машина станет недоступной." >&2
+  echo "found no key at all (/root and \$SUDO_USER were checked) — aborting, otherwise the machine would become unreachable." >&2
   exit 1
 fi
 
@@ -82,17 +83,17 @@ install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" \
   "$KEY_SOURCE" "/home/$DEPLOY_USER/.ssh/authorized_keys"
 
 if ! grep -qs '^ssh-' "/home/$DEPLOY_USER/.ssh/authorized_keys"; then
-  echo "У $DEPLOY_USER нет ни одного ключа — прекращаю, иначе машина станет недоступной." >&2
+  echo "$DEPLOY_USER has no key at all — aborting, otherwise the machine would become unreachable." >&2
   exit 1
 fi
 
-# sudo без пароля: пароля у пользователя нет по построению, значит обычный sudo
-# просто не сработал бы. Защита здесь — единственный ключ, а не запрос пароля.
+# sudo without a password: the user has no password by construction, so an ordinary sudo
+# simply would not work. The protection here is the single key, not a password prompt.
 echo "$DEPLOY_USER ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/90-$DEPLOY_USER
 chmod 440 /etc/sudoers.d/90-$DEPLOY_USER
 visudo -cf /etc/sudoers.d/90-$DEPLOY_USER >/dev/null
 
-log "Файл подкачки $SWAP_SIZE"
+log "Swap file $SWAP_SIZE"
 if [[ ! -f /swapfile ]]; then
   fallocate -l "$SWAP_SIZE" /swapfile
   chmod 600 /swapfile
@@ -100,12 +101,12 @@ if [[ ! -f /swapfile ]]; then
   swapon /swapfile
   grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
 fi
-# Подкачка нужна как страховка от разового всплеска, а не как рабочая память:
-# Postgres, уехавший в своп, лечит симптом отказа временем ответа в секунды.
+# Swap is there as insurance against a one-off spike, not as working memory: Postgres pushed
+# into swap trades the symptom of a failure for response times of seconds.
 sysctl -qw vm.swappiness=10
 echo 'vm.swappiness=10' >/etc/sysctl.d/99-swappiness.conf
 
-log "Межсетевой экран"
+log "Firewall"
 ufw --force reset >/dev/null
 ufw default deny incoming >/dev/null
 ufw default allow outgoing >/dev/null
@@ -115,8 +116,8 @@ ufw allow 443/tcp >/dev/null
 ufw --force enable >/dev/null
 
 log "fail2ban"
-# В Ubuntu 24.04 нет /var/log/auth.log: журнал ведёт systemd. С разбором файла
-# по умолчанию jail молча не видел бы ни одной попытки входа.
+# Ubuntu 24.04 has no /var/log/auth.log: the journal is kept by systemd. With file parsing
+# by default the jail would silently not see a single login attempt.
 cat >/etc/fail2ban/jail.local <<'EOF'
 [DEFAULT]
 backend = systemd
@@ -130,14 +131,14 @@ EOF
 systemctl enable --now fail2ban >/dev/null
 systemctl restart fail2ban
 
-log "Автоматические обновления безопасности"
+log "Automatic security updates"
 cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
-# Перезагрузка ночью без спроса: контейнеры поднимаются сами (restart: unless-stopped),
-# а машина, месяцами ждущая ручного ребута ради ядра, — это ровно та ручная работа,
-# которой мы избегаем.
+# A reboot at night without asking: the containers come up by themselves (restart:
+# unless-stopped), while a machine waiting for months for a manual reboot for the sake of the
+# kernel is exactly the manual work we avoid.
 cat >/etc/apt/apt.conf.d/51unattended-upgrades-local <<'EOF'
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "04:30";
@@ -147,8 +148,8 @@ systemctl enable --now unattended-upgrades >/dev/null
 log "Docker"
 if ! command -v docker >/dev/null; then
   install -m 0755 -d /etc/apt/keyrings
-  # --batch --yes: без них gpg спрашивает про перезапись уже существующего ключа
-  # и ломается на отсутствии tty при запуске через ssh без терминала.
+  # --batch --yes: without them gpg asks about overwriting an already existing key and breaks
+  # on the missing tty when run through ssh without a terminal.
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg |
     gpg --batch --yes --dearmor -o /etc/apt/keyrings/docker.gpg
   chmod a+r /etc/apt/keyrings/docker.gpg
@@ -161,17 +162,17 @@ fi
 usermod -aG docker "$DEPLOY_USER"
 systemctl enable --now docker >/dev/null
 
-log "Вход в реестр образов"
-# Образы лежат в приватном реестре Yandex Container Registry, и машине нужно право их
-# тянуть. Пароля мы для этого не заводим: у машины есть привязанный сервисный аккаунт с
-# единственной ролью `images.puller`, а сервис метаданных выдаёт по нему короткоживущий
-# IAM-токен. Он и служит паролем — то есть на диске не лежит ни одного долгоживущего
-# секрета, и отобрать доступ можно, отвязав аккаунт от машины.
+log "Sign-in to the image registry"
+# The images live in a private Yandex Container Registry, and the machine needs the right to
+# pull them. We create no password for this: the machine has an attached service account with
+# the single role `images.puller`, and the metadata service issues a short-lived IAM token for
+# it. The token serves as the password — so not a single long-lived secret lies on disk, and
+# access can be taken away by detaching the account from the machine.
 #
-# Токен живёт около 12 часов, поэтому вход не делается один раз навсегда: `cr-login`
-# вызывается перед каждым `docker compose pull` — и выкатом, и руками. Отдельный таймер,
-# обновляющий вход по расписанию, был бы лишней движущейся частью: свежий вход прямо
-# перед обращением надёжнее регулярного обновления, которое однажды не сработает.
+# The token lives about 12 hours, so the sign-in is not done once and for all: `cr-login` is
+# called before every `docker compose pull` — both by the deploy and by hand. A separate timer
+# refreshing the sign-in on a schedule would be an extra moving part: a fresh sign-in right
+# before the request is more reliable than a regular refresh that will one day fail.
 cat >/usr/local/bin/cr-login <<'LOGIN'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -180,7 +181,7 @@ echo "$TOKEN" | docker login --username iam --password-stdin cr.yandex
 LOGIN
 chmod 755 /usr/local/bin/cr-login
 
-log "SSH: пароли и root закрываются"
+log "SSH: passwords and root are being shut off"
 cat >/etc/ssh/sshd_config.d/99-hardening.conf <<'EOF'
 PermitRootLogin no
 PasswordAuthentication no
@@ -189,21 +190,21 @@ EOF
 sshd -t
 systemctl restart ssh
 
-log "Готово"
+log "Done"
 cat <<EOF
 
-  Пользователь:   $DEPLOY_USER (sudo без пароля, вход только по ключу)
+  User:           $DEPLOY_USER (passwordless sudo, key-only login)
   Docker:         $(docker --version)
   Compose:        $(docker compose version --short)
-  Firewall:       открыты 22, 80, 443
-  fail2ban:       $(fail2ban-client status sshd 2>/dev/null | head -1 || echo 'jail sshd активен')
-  Обновления:     ставятся сами, перезагрузка в 04:30 при необходимости
+  Firewall:       22, 80, 443 open
+  fail2ban:       $(fail2ban-client status sshd 2>/dev/null | head -1 || echo 'sshd jail is active')
+  Updates:        installed automatically, reboot at 04:30 if needed
 
-  ПРОВЕРЬТЕ ВХОД, НЕ ЗАКРЫВАЯ ЭТУ СЕССИЮ, из другого окна:
+  CHECK THE LOGIN, WITHOUT CLOSING THIS SESSION, from another window:
 
       ssh $DEPLOY_USER@\$(hostname -I | awk '{print \$1}')
 
-  Вход root по SSH уже отключён. Если новый вход не работает — чините отсюда,
-  из этой сессии; закрыв её, вы потеряете доступ к машине.
+  Root login over SSH is already disabled. If the new login does not work, fix it from
+  here, from this session; if you close it, you will lose access to the machine.
 
 EOF

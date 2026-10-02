@@ -3,10 +3,10 @@ import { expect, test } from './fixtures';
 import { closeDisplayMenu, nextFrames, waitForScene, waitForStoredWork } from './helpers';
 
 /**
- * «Не видно с последней парты» — одна причина, поэтому и настройка одна: ступень
- * увеличивает весь читаемый чертёж. Здесь проверяется то, что ломается первым:
- * подписи действительно растут ступенями, и на самой крупной они по-прежнему
- * расходятся, а не садятся друг на друга и на свои точки.
+ * «Not visible from the last desk» is one cause, hence there is one setting: the step
+ * enlarges the whole readable drawing. What breaks first is checked here:
+ * the labels really grow in steps, and at the largest they still
+ * spread apart rather than sit on each other and on their points.
  */
 
 interface LabelBox {
@@ -30,7 +30,7 @@ async function chooseSize(page: Page, step: string): Promise<void> {
   await nextFrames(page, 3);
 }
 
-/** Подписи вершин: размер шрифта и место на экране, как их видит класс. */
+/** Vertex labels: font size and place on screen, as the class sees them. */
 async function vertexLabels(page: Page): Promise<LabelBox[]> {
   return page.locator('.viewport-labels [data-point-label]').evaluateAll((elements) =>
     elements
@@ -51,7 +51,7 @@ async function vertexLabels(page: Page): Promise<LabelBox[]> {
   );
 }
 
-/** Пары подписей, налезающие друг на друга: на любой ступени их быть не должно. */
+/** Pairs of labels overlapping each other: at any step there must be none. */
 function collisions(labels: LabelBox[]): string[] {
   return labels.flatMap((one, index) => labels.slice(index + 1)
     .filter((other) => one.x < other.x + other.width
@@ -61,7 +61,7 @@ function collisions(labels: LabelBox[]): string[] {
     .map((other) => `${one.name}/${other.name}`));
 }
 
-test('размер чертежа растёт ступенями, и на самой крупной подписи всё ещё расходятся', async ({ page }) => {
+test('the drawing size grows in steps, and at the largest the labels still do not collide', async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
 
@@ -69,21 +69,21 @@ test('размер чертежа растёт ступенями, и на са�
   for (const step of ['обычный', 'крупнее', 'крупно']) {
     await chooseSize(page, step);
     await expect.poll(async () => (await vertexLabels(page)).length).toBeGreaterThanOrEqual(8);
-    // Подписи расходятся сами, но не мгновенно: раскладка идёт в кадрах отрисовки.
+    // The labels spread apart by themselves, but not instantly: the layout goes in render frames.
     await expect.poll(async () => collisions(await vertexLabels(page))).toEqual([]);
     const labels = await vertexLabels(page);
     const fonts = new Set(labels.map((label) => label.font));
-    expect(fonts.size, `на ступени «${step}» подписи одного размера`).toBe(1);
+    expect(fonts.size, `at step «${step}» the labels are of one size`).toBe(1);
     sizes.push([...fonts][0]);
   }
 
   expect(sizes[1]).toBeGreaterThan(sizes[0]);
   expect(sizes[2]).toBeGreaterThan(sizes[1]);
-  // Верхняя ступень — примерно вдвое: именно этого просит последний ряд.
+  // The top step is about double: that is what the last row asks for.
   expect(sizes[2] / sizes[0]).toBeGreaterThan(1.6);
 });
 
-test('выбранный размер чертежа переживает перезагрузку', async ({ page }) => {
+test('the chosen drawing size survives a reload', async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
   await chooseSize(page, 'крупно');

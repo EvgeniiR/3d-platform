@@ -50,7 +50,7 @@ describe('a face carries the colour a teacher painted it with', () => {
     expect(again.scene.faceStyles).toEqual([{ key, color: 'blue' }]);
   });
 
-  it('«обычный» takes the paint off rather than storing another colour', () => {
+  it('“normal” takes the paint off rather than storing another colour', () => {
     const state = createInitialState();
     const key = baseKey(state);
     const painted = run(state, { type: 'set-face-color', key, color: 'green' });
@@ -168,7 +168,7 @@ describe('a face colour in the document', () => {
     expect(errorPaths(authored({ faceStyles: 'нет' }))).toEqual(['scene.faceStyles']);
     expect(errorPaths(authored({ faceStyles: ['грань'] }))).toEqual(['scene.faceStyles[0]']);
     // Fewer than three corners, an unknown point, an uncanonical order, an unknown colour,
-    // «обычный» written as a colour, and the same face twice.
+    // “normal” written as a colour, and the same face twice.
     expect(errorPaths(authored({ faceStyles: [{ key: 'A|B', color: 'red' }] }))).toEqual(['scene.faceStyles[0].key']);
     expect(errorPaths(authored({ faceStyles: [{ key: 'A|B|Z', color: 'red' }] }))).toEqual(['scene.faceStyles[0].key']);
     expect(errorPaths(authored({ faceStyles: [{ key: 'D|C|B|A', color: 'red' }] }))).toEqual(['scene.faceStyles[0].key']);

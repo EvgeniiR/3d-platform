@@ -1,9 +1,10 @@
+import { tr } from '../i18n/messages';
 /**
- * The parts of «Построить параллельные сечения через две прямые» that the coordinate method
+ * The parts of “Construct parallel sections through two lines” that the coordinate method
  * and the trace method write the same way: the decision (`parallelSectionsGate`), the names of
  * the two plane steps, the colours the two sections are drawn in, and the answer.
  *
- * The answer is method-independent — «Сечения ACD₁ и A₁BC₁ лежат в параллельных плоскостях» —
+ * The answer is method-independent — “Sections ACD₁ and A₁BC₁ lie in parallel planes” —
  * so a teacher who switches the method compares two arguments for one result. It imports
  * nothing from the solvers, so both of them can call it.
  */
@@ -35,7 +36,7 @@ export function parallelSectionsGate(input: SolveInput): ParallelSectionPair | s
   const planes = parallelSectionPlanes(input);
   if (typeof planes === 'string') return planes;
   if (!input.faces || input.faces.length === 0) {
-    return input.surfaceError ?? 'Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин';
+    return input.surfaceError ?? tr("Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин");
   }
   const [a, b] = input.slots.l1;
   const [c, d] = input.slots.l2;
@@ -44,9 +45,9 @@ export function parallelSectionsGate(input: SolveInput): ParallelSectionPair | s
   const polygons: V3[][] = [];
   for (const [given, of, to] of [[planes.alpha, first, second], [planes.beta, second, first]] as const) {
     const cut = crossSection(input.faces, given.plane);
-    if (!cut.ok) return `Сечение через ${of} ∥ ${to} не строится. ${cut.error}.`;
+    if (!cut.ok) return tr("Сечение через {{0}} ∥ {{1}} не строится. {{2}}.", [of, to, cut.error]);
     if (cut.section.kind !== 'polygon') {
-      return `Сечение через ${of} ∥ ${to} не строится. Плоскость касается многогранника ${touchedPlace(input, cut.section)}.`;
+      return tr("Сечение через {{0}} ∥ {{1}} не строится. Плоскость касается многогранника {{2}}.", [of, to, touchedPlace(input, cut.section)]);
     }
     polygons.push(cut.section.polygon);
   }
@@ -63,7 +64,7 @@ function touchedPlace(input: SolveInput, section: Exclude<SectionResult, { kind:
     if (named.every((point): point is Pt => point !== undefined)) {
       const byId = new Map(named.map((point) => [point.id, point]));
       const ids = faceRefsForDisplay(input.scene, named.map((point) => point.id));
-      return `по ребру ${ids.map((id) => displayName((byId.get(id) as Pt).name)).join('')}`;
+      return tr("по ребру {{0}}", [ids.map((id) => displayName((byId.get(id) as Pt).name)).join('')]);
     }
   }
   return contactPlace(input, section);
@@ -93,7 +94,7 @@ export function pairPlaneStep(given: GivenPlane, second: boolean): { id: string;
 export function pairPlaneTitle(given: GivenPlane, second: boolean): string {
   const [p, q] = given.through;
   const [c, d] = given.lines[0];
-  return `Плоскость ${second ? 'β' : 'α'} через ${displayName(p.name)}${displayName(q.name)} параллельно ${displayName(c.name)}${displayName(d.name)}`;
+  return tr("Плоскость {{0}} через {{1}}{{2}} параллельно {{3}}{{4}}", [second ? 'β' : 'α', displayName(p.name), displayName(q.name), displayName(c.name), displayName(d.name)]);
 }
 
 /**
@@ -117,7 +118,7 @@ export function constructedPair(
   betaLabels: readonly PolygonLabel[],
 ): { answerText: string; answerTex: string } {
   return {
-    answerText: `Сечения ${abbreviatedLabel(alphaLabels.map((label) => label.display))} и ${abbreviatedLabel(betaLabels.map((label) => label.display))} лежат в параллельных плоскостях`,
+    answerText: tr("Сечения {{0}} и {{1}} лежат в параллельных плоскостях", [abbreviatedLabel(alphaLabels.map((label) => label.display)), abbreviatedLabel(betaLabels.map((label) => label.display))]),
     answerTex: `(${abbreviatedName(alphaLabels.map((label) => label.tex))})\\parallel(${abbreviatedName(betaLabels.map((label) => label.tex))})`,
   };
 }
@@ -155,12 +156,12 @@ export function parallelPlanesStep(
   const outside = vDot(alphaNormal, vSub(c.position, a.position));
   return {
     id: 'planes-parallel',
-    title: 'Плоскости параллельны',
+    title: tr("Плоскости параллельны"),
     lines: [
       proportional ? `\\vec{n_2}=${valueInContextTex(factor, 'factor')}\\cdot\\vec{n_1}` : '\\vec{n_2}\\parallel\\vec{n_1}',
       `\\vec{n_1}\\cdot${vectorTex(a, c)}=${radToTex(outside)}\\ne 0`,
     ],
-    note: `Нормали плоскостей пропорциональны, значит, плоскости параллельны или совпадают. Точка ${displayName(c.name)} плоскости β не лежит в α: скалярное произведение не равно нулю, плоскости различны.`,
+    note: tr("Нормали плоскостей пропорциональны, значит, плоскости параллельны или совпадают. Точка {{0}} плоскости β не лежит в α: скалярное произведение не равно нулю, плоскости различны.", [displayName(c.name)]),
     cues: [alphaCue, betaCue, ...polygons],
   };
 }

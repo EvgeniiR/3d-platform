@@ -1,29 +1,29 @@
 /**
- * Выбор точки по экрану, а не по объёму.
+ * Picking a point by screen position, not by volume.
  *
- * Невидимая сфера вокруг вершины растёт вместе с фигурой, поэтому на отдалении зона
- * попадания сжималась до полутора десятков пикселей: у доски палец в неё не попадал,
- * и вместо переноса точки сцена поворачивалась. Экранный радиус от масштаба фигуры
- * не зависит и задаётся видом указателя — 10 px мыши, 20 px пальцу.
+ * The invisible sphere around a vertex grows with the figure, so at a distance the hit zone
+ * shrank to a dozen or so pixels: at the board a finger did not hit it, and instead of moving the
+ * point the scene rotated. The screen radius does not depend on the figure's scale and is set by
+ * the pointer kind — 10 px for a mouse, 20 px for a finger.
  */
 
 export interface ScreenCandidate {
   id: string;
-  /** Положение точки на экране в CSS-пикселях относительно канваса. */
+  /** The point's position on screen in CSS pixels relative to the canvas. */
   x: number;
   y: number;
-  /** Глубина в системе камеры: чем меньше, тем ближе к зрителю. */
+  /** Depth in the camera frame: the smaller, the closer to the viewer. */
   depth: number;
-  /** Закрыта ли точка телом фигуры — по обычному рейкасту. */
+  /** Whether the point is hidden by the figure's body — by an ordinary raycast. */
   occluded: boolean;
 }
 
 /**
- * Кого выбрать среди перекрывающихся зон.
+ * Whom to choose among overlapping zones.
  *
- * Порядок: сначала не закрытые телом, затем более близкие, затем более близкие
- * к указателю. Ничья разбирается по идентификатору, чтобы выбор не мигал между
- * совпавшими точками от кадра к кадру.
+ * Order: first those not hidden by the body, then the closer ones, then those closer to the
+ * pointer. A tie is broken by identifier so that the choice does not flicker between coinciding
+ * points from frame to frame.
  */
 export function choosePoint(
   candidates: readonly ScreenCandidate[],
@@ -43,7 +43,7 @@ export function choosePoint(
   return best?.candidate.id ?? null;
 }
 
-/** Глубины считаются равными в пределах этой доли: иначе выбор дрожит на ровном месте. */
+/** Depths are considered equal within this fraction: otherwise the choice jitters for no reason. */
 const DEPTH_EPSILON = 1e-3;
 
 function better(

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The parallels a figure states by its definition.
  *
@@ -104,18 +105,18 @@ export function parallelFaceIndices(templateId: string, vertexCount: number, lat
   return pairs;
 }
 
-/** Why a pair from `parallelFaceIndices` is parallel, as the words after «грани … и … параллельны». */
+/** Why a pair from `parallelFaceIndices` is parallel, as the words after “faces … and … are parallel”. */
 export function parallelFacesReason(figure: FigureReading, first: readonly number[]): string {
-  if (figure.templateId === 'cube') return 'противоположные грани куба';
-  if (figure.templateId === 'box') return 'противоположные грани прямоугольного параллелепипеда';
-  if (figure.templateId === 'parallelepiped') return 'противоположные грани параллелепипеда';
+  if (figure.templateId === 'cube') return tr("противоположные грани куба");
+  if (figure.templateId === 'box') return tr("противоположные грани прямоугольного параллелепипеда");
+  if (figure.templateId === 'parallelepiped') return tr("противоположные грани параллелепипеда");
   const base = first.every((index) => index < figure.n) || first.every((index) => index >= figure.n);
-  return base ? 'основания призмы' : 'противоположные боковые грани правильной призмы';
+  return base ? tr("основания призмы") : tr("противоположные боковые грани правильной призмы");
 }
 
 function ngonName(n: number): string {
-  const names: Record<number, string> = { 3: 'правильный треугольник', 4: 'квадрат', 6: 'правильный шестиугольник', 8: 'правильный восьмиугольник', 12: 'правильный двенадцатиугольник' };
-  return names[n] ?? `правильный ${n}-угольник`;
+  const names: Record<number, string> = { 3: tr("правильный треугольник"), 4: tr("квадрат"), 6: tr("правильный шестиугольник"), 8: tr("правильный восьмиугольник"), 12: tr("правильный двенадцатиугольник") };
+  return names[n] ?? tr("правильный {{0}}-угольник", [n]);
 }
 
 /**
@@ -130,7 +131,13 @@ function ngonName(n: number): string {
  * regular hexagon and two of its sides), and the opposite sides of the three squares of
  * a regular octahedron.
  */
-export function parallelSegmentsReason(figure: FigureReading, first: readonly [number, number], second: readonly [number, number], names: (index: number) => string): string | null {
+export interface ParallelSegmentsPremise {
+  kind: 'template-edges' | 'same-polygon' | 'lateral-edges' | 'corresponding-bases' | 'mixed-bases';
+  text: string;
+}
+
+/** Proof selection reads the premise code, never its translated wording or punctuation. */
+export function parallelSegmentsPremise(figure: FigureReading, first: readonly [number, number], second: readonly [number, number], names: (index: number) => string): ParallelSegmentsPremise | null {
   const at = figure.vertices;
   const same = (first[0] === second[0] && first[1] === second[1]) || (first[0] === second[1] && first[1] === second[0]);
   if (same || !vParallel(vSub(at[first[1]], at[first[0]]), vSub(at[second[1]], at[second[0]]))) return null;
@@ -138,21 +145,21 @@ export function parallelSegmentsReason(figure: FigureReading, first: readonly [n
   const isEdge = (segment: readonly [number, number]) => edgesOf(figure).some(([p, q]) => (p === segment[0] && q === segment[1]) || (p === segment[1] && q === segment[0]));
   if (templateId === 'cube' || templateId === 'box') {
     if (!isEdge(first) || !isEdge(second)) return null;
-    return templateId === 'cube' ? 'параллельные рёбра куба' : 'параллельные рёбра прямоугольного параллелепипеда';
+    return { kind: 'template-edges', text: templateId === 'cube' ? tr("параллельные рёбра куба") : tr("параллельные рёбра прямоугольного параллелепипеда") };
   }
   if (templateId === 'octahedron') {
     const squares = [[0, 1, 2, 3], [0, 4, 2, 5], [1, 4, 3, 5]];
     const square = squares.find((cycle) => [...first, ...second].every((index) => cycle.includes(index)));
-    return square && isEdge(first) && isEdge(second) ? `${square.map(names).join('')} — квадрат` : null;
+    return square && isEdge(first) && isEdge(second) ? { kind: 'same-polygon', text: tr("{{0}} — квадрат", [square.map(names).join('')]) } : null;
   }
   const prismLike = isPrismLike(templateId);
   if (!prismLike && !isPyramidLike(templateId)) return null;
   // The solid in the genitive and the name of its base, as the reasons word them.
-  const solid = templateId === 'parallelepiped' ? 'параллелепипеда' : 'призмы';
-  const baseName = isParallelogramBased(templateId) ? 'параллелограмм' : ngonName(n);
+  const solid = templateId === 'parallelepiped' ? tr("параллелепипеда") : tr("призмы");
+  const baseName = isParallelogramBased(templateId) ? tr("параллелограмм") : ngonName(n);
   const ring = (index: number) => (prismLike && index >= n ? 1 : 0);
   const lateral = (segment: readonly [number, number]) => prismLike && ring(segment[0]) !== ring(segment[1]);
-  if (lateral(first) || lateral(second)) return lateral(first) && lateral(second) && isEdge(first) && isEdge(second) ? `боковые рёбра ${solid}` : null;
+  if (lateral(first) || lateral(second)) return lateral(first) && lateral(second) && isEdge(first) && isEdge(second) ? { kind: 'lateral-edges', text: tr("боковые рёбра {{0}}", [solid]) } : null;
   if (!prismLike && (first.includes(n) || second.includes(n))) return null;
   // Two chords of a regular polygon numbered around it are parallel exactly when the sums
   // of their vertex numbers agree modulo n: the axis of symmetry swapping the ends of one
@@ -160,10 +167,14 @@ export function parallelSegmentsReason(figure: FigureReading, first: readonly [n
   const sum = (segment: readonly [number, number]) => ((segment[0] % n) + (segment[1] % n)) % n;
   if (sum(first) !== sum(second)) return null;
   const ringName = (segment: readonly [number, number]) => Array.from({ length: n }, (_, i) => names(i + ring(segment[0]) * n)).join('');
-  if (ring(first[0]) === ring(second[0])) return `${ringName(first)} — ${baseName}`;
+  if (ring(first[0]) === ring(second[0])) return { kind: 'same-polygon', text: `${ringName(first)} — ${baseName}` };
   const corresponding = (first[0] % n === second[0] % n && first[1] % n === second[1] % n) || (first[0] % n === second[1] % n && first[1] % n === second[0] % n);
-  if (corresponding) return `соответственные отрезки оснований ${solid}`;
-  return `${ringName(second)} — ${baseName}, а соответственные отрезки оснований ${solid} параллельны`;
+  if (corresponding) return { kind: 'corresponding-bases', text: tr("соответственные отрезки оснований {{0}}", [solid]) };
+  return { kind: 'mixed-bases', text: tr("{{0}} — {{1}}, а соответственные отрезки оснований {{2}} параллельны", [ringName(second), baseName, solid]) };
+}
+
+export function parallelSegmentsReason(figure: FigureReading, first: readonly [number, number], second: readonly [number, number], names: (index: number) => string): string | null {
+  return parallelSegmentsPremise(figure, first, second, names)?.text ?? null;
 }
 
 /** The edges of the template figure as vertex index pairs. */

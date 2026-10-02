@@ -8,7 +8,7 @@ import { LIBRARY } from '../tasks/library';
 import { applyDocumentState, createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
 
 /**
- * «Вынести на плоскость»: the drawing stands on a step's own plane for as long as that step
+ * “Show in a plane”: the drawing stands on a step's own plane for as long as that step
  * is on screen. The choice belongs to the running lesson — never to the document, the undo
  * history or a reopened lesson (D-016) — and choosing any base in the drawing's own list
  * returns to the lesson's base.
@@ -33,7 +33,7 @@ function explain(state: AppState): Solution {
   return outcome.solution;
 }
 
-/** «Куб: двугранный угол при ребре AB», every step open, the linear angle's plane on the drawing. */
+/** “Cube: dihedral angle at edge AB”, every step open, the linear angle's plane on the drawing. */
 function onStepPlane(): { state: AppState; stepId: string } {
   const task = LIBRARY.find((candidate) => candidate.id === 'cube-dihedral-abc1')!;
   const solved = run(createInitialState(), { type: 'load-library-task', task }, { type: 'solve' });

@@ -255,3 +255,22 @@ describe('what the geometric method keeps refusing', () => {
     expect(outcome).toEqual({ answered: 0, refused: 3 });
   });
 });
+
+
+it('presents rectangular face-centre edge lengths by homogeneous geometric classes', () => {
+  for (const params of [{ a: '2', b: '3', c: '4' }, { a: '1/3', b: '2', c: '5' }, { a: '4', b: '4', c: '6' }]) {
+    const built = figure('box', params), body = withPolyhedron(built.scene, [...built.centres.values()]);
+    for (const kind of ['polyhedron-kind'] as const) {
+      const result = solve(kind, { ...inputFor(body, kind, body.polyhedra[0].id), method: 'synthetic' });
+      expect(result.ok, result.ok ? '' : result.error).toBe(true); if (!result.ok) continue;
+      const lengths = result.solution.steps.filter(step => step.title.startsWith('Длины рёбер многогранника'));
+      expect(lengths.length).toBeGreaterThan(1);
+      for (const step of lengths) {
+        expect(step.lines.length).toBeLessThanOrEqual(6);
+        expect(step.title).toMatch(/— O[₀-₉]+O[₀-₉]+/);
+        const positions = new Map(result.solution.steps.map((candidate, index) => [candidate.id, index]));
+        for (const dependency of step.dependsOn ?? []) expect(positions.get(dependency)).toBeLessThan(positions.get(step.id)!);
+      }
+    }
+  }
+});

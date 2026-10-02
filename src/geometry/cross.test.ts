@@ -5,7 +5,7 @@ import { type V3, v3int, vSub } from '../math/vec3';
 import { crossLines, crossPlane } from './cross';
 import { planeFromPoints } from './section';
 
-/** Точка с координатами-выражениями: «√3» и подобное пишется как в поле ввода. */
+/** A point with expression coordinates: «√3» and the like are written as in the input field. */
 function p(x: string, y: string, z: string): V3 {
   return { x: parseExact(x), y: parseExact(y), z: parseExact(z) };
 }
@@ -14,7 +14,7 @@ function approx(v: V3): [number, number, number] {
   return [radToNumber(v.x), radToNumber(v.y), radToNumber(v.z)];
 }
 
-/** Куб с ребром 4: A(0,0,0), B(4,0,0), C(4,4,0), D(0,4,0) и верх на z = 4. */
+/** A cube with edge 4: A(0,0,0), B(4,0,0), C(4,4,0), D(0,4,0) and the top at z = 4. */
 const A = v3int(0, 0, 0);
 const B = v3int(4, 0, 0);
 const C = v3int(4, 4, 0);
@@ -23,72 +23,72 @@ const A1 = v3int(0, 0, 4);
 const B1 = v3int(4, 0, 4);
 const C1 = v3int(4, 4, 4);
 
-describe('пересечение прямых', () => {
-  it('диагонали грани пересекаются точно в её центре', () => {
+describe('intersection of lines', () => {
+  it('the diagonals of a face intersect exactly at its centre', () => {
     const result = crossLines(A, vSub(C, A), B, vSub(D, B));
     expect(result.ok).toBe(true);
     if (result.ok) expect(approx(result.at)).toEqual([2, 2, 0]);
   });
 
-  it('скрещивающиеся рёбра куба не пересекаются', () => {
-    // AB лежит в основании, C1B1 — на верхней грани и не над AB.
+  it('skew edges of a cube do not intersect', () => {
+    // AB lies in the base, C1B1 — on the top face and not above AB.
     const result = crossLines(A, vSub(B, A), C1, vSub(B1, C1));
     expect(result).toEqual({ ok: false, why: 'skew' });
   });
 
-  it('параллельные рёбра распознаются отдельно от скрещивающихся', () => {
+  it('parallel edges are recognized separately from skew ones', () => {
     expect(crossLines(A, vSub(B, A), D, vSub(C, D))).toEqual({ ok: false, why: 'parallel' });
   });
 
-  it('совпадающие прямые тоже не дают единственной точки', () => {
+  it('coinciding lines also do not give a single point', () => {
     expect(crossLines(A, vSub(B, A), B, vSub(A, B))).toEqual({ ok: false, why: 'parallel' });
   });
 
-  it('вырожденное направление не роняет вычисление', () => {
+  it('a degenerate direction does not crash the computation', () => {
     expect(crossLines(A, v3int(0, 0, 0), B, vSub(C, B))).toEqual({ ok: false, why: 'parallel' });
   });
 
-  it('пересечение продолжений: прямые встречаются за пределами отрезков', () => {
-    // AB вдоль оси x и прямая через (6, 2, 0) вниз по y — встречаются в (6, 0, 0),
-    // то есть за концом B.
+  it('intersection of continuations: the lines meet outside the segments', () => {
+    // AB along the x axis and a line through (6, 2, 0) down along y — they meet at (6, 0, 0),
+    // that is, beyond the end B.
     const result = crossLines(A, vSub(B, A), v3int(6, 2, 0), v3int(0, -1, 0));
     expect(result.ok).toBe(true);
     if (result.ok) expect(approx(result.at)).toEqual([6, 0, 0]);
   });
 
-  it('точность держится на координатах с корнями', () => {
-    // Диагонали ромба с вершинами (±√3, 0) и (0, ±1) пересекаются ровно в начале.
+  it('exactness holds on coordinates with roots', () => {
+    // The diagonals of a rhombus with vertices (±√3, 0) and (0, ±1) intersect exactly at the origin.
     const result = crossLines(p('-√3', '0', '0'), p('2√3', '0', '0'), p('0', '-1', '0'), p('0', '2', '0'));
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // Ровно ноль, а не «почти»: точная арифметика сравнивает с нулём без epsilon.
+      // Exactly zero, not "almost": exact arithmetic compares with zero without epsilon.
       expect(approx(result.at)).toEqual([0, 0, 0]);
     }
   });
 });
 
-describe('пересечение прямой с плоскостью', () => {
+describe('intersection of a line with a plane', () => {
   const base = planeFromPoints(A, B, C);
 
-  it('боковое ребро встречает плоскость основания в своей нижней вершине', () => {
+  it('a lateral edge meets the base plane at its lower vertex', () => {
     const result = crossPlane(A1, vSub(A, A1), base!);
     expect(result.ok).toBe(true);
     if (result.ok) expect(approx(result.at)).toEqual([0, 0, 0]);
   });
 
-  it('наклонная прямая встречает плоскость основания за пределами куба', () => {
-    // Из точки над кубом вниз и вбок: пересечение оказывается вне грани, и это законно —
-    // именно так продолжают прямую при построении сечения.
+  it('an oblique line meets the base plane outside the cube', () => {
+    // From a point above the cube down and sideways: the intersection falls outside the face, and
+    // that is legitimate — this is exactly how a line is continued when constructing a section.
     const result = crossPlane(v3int(2, 2, 4), v3int(1, 0, -1), base!);
     expect(result.ok).toBe(true);
     if (result.ok) expect(approx(result.at)).toEqual([6, 2, 0]);
   });
 
-  it('прямая, параллельная плоскости, пересечения не даёт', () => {
+  it('a line parallel to the plane gives no intersection', () => {
     expect(crossPlane(A1, vSub(B1, A1), base!)).toEqual({ ok: false, why: 'parallel' });
   });
 
-  it('прямая внутри плоскости тоже считается параллельной: точка не одна', () => {
+  it('a line inside the plane also counts as parallel: the point is not unique', () => {
     expect(crossPlane(A, vSub(B, A), base!)).toEqual({ ok: false, why: 'parallel' });
   });
 });

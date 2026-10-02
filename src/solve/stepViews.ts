@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * Where each step of a solution is looked at from — `SolutionStep.view`.
  *
@@ -78,12 +79,12 @@ export function lookAcross(direction: V3, along: string, through: V3, name: { fu
 
 /** The plane of a face, for the trace method's steps that each stand on one face. */
 export function faceView(normal: V3, faceName: string, corner: V3): StepView {
-  return lookAcross(normal, `на плоскость грани ${faceName}`, corner, { full: `грань ${faceName}`, short: faceName });
+  return lookAcross(normal, tr("на плоскость грани {{0}}", [faceName]), corner, { full: tr("грань {{0}}", [faceName]), short: faceName });
 }
 
-/** How the base list of the flat drawing names a step's plane: «шаг 4 · ∠ при AB». */
+/** How the base list of the flat drawing names a step's plane: “step 4 · ∠ at AB”. */
 export function stepPlaneLabel(number: number, plane: StepPlane): string {
-  return `шаг ${number} · ${plane.short}`;
+  return tr("шаг {{0}} · {{1}}", [number, plane.short]);
 }
 
 // ─────────────────────────────── exact predicates ───────────────────────────────
@@ -149,7 +150,7 @@ function angleVertex(cues: readonly Cue[], d: V3): V3 | null {
 
 /**
  * Where the step draws a figure lying in the plane through `a` with normal `n`: a polygon
- * in it, two non-parallel strokes in it, or a circle in it.
+ * in it, two non-parallel strokes meeting at an endpoint, or a circle in it.
  */
 function figureInPlane(cues: readonly Cue[], a: V3, n: V3): V3 | null {
   for (const cue of cues) {
@@ -158,7 +159,8 @@ function figureInPlane(cues: readonly Cue[], a: V3, n: V3): V3 | null {
   }
   const lying = strokes(cues).filter(([from, to]) => inPlane(from, a, n) && inPlane(to, a, n));
   for (const [index, [from, to]] of lying.entries()) {
-    if (lying.slice(index + 1).some(([p, q]) => !parallel(vSub(to, from), vSub(q, p)))) return from;
+    if (lying.slice(index + 1).some(([p, q]) => (vEq(from, p) || vEq(from, q) || vEq(to, p) || vEq(to, q))
+      && !parallel(vSub(to, from), vSub(q, p)))) return from;
   }
   return null;
 }
@@ -246,13 +248,13 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>, planes: Readon
     case 'dihedral-edge': {
       const [m, n] = slots.edge;
       const edge = lineName(slots.edge);
-      return angleSituation(vSub(n.position, m.position), `вдоль ребра ${edge}`, { full: `линейный угол при ребре ${edge}`, short: `∠ при ${edge}` }, m.position);
+      return angleSituation(vSub(n.position, m.position), tr("вдоль ребра {{0}}", [edge]), { full: tr("линейный угол при ребре {{0}}", [edge]), short: tr("∠ при {{0}}", [edge]) }, m.position);
     }
     case 'angle-planes': {
       // The linear angle stands across the line both planes share; its direction is the
       // cross product of their normals, whichever points name that line in a proof.
       const short = `∠(${lineName(slots.plane1)}, ${lineName(slots.plane2)})`;
-      return angleSituation(vCross(normalOf(slots.plane1), normalOf(slots.plane2)), 'вдоль линии пересечения плоскостей', { full: 'линейный угол между плоскостями', short }, commonPoint(slots.plane1, slots.plane2));
+      return angleSituation(vCross(normalOf(slots.plane1), normalOf(slots.plane2)), tr("вдоль линии пересечения плоскостей"), { full: tr("линейный угол между плоскостями"), short }, commonPoint(slots.plane1, slots.plane2));
     }
     case 'angle-lines': {
       const [a1, a2] = slots.l1;
@@ -261,14 +263,14 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>, planes: Readon
       const second = lineName(slots.l2);
       // Across both directions: carried to a common point, the lines span a plane
       // perpendicular to this, and the angle between them is seen in true size.
-      return angleSituation(vCross(vSub(a2.position, a1.position), vSub(b2.position, b1.position)), `перпендикулярно прямым ${first} и ${second}`, { full: `угол между прямыми ${first} и ${second}`, short: `∠(${first}, ${second})` }, null);
+      return angleSituation(vCross(vSub(a2.position, a1.position), vSub(b2.position, b1.position)), tr("перпендикулярно прямым {{0}} и {{1}}", [first, second]), { full: tr("угол между прямыми {{0}} и {{1}}", [first, second]), short: `∠(${first}, ${second})` }, null);
     }
     case 'angle-line-plane': {
       const [a1, a2] = slots.line;
       const line = lineName(slots.line);
       // Across the line and the normal: the plane is seen edge-on, and the line with its
       // projection — both in the plane of the line and the normal — in true size.
-      return angleSituation(vCross(vSub(a2.position, a1.position), normalOf(slots.plane)), `перпендикулярно прямой ${line} и её проекции`, { full: `угол между прямой ${line} и её проекцией`, short: `∠(${line}, ${lineName(slots.plane)})` }, meetingPoint(slots.line, slots.plane));
+      return angleSituation(vCross(vSub(a2.position, a1.position), normalOf(slots.plane)), tr("перпендикулярно прямой {{0}} и её проекции", [line]), { full: tr("угол между прямой {{0}} и её проекцией", [line]), short: `∠(${line}, ${lineName(slots.plane)})` }, meetingPoint(slots.line, slots.plane));
     }
     case 'segment-plane-ratio':
     case 'segment-plane-length': {
@@ -283,7 +285,7 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>, planes: Readon
       return skewSituation(slots.l1, slots.l2);
     case 'triangle-area': {
       const name = lineName(slots.tri);
-      return planeSituation(slots.tri, `на плоскость ${name}`, { full: `треугольник ${name}`, short: name });
+      return planeSituation(slots.tri, tr("на плоскость {{0}}", [name]), { full: tr("треугольник {{0}}", [name]), short: name });
     }
     case 'section':
     case 'section-kind':
@@ -293,7 +295,9 @@ function situationOf(kind: TaskKind, slots: Record<string, Pt[]>, planes: Readon
       const given = planes.plane;
       if (!given) return null;
       const name = given.name.display;
-      return planeSituationOf(given.plane.point, given.plane.normal, `на секущую плоскость ${name}`, { full: 'сечение', short: name });
+      // Parallelism notation stays complete while spaces need no room in the base list.
+      const short = given.form === 'points' ? name : name.replace(/\s+/g, '');
+      return planeSituationOf(given.plane.point, given.plane.normal, tr("на секущую плоскость {{0}}", [name]), { full: tr("сечение"), short });
     }
     // The equation of a plane, volumes and surface areas have no view that carries their
     // school picture: the whole figure is the subject, and any side of it will do.
@@ -320,7 +324,7 @@ function segmentPlaneSituation(from: V3, to: V3, given: GivenPlane): Situation |
   const t = radIsZero(slope) ? null : radDiv(vDot(n, vSub(given.plane.point, from)), slope);
   // A line parallel to the plane never meets it (`solve` refuses that); aim at the segment's start.
   const aim = t ? vAdd(from, vScale(u, t)) : from;
-  const view = lookAlong(d, `вдоль плоскости ${given.name.display}`, aim);
+  const view = lookAlong(d, tr("вдоль плоскости {{0}}", [given.name.display]), aim);
   return {
     viewOf(cues) {
       const shows = strokes(cues).some(([p, q]) => onLine(p, from, u) && onLine(q, from, u));
@@ -350,7 +354,7 @@ function pointPlaneSituation(point: Pt, plane: readonly Pt[]): Situation | null 
   // Aimed at the foot of the perpendicular: the camera stands in the plane, which is then a
   // line, with the foot at the centre of the picture.
   const foot = footOnPlane(point.position, { point: plane[0].position, normal: n }) ?? plane[0].position;
-  const view = lookAlong(direction, `вдоль плоскости ${lineName(plane)}`, foot);
+  const view = lookAlong(direction, tr("вдоль плоскости {{0}}", [lineName(plane)]), foot);
   return {
     viewOf(cues) {
       // The step draws the perpendicular itself: a stroke from the point along the normal.
@@ -365,7 +369,7 @@ function pointLineSituation(point: Pt, line: readonly Pt[]): Situation | null {
   const [a, b] = line.map((p) => p.position);
   const d = vSub(b, a);
   if (vIsZero(d)) return null;
-  const view = lookAlong(d, `вдоль прямой ${lineName(line)}`, a);
+  const view = lookAlong(d, tr("вдоль прямой {{0}}", [lineName(line)]), a);
   return {
     viewOf(cues) {
       const shows = strokes(cues).some(([from, to]) => {
@@ -388,7 +392,7 @@ function skewSituation(first: readonly Pt[], second: readonly Pt[]): Situation |
   const b = vSub(b2, b1);
   if (vIsZero(a) || vIsZero(b)) return null;
   const across = vCross(a, b);
-  const view = lookAlong(a, `вдоль прямой ${lineName(first)}`, a1);
+  const view = lookAlong(a, tr("вдоль прямой {{0}}", [lineName(first)]), a1);
   return {
     viewOf(cues) {
       const shows = strokes(cues).some(([from, to]) => {

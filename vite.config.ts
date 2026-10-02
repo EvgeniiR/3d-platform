@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto';
 const buildId = randomUUID();
 
 /**
- * Сборка производится в один автономный index.html: его можно положить на флешку
- * или в папку школьного компьютера и открыть двойным кликом — без интернета,
- * сервера и установки чего-либо.
+ * The build produces one self-contained index.html: it can be put on a flash drive or into a
+ * folder on a school computer and opened with a double click — without the internet, a
+ * server or installing anything.
  */
 export default defineConfig({
   base: './',
@@ -20,8 +20,8 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ buildId }) });
     },
   }],
-  // Лицензионные комментарии three.js и KaTeX в готовой странице не нужны:
-  // это лишние байты и лишние подсказки о начинке.
+  // The license comments of three.js and KaTeX are not needed in the finished page:
+  // they are extra bytes and extra hints about what is inside.
   esbuild: { legalComments: 'none' },
   build: {
     target: 'es2022',

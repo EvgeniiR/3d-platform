@@ -10,17 +10,17 @@ import { hiddenOnOwnSurface, solidCircles, solidSilhouette, sphereEquator, type 
 import type { Eye, Vec } from './vec';
 
 /**
- * Свойства чертежа и щелчка, проверенные перебором, а не одним удачным случаем.
+ * Properties of the drawing and of the click, checked by sweeping rather than by one lucky case.
  *
- * Ошибки, которые здесь ловятся, найдены руками в базовых сценариях: рваный пунктир
- * экватора при вращении шара и десятичные доли щелчка по круглой поверхности, из-за
- * которых координата превращалась в дробь на десяток цифр. Ни один пример-одиночка их не
- * показывал: первая живёт в непрерывном параметре (угол взгляда), вторая — в области
- * значений (любое место поверхности, кроме тех, что я проверил). Поэтому проверяется не
- * пример, а свойство, и сразу на сетке.
+ * The defects caught here were found by hand in the basic scenarios: the ragged dashing of
+ * the equator while a sphere rotates, and the decimal fractions of a click on a round surface,
+ * because of which a coordinate turned into a fraction of a dozen digits. No single example
+ * showed them: the first lives in a continuous parameter (the viewing angle), the second — in
+ * a range of values (any place on the surface other than those I checked). So the property
+ * is checked, not an example, and immediately on a grid.
  */
 
-/** Направления взгляда по сфере: широта и долгота с шагом, включая полюса и горизонт. */
+/** Viewing directions over a sphere: latitude and longitude with a step, including the poles and the horizon. */
 function eyeDirections(): { name: string; eye: Eye }[] {
   const eyes: { name: string; eye: Eye }[] = [];
   for (let latitude = -90; latitude <= 90; latitude += 15) {
@@ -32,9 +32,9 @@ function eyeDirections(): { name: string; eye: Eye }[] {
         20 * Math.cos(phi) * Math.sin(theta),
         20 * Math.sin(phi),
       ];
-      eyes.push({ name: `точка ${latitude}°/${longitude}°`, eye: { kind: 'point', at } });
+      eyes.push({ name: `point ${latitude}°/${longitude}°`, eye: { kind: 'point', at } });
       eyes.push({
-        name: `параллельный ${latitude}°/${longitude}°`,
+        name: `parallel ${latitude}°/${longitude}°`,
         eye: { kind: 'parallel', direction: [-at[0], -at[1], -at[2]] },
       });
     }
@@ -46,7 +46,7 @@ const sphere: Solid = { kind: 'sphere', center: [0, 0, 0], radius: 3 };
 const cylinder: Solid = { kind: 'cylinder', base: [0, 0, 0], top: [0, 0, 5], radius: 2 };
 const cone: Solid = { kind: 'cone', base: [0, 0, 0], apex: [0, 0, 5], radius: 2 };
 
-/** Как чертёж делит окружность тела на видимые и скрытые куски. */
+/** How the drawing divides a solid's circle into visible and hidden pieces. */
 function splitCircle(solid: Solid, eye: Eye, circle: { center: Vec; normal: Vec; radius: number }) {
   let visible = 0;
   let hidden = 0;
@@ -58,91 +58,92 @@ function splitCircle(solid: Solid, eye: Eye, circle: { center: Vec; normal: Vec;
   return { visible, hidden };
 }
 
-describe('очерк круглого тела с любой стороны', () => {
-  it('нарисованный экватор шара всегда показан хотя бы наполовину', () => {
-    // Пунктир поверх сплошного очерка — это и был симптом: экватор объявлялся закрытым
-    // целиком. Либо он не рисуется вовсе, либо у него есть видимая часть.
+describe('the outline of a round solid from any side', () => {
+  it('the drawn equator of a sphere is always shown at least by half', () => {
+    // Dashes over a solid outline were the very symptom: the equator was declared hidden
+    // entirely. Either it is not drawn at all, or it has a visible part.
     for (const { name, eye } of eyeDirections()) {
       const equator = sphereEquator(sphere, eye);
       if (!equator) continue;
       const { visible, hidden } = splitCircle(sphere, eye, equator);
-      expect(visible, `экватор без видимой части: ${name}`).toBeGreaterThan(0);
-      expect(hidden, `экватор без скрытой части: ${name}`).toBeGreaterThan(0);
+      expect(visible, `equator without a visible part: ${name}`).toBeGreaterThan(0);
+      expect(hidden, `equator without a hidden part: ${name}`).toBeGreaterThan(0);
     }
   });
 
-  it('силуэт шара есть с любой стороны и рисуется сплошным', () => {
+  it('the sphere silhouette is there from any side and is drawn solid', () => {
     for (const { name, eye } of eyeDirections()) {
       const outline = solidSilhouette(sphere, eye);
-      expect(outline.circles, `нет очерка: ${name}`).toHaveLength(1);
+      expect(outline.circles, `no outline: ${name}`).toHaveLength(1);
       const { hidden } = splitCircle(sphere, eye, outline.circles[0]);
-      expect(hidden, `очерк ушёл в пунктир: ${name}`).toBe(0);
+      expect(hidden, `outline went dashed: ${name}`).toBe(0);
     }
   });
 
-  it('у цилиндра и конуса очерк не исчезает и не становится пунктиром целиком', () => {
+  it('the outline of a cylinder and a cone neither vanishes nor becomes entirely dashed', () => {
     for (const solid of [cylinder, cone]) {
       for (const { name, eye } of eyeDirections()) {
         const outline = solidSilhouette(solid, eye);
         const circles = solidCircles(solid);
-        expect(circles.length, `нет окружностей: ${name}`).toBeGreaterThan(0);
+        expect(circles.length, `no circles: ${name}`).toBeGreaterThan(0);
         /*
-         * Образующие силуэта есть не всегда, и это правда геометрии: снизу у конуса
-         * боковая поверхность целиком за основанием, а вдоль оси тело видно кругом, и его
-         * границей служат сами основания. Требование к чертежу другое и оно обязательное:
-         * что-то сплошное на нём остаться должно — иначе тело потеряло границу.
+         * The silhouette generatrices are not always there, and this is the truth of the geometry:
+         * from below the lateral surface of a cone is entirely behind the base, and along the axis
+         * the solid is seen as a circle whose boundary is the bases themselves. The requirement on
+         * the drawing is different and mandatory: something solid must remain on it — otherwise
+         * the solid has lost its boundary.
          */
         const shownCircles = circles.reduce(
           (total, circle) => total + splitCircle(solid, eye, circle).visible,
           0,
         );
-        expect(outline.segments.length + shownCircles, `тело без видимой границы: ${name}`)
+        expect(outline.segments.length + shownCircles, `solid without a visible boundary: ${name}`)
           .toBeGreaterThan(0);
       }
     }
   });
 });
 
-describe('окружности оснований при взгляде вдоль оси', () => {
-  it('окружность основания либо видна целиком, либо закрыта целиком — но не рвётся', () => {
-    // Отсюда очерк приходил рваным: точка окружности лежит на ребре между основанием и
-    // боком, и общая проверка заслонения на ней вырождалась — половина дуг случайно
-    // объявлялась закрытой. Ответ здесь один на всю окружность, и он проверяется.
+describe('base circles when looking along the axis', () => {
+  it('a base circle is either entirely visible or entirely hidden — but never torn', () => {
+    // This is where the outline came out ragged: a point of the circle lies on the edge between
+    // the base and the lateral surface, and the general occlusion test degenerated on it — half of
+    // the arcs were randomly declared hidden. Here there is one answer for the whole circle, and it is checked.
     const above: Eye = { kind: 'point', at: [0, 0, 40] };
     const below: Eye = { kind: 'point', at: [0, 0, -40] };
     const whole = (solid: Solid, eye: Eye, circle: { center: Vec; normal: Vec; radius: number }) => {
       const { visible, hidden } = splitCircle(solid, eye, circle);
-      expect(visible === 0 || hidden === 0, 'окружность порвана на видимые и скрытые куски').toBe(true);
+      expect(visible === 0 || hidden === 0, 'the circle is torn into visible and hidden pieces').toBe(true);
       return visible > 0;
     };
 
     const [cylinderBase, cylinderTop] = solidCircles(cylinder);
-    // Своё же тело стоит между глазом и дальним основанием, а ближнее смотрит прямо в глаз.
-    expect(whole(cylinder, above, cylinderBase), 'низ цилиндра сверху').toBe(false);
-    expect(whole(cylinder, below, cylinderBase), 'низ цилиндра снизу').toBe(true);
-    expect(whole(cylinder, above, cylinderTop), 'верх цилиндра сверху').toBe(true);
-    expect(whole(cylinder, below, cylinderTop), 'верх цилиндра снизу').toBe(false);
+    // The solid itself stands between the eye and the far base, and the near one looks straight at the eye.
+    expect(whole(cylinder, above, cylinderBase), 'cylinder bottom from above').toBe(false);
+    expect(whole(cylinder, below, cylinderBase), 'cylinder bottom from below').toBe(true);
+    expect(whole(cylinder, above, cylinderTop), 'cylinder top from above').toBe(true);
+    expect(whole(cylinder, below, cylinderTop), 'cylinder top from below').toBe(false);
 
-    // Конус сужается кверху и собственное основание ниоткуда не закрывает: сверху его
-    // окружность видна целиком — ровно та сплошная линия, которая приходила рваной.
+    // A cone narrows upward and hides its own base from nowhere: from above its circle is
+    // visible entirely — exactly the solid line that used to come out ragged.
     const [coneBase] = solidCircles(cone);
-    expect(whole(cone, above, coneBase), 'основание конуса сверху').toBe(true);
-    expect(whole(cone, below, coneBase), 'основание конуса снизу').toBe(true);
+    expect(whole(cone, above, coneBase), 'cone base from above').toBe(true);
+    expect(whole(cone, below, coneBase), 'cone base from below').toBe(true);
   });
 
-  it('сбоку у каждой окружности основания есть и видимая, и скрытая половина', () => {
+  it('from the side every base circle has both a visible and a hidden half', () => {
     for (const solid of [cylinder, cone]) {
       const eye: Eye = { kind: 'point', at: [0, -30, 2] };
       for (const circle of solidCircles(solid)) {
         const { visible, hidden } = splitCircle(solid, eye, circle);
-        expect(visible, 'нет видимой половины').toBeGreaterThan(0);
-        expect(hidden, 'нет скрытой половины').toBeGreaterThan(0);
+        expect(visible, 'no visible half').toBeGreaterThan(0);
+        expect(hidden, 'no hidden half').toBeGreaterThan(0);
       }
     }
   });
 });
 
-describe('щелчок по поверхности круглого тела', () => {
+describe('a click on the surface of a round solid', () => {
   /**
    * A two-radical radius is a supported model value: `BodyRadius` may come from a point
    * distance or a face circle. Angle coordinates on such a body can be twice as long,
@@ -162,7 +163,7 @@ describe('щелчок по поверхности круглого тела', (
     { name: 'sphere of radius (sqrt(2)+sqrt(3))/2', geometry: { kind: 'sphere', center: v3int(0, 0, 0), radiusSq: radicalRadiusSq }, label: 64 },
   ];
 
-  /** Точки попадания луча по поверхности: сетка направлений от центра тела. */
+  /** Ray hit points on the surface: a grid of directions from the centre of the solid. */
   function hits(geometry: BodyGeometry): [number, number, number][] {
     const center = geometry.kind === 'sphere' ? geometry.center : geometry.base;
     const at = vApprox(center);
@@ -182,7 +183,7 @@ describe('щелчок по поверхности круглого тела', (
     return spots;
   }
 
-  it('даёт точку на самой поверхности, и её координаты читаются', () => {
+  it('gives a point on the surface itself, and its coordinates are readable', () => {
     for (const { name, geometry, label } of bodies) {
       for (const hit of hits(geometry)) {
         const def = bodyClickToPointDef('body-1', geometry, hit);
@@ -201,7 +202,7 @@ describe('щелчок по поверхности круглого тела', (
     }
   });
 
-  it('привязка устойчива: щелчок по уже поставленной точке не сдвигает её', () => {
+  it('snapping is stable: a click on an already placed point does not move it', () => {
     for (const { name, geometry } of bodies) {
       for (const hit of hits(geometry)) {
         const def = bodyClickToPointDef('body-1', geometry, hit);

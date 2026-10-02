@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /** Work identity and durability of exactly the open document revision. */
 import type { DocumentDurability } from './repository';
 
@@ -32,7 +33,7 @@ export interface SaveInput {
  * and the difference between the two is a defect that was real. A debounced write of the
  * previous document landed after the newly opened task had already been stored, put the
  * old work back into the draft, and never rearmed — nothing had changed for a watcher of
- * revisions. The board then said «сохраняем на устройстве…» for as long as it was left
+ * revisions. The board then said “saving on this device…” for as long as it was left
  * alone, and a reload brought back the board the teacher had just left.
  */
 export function workKey(work: { documentId: string; revision: number }): string {
@@ -47,19 +48,19 @@ export function describeSaveState(input: SaveInput): SaveView {
     && input.durability.revision === revision && input.durability.kind === expectedKind
     ? input.durability : null;
   const namedSaved = expectedKind === 'scene' && durability !== null;
-  const label = namedSaved ? 'Сохранено в библиотеке'
-    : namedRevision === null ? 'Черновик'
-      : namedRevision !== revision ? 'Изменения в черновике' : 'Сохранение сцены';
+  const label = namedSaved ? tr("Сохранено в библиотеке")
+    : namedRevision === null ? tr("Черновик")
+      : namedRevision !== revision ? tr("Изменения в черновике") : tr("Сохранение сцены");
   const base: SaveView = { label, detail: '', tone: 'normal', issue: null, offerExport: false, retryable: false, namedSaved, offerAccount: false, offerSave: false };
-  if (local === 'unavailable') return { ...base, detail: 'не записано на устройстве', tone: 'danger',
-    issue: 'Автосохранение недоступно. Экспортируйте задачу файлом, чтобы не потерять работу.', offerExport: true };
-  if (!durability) return { ...base, detail: 'сохраняем на устройстве…' };
-  if (durability.location === 'device') return { ...base, detail: 'на устройстве' };
+  if (local === 'unavailable') return { ...base, detail: tr("не записано на устройстве"), tone: 'danger',
+    issue: tr("Автосохранение недоступно. Экспортируйте задачу файлом, чтобы не потерять работу."), offerExport: true };
+  if (!durability) return { ...base, detail: tr("сохраняем на устройстве…") };
+  if (durability.location === 'device') return { ...base, detail: tr("на устройстве") };
   if (durability.location === 'queued') return queued
-    ? { ...base, detail: 'на устройстве · ждёт сеть', tone: 'warn' }
-    : { ...base, detail: 'на устройстве', tone: 'warn', offerSave: true,
-      issue: 'В облако не отправлено. Эта версия не стоит в очереди и сама в облако не уедет: сохраните задачу заново.' };
-  if (durability.location === 'failed') return { ...base, detail: 'на устройстве · ошибка облака', tone: 'danger',
-    issue: `Не удалось сохранить в облаке. ${durability.error ?? 'Облако не ответило.'}${queued ? '' : ' Откройте «Не отправлено в облако» в аккаунте, чтобы отправить эту версию заново.'}`, retryable: queued, offerAccount: !queued };
-  return { ...base, detail: 'в облаке' };
+    ? { ...base, detail: tr("на устройстве · ждёт сеть"), tone: 'warn' }
+    : { ...base, detail: tr("на устройстве"), tone: 'warn', offerSave: true,
+      issue: tr("В облако не отправлено. Эта версия не стоит в очереди и сама в облако не уедет: сохраните задачу заново.") };
+  if (durability.location === 'failed') return { ...base, detail: tr("на устройстве · ошибка облака"), tone: 'danger',
+    issue: tr("Не удалось сохранить в облаке. {{0}}{{1}}", [durability.error ?? tr("Облако не ответило."), queued ? '' : tr(" Откройте «Не отправлено в облако» в аккаунте, чтобы отправить эту версию заново.")]), retryable: queued, offerAccount: !queued };
+  return { ...base, detail: tr("в облаке") };
 }

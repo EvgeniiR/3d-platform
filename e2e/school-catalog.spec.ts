@@ -119,7 +119,7 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 },
   });
 }
 
-test('the «Дополнение 1» collection lists its tasks and opens one on the board', async ({ page }) => {
+test('the “Supplement 1” collection lists its tasks and opens one on the board', async ({ page }) => {
   const dialog = await openSchoolBook(page);
   const railItem = dialog.locator('.tasks-rail__item').filter({ hasText: 'Дополнение 1' });
   await expect(railItem).toBeVisible();

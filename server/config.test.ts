@@ -8,7 +8,7 @@ const COMPLETE = {
 };
 
 describe('loadConfig', () => {
-  it('заполняет разумные умолчания при полном обязательном наборе', () => {
+  it('fills in reasonable defaults for a complete required set', () => {
     const config = loadConfig({ ...COMPLETE });
     expect(config).toEqual({
       nodeEnv: 'development',
@@ -19,7 +19,7 @@ describe('loadConfig', () => {
       publicOrigin: COMPLETE.PUBLIC_ORIGIN,
       adminEmail: null,
       geoDatabase: null,
-      // Почта не задана — письма уйдут в журнал; на боевой машине так быть не должно.
+      // Mail is not configured — letters will go to the log; that must not be the case on a production machine.
       mail: null,
     });
   });
@@ -34,24 +34,24 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...COMPLETE, GEOIP_DATABASE: '  ' }).geoDatabase).toBeNull();
   });
 
-  it('падает сразу и называет все недостающие переменные разом', () => {
-    // Правка окружения не должна превращаться в цикл «запустил — узнал про следующую».
-    expect(() => loadConfig({})).toThrow(/DATABASE_URL не задана[\s\S]*PUBLIC_ORIGIN не задана/);
+  it('fails at once and names all the missing variables together', () => {
+    // Fixing the environment must not turn into a loop of "started it — learned about the next one".
+    expect(() => loadConfig({})).toThrow(/DATABASE_URL is not set[\s\S]*PUBLIC_ORIGIN is not set/);
   });
 
-  it('не принимает пустую строку за заданную переменную', () => {
-    expect(() => loadConfig({ ...COMPLETE, DATABASE_URL: '   ' })).toThrow(/DATABASE_URL не задана/);
+  it('does not accept an empty string as a set variable', () => {
+    expect(() => loadConfig({ ...COMPLETE, DATABASE_URL: '   ' })).toThrow(/DATABASE_URL is not set/);
   });
 
-  it('требует, чтобы PUBLIC_ORIGIN был origin, а не адресом страницы', () => {
+  it('requires PUBLIC_ORIGIN to be an origin and not a page address', () => {
     for (const value of ['example.org', 'https://example.org/', 'https://example.org/app', 'ftp://example.org']) {
       expect(() => loadConfig({ ...COMPLETE, PUBLIC_ORIGIN: value })).toThrow(/PUBLIC_ORIGIN/);
     }
   });
 
-  it('отвергает непригодный порт и неизвестный уровень журнала', () => {
+  it('rejects an unusable port and an unknown log level', () => {
     expect(() => loadConfig({ ...COMPLETE, PORT: '0' })).toThrow(/PORT/);
-    expect(() => loadConfig({ ...COMPLETE, PORT: 'восемь' })).toThrow(/PORT/);
-    expect(() => loadConfig({ ...COMPLETE, LOG_LEVEL: 'подробно' })).toThrow(/LOG_LEVEL/);
+    expect(() => loadConfig({ ...COMPLETE, PORT: 'eight' })).toThrow(/PORT/);
+    expect(() => loadConfig({ ...COMPLETE, LOG_LEVEL: 'verbose' })).toThrow(/LOG_LEVEL/);
   });
 });

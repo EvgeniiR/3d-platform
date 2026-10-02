@@ -224,20 +224,22 @@ export function occludedBySolid(solid: Solid, eye: Eye, at: Vec): boolean {
 }
 
 /**
- * Точка **собственной** поверхности тела: видна она или закрыта этим же телом.
+ * A point of the solid's **own** surface: whether it is visible or hidden by the same solid.
  *
- * Для шара общая проверка заслонения здесь вырождена: луч из глаза касается сферы ровно
- * в этой точке, и с какой стороны он прошёл, решает округление. При взгляде вдоль оси
- * экватора касательным становится сразу весь экватор — и он целиком объявлялся закрытым,
- * так что пунктир ложился поверх сплошного очерка, а сплошного не оставалось вовсе.
+ * For a sphere the general occlusion test is degenerate here: the ray from the eye touches
+ * the sphere exactly at this point, and which side it passed on is decided by rounding. When
+ * looking along the equator's axis the whole equator becomes tangent at once — and it used to
+ * be declared hidden entirely, so the dashes lay over the solid outline and no solid line
+ * was left at all.
  *
- * Знак нормали отвечает на тот же вопрос точно: точка передней полусферы видна, задней —
- * закрыта, а там, где нормаль перпендикулярна взгляду, точка принадлежит силуэту и
- * считается видимой. Последнее не уступка допуску, а суть дела: силуэт — это очерк тела,
- * и рисуют его сплошной линией.
+ * The sign of the normal answers the same question exactly: a point of the front hemisphere
+ * is visible, of the back one hidden, and where the normal is perpendicular to the line of
+ * sight the point belongs to the silhouette and counts as visible. The latter is not a
+ * concession to a tolerance but the essence of the matter: the silhouette is the outline of
+ * the solid, and it is drawn with a solid line.
  *
- * У цилиндра и конуса своя поверхность так не вырождается — окружность основания лежит в
- * плоскости, а не на кривизне, — и для них остаётся общая проверка.
+ * For a cylinder and a cone the own surface does not degenerate this way — the base circle
+ * lies in a plane, not on a curvature — and the general test remains for them.
  */
 export function hiddenOnOwnSurface(solid: Solid, eye: Eye, at: Vec): boolean {
   const toEye = eye.kind === 'point' ? sub(eye.at, at) : scale(unit(eye.direction) ?? [0, 0, 0], -1);
@@ -245,9 +247,9 @@ export function hiddenOnOwnSurface(solid: Solid, eye: Eye, at: Vec): boolean {
   if (distance < EPS) return false;
   const faces = ownSurfaceNormals(solid, at);
   if (faces.length === 0) return occludedBySolid(solid, eye, at);
-  // Точка выпуклого тела видна, если к глазу повёрнута хоть одна поверхность, которой она
-  // принадлежит. У точки окружности основания их две — само основание и бок, — и на ребре
-  // между ними обычная проверка заслонения вырождается ровно так же, как на сфере.
+  // A point of a convex solid is visible if at least one surface it belongs to faces the eye.
+  // A point of a base circle has two — the base itself and the lateral surface — and on the edge
+  // between them the ordinary occlusion test degenerates exactly as on a sphere.
   return !faces.some((normal) => {
     const outward = length(normal);
     return outward > EPS && dot(normal, toEye) / (outward * distance) > -1e-6;
@@ -255,11 +257,11 @@ export function hiddenOnOwnSurface(solid: Solid, eye: Eye, at: Vec): boolean {
 }
 
 /**
- * Нормали поверхностей тела, которым принадлежит точка.
+ * Normals of the solid's surfaces that the point belongs to.
  *
- * У сферы одна. У точки окружности основания их две: плоскость основания и боковая
- * поверхность — она лежит на ребре между ними. Нормаль бока конуса наклонена к вершине:
- * `h·u + r·a` перпендикулярна образующей `h·a − r·u`.
+ * A sphere has one. A point of a base circle has two: the base plane and the lateral
+ * surface — the point lies on the edge between them. The normal of a cone's lateral surface
+ * is tilted toward the apex: `h·u + r·a` is perpendicular to the generatrix `h·a − r·u`.
  */
 function ownSurfaceNormals(solid: Solid, at: Vec): Vec[] {
   if (solid.kind === 'sphere') return [sub(at, solid.center)];
@@ -269,8 +271,8 @@ function ownSurfaceNormals(solid: Solid, at: Vec): Vec[] {
   const along = dot(offset, axis.direction);
   const radial = sub(offset, scale(axis.direction, along));
   const outward = unit(radial);
-  // Проверяются только окружности оснований: боковую поверхность тела чертёж линиями
-  // не покрывает, и вопроса о её видимости не возникает.
+  // Only base circles are checked: the drawing does not cover the lateral surface of the solid
+  // with lines, so the question of its visibility does not arise.
   if (!outward || Math.abs(length(radial) - solid.radius) > 1e-6 * Math.max(1, solid.radius)) return [];
   const lateral = solid.kind === 'cylinder'
     ? outward
@@ -299,25 +301,27 @@ export function solidCircles(solid: Solid): SolidCircle[] {
 }
 
 /**
- * Экватор шара — большая окружность в горизонтальной плоскости через его центр.
+ * The equator of a sphere — a great circle in the horizontal plane through its centre.
  *
- * Это не часть тела, а способ его изобразить. Очерк шара с любой стороны — круг, и один
- * очерк читается как плоский диск, всегда повёрнутый к зрителю: он и есть круг, спорить
- * тут не с чем. Объём даёт вторая линия, у которой есть направление: половина экватора
- * уходит за шар и приходит пунктиром, и по ней глаз видит сферу. Так шар рисуют в
- * учебнике, и ровно по этой причине.
+ * It is not part of the solid but a way of depicting it. The outline of a sphere from any
+ * side is a circle, and the outline alone reads as a flat disc always turned to the viewer:
+ * it simply is a circle, there is nothing to argue about. Volume is given by a second line
+ * that has a direction: half of the equator goes behind the sphere and is drawn dashed, and
+ * the eye sees the sphere by it. This is how a sphere is drawn in a textbook, and for
+ * exactly this reason.
  *
- * Плоскость выбрана горизонтальной: в координатной задаче z — высота, и экватор ложится
- * в ту же плоскость, что основание стоящего рядом цилиндра. Меридиан не добавляется —
- * его плоскость выбрать нечем, любая проходит через центр, и линия получилась бы
- * произвольной.
+ * The plane is chosen horizontal: in a coordinate problem z is the height, and the equator
+ * lies in the same plane as the base of a cylinder standing beside it. No meridian is added —
+ * there is nothing to choose its plane by, any plane through the centre will do, and the
+ * line would be arbitrary.
  *
- * Возвращает `null`, когда смотрят почти вдоль оси экватора. Проекция экватора — эллипс с
- * малой полуосью `r·|cos θ|`, где θ — угол между взглядом и нормалью его плоскости; при
- * `|cos θ| > 0,98` эллипс отличается от самого очерка меньше чем на два процента радиуса.
- * Такая линия ничего не добавляет, зато её дальняя половина — а с этой стороны за шар
- * уходит вся она — ложится пунктиром поверх сплошного очерка и читается как ошибка
- * рисования, а не как геометрия. Смотрящему сверху про шар всё уже сказал очерк.
+ * Returns `null` when looking almost along the equator's axis. The projection of the equator
+ * is an ellipse with semi-minor axis `r·|cos θ|`, where θ is the angle between the line of
+ * sight and the normal of its plane; at `|cos θ| > 0.98` the ellipse differs from the outline
+ * itself by less than two percent of the radius. Such a line adds nothing, while its far
+ * half — and from this side the whole of it goes behind the sphere — lies dashed over the
+ * solid outline and reads as a drawing error rather than as geometry. For a viewer looking
+ * from above, the outline has already said everything about the sphere.
  */
 const EQUATOR_EDGE_ON = 0.98;
 

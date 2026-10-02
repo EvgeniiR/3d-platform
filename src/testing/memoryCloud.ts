@@ -1,15 +1,16 @@
+import { tr } from '../i18n/messages';
 /**
- * Модель собственного бэкенда в памяти — общая для unit-тестов `CloudSync` и для
- * браузерного прогона (`cloudE2e.ts`).
+ * An in-memory model of our own backend — shared by the `CloudSync` unit tests and the browser
+ * run (`cloudE2e.ts`).
  *
- * Она существует ровно затем, чтобы поддельная сторона умела **отказывать**. Бэкенд,
- * который принимает любую запись, перестаёт быть честной моделью именно в том месте,
- * ради которого затевалась миграция: расхождение определяет сервер, а не клиент. Поэтому
- * здесь воспроизведены условная запись по `seq`, tombstone, инкрементальный список,
- * идемпотентный повтор и вся матрица `409` из `docs/backend-api.md`.
+ * It exists precisely so that the fake side can **refuse**. A backend that accepts any write
+ * stops being an honest model exactly at the place for the sake of which the migration was
+ * undertaken: the server decides on a divergence, not the client. Therefore conditional writes by
+ * `seq`, tombstones, the incremental list, idempotent retries and the whole `409` matrix from
+ * `docs/backend-api.md` are reproduced here.
  *
- * Сообщения об отказе намеренно совпадают с серверными: они показываются учителю
- * дословно, и тест, который их читает, проверяет тот же текст, что увидит человек.
+ * Refusal messages deliberately match the server's: they are shown to the teacher verbatim, and
+ * a test that reads them checks the same text a person will see.
  */
 
 import {
@@ -32,7 +33,7 @@ import {
 
 interface SceneRow {
   seq: number;
-  /** Tombstone: строка остаётся, содержимое вычищено. */
+  /** Tombstone: the row stays, the content is wiped. */
   deleted: boolean;
   envelope: DocumentEnvelope | null;
 }
@@ -43,20 +44,20 @@ interface DraftRow {
 }
 
 export interface MemoryCloudAccount {
-  /** Счётчик изменений библиотеки: ETag строки и курсор инкрементального списка. */
+  /** Library change counter: the row ETag and the cursor of the incremental list. */
   seq: number;
   scenes: Map<string, SceneRow>;
   draft: DraftRow | null;
   /**
-   * Докуда собраны tombstone. Устройство с курсором старше этой отметки уже не может
-   * узнать об удалениях по частям, поэтому получает полный список.
+   * Up to where tombstones have been collected. A device whose cursor is older than this mark can
+   * no longer learn about deletions piece by piece, so it receives the full list.
    */
   collectedSeq: number;
 }
 
 export type MemoryCloudShares = Map<string, { owner: string; record: ShareRecord }>;
 
-/** Имя вызова передаётся наблюдателю: тест изображает обрыв сети или задержку в ответе. */
+/** The call name is passed to the observer: a test simulates a network break or a delayed response. */
 export type MemoryCloudCall =
   | 'putScene'
   | 'deleteScene'
@@ -76,9 +77,9 @@ export function emptyMemoryCloudAccount(): MemoryCloudAccount {
 }
 
 /**
- * Сборка tombstone: строки исчезают, а отметка горизонта двигается. С этого момента
- * устройство с прежним курсором обязано получить полный список — иначе для него
- * «ничего не удалялось» навсегда.
+ * Tombstone collection: the rows disappear and the horizon mark moves. From this moment a
+ * device with the old cursor must receive the full list — otherwise, for it, "nothing was
+ * deleted" forever.
  */
 export function collectTombstones(account: MemoryCloudAccount): void {
   for (const [documentId, row] of account.scenes) {
@@ -87,15 +88,15 @@ export function collectTombstones(account: MemoryCloudAccount): void {
   account.collectedSeq = account.seq;
 }
 
-const CONFLICT_DELETED = 'Сцена удалена на другом устройстве. Ваша работа не потеряна: она останется отдельной сценой.';
-const CONFLICT_SCENE = 'Сцена изменена на другом устройстве. Обе версии сохранены: облачная ляжет рядом отдельной сценой.';
-const CONFLICT_DRAFT = 'Черновик изменён на другом устройстве. Обе версии сохранены: чужая доступна для восстановления.';
-const CONFLICT_ABSENT = 'Работы больше нет в облаке. Она сохранена локально и будет отправлена заново.';
+const CONFLICT_DELETED = tr("Сцена удалена на другом устройстве. Ваша работа не потеряна: она останется отдельной сценой.");
+const CONFLICT_SCENE = tr("Сцена изменена на другом устройстве. Обе версии сохранены: облачная ляжет рядом отдельной сценой.");
+const CONFLICT_DRAFT = tr("Черновик изменён на другом устройстве. Обе версии сохранены: чужая доступна для восстановления.");
+const CONFLICT_ABSENT = tr("Работы больше нет в облаке. Она сохранена локально и будет отправлена заново.");
 
 /**
- * Повтор той же операции после потерянного ответа — обычный ход событий, а не редкость:
- * очередь снимает операцию только после ответа. Без этого сравнения он давал бы `409`, то
- * есть вторую копию работы учителя из-за одного потерянного пакета.
+ * Retrying the same operation after a lost response is the ordinary course of events, not a
+ * rarity: the queue removes an operation only after the response. Without this comparison it
+ * would give `409`, that is, a second copy of the teacher's work because of one lost packet.
  */
 function sameWrite(current: DocumentEnvelope, incoming: DocumentEnvelope): boolean {
   return current.documentId === incoming.documentId
@@ -109,7 +110,7 @@ export class MemoryCloudBackend implements CloudBackend {
     readonly accountId: string,
     private readonly account: MemoryCloudAccount,
     private readonly shares: MemoryCloudShares,
-    /** Наблюдатель вызова: бросив отсюда, тест изображает недоступную сеть. */
+    /** Call observer: by throwing from here, a test simulates an unreachable network. */
     private readonly before: (call: MemoryCloudCall) => void | Promise<void> = () => {},
   ) {}
 
@@ -128,8 +129,8 @@ export class MemoryCloudBackend implements CloudBackend {
   async deleteScene(documentId: string, seq: number): Promise<CloudWriteAck> {
     await this.before('deleteScene');
     const current = this.account.scenes.get(documentId);
-    // Удаление идемпотентно и никогда не отвечает «нет такой строки»: потерянный ответ не
-    // должен превращаться в конфликт.
+    // Deletion is idempotent and never answers "no such row": a lost response must not turn into
+    // a conflict.
     if (!current) return { documentId, seq: this.account.seq };
     if (current.deleted) return { documentId, seq: current.seq };
     if (current.seq !== seq) throw this.conflict(current, 'scene');
@@ -168,8 +169,8 @@ export class MemoryCloudBackend implements CloudBackend {
       return { documentId: current.envelope.documentId, seq: current.seq };
     }
     this.assertPrecondition(current ? { seq: current.seq, deleted: false, envelope: current.envelope } : null, precondition, 'draft');
-    // Замена draft целиком — одна операция и один сдвиг счётчика: промежуточного
-    // состояния, в котором живого draft нет или их два, не существует.
+    // Replacing the draft as a whole is one operation and one counter shift: there is no
+    // intermediate state in which there is no live draft or there are two of them.
     const seq = (this.account.seq += 1);
     this.account.draft = { seq, envelope: clone(envelope) };
     return { documentId: envelope.documentId, seq };
@@ -187,13 +188,13 @@ export class MemoryCloudBackend implements CloudBackend {
     await this.before('publishShare');
     const existing = this.shares.get(record.shareId);
     if (existing) {
-      // Точный повтор того же владельца — тот же факт: запись неизменяема.
+      // An exact retry by the same owner is the same fact: the record is immutable.
       const same = existing.owner === this.accountId
         && existing.record.title === record.title
         && existing.record.createdAt === record.createdAt
         && JSON.stringify(existing.record.payload) === JSON.stringify(record.payload);
       if (same) return;
-      throw new Error('Ссылку не удалось создать: такой адрес уже занят. Опубликуйте работу ещё раз, ссылка получит новый адрес.');
+      throw new Error(tr("Ссылку не удалось создать: такой адрес уже занят. Опубликуйте работу ещё раз, ссылка получит новый адрес."));
     }
     this.shares.set(record.shareId, { owner: this.accountId, record: clone(record) });
   }
@@ -214,8 +215,8 @@ export class MemoryCloudBackend implements CloudBackend {
 
   private assertPrecondition(current: SceneRow | null, precondition: CloudPrecondition, kind: 'scene' | 'draft'): void {
     if (precondition === null) {
-      // Tombstone — не отсутствие строки, а зафиксированное удаление: воскресить сцену
-      // заголовком «строки нет» нельзя, иначе «удаление побеждает» обходилось бы даром.
+      // A tombstone is not a missing row but a recorded deletion: a scene cannot be resurrected by
+      // a "no row" header, otherwise "deletion wins" would cost nothing.
       if (current) throw this.conflict(current, kind);
       return;
     }
@@ -233,13 +234,13 @@ export class MemoryCloudBackend implements CloudBackend {
   }
 }
 
-/** Чтение снимка по ссылке входа не требует: получатель ссылки может быть кем угодно. */
+/** Reading a snapshot by link does not require sign-in: the recipient of a link can be anyone. */
 export function readMemoryCloudShare(shares: MemoryCloudShares, shareId: string): ShareFetchOutcome {
   const item = shares.get(shareId);
   return item ? { kind: 'ready', record: clone(item.record) } : { kind: 'not-found' };
 }
 
-/** Запись, сделанная другим устройством: тот же сдвиг счётчика, что и у обычной. */
+/** A write made by another device: the same counter shift as an ordinary one. */
 export function writeSceneElsewhere(account: MemoryCloudAccount, envelope: DocumentEnvelope): number {
   const seq = (account.seq += 1);
   account.scenes.set(envelope.documentId, { seq, deleted: false, envelope: clone(envelope) });
@@ -252,7 +253,7 @@ export function deleteSceneElsewhere(account: MemoryCloudAccount, documentId: st
   return seq;
 }
 
-/** Строка исчезла бесследно: её удалили, а tombstone успел собраться. */
+/** The row vanished without a trace: it was deleted and the tombstone was already collected. */
 export function forgetSceneElsewhere(account: MemoryCloudAccount, documentId: string): void {
   deleteSceneElsewhere(account, documentId);
   collectTombstones(account);
@@ -264,7 +265,7 @@ export function writeDraftElsewhere(account: MemoryCloudAccount, envelope: Docum
   return seq;
 }
 
-/** Живые сцены облака — для утверждений теста и для диагностики браузерного прогона. */
+/** Live scenes of the cloud — for test assertions and for diagnostics of the browser run. */
 export function cloudScenes(account: MemoryCloudAccount): DocumentEnvelope[] {
   return [...account.scenes.values()]
     .filter((row): row is SceneRow & { envelope: DocumentEnvelope } => !row.deleted && row.envelope !== null)

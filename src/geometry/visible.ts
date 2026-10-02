@@ -1,16 +1,16 @@
 /**
- * Что у выпуклого многогранника видно, а что закрыто телом.
+ * What of a convex polyhedron is visible and what is hidden by the solid.
  *
- * Правило одно и то же для плоского чертежа и для 3D-сцены, поэтому и живёт в одном
- * месте: разойдись эти два счёта — и ребро, штриховое на выносном чертеже, оказалось бы
- * сплошным в сцене рядом с ним.
+ * The rule is the same for the flat drawing and for the 3D scene, which is why it lives in
+ * one place: if the two computations diverged, an edge dashed in a detached drawing would
+ * turn out solid in the scene beside it.
  *
- * Перебора заслонений не нужно. У выпуклого тела грань видна, если обращена к зрителю,
- * а ребро — если к зрителю обращена хотя бы одна из его граней. Для произвольной точки
- * луч от зрителя отсекается по полупространствам граней.
+ * No search over occlusions is needed. For a convex solid a face is visible if it faces the
+ * viewer, and an edge is visible if at least one of its faces faces the viewer. For an
+ * arbitrary point the ray from the viewer is clipped by the faces' half-spaces.
  *
- * Модуль получает только поверхность, которую модель заранее проверила как замкнутую
- * и выпуклую; неподдерживаемая топология до вычисления видимости не доходит.
+ * The module receives only a surface that the model has already verified to be closed and
+ * convex; unsupported topology never reaches the visibility computation.
  */
 
 import { occludedBySolid, silhouetteCuts, type Solid } from './quadric';
@@ -19,26 +19,26 @@ import { centroid, cross, dot, EPS, length, scale, sub, unit, type Eye, type Vec
 export type { Eye };
 
 /**
- * Всё, что в сцене способно заслонять: выпуклый многогранник и круглые тела рядом с ним.
+ * Everything in the scene that can occlude: a convex polyhedron and the round solids beside it.
  *
- * Собрано в одну запись, потому что вопрос «видно ли это» задаётся сцене целиком.
- * Считать заслонение отдельно по многограннику и отдельно по шару значило бы получить
- * два ответа там, где нужен один, и разойтись между 3D-сценой и выносным чертежом.
+ * Gathered into one record because the question "is this visible" is put to the scene as a
+ * whole. Computing occlusion separately for the polyhedron and for the sphere would mean
+ * two answers where one is needed, and a divergence between the 3D scene and the detached drawing.
  */
 export interface Occluders {
   faces: readonly VisibleFace[];
-  /** Внутренняя точка многогранника: по ней грани разворачиваются наружу. */
+  /** An interior point of the polyhedron: the faces are oriented outward from it. */
   centre: Vec;
   solids: readonly Solid[];
 }
 
-/** Грань, как её видит правило видимости: вершины по кругу и их координаты. */
+/** A face as the visibility rule sees it: vertices around and their coordinates. */
 export interface VisibleFace {
   ids: readonly string[];
   corners: readonly Vec[];
 }
 
-/** Кусок линии с постоянной видимостью. */
+/** A piece of a line with constant visibility. */
 export interface VisibilitySpan {
   from: Vec;
   to: Vec;
@@ -49,7 +49,7 @@ export function edgeKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-/** Нормаль грани по первым трём невырожденным вершинам. */
+/** The normal of a face from its first three non-degenerate vertices. */
 export function faceNormal(corners: readonly Vec[]): Vec | null {
   if (corners.length < 3) return null;
   const base = sub(corners[1], corners[0]);
@@ -61,9 +61,9 @@ export function faceNormal(corners: readonly Vec[]): Vec | null {
 }
 
 /**
- * Нормаль наружу. Порядку вершин доверять нельзя: выпуклая оболочка разворачивает
- * грани наружу (`hull.ts`), а грани заготовок записаны как записаны. Сторону
- * определяет сама фигура — наружу та, что уводит от её центра.
+ * The outward normal. The vertex order cannot be trusted: the convex hull orients the faces
+ * outward (`hull.ts`), while the faces of the presets are recorded as they are. The side is
+ * determined by the figure itself — outward is the one that leads away from its centre.
  */
 export function outwardNormal(corners: readonly Vec[], centre: Vec): Vec | null {
   const normal = faceNormal(corners);
@@ -71,15 +71,15 @@ export function outwardNormal(corners: readonly Vec[], centre: Vec): Vec | null 
   return dot(normal, sub(centroid(corners), centre)) < 0 ? scale(normal, -1) : normal;
 }
 
-/** Направление взгляда на точку — «от зрителя к ней». */
+/** The direction of the view onto a point — "from the viewer to it". */
 function lookAt(eye: Eye, at: Vec): Vec {
   return eye.kind === 'parallel' ? eye.direction : sub(at, eye.at);
 }
 
 /**
- * Обращена ли каждая грань к зрителю. Грань, видимая с ребра (взгляд скользит вдоль
- * её плоскости), не считается обращённой: собственной площади на чертеже у неё нет,
- * а её рёбра всё равно достанутся соседним граням.
+ * Whether each face faces the viewer. A face seen edge-on (the line of sight slides along
+ * its plane) does not count as facing: it has no area of its own in the drawing, and its
+ * edges will go to the neighbouring faces anyway.
  */
 export function frontFaces(
   faces: readonly VisibleFace[],
@@ -93,7 +93,7 @@ export function frontFaces(
   });
 }
 
-/** Рёбра, у которых хотя бы одна грань обращена к зрителю, — они и видны. */
+/** Edges with at least one face facing the viewer — they are the visible ones. */
 export function visibleEdgeKeys(
   faces: readonly VisibleFace[],
   front: readonly boolean[],
@@ -109,12 +109,13 @@ export function visibleEdgeKeys(
 }
 
 /**
- * Закрыт ли телом путь от зрителя к точке.
+ * Whether the path from the viewer to a point is blocked by the solid.
  *
- * Выпуклое тело — пересечение полупространств его граней. Отрезок от камеры к точке
- * (или луч при параллельном взгляде) отсекается по каждому полупространству; если от
- * него остался непустой кусок до самой точки, тело стоит перед ней. Сам конец пути
- * исключён: точка на обращённой к нам грани касается тела только в себе и видна.
+ * A convex solid is the intersection of the half-spaces of its faces. The segment from the
+ * camera to the point (or the ray, for a parallel view) is clipped by each half-space; if a
+ * non-empty piece of it remains up to the point itself, the solid stands in front of it. The
+ * end of the path itself is excluded: a point on a face turned to us touches the solid only
+ * at itself and is visible.
  */
 export function occluded(scene: Occluders, eye: Eye, at: Vec): boolean {
   for (const solid of scene.solids) {
@@ -135,15 +136,15 @@ function occludedByFaces(
     if (!normal) continue;
     planes.push({ normal, corner: face.corners[0] });
   }
-  // Ни одной невырожденной грани — заслонять нечем.
+  // No non-degenerate face — nothing to occlude with.
   if (planes.length === 0) return false;
 
   if (eye.kind === 'point') {
     const direction = sub(at, eye.at);
     if (length(direction) < EPS) return false;
 
-    // t идёт от камеры (0) к точке (1). Небольшой зазор у единицы не даёт
-    // передней поверхности заслонить саму себя при погрешности обычных чисел.
+    // t runs from the camera (0) to the point (1). A small gap near one keeps the
+    // front surface from occluding itself under the error of ordinary numbers.
     let enter = 0;
     let leave = 1 - 1e-7;
     for (const plane of planes) {
@@ -161,8 +162,8 @@ function occludedByFaces(
     return enter <= leave + EPS;
   }
 
-  // Для параллельного взгляда зритель находится в бесконечности против направления
-  // взгляда. Параметр t идёт по прямой at + t·direction, а путь к точке — t < 0.
+  // For a parallel view the viewer is at infinity against the viewing direction.
+  // The parameter t runs along the line at + t·direction, and the path to the point is t < 0.
   const direction = unit(eye.direction);
   if (!direction) return false;
   let enter = -Infinity;
@@ -182,7 +183,7 @@ function occludedByFaces(
   return enter <= leave + EPS;
 }
 
-/** Точка отрезка с параметром t от 0 до 1. */
+/** A point of the segment with parameter t from 0 to 1. */
 function along(from: Vec, direction: Vec, t: number): Vec {
   return [
     from[0] + direction[0] * t,
@@ -192,11 +193,11 @@ function along(from: Vec, direction: Vec, t: number): Vec {
 }
 
 /**
- * Делит линию там, где она меняет видимость относительно выпуклого тела.
+ * Splits a line where it changes visibility with respect to the convex solid.
  *
- * Граница тени выпуклого многогранника состоит из его граней и плоскостей,
- * проведённых от зрителя через рёбра силуэта. Можно взять плоскости всех рёбер:
- * лишние разрезы затем склеятся, зато не приходится отдельно восстанавливать силуэт.
+ * The boundary of the shadow of a convex polyhedron consists of its faces and of the planes
+ * drawn from the viewer through the silhouette edges. The planes of all edges can be taken:
+ * the extra cuts are glued back afterwards, and the silhouette need not be reconstructed separately.
  */
 export function splitByVisibility(
   scene: Occluders,
@@ -218,10 +219,10 @@ export function splitByVisibility(
     if (t > 1e-8 && t < 1 - 1e-8) cuts.push(t);
   };
 
-  // Переход с «перед телом» на «внутри/за телом» проходит через плоскость грани.
+  // The transition from "in front of the solid" to "inside/behind the solid" passes through a face plane.
   for (const face of faces) addPlaneCut(outwardNormal(face.corners, centre), face.corners[0]);
 
-  // Переход через край проекции тела проходит в плоскости «зритель — ребро».
+  // The transition across the edge of the solid's projection lies in the "viewer — edge" plane.
   const usedEdges = new Set<string>();
   for (const face of faces) {
     for (let index = 0; index < face.corners.length; index += 1) {
@@ -237,7 +238,7 @@ export function splitByVisibility(
     }
   }
 
-  // Круглое тело добавляет свои места смены заслонения: поверхность и границу тени.
+  // A round solid adds its own places where occlusion changes: the surface and the shadow boundary.
   for (const solid of scene.solids) {
     for (const t of silhouetteCuts(solid, eye, from, direction)) {
       if (t > 1e-8 && t < 1 - 1e-8) cuts.push(t);

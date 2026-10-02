@@ -35,8 +35,8 @@ describe('authored task collection', () => {
     const spec = getTaskSpec(task.kind);
     const targets: Record<string, string> = {};
     for (const slot of spec.slots) {
-      // Слот выбора тела заполнять нечем: точек он не хранит, а без значения означает
-      // сам многогранник — именно то, что и сечёт всякая задача задачника.
+      // There is nothing to fill a body-choice slot with: it stores no points, and without a value it means
+      // the polyhedron itself — exactly what every taskbook task cuts.
       if (slot.target) {
         const value = slotIds(loaded.loaded.slots[slot.key])[0];
         if (value) targets[task.kind] = value;
@@ -66,7 +66,7 @@ describe('authored task collection', () => {
     expect(result.solution.steps.length).toBeGreaterThanOrEqual(2);
     for (const step of result.solution.steps) {
       expect(step.lines.length).toBeGreaterThan(0);
-      // В формулах не должно быть кириллицы: шрифты KaTeX её не содержат.
+      // Formulas must contain no Cyrillic: the KaTeX fonts do not have it.
       for (const line of step.lines) expect(line).not.toMatch(/[А-Яа-яЁё]/);
     }
     expect(result.solution.answerTex).not.toMatch(/[А-Яа-яЁё]/);

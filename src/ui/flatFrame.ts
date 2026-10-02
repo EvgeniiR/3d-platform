@@ -1,37 +1,36 @@
 /**
- * Кадр плоского чертежа: что из него видно и в каком масштабе.
+ * The frame of a flat drawing: how much of it is visible and at what scale.
  *
- * Общее для развёртки и выносного чертежа. Оба показывают чертёж в SVG с `viewBox`,
- * оба дают его двигать и масштабировать и оба держат поверх него плавающие группы
- * кнопок — «+ − вписать» сверху, переключатели подписей снизу.
+ * Shared by the net and the detached drawing. Both show the drawing in an SVG with a `viewBox`,
+ * both let it be dragged and scaled, and both keep floating groups of buttons over it —
+ * «+ − fit» at the top, the label toggles at the bottom.
  *
- * Отсюда и правило посадки. «Вписать» — это обещание показать чертёж целиком, а
- * целиком он виден только тогда, когда ни один его край не ушёл под эти группы:
- * подпись угловой вершины, накрытая кнопкой, читается как «B(B₁» без скобки, и
- * ничем, кроме как отодвинув чертёж, этого не видно. Прежняя посадка считала поле
- * долей от размера чертежа и о кнопках не знала вовсе: доля живёт в координатах
- * чертежа, а кнопки занимают неизменные экранные точки, и совпадали они только при
- * подходящих пропорциях окна.
+ * Hence the fitting rule. «Fit» is a promise to show the whole drawing, and it is visible whole
+ * only when none of its edges has slipped under those groups: the label of a corner vertex
+ * covered by a button reads as «B(B₁» without the closing bracket, and nothing but moving the
+ * drawing away reveals it. The earlier fit computed the margin as a share of the drawing's size
+ * and knew nothing of the buttons: a share lives in drawing coordinates, while the buttons
+ * occupy fixed screen points, and the two coincided only for suitable window proportions.
  *
- * Поэтому посадка считается в точках экрана: берётся всё нарисованное, включая
- * подписи, и вписывается в ту часть холста, которую не занимают кнопки.
+ * So the fit is computed in screen points: everything drawn, labels included, is taken and
+ * fitted into the part of the canvas the buttons do not occupy.
  *
- * Две вещи при этом обязаны выполняться точно, и обе — не про размер, а про место.
+ * Two things must hold exactly, and both are about place, not size.
  *
- * Середина холста — это середина чертежа. Щелчок в центр холста должен попадать в
- * центр грани, а не рядом: привязка «центр грани» узкая, и промах в пару десятков
- * точек уводит её в привязку к четвертям. Поэтому центр кадра берётся от геометрии,
- * а подписи и кнопки остаются условием на размер: кадр растёт, пока не вместит всё
- * измеренное, но не сдвигается ради этого вбок. Подписи стоят несимметрично —
- * «A(A₁)» тянется вправо от своей вершины, — и центрировать кадр по ним значит
- * сдвинуть чертёж на ширину подписи.
+ * The middle of the canvas is the middle of the drawing. A click at the canvas centre must hit
+ * the centre of a face, not next to it: the «face centre» snap is narrow, and a miss of a couple
+ * of dozen points turns it into a snap to the quarters. So the centre of the frame is taken
+ * from the geometry, while labels and buttons remain a condition on size: the frame grows until
+ * it holds everything measured, but is not shifted sideways for that. Labels stand
+ * asymmetrically — «A(A₁)» extends to the right of its vertex — and centring the frame on them
+ * would shift the drawing by the width of a label.
  *
- * «Вписать» на неизменном чертеже даёт один и тот же кадр. Мешает этому то, что
- * `getBBox` у `<text>` не инвариантен к масштабу: очертания глифов считаются по
- * растру устройства, и то же слово при другом зуме меряется на доли процента иначе
- * (геометрия — полигоны, линии, дуги — меряется бит-в-бит одинаково). Поэтому обмер
- * делается один раз на чертёж и притом на заранее известном кадре, а не на том,
- * который случайно показан в этот момент.
+ * «Fit» on an unchanged drawing gives the same frame every time. What prevents that is that
+ * `getBBox` of a `<text>` is not scale-invariant: glyph outlines are computed from the device
+ * raster, and the same word at another zoom is measured a fraction of a percent differently
+ * (geometry — polygons, lines, arcs — is measured bit for bit the same). So the measurement is
+ * made once per drawing and on a frame known in advance, not on whichever one happens to be
+ * shown at that moment.
  *
  * An overlay drawer changes what «the canvas» means. In presentation the task column comes
  * over the drawing without resizing it, and a fit into the whole pane would leave half of a
@@ -39,7 +38,7 @@
  * (`drawerCover`): the middle of that strip is the middle of the drawing, and the drawing
  * fits the strip's width. The canvas box itself does not change, so opening or closing a
  * drawer does not refit by itself — as with the scene's camera — and the next fit, a press
- * of «вписать» or a new drawing, takes the drawers as they are then.
+ * of “fit” or a new drawing, takes the drawers as they are then.
  */
 
 import {
@@ -53,7 +52,7 @@ import {
 } from 'react';
 import { drawerCover, NO_COVER, type SideCover } from './drawerCover';
 
-/** Кадр чертежа — то, что попадает в `viewBox` его SVG. */
+/** The drawing's frame — what goes into the `viewBox` of its SVG. */
 export interface ViewBox {
   x: number;
   y: number;
@@ -61,7 +60,7 @@ export interface ViewBox {
   h: number;
 }
 
-/** Прямоугольник в точках экрана, отсчитанный от левого верхнего угла холста. */
+/** A rectangle in screen points, measured from the top-left corner of the canvas. */
 export interface StageRect {
   left: number;
   top: number;
@@ -69,12 +68,12 @@ export interface StageRect {
   bottom: number;
 }
 
-/** Плавающая группа кнопок и край холста, к которому она прижата. */
+/** A floating group of buttons and the canvas edge it is pressed against. */
 export interface FloatingControl extends StageRect {
   side: 'top' | 'bottom';
 }
 
-/** Поле от края холста — то же, с каким стоят от края сами группы кнопок. */
+/** The margin from the canvas edge — the same one the button groups themselves keep. */
 const MARGIN = 8;
 
 /**
@@ -94,19 +93,20 @@ export function visibleStrip(width: number, cover: SideCover): { left: number; w
 }
 
 /**
- * Кадр, в котором нарисованное видно целиком, не заходит под кнопки и стоит по центру.
+ * A frame in which everything drawn is visible in full, does not go under the buttons and is
+ * centred.
  *
- * `centre` — середина геометрии в координатах чертежа: она и станет серединой холста.
- * `ink` — всё нарисованное вместе с подписями; отсюда берётся только размер. `stage` —
- * размер холста в точках экрана, `controls` — прямоугольники плавающих групп,
- * отсчитанные от угла холста.
+ * `centre` is the middle of the geometry in drawing coordinates: it becomes the middle of the
+ * canvas. `ink` is everything drawn together with the labels; only its size is taken from
+ * there. `stage` is the canvas size in screen points, `controls` the rectangles of the
+ * floating groups, measured from the canvas corner.
  *
- * Кнопки стоят по углам, а не сплошной полосой, поэтому поле под них отводится не
- * всегда: сперва чертёж вписывается в холст с обычным полем, а затем полоса растёт
- * только тогда, когда кнопка действительно накрыла чертёж. Растёт она с обеих сторон
- * сразу — иначе безопасная область съедет с середины холста и утащит за собой чертёж.
- * Обход конечен: каждая кнопка добавляет не больше одного шага, а после её шага
- * чертёж от неё уже отодвинут.
+ * The buttons stand at the corners, not in a continuous strip, so room for them is not always
+ * set aside: first the drawing is fitted into the canvas with the usual margin, and the strip
+ * grows only when a button really covered the drawing. It grows on both sides at once —
+ * otherwise the safe area would slide off the middle of the canvas and drag the drawing with
+ * it. The walk is finite: each button adds at most one step, and after its step the drawing
+ * is already moved away from it.
  *
  * `cover` is what an overlay drawer takes of the canvas's width from each edge: the
  * drawing is then fitted into the strip that remains (`visibleStrip`), centred on its
@@ -133,7 +133,7 @@ export function fitFrame(
   return frame;
 }
 
-/** Где нарисованное окажется на холсте, если показать его этим кадром. */
+/** Where the drawing will land on the canvas if shown with this frame. */
 export function inkOnStage(ink: ViewBox, frame: ViewBox, stage: { width: number }): StageRect {
   const scale = stage.width / frame.w;
   const left = (ink.x - frame.x) * scale;
@@ -142,12 +142,12 @@ export function inkOnStage(ink: ViewBox, frame: ViewBox, stage: { width: number 
 }
 
 /**
- * Насколько далеко нарисованное уходит от центра — по самой дальней стороне.
+ * How far the drawing extends from the centre — by its farthest side.
  *
- * Центр задан геометрией, а подписи вокруг него несимметричны, поэтому вместить надо
- * не ширину нарисованного, а удвоенный вылет в худшую сторону: кадр симметричен
- * относительно центра, и более короткая сторона получает столько же места, сколько
- * длинная. Это и есть цена того, что середина холста осталась серединой чертежа.
+ * The centre is set by the geometry while the labels around it are asymmetric, so what has to
+ * fit is not the width of the drawing but twice the reach to the worse side: the frame is
+ * symmetric about the centre, and the shorter side gets as much room as the longer one. That
+ * is the price of keeping the middle of the canvas the middle of the drawing.
  */
 function reachAbout(centre: { x: number; y: number }, ink: ViewBox): { x: number; y: number } {
   return {
@@ -157,7 +157,7 @@ function reachAbout(centre: { x: number; y: number }, ink: ViewBox): { x: number
 }
 
 /**
- * Кадр вокруг центра: холст целиком, поля с обеих сторон одинаковые. The centre stands at
+ * A frame around the centre: the whole canvas, equal margins on both sides. The centre stands at
  * the middle of `strip` — the canvas, or the part of it a drawer leaves — and the reach
  * fits the strip's width.
  */
@@ -168,21 +168,21 @@ function frameAbout(
   side: { x: number; y: number },
   strip: { left: number; width: number } = { left: 0, width: stage.width },
 ): ViewBox {
-  // Поля не съедают холст целиком: кнопок бывает больше, чем места под них — в узком
-  // окне обе полосы разом выше холста, — и тогда чертёж лучше показать мельче, чем
-  // не показать вовсе.
+  // The margins do not eat the whole canvas: there can be more buttons than room for them — in
+  // a narrow window both strips together are taller than the canvas — and then it is better to
+  // show the drawing smaller than not to show it at all.
   const safeW = Math.max(strip.width - 2 * side.x, strip.width * 0.25);
   const safeH = Math.max(stage.height - 2 * side.y, stage.height * 0.25);
   const scale = Math.min(safeW / (2 * reach.x), safeH / (2 * reach.y));
   const w = stage.width / scale;
   const h = stage.height / scale;
-  // Кадр покрывает холст целиком и повторяет его пропорции, поэтому `meet` ничего не
-  // добавляет от себя, а середина полосы приходится ровно на центр чертежа.
+  // The frame covers the whole canvas and repeats its proportions, so `meet` adds nothing of its
+  // own, and the middle of the strip falls exactly on the centre of the drawing.
   const middle = strip.left + strip.width / 2;
   return { x: centre.x - middle / scale, y: centre.y - h / 2, w, h };
 }
 
-/** Поля, отодвигающие чертёж от кнопок, которые его накрыли. Ничего не накрыли — null. */
+/** The margins that move the drawing away from the buttons that covered it. Nothing covered — null. */
 function clearOfControls(
   side: { x: number; y: number },
   ink: StageRect,
@@ -202,24 +202,24 @@ function clearOfControls(
 }
 
 /**
- * Всё нарисованное на чертеже, включая подписи: их края и уходят под кнопки.
+ * Everything drawn on the drawing, labels included: their edges are what goes under the buttons.
  *
- * Меряется на заданном кадре, а не на том, который показан сейчас. `getBBox` у текста
- * зависит от масштаба отрисовки — очертания глифов берутся из растра, — и обмер того же
- * чертежа при другом зуме отличается на доли процента. Само по себе это меньше пикселя,
- * но «вписать» обязано давать один и тот же кадр, поэтому масштаб обмера фиксируется:
- * кадр подставляется в разметку, снимается замер и разметка возвращается как была.
- * Всё это происходит внутри одного слоя раскладки, до отрисовки, и на экран промежуточное
- * состояние не попадает.
+ * It is measured on a given frame, not on the one shown now. `getBBox` of a text depends on the
+ * rendering scale — glyph outlines come from the raster — and the measurement of the same
+ * drawing at another zoom differs by a fraction of a percent. That is less than a pixel in
+ * itself, but «fit» must give the same frame every time, so the measurement scale is fixed: the
+ * frame is put into the markup, the measurement is taken and the markup is restored as it was.
+ * All of this happens within one layout pass, before painting, and the intermediate state never
+ * reaches the screen.
  */
 function inkOf(svg: SVGSVGElement, at: ViewBox): ViewBox | null {
   const shown = svg.getAttribute('viewBox');
   svg.setAttribute('viewBox', `${at.x} ${at.y} ${at.w} ${at.h}`);
-  // Оформление холста не считается нарисованным. `getBBox` меряет всех потомков без
-  // разбора, а элемент с `data-ink="none"` — не чертёж, а бумага под ним: клетчатая сетка
-  // наброска нарочно выходит за кадр, чтобы не обрываться у края холста, и если бы она шла
-  // в обмер, «вписать» вписывало бы кадр в им же нарисованную сетку и отъезжало бы от
-  // чертежа с каждым разом.
+  // The canvas decoration does not count as drawn. `getBBox` measures all descendants without
+  // distinction, and an element with `data-ink="none"` is not the drawing but the paper under
+  // it: the sketch's grid deliberately extends beyond the frame so as not to break off at the
+  // canvas edge, and were it measured, «fit» would fit the frame to the grid it drew itself and
+  // would drift away from the drawing every time.
   const decoration = svg.querySelectorAll<SVGElement>('[data-ink="none"]');
   for (const node of decoration) node.style.display = 'none';
   const box = svg.getBBox();
@@ -231,12 +231,12 @@ function inkOf(svg: SVGSVGElement, at: ViewBox): ViewBox | null {
     : null;
 }
 
-/** Середина чертежа: её и получает середина холста. */
+/** The middle of the drawing: it is what the middle of the canvas gets. */
 function centreOf(box: ViewBox): { x: number; y: number } {
   return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
 }
 
-/** Плавающие группы кнопок этого чертежа — в точках, отсчитанных от угла холста. */
+/** This drawing's floating button groups — in points measured from the canvas corner. */
 function floatingControls(svg: SVGSVGElement): FloatingControl[] {
   const host = svg.parentElement;
   if (!host) return [];
@@ -246,7 +246,7 @@ function floatingControls(svg: SVGSVGElement): FloatingControl[] {
     const side = row.classList.contains('canvas-overlay--bottom') ? 'bottom' : 'top';
     for (const group of row.querySelectorAll('.overlay-group')) {
       const box = group.getBoundingClientRect();
-      // Пустая группа-распорка занимает нулевой прямоугольник и ничего не накрывает.
+      // An empty spacer group occupies a zero rectangle and covers nothing.
       if (box.width < 1 || box.height < 1) continue;
       found.push({
         side,
@@ -260,13 +260,13 @@ function floatingControls(svg: SVGSVGElement): FloatingControl[] {
   return found;
 }
 
-/** Кадр чертежа и то, чем его меняют. */
+/** The drawing's frame and what changes it. */
 export interface FlatView {
-  /** Что показано сейчас; null — рисовать нечего. */
+  /** What is shown now; null — nothing to draw. */
   box: ViewBox | null;
-  /** Кадр, выставленный руками: перетаскивание и масштаб. */
+  /** A frame set by hand: dragging and scaling. */
   setBox: Dispatch<SetStateAction<ViewBox | null>>;
-  /** Показать чертёж целиком. */
+  /** Show the whole drawing. */
   fit: () => void;
   /** The frame the last fit set, kept after the frame is moved by hand: the text size is read from it. */
   fitted: ViewBox | null;
@@ -278,27 +278,27 @@ export interface FlatView {
 }
 
 /**
- * Состояние кадра одного плоского чертежа.
+ * The frame state of one flat drawing.
  *
- * `content` — чертёж в его собственных координатах: середина берётся отсюда, и отсюда
- * же берётся размер, пока холста ещё нет и мерить нечего. Смена `content` означает
- * новый чертёж, и его показывают целиком: прежний масштаб относился к прежней фигуре.
+ * `content` is the drawing in its own coordinates: the middle is taken from it, and the size
+ * too while there is no canvas yet and nothing to measure. A change of `content` means a new
+ * drawing, and it is shown whole: the earlier scale belonged to the earlier figure.
  */
 export function useFlatView(
   svgRef: RefObject<SVGSVGElement | null>,
   content: ViewBox | null,
 ): FlatView {
   const [box, setBox] = useState<ViewBox | null>(content);
-  /** Кадр, выставленный последней посадкой: по нему видно, трогали ли кадр после неё. */
+  /** The frame set by the last fit: it shows whether the frame has been touched since. */
   const fitted = useRef<ViewBox | null>(null);
   const [fittedBox, setFittedBox] = useState<ViewBox | null>(null);
   const shown = useRef<ViewBox | null>(box);
   shown.current = box;
   /**
-   * Обмер чертежа — свойство самого чертежа, а не текущего кадра, поэтому делается он
-   * раз на чертёж. Мерить заново на каждую посадку значит получать каждый раз слегка
-   * другой ответ: масштаб к тому времени уже другой, а очертания текста от масштаба
-   * зависят.
+   * The measurement of the drawing is a property of the drawing itself, not of the current
+   * frame, so it is made once per drawing. Measuring anew on every fit means getting a slightly
+   * different answer each time: the scale is by then different, and text outlines depend on
+   * the scale.
    */
   const measured = useRef<{ of: ViewBox | null; ink: ViewBox | null; key: number }>({ of: null, ink: null, key: 0 });
   /** The size class of the text the drawing carries now; a measurement made at another one is stale. */
@@ -328,13 +328,14 @@ export function useFlatView(
     setBox(frame);
   }, [content, svgRef]);
 
-  // Посадка до отрисовки кадра, а не после: холст уже разложен, и мерить есть что,
-  // а обычный эффект показал бы один кадр старой посадки и дёрнул бы чертёж.
+  // The fit comes before the frame is painted, not after: the canvas is already laid out and
+  // there is something to measure, whereas an ordinary effect would show one frame of the old
+  // fit and make the drawing jump.
   useLayoutEffect(fit, [fit]);
 
-  // Размер холста задан раскладкой, а посадка записана в точках экрана: изменилась
-  // раскладка — прежний кадр к холсту больше не относится. Кадр, выставленный руками,
-  // при этом не трогаем: его выбрал человек и знает, на что смотрит.
+  // The canvas size is set by the layout and the fit is recorded in screen points: when the
+  // layout changes, the earlier frame no longer belongs to the canvas. A frame set by hand is
+  // left alone: a person chose it and knows what they are looking at.
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg || typeof ResizeObserver === 'undefined') return;

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 /**
- * The two presses a step with a viewpoint carries under its card: «Взглянуть …» on every
- * such step, «Вынести на плоскость …» where the step's figure lies across the view. They
+ * The two presses a step with a viewpoint carries under its card: “View …” on every
+ * such step, “Show in a plane” where the step's figure lies across the view. They
  * stand under the active step only — the one whose cues are on the drawing — from the
  * step's question on, and in presentation as in preparation.
  */
@@ -96,7 +96,7 @@ const cards = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HT
 const viewButtons = (card: HTMLElement): HTMLButtonElement[] => [...card.querySelectorAll<HTMLButtonElement>('.step__views button')];
 
 describe('a step viewpoint on the step card', () => {
-  it('stands under the active step only, and offers «Взглянуть …» and «Вынести на плоскость …» there', async () => {
+  it('stands under the active step only, and offers “View …” and “Show in a plane” there', async () => {
     const solved = run(createInitialState(), { type: 'load-library-task', task: DIHEDRAL }, { type: 'solve' });
     const { solution } = explain(solved);
     expect(solution.steps.some((step) => step.view?.trueShape)).toBe(true);

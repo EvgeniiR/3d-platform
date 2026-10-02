@@ -1,7 +1,8 @@
+import { tr } from '../i18n/messages';
 /**
  * The decision of a proof task, made once and exactly before any method runs.
  *
- * «Докажите, что …» has an answer only when the claim is true, so a false or degenerate claim is
+ * “Prove that …” has an answer only when the claim is true, so a false or degenerate claim is
  * refused here — at authoring time, in the sentence that says what is true instead — and every
  * method then sees only a claim that holds (D-069, D-091). Nothing is «disproved» as an answer.
  * The lines are read by `relateLines`, the line against a plane by `segmentMeetsPlane`, the planes
@@ -33,7 +34,7 @@ export function isClaimKind(kind: TaskKind): kind is ClaimKind {
   return CLAIM_KINDS.has(kind);
 }
 
-const WRONG = 'Утверждение неверно: ';
+const WRONG = tr("Утверждение неверно: ");
 
 const label = (a: Pt, b: Pt): string => `${displayName(a.name)}${displayName(b.name)}`;
 
@@ -65,21 +66,21 @@ function decideConcurrency(input: SolveInput): Concurrency {
   const v = vSub(b1.position, b.position);
   const w = vSub(c1.position, c.position);
   const relation = relateLines(a.position, u, b.position, v);
-  if (relation.kind === 'inexpressible') return { ok: false, refusal: 'Точку пересечения отрезков не удаётся записать точно.' };
-  if (relation.kind === 'coincident') return { ok: false, refusal: `${WRONG}прямые ${first} и ${second} совпадают.` };
-  if (relation.kind !== 'intersect') return { ok: false, refusal: `${WRONG}прямые ${first} и ${second} не пересекаются.` };
+  if (relation.kind === 'inexpressible') return { ok: false, refusal: tr("Точку пересечения отрезков не удаётся записать точно.") };
+  if (relation.kind === 'coincident') return { ok: false, refusal: tr("{{0}}прямые {{1}} и {{2}} совпадают.", [WRONG, first, second]) };
+  if (relation.kind !== 'intersect') return { ok: false, refusal: tr("{{0}}прямые {{1}} и {{2}} не пересекаются.", [WRONG, first, second]) };
   const point = relation.point;
   const name = meetingName(input, point);
   if (!vIsZero(vCross(vSub(point, c.position), w))) {
-    return { ok: false, refusal: `${WRONG}прямая ${third} не проходит через точку ${name} пересечения ${first} и ${second}.` };
+    return { ok: false, refusal: tr("{{0}}прямая {{1}} не проходит через точку {{2}} пересечения {{3}} и {{4}}.", [WRONG, third, name, first, second]) };
   }
   const ts = [relation.t, parameterOn(b.position, v, point), parameterOn(c.position, w, point)];
-  if (ts.some((t) => t === null)) return { ok: false, refusal: 'Точку пересечения отрезков не удаётся записать точно.' };
+  if (ts.some((t) => t === null)) return { ok: false, refusal: tr("Точку пересечения отрезков не удаётся записать точно.") };
   const labels = [first, second, third];
   for (let i = 0; i < 3; i += 1) {
     const t = ts[i] as Rad;
     if (radSign(t) <= 0 || radCmp(t, RAD_ONE) >= 0) {
-      return { ok: false, refusal: `${WRONG}общая точка ${name} прямых лежит вне отрезка ${labels[i]} (или на его конце).` };
+      return { ok: false, refusal: tr("{{0}}общая точка {{1}} прямых лежит вне отрезка {{2}} (или на его конце).", [WRONG, name, labels[i]]) };
     }
   }
   return { ok: true, point, ts: ts as [Rad, Rad, Rad] };
@@ -113,12 +114,12 @@ export function concurrencyAnswer(ends: readonly (readonly [Pt, Pt])[], name: st
   const parts = ends.map(([from, to]) => ({ first: `${escapeName(from.name)}${nameTex}`, second: `${nameTex}${escapeName(to.name)}` }));
   const rational = values.map(ratioText);
   const starts = ends.map(([from]) => displayName(from.name));
-  const list = (items: readonly string[]): string => items.join(', ').replace(/, ([^,]*)$/, ' и $1');
+  const list = (items: readonly string[]): string => items.join(', ').replace(/, ([^,]*)$/, tr(" и $1"));
   const all = list(labels);
   let answerText: string;
-  if (rational.some((text) => text === null)) answerText = `Отрезки ${all} пересекаются в точке ${display}`;
-  else if (rational.every((text) => text === rational[0])) answerText = `Отрезки ${all} пересекаются в точке ${display} и делятся ею в отношении ${rational[0]}, считая от ${list(starts)}`;
-  else answerText = `Отрезки ${all} пересекаются в точке ${display} и делятся ею в отношениях ${list(rational as string[])}, считая от ${list(starts)}`;
+  if (rational.some((text) => text === null)) answerText = tr("Отрезки {{0}} пересекаются в точке {{1}}", [all, display]);
+  else if (rational.every((text) => text === rational[0])) answerText = tr("Отрезки {{0}} пересекаются в точке {{1}} и делятся ею в отношении {{2}}, считая от {{3}}", [all, display, rational[0], list(starts)]);
+  else answerText = tr("Отрезки {{0}} пересекаются в точке {{1}} и делятся ею в отношениях {{2}}, считая от {{3}}", [all, display, list(rational as string[]), list(starts)]);
   const value = (exact: Rad): ExactOrApprox => ({ exact, tex: radToTex(exact), approx: radToNumber(exact) });
   const answerTex = `${ends.map(([from, to]) => `${escapeName(from.name)}${escapeName(to.name)}`).join('\\cap ')}=${nameTex},\\ ${ends.map((_, i) => ratioAnswerTex(parts[i].first, parts[i].second, value(values[i]))).join(',\\ ')}`;
   return { answerText, answerTex };
@@ -153,13 +154,13 @@ function linesRefusal(kind: 'prove-lines-parallel' | 'prove-lines-skew', input: 
   const first = label(a1, a2);
   const second = label(c1, c2);
   const relation = relateLines(a1.position, vSub(a2.position, a1.position), c1.position, vSub(c2.position, c1.position));
-  const both = `прямые ${first} и ${second}`;
+  const both = tr("прямые {{0}} и {{1}}", [first, second]);
   switch (relation.kind) {
-    case 'coincident': return `${WRONG}${both} совпадают.`;
-    case 'parallel': return kind === 'prove-lines-parallel' ? null : `${WRONG}${both} параллельны.`;
-    case 'skew': return kind === 'prove-lines-skew' ? null : `${WRONG}${both} скрещиваются.`;
-    case 'intersect': return `${WRONG}${both} пересекаются в точке ${meetingName(input, relation.point)}.`;
-    case 'inexpressible': return `${WRONG}${both} пересекаются.`;
+    case 'coincident': return tr("{{0}}{{1}} совпадают.", [WRONG, both]);
+    case 'parallel': return kind === 'prove-lines-parallel' ? null : tr("{{0}}{{1}} параллельны.", [WRONG, both]);
+    case 'skew': return kind === 'prove-lines-skew' ? null : tr("{{0}}{{1}} скрещиваются.", [WRONG, both]);
+    case 'intersect': return tr("{{0}}{{1}} пересекаются в точке {{2}}.", [WRONG, both, meetingName(input, relation.point)]);
+    case 'inexpressible': return tr("{{0}}{{1}} пересекаются.", [WRONG, both]);
   }
 }
 
@@ -170,11 +171,11 @@ function linePlaneRefusal(input: SolveInput): string | null {
   const line = label(m, n);
   const plane = given.name.display;
   const meeting = segmentMeetsPlane(m.position, n.position, given.plane);
-  if (meeting.ok) return `${WRONG}прямая ${line} пересекает плоскость ${plane} в точке ${meetingName(input, meeting.point)}.`;
+  if (meeting.ok) return tr("{{0}}прямая {{1}} пересекает плоскость {{2}} в точке {{3}}.", [WRONG, line, plane, meetingName(input, meeting.point)]);
   switch (meeting.cause) {
-    case 'contained': return `${WRONG}прямая ${line} лежит в плоскости ${plane}, а не параллельна ей.`;
-    case 'inexpressible': return `${WRONG}прямая ${line} пересекает плоскость ${plane}.`;
-    case 'degenerate': return 'Точки прямой совпадают';
+    case 'contained': return tr("{{0}}прямая {{1}} лежит в плоскости {{2}}, а не параллельна ей.", [WRONG, line, plane]);
+    case 'inexpressible': return tr("{{0}}прямая {{1}} пересекает плоскость {{2}}.", [WRONG, line, plane]);
+    case 'degenerate': return tr("Точки прямой совпадают");
     case 'parallel': return null;
   }
 }
@@ -184,8 +185,8 @@ function planesRefusal(input: SolveInput): string | null {
   if (typeof one === 'string') return one;
   const two = planeOfSlot(input, 'plane2');
   if (typeof two === 'string') return two;
-  const both = `плоскости ${one.name.display} и ${two.name.display}`;
-  if (!vIsZero(vCross(one.plane.normal, two.plane.normal))) return `${WRONG}${both} пересекаются.`;
-  if (radIsZero(vDot(one.plane.normal, vSub(two.plane.point, one.plane.point)))) return `${WRONG}${both} совпадают.`;
+  const both = tr("плоскости {{0}} и {{1}}", [one.name.display, two.name.display]);
+  if (!vIsZero(vCross(one.plane.normal, two.plane.normal))) return tr("{{0}}{{1}} пересекаются.", [WRONG, both]);
+  if (radIsZero(vDot(one.plane.normal, vSub(two.plane.point, one.plane.point)))) return tr("{{0}}{{1}} совпадают.", [WRONG, both]);
   return null;
 }

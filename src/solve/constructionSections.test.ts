@@ -11,7 +11,7 @@ import { solve } from './solvers';
 import { answerKey, NOTE_BUDGET, type Pt } from './types';
 
 /**
- * «Построить прямую через точку параллельно прямой» by traces, swept: the point at 1:2 on every edge
+ * “Construct a line through a point parallel to a line” by traces, swept: the point at 1:2 on every edge
  * of the figure, times every edge line. The auxiliary plane of each pair is either a face, or one of
  * the figure's diagonal sections the definitions justify, or built by traces as before, and the
  * title of the first step says which.

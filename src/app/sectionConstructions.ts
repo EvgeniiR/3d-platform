@@ -1,8 +1,9 @@
+import { tr } from '../i18n/messages';
 /**
  * The letters and the lines a section needs to be talked about.
  *
  * The object itself draws the cut (D-092); this module turns that drawing into named
- * points and ordinary segments, so that «найдём MN» has something to point at. Every
+ * points and ordinary segments, so that «let us find MN» has something to point at. Every
  * corner already knows where it sits — `resolveSections` records, per corner, the vertex
  * it *is* or the edge it lies inside — and that record is exactly what a point definition
  * needs: a corner inside an edge is `cross-plane` (the line AB against the section's own
@@ -75,7 +76,7 @@ export function sectionTargetOfTask(target: string | null): string | undefined {
 /**
  * The section standing on the plane this task field names, if the scene holds one.
  *
- * One answer to «какое сечение стоит в этом поле», asked by the task panel, by the
+ * One answer to «which section stands in this field», asked by the task panel, by the
  * highlight a statement reference draws, and by the section's own inspector. A task field
  * holds the plane and nothing else — three points, or the construction of a plane given by
  * parallelism (D-061, D-097) — and the object is recognised from it, never stored a second
@@ -115,7 +116,7 @@ export function sectionShifted(section: Pick<SceneSection, 'shift'>): boolean {
   return share === null || share.n !== 0n;
 }
 
-/** The task field, if any, that names this section — «задача спрашивает про это сечение». */
+/** The task field, if any, that names this section — «the task asks about this section». */
 export function taskFieldOfSection(
   scene: Scene,
   kind: TaskKind,
@@ -291,12 +292,12 @@ function resolvedSection(
   id: string,
 ): { section: SceneSection; geometry: SectionPolygonGeometry } | string {
   const section = scene.sections.find((candidate) => candidate.id === id);
-  if (!section) return 'Сечение удалено';
+  if (!section) return tr("Сечение удалено");
   const found = resolveSections(scene, resolved, faces).find((candidate) => candidate.id === id);
-  if (!found) return 'Сечение удалено';
-  if (!found.geometry) return found.error ?? found.contact?.text ?? 'Сечение не построено';
-  if (found.geometry.kind === 'circle') return 'Сечение — круг: у него нет вершин и сторон';
-  if (found.geometry.polygon.length < 3) return 'У этого сечения нет многоугольника';
+  if (!found) return tr("Сечение удалено");
+  if (!found.geometry) return found.error ?? found.contact?.text ?? tr("Сечение не построено");
+  if (found.geometry.kind === 'circle') return tr("Сечение — круг: у него нет вершин и сторон");
+  if (found.geometry.polygon.length < 3) return tr("У этого сечения нет многоугольника");
   return { section, geometry: found.geometry };
 }
 
@@ -328,8 +329,8 @@ export function planSectionParts(
       return {
         ok: false,
         reason: geometry.polygon.length > 0 && section.target !== undefined
-          ? 'Вершины этого сечения не выражаются точно: их нельзя назвать'
-          : 'Вершину сечения не удалось связать с фигурой',
+          ? tr("Вершины этого сечения не выражаются точно: их нельзя назвать")
+          : tr("Вершину сечения не удалось связать с фигурой"),
       };
     }
     if (support.kind === 'vertex') {
@@ -352,7 +353,7 @@ export function planSectionParts(
       continue;
     }
     const at = geometry.polygon[index];
-    if (!at) return { ok: false, reason: 'Вершину сечения не удалось вычислить' };
+    if (!at) return { ok: false, reason: tr("Вершину сечения не удалось вычислить") };
     const added = addPoint(next, {
       name: suggestAuxName(next),
       role: 'aux',
@@ -388,7 +389,7 @@ export function planSectionParts(
   const names = describeSection(next, section);
   const along = alongEdges.length === 0
     ? ''
-    : `; ${alongEdges.length === 1 ? 'сторона' : 'стороны'} ${alongEdges.join(', ')} ${alongEdges.length === 1 ? 'идёт' : 'идут'} по ребру многогранника и отдельной линией не проводится`;
+    : tr("; {{0}} {{1}} {{2}} по ребру многогранника и отдельной линией не проводится", [alongEdges.length === 1 ? tr("сторона") : tr("стороны"), alongEdges.join(', '), alongEdges.length === 1 ? tr("идёт") : tr("идут")]);
   return {
     ok: true,
     scene: next,
@@ -397,10 +398,10 @@ export function planSectionParts(
     // The press is worth offering while anything at all is missing — a corner, or only a
     // side somebody deleted — so the label follows what the press would change, not the
     // number of points it would create.
-    label: next === scene ? 'Вершины и стороны уже построены' : 'Построить вершины и стороны',
+    label: next === scene ? tr("Вершины и стороны уже построены") : tr("Построить вершины и стороны"),
     message: next === scene
-      ? `${capitalize(names)}: вершины и стороны уже построены`
-      : `${capitalize(names)}: вершины и стороны построены${along}`,
+      ? tr("{{0}}: вершины и стороны уже построены", [capitalize(names)])
+      : tr("{{0}}: вершины и стороны построены{{1}}", [capitalize(names), along]),
     done: next === scene,
   };
 }
@@ -419,7 +420,7 @@ export function planSectionParts(
  *
  * This replaces the old `add-axial-section`, which materialised the cut as loose points and
  * segments. That was a stored snapshot of an answer — exactly what D-092 rejects — and it
- * meant the platform had two ways to say «сечение». Now there is one: the object, and its
+ * meant the platform had two ways to say «section». Now there is one: the object, and its
  * own «Построить вершины и стороны» gives the letters the old command used to give.
  */
 export type AxialSectionPlan =
@@ -441,12 +442,12 @@ export function planAxialSection(
   bodyId: string,
 ): AxialSectionPlan {
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);
-  if (!body) return { ok: false, reason: 'Круглое тело удалено' };
+  if (!body) return { ok: false, reason: tr("Круглое тело удалено") };
   if (body.kind === 'sphere') {
-    return { ok: false, reason: 'У шара нет единственной оси; задайте плоскость сечения тремя точками' };
+    return { ok: false, reason: tr("У шара нет единственной оси; задайте плоскость сечения тремя точками") };
   }
   const geometry = resolveBodies(scene, resolved).find((candidate) => candidate.id === bodyId)?.geometry;
-  if (!geometry) return { ok: false, reason: 'Тело не построено' };
+  if (!geometry) return { ok: false, reason: tr("Тело не построено") };
 
   const def: PointDef = { kind: 'rim-angle', bodyId, cap: 'base', angle: '0' };
   const standing = findPointByDefinition(scene, def) ?? findPointAt(scene, def);
@@ -472,7 +473,7 @@ export function planAxialSection(
     plane,
     target: bodyId,
     existing,
-    message: `Осевое сечение построено: ${describeSection(next, { plane, target: bodyId })}`,
+    message: tr("Осевое сечение построено: {{0}}", [describeSection(next, { plane, target: bodyId })]),
   };
 }
 
@@ -502,10 +503,10 @@ export function planTransverseSection(
   bodyId: string,
 ): AxialSectionPlan {
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);
-  if (!body) return { ok: false, reason: 'Круглое тело удалено' };
+  if (!body) return { ok: false, reason: tr("Круглое тело удалено") };
   const definitions = transverseSectionPoints(body);
   if (!definitions) {
-    return { ok: false, reason: 'У шара нет выделенной оси; задайте плоскость сечения тремя точками' };
+    return { ok: false, reason: tr("У шара нет выделенной оси; задайте плоскость сечения тремя точками") };
   }
   let next = scene;
   const plane: string[] = [];
@@ -526,7 +527,7 @@ export function planTransverseSection(
     plane: named,
     target: bodyId,
     existing: scene.sections.some((section) => section.id === sectionId(named, bodyId)),
-    message: `Поперечное сечение построено: ${describeSection(next, { plane: named, target: bodyId })}`,
+    message: tr("Поперечное сечение построено: {{0}}", [describeSection(next, { plane: named, target: bodyId })]),
   };
 }
 
@@ -566,7 +567,7 @@ export function planSectionCenter(
   const found = resolveSections(scene, resolved, faces).find((candidate) => candidate.id === id);
   if (found?.geometry?.kind !== 'circle') return null;
   const body = scene.bodies.find((candidate) => candidate.id === section.target);
-  if (!body) return { ok: false, reason: 'Тело этого сечения удалено' };
+  if (!body) return { ok: false, reason: tr("Тело этого сечения удалено") };
   // Both definitions below name the plane by its construction. A corner of a moved polygon
   // carries its share (`cross-plane.shift`), a share of the *polyhedron*; a circle's share
   // is a share of the round solid, and no point definition carries that. The press waits
@@ -574,16 +575,17 @@ export function planSectionCenter(
   if (sectionShifted(section)) {
     return {
       ok: false,
-      reason: `Центр строится у сечения плоскостью ${sectionPlaneName(scene, section)}: верните её на место кнопкой «Вернуть»`,
+      reason: tr("Центр строится у сечения плоскостью {{0}}: верните её на место кнопкой «Вернуть»", [sectionPlaneName(scene, section)]),
     };
   }
 
   const plane = { refs: [...section.plane], ...(section.form === undefined ? {} : { form: section.form }) };
   const def: PointDef = body.kind === 'sphere'
-    // Центр круга сечения шара — основание перпендикуляра из центра шара на плоскость.
+    // The centre of the circle of a sphere section is the foot of the perpendicular from the
+    // sphere's centre onto the plane.
     ? { kind: 'foot-plane', point: body.center, ...plane }
-    // У цилиндра и конуса плоскость перпендикулярна оси, и центр — точка её пересечения
-    // с осью: та же прямая, по которой тело и построено.
+    // For a cylinder and a cone the plane is perpendicular to the axis, and the centre is the
+    // point where it meets the axis: the very line the body is built on.
     : { kind: 'cross-plane', a: body.base, b: body.kind === 'cylinder' ? body.top : body.apex, ...plane };
 
   const existing = findPointByDefinition(scene, def) ?? findPointAt(scene, def);
@@ -592,8 +594,8 @@ export function planSectionCenter(
       ok: true,
       scene,
       pointId: existing.id,
-      label: `Центр построен (${pointName(scene, existing.id)})`,
-      message: `${capitalize(describeSection(scene, section))}: центр уже построен`,
+      label: tr("Центр построен ({{0}})", [pointName(scene, existing.id)]),
+      message: tr("{{0}}: центр уже построен", [capitalize(describeSection(scene, section))]),
       done: true,
     };
   }
@@ -601,16 +603,16 @@ export function planSectionCenter(
     name: suggestAuxName(scene),
     role: 'aux',
     def,
-    // Как и у вершин сечения: точка появилась вместе с построением и уходит с ним,
-    // когда больше ничему не нужна.
+    // As with the section's vertices: the point appeared together with the construction and goes
+    // away with it, when nothing else needs it.
     origin: 'segment',
   });
   return {
     ok: true,
     scene: added.scene,
     pointId: added.id,
-    label: 'Построить центр',
-    message: `${capitalize(describeSection(added.scene, section))}: центр построен — ${pointName(added.scene, added.id)}`,
+    label: tr("Построить центр"),
+    message: tr("{{0}}: центр построен — {{1}}", [capitalize(describeSection(added.scene, section)), pointName(added.scene, added.id)]),
     done: false,
   };
 }
@@ -737,7 +739,7 @@ export function sectionPartSegments(
  * against the three points of the plane, and its sides ordinary segments, so no cascade
  * touches them (D-047 asks only when an operation takes more than it was given). The status
  * line has to say so, and it says it about the same things «Убрать вершины и стороны» would
- * take — one notion of «собственное построение сечения», not a second one written for a
+ * take — one notion of «the section's own construction», not a second one written for a
  * message.
  *
  * A corner that is a vertex of the figure is nobody's construction and never counts here;
@@ -765,7 +767,7 @@ export function sectionOwnConstructions(
  * by ordinary segments, and a press on it names the segment — rightly, because its
  * midpoint is a construction a teacher asks for. But the whole the line belongs to then
  * has no route from the part: the object's own actions live one click away on a fill that
- * a teacher has no reason to aim at. This answers «чего это сторона» so that the inspector
+ * a teacher has no reason to aim at. This answers «what is this a side of» so that the inspector
  * can offer the way up (D-092).
  */
 export function sectionOfSide(
@@ -841,7 +843,7 @@ export interface SectionPartsState {
    * and belongs to nobody, so a cut like `ACB₁` of a cube reads `built: 3` the moment it is
    * created, before a single press. Offering a red «Убрать» there is a promise the press
    * cannot keep: it would find nothing to remove. `sectionOwnConstructions` is the one
-   * notion of «собственное построение сечения», and this is its size.
+   * notion of «the section's own construction», and this is its size.
    */
   own: number;
 }
@@ -933,11 +935,11 @@ export function planSectionByDefinition(
 ): SectionPlanePlan {
   const structure = readPlaneRef(ref, { exactlyThree: ref.form === undefined });
   if (typeof structure === 'string') {
-    return { ok: false, reason: ref.form === undefined ? 'Выберите три разные точки.' : `${structure}.` };
+    return { ok: false, reason: ref.form === undefined ? tr("Выберите три разные точки.") : `${structure}.` };
   }
   const missing = ref.refs.find((id) => !resolved.byId.get(id)?.position);
   if (missing !== undefined) {
-    return { ok: false, reason: `Точка ${pointName(scene, missing)} не вычислена.` };
+    return { ok: false, reason: tr("Точка {{0}} не вычислена.", [pointName(scene, missing)]) };
   }
   const against = sectionTarget(scene, resolved, faces, target);
   if (typeof against === 'string') return { ok: false, reason: `${against}.` };
@@ -950,7 +952,7 @@ export function planSectionByDefinition(
     ok: true,
     ...stored,
     ...(target === undefined ? {} : { target }),
-    label: `Построить сечение плоскостью ${sectionPlaneName(scene, stored)}`,
+    label: tr("Построить сечение плоскостью {{0}}", [sectionPlaneName(scene, stored)]),
     existing: scene.sections.some((section) => section.id === sectionId(sectionPlaneRef(stored), target)),
   };
 }
@@ -1004,7 +1006,7 @@ export function planSectionPlane(
   const at = (id: string): V3 | null => resolved.byId.get(id)?.position ?? null;
   const lines = selections.filter(isLineSelection);
   const points = selections.filter((selection) => selection.kind === 'point');
-  if (lines.length === 0) return { ok: false, reason: 'Плоскость задают прямая и точка вне её или две непересекающиеся в пространстве прямые.' };
+  if (lines.length === 0) return { ok: false, reason: tr("Плоскость задают прямая и точка вне её или две различные прямые в одной плоскости.") };
 
   /** The line's own two ends, in the traversal that names it — «ребро AB», not «BA». */
   const endsOf = (selection: LineSelection): [string, string] => {
@@ -1018,11 +1020,11 @@ export function planSectionPlane(
     const outside = points[0].kind === 'point' ? points[0].id : '';
     const positions = [at(first), at(second), at(outside)];
     if (positions.some((position) => position === null)) {
-      return { ok: false, reason: 'У одного из концов прямой или у точки нет координат.' };
+      return { ok: false, reason: tr("У одного из концов прямой или у точки нет координат.") };
     }
     const [one, two, three] = positions as [V3, V3, V3];
     if (onLine(three, one, two)) {
-      return { ok: false, reason: `${pointName(scene, outside)} лежит на этой прямой: плоскость ими не задана.` };
+      return { ok: false, reason: tr("{{0}} лежит на этой прямой: плоскость ими не задана.", [pointName(scene, outside)]) };
     }
     plane = [first, second, outside];
   } else if (lines.length === 2) {
@@ -1030,26 +1032,26 @@ export function planSectionPlane(
     const [a, b] = endsOf(firstLine);
     const [c, d] = endsOf(secondLine);
     if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) {
-      return { ok: false, reason: 'Выберите две разные прямые.' };
+      return { ok: false, reason: tr("Выберите две разные прямые.") };
     }
     const positions = [at(a), at(b), at(c), at(d)];
     if (positions.some((position) => position === null)) {
-      return { ok: false, reason: 'У одного из концов прямой нет координат.' };
+      return { ok: false, reason: tr("У одного из концов прямой нет координат.") };
     }
     const [one, two, three, four] = positions as [V3, V3, V3, V3];
     if (!coplanar(one, two, three, four)) {
-      return { ok: false, reason: 'Прямые скрещиваются: через них не проходит одна плоскость.' };
+      return { ok: false, reason: tr("Прямые скрещиваются: через них не проходит одна плоскость.") };
     }
     // The first end of the second line that is not on the first: intersecting lines give
     // the far end, parallel lines give the nearest. Either way one rule, and the stored
-    // triple is «оба конца первой прямой, затем эта точка».
+    // triple is «both ends of the first line, then this point».
     const outside = [c, d].find((_, index) => !onLine([three, four][index], one, two));
     if (outside === undefined) {
-      return { ok: false, reason: 'Прямые лежат на одной прямой: плоскость ими не задана.' };
+      return { ok: false, reason: tr("Прямые лежат на одной прямой: плоскость ими не задана.") };
     }
     plane = [a, b, outside];
   } else {
-    return { ok: false, reason: 'Плоскость задают прямая и точка вне её или две непересекающиеся в пространстве прямые.' };
+    return { ok: false, reason: tr("Плоскость задают прямая и точка вне её или две различные прямые в одной плоскости.") };
   }
 
   // The same question the «Сечение» form asks before its own press, asked by the same
@@ -1060,7 +1062,7 @@ export function planSectionPlane(
 }
 
 /** The sentence a parallel plane through a moved section is refused with. */
-export const MOVED_SECTION_PARALLEL = 'Сечение перенесено: сначала верните плоскость кнопкой «Вернуть»';
+export const MOVED_SECTION_PARALLEL = tr("Сечение перенесено: сначала верните плоскость кнопкой «Вернуть»");
 
 /** One section of the polyhedron the actions of this module would build, and the plane it stands on. */
 export interface PlannedSection {
@@ -1112,7 +1114,7 @@ export function planSectionThrough(
   if (selections.length === 2 && lines.length === 2) {
     const [a, b] = lines[0];
     const [c, d] = lines[1];
-    if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return refuse('Выберите две разные прямые.');
+    if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return refuse(tr("Выберите две разные прямые."));
     const at = [a, b, c, d].map((id) => resolved.byId.get(id)?.position ?? null);
     if (at.every((position) => position !== null)) {
       const [one, two, three, four] = at as [V3, V3, V3, V3];
@@ -1122,7 +1124,7 @@ export function planSectionThrough(
       // «параллельно» would be a false word for it (D-013). Parallel lines are refused by
       // the plane's own resolution, in its own sentence.
       if (!parallel && coplanar(one, two, three, four)) {
-        return refuse('Прямые пересекаются: сечение через них строится кнопкой «Построить сечение через эту прямую и точку…».');
+        return refuse(tr("Прямые пересекаются: сечение через них строится кнопкой «Построить сечение через эту прямую и точку…»."));
       }
     }
     return through({ refs: [a, b, c, d], form: 'parallel-line' });
@@ -1133,13 +1135,13 @@ export function planSectionThrough(
       return through({ refs: [points[0], ...faceRefsForDisplay(scene, face.ids)], form: 'parallel-plane' });
     }
     const cut = scene.sections.find((candidate) => section?.kind === 'section' && candidate.id === section.id);
-    if (!cut) return refuse('Такого сечения нет.');
+    if (!cut) return refuse(tr("Такого сечения нет."));
     if (sectionShifted(cut)) return refuse(`${MOVED_SECTION_PARALLEL}.`);
     const ref = planeParallelThrough(sectionPlaneRef(cut), points[0]);
     return typeof ref === 'string' ? refuse(`${ref}.`) : through(ref);
   }
 
-  return refuse('Выберите точки, прямые, грань или сечение, которыми задаётся плоскость.');
+  return refuse(tr("Выберите точки, прямые, грань или сечение, которыми задаётся плоскость."));
 }
 
 /**
@@ -1170,9 +1172,9 @@ export function planParallelSectionPair(
   lines: readonly [readonly [string, string], readonly [string, string]],
 ): ParallelSectionPairPlan {
   const [[a, b], [c, d]] = lines;
-  if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return { ok: false, reason: 'Выберите две разные прямые.' };
+  if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return { ok: false, reason: tr("Выберите две разные прямые.") };
   const at = [a, b, c, d].map((id) => resolved.byId.get(id)?.position ?? null);
-  if (at.some((position) => position === null)) return { ok: false, reason: 'У одного из концов прямой нет координат.' };
+  if (at.some((position) => position === null)) return { ok: false, reason: tr("У одного из концов прямой нет координат.") };
   const [one, two, three, four] = at as [V3, V3, V3, V3];
   if (coplanar(one, two, three, four)) {
     return { ok: false, reason: NOT_SKEW_PAIR };
@@ -1186,13 +1188,13 @@ export function planParallelSectionPair(
   ] as const) {
     const ref: PlaneRef = { refs: [...refs], form: 'parallel-line' };
     const plan = planSectionByDefinition(scene, resolved, faces, ref);
-    if (!plan.ok) return { ok: false, reason: `Сечение через ${of} ∥ ${to} не строится. ${plan.reason}` };
+    if (!plan.ok) return { ok: false, reason: tr("Сечение через {{0}} ∥ {{1}} не строится. {{2}}", [of, to, plan.reason]) };
     planned.push({ ref, plan });
   }
   const [x, y] = planned;
   return {
     ok: true,
-    label: `Построить сечения через ${first} ∥ ${second} и через ${second} ∥ ${first}`,
+    label: tr("Построить сечения через {{0}} ∥ {{1}} и через {{2}} ∥ {{3}}", [first, second, second, first]),
     sections: [x, y],
     done: x.plan.existing && y.plan.existing,
   };

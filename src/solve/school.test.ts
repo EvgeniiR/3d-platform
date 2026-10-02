@@ -328,7 +328,7 @@ describe('school proof parameter invariants',()=>{
    * says what it measures, is a property of every solution over every figure — one worked
    * example only ever shows the order that example happened to ask for.
    */
-  it('states each dimension of the figure once, under a name that says what it measures',()=>{
+  it('states each homogeneous dimension computation once, under a name that says what it measures',()=>{
     const figures:[string,Record<string,string>][]=[['cube',{a:'2'}],['box',{a:'2',b:'3',c:'4'}],['tetrahedron',{a:'3'}],
       ...['3','4','6','8','12'].flatMap((n):[string,Record<string,string>][]=>[['prism',{n,a:'2',h:'5'}],['pyramid',{n,a:'2',h:'5'}]])];
     for(const [template,params] of figures) {
@@ -350,7 +350,7 @@ describe('school proof parameter invariants',()=>{
         // Every one of these proofs rests on lengths the figure gives; none of them is a
         // solution whose steps simply carry no dimension at all.
         expect(named.length,label).toBeGreaterThan(0);
-        expect(new Set(named.map(step=>step.group!.code)).size,label).toBe(named.length);
+        expect(new Set(named.map(step=>`${step.group!.code}|${step.group!.computation??''}`)).size,label).toBe(named.length);
         expect(new Set(named.map(step=>step.title)).size,label).toBe(named.length);
         // A perpendicular the figure's own definition gives states its own length, so the
         // dimension behind it is not a second step: «Высота пирамиды: OS=4» in front of

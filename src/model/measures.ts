@@ -1,12 +1,13 @@
+import { tr } from '../i18n/messages';
 /**
- * Точные измерения выбранного объекта — то, что панель показывает рядом с ним.
+ * Exact measurements of the selected object — what the panel shows beside it.
  *
- * Считается тем же ядром, что и решение, и теми же формулами: длина ребра куба со
- * стороной 2 — это 2√2, а не 2,8284. Приближение дописывается рядом и только тогда,
- * когда точная запись иррациональна: сначала математика, потом её десятичная тень.
+ * Computed by the same core as the solution, and by the same formulas: the length of an
+ * edge of a cube with side 2 is 2√2, not 2.8284. The approximation is appended beside it
+ * and only when the exact form is irrational: first the mathematics, then its decimal shadow.
  *
- * Слой чисто вычислительный и ничего не знает про выделение и панели. Инспектор
- * выбирает, что спросить, а формулу объёма конуса нельзя держать в разметке.
+ * The layer is purely computational and knows nothing about selection and panels. The
+ * inspector chooses what to ask, and the formula for a cone's volume cannot be kept in markup.
  */
 
 import { radSign, type Rad } from '../math/rad';
@@ -34,9 +35,9 @@ import { measuresOfPolyhedron } from './polyhedronMeasures';
 import type { BodyGeometry } from './bodies';
 
 export interface Measurement {
-  /** Что измерено: «Длина», «Площадь», «Объём». */
+  /** What is measured: “Length” (length), “Area” (area), “Volume” (volume). */
   label: string;
-  /** Готовая запись с размерностью: «2√2 см ≈ 2,8284 см». */
+  /** The ready text with the dimension: “2√2 cm ≈ 2.8284 cm”. */
   value: string;
 }
 
@@ -60,9 +61,9 @@ export interface Measurement {
 export type MeasureForm = 'full' | 'exact';
 
 /**
- * Точная запись с размерностью, а за ней приближение, если точное значение
- * иррационально. Сумма радикалов берётся в скобки: «2+2√2 см» читалось бы так,
- * будто сантиметры относятся только ко второму слагаемому.
+ * The exact form with the dimension, followed by the approximation if the exact value is
+ * irrational. A sum of radicals is put in parentheses: “2+2√2 cm” would read as if the
+ * centimetres belonged only to the second term.
  */
 function measureText(
   value: DisplayValue,
@@ -70,8 +71,8 @@ function measureText(
   scale: MeasureScale,
   form: MeasureForm = 'full',
 ): string {
-  // Точное значение, которое не читается, не стоит показывать вовсе: длина от точки,
-  // поставленной щелчком по круглому телу, выходит дробью в десяток цифр.
+  // An exact value that cannot be read is not worth showing at all: the length from a point
+  // placed by a click on a round body comes out as a fraction of a dozen digits.
   const approximation = dimensionalPlain(formatNumber(value.approx), power, scale);
   if (value.exact && !radIsReadable(value.exact)) return `≈ ${approximation}`;
   if (form === 'exact' && !value.exact) return `≈ ${approximation}`;
@@ -82,22 +83,22 @@ function measureText(
   return `${exact} ≈ ${approximation}`;
 }
 
-/** То же для величины с π: приближение здесь нужно всегда — см. `PiValue`. */
+/** The same for a quantity with π: the approximation is always needed here — see `PiValue`. */
 function piText(value: PiValue, power: DimensionPower, scale: MeasureScale): string {
   const exact = dimensionalPlain(piValuePlain(value), power, scale);
   return `${exact} ≈ ${dimensionalPlain(formatNumber(piValueApprox(value)), power, scale)}`;
 }
 
 /**
- * Координаты точки. Величина стоит в подписи, а не у каждого числа: так же, как в
- * заголовках таблицы вершин, и «(0; 2 см; 2 см)» не расползается по строке.
+ * The coordinates of a point. The unit stands in the caption, not beside every number: as in
+ * the headers of the vertex table, and «(0; 2 см; 2 см)» does not sprawl across the line.
  */
 export function pointMeasures(position: V3, scale: MeasureScale): Measurement[] {
   const label = scale.kind === 'unit'
-    ? `Координаты, ${unitLabel(scale.unit)}`
+    ? tr("Координаты, {{0}}", [unitLabel(scale.unit)])
     : scale.kind === 'symbol'
-      ? `Координаты в единицах ${scale.symbol}`
-      : 'Координаты';
+      ? tr("Координаты в единицах {{0}}", [scale.symbol])
+      : tr("Координаты");
   return [{ label, value: vecToLabel(position) }];
 }
 
@@ -140,14 +141,14 @@ export function approximateLengthText(value: number, scale: MeasureScale): strin
   return `≈ ${dimensionalPlain(formatNumber(value), 1, scale)}`;
 }
 
-/** Длина отрезка. У выродившегося в точку отрезка измерять нечего. */
+/** The length of a segment. For a segment degenerated into a point there is nothing to measure. */
 export function segmentMeasures(from: V3, to: V3, scale: MeasureScale): Measurement[] {
   // The inspector and the scene label one chosen object: the full form, approximation included.
   const value = segmentLength(from, to, scale, 'full');
-  return value === null ? [] : [{ label: 'Длина', value }];
+  return value === null ? [] : [{ label: tr("Длина"), value }];
 }
 
-/** Площадь и периметр грани. Площадь спрашивают чаще, поэтому она первая. */
+/** The area and perimeter of a face. The area is asked for more often, so it comes first. */
 export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Measurement[] {
   if (positions.length < 3) return [];
   const sides = positions.map((position, index) => ({
@@ -155,20 +156,21 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
     radicand: vLenSq(vSub(positions[(index + 1) % positions.length], position)),
   }));
   return [
-    { label: 'Площадь', value: measureText(polygonArea(positions), 2, scale) },
-    { label: 'Периметр', value: measureText(rootSumValue(sides), 1, scale) },
+    { label: tr("Площадь"), value: measureText(polygonArea(positions), 2, scale) },
+    { label: tr("Периметр"), value: measureText(rootSumValue(sides), 1, scale) },
   ];
 }
 
 /**
- * Площадь сечения и то, чем его меряют дальше.
+ * The area of a section and what it is measured by further.
  *
- * Сечение бывает двух форм, и мерить их одной формулой нельзя: у многоугольника площадь и
- * периметр, у круга — πr² и длина окружности. Площадь стоит первой у обеих, потому что её
- * и спрашивает задача; радиус у круга идёт последним — он вход, а не ответ.
+ * A section has two forms, and they cannot be measured by one formula: a polygon has area
+ * and perimeter, a disk has πr² and a circumference. The area comes first in both, because
+ * that is what the problem asks for; the radius of a disk comes last — it is an input, not an answer.
  *
- * Тип берётся по форме, а не импортом из модели сечений: здесь нужны два поля, и лишняя
- * связь между «как измеряют» и «как считают» ничего бы не дала.
+ * The type is taken by form, not imported from the sections model: only two fields are
+ * needed here, and an extra link between "how it is measured" and "how it is computed"
+ * would gain nothing.
  */
 export function sectionMeasures(
   geometry:
@@ -178,63 +180,63 @@ export function sectionMeasures(
 ): Measurement[] {
   if (geometry.kind === 'polygon') return faceMeasures(geometry.polygon, scale);
   return [
-    { label: 'Площадь', value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },
+    { label: tr("Площадь"), value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },
     {
-      label: 'Длина окружности',
+      label: tr("Длина окружности"),
       value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: geometry.radiusSq }])), 1, scale),
     },
-    { label: 'Радиус', value: measureText(rootValue(geometry.radiusSq), 1, scale) },
+    { label: tr("Радиус"), value: measureText(rootValue(geometry.radiusSq), 1, scale) },
   ];
 }
 
 /**
- * Радиус, длина окружности и площадь круга.
+ * The radius, circumference and area of a disk.
  *
- * Площадь берёт множителем при π сам R², а не корень из него: возводить извлечённый
- * корень обратно в квадрат — лишний шанс потерять точное значение.
+ * The area takes R² itself as the multiplier of π, not its root: squaring an extracted
+ * root back is an extra chance to lose the exact value.
  */
 export function circleMeasures(radiusSq: Rad, scale: MeasureScale): Measurement[] {
   return [
-    { label: 'Радиус', value: measureText(rootValue(radiusSq), 1, scale) },
+    { label: tr("Радиус"), value: measureText(rootValue(radiusSq), 1, scale) },
     {
-      label: 'Длина окружности',
+      label: tr("Длина окружности"),
       value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: radiusSq }])), 1, scale),
     },
-    { label: 'Площадь круга', value: piText(piValue(exactValue(radiusSq)), 2, scale) },
+    { label: tr("Площадь круга"), value: piText(piValue(exactValue(radiusSq)), 2, scale) },
   ];
 }
 
 /**
- * Объём и полная поверхность многогранника — тем же ядром, что и у решателя.
+ * The volume and total surface area of a polyhedron — by the same core as the solver's.
  *
- * Грани приходят готовыми: их строит выпуклая оболочка, и она же решает, есть ли у
- * фигуры поверхность вообще. Пустой список означает «измерять нечего» — карточка тогда
- * не пишет ни нуля, ни прочерка, а показывает причину, которая у неё уже есть.
+ * The faces arrive ready-made: the convex hull builds them, and it also decides whether the
+ * figure has a surface at all. An empty list means "nothing to measure" — the card then
+ * writes neither a zero nor a dash, but shows the reason it already has.
  */
 export function figureMeasures(faces: readonly (readonly V3[])[], scale: MeasureScale): Measurement[] {
   const measures = measuresOfPolyhedron(faces);
   if (!measures) return [];
   return [
-    { label: 'Объём', value: measureText(exactValue(measures.volume), 3, scale) },
-    { label: 'Полная поверхность', value: measureText(measures.surface, 2, scale) },
+    { label: tr("Объём"), value: measureText(exactValue(measures.volume), 3, scale) },
+    { label: tr("Полная поверхность"), value: measureText(measures.surface, 2, scale) },
   ];
 }
 
-/** Размеры круглого тела, его объём и полная поверхность — теми же формулами, что у решателя. */
+/** The dimensions of a round body, its volume and total surface area — by the same formulas as the solver's. */
 export function bodyMeasures(geometry: BodyGeometry, scale: MeasureScale): Measurement[] {
   const measures = measuresOfSolid(geometry);
   const list: Measurement[] = [
-    { label: 'Радиус', value: measureText(rootValue(measures.radiusSq), 1, scale) },
+    { label: tr("Радиус"), value: measureText(rootValue(measures.radiusSq), 1, scale) },
   ];
   if (measures.heightSq) {
-    list.push({ label: 'Высота', value: measureText(rootValue(measures.heightSq), 1, scale) });
+    list.push({ label: tr("Высота"), value: measureText(rootValue(measures.heightSq), 1, scale) });
   }
   if (measures.slantSq) {
-    list.push({ label: 'Образующая', value: measureText(rootValue(measures.slantSq), 1, scale) });
+    list.push({ label: tr("Образующая"), value: measureText(rootValue(measures.slantSq), 1, scale) });
   }
-  list.push({ label: 'Объём', value: piText(piValue(rootSumValue(measures.volumeFactor)), 3, scale) });
+  list.push({ label: tr("Объём"), value: piText(piValue(rootSumValue(measures.volumeFactor)), 3, scale) });
   list.push({
-    label: 'Полная поверхность',
+    label: tr("Полная поверхность"),
     value: piText(piValue(rootSumValue(measures.surfaceFactor)), 2, scale),
   });
   return list;

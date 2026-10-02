@@ -1,4 +1,6 @@
-/** Состояние площадки и все действия над ним. */
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
+/** The state of the board and every action over it. */
 
 import { questionScene, questionShape } from './questionScene';
 import { capitalize, displayName } from '../math/format';
@@ -172,7 +174,8 @@ import {
 } from '../solve/types';
 import { collectCrossings } from '../model/crossings';
 import type { DragAxis, FacePickHit, LabelScale, Projection, ScenePickHit, ViewportFlags } from '../scene/viewport';
-import { loadLibraryTask, type LibraryTask } from '../tasks/library';
+import { findLibraryTask, loadLibraryTask, type LibraryTask } from '../tasks/library';
+import { storedStatement } from './document';
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
@@ -224,16 +227,16 @@ import type { RevealStage } from '../solve/steps';
 export type { DraftHistory as History, DraftSnapshot as Snapshot } from './history';
 
 /**
- * 'select' — выбор объектов для условия задачи,
- * 'points' — постановка точек щелчком по грани,
- * 'draw'   — построение отрезков,
- * 'move'   — перетаскивание точек мышью (только точная фигура),
- * 'blob'   — набросок: нарисовать облако условной плоскости (только вкладка «Набросок»),
- * 'label'  — набросок: поставить произвольную надпись (только вкладка «Набросок»),
- * 'pan'    — sketch: the hand, moves the sheet and builds nothing («Набросок» tab only),
- * 'pencil' — набросок: рисовать от руки (только вкладка «Набросок»),
- * 'circle' — набросок: окружность или эллипс от центра (только вкладка «Набросок»),
- * 'angle'  — набросок: пометка угла по трём точкам (только вкладка «Набросок»).
+ * 'select' — choosing objects for the task statement,
+ * 'points' — placing points by clicking a face,
+ * 'draw'   — drawing segments,
+ * 'move'   — dragging points with the mouse (the exact figure only),
+ * 'blob'   — sketch: draw the cloud of a schematic plane (only on the “Sketch” tab),
+ * 'label'  — sketch: place a free-form label (only on the “Sketch” tab),
+ * 'pan'    — sketch: the hand, moves the sheet and builds nothing (“Sketch” tab only),
+ * 'pencil' — sketch: freehand drawing (only on the “Sketch” tab),
+ * 'circle' — sketch: a circle or ellipse from its centre (only on the “Sketch” tab),
+ * 'angle'  — sketch: an angle mark from three points (only on the “Sketch” tab).
  *
  * The sketch-only tools (`pan` and the last five) exist only for that page: `select`/`points`/`draw` mean the same act
  * there as on the figure — a teacher does not learn a second vocabulary — but a schematic
@@ -242,7 +245,7 @@ export type { DraftHistory as History, DraftSnapshot as Snapshot } from './histo
  * belong to the current `CenterView`.
  *
  * `move` is the one shared name the sketch does *not* borrow: dragging an object there
- * lives inside «Выбрать», so a second mode would make the same gesture depend on which
+ * lives inside “Select”, so a second mode would make the same gesture depend on which
  * tool happens to be active. `set-center-view` therefore rewrites `move` to `select` on
  * the way into the sketch, and `SketchPanel` has no branch for it — and rewrites every
  * sketch-only tool, `pan` included, to `select` on the way out, so no drawing is left
@@ -256,13 +259,13 @@ const SKETCH_ONLY_MODES: readonly InteractionMode[] = ['pan', 'blob', 'label', '
 /**
  * The tool a drawing opens with, until the teacher picks another one.
  *
- * For the sketch that is «Обзор», the hand. The active tool is stored nowhere — not in the
+ * For the sketch that is “Pan”, the hand. The active tool is stored nowhere — not in the
  * document and not in `PresentationState`, so a task arriving by link never brings its
  * author's tool with it — which means every page load and every opened task starts from this
  * default. On a schematic the first act is almost always to look around and move the sheet
  * rather than to build: a hand creates nothing, so a miss with it costs nothing, while a page
- * opened on «Поставить точку» answers the first stray click with a point. The other drawings
- * open on «Выбрать»: a drag there already moves the sheet or turns the camera, and they have
+ * opened on “Place point” answers the first stray click with a point. The other drawings
+ * open on “Select”: a drag there already moves the sheet or turns the camera, and they have
  * no hand of their own.
  */
 export function defaultModeFor(view: CenterView): InteractionMode {
@@ -282,10 +285,10 @@ export function defaultModeFor(view: CenterView): InteractionMode {
  * merely the page that page opened with (its `defaultModeFor`) was never chosen — it came to
  * the teacher by itself, so there is nothing to carry over to another page, which has a
  * default of its own. Without this the default would hold only until the first tab switch:
- * sketch → «Фигура» → sketch came back on «Выбрать», because the hand cannot live on the
- * figure and was replaced there, while «Выбрать» is valid on the sketch and therefore stayed.
+ * sketch → “Figure” → sketch came back on “Select”, because the hand cannot live on the
+ * figure and was replaced there, while “Select” is valid on the sketch and therefore stayed.
  * Anything picked by hand that exists on the new page survives the switch untouched —
- * «Поставить точку» and «Линия» are not taken away.
+ * “Place point” and “Line” are not taken away.
  */
 export function modeForView(mode: InteractionMode, view: CenterView, from?: CenterView): InteractionMode {
   if (from !== undefined && mode === defaultModeFor(from)) return defaultModeFor(view);
@@ -318,10 +321,10 @@ type DragTransaction =
   | { kind: 'exact'; id: string }
   | { kind: 'sketch'; target: SketchDragTarget };
 
-// Вид центральной колонки входит в сохраняемый документ, поэтому и объявлен там.
+// The central column's view is part of the saved document, so it is declared there.
 export type { CenterView } from './document';
 
-/** За сколько миллисекунд подряд идущие правки одного поля считаются одной. */
+/** How many milliseconds apart successive edits of one field still count as a single edit. */
 const COALESCE_MS = 600;
 
 /**
@@ -330,7 +333,7 @@ const COALESCE_MS = 600;
  * and a moved plane no longer passes through those points.
  */
 export const SHIFTED_SECTION_TASK =
-  'Плоскость сечения перенесена и не проходит через точки, которыми задана: верните её кнопкой «Вернуть», чтобы задать задачу';
+  tr("Плоскость сечения перенесена и не проходит через точки, которыми задана: верните её кнопкой «Вернуть», чтобы задать задачу");
 
 const EMPTY_HISTORY: DraftHistory = { past: [], future: [] };
 
@@ -339,7 +342,7 @@ const EMPTY_HISTORY: DraftHistory = { past: [], future: [] };
  *
  * `undo` marks the kind of message a single undo step takes back — a deletion, above all.
  * The workspace draws such a line under the drawing, right where the loss was, and puts
- * «Отменить» beside it: an interactive board has no Ctrl+Z, and the undo button in the
+ * “Undo” beside it: an interactive board has no Ctrl+Z, and the undo button in the
  * top bar is far from the object that has just gone. Everything else is an ordinary
  * notice, and stays a notice.
  */
@@ -347,8 +350,8 @@ export interface AppMessage {
   text: string;
   undo?: boolean;
   /**
-   * Метка строки состояния. По умолчанию отменяемое сообщение — про потерю: «Удалено».
-   * Скрытие ничего не теряет, поэтому оно называет себя своим словом.
+   * The status-line label. By default an undoable message is about a loss: “Deleted”.
+   * Hiding loses nothing, so it names itself with its own word.
    */
   label?: string;
 }
@@ -383,22 +386,22 @@ export interface AppState {
   templateParams: Record<string, string>;
   templateError: string | null;
   mode: InteractionMode;
-  /** Первая точка при построении отрезка. */
+  /** The first point while a segment is being drawn. */
   pendingSegmentStart: string | null;
-  /** Новые точки незавершённого отрезка; после завершения владение перейдёт к нему. */
+  /** New points of an unfinished segment; once it is finished they belong to it. */
   pendingSegmentPointIds: string[];
   /** A contextual segment is a single action, not a persistent drawing-tool choice. */
   segmentFromContext?: true;
-  /** То же для наброска: первая точка незавершённой линии наброска. */
+  /** The same for the sketch: the first point of an unfinished sketch line. */
   pendingSketchLineStart: string | null;
   /**
-   * The points «Пометка угла» has collected so far — the vertex first, then one point on
+   * The points “Angle mark” has collected so far — the vertex first, then one point on
    * each side, at which moment the mark is created and this empties again. Transient
    * workspace state exactly like `pendingSketchLineStart` beside it: it never reaches the
    * document, and switching tools throws it away (`cancelPendingSketchAngle`).
    */
   pendingSketchAnglePointIds: string[];
-  /** Новые точки незавершённой линии наброска. */
+  /** New points of an unfinished sketch line. */
   pendingSketchLinePointIds: string[];
   /** Sticky type for every subsequently constructed sketch line; workspace-only. */
   sketchDrawKind: NonNullable<SketchLine['kind']>;
@@ -412,9 +415,9 @@ export interface AppState {
   provenance: DocumentProvenance;
   libraryTaskId: string | null;
   solved: boolean;
-  /** Было рассчитанное решение, но математическая постановка после этого изменилась. */
+  /** A solution had been computed, but the mathematical statement has changed since. */
   solutionStale: boolean;
-  /** Сколько шагов решения раскрыто. */
+  /** How many solution steps are revealed. */
   revealed: number;
   /**
    * How far the last revealed step is open: its question alone — the number, the title and
@@ -424,11 +427,11 @@ export interface AppState {
    * `revealed`: never saved, never undone (D-016, D-024).
    */
   revealedStage: RevealStage;
-  /** Какой шаг подсвечен в сцене; null — итоговый кадр. */
+  /** Which step is highlighted in the scene; null is the final frame. */
   activeStepId: string | null;
   hideAnswer: boolean;
   /**
-   * «Следить за ответом»: the answer stays shown while the teacher moves the question's values.
+   * “Update answer as you edit”: the answer stays shown while the teacher moves the question's values.
    *
    * An exploration the teacher opens deliberately over a revealed answer (D-024). While it
    * is on, an edit that keeps the question's structure (`questionShape`) and changes only
@@ -442,7 +445,7 @@ export interface AppState {
    */
   exploring: boolean;
   /**
-   * «Вынести на плоскость»: the step whose own plane the orthographic drawing stands on,
+   * “Show in a plane”: the step whose own plane the orthographic drawing stands on,
    * instead of the base the lesson saved (`projectionBase`).
    *
    * The plane itself is not kept here: it is the step's `view`, read from the solution as
@@ -453,18 +456,18 @@ export interface AppState {
    * document replaced, a reload — so the saved base comes back.
    */
   stepPlaneId: string | null;
-  /** Привязывать ли щелчок по грани к её узлам и сетке четвертей. */
+  /** Whether a click on a face snaps to its nodes and the quarter grid. */
   faceSnap: boolean;
   /**
-   * «Набросок»: притягивать ли рисуемую линию к чистому углу от начальной точки (по
-   * сторонам света и диагоналям), к направлению уже нарисованной линии или к её
-   * продолжению — тот же дух, что и `faceSnap`, только для условного чертежа. Включено
-   * по умолчанию: чертёж из задачника почти весь состоит из прямых углов, параллелей и
-   * горизонтальных оснований, а без подсказки провести их на глаз — дело случая.
+   * “Sketch”: whether the line being drawn snaps to a clean angle from its start point (the
+   * cardinal directions and diagonals), to the direction of a line already drawn, or to its
+   * extension — the same spirit as `faceSnap`, only for a schematic drawing. On by default:
+   * a textbook drawing is almost entirely right angles, parallels and horizontal bases, and
+   * without a hint drawing them by eye is a matter of chance.
    */
   sketchAnchorSnap: boolean;
   /**
-   * «Набросок»: whether a new point lands on the grid lines drawn under the drawing. The
+   * “Sketch”: whether a new point lands on the grid lines drawn under the drawing. The
    * step comes from that grid itself (`gridStepFor` in `ui/sketchGrid.ts`, a ladder of powers
    * of two around `COORD_STEP`) rather than being fixed — otherwise the promise "on the grid"
    * could not be checked by eye.
@@ -477,11 +480,11 @@ export interface AppState {
    * than across it («The grid and a lock» in `ui/sketchSnap.ts`).
    */
   sketchGridSnap: boolean;
-  /** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
+  /** Where moving a free point goes: horizontally or by height. */
   dragAxis: DragAxis;
   flags: ViewportFlags;
   centerView: CenterView;
-  /** Стоит ли объёмная фигура рядом с плоским чертежом. При `centerView: 'figure'` не значит ничего. */
+  /** Whether the solid stands beside the flat drawing. Means nothing when `centerView: 'figure'`. */
   withFigure: boolean;
   /**
    * Which of the paired drawings the left column and the tool rail currently serve, while
@@ -495,13 +498,13 @@ export interface AppState {
    * selected face. Off by default — see `PresentationState.sceneMeasures`.
    */
   sceneMeasures: boolean;
-  /** Подписывать ли на развёртке длины рёбер — по ним считают площадь поверхности. */
+  /** Whether the net is labelled with edge lengths — the surface area is computed from them. */
   netLengths: boolean;
-  /** Относительно чего строится выносной чертёж; null — «первая грань фигуры». */
+  /** What the offset drawing is built relative to; null is «the figure's first face». */
   projectionBase: ProjectionBase | null;
-  /** Подписывать ли на выносном чертеже длины неискажённых линий. */
+  /** Whether the offset drawing is labelled with the lengths of the undistorted lines. */
   projectionLengths: boolean;
-  /** Подписывать ли расстояния от точек до плоскости чертежа. */
+  /** Whether distances from points to the drawing's plane are labelled. */
   projectionHeights: boolean;
   /**
    * How large the readable parts of every drawing are — see `PresentationState.labelScale`.
@@ -511,23 +514,23 @@ export interface AppState {
   /** How the 3D scene is drawn — see `PresentationState.projection`. Saved with the lesson. */
   projection: Projection;
   /**
-   * Whether «Следующий шаг» opens a step's question before its formulas — see
+   * Whether “Next step” opens a step's question before its formulas — see
    * `PresentationState.stepReveal`. Prepared with the lesson and saved with it.
    */
   stepReveal: StepReveal;
-  /** Величина, в которой записаны все длины сцены: просто числа, масштаб a или единица длины. */
+  /** The quantity all the scene's lengths are written in: plain numbers, the scale a, or a unit of length. */
   scale: MeasureScale;
-  /** Счётчик, по изменению которого камера заново подгоняется под фигуру. */
+  /** A counter whose change makes the camera fit the figure afresh. */
   refitToken: number;
   message: AppMessage | null;
-  /** Вершины шаблонной фигуры правились руками — «Построить» вернёт заготовку. */
+  /** The vertices of a template figure were edited by hand — “Construct” restores the template. */
   figureEdited: boolean;
-  /** Идёт перетаскивание: пока оно идёт, решение не пересчитывается. */
+  /** A drag is in progress: while it lasts the solution is not recomputed. */
   dragging: boolean;
   /** Family and target owning the current pointer transaction; never persisted or undone. */
   dragTransaction: DragTransaction | null;
   history: DraftHistory;
-  /** Что правили последним — чтобы посимвольный ввод не забивал историю. */
+  /** What was edited last — so that character-by-character input does not flood the history. */
   lastEdit: { key: string; time: number } | null;
   /**
    * The semantic construction most recently completed through an object action.
@@ -539,9 +542,8 @@ export interface AppState {
    *
    * A construction that answered a request leaves the teacher looking at the objects they
    * named — three vertices, two lines — while the thing they asked for stands unselected
-   * on the drawing and its own actions («Построить вершины и стороны», «Найти площадь
-   * этого сечения») are nowhere to be seen. Worse, the list recomputed for those operands
-   * answers the finished press with «Такое сечение уже построено»: the words of a refusal,
+   * on the drawing and its own actions (“Construct vertices and sides”, “Find the area of this section”) are nowhere to be seen. Worse, the list recomputed for those operands
+   * answers the finished press with “This section has already been constructed”: the words of a refusal,
    * arriving at the moment of success (D-093).
    *
    * So the reducer names what it built and the workspace moves the selection there. It is
@@ -576,7 +578,7 @@ const POLYHEDRON_TASK_KINDS: readonly TaskKind[] = ['polyhedron-kind', 'solid-vo
 export type Action =
   | { type: 'set-template'; id: string }
   | { type: 'set-template-param'; key: string; value: string }
-  /** Вернуть вершинам координаты заготовки после ручных правок. */
+  /** Give the vertices the template's coordinates back after manual edits. */
   | { type: 'restore-template' }
   | { type: 'reset-figure' }
   | { type: 'set-point-coord'; id: string; axis: 'x' | 'y' | 'z'; value: string }
@@ -588,8 +590,7 @@ export type Action =
    * workspace is handed it (see `AppState.created`).
    *
    * The very same action builds the centre of a face, and there it must *not* be handed
-   * over: that press is a toggle on the face — «Добавить центр грани» becomes «Убрать
-   * центр грани» — and moving the column to the new point would take the teacher away
+   * over: that press is a toggle on the face — “Add face center” becomes “Remove face center” — and moving the column to the new point would take the teacher away
    * from the object whose button they just pressed, and from the rest of its list. One
    * action, two callers, and the caller that asked for a new object says so.
    */
@@ -603,26 +604,26 @@ export type Action =
   | { type: 'set-polyhedron-color'; id: string; color: SegmentColor }
   | { type: 'toggle-polyhedron-bold'; id: string }
   /**
-   * Сечение плоскостью, заданной так, как её задал учитель (D-092, D-097): три точки сцены
-   * или точки вместе с прямыми либо плоскостью, которым она параллельна (`PlaneRef`).
+   * A section by a plane given the way the teacher gave it (D-092, D-097): three scene points,
+   * or points together with the lines or the plane it is parallel to (`PlaneRef`).
    */
   | { type: 'add-section'; plane: { refs: readonly string[]; form?: PlaneForm }; target?: string }
   /**
-   * Два параллельных сечения через пару скрещивающихся прямых: плоскость через `a`
-   * параллельно `b` и плоскость через `b` параллельно `a`. Концы прямых — в порядке, каким
-   * они названы на чертеже; что из двух уже есть, достраивается недостающее.
+   * Two parallel sections through a pair of skew lines: the plane through `a` parallel to `b`
+   * and the plane through `b` parallel to `a`. The ends of the lines come in the order they
+   * are named on the drawing; whichever of the two already exists, the missing one is added.
    */
   | { type: 'add-parallel-section-pair'; a: readonly [string, string]; b: readonly [string, string] }
   /**
-   * «Провести через K прямую, параллельную SC»: хорда фигуры вдоль этой прямой — обычный
-   * отрезок между двумя точками на поверхности (`planParallelLine`). Концы прямой SC — в
-   * порядке, каким она названа на чертеже.
+   * “Draw through K a line parallel to SC”: the figure's chord along that line is an
+   * ordinary segment between two points on the surface (`planParallelLine`). The ends of the
+   * line SC come in the order it is named on the drawing.
    */
   | { type: 'add-parallel-line'; point: string; line: readonly [string, string] }
   /**
-   * Проекция точки, отрезка или сечения на грань либо на плоскость сечения вдоль прямой.
-   * Сечение называется по идентификатору, а не копией плоскости: перенесённая плоскость
-   * читается с самого сечения (`planProjection`).
+   * The projection of a point, segment or section onto a face or onto a section's plane along
+   * a line. The section is named by its identifier, not by a copy of the plane: a moved plane
+   * is read from the section itself (`planProjection`).
    */
   | {
       type: 'project-along';
@@ -630,21 +631,21 @@ export type Action =
       along: readonly [string, string];
       onto: ProjectionTarget;
     }
-  /** Отрезок между двумя прямыми, параллельный третьей: точки P, Q и сам отрезок PQ. */
+  /** A segment between two lines, parallel to a third: the points P, Q and the segment PQ itself. */
   | {
       type: 'add-segment-along';
       first: readonly [string, string];
       second: readonly [string, string];
       along: readonly [string, string];
     }
-  /** «Построить центр» — у круглого сечения вершин нет, а центр есть. */
+  /** “Construct center” — a round section has no vertices, but it does have a centre. */
   | { type: 'add-section-center'; id: string }
-  /** Сечение по двум названным объектам: прямая и точка вне её либо две непересекающиеся прямые. */
+  /** A section by two named objects: a line and a point off it, or two non-intersecting lines. */
   | { type: 'add-section-from-pair'; selections: SceneObjectSelections }
-  /** Сечение по плоскости, уже заполненной в поле задачи. */
+  /** A section by the plane already filled in the task field. */
   | { type: 'add-section-from-task' }
   | { type: 'add-construction-from-task' }
-  /** Спросить площадь этого сечения: тип задачи и её поля — по самому объекту. */
+  /** Ask for the area of this section: the task type and its fields come from the object itself. */
   | { type: 'set-task-from-section'; id: string }
   /** Ask the kind, volume or surface of a polyhedron on points: the task kind and its body field, from the object. */
   | { type: 'set-task-from-polyhedron'; id: string; kind: PolyhedronTaskKind }
@@ -653,7 +654,7 @@ export type Action =
    * the construction the section was given by (D-097).
    */
   | { type: 'pick-section'; id: string }
-  /** Именованные вершины и стороны сечения — одно нажатие, один шаг отмены. */
+  /** Named vertices and sides of a section — one press, one undo step. */
   | { type: 'add-section-parts'; id: string }
   | { type: 'remove-section-parts'; id: string }
   | { type: 'rebuild-section-parts'; id: string }
@@ -661,18 +662,18 @@ export type Action =
   | { type: 'set-section-color'; id: string; color: SegmentColor }
   | { type: 'toggle-section-bold'; id: string }
   /**
-   * «Параллельный перенос»: move the section's plane to this exact share of the body's
+   * “Translation”: move the section's plane to this exact share of the body's
    * extent (`SceneSection.shift`); `'0'` puts it back on its three points.
    *
    * `gesture` names one slider gesture — a pointer held down, or a run of arrow keys in one
    * visit to the slider — and every step of it is one undo step together (`editKey`).
-   * Without it the press is a step of its own: «−», «+» and «Вернуть».
+   * Without it the press is a step of its own: «−», «+» and “Reset”.
    */
   | { type: 'set-section-shift'; id: string; shift: string; gesture?: string }
   | { type: 'intersect-circle'; id: string; a: string; b: string }
   /**
-   * Точка пересечения двух выбранных прямых. Продолжения, которые для неё нужно включить,
-   * входят в то же нажатие: это одно построение и один шаг отмены.
+   * The intersection point of two chosen lines. The extensions that have to be switched on for
+   * it belong to the same press: it is one construction and one undo step.
    */
   | { type: 'intersect-lines'; selections: SceneObjectSelections }
   | { type: 'ensure-circle-center'; id: string }
@@ -684,7 +685,7 @@ export type Action =
   | { type: 'toggle-body-bold'; id: string }
   | { type: 'set-circle-color'; id: string; color: SegmentColor }
   | { type: 'toggle-circle-bold'; id: string }
-  /** Убрать построение с чертежей или вернуть его на них (D-055). */
+  /** Take a construction off the drawings or put it back on them (D-055). */
   | { type: 'set-object-hidden'; object: HideableRef; hidden: boolean }
   | { type: 'show-all-objects' }
   | {
@@ -704,12 +705,12 @@ export type Action =
   /**
    * A click on a face. The place it landed is needed only to build a point there: a face
    * that goes into the statement fixes a plane by its own vertices, so the menu entry
-   * «в условие» comes here without a place, having nothing to do with one.
+   * “into the statement” comes here without a place, having nothing to do with one.
    */
   | { type: 'pick-face'; ids: string[]; hit?: FacePickHit }
   /** A solid-surface click carries its hit point for legacy-point proximity reuse. */
   | { type: 'pick-body-surface'; def: BodySurfaceDef; at?: [number, number, number] }
-  /** Поставить точку там, куда нажали, каким бы инструментом сейчас ни работали. */
+  /** Place a point where the press landed, whichever tool is currently in use. */
   | { type: 'place-point-at'; hit: ScenePickHit }
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
   | { type: 'cancel-segment' }
@@ -724,8 +725,8 @@ export type Action =
   | { type: 'toggle-segment-bold'; id: string }
   | { type: 'set-edge-color'; key: string; color: SegmentColor }
   /**
-   * Цвет грани — её оформление, как у ребра, а не построение поверх неё (D-030).
-   * `color: null` снимает закраску: грань возвращается к обычной заливке.
+   * A face's colour is its styling, like an edge's, not a construction on top of it (D-030).
+   * `color: null` removes the fill: the face returns to the ordinary shading.
    */
   | { type: 'set-face-color'; key: string; color: SegmentColor | null }
   | { type: 'toggle-edge-bold'; key: string }
@@ -735,17 +736,16 @@ export type Action =
    *
    * A drawn segment reverses by swapping its own ends; an edge has none of its own — the
    * key is sorted by id — so the end is named. Turning the arrow on, turning it off and
-   * turning it round are therefore one action, and the inspector's switch and «Обратить
-   * вектор» ask for the same thing rather than two rules that can drift (D-072).
+   * turning it round are therefore one action, and the inspector's switch and “Reverse vector” ask for the same thing rather than two rules that can drift (D-072).
    */
   | { type: 'set-edge-arrow'; key: string; to: string | null }
-  // ─────────────────────── набросок («Набросок»): один жест, один шаг отмены ───────────────────────
+  // ─────────────────────── sketch (“Sketch”): one gesture, one undo step ───────────────────────
   | { type: 'add-sketch-point'; x: number; y: number }
   | { type: 'rename-sketch-point'; id: string; name: string }
   | { type: 'remove-sketch-point'; id: string }
-  /** Тап по уже существующей точке наброска инструментом «Построить отрезок». */
+  /** A tap on an existing sketch point with the “Construct segment” tool. */
   | { type: 'sketch-draw-point'; id: string }
-  /** Тап по пустому месту тем же инструментом: сперва там ставится точка. */
+  /** A tap on empty space with the same tool: a point is placed there first. */
   | { type: 'sketch-draw-at'; x: number; y: number }
   | { type: 'cancel-sketch-line' }
   | { type: 'remove-sketch-line'; id: string }
@@ -770,7 +770,7 @@ export type Action =
       editKey?: string;
     }
   | { type: 'set-sketch-label-hidden'; kind: SketchAnchoredLabelKind; id: string; value: boolean }
-  /** «Добавить середину»: обычная точка наброска ровно посередине линии — see the reducer case. */
+  /** “Add midpoint”: an ordinary sketch point exactly in the middle of a line — see the reducer case. */
   | { type: 'add-sketch-midpoint'; id: string }
   | { type: 'add-sketch-blob'; path: readonly [number, number][] }
   | { type: 'relabel-sketch-blob'; id: string; label: string }
@@ -790,7 +790,7 @@ export type Action =
   | { type: 'set-sketch-circle-geometry'; id: string; geometry: Pick<SketchCircle, 'cx' | 'cy' | 'rx' | 'ry' | 'rotation'>; editKey?: string }
   | { type: 'remove-sketch-circle'; id: string }
   /**
-   * One tap of «Пометка угла» on an existing point: the vertex, then a point on each side.
+   * One tap of “Angle mark” on an existing point: the vertex, then a point on each side.
    * The mark appears on the third — see `pendingSketchAnglePointIds`.
    */
   | { type: 'sketch-angle-pick'; id: string }
@@ -802,7 +802,7 @@ export type Action =
   | { type: 'add-sketch-area'; pointIds: readonly string[]; style?: SketchArea['style'] }
   | { type: 'set-sketch-area-style'; id: string; style: SketchArea['style'] }
   | { type: 'remove-sketch-area'; id: string }
-  /** «Выделить цветом» — see `SketchAccent` in `model/types.ts`. */
+  /** “Highlight with color” — see `SketchAccent` in `model/types.ts`. */
   | { type: 'set-sketch-accent'; kind: SketchObjectKind; id: string; value: boolean }
   | { type: 'duplicate-sketch-objects'; refs: readonly SketchObjectRef[]; dx?: number; dy?: number }
   | { type: 'nudge-sketch-objects'; refs: readonly SketchObjectRef[]; dx: number; dy: number }
@@ -827,16 +827,16 @@ export type Action =
   | { type: 'clear-slots' }
   | { type: 'solve' }
   | { type: 'reveal-next'; stepIds: readonly string[] }
-  /** «‹ Шаг назад» of «Разбор»: the exact inverse of one `reveal-next`. */
+  /** “‹ Step back” of “Walkthrough”: the exact inverse of one `reveal-next`. */
   | { type: 'reveal-prev'; stepIds: readonly string[] }
   | { type: 'reveal-all'; stepIds: readonly string[] }
   | { type: 'collapse-steps' }
   | { type: 'set-active-step'; id: string | null }
-  /** «Вынести на плоскость»: the step becomes active and its plane the drawing's base — see `AppState.stepPlaneId`. */
+  /** “Show in a plane”: the step becomes active and its plane the drawing's base — see `AppState.stepPlaneId`. */
   | { type: 'show-step-plane'; stepId: string }
   | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null; stage: RevealStage }
   | { type: 'toggle-hide-answer' }
-  /** «Следить за ответом» — see `AppState.exploring`. */
+  /** “Update answer as you edit” — see `AppState.exploring`. */
   | { type: 'set-exploring'; value: boolean }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
   | { type: 'set-flags'; flags: ViewportFlags }
@@ -868,7 +868,7 @@ export type Action =
   | { type: 'set-plain-statement'; text: string }
   | { type: 'set-scene-statement'; nodes: StatementNode[] }
   | { type: 'replace-statement-reference'; id: string; reference: StatementReference }
-  /** Вернуть в текст условия плейсхолдер поля задачи, которое условие перестало называть. */
+  /** Put back into the statement text the placeholder of a task field that the statement no longer names. */
   | { type: 'mention-task-field'; key: string }
   | { type: 'set-scene-title'; title: string }
   | { type: 'set-message'; message: string | null; undo?: boolean }
@@ -884,41 +884,41 @@ export type Action =
 
 const DEFAULT_TEMPLATE = 'cube';
 
-/** Имя скрываемого объекта — то же, каким его зовут инспектор, каталог и меню. */
+/** The name of the object being hidden — the very one the inspector, the catalogue and the menu use. */
 function describeHideable(scene: Scene, ref: HideableRef): string {
   switch (ref.kind) {
     case 'point':
-      return `Точка ${pointName(scene, ref.id)}`;
+      return tr("Точка {{0}}", [pointName(scene, ref.id)]);
     case 'segment': {
       const segment = scene.segments.find((item) => item.id === ref.id);
       // Noun and letters both from the one rule: the sentence about hiding this line says
-      // the very words the strip, the menu and the catalogue say — «Вектор CA», not
-      // «Отрезок AC» about the same object.
+      // the very words the strip, the menu and the catalogue say — “Vector CA”, not
+      // “Segment AC” about the same object.
       return segment ? lineHeading(scene, segment) : capitalize(MISSING_LINE_NOUN.one);
     }
     case 'circle': {
       const circle = scene.circles.find((item) => item.id === ref.id);
-      return circle ? capitalize(describeCircle(scene, circle)) : 'Окружность';
+      return circle ? capitalize(describeCircle(scene, circle)) : tr("Окружность");
     }
     case 'polyhedron': {
       const polyhedron = scene.polyhedra.find((item) => item.id === ref.id);
-      return polyhedron ? capitalize(describePolyhedron(scene, polyhedron)) : 'Многогранник';
+      return polyhedron ? capitalize(describePolyhedron(scene, polyhedron)) : tr("Многогранник");
     }
     case 'section': {
       const section = scene.sections.find((item) => item.id === ref.id);
-      return section ? capitalize(describeSection(scene, section)) : 'Сечение';
+      return section ? capitalize(describeSection(scene, section)) : tr("Сечение");
     }
     case 'body': {
       const body = scene.bodies.find((item) => item.id === ref.id);
-      return capitalize(body ? bodyWord(body.kind) : 'тело');
+      return capitalize(body ? bodyWord(body.kind) : tr("тело"));
     }
   }
 }
 
 /**
- * «Точка скрыта», но «отрезок скрыт»: род объекта решает окончание.
+ * «Точка скрыта», but «отрезок скрыт»: the object's grammatical gender decides the ending.
  *
- * A line has no one gender: «отрезок» and «вектор» are masculine while «прямая» is
+ * A line has no one gender: “segment” and “vector” are masculine while “line” is
  * feminine, so the ending is asked of the noun the object is actually called by.
  */
 const feminine = (scene: Scene, ref: HideableRef): boolean => {
@@ -928,7 +928,7 @@ const feminine = (scene: Scene, ref: HideableRef): boolean => {
   return (segment ? lineNoun(segment) : MISSING_LINE_NOUN).gender === 'feminine';
 };
 
-/** Оформление одного отрезка. Снимок для отмены кладётся сам: сцена изменилась. */
+/** The styling of one segment. The undo snapshot is taken on its own: the scene changed. */
 function styleSegment(
   state: AppState,
   id: string,
@@ -1014,8 +1014,8 @@ export function createInitialState(): AppState {
     taskKind: kind,
     solutionMethod: 'coordinate',
     slots: emptySlots(kind),
-    // Нейтральный старт: слот активируется явным действием пользователя (выбор
-    // типа задачи, клик по строке слота), а не сразу при первом открытии площадки.
+    // A neutral start: a slot is activated by an explicit user action (choosing a task type,
+    // clicking a slot row), not immediately when the board is first opened.
     activeSlot: null,
     statement: { mode: 'plain', text: '', edited: false },
     provenance: { source: 'new', templateId: template.id, libraryTaskId: null },
@@ -1059,7 +1059,7 @@ export function createInitialState(): AppState {
 }
 
 /**
- * Добавление точки в слот: слот работает как очередь заданной длины.
+ * Adding a point to a slot: the slot works as a queue of a given length.
  *
  * What the object came as — a point or a line — is answered by `slotTakes`, the single
  * rule of acceptance: a field of solids takes no points, a field of one point takes no line.
@@ -1088,7 +1088,7 @@ function pushIntoSlot(
     while (chosen.length > spec.count) chosen.shift();
   }
   const slots = { ...state.slots, [key]: chosen };
-  // Когда слот заполнен, переходим к следующему незаполненному.
+  // When the slot is full, move on to the next unfilled one.
   let activeSlot = state.activeSlot;
   if (slotFilled(spec, chosen)) {
     activeSlot = firstIncompleteSlot(state.taskKind, slots);
@@ -1098,8 +1098,8 @@ function pushIntoSlot(
 }
 
 /**
- * Точка, соответствующая щелчку по грани: вершина берётся как есть, остальное
- * добавляется в сцену. Повторный щелчок по тому же месту не плодит дубли.
+ * The point matching a click on a face: a vertex is taken as is, anything else is added to
+ * the scene. Clicking the same place again does not make duplicates.
  */
 function pointForSpot(
   scene: Scene,
@@ -1124,8 +1124,8 @@ function pointForSpot(
 }
 
 /**
- * Грань в том порядке, в котором читается её имя, вместе с углами щелчка. Углы приходят
- * из того же попадания, что и место: доли считаются по ним, а не по вершинам сцены.
+ * A face in the order its name is read, together with the click's angles. The angles come
+ * from the same hit as the place: the fractions are computed from them, not from the scene's vertices.
  */
 function displayFace(
   scene: Scene,
@@ -1141,12 +1141,12 @@ function displayFace(
 }
 
 /**
- * Точка, которую даёт щелчок по этому месту, — одно правило на все способы щёлкнуть.
+ * The point a click at this place gives — one rule for every way of clicking.
  *
- * Отсюда её берут и инструменты, и пункт меню «Поставить точку здесь»: привязка,
- * именование и ответ «здесь уже есть точка» не должны зависеть от того, откуда пришёл
- * щелчок. `null` — место нельзя описать точно: вырожденная грань, ось конуса, пропавшая
- * вершина.
+ * Tools and the “Place a point here” menu item both take it from here: snapping, naming
+ * and the answer “point already here” must not depend on where the click came from.
+ * `null` — the place cannot be described exactly: a degenerate face, a cone's axis, a
+ * vanished vertex.
  */
 function pointAtHit(
   state: AppState,
@@ -1196,12 +1196,12 @@ function pointAtHit(
 }
 
 /**
- * Пересечения, к которым притягивается щелчок по этой линии. Инструменты берут их из
- * пересчитанного на сцену списка; пункт меню — один щелчок за урок, и ему дешевле
- * посчитать их на месте, чем держать вторую копию правила.
+ * The intersections a click on this line snaps to. Tools take them from the list recomputed
+ * for the scene; the menu item is one click per lesson, and it is cheaper for it to compute
+ * them on the spot than to keep a second copy of the rule.
  *
- * Спрашивают по каноническому ключу пары концов: у ребра нет своего идентификатора
- * отрезка, а пересечения с ним нужны ровно так же, как с проведённой линией.
+ * They are asked for by the canonical key of the pair of ends: an edge has no segment
+ * identifier of its own, and intersections with it are needed just as much as with a drawn line.
  */
 function crossingsOnLine(
   state: AppState,
@@ -1209,13 +1209,13 @@ function crossingsOnLine(
 ): readonly SegmentCrossing[] | undefined {
   const scene = state.scene;
   const resolved = resolveScene(scene);
-  // Тот же вопрос «что сейчас на чертеже», что и у всех остальных попаданий: убранная
-  // линия не притягивает щелчок, а названная условием — притягивает, даже если скрыта.
+  // The same question «what is on the drawing now» as for every other hit: a removed line
+  // does not attract the click, while one named by the statement does, even if hidden.
   return collectCrossings(scene, resolved, computeFigure(scene, resolved).faces, hiddenObjects(state).segments)
     .get(canonicalEdgeKey(ids[0], ids[1]));
 }
 
-/** Ответ площадки на поставленную щелчком точку — один и тот же, откуда бы ни щёлкнули. */
+/** The board's answer to a point placed by a click — the same wherever the click came from. */
 function placedPointState(
   state: AppState,
   placed: { scene: Scene; id: string; created: boolean },
@@ -1224,7 +1224,7 @@ function placedPointState(
   return {
     ...state,
     scene: placed.scene,
-    message: placed.created ? null : note(`Здесь уже есть точка ${name}`),
+    message: placed.created ? null : note(tr("Здесь уже есть точка {{0}}", [name])),
   };
 }
 
@@ -1515,7 +1515,7 @@ function reconciledSketchPicks(state: AppState, sketch: Sketch): Pick<
   };
 }
 
-/** Отмена незавершённого построения убирает созданный им, но ещё ничему не нужный конец. */
+/** Undoing an unfinished construction removes the end it created that nothing else needs yet. */
 function cancelPendingSegment(state: AppState, scene = state.scene): AppState {
   if (state.pendingSegmentStart === null) return state;
   return {
@@ -1529,7 +1529,7 @@ function cancelPendingSegment(state: AppState, scene = state.scene): AppState {
   };
 }
 
-/** Отмена незавершённой линии наброска убирает созданную ею, но ещё ничему не нужную точку. */
+/** Undoing an unfinished sketch line removes the point it created that nothing else needs yet. */
 function cancelPendingSketchLine(state: AppState): AppState {
   if (state.pendingSketchLineStart === null) return state;
   let sketch = state.scene.sketch;
@@ -1545,8 +1545,8 @@ function cancelPendingSketchLine(state: AppState): AppState {
 }
 
 /**
- * Отмена незавершённой пометки угла — просто забыть набранные точки: в отличие от линии
- * наброска, пометка ничего не создаёт до третьего тапа, поэтому убирать за ней нечего.
+ * Undoing an unfinished angle mark is just forgetting the points collected: unlike a sketch
+ * line, the mark creates nothing until the third tap, so there is nothing to remove after it.
  */
 function cancelPendingSketchAngle(state: AppState): AppState {
   if (state.pendingSketchAnglePointIds.length === 0) return state;
@@ -1570,7 +1570,7 @@ function hasProvisionalConstructionPoint(state: AppState): boolean {
 
 /**
  * Polyline construction: after the second tap the new endpoint immediately becomes the
- * start of the next segment. Tapping it again, Escape, or the visible «Завершить» action
+ * start of the next segment. Tapping it again, Escape, or the visible “Finish” action
  * ends the chain; a lone point created before any segment is still removed on cancel.
  */
 function continueSketchLine(state: AppState, sketch: Sketch, id: string, created = false): AppState {
@@ -1588,20 +1588,20 @@ function continueSketchLine(state: AppState, sketch: Sketch, id: string, created
     pendingSketchLineStart: id,
     pendingSketchLinePointIds: [],
     pendingSketchAnglePointIds: [],
-    message: note('Линия построена — укажите следующую точку или завершите ломаную'),
+    message: note(tr("Линия построена — укажите следующую точку или завершите ломаную")),
   };
 }
 
 /**
- * Рёбра многогранника для сцены: их знает не сцена, а её геометрия, поэтому
- * спрашивать приходится в момент действия. Щелчок — не кадр анимации, и оболочка
- * школьной фигуры считается за доли миллисекунды.
+ * The polyhedron's edges for the scene: they are known not to the scene but to its geometry,
+ * so they have to be asked for at the moment of the action. A click is not an animation
+ * frame, and a school figure's hull is computed in a fraction of a millisecond.
  */
 function edgesOf(scene: Scene): Set<string> {
   return topologyEdgeKeys(computeFigure(scene, resolveScene(scene)).faces);
 }
 
-/** Общая для точек, отрезков и граней логика построения по двум щелчкам. */
+/** The logic of building by two clicks, shared by points, segments and faces. */
 function continueSegment(state: AppState, scene: Scene, id: string, created = false): AppState {
   const createdNow = created ? [id] : [];
   if (state.pendingSegmentStart === null) {
@@ -1626,8 +1626,9 @@ function continueSegment(state: AppState, scene: Scene, id: string, created = fa
   };
 }
 
-/** Русское склонение после числа: 1 зависимая, 2 зависимые, 5 зависимых. */
+/** Russian declension after a number: 1 зависимая, 2 зависимые, 5 зависимых. */
 function plural(count: number, one: string, few: string, many: string): string {
+  if (appLocale() === 'en') return count === 1 ? one : many;
   const mod100 = count % 100;
   const mod10 = count % 10;
   if (mod100 >= 11 && mod100 <= 14) return many;
@@ -1638,17 +1639,17 @@ function plural(count: number, one: string, few: string, many: string): string {
 
 function sketchAreaMoveMessage(issue: SketchAreaIssue): string {
   if (issue === 'self-intersection') {
-    return 'Перемещение отменено: точки области должны идти подряд по границе; иначе граница пересекает сама себя';
+    return tr("Перемещение отменено: точки области должны идти подряд по границе; иначе граница пересекает сама себя");
   }
-  if (issue === 'degenerate') return 'Перемещение отменено: область стала бы вырожденной';
-  return 'Перемещение отменено: граница области стала бы недопустимой';
+  if (issue === 'degenerate') return tr("Перемещение отменено: область стала бы вырожденной");
+  return tr("Перемещение отменено: граница области стала бы недопустимой");
 }
 
 /**
- * Правка вершины разводит фигуру с заготовкой — об этом стоит сказать в панели.
+ * Editing a vertex makes the figure diverge from the template — the panel should say so.
  *
- * Заготовка, которая не строит вершин («Пустая сцена», круглые тела), разойтись с фигурой
- * не может: вершины к ней можно только добавить, а вернуть нечего.
+ * A template that builds no vertices (“Empty scene”, round bodies) cannot diverge from the
+ * figure: vertices can only be added to it, and there is nothing to restore.
  */
 function markEdited(state: AppState, role: 'vertex' | 'aux'): boolean {
   if (state.figureEdited) return true;
@@ -1688,16 +1689,16 @@ function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, Slo
 }
 
 /**
- * Удаляет отрезки и созданные именно вместе с ними концы, если эти точки больше
- * ничему не нужны. Заранее поставленные точки, условие и другие построения защищены.
+ * Removes segments and the ends created together with them, if those points are no longer
+ * needed by anything. Points placed beforehand, the statement and other constructions are protected.
  */
 /**
  * Which of the candidate points nothing else needs once these segments are gone.
  *
- * The one answer to «эту точку ещё кто-нибудь держит?»: another line, another point's
+ * The one answer to “does anyone else still hold this point?”: another line, another point's
  * definition, a circle, a body, a task field, the statement, an unfinished construction.
  * Written once, because the bulk cleanup of drawn lines and the removal of a section's own
- * vertices must not disagree about what «больше никому не нужна» means. A construction
+ * vertices must not disagree about what “is no longer needed by anyone” means. A construction
  * named by the statement or held by a task field therefore survives both of them.
  */
 function orphanedPoints(
@@ -1736,12 +1737,12 @@ function orphanedPoints(
 }
 
 /**
- * «Убрать вершины и стороны» — и первая половина пересборки.
+ * “Remove vertices and sides” — and the first half of a rebuild.
  *
- * Удаляются стороны и те вершины, которые больше никому не нужны; вопрос «нужны ли»
- * задаёт `orphanedPoints`, тот самый, которым пользуется общая уборка проведённых линий.
- * Поэтому вершина, названная в условии или стоящая в поле задачи, переживает и это
- * нажатие — правило одно, а не два похожих.
+ * The sides and those vertices that nobody needs any more are removed; the question of
+ * whether they are needed is asked by `orphanedPoints`, the very one the shared clean-up of
+ * drawn lines uses. So a vertex named in the statement or standing in a task field survives
+ * this press too — there is one rule, not two similar ones.
  */
 /**
  * A finished construction, announced and handed over.
@@ -1750,13 +1751,13 @@ function orphanedPoints(
  * what was built and offers to undo it, and `created` names the object so that the
  * workspace can select it (see `AppState.created`). Without the second half a teacher who
  * built a section went on looking at the three vertices they had named, and the finished
- * press answered them «Такое сечение уже построено» — a refusal at the moment of success.
+ * press answered them “This section has already been constructed” — a refusal at the moment of success.
  */
 function builtObject(state: AppState, scene: Scene, selection: SceneObjectSelection, sentence: string): AppState {
   return {
     ...state,
     scene,
-    message: undoableAs('Построено', sentence),
+    message: undoableAs(tr("Построено"), sentence),
     created: selection,
   };
 }
@@ -1769,7 +1770,7 @@ function builtConstruction(state: AppState, plan: Extract<ConstructionPlan, { ok
   if (plan.done) return { ...state, message: note(plan.message), created: plan.select };
   return plan.select
     ? builtObject(state, plan.scene, plan.select, plan.message)
-    : { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
+    : { ...state, scene: plan.scene, message: undoableAs(tr("Построено"), plan.message) };
 }
 
 /**
@@ -1777,30 +1778,29 @@ function builtConstruction(state: AppState, plan: Extract<ConstructionPlan, { ok
  * of the scene is left alone; the new section standing first is handed over.
  */
 function builtSectionPair(state: AppState, plan: Extract<ParallelSectionPairPlan, { ok: true }>): AppState {
-  if (plan.done) return { ...state, message: note('Оба сечения уже построены') };
+  if (plan.done) return { ...state, message: note(tr("Оба сечения уже построены")) };
   const fresh = plan.sections.filter((section) => !section.plan.existing);
   let scene = state.scene;
   for (const section of fresh) scene = withSection(scene, section.ref);
   const built = fresh.map((section) => describeSection(scene, { plane: [...section.ref.refs], form: section.ref.form }));
   const sentence = fresh.length === 2
-    ? `${capitalize(built[0])} и ${built[1]} построены`
-    : `${capitalize(built[0])} построено`;
+    ? tr("{{0}} и {{1}} построены", [capitalize(built[0]), built[1]])
+    : tr("{{0}} построено", [capitalize(built[0])]);
   return builtObject(state, scene, { kind: 'section', id: sectionId(fresh[0].ref) }, sentence);
 }
 
 /** The same, for the object a plane section is. */
 function builtSection(state: AppState, scene: Scene, id: string): AppState {
   const section = scene.sections.find((candidate) => candidate.id === id);
-  const name = section ? describeSection(scene, section) : 'сечение';
-  return builtObject(state, scene, { kind: 'section', id }, `${capitalize(name)} построено`);
+  const name = section ? describeSection(scene, section) : tr("сечение");
+  return builtObject(state, scene, { kind: 'section', id }, tr("{{0}} построено", [capitalize(name)]));
 }
 
 /**
  * The axial or the transverse cut of a round solid, built from the body's own list.
  *
  * Handed over like every other section, although the press is a toggle on the body: unlike
- * the centre of a face (`reveal`), a section has a column of its own — «Параллельный
- * перенос», its letters, its task — and the body's «Убрать …» is one selection away.
+ * the centre of a face (`reveal`), a section has a column of its own — “Translation”, its letters, its task — and the body's “Remove” is one selection away.
  */
 function builtRoundSection(state: AppState, plan: Extract<AxialSectionPlan, { ok: true }>): AppState {
   const scene = withSection(plan.scene, plan.plane, plan.target);
@@ -1838,20 +1838,20 @@ function removeSectionParts(
    * The scenes cannot be compared by reference here: `{ ...state.scene, segments }` a line
    * above is a new object whatever it holds, so the old guard never fired. A press on the
    * red button of a section whose every corner is a vertex of the figure announced a
-   * removal — «убрано — » with an empty list — and pushed a step onto the undo history,
+   * removal — “removed — ” with an empty list — and pushed a step onto the undo history,
    * having touched nothing on the drawing.
    */
   if (removedSegments === 0 && removedPoints === 0) return state;
   const parts = [
-    removedSegments > 0 ? `сторон: ${removedSegments}` : null,
-    removedPoints > 0 ? `вершин: ${removedPoints}` : null,
+    removedSegments > 0 ? tr("сторон: {{0}}", [removedSegments]) : null,
+    removedPoints > 0 ? tr("вершин: {{0}}", [removedPoints]) : null,
   ].filter((part): part is string => part !== null);
   return {
     ...state,
     scene,
     slots: dropMissingFromSlots(state, scene),
     message: undoable(
-      `${capitalize(section ? describeSection(state.scene, section) : 'сечение')}: убрано — ${parts.join(', ')}`,
+      tr("{{0}}: убрано — {{1}}", [capitalize(section ? describeSection(state.scene, section) : tr("сечение")), parts.join(', ')]),
     ),
   };
 }
@@ -1868,14 +1868,14 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
   );
   const deletable = orphanedPoints(state, remaining, candidates);
   const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
-  // The loss is named: one line by its own noun and its own name — «Вектор CA удалён»,
-  // «Прямая AC удалена» — and several by their number, where the count is of the objects
+  // The loss is named: one line by its own noun and its own name — “Vector CA deleted”,
+  // “Line AC deleted” — and several by their number, where the count is of the objects
   // and not of any one of them. Points that lived only for them are counted apart: their
   // disappearance is the easy one to miss.
   const gone = removed.length === 1
     ? `${lineHeading(state.scene, removed[0])} ${lineNoun(removed[0]).removed}`
-    : `Удалено отрезков: ${removed.length}`;
-  const withPoints = deletable.length > 0 ? `; созданных с ними точек: ${deletable.length}` : '';
+    : tr("Удалено отрезков: {{0}}", [removed.length]);
+  const withPoints = deletable.length > 0 ? tr("; созданных с ними точек: {{0}}", [deletable.length]) : '';
   return {
     ...state,
     scene,
@@ -1885,43 +1885,43 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
 }
 
 /**
- * Пересборка фигуры по текущей заготовке — общий ход для смены размеров, возврата
- * к заготовке и «Новой задачи». Разбирать значения полей не нужно: `rebuildFromTemplate`
- * сама скажет, что не читается.
+ * Rebuilding the figure from the current template — the common path for changing dimensions,
+ * returning to the template and «Новой задачи». There is no need to parse the field values:
+ * `rebuildFromTemplate` itself says what cannot be read.
  */
 function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean }): AppState {
   const built = rebuildFromTemplate(state.scene, state.templateId, state.templateParams, options);
   if (!built.ok) return { ...state, templateError: built.error };
 
   const { scene, dropped, keptIdentity } = built.rebuilt;
-  // Работа поверх фигуры сохраняется, только если фигура осталась прежней. Другая
-  // заготовка или другое число сторон основания — уже другая фигура, и условие,
-  // собранное про прежние вершины, к ней не относится, как бы ни совпали буквы.
+  // Work over the figure is kept only if the figure stayed the same. Another template or
+  // another number of base sides is already another figure, and a statement assembled about
+  // the former vertices does not apply to it, however the letters happen to coincide.
   const keepWork = options.keepWork && keptIdentity;
   const parts: string[] = [];
   if (dropped.points > 0) {
-    parts.push(`${dropped.points} ${plural(dropped.points, 'точка', 'точки', 'точек')}`);
+    parts.push(`${dropped.points} ${plural(dropped.points, tr("точка"), tr("точки"), tr("точек"))}`);
   }
   if (dropped.segments > 0) {
-    parts.push(`${dropped.segments} ${plural(dropped.segments, 'отрезок', 'отрезка', 'отрезков')}`);
+    parts.push(`${dropped.segments} ${plural(dropped.segments, tr("отрезок"), tr("отрезка"), tr("отрезков"))}`);
   }
 
   // The figure disappearing outright (no vertices, no round body left at all — the target
   // `set-template('empty')` reaches through «Пустая сцена» in the template picker) breaks
   // any reference the statement makes to the figure itself: its label (`{kind: 'figure'}`)
   // or one of its own size parameters
-  // (`{kind: 'parameter'}`) can only ever resolve to «фигура не задана»/«параметр
+  // (`{kind: 'parameter'}`) can only ever resolve to “figure is undefined”/«параметр
   // недоступен» from here on. Take those references out in this same step, the way
   // `objectActions.ts` removes a dependent alongside the object it depends on, instead of
   // leaving the statement to contradict the very state this action produced.
   // `options.keepWork` (not the identity-gated `keepWork` above) is the right gate: an
-  // explicit reset («Новая задача») still wants the ordinary fresh default statement.
+  // explicit reset (“New problem”) still wants the ordinary fresh default statement.
   //
   // Gated on `state.statement.edited` too: an untouched default statement (`edited:
   // false`) is regenerated wholesale below regardless of this flag — the same move
   // `createSceneStatement` already makes for any other different template — so nothing is
   // actually lost for it. Without this gate, every fresh document's own default statement
-  // (which always opens with «Для фигуры {kind: 'figure'}» or names a body parameter)
+  // (which always opens with “For the figure {kind: 'figure'}” or names a body parameter)
   // read as a "loss" here, and the confirm dialog this flag drives
   // (`rebuildLoss`/`isLossless` below) fired on the very first click a teacher who has
   // touched nothing at all makes — exactly the noise AGENTS.md's "silence when there is
@@ -1929,9 +1929,9 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   const figureless = !scene.points.some((point) => point.role === 'vertex') && scene.bodies.length === 0;
   const losesFigureReference = options.keepWork && figureless && state.statement.edited
     && statementReferencesFigure(state.statement);
-  if (losesFigureReference) parts.push('упоминание фигуры в условии');
+  if (losesFigureReference) parts.push(tr("упоминание фигуры в условии"));
 
-  // Условие задачи держится на тех же точках: пережившие остаются на местах.
+  // The task statement rests on the same points: the surviving ones stay in place.
   // Replacing a template first removes targets that belonged to the old scene, then
   // applies the same sole-body rule as an explicit task-kind choice. This keeps the
   // rule single-sourced while still refusing to guess between a polyhedron and a body,
@@ -1946,10 +1946,10 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     scene,
     templateError: null,
     slots,
-    // Меняли фигуру, а не собирали условие: подставлять чертежу ожидание данных задачи
-    // не за что. Слот включает явное действие — выбор типа задачи или щелчок по слоту.
+    // The figure was changed, not a statement assembled: there is nothing to give the drawing
+    // an expectation of task data for. A slot is switched on by an explicit action — choosing a task type or clicking a slot.
     activeSlot: null,
-    // Фигура изменилась — прежнее решение относилось к другой.
+    // The figure changed — the former solution was about another one.
     solved: false,
     revealed: 0,
     activeStepId: null,
@@ -1962,12 +1962,12 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     pendingSketchLineStart: null,
     pendingSketchLinePointIds: [],
     pendingSketchAnglePointIds: [],
-    // Кадр подбирается заново только для другой фигуры: правка размера не должна
-    // отбирать у учителя поворот, который он выставил. Заметный рост или сжатие
-    // сцена подхватит сама — по отношению радиусов в `setFigure`.
+    // The frame is refitted only for another figure: resizing must not take away the rotation
+    // the teacher set. A noticeable growth or shrinkage the scene picks up on its own — by the
+    // ratio of the radii in `setFigure`.
     refitToken: options.refit ? state.refitToken + 1 : state.refitToken,
     figureEdited: false,
-    message: parts.length > 0 ? note(`Фигура заменена: удалено ${parts.join(' и ')}. Ctrl+Z вернёт`) : null,
+    message: parts.length > 0 ? note(tr("Фигура заменена: удалено {{0}}. Ctrl+Z вернёт", [parts.join(tr(" и "))])) : null,
   };
   if (keepWork) return next;
   // A statement the teacher never touched (`edited: false`) is the platform's own default
@@ -1977,7 +1977,7 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   // no figure to name) instead of a hand-edited one with a hole cut into it. A statement the
   // teacher did write (`edited: true`) is preserved instead, and only stripped of the
   // reference that names the figure itself — silently replacing the teacher's own words
-  // would be the more surprising move (see `docs/architecture.md`, «Набросок»).
+  // would be the more surprising move (see `docs/architecture.md`, “Sketch”).
   // `losesFigureReference` already implies `state.statement.edited` (see above).
   if (losesFigureReference) {
     return { ...next, statement: statementWithoutFigureReference(state.statement) };
@@ -1985,19 +1985,19 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   return { ...next, statement: createSceneStatement(next) };
 }
 
-/** Что пропадёт, если собрать фигуру по этим параметрам. `null` — значения не читаются. */
+/** What will be lost if the figure is rebuilt with these parameters. `null` — the values cannot be read. */
 export interface RebuildLoss {
   points: number;
   segments: number;
-  /** Сколько мест в условии задачи опустеет. */
+  /** How many places in the task statement will be emptied. */
   slots: number;
   /**
-   * Пропадает ли вместе с фигурой ссылка на неё саму в условии — обозначение
-   * (`{kind: 'figure'}`) или один из её параметров (`{kind: 'parameter'}`) — то есть
-   * фигура исчезает целиком (ни вершин, ни круглого тела), условие сейчас называет её
-   * или её размер, и условие — не нетронутый умолчательный текст (`edited: true`):
-   * умолчательный тот же `rebuild` пересобирает целиком заново без вопросов, так что
-   * терять в нём нечего (см. `rebuild`).
+   * Whether the statement's reference to the figure itself is lost along with it — the label
+   * (`{kind: 'figure'}`) or one of its parameters (`{kind: 'parameter'}`). That is: the figure
+   * disappears entirely (no vertices, no round body), the statement currently names it or
+   * its size, and the statement is not untouched default text (`edited: true`): the same
+   * `rebuild` rebuilds the default text from scratch without questions, so there is nothing
+   * to lose in it (see `rebuild`).
    */
   figureReference: boolean;
 }
@@ -2020,27 +2020,27 @@ export function rebuildLoss(
   return { ...built.rebuilt.dropped, slots, figureReference };
 }
 
-/** Пересборка без потерь проходит молча; всё остальное сначала спрашивают у пользователя. */
+/** A rebuild with no losses passes silently; everything else is asked about first. */
 export function isLossless(loss: RebuildLoss | null): boolean {
   return loss !== null && loss.points === 0 && loss.segments === 0 && loss.slots === 0 && !loss.figureReference;
 }
 
-/** Что именно пропадёт — строкой для диалога подтверждения. */
+/** What exactly will be lost — as a string for the confirmation dialog. */
 export function describeLoss(loss: RebuildLoss): string {
   const parts: string[] = [];
-  if (loss.points > 0) parts.push(`${loss.points} ${plural(loss.points, 'точка', 'точки', 'точек')}`);
+  if (loss.points > 0) parts.push(`${loss.points} ${plural(loss.points, tr("точка"), tr("точки"), tr("точек"))}`);
   if (loss.segments > 0) {
-    parts.push(`${loss.segments} ${plural(loss.segments, 'отрезок', 'отрезка', 'отрезков')}`);
+    parts.push(`${loss.segments} ${plural(loss.segments, tr("отрезок"), tr("отрезка"), tr("отрезков"))}`);
   }
-  if (loss.figureReference) parts.push('упоминание фигуры в условии');
-  if (loss.slots > 0) parts.push('условие задачи');
+  if (loss.figureReference) parts.push(tr("упоминание фигуры в условии"));
+  if (loss.slots > 0) parts.push(tr("условие задачи"));
   return parts.join(', ');
 }
 
 function baseReducer(state: AppState, action: Action): AppState {
   switch (action.type) {
-    // Заготовка и размеры применяются сразу — как координаты в таблице рядом. Спросить,
-    // если пересборка что-то стирает, — забота панели: сюда действие доходит уже решённым.
+    // The template and the dimensions apply at once — like the coordinates in the table beside
+    // them. Asking, when a rebuild erases something, is the panel's job: the action arrives here already decided.
     case 'set-template': {
       const template = getTemplate(action.id);
       if (!template) return state;
@@ -2096,7 +2096,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (trimmed === '' || point.name === trimmed) return state;
       const taken = state.scene.points.some((p) => p.id !== action.id && p.name === trimmed);
       // The message quotes what was typed, so it stays ASCII like the field itself.
-      if (taken) return { ...state, message: note(`Имя «${trimmed}» уже занято`) };
+      if (taken) return { ...state, message: note(tr("Имя «{{0}}» уже занято", [trimmed])) };
       return { ...state, scene: updatePoint(state.scene, action.id, { name: trimmed }), message: null };
     }
 
@@ -2114,8 +2114,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       const removed = findPoint(state.scene, action.id);
       if (!removed) return state;
       const scene = withoutPoint(state.scene, action.id);
-      // Вместе с точкой уходят те, что на неё опирались: середины, центры, точки на грани.
-      // Молчать об этом нельзя — пропажу легко не заметить.
+      // The points that rested on it go along with the point: midpoints, centres, points on a face.
+      // Staying silent about it is not an option — the loss is easy to miss.
       const alsoGone = state.scene.points.length - scene.points.length - 1;
       return {
         ...state,
@@ -2130,9 +2130,9 @@ function baseReducer(state: AppState, action: Action): AppState {
           scene.points.some((point) => point.id === id),
         ),
         message: undoable(
-          `${removed.role === 'vertex' ? 'Вершина' : 'Точка'} ${displayName(removed.name)} удалена`
+          tr("{{0}} {{1}} удалена", [removed.role === 'vertex' ? tr("Вершина") : tr("Точка"), displayName(removed.name)])
           + (alsoGone > 0
-            ? `; вместе с ней ${alsoGone} ${plural(alsoGone, 'зависимая', 'зависимые', 'зависимых')}`
+            ? tr("; вместе с ней {{0}} {{1}}", [alsoGone, plural(alsoGone, tr("зависимая"), tr("зависимые"), tr("зависимых"))])
             : ''),
         ),
       };
@@ -2149,55 +2149,55 @@ function baseReducer(state: AppState, action: Action): AppState {
       // the sentence says which point that is. «Здесь уже есть точка» stays for what it
       // really means — a point built some other way that happens to occupy the place.
       const built = findPointByDefinition(state.scene, action.def);
-      if (built) return { ...state, message: note(`Эта точка уже построена: ${displayName(built.name)}`) };
+      if (built) return { ...state, message: note(tr("Эта точка уже построена: {{0}}", [displayName(built.name)])) };
       const twin = findPointAt(state.scene, action.def);
-      if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
+      if (twin) return { ...state, message: note(tr("Здесь уже есть точка {{0}}", [displayName(twin.name)])) };
       const name = requestedName ?? suggestAuxName(state.scene);
       const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
       return action.reveal
-        ? builtObject(state, added.scene, { kind: 'point', id: added.id }, `Точка ${displayName(name)} построена`)
+        ? builtObject(state, added.scene, { kind: 'point', id: added.id }, tr("Точка {{0}} построена", [displayName(name)]))
         : { ...state, scene: added.scene, message: null };
     }
 
     /**
-     * «Построить осевое сечение» — объект, а не набор точек и отрезков.
+     * «Построить осевое сечение» — an object, not a set of points and segments.
      *
-     * Раньше эта команда материализовала разрез: ставила точки обода и проводила стороны.
-     * Это был снимок ответа — ровно то, что D-092 отверг у многогранника, — и площадка
-     * умела говорить «сечение» двумя способами. Теперь способ один: объект, а буквы даёт
-     * его собственное «Построить вершины и стороны». Убирается он обычным «Удалить
-     * сечение», поэтому обратной команды здесь больше нет.
+     * This command used to materialize the cut: it placed rim points and drew the sides.
+     * That was a snapshot of the answer — exactly what D-092 rejected for the polyhedron — and
+     * the board could say «section» in two ways. Now there is one way: the object, and the
+     * letters come from its own «Построить вершины и стороны». It is removed by the ordinary
+     * «Удалить сечение», so there is no reverse command here any more.
      */
     case 'add-axial-section': {
       const resolved = resolveScene(state.scene);
       const plan = planAxialSection(state.scene, resolved, action.bodyId);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
-      if (plan.existing) return { ...state, message: note('Осевое сечение уже построено') };
+      if (plan.existing) return { ...state, message: note(tr("Осевое сечение уже построено")) };
       return builtRoundSection(state, plan);
     }
 
     /**
-     * «Построить поперечное сечение» — объект, а не сразу постановка задачи.
+     * «Построить поперечное сечение» — an object, not an immediate task setup.
      *
-     * Раньше это нажатие заполняло поля задачи и ничего не рисовало: разрез существовал
-     * только внутри решения. Теперь оно строит тот же объект, что и у многогранника, а в
-     * задачу его переводит то же «Найти площадь этого сечения». Один путь туда и один
-     * обратно, что бы ни рассекалось.
+     * This press used to fill the task fields and draw nothing: the cut existed only inside
+     * the solution. Now it builds the same object as for a polyhedron, and the same
+     * «Найти площадь этого сечения» carries it into the task. One way there and one way back,
+     * whatever is being cut.
      */
     case 'add-transverse-section': {
       const plan = planTransverseSection(state.scene, action.bodyId);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
-      if (plan.existing) return { ...state, message: note('Поперечное сечение уже построено') };
+      if (plan.existing) return { ...state, message: note(tr("Поперечное сечение уже построено")) };
       return builtRoundSection(state, plan);
     }
 
     case 'add-face-circle': {
       if (!validFaceCircleKind(action.kind) || !validFaceRefs(state.scene, action.refs)) return state;
-      // Окружность и её центр появляются вместе одним шагом: учителю нужны обе вещи —
-      // точка как основание высоты и окружность как то, что видно на чертеже, — а
-      // удаляются они по отдельности.
+      // The circle and its centre appear together in one step: the teacher needs both — the
+      // point as the foot of the height and the circle as what is visible on the drawing — and
+      // they are removed separately.
       const withDrawn = withCircle(state.scene, action.kind, action.refs);
-      if (withDrawn === state.scene) return { ...state, message: note('Эта окружность уже построена') };
+      if (withDrawn === state.scene) return { ...state, message: note(tr("Эта окружность уже построена")) };
       const circle = withDrawn.circles.find((item) => !state.scene.circles.some((previous) => previous.id === item.id))!;
       const centered = ensureCircleCenter(withDrawn, circle.id);
       return { ...state, scene: centered.ok ? centered.scene : withDrawn,
@@ -2214,14 +2214,14 @@ function baseReducer(state: AppState, action: Action): AppState {
       const outcome = constructCircleIntersections(state.scene, action.id, action.a, action.b);
       if (!outcome.ok) return { ...state, message: note(outcome.reason) };
       return { ...state, scene: outcome.scene,
-        message: note(`Точки пересечения: ${outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id))).join(', ')}`) };
+        message: note(tr("Точки пересечения: {{0}}", [outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id))).join(', ')])) };
     }
 
     /**
-     * Точка пересечения пары выбранных прямых — построение, а не вопрос: никуда не надо
-     * целиться, и годится это одинаково для ребра, отрезка и их сочетания. Что именно
-     * получится и почему не получится, решает `planLineIntersection`; здесь только
-     * проверка, что оба объекта ещё на чертеже, и один шаг истории.
+     * The intersection point of a pair of chosen lines — a construction, not a question: there
+     * is nothing to aim at, and it works the same for an edge, a segment and a combination of
+     * them. What exactly comes out and why it does not is decided by `planLineIntersection`;
+     * here there is only a check that both objects are still on the drawing, and one history step.
      */
     case 'intersect-lines': {
       const resolved = resolveScene(state.scene);
@@ -2259,17 +2259,17 @@ function baseReducer(state: AppState, action: Action): AppState {
         solved: changedTask ? false : state.solved,
         revealed: changedTask ? 0 : state.revealed,
         activeStepId: changedTask ? null : state.activeStepId,
-        message: undoable(`${capitalize(describeCircle(state.scene, circle))} удалена${lost ? `; вместе с ней: ${lost}` : ''}`),
+        message: undoable(tr("{{0}} удалена{{1}}", [capitalize(describeCircle(state.scene, circle)), lost ? tr("; вместе с ней: {{0}}", [lost]) : ''])),
       };
     }
 
     /**
-     * Сечение плоскостью как объект сцены.
+     * A section by a plane as an object of the scene.
      *
-     * Хранится определение — плоскость, как её задали, — а многоугольник считается заново
-     * по текущей фигуре (D-092). Поэтому здесь проверяется только определение: целое по
-     * строению и из точек, которые в сцене есть. Что плоскость не режет фигуру или лишь
-     * касается её, объясняет `resolveSections`, и объект живёт в документе со своей причиной.
+     * The definition is stored — the plane as it was given — and the polygon is recomputed from
+     * the current figure (D-092). So only the definition is checked here: that it is
+     * well-formed and made of points the scene has. That the plane misses the figure or merely
+     * touches it is explained by `resolveSections`, and the object lives in the document with its own reason.
      */
     case 'add-section': {
       if (!validSectionPlaneRef(state.scene, action.plane)) return state;
@@ -2279,17 +2279,17 @@ function baseReducer(state: AppState, action: Action): AppState {
       // dispatch that arrives any other way cannot slip past that answer (D-072).
       const plan = planSectionByDefinition(state.scene, resolved, faces, action.plane, action.target);
       if (!plan.ok) return { ...state, message: note(plan.reason) };
-      if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
+      if (plan.existing) return { ...state, message: note(tr("Такое сечение уже построено")) };
       const plane = sectionPlaneRef(plan);
       return builtSection(state, withSection(state.scene, plane, plan.target), sectionId(plane, plan.target));
     }
 
     /**
-     * Пара параллельных сечений через две скрещивающиеся прямые — один шаг истории.
+     * A pair of parallel sections through two skew lines — one history step.
      *
-     * Скрещиваемость, отказы и то, что из двух сечений уже построено, решает
-     * `planParallelSectionPair` — тот же модуль, у которого кнопка спрашивает свою подпись.
-     * Построенное выделяется первым из новых: плоскость через первую прямую.
+     * Skewness, refusals, and which of the two sections is already built are decided by
+     * `planParallelSectionPair` — the same module the button asks for its label.
+     * The one built is selected first among the new ones: the plane through the first line.
      */
     case 'add-parallel-section-pair': {
       const resolved = resolveScene(state.scene);
@@ -2352,11 +2352,11 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     /**
-     * Сечение по двум названным объектам.
+     * A section by two named objects.
      *
-     * Плоскость, её отказы и порядок трёх запоминаемых точек решает
-     * `planSectionPlane` — тот же модуль, который панель спрашивает, что написать на
-     * кнопке. Второй командной модели здесь нет (D-072).
+     * The plane, its refusals and the order of the three remembered points are decided by
+     * `planSectionPlane` — the same module the panel asks what to write on the button.
+     * There is no second command model here (D-072).
      */
     case 'add-section-from-pair': {
       const resolved = resolveScene(state.scene);
@@ -2368,7 +2368,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       // A pair of named lines always cuts the polyhedron, so the object keeps no target.
       const plane = sectionPlaneRef(plan);
       const scene = withSection(state.scene, plane);
-      if (scene === state.scene) return { ...state, message: note('Такое сечение уже построено') };
+      if (scene === state.scene) return { ...state, message: note(tr("Такое сечение уже построено")) };
       return builtSection(state, scene, sectionId(plane));
     }
 
@@ -2384,23 +2384,23 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!isSectionTask(state.taskKind)) return state;
       const plane = slotPlaneRef(state.slots.plane);
       if (!plane || !validSectionPlaneRef(state.scene, plane)) {
-        return { ...state, message: note('Заполните все три точки секущей плоскости') };
+        return { ...state, message: note(tr("Заполните все три точки секущей плоскости")) };
       }
       const resolved = resolveScene(state.scene);
       const faces = computeFigure(state.scene, resolved).faces;
       const plan = planSectionFromTask(state.scene, resolved, faces, state.taskKind, state.slots);
       if (!plan) return state;
       if (!plan.ok) return { ...state, message: note(plan.reason) };
-      if (plan.existing) return { ...state, message: note('Такое сечение уже построено') };
+      if (plan.existing) return { ...state, message: note(tr("Такое сечение уже построено")) };
       const planeRef = sectionPlaneRef(plan);
       return builtSection(state, withSection(state.scene, planeRef, plan.target), sectionId(planeRef, plan.target));
     }
 
     /**
-     * «Найти площадь этого сечения» — обратный мост: объект заполняет поля задачи.
+     * «Найти площадь этого сечения» — the reverse bridge: the object fills the task fields.
      *
-     * Подтверждение замены задачи спрашивает панель теми же словами, что и остальные
-     * быстрые пути в задачу (`taskReplacementConfirmation`), поэтому здесь его нет.
+     * The confirmation of replacing the task is asked by the panel in the same words as the
+     * other quick paths into a task (`taskReplacementConfirmation`), so there is none here.
      */
     case 'set-task-from-section': {
       const section = state.scene.sections.find((candidate) => candidate.id === action.id);
@@ -2412,8 +2412,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       const next: AppState = {
         ...state,
         taskKind: 'section',
-        // Поле «Что сечём» повторяет то, что рассекает объект: пустое означает
-        // многогранник — ровно то же, что отсутствие `target` у самого сечения.
+        // The «Что сечём» field repeats what the object cuts: empty means a polyhedron —
+        // exactly the same as the absence of `target` on the section itself.
         slots: {
           ...(section.target === undefined ? {} : { target: [section.target] }),
           plane: sectionSlotValue(section),
@@ -2449,10 +2449,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     /**
-     * Именованные вершины и стороны сечения.
+     * Named vertices and sides of a section.
      *
-     * Одно нажатие — один шаг отмены, вместе со всеми созданными точками: план приходит
-     * готовой сценой, как у `add-axial-section` и `planLineIntersection`.
+     * One press — one undo step, together with all the points created: the plan arrives as a
+     * finished scene, like for `add-axial-section` and `planLineIntersection`.
      */
     case 'add-section-parts': {
       const resolved = resolveScene(state.scene);
@@ -2462,15 +2462,15 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (plan.done) return { ...state, message: note(plan.message) };
       // A construction is not a loss, so the line offers the way back under its own
       // heading rather than under «Удалено» (`undoableAs`).
-      return { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
+      return { ...state, scene: plan.scene, message: undoableAs(tr("Построено"), plan.message) };
     }
 
     /**
-     * Центр круглого сечения.
+     * The centre of a round section.
      *
-     * Одно нажатие — один шаг отмены, и определение берётся у того же модуля, который
-     * пишет кнопку: у шара это основание перпендикуляра из центра, у цилиндра и конуса —
-     * точка пересечения оси с плоскостью. Новых видов определения здесь нет (D-039).
+     * One press — one undo step, and the definition is taken from the same module that writes
+     * the button: for a sphere it is the foot of the perpendicular from the centre, for a
+     * cylinder and a cone — the point where the axis meets the plane. There are no new kinds of definition here (D-039).
      */
     case 'add-section-center': {
       const resolved = resolveScene(state.scene);
@@ -2479,7 +2479,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!plan) return state;
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       if (plan.done) return { ...state, message: note(plan.message) };
-      return { ...state, scene: plan.scene, message: undoableAs('Построено', plan.message) };
+      return { ...state, scene: plan.scene, message: undoableAs(tr("Построено"), plan.message) };
     }
 
     case 'remove-section-parts': {
@@ -2489,10 +2489,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     /**
-     * Пересборка: убрать то, что осталось от прежней формы фигуры, и построить заново.
+     * Rebuild: remove what is left of the figure's previous shape and build anew.
      *
-     * Одним нажатием и одним шагом отмены — учитель поправил размер, а не согласился
-     * потерять подписи и провести их снова.
+     * One press and one undo step — the teacher corrected a size, and did not agree to lose
+     * the labels and draw them again.
      */
     case 'rebuild-section-parts': {
       const resolved = resolveScene(state.scene);
@@ -2510,7 +2510,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         scene: plan.scene,
         slots: dropMissingFromSlots(state, plan.scene),
-        message: undoableAs('Перестроено', plan.message),
+        message: undoableAs(tr("Перестроено"), plan.message),
       };
     }
 
@@ -2533,9 +2533,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: withoutSection(state.scene, action.id),
-        message: undoable(`${capitalize(describeSection(state.scene, section))} удалено${
-          kept ? '; его вершины и стороны остались на чертеже обычными построениями' : ''
-        }`),
+        message: undoable(tr("{{0}} удалено{{1}}", [capitalize(describeSection(state.scene, section)), kept ? tr("; его вершины и стороны остались на чертеже обычными построениями") : ''])),
       };
     }
 
@@ -2590,7 +2588,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'add-body': {
       if (!validNewBody(state.scene, action.body)) return state;
       const scene = withBody(state.scene, action.body);
-      if (scene === state.scene) return { ...state, message: note('Такое тело уже построено') };
+      if (scene === state.scene) return { ...state, message: note(tr("Такое тело уже построено")) };
       return { ...state, scene, message: null };
     }
 
@@ -2611,10 +2609,10 @@ function baseReducer(state: AppState, action: Action): AppState {
         revealed: changedTask ? 0 : state.revealed,
         activeStepId: changedTask ? null : state.activeStepId,
         message: undoable(
-          `${capitalize(bodyWord(removedBody.kind))} удалён`
+          tr("{{0}} удалён", [capitalize(bodyWord(removedBody.kind))])
           + (surfacePointCount === 0
             ? ''
-            : `; вместе с ним ${surfacePointCount} ${plural(surfacePointCount, 'точка', 'точки', 'точек')} на его поверхности`),
+            : tr("; вместе с ним {{0}} {{1}} на его поверхности", [surfacePointCount, plural(surfacePointCount, tr("точка"), tr("точки"), tr("точек"))])),
         ),
       };
     }
@@ -2644,9 +2642,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!plan.ok) return { ...state, message: note(plan.reason) };
       const selection = { kind: 'polyhedron', id: plan.id } as const;
       if (plan.existing) {
-        return { ...state, created: selection, message: note(`Многогранник ${plan.letters} уже построен`) };
+        return { ...state, created: selection, message: note(tr("Многогранник {{0}} уже построен", [plan.letters])) };
       }
-      return builtObject(state, withPolyhedron(state.scene, plan.refs), selection, `Многогранник ${plan.letters} построен`);
+      return builtObject(state, withPolyhedron(state.scene, plan.refs), selection, tr("Многогранник {{0}} построен", [plan.letters]));
     }
 
     /*
@@ -2667,7 +2665,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         solved: changedTask ? false : state.solved,
         revealed: changedTask ? 0 : state.revealed,
         activeStepId: changedTask ? null : state.activeStepId,
-        message: undoable(`${capitalize(describePolyhedron(state.scene, polyhedron))} удалён`),
+        message: undoable(tr("{{0}} удалён", [capitalize(describePolyhedron(state.scene, polyhedron))])),
       };
     }
 
@@ -2696,12 +2694,12 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     /**
-     * Убрать построение с чертежей или вернуть его на них.
+     * Take a construction off the drawings or put it back on them.
      *
-     * Поле лежит на самом объекте и потому переживает сохранение, ссылку и файл, а
-     * Ctrl+Z снимает его наравне с любой правкой сцены. Что при этом происходит с
-     * зависимыми построениями и с объектом из условия, решает `visibility.ts`, и это
-     * решение одно на все три чертежа.
+     * The field lies on the object itself and so survives saving, a link and a file, while
+     * Ctrl+Z removes it like any scene edit. What happens meanwhile to dependent constructions
+     * and to an object from the statement is decided by `visibility.ts`, and that decision is
+     * one for all three drawings.
      */
     case 'set-object-hidden': {
       const scene = withHidden(state.scene, action.object, action.hidden);
@@ -2709,9 +2707,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene,
-        message: undoableAs('Чертёж', action.hidden
-          ? `${describeHideable(state.scene, action.object)} ${feminine(state.scene, action.object) ? 'скрыта' : 'скрыт'}`
-          : `${describeHideable(state.scene, action.object)} снова на чертеже`),
+        message: undoableAs(tr("Чертёж"), action.hidden
+          ? `${describeHideable(state.scene, action.object)} ${feminine(state.scene, action.object) ? tr("скрыта") : tr("скрыт")}`
+          : tr("{{0}} снова на чертеже", [describeHideable(state.scene, action.object)])),
       };
     }
 
@@ -2720,14 +2718,14 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: withEverythingShown(state.scene),
-        message: undoableAs('Чертёж', 'Скрытые построения снова на чертеже'),
+        message: undoableAs(tr("Чертёж"), tr("Скрытые построения снова на чертеже")),
       };
     }
 
     case 'set-point-param': {
       const point = state.scene.points.find((p) => p.id === action.id);
       if (!point) return state;
-      // u и v — у точки на грани, m и n — у точки, делящей ребро; чужой параметр не трогаем.
+      // u and v belong to a point on a face, m and n to a point dividing an edge; a foreign parameter is left alone.
       const onFace = point.def.kind === 'on-face' && (action.key === 'u' || action.key === 'v');
       const onEdge = point.def.kind === 'ratio' && (action.key === 'm' || action.key === 'n');
       const onLine = point.def.kind === 'on-line' && action.key === 't';
@@ -2775,15 +2773,15 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'pick-point': {
       if (!state.scene.points.some((point) => point.id === action.id)) return state;
       if (state.mode === 'draw') return continueSegment(state, state.scene, action.id);
-      if (state.mode === 'points') return { ...state, message: note(`Здесь уже есть точка ${displayName(pointName(state.scene, action.id))}`) };
+      if (state.mode === 'points') return { ...state, message: note(tr("Здесь уже есть точка {{0}}", [displayName(pointName(state.scene, action.id))])) };
       if (state.mode !== 'select') return state;
       if (!state.activeSlot) return state;
       return pushIntoSlot(state, state.activeSlot, [action.id]);
     }
 
     case 'pick-segment': {
-      // Вне режима выбора щелчок по отрезку ставит на нём точку: по ребру, по диагонали,
-      // по отрезку внутри фигуры и по пунктирному продолжению — одинаково.
+      // Outside selection mode a click on a segment places a point on it: on an edge, on a
+      // diagonal, on a segment inside the figure and on a dashed extension — all the same.
       if (state.mode === 'points' || state.mode === 'draw') {
         if (!action.at || !finiteVec3(action.at)) return state;
         const placed = pointAtHit(
@@ -2834,7 +2832,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
       if (!spec) return state;
       if (!slotTakes(spec, 'plane')) {
-        return { ...state, message: note(`Здесь нужно указывать точки: ${spec.label.toLowerCase()}`) };
+        return { ...state, message: note(tr("Здесь нужно указывать точки: {{0}}", [spec.label.toLowerCase()])) };
       }
       if (sectionShifted(section)) return { ...state, message: note(SHIFTED_SECTION_TASK) };
       if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: note(threePointPlaneOnly(spec)) };
@@ -2852,10 +2850,10 @@ function baseReducer(state: AppState, action: Action): AppState {
         if (!key) return state;
         const spec = getTaskSpec(state.taskKind).slots.find((s) => s.key === key);
         if (!spec) return state;
-        // Гранью задаётся плоскость — и только она. Слот «вершины треугольника»
-        // тоже ждёт три точки, но щёлкнувший по четырёхугольной грани имел в виду не это.
+        // A face defines a plane — and only that. The «вершины треугольника» slot also waits
+        // for three points, but someone who clicked a quadrilateral face did not mean that.
         if (!slotTakes(spec, 'plane')) {
-          return { ...state, message: note(`Здесь нужно указывать точки: ${spec.label.toLowerCase()}`) };
+          return { ...state, message: note(tr("Здесь нужно указывать точки: {{0}}", [spec.label.toLowerCase()])) };
         }
         // A plane needs no more than the face vertices, in the traversal the face is named
         // by: the place of the click is not part of it, and the menu entry arrives without one.
@@ -2865,7 +2863,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         return { ...state, slots, activeSlot: firstIncompleteSlot(state.taskKind, slots) };
       }
 
-      // В режиме перетаскивания щелчок по грани ничего не ставит: там работает мышь с зажатой кнопкой.
+      // In drag mode a click on a face places nothing: there the mouse with a held button works.
       if (state.mode === 'move') return state;
       if (!action.hit) return state;
       if (action.hit.corners.length !== action.ids.length
@@ -2886,7 +2884,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if ((state.mode !== 'points' && state.mode !== 'draw') || !finiteVec3(action.at)) return state;
       const placed = pointAtHit(state, { kind: 'circle', id: action.id, at: action.at },
         { origin: state.mode === 'draw' ? 'segment' : undefined });
-      if (!placed) return { ...state, message: note('Точку на этой окружности нельзя задать точно. Измените ракурс или выберите другую проекцию') };
+      if (!placed) return { ...state, message: note(tr("Точку на этой окружности нельзя задать точно. Измените ракурс или выберите другую проекцию")) };
       if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
       return placedPointState(state, placed);
     }
@@ -2908,13 +2906,13 @@ function baseReducer(state: AppState, action: Action): AppState {
     }
 
     /**
-     * Точка там, куда нажали, — пункт меню «Поставить точку здесь».
+     * A point where the press landed — the «Поставить точку здесь» menu item.
      *
-     * Отдельное действие, а не щелчок инструмента: `pick-face` и `pick-body-surface`
-     * принадлежат инструментам и в режиме «Выбрать» отдают щелчок условию задачи, а
-     * здесь учитель никуда не переключался и переключаться не должен. Что именно
-     * появится, решает то же `pointAtHit`, что и обычный щелчок, — и появляется одним
-     * шагом отмены, потому что это одно действие.
+     * A separate action, not a tool click: `pick-face` and `pick-body-surface` belong to the
+     * tools and in «Выбрать» mode hand the click to the task statement, whereas here the
+     * teacher has switched nothing and should not have to. What exactly appears is decided by
+     * the same `pointAtHit` as for an ordinary click — and it appears as one undo step,
+     * because it is one action.
      */
     case 'place-point-at': {
       if (!usableScenePickHit(state.scene, action.hit)) return state;
@@ -2923,7 +2921,7 @@ function baseReducer(state: AppState, action: Action): AppState {
           ? crossingsOnLine(state, action.hit.pointIds)
           : undefined,
       });
-      if (!placed) return { ...state, message: note('Точку в этом месте нельзя задать точно') };
+      if (!placed) return { ...state, message: note(tr("Точку в этом месте нельзя задать точно")) };
       return placedPointState(state, placed);
     }
 
@@ -2933,7 +2931,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         return cancelPendingSegment(state);
       }
       const def: PointDef = { kind: 'coords', x: action.x, y: action.y, z: action.z };
-      // Если в этом месте точка уже есть, отрезок ведём к ней, а не к её двойнику.
+      // If a point already exists at this place, the segment is drawn to it, not to its twin.
       const existing = findPointAt(state.scene, def);
       const target = existing
         ? { scene: state.scene, id: existing.id, created: false }
@@ -2953,7 +2951,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         pendingSegmentStart: null,
         segmentFromContext: undefined,
         pendingSegmentPointIds: [],
-        message: existing ? note(`Отрезок проведён к точке ${displayName(existing.name)}`) : null,
+        message: existing ? note(tr("Отрезок проведён к точке {{0}}", [displayName(existing.name)])) : null,
       };
     }
 
@@ -2984,7 +2982,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'remove-segment':
       if (state.scene.segments.find((segment) => segment.id === action.id)?.kind === 'edge') {
-        return { ...state, message: note('Ребро принадлежит многограннику и не может быть удалено') };
+        return { ...state, message: note(tr("Ребро принадлежит многограннику и не может быть удалено")) };
       }
       return removeSegmentsWithOwnedPoints(state, new Set([action.id]));
 
@@ -3011,8 +3009,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       return styleSegment(state, action.id, (s) => ({ ...s, color: action.color }));
 
     case 'toggle-segment-arrow':
-      // Вектор и продолжение прямой друг другу противоречат: у вектора конец —
-      // это стрелка, дальше он не идёт.
+      // A vector and a line's extension contradict each other: a vector's end is an arrow,
+      // it goes no further.
       return styleSegment(state, action.id, (s) =>
         s.arrow ? { ...s, arrow: false } : { ...s, arrow: true, extend: false },
       );
@@ -3025,12 +3023,12 @@ function baseReducer(state: AppState, action: Action): AppState {
       return styleEdge(state, action.key, (style) => ({ ...style, color: action.color }));
 
     /**
-     * Закрасить грань или вернуть ей обычную заливку.
+     * Paint a face or give it the ordinary fill back.
      *
-     * Ничего не отказывается и ничего не тянется следом: запись висит на ключе грани, и
-     * грань, переставшая существовать, просто перестаёт рисоваться — ровно как ребро со
-     * своим `edgeStyles`. Поэтому здесь нет ни проверки «есть ли такая грань сейчас», ни
-     * каскада: их не было бы у чего спрашивать после ближайшего изменения фигуры.
+     * Nothing is refused and nothing follows along: the record hangs on the face's key, and a
+     * face that has ceased to exist simply stops being drawn — exactly like an edge with its
+     * own `edgeStyles`. So there is neither a check «is there such a face now» nor a cascade:
+     * there would be nothing to ask them of after the next change to the figure.
      */
     case 'set-face-color': {
       const key = canonicalFaceKey(action.key.split('|'));
@@ -3052,8 +3050,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       return styleEdge(state, action.key, (style) => ({ ...style, bold: !style.bold }));
 
     case 'toggle-edge-extend':
-      // Вектор и продолжение прямой друг другу противоречат — то же правило, что и у
-      // проведённой линии: у вектора конец — это стрелка, дальше он не идёт.
+      // A vector and a line's extension contradict each other — the same rule as for a drawn
+      // line: a vector's end is an arrow, it goes no further.
       return styleEdge(state, action.key, (style) => {
         const { extend, arrowTo: _arrowTo, ...rest } = style;
         return extend ? rest : extendedEdgeStyle(style);
@@ -3070,7 +3068,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       });
     }
 
-    // ─────────────────────── набросок ───────────────────────
+    // ─────────────────────── sketch ───────────────────────
 
     case 'add-sketch-point': {
       if (!Number.isFinite(action.x) || !Number.isFinite(action.y)) return state;
@@ -3081,31 +3079,31 @@ function baseReducer(state: AppState, action: Action): AppState {
       // the anchor snap's own "existing point" candidate — is not a second, unnamed twin:
       // same refusal and message as `pointAtHit` gives the exact scene for the same case.
       const twin = sketchPointAt(state.scene.sketch, action.x, action.y);
-      if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
+      if (twin) return { ...state, message: note(tr("Здесь уже есть точка {{0}}", [displayName(twin.name)])) };
       const added = addSketchPoint(state.scene.sketch, action.x, action.y);
       return { ...state, scene: { ...state.scene, sketch: added.sketch }, message: null };
     }
 
     /**
-     * «Добавить середину» на выбранной линии. Точка ставится обыкновенная, как рукой, — у
-     * наброска нет связей, и середина не поедет за концами, если их потом подвинуть
-     * (`sketchLineMidpoint` в `model/sketch.ts` объясняет, почему это честнее обещания,
-     * которое нечем держать). Отказ ровно тот же и теми же словами, что и у тапа по месту,
-     * где точка уже стоит: одна и та же проверка `sketchPointAt`.
+     * «Добавить середину» on a chosen line. An ordinary point is placed, as by hand — a sketch
+     * has no constraints, and the midpoint will not follow the ends if they are moved later
+     * (`sketchLineMidpoint` in `model/sketch.ts` explains why that is more honest than a
+     * promise there is nothing to keep). The refusal is exactly the same and in the same words
+     * as for a tap on a place where a point already stands: the same `sketchPointAt` check.
      */
     case 'add-sketch-midpoint': {
       const middle = sketchLineMidpoint(state.scene.sketch, action.id);
       if (!middle) return state;
       const twin = sketchPointAt(state.scene.sketch, middle[0], middle[1]);
-      if (twin) return { ...state, message: note(`Здесь уже есть точка ${displayName(twin.name)}`) };
+      if (twin) return { ...state, message: note(tr("Здесь уже есть точка {{0}}", [displayName(twin.name)])) };
       const added = addSketchPoint(state.scene.sketch, middle[0], middle[1]);
       const placed = added.sketch.points.find((point) => point.id === added.id);
       return {
         ...state,
         scene: { ...state.scene, sketch: added.sketch },
-        // Точка появляется не под курсором, а на чертеже — сказать, как её зовут, это то же
-        // самое, что сказать «Отрезок проведён к точке B» при построении не глядя.
-        message: placed ? note(`Поставлена точка ${displayName(placed.name)} — середина линии`) : null,
+        // The point appears not under the cursor but on the drawing — telling its name is the same
+        // as saying «Отрезок проведён к точке B» when constructing without looking.
+        message: placed ? note(tr("Поставлена точка {{0}} — середина линии", [displayName(placed.name)])) : null,
       };
     }
 
@@ -3113,7 +3111,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const trimmed = action.name.trim();
       if (trimmed === '') return state;
       const taken = state.scene.sketch.points.some((p) => p.id !== action.id && p.name === trimmed);
-      if (taken) return { ...state, message: note(`Имя «${trimmed}» уже занято`) };
+      if (taken) return { ...state, message: note(tr("Имя «{{0}}» уже занято", [trimmed])) };
       const sketch = renameSketchPoint(state.scene.sketch, action.id, trimmed);
       if (sketch === state.scene.sketch) return state;
       return {
@@ -3133,8 +3131,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene: { ...state.scene, sketch },
         ...reconciledSketchPicks(state, sketch),
         message: undoable(
-          `Точка ${point.name} удалена`
-          + (lost > 0 ? `; вместе с ней ${lost} ${plural(lost, 'линия', 'линии', 'линий')} наброска` : ''),
+          tr("Точка {{0}} удалена", [point.name])
+          + (lost > 0 ? tr("; вместе с ней {{0}} {{1}} наброска", [lost, plural(lost, tr("линия"), tr("линии"), tr("линий"))]) : ''),
         ),
       };
     }
@@ -3168,13 +3166,13 @@ function baseReducer(state: AppState, action: Action): AppState {
       // on purpose, or still an end of another line, stays untouched.
       const { sketch, removedPointIds } = deleteSketchLineWithOwnedPoints(state.scene.sketch, action.id);
       const withPoints = removedPointIds.length > 0
-        ? `; вместе с ней ${removedPointIds.length} ${plural(removedPointIds.length, 'точка', 'точки', 'точек')}`
+        ? tr("; вместе с ней {{0}} {{1}}", [removedPointIds.length, plural(removedPointIds.length, tr("точка"), tr("точки"), tr("точек"))])
         : '';
       return {
         ...state,
         scene: { ...state.scene, sketch },
         ...reconciledSketchPicks(state, sketch),
-        message: undoable(`Линия наброска удалена${withPoints}`),
+        message: undoable(tr("Линия наброска удалена{{0}}", [withPoints])),
       };
     }
 
@@ -3187,7 +3185,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-sketch-line-kind': {
       if (!validSketchLineKind(action.kind)) return state;
       if (setSketchLineKindIssue(state.scene.sketch, action.id, action.kind) === 'duplicate') {
-        return { ...state, message: note('Такая линия уже существует') };
+        return { ...state, message: note(tr("Такая линия уже существует")) };
       }
       const sketch = setSketchLineKind(state.scene.sketch, action.id, action.kind);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
@@ -3195,7 +3193,7 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'reverse-sketch-line': {
       if (reverseSketchLineIssue(state.scene.sketch, action.id) === 'duplicate') {
-        return { ...state, message: note('Такая линия уже существует') };
+        return { ...state, message: note(tr("Такая линия уже существует")) };
       }
       const sketch = reverseSketchLine(state.scene.sketch, action.id);
       return sketch === state.scene.sketch ? state : { ...state, scene: sceneWithSketch(state.scene, sketch) };
@@ -3254,7 +3252,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch: deleteSketchBlob(state.scene.sketch, action.id) },
-        message: undoable('Плоскость-облако удалена'),
+        message: undoable(tr("Плоскость-облако удалена")),
       };
     }
 
@@ -3277,7 +3275,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch: deleteSketchLabel(state.scene.sketch, action.id) },
-        message: undoable('Надпись удалена'),
+        message: undoable(tr("Надпись удалена")),
       };
     }
 
@@ -3304,7 +3302,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch: deleteSketchStroke(state.scene.sketch, action.id) },
-        message: undoable('Карандашный штрих удалён'),
+        message: undoable(tr("Карандашный штрих удалён")),
       };
     }
 
@@ -3334,7 +3332,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch: deleteSketchCircle(state.scene.sketch, action.id) },
-        message: undoable('Окружность удалена'),
+        message: undoable(tr("Окружность удалена")),
       };
     }
 
@@ -3357,8 +3355,8 @@ function baseReducer(state: AppState, action: Action): AppState {
           ...state,
           pendingSketchAnglePointIds: next,
           message: note(next.length === 1
-            ? 'Вершина отмечена: щёлкните точку на одной стороне угла'
-            : 'Теперь точку на второй стороне угла'),
+            ? tr("Вершина отмечена: щёлкните точку на одной стороне угла")
+            : tr("Теперь точку на второй стороне угла")),
         };
       }
       const added = addSketchAngle(state.scene.sketch, picked[0], picked[1], action.id);
@@ -3372,7 +3370,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         scene: { ...state.scene, sketch: added.sketch },
         pendingSketchAnglePointIds: [],
-        message: existed ? note('Этот угол уже отмечен — пометка выбрана, а не создана заново') : null,
+        message: existed ? note(tr("Этот угол уже отмечен — пометка выбрана, а не создана заново")) : null,
       };
     }
 
@@ -3403,7 +3401,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch: deleteSketchAngle(state.scene.sketch, action.id) },
-        message: undoable('Пометка угла удалена'),
+        message: undoable(tr("Пометка угла удалена")),
       };
     }
 
@@ -3412,13 +3410,13 @@ function baseReducer(state: AppState, action: Action): AppState {
       const issue = sketchAreaIssue(state.scene.sketch, action.pointIds);
       if (issue) {
         const reason = issue === 'self-intersection'
-          ? 'точки должны идти подряд по границе; сейчас граница пересекает сама себя'
+          ? tr("точки должны идти подряд по границе; сейчас граница пересекает сама себя")
           : issue === 'degenerate'
-            ? 'выбранные точки лежат почти на одной линии'
+            ? tr("выбранные точки лежат почти на одной линии")
             : issue === 'missing-point'
-              ? 'одной из выбранных точек уже нет'
-              : 'нужны хотя бы три разные точки';
-        return { ...state, message: note(`Область не создана: ${reason}`) };
+              ? tr("одной из выбранных точек уже нет")
+              : tr("нужны хотя бы три разные точки");
+        return { ...state, message: note(tr("Область не создана: {{0}}", [reason])) };
       }
       const added = addSketchArea(state.scene.sketch, action.pointIds, action.style);
       if (!added || added.sketch === state.scene.sketch) return state;
@@ -3436,7 +3434,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return sketch === state.scene.sketch ? state : {
         ...state,
         scene: sceneWithSketch(state.scene, sketch),
-        message: undoable('Замкнутая область удалена'),
+        message: undoable(tr("Замкнутая область удалена")),
       };
     }
 
@@ -3476,7 +3474,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         scene: { ...state.scene, sketch: duplicated.sketch },
-        message: note(duplicated.refs.length > 1 ? `Создано копий: ${duplicated.refs.length}` : 'Создана копия'),
+        message: note(duplicated.refs.length > 1 ? tr("Создано копий: {{0}}", [duplicated.refs.length]) : tr("Создана копия")),
       };
     }
 
@@ -3496,7 +3494,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         scene: { ...state.scene, sketch },
         ...reconciledSketchPicks(state, sketch),
-        message: undoable(action.refs.length > 1 ? `Удалено объектов: ${action.refs.length}` : 'Объект наброска удалён'),
+        message: undoable(action.refs.length > 1 ? tr("Удалено объектов: {{0}}", [action.refs.length]) : tr("Объект наброска удалён")),
       };
     }
 
@@ -3571,7 +3569,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     // an already-empty sketch into a spurious undo step.
     case 'clear-sketch': {
       if (isSketchEmpty(state.scene.sketch)) return state;
-      return { ...state, scene: { ...state.scene, sketch: emptySketch() }, message: undoable('Набросок очищен') };
+      return { ...state, scene: { ...state.scene, sketch: emptySketch() }, message: undoable(tr("Набросок очищен")) };
     }
 
     case 'set-solution-method':
@@ -3607,8 +3605,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       const next = armSlot({
         ...state,
         taskKind: action.kind,
-        // Единственное тело сцены подставляется само: выбирать не из чего, а без выбора
-        // «Решить» отказывалась словами «тело не выбрано» при одном-единственном теле.
+        // The scene's only body is filled in by itself: there is nothing to choose from, and
+        // without a choice «Решить» used to refuse with the words «тело не выбрано» for a single body.
         slots: withOnlyBody(emptySlots(action.kind), action.kind, state.scene),
         solved: false,
         revealed: 0,
@@ -3638,11 +3636,11 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'set-active-slot':
       /**
-       * Ожидание данных задачи включает и режим выбора.
+       * Waiting for task data also switches on selection mode.
        *
-       * Иначе включённый инструмент построения продолжал забирать щелчки себе: учитель
-       * нажимал «Выбрать на чертеже», тыкал в две вершины — и получал не заполненное поле,
-       * а два лишних отрезка, пока площадка показывала две противоречащие подсказки сразу.
+       * Otherwise a switched-on construction tool kept taking the clicks for itself: the teacher
+       * pressed «Выбрать на чертеже», poked two vertices — and got not a filled field but two
+       * extra segments, while the board showed two contradictory hints at once.
        */
       if (action.key !== null && !getTaskSpec(state.taskKind).slots.some(
         (slot) => slot.key === action.key && !slot.target,
@@ -3721,8 +3719,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       }, firstSlotKey(state.taskKind));
 
     case 'solve':
-      // Каждый новый расчёт начинается безопасно: ответ открывается только отдельной
-      // кнопкой уже в готовом решении и не наследует состояние прошлого показа.
+      // Every new computation starts safely: the answer is opened only by a separate button in
+      // an already finished solution and does not inherit the state of the previous showing.
       return {
         ...state,
         solved: true,
@@ -3734,7 +3732,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       };
 
     case 'reveal-next': {
-      // Раскрытый шаг сразу становится подсвеченным: класс смотрит именно на него.
+      // A revealed step at once becomes the highlighted one: the class looks at exactly it.
       //
       // With «Шаг в два касания» a step opens in two presses: its question first — the
       // title and the cues on the drawing — and its formulas on the next press, which also
@@ -3794,8 +3792,8 @@ function baseReducer(state: AppState, action: Action): AppState {
         ? state
         : { ...state, stepPlaneId: action.stepId, activeStepId: action.stepId };
 
-    // Пересчёт решения переносит раскрытые шаги на новый список: это состояние показа,
-    // а не правка документа, поэтому ни истории, ни новой ревизии здесь нет.
+    // Recomputing the solution carries the revealed steps over onto the new list: this is the
+    // state of the showing, not a document edit, so there is neither history nor a new revision here.
     case 'sync-step-progress':
       return state.revealed === action.revealed
         && state.activeStepId === action.activeStepId
@@ -3822,9 +3820,9 @@ function baseReducer(state: AppState, action: Action): AppState {
       return JSON.stringify(state.flags) === JSON.stringify(action.flags) ? state : { ...state, flags: action.flags };
 
     case 'set-center-view':
-      // Смена чертежа не трогает `withFigure`: на что смотрим и сколько панелей —
-      // разные вопросы, и переключение развёртки на проекцию не должно гасить сцену.
-      // «Перенести» не существует на наброске: direct manipulation lives in «Выбрать».
+      // Switching the drawing does not touch `withFigure`: what we look at and how many panels
+      // there are are different questions, and switching from the net to a projection must not blank the scene.
+      // «Перенести» does not exist on the sketch: direct manipulation lives in «Выбрать».
       // Conversely, sketch-only construction tools cannot leak onto an exact drawing.
       {
         const cancelled = cancelPendingConstructions(state);
@@ -3905,8 +3903,8 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-projection-heights':
       return state.projectionHeights === action.value ? state : { ...state, projectionHeights: action.value };
 
-    // Величина меняет запись ответа, а не задачу: решение пересчитывается на месте,
-    // а раскрытые шаги переносятся на новый список по их устойчивым id.
+    // The quantity changes the record of the answer, not the task: the solution is recomputed
+    // in place, and the revealed steps are carried over onto the new list by their stable ids.
     case 'set-scale':
       return sameScale(action.scale, state.scale) ? state : { ...state, scale: action.scale };
 
@@ -3931,7 +3929,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         solutionRoute: loaded.loaded.route,
         slots,
         activeSlot: firstIncompleteSlot(action.task.kind, slots),
-        statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false },
+        statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: action.task.id } },
         scale: PLAIN_SCALE,
         provenance: { source: 'library', templateId: action.task.template.id, libraryTaskId: action.task.id },
         libraryTaskId: action.task.id,
@@ -4113,8 +4111,8 @@ function baseReducer(state: AppState, action: Action): AppState {
       } else {
         def = dragToDef(point.def, action.at, { refs, snap: state.faceSnap });
       }
-      // Привязка делает большинство кадров пустыми — тогда состояние не трогаем вовсе,
-      // и React не перерисовывает сцену зря.
+      // Snapping makes most frames empty — then the state is not touched at all,
+      // and React does not redraw the scene for nothing.
       if (!def || sameDefinition(def, point.def)) return state;
       return {
         ...state,
@@ -4135,7 +4133,7 @@ function baseReducer(state: AppState, action: Action): AppState {
   }
 }
 
-// ────────────────────────────── отмена действия ──────────────────────────────
+// ────────────────────────────── undoing an action ──────────────────────────────
 
 function snapshot(state: AppState): DraftSnapshot {
   return {
@@ -4170,7 +4168,7 @@ function finishTransientHistory(history: DraftHistory): DraftHistory {
   return { past, future: [] };
 }
 
-/** Поле «какое тело» с подставленным телом, когда оно в сцене одно. */
+/** The «какое тело» field with the body filled in when the scene has exactly one. */
 function withOnlyBody(slots: Record<string, SlotValue>, kind: TaskKind, scene: Scene): Record<string, SlotValue> {
   if (scene.bodies.length !== 1) return slots;
   const bodyOnly = !scene.points.some((point) => point.role === 'vertex');
@@ -4183,20 +4181,20 @@ function withOnlyBody(slots: Record<string, SlotValue>, kind: TaskKind, scene: S
   return filled;
 }
 
-/** Действия, после которых прошлое теряет смысл: это не правка, а другая задача. */
+/** Actions after which the past loses its meaning: this is not an edit but another task. */
 const RESET_HISTORY = new Set<Action['type']>([
   'apply-document', 'load-library-task', 'load-scene', 'reset-figure',
 ]);
 
-/** Ключ правки: подряд идущие изменения одного поля складываются в один шаг отмены. */
+/** The edit key: successive changes of one field fold into a single undo step. */
 function editKey(action: Action): string | null {
   switch (action.type) {
     case 'set-point-coord':
       return `coord:${action.id}:${action.axis}`;
     case 'set-point-param':
       return `param:${action.id}:${action.key}`;
-    // Размер набирают по символу, а фигура пересобирается на каждый — отменяться
-    // это должно одним нажатием, как и правка координаты.
+    // A size is typed character by character while the figure is rebuilt on each — it should
+    // undo in one press, like editing a coordinate.
     case 'set-template-param':
       return `template:${action.key}`;
     case 'rename-point':
@@ -4343,8 +4341,8 @@ function keepingReveal(next: AppState, state: AppState): AppState {
 }
 
 /**
- * Состояние с историей. Снимок кладётся только когда сцена действительно изменилась,
- * поэтому выбор точек, смена режима и подобное историю не засоряют.
+ * State with history. A snapshot is pushed only when the scene really changed, so choosing
+ * points, changing the mode and the like do not clutter the history.
  */
 /**
  * Which of the four drag-lifecycle actions this is, scene or sketch alike.
@@ -4767,8 +4765,8 @@ function reduce(state: AppState, action: Action): AppState {
   if (state.dragging && phase === null && action.type !== 'set-message' && action.type !== 'sync-step-progress') {
     return state;
   }
-  // Перетаскивание — один шаг отмены на всё движение: снимок кладёт начало,
-  // промежуточные кадры историю не трогают.
+  // A drag is one undo step for the whole movement: the snapshot is pushed by its start,
+  // the intermediate frames do not touch the history.
   if (phase === 'start') {
     if (state.dragging) return state;
     const dragTransaction = transactionForDragStart(state, action);
@@ -4785,8 +4783,8 @@ function reduce(state: AppState, action: Action): AppState {
       ? baseReducer(state, action)
       : state;
   }
-  // Жест оборвали: точка возвращается туда, где её взяли, и шага отмены не остаётся —
-  // документ побайтово тот же, что был до нажатия.
+  // The gesture was interrupted: the point returns to where it was picked up and no undo step
+  // remains — the document is byte-for-byte what it was before the press.
   if (phase === 'cancel') {
     return state.dragTransaction && dragFinishMatches(state.dragTransaction, action)
       ? cancelDragTransaction(state)
@@ -4796,7 +4794,7 @@ function reduce(state: AppState, action: Action): AppState {
     if (!state.dragging || !state.dragTransaction || !dragFinishMatches(state.dragTransaction, action)) return state;
     const next = baseReducer(state, action);
     const last = next.history.past[next.history.past.length - 1];
-    // Потащили и вернули на место: сцена та же, отменять нечего.
+    // Dragged and put back in place: the scene is the same, nothing to undo.
     if (last && sameDocumentScene(last.scene, next.scene)) {
       return {
         ...next,
@@ -4882,9 +4880,9 @@ function reduce(state: AppState, action: Action): AppState {
     return next.scene === state.scene ? next : { ...next, history: EMPTY_HISTORY, lastEdit: null };
   }
 
-  // Подготовка показа сохраняется вместе с задачей, поэтому меняет ревизию — иначе
-  // автосохранение её не заметит. Но переключить «сетку» — не то же самое, что решить
-  // задачу иначе: шага отмены такое не заслуживает и решение не портит.
+  // Showing preparation is saved together with the task, so it changes the revision — otherwise
+  // autosave would not notice it. But toggling the «grid» is not the same as solving the
+  // task differently: it deserves no undo step and does not spoil the solution.
   if (PRESENTATION_ACTIONS.has(action.type)) {
     if (next === state) return state;
     return presentationChanged(state, next) ? { ...next, revision: state.revision + 1 } : next;
@@ -4900,11 +4898,11 @@ function reduce(state: AppState, action: Action): AppState {
   const revised = documentChanged ? { ...next, revision: state.revision + 1 } : next;
   if (!documentChanged) return revised;
 
-  // Величина сюда не входит: она меняет запись ответа, а не саму задачу,
-  // и решение пересчитывается синхронно, не устаревая. Видимость — тоже: убрать
-  // построение с чертежа перед разбором у доски не значит решить задачу иначе, а
-  // потерять готовое решение ровно в этот момент было бы худшим ответом на «скрыть».
-  // Набросок — третье такое исключение: он иллюстрирует условие, а не решает его.
+  // The quantity is not included: it changes the record of the answer, not the task itself,
+  // and the solution is recomputed synchronously, never going stale. Visibility too: taking
+  // a construction off the drawing before the walkthrough at the board does not mean solving the
+  // task differently, and losing the finished solution at exactly that moment would be the
+  // worst answer to «hide». The sketch is the third such exception: it illustrates the statement and does not solve it.
   const invalidatesSolution =
     (next.scene !== state.scene && questionScene(next.scene) !== questionScene(state.scene))
     || next.taskKind !== state.taskKind
@@ -4959,8 +4957,8 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
           future: rest.slice(-DRAFT_HISTORY_LIMIT),
         };
 
-  // Решение относится к фигуре, задаче и данным. Если шаг отмены их не трогает — а так
-  // выглядит переключение единицы длины, — показывать решение дальше честно.
+  // The solution belongs to the figure, the task and the data. If an undo step does not touch
+  // them — which is what switching the unit of length looks like — it is honest to keep showing the solution.
   // Visibility flags change the prepared drawing, not the mathematical question. They
   // are ordinary undoable document edits, so an undo/redo that only changes `hidden`
   // must preserve an already computed solution just like the original hide/show action.
@@ -4981,12 +4979,12 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     taskKind: entry.taskKind,
     slots: entry.slots,
     /**
-     * Отмена возвращает работу, а не включает режим.
+     * Undo returns work, it does not switch a mode on.
      *
-     * Здесь стоял «первый незаполненный слот», и любой Ctrl+Z посреди разбора включал
-     * ожидание данных задачи: плашка требовала выбрать точку, а следующий щелчок по
-     * чертежу уходил в условие вместо выделения. Слот остаётся тем, что выбрал
-     * пользователь, — если он ещё принадлежит этой задаче.
+     * Here stood «the first unfilled slot», and any Ctrl+Z in the middle of a walkthrough
+     * switched on waiting for task data: the banner demanded a point be chosen, and the next
+     * click on the drawing went into the statement instead of selecting. The slot stays what
+     * the user chose — if it still belongs to this task.
      */
     activeSlot: getTaskSpec(entry.taskKind).slots.some((slot) => slot.key === state.activeSlot)
       ? state.activeSlot
@@ -5027,7 +5025,10 @@ export function toDraftHistoryRecord(state: AppState): DraftHistoryRecord {
     version: 1,
     documentId: settled.documentId,
     revision: settled.revision,
-    history: settled.history,
+    history: {
+      past: settled.history.past.map(entry => ({ ...entry, statement: storedStatement(entry.statement) })),
+      future: settled.history.future.map(entry => ({ ...entry, statement: storedStatement(entry.statement) })),
+    },
     pristine: settled.pristineRevision === settled.revision,
   };
 }
@@ -5059,7 +5060,7 @@ export function restoreDraftHistory(
     || !Array.isArray(raw.history.future)
   ) return EMPTY_HISTORY;
 
-  const validate = (entry: DraftSnapshot): DraftSnapshot | null => {
+  const validate = (entry: DraftHistoryRecord['history']['past'][number]): DraftSnapshot | null => {
     if (!entry || typeof entry !== 'object' || typeof entry.figureEdited !== 'boolean') return null;
     const checked = validateDocumentState({
       ...document,
@@ -5074,7 +5075,7 @@ export function restoreDraftHistory(
       scene: checked.scene,
       taskKind: checked.taskKind,
       slots: checked.slots,
-      statement: checked.statement,
+      statement: applyDocumentState(createInitialState(), checked).statement,
       scale: checked.scale,
       figureEdited: checked.figureEdited,
     } : null;
@@ -5102,10 +5103,10 @@ export function restoredPristineRevision(document: DocumentState, raw: DraftHist
 }
 
 /**
- * Проекция состояния в документ.
+ * The projection of the state into a document.
  *
- * Записанное отличается от набранного только приведением выражений к языконезависимой
- * записи: «2,5» в поле остаётся тем, что видит учитель, а в файл уходит «2.5».
+ * What is written differs from what was typed only by converting expressions to a
+ * language-independent notation: «2,5» in the field stays what the teacher sees, while «2.5» goes into the file.
  */
 export function toDocumentState(state: AppState): DocumentState {
   const settled = settledTransientState(state);
@@ -5119,7 +5120,7 @@ export function toDocumentState(state: AppState): DocumentState {
     solutionMethod: settled.solutionMethod,
     ...(settled.solutionRoute ? { solutionRoute: settled.solutionRoute } : {}),
     slots: settled.slots,
-    statement: settled.statement,
+    statement: storedStatement(settled.statement),
     scale: settled.scale,
     provenance: settled.provenance,
     figureEdited: settled.figureEdited,
@@ -5140,14 +5141,14 @@ export function toDocumentState(state: AppState): DocumentState {
 }
 
 /**
- * Документ приходит уже проверенным: `parseDocument` не пропускает ни чужого поля
- * задачи, ни ссылки на несуществующую точку. Поэтому здесь нет ни фильтров, ни
- * молчаливых подмен — они прятали бы ошибку, о которой пользователю уже сказали.
+ * The document arrives already validated: `parseDocument` lets through neither a foreign
+ * task field nor a reference to a nonexistent point. So there are no filters or silent
+ * substitutions here — they would hide an error the user has already been told about.
  */
 export function applyDocumentState(state: AppState, document: DocumentState): AppState {
   const kind = document.taskKind;
   const slots = { ...emptySlots(kind), ...document.slots };
-  return {
+  const next: AppState = {
     ...state,
     documentId: document.documentId,
     revision: document.revision,
@@ -5160,15 +5161,16 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     solutionRoute: document.solutionRoute,
     slots,
     /**
-     * Открытый документ не включает выбор данных задачи.
+     * An opened document does not switch on the choosing of task data.
      *
-     * Перезагрузка страницы и «Новая задача» приходят сюда же, и площадка встречала
-     * учителя режимом, которого он не просил: плашка над чертежом требовала выбрать
-     * точку, а щелчок по фигуре попадал в условие вместо выделения объекта. Ожидание
-     * данных — состояние начатого дела, и начинать его должен пользователь.
+     * A page reload and «Новая задача» come here too, and the board met the teacher with a
+     * mode they had not asked for: the banner over the drawing demanded a point be chosen, and a
+     * click on the figure landed in the statement instead of selecting the object. Waiting for
+     * data is the state of a task begun, and the user must be the one to begin it.
      */
     activeSlot: null,
-    statement: document.statement,
+    statement: document.statement.mode === 'generated'
+      ? { mode: 'plain', text: '', edited: false } : document.statement,
     scale: document.scale,
     provenance: document.provenance,
     libraryTaskId: document.provenance.libraryTaskId,
@@ -5195,8 +5197,8 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     lastEdit: null,
     lastConstruction: null,
     created: null,
-    // Подготовленный показ: какой чертёж открыт и что на нём включено. Решение и его
-    // раскрытие сюда не входят — это состояние идущего урока.
+    // The prepared showing: which drawing is open and what is switched on in it. The solution and its
+    // revealing are not included — that is the state of a lesson in progress.
     ...presentationOf(document),
     // Adapt the current tool to the projected view. The application-level open action
     // selects that view's default tool explicitly in `apply-document`.
@@ -5205,9 +5207,17 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     // one's figure-focus choice.
     sketchFocus: 'sketch',
   };
+  if (document.statement.mode !== 'generated') return next;
+  const generator = document.statement.generator;
+  if (generator.kind === 'scene') return { ...next, statement: createSceneStatement(next) };
+  const task = findLibraryTask(generator.taskId);
+  if (!task) throw new Error(tr('Источник автоматического условия не поддерживается.'));
+  const loaded = loadLibraryTask(task);
+  if (!loaded.ok) throw new Error(loaded.error);
+  return { ...next, statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator } };
 }
 
-/** Часть состояния, восстанавливаемая из слоя подготовки показа. */
+/** The part of the state restored from the showing-preparation layer. */
 function presentationOf(document: DocumentState): Pick<
   AppState,
   | 'centerView'

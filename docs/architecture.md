@@ -48,7 +48,7 @@ which is then shown as an approximation or refused by the solver that needs it (
 projection point is likewise a closed list (a vertex, an edge midpoint, the centre of a
 parallelogram, the centroid or circumcentre of a triangle), each option being a sentence a
 statement can say; a figure outside these lists is entered by coordinates. The angle is a
-choice and not a second symbolic parameter (D-004), so «Другие числа» varies lengths only.
+choice and not a second symbolic parameter (D-004), so “Different values” varies lengths only.
 The vertex order (base ring, then top ring or apex) is shared with the solvers that index it.
 
 The current exact section workflow supports planes perpendicular to a cylinder or cone
@@ -71,9 +71,10 @@ section proofs currently require a nondegenerate polygon and explain that limit 
 Context intersections use the same classification, including when another body is the target.
 
 A polyhedron on chosen points (`Scene.polyhedra`, `src/model/polyhedra.ts`) is a second polyhedral
-body beside the figure — «многогранник с вершинами в центрах граней куба». It is stored as the
+body beside the figure — “polyhedron with vertices at the centres of the cube's faces”. It is
+stored as the
 point ids it is spanned by, in the order the teacher named them (the order names it,
-«многогранник MNKPQR»), and its id is derived from the sorted set (`polyhedron-` + ids joined
+“polyhedron MNKPQR”), and its id is derived from the sorted set (`polyhedron-` + ids joined
 with `+`, D-039). `resolvePolyhedra` recomputes the faces with the same exact hull on every
 pass (D-030) and returns, per object, either faces or the sentence that says why there are
 none: fewer than four points, a coincident pair, all points in one plane, or a point that is
@@ -84,9 +85,10 @@ measured and is **not a figure**: no sections, net, face picking or points on it
 derived `drawn` segments (`polyhedronEdges`, ids `polyhedron-edge|<id>|<edge key>`), so the
 spatial and flat drawings and the hit test take them with the other lines; a press on one
 selects the polyhedron, and a side the figure or a drawn line already has is drawn once.
-It is built from the object catalogue's point list or from any point («Построить многогранник
-на точках…»): an open-ended request over points (`OperandRequest.atLeast`) that the request in the strip
-finishes with «Готово», or from four points chosen with Ctrl/Cmd. `planPolyhedron` is the one
+It is built from the object catalogue's point list or from any point (“Construct a polyhedron on
+selected points…”): an open-ended request over points (`OperandRequest.atLeast`) that the request
+in the strip
+finishes with “Done”, or from four points chosen with Ctrl/Cmd. `planPolyhedron` is the one
 planner behind the button, the several-object entry and the reducer (D-072, D-093); a set that
 already is an object is selected, not duplicated. Deleting one of its points asks first and
 removes it (D-047). It is asked its kind, volume and surface area from its own inspector (three
@@ -157,13 +159,13 @@ parallelism arrows instead of measured quantities. This is not a special case of
 templates — the reference does not fix one body, it illustrates a statement part of whose
 data is deliberately left undefined.
 
-The center column's fourth tab, «Набросок» (`CenterView: 'sketch'`, `src/app/document.ts`),
-is a flat, non-rotating document page for such a drawing, alongside «Фигура», «Развёртка»,
-and «Проекция». Unlike the net and the projection, the sketch also works in a document with
+The center column's fourth tab, “Sketch” (`CenterView: 'sketch'`, `src/app/document.ts`),
+is a flat, non-rotating document page for such a drawing, alongside “Figure”, “Net”,
+and “Projection”. Unlike the net and the projection, the sketch also works in a document with
 no figure at all: that is its primary scenario — a teacher opens an empty scene and
 immediately draws the schematic from the problem book, without waiting for a finished body.
 
-**«Фигура рядом» (the figure beside it).** The sketch obeys the shared `withFigure` toggle
+**“Figure alongside”.** The sketch obeys the shared `withFigure` toggle
 just like the net and the projection: the schematic drawing and the figure itself stand as
 two panels in one frame. This is exactly what the page was designed for (see the working
 docs) — annotating an already-built figure while looking at it, rather than from memory.
@@ -180,67 +182,67 @@ change that boundary.
 In the pair, one tool serves both drawings, as with the net and the projection: a click on
 the sketch canvas places a sketch point, a click on a face places a figure point, and the
 status line (`sceneStatus` in `App.tsx`) in this mode names both drawings, not half the
-screen. Tools the exact model has no equivalent of at all — «Карандаш», «Окружность»,
-«Пометка угла», «Облако плоскости», «Надпись» — catch nothing on the scene (`PICK_ORDER` in
+screen. Tools the exact model has no equivalent of at all — “Pencil”, “Circle”,
+“Angle mark”, “Plane region”, “Text” — catch nothing on the scene (`PICK_ORDER` in
 `ScenePanel.tsx` returns an empty list for them), so a click on the figure in such a mode
 simply does nothing rather than creating something unexpected.
 
 The left column and the tool rail default to the column and rail of whichever drawing's tab
-is open: on «Набросок» that is «Набросок», and «Перенести» (the only way to move a figure
-vertex — on the sketch, dragging already performs «Выбрать») is not shown in the rail at
-all. While the pair is shown, an explicit «Набросок / Построение» toggle sits above the
+is open: on “Sketch” that is “Sketch”, and “Move point” (the only way to move a figure
+vertex — on the sketch, dragging already performs “Select”) is not shown in the rail at
+all. While the pair is shown, an explicit “Sketch / Construction” toggle sits above the
 column (`state.sketchFocus`, `set-sketch-focus` in `store.ts`): it decides whose column and
-whose rail it is right now — under «Построение» the rail becomes the figure's rail (with
-«Перенести»), and the column becomes `FigurePanel`'s catalogue and inspector. The switch is
+whose rail it is right now — under “Construction” the rail becomes the figure's rail (with
+“Move point”), and the column becomes `FigurePanel`'s catalogue and inspector. The switch is
 always explicit: a hidden automatic hookup keyed to click location would create exactly the
 unexpected active area the platform avoids. `sketchFocus` is workspace state like the active
 tool: it enters neither `PresentationState` nor the undo history, and it resets to
-«Набросок» on leaving the tab, on turning the pair off, and on reopening the document — a
+“Sketch” on leaving the tab, on turning the pair off, and on reopening the document — a
 shared task must not arrive with someone else's panel choice. Outside the pair, or outside
-«Набросок», the column and rail simply follow the tab, as before. Picking a figure object by
+“Sketch”, the column and rail simply follow the tab, as before. Picking a figure object by
 clicking the scene is not lost in the process — it never went to the left column anyway, but
 to the statement field, and works as it always did (`pick-point` in `store.ts` does nothing
 without an active task field).
 
-**The door into a figureless document.** The «Набросок» tab is always open, regardless of
+**The door into a figureless document.** The “Sketch” tab is always open, regardless of
 whether the document has a figure. A document with not a single point and no round body
-(`scene.points.length === 0`) is reached through «Изменить → Заготовка фигуры → Пустая
-сцена» (`set-template('empty')`, `store.ts`) — the one door into that state. «Пустая сцена»
+(`scene.points.length === 0`) is reached through “Edit → Figure template → Empty scene”
+(`set-template('empty')`, `store.ts`) — the one door into that state. “Empty scene”
 remains in the template list, beside the cube and the prism, because it answers its own,
 different scenario: manually assembling an arbitrary convex polyhedron vertex by vertex
 (see `HelpModal`), not drawing a schematic. A teacher starts drawing a schematic right on
-the «Набросок» page, without going through «Изменить» at all — the sketch works
+the “Sketch” page, without going through “Edit” at all — the sketch works
 independently of whichever figure (or its absence) is currently in the scene, and it never
 reads its points.
 
 Emptying the figure (`set-template('empty')`) in a document whose statement already names
 the figure itself — a `{kind: 'figure'}` reference (a designation like «ABCD») or a
-`{kind: 'parameter'}` reference (its own dimension, «ребро a») — used to leave that
-reference behind, good only for forever meaning «фигура не задана» (the figure is not
-defined) or «параметр недоступен» (the parameter is unavailable). That is not a temporary
-data gap that the «В условии есть недоступные объекты» (the statement has unavailable
-objects) warning is meant to wait out — it is a permanent contradiction.
+`{kind: 'parameter'}` reference (its own dimension, “edge a”) — used to leave that
+reference behind, good only for forever meaning “figure is undefined” or “parameter unavailable”.
+That is not a temporary
+data gap that the “The statement contains unavailable objects” warning is meant to wait out — it
+is a permanent contradiction.
 `rebuild` (`store.ts`) removes such a reference in the same step that removes the figure
 itself (`statementReferencesFigure`/`statementWithoutFigureReference`, `tasks/statement.ts`)
 — the same trick `objectActions.ts` uses to take a dependant along when deleting what it
 depends on, instead of leaving its broken reference for a warning to handle later. An
 untouched statement, by default (`edited: false`), is fully rebuilt from scratch —
-`createTaskStatementNodes` itself knows how to open a phrase with no figure («Найдите …»
-instead of «Для фигуры {фигура не задана}, найдите…»). A statement the teacher has already
+`createTaskStatementNodes` itself knows how to open a phrase with no figure (“Find …”
+instead of “For the figure {figure is undefined}, find…”). A statement the teacher has already
 edited by hand (`edited: true`) is not rewritten wholesale — only the reference to the
 figure itself is touched, while the wording itself remains: the platform does not discard
 the teacher's own work by default. `rebuildLoss`/`isLossless`/`describeLoss` (`store.ts`)
 know about this loss through its own `figureReference` field and name it in the same
-confirmation dialog as vanished points or segments — the very «Это другая фигура» (this is a
-different figure) dialog with which `FigureEditor` (`ui/FigurePanel.tsx`) already asks
+confirmation dialog as vanished points or segments — the very “It's a different figure” dialog
+with which `FigureEditor` (`ui/FigurePanel.tsx`) already asks
 before changing the template, stating in one phrase everything that will go away with the
 change.
 
 A reference to a point, face, or body that the teacher built and deleted separately from
-the figure is not touched by this — the «В условии есть недоступные объекты» warning still
+the figure is not touched by this — the “The statement contains unavailable objects” warning still
 appears and remains honest for it: that is someone else's loss, not the figure's, and
 it is fixed as before — in the statement editor (click the unavailable reference and
-replace or delete it, or switch the statement to «Обычный текст»). `rebuild` touches
+replace or delete it, or switch the statement to “Plain text”). `rebuild` touches
 nothing in the statement beyond the removed figure reference — silently editing the rest of
 the task text around the open editor would be a more surprising behavior than the warning
 left in view.
@@ -252,7 +254,7 @@ radicals exist for quantities the solver proves, and the sketch proves nothing),
 numbers survive `JSON.stringify` whole — file export, a share link, undo. The grid that a
 sketch point snaps to is built on the same step (`COORD_STEP` in `model/drag.ts`) that a
 scene point snaps to — at the scale the page opens at, both pages of the same document feel
-like the same place (the step ladder is covered below, in «Сетка»).
+like the same place (the step ladder is covered below, in “Grid”).
 
 Four additional lists each answer a distinct textbook-diagram need:
 
@@ -286,7 +288,7 @@ inferred from contour intersection — a line that lies in a plane stays solid.
 `perpendicularTo` likewise explicitly links one end of a line to a plane for the sake of a
 right-angle mark, without asserting a measured orthogonality.
 
-`SketchLine.caption` is a caption riding with the line's midpoint («a», «5 см», «h»), unlike
+`SketchLine.caption` is a caption riding with the line's midpoint («a», «5 cm», «h»), unlike
 `SketchLabel`, which stays wherever it was placed. The `accent` flag (`SketchAccent`) exists
 on an object of any kind and means the same thing everywhere: "this is what is being
 discussed." A flag, deliberately, not a palette: a palette would invite a five-colour
@@ -296,18 +298,18 @@ namespace (`nextSketchPointName` in `model/sketch.ts`), starting over from «A»
 continuing the figure's letters: the caption is exactly what distinguishes a schematic point
 from a real vertex, and a shared counter would erase that signal.
 
-A sketch point created by clicking empty space with the «Линия / ломаная» tool
+A sketch point created by clicking empty space with the “Line / polyline” tool
 (`sketch-draw-at`, `app/store.ts`) is marked `origin: 'line'` — the same idea as
 `ScenePoint.origin: 'segment'` in the exact scene: the end of a construction, not a
-separately requested point. A point placed with the «Поставить точку» tool, and a point from
+separately requested point. A point placed with the “Place point” tool, and a point from
 a ready-made schematic (`model/sketchPresets.ts`), do not carry this field — the teacher
 asked for them separately, and deleting a line does not touch them. Deleting a line
 (`remove-sketch-line`) removes the line itself and each of its ends bearing this mark,
 provided the end is not also named by another line — `deleteSketchLineWithOwnedPoints` in
 `model/sketch.ts`, mirroring `removeSegmentsWithOwnedPoints` from `app/store.ts` for the
 exact scene: the same point, shared by two lines, survives the deletion of one of them if
-the other still holds it. The undo message names both losses in one phrase («Линия наброска
-удалена; вместе с ней N точка/точки/точек»), just as `removeSegmentsWithOwnedPoints` names
+the other still holds it. The undo message names both losses in one phrase (“Sketch line deleted;
+N points with it”), just as `removeSegmentsWithOwnedPoints` names
 the segment and its points together. Deleting the point itself (`remove-sketch-point`)
 removes the lines that named it, but does not go further to their other end — the same
 single-layer rule that `withoutPoint` in `model/scene.ts` applies to the exact scene.
@@ -320,7 +322,7 @@ original sketch proposal (see the working docs) is implemented as an import boun
 than a rule that could be forgotten somewhere new.
 
 **Persistence.** `Sketch` lives in `Scene`, not in `PresentationState`: the latter is
-explicitly excluded from the undo history (see «Состояние и сохранение» below), while a
+explicitly excluded from the undo history (see “State and persistence” below), while a
 sketch is drawn by the teacher's own hand and must undo and autosave just like the figure's
 points and segments. Since the history stores the whole `DraftSnapshot.scene`, sketch undo
 and autosave work with no separate code. A version 12 or older document receives an empty `Sketch`
@@ -409,7 +411,7 @@ reason to reframe). On the sketch, the points' positions do not form a "figure" 
 reframing the view for on every edit — moving the frame on every click, or worse, on every
 frame of a drag, would look like a drawing jittering under the finger. A separate function
 computes a fresh fit against the sketch's current content, and does so only on an explicit
-press of «вписать».
+press of “fit”.
 
 The sketch's visual language deliberately does not overlap with the scene's
 (`scene/palette.ts`), nor with the net's or the projection's: a warm, "pencil" palette,
@@ -444,7 +446,7 @@ only for the sketch — `'pan'`, `'blob'`, `'label'`, `'pencil'`, `'circle'`, `'
 while `select`/`points`/`draw` mean exactly the same action on the schematic drawing as on
 the exact model: the teacher does not learn a second vocabulary. A separate sketch `move` tool is intentionally
 absent: Select already provides direct manipulation, so two modes must not assign different
-meaning to the same drag. «Обзор» (`pan`) stands first in the rail — the hand that moves the
+meaning to the same drag. “Pan” (`pan`) stands first in the rail — the hand that moves the
 sheet, and no other page has one (there a drag already moves the sheet or turns the camera);
 the three shared tools follow it, and the sketch's own tools come after them.
 `ToolRail` (`src/ui/ToolRail.tsx`) shows a tool set that depends on the current view
@@ -456,11 +458,11 @@ Each tool has exactly one name. A `ToolSpec`'s `ariaLabel` therefore *starts wit
 visible `label` and only then explains, so the caption a teacher reads, the name a screen
 reader announces and the phrase voice control accepts are the same words (WCAG 2.5.3
 «Label in Name»); prose anywhere else that names a tool spells it the way the button does.
-«Линия / ломаная» broke that once — it was announced as «Построить линию», and the sketch
+“Line / polyline” broke that once — it was announced as “Construct line”, and the sketch
 column taught that third spelling in turn. `src/ui/ToolRail.test.tsx` holds the property
 over every tool of every view in every rail state rather than over one example.
 
-«Карандаш» draws a stroke via drag and thins it out once, on release: the thinning threshold
+“Pencil” draws a stroke via drag and thins it out once, on release: the thinning threshold
 is set in screen points and converted into drawing coordinates by the current scale, so a
 hand that travels the same distance across the glass leaves the same stroke at any zoom
 level. A click leaves no stroke at all: `simplifyStroke` requires the pointer
@@ -469,20 +471,20 @@ Otherwise a pixel of hand tremor cleared the thinning filter and left a stroke a
 pixel long — invisible on the paper and still selectable, exactly the hidden-but-active
 object AGENTS.md forbids. The distance is measured along the trail, not from its start to
 its release: a freehand circle closes where it began, and a straight-line test would throw
-it away. «Окружность» is dragged out from the centre, and both ends of the drag — the
+it away. “Circle” is dragged out from the centre, and both ends of the drag — the
 centre and the rim — go through the same snapping as any other placement: a circle can be
 built with its centre exactly on a point and drawn exactly through another point, and both
 semi-axes come out in whole grid steps rather than the pixel distance to a centre that has
 since rounded. A drag that is nearly circular is straightened into a true circle — the same
-service, behind the same «К опорным направлениям» toggle, as a nearly horizontal line.
-«Пометка угла» is assembled from three clicks on already-placed points (the vertex, then a
+service, behind the same “Snap to directions” toggle, as a nearly horizontal line.
+“Angle mark” is assembled from three clicks on already-placed points (the vertex, then a
 point on each side), shows the points gathered so far right on the drawing, and names the
 next step in the message line: a tool that silently waits for two more clicks is abandoned
 halfway through by a teacher.
 
-«Линия / ломаная» does not force choosing a new start after every edge: the endpoint just
-created becomes the start of the next segment, and a repeated tap on it, the «Завершить
-ломаную» button, Escape, or switching tools ends the chain. Line type, visibility, the
+“Line / polyline” does not force choosing a new start after every edge: the endpoint just
+created becomes the start of the next segment, and a repeated tap on it, the “Finish polyline”
+button, Escape, or switching tools ends the chain. Line type, visibility, the
 number of equality tick marks and parallelism arrows, the circle outline style, the number
 of arcs, and the angle's right-angle square are all set through explicit options rather than
 cycling buttons: the current state is visible before a press and reachable in one action on
@@ -497,13 +499,13 @@ A compact quickbar exposes only the frequent property groups; the full inspector
 single home for captions, relationships and destructive actions.
 
 Plane relationships use `SketchRelationPick` rather than enumerating every plane in the
-inspector. «Выбрать плоскости на чертеже» enters a canvas-pick submode, highlights the
-chosen clouds and commits the complete `occludedBy` set atomically on «Готово»; the
+inspector. “Select the planes in the drawing” enters a canvas-pick submode, highlights the
+chosen clouds and commits the complete `occludedBy` set atomically on “Done”; the
 perpendicular workflow chooses one cloud the same way. Escape cancels without a history
 entry. None of these gestures tries to infer a spatial relationship from flat
 coordinates: visual overlap alone never authors a relationship.
 
-The line also has an «Добавить середину» ("add midpoint") action: it places an ordinary
+The line also has an “Add midpoint” action: it places an ordinary
 sketch point exactly at the midpoint — not a relationship, just a point placed once, because
 the sketch has no computed dependency and no solver to keep such a promise when the end is
 dragged (`sketchLineMidpoint` in `model/sketch.ts`; the identically named action in the exact
@@ -524,8 +526,8 @@ in priority order:
    20 px touch) converted into sketch-coordinate units — or, while the grid is on, anywhere
    inside the grid cell that point sits at the centre of, which is exactly the region the
    grid would round onto its coordinates anyway (`pointUnderPointer`). Landing on one reuses it —
-   `sketch-draw-point` for the draw tool's own existing reuse, or a refusal with «Здесь уже
-   есть точка N» for a standalone point (`add-sketch-point`'s own duplicate guard in
+   `sketch-draw-point` for the draw tool's own existing reuse, or a refusal with “Point N is
+   already here” for a standalone point (`add-sketch-point`'s own duplicate guard in
    `store.ts`, the same message `pointAtHit` already gives the exact scene for the same
    case) — rather than planting an unnamed twin on top of a named point. Any *other* rule
    below that happens to resolve exactly onto an existing point reuses it too
@@ -560,7 +562,7 @@ in priority order:
    then only by accident: the row or column alignment through that line's own endpoint
    happened to run along it. On a slanted line there was no candidate at all, so no amount
    of care let a teacher put a point on one. Unlike the alignment below, this is **not**
-   gated behind «К опорным направлениям»: it belongs with rule 1, landing on geometry that
+   gated behind “Snap to directions”: it belongs with rule 1, landing on geometry that
    is already drawn and visible, not with the construction aids. A teacher who taps a line
    means the line.
 5. **Level alignment with another point already on the sketch** (`kind: 'align'`) —
@@ -605,7 +607,7 @@ in priority order:
    too, is the same rule, not a special case: at most two guides ever draw, because a point
    in the plane has exactly two degrees of freedom and every guide claims one of them.
 6. **The coordinate grid**, at the step the grid on screen is actually drawn at
-   (`SketchSnapOptions.gridStep`, chosen by `gridStepFor` — see «Сетка» below). It applies
+   (`SketchSnapOptions.gridStep`, chosen by `gridStepFor` — see “Grid” below). It applies
    in two places, not one. Once none of the above matched, it rounds the raw pointer itself,
    both coordinates. And whenever a lock above left exactly one degree of freedom over — a
    direction ray's length (step 3), or sliding along a lone constraint (steps 4 and 5) — it
@@ -650,18 +652,18 @@ fields alongside
 — the platform's own idiom for "a few short words boxed together read as one group"
 (`.overlay-group`, `styles.css`), the same bordered box `ScenePanel`/`NetPanel` already use
 for their own overlay controls. They were first split across two different surfaces (the
-canvas and the shared «Оформление» popover), reasoned as "the angle lock is reached for
+canvas and the shared “Appearance” popover), reasoned as "the angle lock is reached for
 mid-construction, grid precision is a quiet background preference set once" — overturned
 by product judgement: two settings that both answer "where does a new point land" read as
 one mental model, and splitting them across two homes cost more than the difference in how
 often each is touched was worth.
 
-`sketchAnchorSnap` («К опорным направлениям») is on by default — the product ask was an
+`sketchAnchorSnap` (“Snap to directions”) is on by default — the product ask was an
 opt-out, not an opt-in, because a schematic without it is mostly luck — and its own
 `Switch` is shown only in `points`/`draw` mode, the same mode-gating `faceSnap`'s own
 switch already uses in `ScenePanel`: a label has no direction to lock onto
 (`resolveDrawSnap`'s own doc comment above), so the toggle would do nothing in `label`
-mode and a teacher placing one has no use for it. `sketchGridSnap` («Привязка к сетке») is
+mode and a teacher placing one has no use for it. `sketchGridSnap` (“Snap to grid”) is
 also on by default, preserving the always-quantised behaviour this feature started from,
 but follows its own, *wider* mode gate — `points`/`draw`/`label`/`circle` — rather than copying the
 anchor toggle's: the grid rounds a label's position exactly as it rounds a point's or a
@@ -670,7 +672,7 @@ unconditionally, see step 6 above), so narrowing it to `points`/`draw` would hid
 that still visibly changes what happens in `label` mode — a control vanishing exactly where
 a teacher would look for it is its own defect, the same one the mode-gating already avoids
 in the other direction (not showing it in `select`/`blob`, where neither toggle
-changes anything). The shared «Оформление» popover no longer carries a «Набросок» group at
+changes anything). The shared “Appearance” popover no longer carries a “Sketch” group at
 all: the grid toggle was its only member, and moving it out of the popover left nothing
 else there to gate on `centerView === 'sketch'`.
 
@@ -681,10 +683,10 @@ described below), so the grid here is purely a look, not a guarantee, and a teac
 angle help without forced rounding — or the reverse — has no reason to be denied one without
 the other.
 
-**«Сетка» (the grid).** The cell beneath the drawing is real geometry, drawn in SVG in the
+**“Grid”.** The cell beneath the drawing is real geometry, drawn in SVG in the
 drawing's own coordinates: it pans and scales along with it. It used to be drawn by a CSS
 background with a cell size in percent of the element — an image that neither panned nor
-scaled, while «Привязка к сетке» meanwhile rounded a point to `COORD_STEP` drawing
+scaled, while “Snap to grid” meanwhile rounded a point to `COORD_STEP` drawing
 coordinates. The two "grids" had nothing in common, so a point promised to land "on the
 grid" would visibly land between cells, and the toggle promised something a teacher could
 not verify by eye. Now the step is chosen by `gridStepFor` (`src/ui/sketchGrid.ts`), and it
@@ -716,7 +718,7 @@ grid would have rounded it onto that same coordinate anyway. Without this, a tea
 placed a point and clicked the same spot again to build a line from it would get an unnamed
 twin beside it.
 
-The grid takes no part in the «вписать» measurement: it is marked `data-ink="none"`, and
+The grid takes no part in the “fit” measurement: it is marked `data-ink="none"`, and
 `inkOf` (`ui/flatFrame.ts`) hides such elements while measuring. Otherwise fitting would fit
 the frame to the very grid it draws — which deliberately runs past the frame's edges so it
 does not cut off at the canvas boundary — and the frame would drift away from the drawing.
@@ -739,15 +741,15 @@ sketch's own coordinates and shrink with the frame. On a full-screen desktop can
 page opens at about 42 px to the unit, where a point is an 11 px dot with a 25 px letter
 beside it; five times further out those are 2 px and 5 px, the flat 2 px selection ring
 swallows the point it is meant to mark, the pick radius (10 px mouse, 20 px touch) covers a
-stretch of drawing wide enough to catch the wrong thing, and «Привязка к сетке» has climbed
+stretch of drawing wide enough to catch the wrong thing, and “Snap to grid” has climbed
 two rungs, so a tap lands on a coordinate nobody aimed at. None of that announces itself —
 an endless identical grid looks the same at every scale, and the step ladder keeps
 coarsening until about 23× out — so the sheet was easy to lose by accident.
 
-The zoom-out stop is «вписать» plus half again (`SKETCH_ZOOM_ROOM`), floored at the frame
+The zoom-out stop is “fit” plus half again (`SKETCH_ZOOM_ROOM`), floored at the frame
 the page opens at (`SKETCH_OPENING_FRAME`) so that a small drawing cannot lock the teacher
 inside a sheet tighter than the one they started on. Measuring the room against the fit
-frame rather than against the drawing's own span is what makes «вписать» reachable by
+frame rather than against the drawing's own span is what makes “fit” reachable by
 construction: the margin the fit adds is already counted inside the number, and both come
 from one `sketchFitFrame`. The stop travels with the drawing — build outward and the sheet
 opens outward. The zoom-in stop is `MIN_GRID_STEP / TARGET_CELL_PX`, the scale at which
@@ -794,13 +796,13 @@ click/pan threshold — the click/pan slop (14 px on a coarse pointer) is far sh
 natural drag toward "straight up", and treating that drag as a pan would spend the gesture
 before a preview ever showed. The trade-off is the one `'blob'` mode already accepted:
 `points`/`draw`/`label` give up only ordinary **left**-drag-to-pan while active. Wheel,
-middle-drag, the `+`/`−` buttons and «вписать» stay free to navigate; on a touch screen two
+middle-drag, the `+`/`−` buttons and “fit” stay free to navigate; on a touch screen two
 fingers pan and zoom together. These temporary navigation gestures never switch the active
 construction tool, so a teacher can inspect another part of the page and continue the same
 polyline.
 
-**«Обзор» — the hand.** The page's own first tool (`pan`, at the head of `SKETCH_TOOLS` and
-nowhere else — «Проекция» and «Развёртка» already pan on any left-drag, and a drag on the
+**“Pan” — the hand.** The page's own first tool (`pan`, at the head of `SKETCH_TOOLS` and
+nowhere else — “Projection” and “Net” already pan on any left-drag, and a drag on the
 figure turns the camera): while it is active the whole left drag moves the page and builds
 nothing, and the cursor says so (`grab`/`grabbing`). It replaces a held Space bar, which
 did the same thing invisibly — no button anywhere named it, it could not be discovered, and
@@ -808,32 +810,32 @@ it asked a teacher to hold a key with one hand while drawing with the other; on 
 screen it did not exist at all. Space is now bound to nothing on this page and belongs to
 whichever control holds focus.
 
-It is also the tool «Набросок» *opens* with (`defaultModeFor` in `store.ts`; the other
-drawings open with «Выбрать»). The active tool is stored nowhere — not in the document and
+It is also the tool “Sketch” *opens* with (`defaultModeFor` in `store.ts`; the other
+drawings open with “Select”). The active tool is stored nowhere — not in the document and
 not in `PresentationState`, so a task arriving by link never brings its author's tool with
 it — which means every page load and every opened task starts from that default. The hand is
 the right one to start from here: the first thing a teacher does with a schematic is look
 around and move the sheet, and a hand creates nothing, so a stray click costs nothing, while
-a page that opened on «Поставить точку» would answer the same click with a point. The default
+a page that opened on “Place point” would answer the same click with a point. The default
 applies where the tool is *initialised* — a new workspace, an opened task (`apply-document`,
 never `apply-saved`: acknowledging a save must not take a chosen tool away mid-lesson), and
 a view switch (`modeForView`). On a switch the rule is "the default travels with the page":
 a tool that is merely the *previous* drawing's own default was never chosen, so the new
 drawing opens with its own — otherwise the default would hold only until the first tab
-switch, and «Набросок» → «Фигура» → «Набросок» came back on «Выбрать» (the hand cannot live
-on the figure and was replaced there, while «Выбрать» is valid on the sketch and therefore
+switch, and “Sketch” → “Figure” → “Sketch” came back on “Select” (the hand cannot live
+on the figure and was replaced there, while “Select” is valid on the sketch and therefore
 stayed for good). Anything chosen by hand that exists on the target page survives the
 switch untouched; anything that does not exist there is replaced by the page default, so no
 switch can leave the rail with no button pressed and clicks landing nowhere. Because the hand is a *tool* and switching tools cancels an
 unfinished construction, one exception keeps the replacement honest: an unfinished polyline
-(or angle mark) survives the trip into «Обзор» and is continued on the way back to the tool
+(or angle mark) survives the trip into “Pan” and is continued on the way back to the tool
 that owns it (`keepsPendingConstruction` in `store.ts`) — the Space bar never cancelled
 anything, and going to look at another corner of the sheet must not cost a teacher their
-drawing. Leaving «Обзор» for any *other* tool cancels it, exactly like every other tool
+drawing. Leaving “Pan” for any *other* tool cancels it, exactly like every other tool
 change. The status strip says the construction is waiting for as long as the hand is
 active, so nobody has to guess. An armed task field survives the same trip for the same
-reason. «Обзор» also outlives presentation mode, where it is the only way to move the page
-at all: the rail there shows exactly the tools that create nothing — «Обзор» and «Выбрать».
+reason. “Pan” also outlives presentation mode, where it is the only way to move the page
+at all: the rail there shows exactly the tools that create nothing — “Pan” and “Select”.
 
 Postponed rather than built: a finer angle ladder than 45° (rejected — the request named
 "horizontal, vertical, and 45°," and a schematic's own oblique-projection convention already
@@ -843,14 +845,14 @@ policy to the freehand blob tool's own drag (rejected — a plane cloud is delib
 wobbly and approximate, `sketchCloud.ts` above, and snapping its corners would fight the
 tool's own point).
 
-Placing a «Надпись» (label) selects the placed object and enters its own inspector route
+Placing a “Text” label selects the placed object and enters its own inspector route
 immediately, in one tap: an empty label is meaningless until text is typed into it, unlike a
 point or a cloud, which have a letter name and a visible shape of their own. The new label's
 id is predicted in `SketchPanel.handleTap` by the same pure function
 (`nextSketchLabelId` in `model/sketch.ts`) that `add-sketch-label` itself uses a moment
 later when parsing that same `sketch` — there is no race, because both calls read the same
 state inside the same synchronous event handler. `SketchInspector` itself moves keyboard
-focus into the «Текст» field (`useEffect`, keyed on the selected label's id rather than on
+focus into the “Text” field (`useEffect`, keyed on the selected label's id rather than on
 whether it just mounted: `TextInput`'s `autoFocus` would only fire once per session, because
 re-selecting a label of the same kind reuses the same DOM node instead of recreating it) —
 the teacher types without a single extra click. Focus alone is not enough for this: in a
@@ -859,9 +861,9 @@ went to the canvas, where keys switch tools instead. So placing a label asks the
 open (`SketchPanel.onRevealInspector` → `revealSketchInspector` in `App.tsx`) — the same
 request `selectObject` already makes when a scene object is selected, down to yielding the
 screen to one panel where two side by side do not fit. A freshly drawn plane cloud asks for
-the same thing for the same reason: its own «Подпись» field also gets focus immediately. A
+the same thing for the same reason: its own “Label” field also gets focus immediately. A
 label that is still empty and not yet typed into is drawn not as a ghost point but as a
-captioned outline («надпись…», in italics, in `SketchArtwork.tsx`): an invisible object that
+captioned outline (“text…”, in italics, in `SketchArtwork.tsx`): an invisible object that
 can still be clicked is exactly what AGENTS.md forbids in its own line.
 
 A cloud nested inside another must remain selectable — a large cloud drawn later must not
@@ -875,7 +877,7 @@ When areas are equal (coincident outlines), the most recently drawn one wins —
 that already applied to a click with no nesting.
 
 The one thing that beats this geometry is a plane letter **carried outside its own cloud**
-(«Смещение X»/«Смещение Y»): it then lies on open paper as ink in its own right, and a click
+(“X offset”/“Y offset”): it then lies on open paper as ink in its own right, and a click
 on it must select its owner rather than the cloud underneath. "Carried out" is a property of
 the label — its anchor sits outside its owner's outline — never of where the click landed.
 Asking the latter handed the small cloud every click in the part of the letter's box that
@@ -891,14 +893,14 @@ existing union. `SceneObjectSelection` is an entry point into `objectActions.ts`
 statement fields, and into `StatementReference`; a shared type with one accidentally
 forgotten `case` would become the one thing keeping the sketch outside the solver. A single
 object is selected by a tap; Shift/Ctrl/⌘ adds a tap to the selection. An ordinary drag over
-empty canvas builds a marquee, while Shift+drag or the visible «Несколько» toggle let it
+empty canvas builds a marquee, while Shift+drag or the visible “Multiple” toggle let it
 start even over a large object — otherwise a plane cloud could occupy the whole available
 background and make a marquee unreachable. The selected object, or the whole group, moves
-directly in «Выбрать» mode, with no mandatory switch to a separate move tool; a group can be
+directly in “Select” mode, with no mandatory switch to a separate move tool; a group can be
 duplicated or deleted in one action. Shared defining points of lines are moved exactly once
 during a group move.
 The SVG itself is keyboard-focusable: arrow keys nudge the live selection and Shift uses a
-five-times larger step, with one undo entry per coalesced edit. «Объекты наброска» provides
+five-times larger step, with one undo entry per coalesced edit. “Objects of sketch” provides
 an explicit, screen-reader-accessible list for selecting one object or building a group
 without spatial hit testing.
 
@@ -906,24 +908,24 @@ The plane-relation workflow has the same split: canvas clicks remain the fast sp
 route, while a named checkbox list (occlusion) or radio list (perpendicular) exposes every
 plane to the keyboard and accessibility tree. The choices and canvas highlights share one
 transient selection. Its changing count alone owns `role="status"`; the surrounding group
-and its «Готово»/«Отмена» controls do not sit inside a live region, avoiding
+and its “Done”/“Cancel” controls do not sit inside a live region, avoiding
 re-announcing interactive controls on every choice.
 
 The properties of a single selected sketch object are shown by `src/ui/SketchInspector.tsx`
-— in the same «Построение» column slot as `FigurePanel` for the exact model (the left
+— in the same “Construction” column slot as `FigurePanel` for the exact model (the left
 column switches between them by `centerView`), but as a separate component with its own
 action list rather than a branch inside `objectActions.ts`. For a group, the inspector shows
 shared operations and a move hint, rather than inventing an ambiguous combined value for
 differing properties.
 
 The column and the rail divide the page between them: the column owns what applies to the
-drawing as a whole («Готовые схемы», «Объекты наброска», «Очистить набросок») and the door
+drawing as a whole (“Ready-made diagrams”, “Objects of sketch”, “Clear the sketch”) and the door
 into one object's properties, while the rail owns the tools. `SketchOverview` used to own
 both — two paragraphs, 632 of the overview's 755 characters on an empty document against
 two buttons, enumerating the very tools standing one hand's width to the right, partly
 under names those buttons did not carry. The pointer at the rail survives where a teacher
-is already looking: `App.tsx`'s status line under the canvas says «Выберите инструмент в
-рельсе слева от чертежа» for exactly the state in which no tool is chosen. What the
+is already looking: `App.tsx`'s status line under the canvas says “Choose a tool in the toolbar to
+the left of the drawing” for exactly the state in which no tool is chosen. What the
 overview keeps is the sentence separating a sketch from computed geometry — mistaking a
 schematic for a calculated drawing is this product's central confusion, and the overview of
 the page that invites it is where that has to be said. `SketchInspector.overview.test.tsx`
@@ -989,7 +991,7 @@ and looking, not by a passing assertion (`src/model/sketchPresets.test.ts` check
 graph well-formedness, not label geometry). A later version of the same idea recurred as a
 line rather than a point: `plane-perpendiculars`' own trace `A₁B₁` passes close enough to
 the cloud's centroid that the label sat on the line itself, prominent once that segment
-stopped being dashed (`docs`, «Не выдавайте приближённую визуализацию…» is not the rule at
+stopped being dashed (`docs`, “Do not present an approximate visualization…” is not the rule at
 stake here — this is legibility, not exactness). The fix is general rather than a
 per-preset nudge: `blobLabelAnchor` (`src/ui/sketchPick.ts`) steps the label away from
 whichever drawn line sits closest to the plain centroid, along the direction that line's
@@ -1051,27 +1053,28 @@ plane hides a fragment of geometry, not the text that names the complete authore
 hover, pan/zoom and the in-progress construction previews; selected relationship candidates
 are rendered by the same artwork as highlighted plane clouds. The navigation hint adapts to
 the last pointer family (wheel and middle-drag for mouse, two-finger pan/zoom for touch)
-rather than advertising an unavailable gesture, and names «Обзор» beside them. The preset picker (below) wraps
+rather than advertising an unavailable gesture, and names “Pan” beside them. The preset picker
+(below) wraps
 it with nothing at all. A point's
 displayed name runs through `displayName` (`math/format.ts`, `A1` → `A₁`) here, matching how
 the exact scene labels its own vertices — a preset is the first place a sketch point is
 routinely named with a subscript, and the raw string had looked wrong next to the scene's
 subscripted labels until this was added.
 
-**Choosing a preset.** «Готовые схемы» lives inside `SketchInspector.tsx`'s own overview
+**Choosing a preset.** “Ready-made diagrams” lives inside `SketchInspector.tsx`'s own overview
 (`SketchOverview`), not in the document-wide template list (`FigurePanel`'s `TEMPLATES`
 picker): a preset belongs to the sketch page the way `model/sketchPresets.ts`'s import
 boundary keeps a sketch off every exact-model surface, so a sketch-only choice does not
 leak onto the figure's own chooser. Picking one opens `SketchPresetPicker`, a local route
 inside the same component (`presetsOpen` state, reset if the canvas selection changes
 under it) showing every preset as a card with its title, its note, and a small
-non-interactive `<SketchArtwork>` preview — a name alone does not distinguish «две
-скрещивающиеся прямые» from «три параллельные», and a picture is the honest way to show
+non-interactive `<SketchArtwork>` preview — a name alone does not distinguish “two skew lines”
+from “three parallel lines”, and a picture is the honest way to show
 what a preset actually is before a teacher commits to it.
 
 Inserting a preset **replaces** the whole sketch — `insert-sketch-preset` in `store.ts`
 overwrites `scene.sketch` outright, one dispatch, one undo step (`SKETCH_ACTIONS` again, so
-it neither invalidates a computed solution nor forces «Решить» again). Replacing, rather
+it neither invalidates a computed solution nor forces “Solve” again). Replacing, rather
 than merging a preset's points into the existing coordinate space, keeps every preset's
 hand-placed geometry intact and avoids inventing a merge policy nobody asked for. Because
 this can silently discard a teacher's own drawing, it follows the same precedent
@@ -1083,12 +1086,12 @@ teacher can try another preset without reopening the chooser.
 
 ## Temporary notes over the live scene
 
-«Пометки» in `ScenePanel` opens a temporary notes session in ordinary preparation and in
+“Annotations” in `ScenePanel` opens a temporary notes session in ordinary preparation and in
 presentation. It never changes presentation mode and never replaces the live scene with a
 captured image. Pencil, translucent marker, text, eraser, Undo, Redo and reversible Clear
-are available in the existing fixed-width tool rail. «К фигуре» ends editing while leaving
-completed notes visible; «Скрыть пометки» removes the passive overlay and «Показать
-пометки» restores it. The editing hint states that notes are fixed to the screen and do not
+are available in the existing fixed-width tool rail. “Back to figure” ends editing while leaving
+completed notes visible; “Hide annotations” removes the passive overlay and “Show annotations”
+restores it. The editing hint states that notes are fixed to the screen and do not
 follow the figure; the secondary hint says that they disappear on a new task or reload.
 
 The overlay owns one uniform two-dimensional reference frame established when notes open.
@@ -1134,34 +1137,68 @@ planes in distance and section proofs. Finished TeX and point names are never re
 with a token-matching regex.
 
 The unit is stored as a code (`cm`), and the label is chosen at output time
-(`src/i18n/locale.ts`) — otherwise a saved scene could not be read in another language. The
-locale itself is currently fixed to Russian and is not detected from the browser: all of the
-platform's text is Russian, and an English "cm" amid Russian labels would not be readiness
-for an English-speaking user but an unfinished translation. Readiness is language-independent
-data and a single switching point; auto-detection is enabled together with the interface
-translation. The symbol `a` is language-independent and remains a mathematical variable
-(italic in LaTeX), whereas the unit is set in upright type via `\text`.
+(`src/i18n/locale.ts`). The interface, generated explanations, built-in problems and help
+are localized together through `src/i18n/messages.ts` and the reviewed English catalog.
+The symbol `a` remains a mathematical variable (italic in LaTeX), whereas the unit is set
+in upright type via `\text`.
+
+### Interface language
+
+Language belongs to the browser, never to a lesson or account. An explicit choice in the
+top-bar language selector (showing “Русский” and “English”) overrides automatic selection and is
+remembered in
+local and session storage; a `lang=ru|en` URL parameter supports account email links and
+browsers that block storage. Without a choice, all fifteen former Soviet republics
+(RU, BY, UA, MD, EE, LV, LT, GE, AM, AZ, KZ, KG, UZ, TJ, TM) default to Russian. Russian
+among `navigator.languages` also selects Russian anywhere else. All remaining visitors
+open directly in English, without a language dialog.
+
+The cloud build can request `/api/locale` without credentials. Fastify uses its existing
+local country database, returns only the country code, and does not record the lookup.
+Browser preferences decide when the lookup is unavailable or exceeds the startup timeout;
+the offline build makes no country request. IP-based country reflects the connection and
+can be affected by a VPN. Browser language reflects configured preferences, not nationality.
+
+`localeReady` resolves before translated static metadata is evaluated. Both dynamic entry
+imports and the translation module’s top-level await enforce this in the single-module
+offline build. A manual switch reloads the page only after the local draft has a confirmed
+durable save, or while the board still has no authored work. Document and local undo
+history survive; transient annotations, camera pose and answer/step progress have the
+same lifetime as an ordinary reload. Existing temporary annotations require confirmation
+before a manual switch. The selector’s hint
+explains the reload, and the control waits for a durable save when storage is unavailable.
+
+Translation applies only to product-owned source messages. Interpolation preserves object
+names and expressions; complete built-in statement templates are translated before typed
+reference compilation. Authored statements, scene names, publication text and comments
+remain verbatim. Mathematical codes, exact definitions, formulas and reference ids do not
+change with language. Context keys distinguish product labels whose Russian wording has
+multiple meanings. API requests carry `Accept-Language` for error responses and account
+emails; the server selects each request’s language independently. Permanent cloud refusals
+retain their error code and original language locally, so their recovery advice can be
+displayed in the selected language after a switch.
 
 A given is stated in the same magnitude as the answer it leads to: the generated
 statement and the figure card label a template's own size the way the solution labels its
-result, so «длина ребра = 4 см» stands beside «V = 48 см³» instead of a bare 4 beside a
+result, so “edge length = 4 cm” stands beside “V = 48 cm³” instead of a bare 4 beside a
 labelled answer. `ParamDef.kind` decides which parameters this reaches — `'expr'` is a
 length (`a`, `b`, `c`, `h`, `r`) and takes the label through `dimensionalPlain`; `'choice'`
 is not a magnitude at all, an n-gon's side count or the coordinate origin, and stays bare
 under every scale including `symbol`. A choice may itself be a stated given (`given`: an
-angle, «вершина A₁ проектируется в середину AB»); it is then rendered by its option label,
+angle, “vertex A₁ projects onto the midpoint of AB”); it is then rendered by its option label,
 never by the stored code and never with a unit, and `statedParams` is the list the
 generated statement enumerates. A `'phrase'` choice is stated as a whole clause
 (`statedClause`), through a `parameter` reference flagged `clause`: an option may carry its
-own wording, so the projection into the base vertex A reads «боковое ребро AA₁
-перпендикулярно плоскости основания», and the clause follows the stored choice. `resolveStatementReference`'s `'parameter'` case
+own wording, so the projection into the base vertex A reads “lateral edge AA₁ is perpendicular to
+the plane of the base”, and the clause follows the stored choice. `resolveStatementReference`'s
+`'parameter'` case
 (`src/tasks/statement.ts`) and `parameterSummary` (`src/ui/FigurePanel.tsx`) both branch on
 that `kind` rather than on a list of parameter keys, so a template adding another length
 parameter is labelled without teaching either place its name.
 
 A round body states its sizes inside its own description rather than in a list beside it,
 so the rule reaches them there: `statementBodyText` (`src/tasks/bodyStatement.ts`) takes
-the magnitude and writes «цилиндр OO₁ радиуса 2 см, высота равна 5 см» above «V = 20π см³».
+the magnitude and writes “cylinder OO₁ with radius 2 cm, height 5 cm” above “V = 20π cm³”.
 Only a number is labelled. A radius named by two points or by an inscribed circle of the
 figure is a name, and the coordinates the description falls back to when a redefined axis
 withdraws the declared height (D-012) are a reading of the frame rather than a length —
@@ -1234,7 +1271,7 @@ the named object is removed, while a segment with a hidden endpoint and a body w
 center stay on the drawing — otherwise something nobody asked to hide would disappear.
 **The statement outweighs hiding:** an object named by the statement, or standing in a task
 field, is drawn regardless of the flag, otherwise the solution hint would point at nothing;
-the «Скрыть» (Hide) action is unavailable for such an object and states the reason.
+the “Hide” action is unavailable for such an object and states the reason.
 
 Only constructions can be hidden. A polyhedron's vertex, edge, and face receive no such
 action at all (`hideableRef` returns `null`), and a document with `hidden` on a vertex is
@@ -1259,7 +1296,7 @@ A round solid's silhouette is searched for not by a ray but on screen, with the 
 as a point (10 px mouse, 20 px touch), over whichever pieces are drawn right now: it depends
 on the camera and is rebuilt together with the hatching.
 
-The «Заливка поверхностей» (Surface fill) toggle removes the fill from faces and from round
+The “Fill surfaces” toggle removes the fill from faces and from round
 solids — in the scene and in the orthographic drawing (D-005). An unfilled surface stops
 being a click area: the lines, points, and silhouettes remain, and they are what gets
 selected straight through. A body shown as a wireframe is selected by its own silhouette,
@@ -1330,21 +1367,21 @@ faces, nothing is added to `Scene.segments` — `withSegment` still refuses a se
 over an edge, which is what keeps one line from having two colours and two answers to «is
 it visible» — and an edge still cannot be hidden or deleted (D-055). What is stored is how
 the hull's own line is drawn, beside the colour and the thickness that were already there.
-«Продолжить ребро AB» is the first move of the school trace method, and that is what it
+“Extend edge AB” is the first move of the school trace method, and that is what it
 buys.
 
 A continued edge is therefore called what a continued segment is called: `segmentNames.ts`
-holds the one rule, and a plain edge is «ребро AB», an extended one «прямая AB», one with
-an arrow «вектор A → B» in the arrow's own order. The inspector heading, the context menu,
+holds the one rule, and a plain edge is “edge AB”, an extended one “line AB”, one with
+an arrow “vector A → B” in the arrow's own order. The inspector heading, the context menu,
 the object catalogue, and the strip under the drawing all read it there. The callout that
-explains why an edge cannot be deleted names the line it is drawn along («Прямая проведена
-по ребру многогранника») so that it never calls the object by a second noun.
+explains why an edge cannot be deleted names the line it is drawn along (“The line runs along a
+polyhedron edge”) so that it never calls the object by a second noun.
 
-The continuation is an `ObjectAction` («Продолжить прямую» / «Убрать продолжение»), offered
+The continuation is an `ObjectAction` (“Extend the line” / “Remove extension”), offered
 identically for an edge and for a segment, and so reachable from the inspector and from the
 context menu without a second command model (D-072). The arrow stays a choice in the
 inspector, because a single press cannot say which of the two directions is meant, while
-«Обратить вектор» turns an existing one round.
+“Reverse vector” turns an existing one round.
 
 The dashed continuation is drawn by the 3D scene and by the orthographic drawing, each of
 which also stretches its picker over it, so a point placed beyond a vertex is an ordinary
@@ -1363,7 +1400,7 @@ a press and what lights up under it are one object; on the flat drawing it is
 `ProjectedContinuation` (`geometry/project.ts`), one record per line carrying both ends in
 the drawing *and* in space — the projection is affine, so the share past the end is the
 same in both — and the panel renders and hit-tests from that one record. A continued line
-also keeps its own thickness in its dashes: «Сделать прямую жирной» makes a line bold, not
+also keeps its own thickness in its dashes: “Make the line bold” makes a line bold, not
 the middle of one.
 
 The net does not draw continuations, and will not: it develops a surface, and a line
@@ -1376,7 +1413,7 @@ A thickness on either flat drawing is a class and never an attribute (`flatBoldC
 `ui/flat.tsx`, `.flat-bold` in the stylesheet). All the widths of both drawings live in
 CSS, in screen pixels stepped by `--flat-line`, and an SVG presentation attribute loses to
 any CSS rule — so `stroke-width="4.5"` on a line already classed `.proj-drawn` did exactly
-nothing, and «Сделать прямую жирной» reached the scene and neither flat drawing. The test
+nothing, and “Make the line bold” reached the scene and neither flat drawing. The test
 that was supposed to catch it read the attribute back, which is why it never did: what a
 width test may assert is the width the browser computes.
 
@@ -1446,7 +1483,8 @@ drawn and a K on the line itself are each refused before the press.
 The pure part of this planner and of the projection lives in `model/parallelPlans.ts`: `planChord`
 (the chord, its ends as points already standing or to be added, whether it is an edge) and `planImage`
 (the image of one point on a plane a record writes, or that it is its own image). It has no words of the
-press: the press (`planParallelLine`, `planProjection`) adds «уже проведена», «Эта прямая — ребро», the
+press: the press (`planParallelLine`, `planProjection`) adds “has already been drawn”, “This
+straight line is the edge of”, the
 button's label and the selection, and the construction tasks (`solve/constructionTasks.ts`) add the
 answer. The geometry's refusals are the core's sentences, so the press and the task cannot disagree.
 
@@ -1475,8 +1513,8 @@ intersection of two lines — and none stores anything but points and segments.
 
 A face's colour (`Scene.faceStyles`) is the same kind of record as an edge's presentation
 and is there for the same reason: the face itself is never stored — it comes out of the hull
-(D-030) — and the entry only dresses the surface the hull already draws. «Закрасить грань
-ABCD» is how a teacher points at one without a laser pointer, and it asserts that nothing
+(D-030) — and the entry only dresses the surface the hull already draws. “Color a face ABCD” is
+how a teacher points at one without a laser pointer, and it asserts that nothing
 was constructed. The key is the face's vertex ids sorted (`canonicalFaceKey`), because face
 identity is cyclic and orientation-free: ABCD, BCDA and ADCB are one face and must be one
 key. What the face is *called* stays a separate question, answered at display time by
@@ -1484,13 +1522,13 @@ key. What the face is *called* stays a separate question, answered at display ti
 
 Nothing is refused and nothing cascades. A key whose face the hull no longer has simply
 colours nothing, exactly as a stale `edgeStyles` entry draws nothing; that tolerance is what
-lets a teacher edit the figure on the fly without the file turning invalid. «Обычный» is not
+lets a teacher edit the figure on the fly without the file turning invalid. “Normal” is not
 a colour but the absence of the record, and the parser refuses `color: 'default'` so that
-«не закрашена» has one spelling.
+“not colored” has one spelling.
 
 The colour reaches every drawing that draws a face: the scene, the orthographic drawing and
-the net's sheet — a coloured face on the net answers «где эта грань на развёртке», which is
-worth having. **The «Заливка поверхностей» switch does remove it**, and that is deliberately
+the net's sheet — a coloured face on the net answers “where this face is on the net”, which is
+worth having. **The “Fill surfaces” switch does remove it**, and that is deliberately
 the opposite of the rule a section's fill follows. The switch says the body is not opaque, so
 an unfilled face has no surface left to colour; a section is the teacher's own mark, not a
 claim about opacity, and keeps its fill. The scene expresses that difference as two groups —
@@ -1550,8 +1588,8 @@ noncoplanar line meeting the circle plane. It refuses a required unsupported exa
 root and treats no intersection separately from an unsupported computation. The first and
 second branches follow the parameter along the named directed pair; a vanished second
 intersection remains visibly unavailable rather than silently jumping to the tangent point.
-The line is named on the drawing rather than through a form: «Построить точки пересечения
-с прямой…» among a circle's actions and «Построить точки пересечения с окружностью…» among
+The line is named on the drawing rather than through a form: “Construct intersection points with a
+line…” among a circle's actions and “Construct intersection points with a circle…” among
 a line's are one and the same entry of `multiObjectActions`, started from either end
 (D-093). That entry and the reducer share `app/circleIntersections.ts`: all new
 intersections are one undo step, and a line endpoint already constrained to this circle is
@@ -1599,8 +1637,8 @@ distinguished vertical direction but no distinguished plane through it (D-083), 
 axial section can be derived.
 
 A round-solid template has no polyhedron vertices. So its editor replaces the ordinary
-add-vertex action with an explicit «Начать отдельный многогранник» ("start a separate
-polyhedron") action: new vertices build a second figure beside the body and do not pretend
+add-vertex action with an explicit “Start a separate polyhedron” action: new vertices build a
+second figure beside the body and do not pretend
 to be a change to the cylinder, cone, or sphere.
 
 Face identity is cyclic and orientation-free, but display traversal is canonical.
@@ -1666,37 +1704,39 @@ lines come in either order, the refs of a parallel plane are sorted; the roles s
 through point is not a point of the line. With no form the id is `x:A|B|C` as it always was,
 and the polyhedron is still spelled by an absent `target`, so no document written before
 round cuts or parallel planes existed changes an id. The stored order of three points is what
-lets the object be called «сечение MNK» — that is the only thing the order is for, and
+lets the object be called “section MNK” — that is the only thing the order is for, and
 `describeSection` is the one place it becomes a name. A plane given by parallelism is named
-by its construction: «сечение через K и L ∥ SC», «сечение через M ∥ SC и AB», «сечение через
-M ∥ (ABC)», a plane by its face traversal and a line — like the points of «сечение MNK» —
+by its construction: “section through K and L ∥ SC”, “section through M ∥ SC and AB”, “section
+through M ∥ (ABC)”, a plane by its face traversal and a line — like the points of “section MNK” —
 in the order the teacher gave its ends, not by the figure's rule for a line
 (`lineNameForDisplay`): the same order in the definition sentences and in the refusals that
 name the line (`planeNames`, the one seam); identity ignores it, so «∥ CS» and «∥ SC» are one
-section under whichever name it was first written. Wherever the plane follows «плоскостью»
-it takes the bracketed field style, «плоскостью (K, L ∥ SC)» (`describePlane`). The name carries the solid when there is one —
-«сечение цилиндра MNK» — because two cuts on one plane must be told apart in a list; the
+section under whichever name it was first written. Wherever the plane follows “by plane”
+it takes the bracketed field style, “by plane (K, L ∥ SC)” (`describePlane`). The name carries the
+solid when there is one —
+“section of cylinder MNK” — because two cuts on one plane must be told apart in a list; the
 polyhedron is unnamed there, being the only one.
 
 There is **one section walk per kind of body**, and `resolveSections` calls them rather than
 owning a copy: `crossSection` (`src/geometry/section.ts`) for the polyhedron and
 `solidSection` (`src/model/solidSection.ts`) for a round solid — the very functions a solution
 step calls, so the object list and a presented proof can never disagree about what the class
-is looking at. The refusals are those functions' own. For the polyhedron they are «Плоскость
-не пересекает фигуру», «Сечение не удаётся вычислить точно для этих координат», «Три точки
-плоскости лежат на одной прямой», «Плоскость касается многогранника в вершине A» and «…по
-ребру AB»; a contact has zero planar area and so is not a section (D-069). It is still an
-answer about the plane rather than a fault of the object — both ends of «Параллельный перенос»
+is looking at. The refusals are those functions' own. For the polyhedron they are “The plane does
+not intersect the figure”, “The section cannot be calculated exactly for these coordinates”, “The
+three points defining the plane lie on one line”, “The plane touches the polyhedron at vertex A”
+and “…along edge AB”; a contact has zero planar area and so is not a section (D-069). It is still
+an
+answer about the plane rather than a fault of the object — both ends of “Translation”
 are contacts — so the object resolves with `contact`, not `error`: the touched point or the two
 ends of the touched edge, exact, and that sentence. No polygon is drawn; the touched vertex or
 edge is marked in the answer's colour, the way a solution draws a contact (`contactCues` in
 `App`, on the scene and the projection), the inspector states the sentence once in the voice
 of the section's other properties, the catalogue row carries it as its detail, and
-«Построить вершины и стороны» is not offered, there being nothing to build. The sphere's
+“Construct vertices and sides” is not offered, there being nothing to build. The sphere's
 tangent point and the cone's apex are contacts in the same sense. A form that would build a
 new section on such a plane still refuses it in those words. A plane that coincides with a
 face *is* a valid polygon — that face — and the inspector says so. A scene made only of round solids has no
-polyhedron to cut, and says that rather than «у фигуры не определены грани», which there reads
+polyhedron to cut, and says that rather than “the figure's faces are undefined”, which there reads
 as a defect of the cylinder. For a round solid the refusals are `solidSection`'s, and the one
 that matters most is the oblique cut: through a cylinder or a cone it is an ellipse, a
 parabola or a hyperbola, and the platform says so instead of drawing a plausible curve.
@@ -1706,8 +1746,8 @@ lies strictly inside, or — on a round solid — the surface definition that na
 polyhedron the information is free: `faceCrossings` already distinguishes the two cases, and a
 parallel map keyed by the same point key carries the answer out of the walk. On a cylinder or
 a cone a corner of the axial cut sits on the rim of a cap, and its name is **proposed and then
-verified**: an angle from the 15° ladder first, because «точка окружности основания под углом
-45°» is a statement a class can read (D-013), then rational chart coordinates. Verification is
+verified**: an angle from the 15° ladder first, because “point on a base circle at an angle of
+45°” is a statement a class can read (D-013), then rational chart coordinates. Verification is
 not a formality. Chart coordinates are computed by projecting onto the body's frame, and that
 projection drops the offset along the axis, so a point on the top rim yields coordinates that
 are exact and valid — for the point directly below it. Only resolving the proposed definition
@@ -1730,7 +1770,8 @@ other solids and the faces. The section carries its own copy of that solid, so t
 still halved correctly when the body itself has been taken off the drawing (hiding never
 spreads, D-055). The polyline is built by each drawing rather than by the scene assembly,
 exactly as a face circle's is. Over the outline lies a translucent fill, and a circle's fill is
-the same fan of triangles a polygon's is — the disc needs no second mechanism. **The «Заливка поверхностей» switch does not
+the same fan of triangles a polygon's is — the disc needs no second mechanism. **The “Fill
+surfaces” switch does not
 remove that fill**: the switch asserts that a *body* is opaque, while a section is the
 teacher's own mark, and a wireframe figure with a shaded section is precisely how a textbook
 draws it. The fill therefore has a group of its own rather than living in `facesGroup`, and
@@ -1770,24 +1811,24 @@ a `sections` set in `hiddenObjects`, and one `hideableRef`. The task override do
 reach a section, and that is a decision rather than a gap: the polygon of a section is
 normally the answer the class is working towards, which is why its area already sits behind a
 deliberate reveal (D-059), and drawing the shape discloses more than printing the number. So
-hiding one stays lesson preparation — «постройте сами» — and nothing forces it back. The
+hiding one stays lesson preparation — “construct it yourselves” — and nothing forces it back. The
 danger the override exists against does not arise here: a revealed step draws the cut from its
 own cue, computed by the solver from the plane and never filtered by that set, and the letters
 the sentence actually says are the plane's points, which the ordinary rule already keeps on the
 drawing. A section leans on every point of its plane's construction, and removing any of them
 removes the section through the ordinary cascade and the ordinary named confirmation
-(`withoutPoint`, `describeRemoval`, D-047), which names it — «сечение MNK», «сечение через K и
-L ∥ SC» — rather than counting it. A cut of a round solid leans on that solid as well:
+(`withoutPoint`, `describeRemoval`, D-047), which names it — “section MNK”, “section through K and
+L ∥ SC” — rather than counting it. A cut of a round solid leans on that solid as well:
 `withoutBody` takes its sections with it, because a cut of a deleted solid is a cut of
 nothing, and the plane's points often outlive the body — the ends of the axis are ordinary
 points. The loss is named before the press like any other.
 Deleting the section itself takes only the object: its vertices and sides stand on the plane's
 points, not on it, so nothing cascades — and the status line says they stayed, because silence
-there reads as «удалилось не всё».
+there reads as “not everything was removed”.
 
 The catalogue lists sections beside circles and round solids, showing the reason when there is
 no polygon, and the construction overview counts them. The inspector shows what is cut and by
-which plane, the «Параллельный перенос» row right under that definition — above everything that
+which plane, the “Translation” row right under that definition — above everything that
 comes and goes while the plane moves, so the slider does not travel under the finger holding
 it — the task field that names it when there is one, the sentence its own mathematics
 gives it, the reason if any, its measurements behind the deliberate reveal — a section's area
@@ -1796,14 +1837,14 @@ delete actions.
 
 ### The letters a section is given
 
-The object draws the cut; «Построить вершины и стороны» turns it into named points and
+The object draws the cut; “Construct vertices and sides” turns it into named points and
 ordinary segments, because a lesson needs something to say out loud. The whole of it lives in
 `src/app/sectionConstructions.ts`, which the panel and the reducer both ask, so the wording,
 the availability and the refusals cannot drift apart (D-072).
 
 A corner already knows where it sits, so its definition is read straight off that record: a
 corner inside an edge becomes `cross-plane` — the line AB against this section's own plane,
-written with the section's `refs` and `form`, so a corner of «через K и L ∥ SC» is written
+written with the section's `refs` and `form`, so a corner of “through K and L ∥ SC” is written
 against that construction and never against three points (D-097) — a corner on a round
 solid's rim carries the surface definition that names it, and a corner standing on a vertex
 *is* that vertex and never a second point on top of it (D-039). `ownedCorner` recognises the
@@ -1829,27 +1870,27 @@ nothing there, and the section draws its own side again.
 born in the section's colour and thickness (`withSegment` takes the look a new line starts
 with), and a later change to the section reaches them: `set-section-color` and
 `toggle-section-bold` pass through `withSectionStyle`, which repaints exactly the sides
-`sectionOwnConstructions` calls the section's own. Without it the swatch said «синий», the
+`sectionOwnConstructions` calls the section's own. Without it the swatch said “blue”, the
 fill obeyed, and the outline the class was looking at kept the colour it was born with. A
 side the teacher recoloured by hand is overwritten too, deliberately: it is part of the cut,
 and the alternative is a section nobody can paint. From the other end, `sectionOfSide`
-answers «чья это сторона», and the side's inspector carries «Перейти к сечению MNK» — a
+answers “what is this a side of”, and the side's inspector carries “Go to section MNK” — a
 `select` effect, which builds nothing and moves the column — so the part leads back to the
 whole for a teacher who pressed on the outline rather than inside it.
 
-«Убрать вершины и стороны» offers to take away **the section's own construction, and
+“Remove vertices and sides” offers to take away **the section's own construction, and
 counts only that**. A corner that fell on a vertex of the figure is named by that vertex and
 belongs to nobody, so the plain count of built corners reads 3 for a cut like ABC₁D₁ of a
 cube from the moment it is created — and a red button stood ready to remove nothing at all.
 `SectionPartsState.own` is the size of `sectionOwnConstructions`, the same notion the status
 line already reported, and the entry is disabled with its reason until there is something to
 remove. The removal itself compares what went: the scene is rebuilt from a spread either way,
-so a reference check never fired, and a press that removed nothing still announced «убрано —»
+so a reference check never fired, and a press that removed nothing still announced “removed —”
 with an empty list and pushed a step onto the undo history.
 
-New corner points carry `origin: 'segment'`, so «Убрать вершины и стороны» and the ordinary
-bulk cleanup take them away once nothing else needs them. That question — «эту точку ещё
-кто-нибудь держит?» — is `orphanedPoints`, written once and asked by both, so a corner named
+New corner points carry `origin: 'segment'`, so “Remove vertices and sides” and the ordinary
+bulk cleanup take them away once nothing else needs them. That question — “does anything else
+still hold this point?” — is `orphanedPoints`, written once and asked by both, so a corner named
 in the statement or held by a task field survives either press. An axial cut's rim points
 carry the same origin for the same reason.
 
@@ -1857,9 +1898,9 @@ After a change to the figure, or a move of the plane, the recomputed polygon may
 match what was built from it. A `cross-plane` point written against this plane — on an edge
 the polygon no longer crosses, or with another share than the plane now stands at — is this
 section's own leftover, recognised by its definition, so nothing anyone else built is at
-risk; «Перестроить вершины и стороны» appears beside the removal, takes those leftovers away
-and builds the current corners, in one step. Its hint names the cause that happened: «Фигура
-изменилась» or «Плоскость перенесена» (`SectionPartsState.moved`). A point that stands beyond the
+risk; “Rebuild vertices and sides” appears beside the removal, takes those leftovers away
+and builds the current corners, in one step. Its hint names the cause that happened: “The figure
+has changed” or “The plane has moved” (`SectionPartsState.moved`). A point that stands beyond the
 ends of a line the drawing does not continue is reported the way a point that has left its
 face already is: a remark in the catalogue and a warning in its inspector, never a
 prohibition — the line reaches further than the segment drawn along it, and a teacher may want
@@ -1870,9 +1911,10 @@ definition that names a line — `on-line`, `cross-plane`, both lines of a `cros
 the answer does not depend on which of them built the point: does the line *as drawn* reach
 it? A continued line does, and then there is nothing to say. A line that is not continued
 does not, and the point hangs on the drawing with nothing leading to it — a state the
-platform makes by itself, because «Убрать продолжение» takes the dashes away and so does
+platform makes by itself, because “Remove extension” takes the dashes away and so does
 putting an arrow on the line, a vector ending at its arrowhead. The notice names the line in
-the line's own noun («вне отрезка», «вне ребра», «вне вектора») and says what would fix the
+the line's own noun (“outside the segment”, “outside the edge”, “outside the vector”) and says
+what would fix the
 picture, and the arrow's own switch says beforehand that it removes the continuation.
 
 ### A round solid's own two cuts
@@ -1880,27 +1922,27 @@ picture, and the arrow's own switch says beforehand that it removes the continua
 A cylinder and a cone each have two sections a course asks for by name, and both are entries
 of the solid's own inspector because that is where a teacher looks for them.
 
-**«Построить осевое сечение»** builds the object whose plane is the axis and one point of the
-base circle — `rim-angle` at 0°, the same point «точка на окружности основания» puts there, so
+**“Construct axial section”** builds the object whose plane is the axis and one point of the
+base circle — `rim-angle` at 0°, the same point “point on the base circle” puts there, so
 the two reuse one point rather than stacking two (D-039). Its geometry is the rectangle or the
-triangle, and its own «Построить вершины и стороны» gives exactly the four points and four
+triangle, and its own “Construct vertices and sides” gives exactly the four points and four
 sides — or three and three — that the retired `add-axial-section` command used to materialise
 directly. That command stored a snapshot of an answer, which is what D-092 rejects, and it
-meant the platform had two ways to say «сечение»; `src/model/axialSection.ts` is gone with it.
+meant the platform had two ways to say “section”; `src/model/axialSection.ts` is gone with it.
 A sphere is refused: it has a distinguished vertical direction and no distinguished meridian
 (D-083), so the entry is not offered rather than offered with an arbitrary plane.
 
-**«Построить поперечное сечение»** builds the object on the three exact lateral points
+**“Construct transverse section”** builds the object on the three exact lateral points
 `transverseSectionPoints` has always produced, half-way up. It no longer replaces the
 teacher's task — that is what made it ask for confirmation — and therefore no longer sits
 outside the object menu: it changes the drawing, so it belongs there with the rest. The task
-is stated from the object afterwards, by the same «Найти площадь этого сечения» a polygon
-offers, and that press carries the target across so «Что сечём» names the body.
+is stated from the object afterwards, by the same “Find the area of this section” a polygon
+offers, and that press carries the target across so “Solid to cut” names the body.
 
-Once built, each entry turns into «Убрать осевое сечение» or «Убрать поперечное сечение», and
+Once built, each entry turns into “Remove axial section” or “Remove transverse section”, and
 both are the ordinary deletion of that object rather than a second command over it. A circular
 cut has no corners, so instead
-of «Построить вершины и стороны» it offers **«Построить центр»**, which needs no new kind of
+of “Construct vertices and sides” it offers **“Construct center”**, which needs no new kind of
 definition: the centre of a sphere's cut is `foot-plane` from the sphere's centre, and the
 centre of a transverse cut is `cross-plane` — the body's own axis against the cutting plane.
 
@@ -1910,15 +1952,15 @@ A section is built by naming its plane. The routes below differ in where it is n
 drawing, in the form, in the task — and in what fixes it: three points, a line and a point, or
 parallelism to a line or to another plane.
 
-**Three points named on the drawing.** «Построить сечение по трём точкам…» stands in the
+**Three points named on the drawing.** “Construct a section through three points…” stands in the
 actions of every point (D-093): pressed, it asks for the second and then the third point,
 and builds the section when the third arrives. It is the commonest construction of the
 whole course, and until now it was reachable only through a form with three drop-down
 lists.
 
-**The «Сечение» form** of «+ Добавить объект» takes the same three points as choosers, and
+**The “Section” form** of “+ Add an object” takes the same three points as choosers, and
 remains the by-name route for a point that is hard to hit. It is also the only route that
-offers **«Что сечём»** — the polyhedron or a named solid, in the words the task's own target
+offers **“Solid to cut”** — the polyhedron or a named solid, in the words the task's own target
 field uses — because a plane named on the drawing cuts the polyhedron and a round solid's own
 cuts are named from the solid. Nothing guesses a target from where the three points landed.
 Both ask `planSectionByPoints`,
@@ -1928,37 +1970,38 @@ very `sectionOutcome` the resolved object uses — and the same plane is not bui
 (D-039).
 
 **A line and a point**, or two lines that are not skew, fix a plane as well, and the
-action starts from either of them: «Построить сечение через эту прямую и точку…» on the
-line, «Построить сечение через эту точку и прямую…» on the point. «Через ребро AB и точку
-M» is the commonest school phrasing there is, and two parallel lines are a standard one
+action starts from either of them: “Construct a section through this line and a point…” on the
+line, “Construct a section through this point and a line…” on the point. “Through edge AB and
+point M” is the commonest school phrasing there is, and two parallel lines are a standard one
 too. Which three points are stored — they decide the identity and the spoken name — is
 fixed by `planSectionPlane`: the first line's two ends in their display traversal, then
 the outside point; for two lines, the first end of the second line that does not lie on
-the first. So «ребро AB и точка M» is stored, and read, ABM. Skew lines, a point on the
+the first. So “edge AB and point M” is stored, and read, ABM. Skew lines, a point on the
 line, and two spellings of one line are each refused in words, before the press.
 
 **Parallelism** names the plane by what it is parallel to (D-097), and three actions collect the
-operands on the drawing: «Построить сечение через эту точку параллельно прямой…» (two points and
-a line, or a point and two lines), «…через эту прямую параллельно другой прямой…» (skew lines
+operands on the drawing: “Construct a section through this point parallel to a line…” (two points and
+a line, or a point and two lines), “…through this line parallel to another line…” (skew lines
 only — lines that meet fix a plane of their own and are sent to the button above) and
-«…параллельно этой грани через точку…», which also starts from a point or from another
+“…parallel to this face through a point…”, which also starts from a point or from another
 section. `planSectionThrough` reads the operand set into a `PlaneRef` and hands it to
 `planSectionByDefinition`, so these plans refuse in the same sentences as the form and the task
 field. A section operand is turned into the plane parallel to it by `planeParallelThrough`,
 which rewrites the definition instead of nesting one plane inside another: no plane's
 identity or resolution depends on a second section, so deleting a section never breaks the one
 built beside it. A moved section is refused as an operand, because it no longer stands on its
-points. A fourth action, «Построить пару параллельных сечений через эту и скрещивающуюся с
-ней прямую…», builds both planes through a pair of skew lines — through the first parallel to
+points. A fourth action, “Construct a pair of parallel sections through this line and a skew
+line…”, builds both planes through a pair of skew lines — through the first parallel to
 the second and back — in one history step (`planParallelSectionPair`). The pair is refused as a
 whole when the lines are not skew or when either plane does not cut the figure, and an
 existing member is not built twice. The four stand in the inspector's group and in the context
-menu of the object they start from — a point or a line — beside «Построить сечение через …»;
-started from a face or a section, «…параллельно этой грани через точку…» is in the group only.
+menu of the object they start from — a point or a line — beside “Construct a section through …”;
+started from a face or a section, “…parallel to this face through a point…” is in the group only.
 
 The **task** and the object reach each other both ways. While the task is a section task —
-«Сечение плоскостью», «Вид сечения» or «Построить сечение» — and its plane field is full, the data block offers «Построить сечение на чертеже» on the plane
-the field holds; and the section's own inspector offers «Найти площадь этого сечения»,
+“Plane section”, “Shape of the section” or “Construct section” — and its plane field is full, the
+data block offers “Construct a section in the drawing” on the plane
+the field holds; and the section's own inspector offers “Find the area of this section”,
 filling the task's fields and asking first, with the same confirmation every fast route into a
 task asks (`taskReplacementConfirmation`). A section clicked while a plane field waits fills
 that field too (`pick-section`). Either way the field takes the plane as the section holds it —
@@ -1975,7 +2018,7 @@ both ask, so the availability and the wording are the same on both sides (D-072)
 whose target is a cylinder, a cone or a sphere puts the cut of *that solid* on the drawing —
 never a cross-section of the polyhedron under the task's own name, which would be an exact
 polygon of the wrong body. A plane that does not cut the chosen body is refused here by the same
-`planSectionByDefinition` the «Сечение» form asks, so one plane is answered in one sentence
+`planSectionByDefinition` the “Section” form asks, so one plane is answered in one sentence
 wherever it is named.
 
 Which section a task field speaks about is `sectionOfTaskField`, and it is the only place the
@@ -1985,15 +2028,15 @@ D-039), so the task panel, the highlight a statement reference draws and the sec
 inspector all read one answer. It is keyed by the task's target as well as by the plane, so a
 task about a cylinder does not recognise a section of the polyhedron on it, and it answers only
 for a section standing on the plane as given: a moved plane is another plane, so its object is
-no task's section until «Вернуть» puts it back. Hovering a plane reference therefore lights the
+no task's section until “Reset” puts it back. Hovering a plane reference therefore lights the
 cut itself when the drawing holds it, rather than the filled triangle on the three named points
 — a shape the figure does not have. The reverse direction is `taskFieldOfSection`, which is what
 the inspector prints.
 
 ### Moving the plane parallel to itself
 
-«Параллельный перенос» in the section's inspector moves the cutting plane across the whole
-body — the lesson «какие многоугольники бывают сечениями куба», where the class watches the
+“Translation” in the section's inspector moves the cutting plane across the whole
+body — the lesson “which polygons can be sections of a cube”, where the class watches the
 cut BDA₁ of a cube turn from a triangle into a hexagon and back. The section keeps its id,
 which comes from its plane's definition (D-039); what changes is `SceneSection.shift`, a
 property of the object like its colour.
@@ -2024,15 +2067,15 @@ what was recomputed from the plane before follows it: the polygon on the figure,
 on the net, the outline on the projection, the area behind the reveal, and the contact at
 either end of the range, which the platform reports as it reports any contact. Picking is
 untouched — the polygon drawn is the polygon picked (D-073). The section is then named
-«сечение ∥ MNK» (`describeSection`): «сечение MNK» would assert a plane through those points
+“section ∥ MNK” (`describeSection`): “section MNK” would assert a plane through those points
 (D-013). A plane given by parallelism is named the same way, by its bracketed field form —
-«сечение ∥ (K, L ∥ SC)» — so the two signs cannot be read as one.
+“section ∥ (K, L ∥ SC)” — so the two signs cannot be read as one.
 
 **The slider writes only exact stops.** Its position is a screen number; what it dispatches is
 one of `shiftStops` (`src/app/sectionShift.ts`): the multiples of 1/48 inside the range, 0
 among them, and the two ends of the range when they are rational, so the plane can reach the
 contact. An end that is irrational is not a share the document can hold, and the last stop
-then lies inside it. «−» and «+» go to the next stop past the current share, and «Вернуть»
+then lies inside it. «−» and «+» go to the next stop past the current share, and “Reset”
 writes 0 — which the document stores as no field at all (`shareText`), so one plane has one
 spelling. The reducer (`set-section-shift`) accepts any rational share, refuses a non-zero
 one where `sectionShiftRange` refuses the move, and always accepts 0: whatever became of the
@@ -2042,18 +2085,18 @@ figure, the plane can be put back.
 visit to it, carries one `gesture` key, numbered over the page's life so a remounted slider
 never continues an old gesture. The history coalesces edits with that key for the whole
 gesture rather than for the typing window (`wholeGesture` in `store.ts`), and closes the step
-again when the gesture comes back to where it started. «−», «+» and «Вернуть» are a step each.
+again when the gesture comes back to where it started. «−», «+» and “Reset” are a step each.
 Moving the plane does not invalidate a prepared solution: sections are not part of the
 question (`questionScene`).
 
 What a moved section keeps and loses follows from it no longer being the plane of its
 definition. The task link applies only at 0 (`sectionOfTaskField`): pointing at the task
 field lights the three points rather than the cut, the inspector names no field, and
-«Найти площадь этого сечения» is disabled with its reason, which the reducer repeats. Its
+“Find the area of this section” is disabled with its reason, which the reducer repeats. Its
 letters are built on the moved cut: a corner inside an edge is `cross-plane` with the same
 `shift`, resolved by `resolveScene` against the same vertex sweep, so the point lies on the
 drawn polygon and a later move marks it as a leftover (see «The letters a section is given»).
-«Построить центр» of a moved circular cut waits for the plane to come back: its share is a
+“Construct center” of a moved circular cut waits for the plane to come back: its share is a
 share of the round solid, and no point definition carries that.
 
 In presentation the read-only inspector (D-059) mounts this row and nothing else that edits,
@@ -2066,7 +2109,7 @@ nobody types it and a section drawn on another plane would change the mathematic
 
 ## State and persistence
 
-`DocumentState v19` has two layers. Lesson content contains the UUID, monotonic content
+`DocumentState v20` has two layers. Lesson content contains the UUID, monotonic content
 revision, mathematical scene, structured task fields, statement mode, length scale,
 provenance, and the marker for a manually edited figure. A task field holds point ids (a body
 id in a target field); a plane field that accepts it (`SlotSpec.planeDefinitions`) may hold
@@ -2077,7 +2120,8 @@ projection base, scene switches, the selected-object measurement label in the sc
 length labels on the flat drawings, the size the drawings are read at (`labelScale`,
 see «The size of the drawing»), how the 3D scene is drawn (`projection`, see «The camera
 frame»), and the way solution steps open (`stepReveal`: `full`, or
-`question` for «Шаг в два касания», see «Solution steps»). A size is not a member of `ViewportFlags`: that type is
+`question` for “Reveal steps in two taps”, see «Solution steps»). A size is not a member of
+`ViewportFlags`: that type is
 the booleans handed to `Viewport.setFlags`, and a step on a scale has its own field and
 its own setter. The top-level `solutionMethod` code records the
 prepared explanation (`coordinate`, `synthetic`, or `volume`). It belongs to lesson
@@ -2098,7 +2142,7 @@ fresh board into work (`AppState.pristineRevision`, see «Scene link»). Method 
 recomputes a prepared solution synchronously and deliberately clears the answer, revealed
 steps and active cue. Re-selecting the current method is a no-op. The camera — a flight to
 a step's viewpoint included — step-reveal progress (including the stage of the last revealed
-step), answer visibility, «Следить за ответом» and a step's plane on the orthographic drawing
+step), answer visibility, “Update answer as you edit” and a step's plane on the orthographic drawing
 are deliberately not saved: frame fitting depends on the container's aspect ratio, which
 differs between a laptop and a board, and step reveal belongs to the lesson in progress, not
 to its preparation. How steps open is preparation and is saved; how far they have been opened
@@ -2116,7 +2160,7 @@ and exact segment/circle/polyhedron/body definitions; it excludes titles, stylin
 sketch ink. Beside it, `questionShape` is the same key with every value left out — free
 coordinates, ratios, positions on a face, circle or line, places on a round surface (by
 surface, since a drag rewrites an angle record as a chart record and back), expression radii
-and template parameters. It exists for «Следить за ответом» (D-024): an edit that changes the
+and template parameters. It exists for “Update answer as you edit” (D-024): an edit that changes the
 question key but keeps its shape, the task kind and the task data is a change of values.
 `taskComputation.ts` retains only the current task's availability and the current
 selected explanation. Task kind and structured slots join the scene key; method, scale,
@@ -2134,9 +2178,20 @@ Scene-view types (`ViewportFlags` and neighbors) live in `src/scene/view.ts`, no
 
 The format is language-independent: the document holds codes (`template.id`,
 `scale.unit === 'cm'`), not labels, and an automatic scene name is not stored at all —
-`scene.title` is empty until a person enters it, and `sceneDisplayTitle` assembles the
-label. Expressions are brought to one shared form at the document boundary
-(`canonicalExpression`): «2,5» and «корень(3)» in the field remain exactly what the teacher
+`scene.title` is empty until a person enters it. `documentDisplayTitle` derives an untouched
+built-in problem’s title from its stable provenance id; otherwise `sceneDisplayTitle`
+assembles the label. Import, account transfer and cloud recovery preserve an unnamed
+document’s empty title instead of saving a translated fallback. These automatic copies
+use document identity for local uniqueness; ordinary Save still requires an authored name.
+A generated statement is stored as `{ mode: "generated", generator }`,
+where the generator is the current scene or a built-in task id. Opening it compiles the
+statement in the selected language. Runtime statement nodes are saved verbatim only after
+a person edits them. The local undo companion uses the same boundary, so restoring history
+does not restore the previous interface language. Version 19 statements migrate without
+inference: their text remains verbatim even when `edited` is false, since old documents do
+not record whether that prose came from the platform or a person. Expressions are brought
+to one shared form at the document boundary
+(`canonicalExpression`): «2,5» and «sqrt(3)» in the field remain exactly what the teacher
 typed, while «2.5» and «sqrt(3)» go into the file.
 
 Point identifiers are readable and derived from the name: vertex A gets id `A`, B₁ gets
@@ -2174,7 +2229,7 @@ revision 1 the moment each appears: the board a session opens with, and a task t
 the library that replaces it. A watcher of revisions therefore saw no change across such a
 replacement, kept the debounced write of the previous document, and let it land after the
 opened task had already been stored — putting the old work back into the draft, with
-nothing left to rearm. The board then said «сохраняем на устройстве…» for as long as it
+nothing left to rearm. The board then said “saving on this device…” for as long as it
 was left alone, and the next reload brought back the board the teacher had just left.
 Watching the work instead cancels that pending write and schedules one for the document
 now open.
@@ -2229,7 +2284,8 @@ fills everything in when it writes; the short form exists for someone who writes
 document by hand or generates it programmatically.
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
-Each step rewrites raw JSON before parsing: v19 adds planes given by parallelism — a
+Each step rewrites raw JSON before parsing: v20 introduces generated-statement recipes while
+preserving all existing text; v19 adds planes given by parallelism — a
 section's `form` and the `form` of a `cross-plane`, `foot-plane` or `reflect-plane`
 definition (D-097), and `along` on `cross-plane` and `cross-lines` — and, v18 having shipped, is its own identity step, so a v18 client
 refuses a v19 lesson instead of erasing those fields on its next save (D-076); a field added
@@ -2270,7 +2326,7 @@ through an event the teacher did not cause and leaves through their own delete. 
 ceiling, keyed by document, so re-reading the same record neither refreshes nor duplicates
 it. `listUnreadableDrafts` and `discardUnreadableDraft` are the rest of the contract. The
 teacher meets the record twice: a notice above the board on the load that found it, carrying
-the export button itself, and a card under «Сохранённые сцены» → «Восстановление», which
+the export button itself, and a card under “Saved scenes” → “Recovery”, which
 shares that shelf's shop window but not its storage and so cannot be evicted by replaced
 work. The card offers export and delete only — this version could not read the record and
 does not guess at it. D-076 makes the case permanent rather than a passing defect: a document
@@ -2312,8 +2368,8 @@ file name) and the `workStored` flag above. The practice workspace never reports
 unmounting workspace withdraws only its own report. The boundary reads the report in
 `getDerivedStateFromError`, before the failed tree is torn down, and keeps the first
 failure it saw — a cleanup that throws on the way down arrives as a second one. Stored work
-is described as kept on this device; work the draft has not caught up with makes «Скачать
-работу файлом» the first action; with no report (the failure came before any document was
+is described as kept on this device; work the draft has not caught up with makes “Download work as
+a file” the first action; with no report (the failure came before any document was
 shown, or on the analytics page) the screen offers no file and says that the work stored
 earlier was not changed.
 
@@ -2325,17 +2381,17 @@ re-render unmounts the session long before the debounce elapses, so that state r
 export file and never the draft. Document replacement is the exception: `replaceDraft`
 stores an incoming document before its first render, so a document that cannot be drawn
 is already the draft when the board fails — and the displaced work is already in
-«Восстановление».
+“Recovery”.
 
 `app/crashRecovery.ts` keeps two notes in `sessionStorage`. The crash time is recorded by
 `componentDidCatch`; the first page loaded after it marks itself as the reload, and a
-failure within two minutes of that reload is reported as repeated, making «Начать с чистой
-доски» the first action, since reloading the same draft is likely to fail the same way.
+failure within two minutes of that reload is reported as repeated, making “Start with a clean
+board” the first action, since reloading the same draft is likely to fail the same way.
 Any later page load clears the record. The clean start is a one-shot flag that the
 ordinary workspace takes at mount (never the practice workspace), with the address hash
 dropped so that an incoming link cannot put the same document back. Hydration keeps its
 order — cloud pull, then `getDraft` — and then, instead of applying a meaningful draft,
-moves it into «Восстановление» with `replaceDraft` and the clean board already on screen,
+moves it into “Recovery” with `replaceDraft` and the clean board already on screen,
 and says where the work went. A draft that is not work is simply written over. A storage
 failure during the move leaves the draft in place and stops autosave like any failed read.
 
@@ -2386,8 +2442,8 @@ Auth hydration completes before the namespace is chosen and the document is load
 Switching users synchronously recreates the document session in the new namespace; the
 previous user's cache, recovery, and unconfirmed outbox are preserved, but are neither
 visible nor sent under someone else's account. Device draft and scenes are not carried over
-automatically on sign-in. In an account session they are read from a separate «На этом
-устройстве» ("on this device") section; an explicit «Добавить в аккаунт» ("add to account")
+automatically on sign-in. In an account session they are read from a separate “On this device”
+section; an explicit “Add to account”
 creates a named copy in the account namespace with a new `documentId` and a free name,
 without changing the device original.
 
@@ -2463,8 +2519,8 @@ previews. On a narrow screen the window shows either the collection or the task 
 it: with the list hidden, the search and filters that steer it are hidden too, and the
 statement, its discussion and the open action keep the full height.
 
-A built-in preview with a length parameter also offers «Другие числа», beside «Открыть
-задачу»: it cycles the previewed statement through `variantsOf` (`src/tasks/taskVariants.ts`),
+A built-in preview with a length parameter also offers “Different values”, beside “Open problem”:
+it cycles the previewed statement through `variantsOf` (`src/tasks/taskVariants.ts`),
 a deterministic, per-task-id cached list of alternative dimensions for the same template,
 the same points, extras and question. No randomness enters it: a fixed pool of small
 integers and simple fractions is tried in a fixed order, offset per parameter so two
@@ -2482,7 +2538,7 @@ octahedron's own angle exercises correctly have no variant at all
 (`src/tasks/taskVariants.test.ts` names the current exceptions and why). A variant is not a
 catalogue entry of its own: it keeps the original task's id, so favourites, votes,
 discussion and opening counts keep referring to the checked built-in exercise, and only
-«Открыть задачу» turns the previewed variant into an independent document, same as opening
+“Open problem” turns the previewed variant into an independent document, same as opening
 the original.
 
 A built-in entry (`src/tasks/library.ts`) defines its extra points with any point
@@ -2537,7 +2593,7 @@ its revision grew. Adoption does not transfer solution reveal or temporary guida
 the document. With meaningful ordinary work the primary completion action returns to
 that work, and a second, secondary action takes the chosen exercise into it — never
 silently: it goes through the same `requestDocument` route as any other replacement, so
-the platform asks and the displaced lesson lands in «Восстановление». The practice is
+the platform asks and the displaced lesson lands in “Recovery”. The practice is
 not discarded until that question is answered; a teacher who steps back from the dialog
 still has the exercise they picked.
 
@@ -2545,7 +2601,7 @@ still has the exercise they picked.
 AB₁ diagonal, leaving the drawing tool, the midpoint M of the edge BB₁, the cut AM, the
 point where AM meets the line of the edge A₁B₁, the trace line D₁N, the section AMD₁, net,
 projection, vertex-A projection basis, the projection basis of the face AA₁B₁B, figure,
-wireframe flags, «По умолчанию» flags, the open taskbook window, and a ready exercise on
+wireframe flags, “Default” flags, the open taskbook window, and a ready exercise on
 the board. Two milestones the document cannot report on its own
 — an open window and an unfolded figure — are passed in by `ScopedApp` as `PracticeStage`;
 every other milestone is read from the document. Folding back counts only after the figure
@@ -2553,14 +2609,14 @@ has been unfolded, because the walk starts at the milestone already seen and «n
 is true from the beginning.
 
 The five middle milestones are one school construction rather than a tour of buttons, and
-the chapter is named after its result, «Сечение». A teacher marks the midpoint of an edge,
+the chapter is named after its result, “Section”. A teacher marks the midpoint of an edge,
 draws the cut through it, continues that cut and the top edge until they meet — the trace
 of the cutting plane on the plane of the top face, which on a convex body always falls
 outside the figure — **draws the trace line D₁N**, and then builds the section through the
 cut and the vertex D₁. The section's top side lands on that drawn line, from D₁ to the edge
 B₁C₁ the line crosses. The trace line is a milestone rather than a sentence for one reason:
 the platform builds a section from three points in a single press, so a lesson that only
-*said* «верхняя сторона лежит на D₁N» would be naming a line the drawing does not have and
+*said* “the upper side lies on D₁N” would be naming a line the drawing does not have and
 a fact the teacher cannot check. Drawn, it is the move a teacher makes at the board, and
 the section visibly lands on it.
 
@@ -2616,16 +2672,16 @@ The two points the chapter builds are named by the platform, and the copy speaks
 before they exist, so `practiceNames` reads a name that is already on the drawing and asks
 `nextAuxName` — the very choice the reducer will make — for one that is not yet there. The
 same function hands the copy the cut's own phrase in the accusative, because the interface
-renames it under the teacher's hands: continuing it to the trace turns «отрезок AM» into
-«прямую AM», and the step that asks them to press it again says what the drawing says.
+renames it under the teacher's hands: continuing it to the trace turns “segment AM” into
+“line AM”, and the step that asks them to press it again says what the drawing says.
 
 The lesson closes in the task's own column. The exercise taken from the taskbook arrives
-with its data filled, so the chapter is three presses — «Решить», «Показать первый шаг»,
-«Показать ответ». The middle one exists for every exercise the collection offers, and that
+with its data filled, so the chapter is three presses — “Solve”, “Show first step”,
+“Show answer”. The middle one exists for every exercise the collection offers, and that
 is not an assumption of the lesson's own: `src/tasks/library.test.ts` solves each of them
 and requires at least two steps. The chapter keeps the promise the taskbook one made out
 loud: the answer stays hidden until the teacher opens it. The column has to come back for it:
-ordinarily the guide card stands where «Задача и решение» would, so from the first step of
+ordinarily the guide card stands where “Problem and solution” would, so from the first step of
 that chapter `App` mounts the column again and the card moves into the row above the
 workspace — the same layout a screen under 1400 px uses, asked for by name
 (`workspace--practice-row`) rather than by width. In that row the chapter map is a single
@@ -2637,11 +2693,11 @@ the teacher chose. `revealTask` opens that column for the chapter, because on
 a narrow screen it is a drawer and the step is pressed inside it. A marked control is
 scrolled to the middle of its column when the page says a press at its centre would land on
 something else: the solution's own controls stick to the bottom of that column and stood
-exactly over «Показать ответ».
+exactly over “Show answer”.
 
 While a request over several objects collects in the lesson, its floating strip stays away
-from the drawing altogether and only «Остановить выбор» comes down beside «Отменить
-отрезок» under the figure. The strip hangs where the top edge of the box is drawn on a
+from the drawing altogether and only “Stop selecting” comes down beside “Cancel segment” under the
+figure. The strip hangs where the top edge of the box is drawn on a
 laptop, and the step's whole business is pressing that edge; the card carries the request in
 words already, so what the strip adds there is an obstruction. The mark the lesson draws on
 the drawing sits above the floating strips for the same reason — it lives beside the label
@@ -2651,7 +2707,7 @@ of its settings would scroll it flows into up to three, so every setting is in v
 Camera controls, flat-view fit/zoom, Help, return, restart and pending-segment cancellation
 remain reachable. A step whose answer is a choice marks what there is to choose from
 rather than one control: every exercise card carries the mark until a task is chosen, and
-then it steps aside for the solid ring on «Открыть задачу», so only one cue speaks at a
+then it steps aside for the solid ring on “Open problem”, so only one cue speaks at a
 time. The mark is not a frame around the list — a scrolling list would cut its own frame
 in half.
 
@@ -2670,7 +2726,7 @@ native list everywhere, in the lesson as in ordinary work.
 The collection window also drops the discussion section for the temporary session, which
 cannot sign in to use it and has no room to show it. The collection window lends
 the closing chapter its own browsing — the
-exercises, their search and filters, the statement and «Открыть задачу» — and withholds
+exercises, their search and filters, the statement and “Open problem” — and withholds
 what leads out of the lesson: the other destinations, teacher publications, file actions
 and the discussion behind a sign-in. The destination already open stays lit, because it
 says where the teacher is and pressing it changes nothing. Practice loads the exercise
@@ -2712,7 +2768,7 @@ the window does not cover the card. Both render from the same copy source, and
 `TasksModal` shows the note as an ordinary slot, knowing nothing about the lesson. On a
 screen too short for both the instruction and the statement it promises, the note keeps
 only its action sentence. The completion card names the opened exercise and shows its
-statement, because by then the guide again occupies the column where «Задача и решение»
+statement, because by then the guide again occupies the column where “Problem and solution”
 stood during the closing chapter; on a board the compact row does not grow for it, since the drawing would
 leave the screen, and the three reference routes step aside as they already do on a narrow
 screen. No explanation is positioned over geometry or duplicated in a separate locator
@@ -2751,12 +2807,12 @@ showing incidental dimensions, and offers one start action and one refusal. The 
 lifetime stay inside the introduction and the overview — the card appears only on an empty
 board, where there is no work to reassure anyone about. It takes focus on the dialog
 itself rather than on the first control, so a card that opens by itself never greets a
-teacher with «Пропустить» highlighted. The overview has one
+teacher with “Skip” highlighted. The overview has one
 start/resume action, a concise explanation of practice isolation and lifetime, and
 three direct reference routes for construction, solving and the lesson lifecycle.
 
 `HelpModal`, `HelpReference` and `HelpPrimitives` provide that overview/practice entry and
-six independently readable lookup topics. The first topic is «Первый чертёж». Reference
+six independently readable lookup topics. The first topic is “First drawing”. Reference
 detours from the overview include a return to it; closing Help during practice returns
 to the same practice state. The overview avoids duplicating its primary resume action
 in the navigation. `useHelpSession` retains per-topic scrolling, disclosures and a return from an overview reference detour within the page. Handbook
@@ -2778,7 +2834,7 @@ publication is available to a signed-in user. `#s=<base64>` is the whole scene i
 address and needs no cloud snapshot, but the address itself carries no application and does
 not guarantee it opens standalone.
 
-The type is chosen before creation, with a prominent «Онлайн / Данные в адресе» toggle.
+The type is chosen before creation, with a prominent “Online / Data in the address” toggle.
 Online is selected by default only when publication and the network are both available;
 otherwise embedded is selected, and the online option is disabled with an explanation. The
 embedded URL is measured before the result is shown: an address longer than
@@ -2791,7 +2847,9 @@ Every online share is an immutable, irrevocable snapshot. Publishing always crea
 random `shareId`; updates and deletions are forbidden by the schema, and deleting the
 account clears the owner without taking away a link already handed out.
 `CloudBackend.listPublishedShares` returns only `shareId/title/createdAt` metadata to the
-owner, after which the UI sorts it locally. Publicly, only reading a known id is allowed;
+owner, after which the UI sorts it locally. The listing title is a publication-time label;
+opening the lesson derives automatic names from its document codes in the recipient's
+language and preserves authored names verbatim. Publicly, only reading a known id is allowed;
 an anonymous or someone-else's listing is forbidden. In the account panel, a publication can
 be found and copied again, but it cannot be turned off (D-026).
 
@@ -2823,15 +2881,15 @@ empty template. Meaningful work stays on screen until a contextual choice is mad
 moved to recovery once a link is accepted.
 
 The question about that choice is one dialog with three occasions (`ReplaceDocumentModal`,
-`kind`): opening a saved scene, accepting a shared link, and «Новая задача». The mechanics
+`kind`): opening a saved scene, accepting a shared link, and “New problem”. The mechanics
 are shared — the same `replaceDocument` puts the current work into the draft and into
-«Недавние замены» before the new document arrives — and so is the sentence that says so,
+“Recent replacements” before the new document arrives — and so is the sentence that says so,
 which is what makes the replacement undoable. The words around it are not: a teacher who
-pressed «Новая задача» opens nothing, so that occasion asks about starting a task and its
+pressed “New problem” opens nothing, so that occasion asks about starting a task and its
 button says the same. Only the shared link is undismissable: the platform holds it until it
 is answered, while the two the teacher started themselves close like any other dialog.
 
-After acceptance, or an explicit «Оставить текущую» (keep current), the share hash is
+After acceptance, or an explicit “Keep current work”, the share hash is
 consumed via `history.replaceState`, preserving the pathname and search. An error leaves the
 hash in place for a retry; for a state that is finally no longer needed, there is an
 explicit action to remove the link from the address.
@@ -2851,7 +2909,7 @@ same edge as A,B through one face and as B,A through the other, so `lineEndsForD
 (`src/model/scene.ts`) runs a pair of ends through `faceRefsForDisplay` — the traversal
 that already names faces and names a selected edge in the strip under the drawing — and
 `pick-segment` puts them into a task field in that order. Everything reading the field then
-agrees: the chips of «Данные задачи», the token in the sentence, the label the solver draws
+agrees: the chips of “Problem data”, the token in the sentence, the label the solver draws
 on the direction vector, and the question over the solution. Points chosen one at a time are
 a list and keep the order they were chosen in; a field is never reordered at display time,
 so the text cannot disagree with the data it shows.
@@ -2860,43 +2918,43 @@ That rule is not the statement's own: `lineNameForDisplay` (`src/model/scene.ts`
 where a surface asks what an undirected line is called, and no surface spells out the order
 it happens to hold the ends in. Each of them held a different one. `Scene.segments` keeps
 them as the pencil went — the click that started the line is `a` — so a segment drawn from C
-to A read «отрезок CA» in the strip, in the heading of its own menu and inspector, in the row
-of «Все объекты» and in the sentences about hiding and deleting it, all beside a statement
-calling the same line AC. The rows of «Рёбра» took theirs from the winding of the face they
-were walked out of, and showed DA and B₁B under a heading that said «Ребро AD». Now every
+to A read “segment CA” in the strip, in the heading of its own menu and inspector, in the row
+of “All objects” and in the sentences about hiding and deleting it, all beside a statement
+calling the same line AC. The rows of “Edges” took theirs from the winding of the face they
+were walked out of, and showed DA and B₁B under a heading that said “Edge AD”. Now every
 surface that writes a line down asks one vocabulary instead of spelling a name of its own:
 `src/app/segmentNames.ts` answers with the noun and the letters together, and the strip and
 the menu (`selectionDescription`, `src/app/objectActions.ts`), the inspector with its
-«Вектор» switch, both groups of the catalogue (`src/ui/FigurePanel.tsx`) and the messages
+“Vector” switch, both groups of the catalogue (`src/ui/FigurePanel.tsx`) and the messages
 about hiding and deleting (`src/app/store.ts`) write down what they are given.
 
 That vocabulary is two rules, and the second one carries the mathematics. The noun follows
-the object: a plain construction is «отрезок», one continued past both ends is «прямая», one
-carrying an arrow is «вектор». The drawing already said all three — the dashes past the ends,
-the arrowhead at `b` — while the words said «отрезок» to every one of them, so the inspector
-could offer «Обратить вектор» over a heading calling the same object a segment. Russian
+the object: a plain construction is “segment”, one continued past both ends is “line”, one
+carrying an arrow is “vector”. The drawing already said all three — the dashes past the ends,
+the arrowhead at `b` — while the words said “segment” to every one of them, so the inspector
+could offer “Reverse vector” over a heading calling the same object a segment. Russian
 agreement is data and not logic here: every form of each noun is spelled out in `LineNoun`,
-because «прямая» drags «прямую», «жирная» and «скрыта» along with it and no surface should
+because the noun “line” drags the agreeing forms of “bold” and “hidden” along with it and no surface should
 have to derive one and get it wrong.
 
-The letters then follow the noun. «отрезок» and «прямая» are undirected words and take the
-undirected name: the line through A and C is AC however the pencil went. «вектор» is a
+The letters then follow the noun. “segment” and “line” are undirected words and take the
+undirected name: the line through A and C is AC however the pencil went. “vector” is a
 directed word and may not — a vector drawn from C to A *is* CA, the very pair the inspector's
-«Вектор C → A» switch and the «Обратить вектор» action already spell out — so its letters come
+“Vector C → A” switch and the “Reverse vector” action already spell out — so its letters come
 from `edgeName` and the arrow decides the order of the ends exactly as it decides the picture.
-A consequence worth stating: «Обратить вектор» renames the object, in the strip, in the menu,
+A consequence worth stating: “Reverse vector” renames the object, in the strip, in the menu,
 in the heading and in the catalogue, because the reversed arrow is a different vector, while
 the name of a segment depends on nothing at all.
 
 Two things stand outside that rule on purpose. The task statement's fields stand for an
-undirected «прямая» (`twoPointLine`, `src/solve/types.ts`) and no field of any task means a
+undirected “line” (`twoPointLine`, `src/solve/types.ts`) and no field of any task means a
 vector, so the token, the plain-text export and the object list of the statement editor keep
-the canonical name and never say «вектор»: a vector put into a field is the line it lies on.
+the canonical name and never say “vector”: a vector put into a field is the line it lies on.
 And the document keeps the ends the teacher drew, so dressing a line up moves no letter of
 what the class is asked about and nothing is rewritten under a saved lesson.
 
 The sentence a point's definition is written as asks there too. It is the row of the same
-catalogue the drawn segments are listed in, so «середина CA» stood one line away from the
+catalogue the drawn segments are listed in, so “midpoint of CA” stood one line away from the
 segment now called AC; `describeDefinition` (`src/model/scene.ts`) names the line of a
 `midpoint`, a `ratio`, an `on-line`, a `cross-lines`, a `cross-plane` and a `foot-line` the
 one way the figure names it. That is why the rule lives in the model rather than in
@@ -2904,26 +2962,27 @@ one way the figure names it. That is why the rule lives in the model rather than
 `describeDefinition` is exactly the thing that produced two names in the first place.
 
 Three of those definitions do carry a direction, and the sentence keeps it in words instead
-of in the order of the letters. A ratio names the end it counts from — «на отрезке AC,
-1 : 2 от C» — and the ghost label under the cursor names it too, because the name no longer
+of in the order of the letters. A ratio names the end it counts from — “on segment AC, ratio 1 : 2
+from C” — and the ghost label under the cursor names it too, because the name no longer
 says which end it is. A point on a line stays a vector equation, so only the line before it
-is canonical and the vector after the coefficient is not: «на прямой AC, CQ = 1/3·CA» is the
+is canonical and the vector after the coefficient is not: “on line AC, CQ = 1/3·CA” is the
 point 1/3 of the way from C towards A, while `·AC` there would be the point on the other
 side of C.
 
 The letter on the left of that equals sign is the point the row is about, and it is the one
 thing a definition does not carry: `describeDefinition` takes the id of the point it is
 describing and asks `onLineEquationParts` (`src/model/scene.ts`) for the three letters of the
-equation. Until it did, a fixed `P` stood there, and the catalogue read «Q — на прямой AC,
-CP = 5/4·CA» about the point it had just named Q. A ghost under the cursor has no point to
+equation. Until it did, a fixed `P` stood there, and the catalogue read “Q — on line AC, CP =
+5/4·CA” about the point it had just named Q. A ghost under the cursor has no point to
 name yet, and none is invented for it: the sentence then states the same step the way a ratio
-row does — «на прямой AC, 5/4·CA от C». The editable row of the point inspector writes that
+row does — “on line AC, 5/4·CA from C”. The editable row of the point inspector writes that
 equation around a text field for the coefficient and reads its letters from the same place, so
 the row and the field one click away cannot call the three things by different names.
 `src/model/definitionNames.test.ts` reads every kind of definition back letter by letter and
 requires each run of Latin letters to spell out points of the scene, with the coordinate frame
-of a longitude (D-083) as the single deliberate exception. A foot of a perpendicular has no direction to keep at all; it is named «на прямую
-AC», not «на ребро», because the foot is the one on the whole line and can land outside the
+of a longitude (D-083) as the single deliberate exception. A foot of a perpendicular has no
+direction to keep at all; it is named “onto line AC”, not “onto the edge”, because the foot is the
+one on the whole line and can land outside the
 edge that fixes it. `src/app/segmentNames.test.ts` compares those sentences with every other
 surface — the strip, the heading, the statement and the messages in one comparison, which is
 the only way «one row away from each other» can be checked at all — and
@@ -2933,18 +2992,18 @@ that they still land on the point the definition builds.
 The stored order is not rewritten: this is a display rule, and a reopened document keeps the
 ends exactly as they were drawn — the arrow of a vector still points where it pointed.
 `edgeName` (`src/model/scene.ts`) stays the raw spelling of a given pair, for the places that
-do mean a specific order: the ends of a vector, «Вектор C → A» in the inspector and «Обратить
-вектор: A → C» among the object's actions, and the vector equation of a point on a line
+do mean a specific order: the ends of a vector, “Vector C → A” in the inspector and “Reverse
+vector: A → C” among the object's actions, and the vector equation of a point on a line
 («CQ = 1/3·CA»), where the two letters are a direction rather than a name.
 
 Once a step of the solution is on screen, the token of a task field carries the accent its
 own object carries in the drawing — the first object blue, the second violet, the answer
 crimson. `taskFieldAccent` (`src/tasks/statement.ts`) declares one colour per field of each
 task, because the colour belongs to the object and not to the field's place in the list:
-«расстояние от точки до плоскости» draws the plane blue and the point violet. The
+“distance from a point to a plane” draws the plane blue and the point violet. The
 declaration is pinned to the solvers themselves (`src/tasks/statementAccent.test.ts`): every
 kind of task is solved, the cues showing each field's object are found by their geometry, and
-a field drawn in more than one colour — the triangle of «площадь треугольника» is blue while
+a field drawn in more than one colour — the triangle of “area of the triangle” is blue while
 its sides are multiplied and crimson once it is the answer — is given no accent at all.
 `aux` and `focus` are not accents: one is the muted background of a step, the other belongs
 to the pointer. The accent lives exactly as long as the drawing it promises — `state.solved`
@@ -2960,11 +3019,11 @@ a different one was being solved for. The remove button is decided by
 `statementNodeRemoval` (`src/app/statementTokens.ts`) based on the field's value, not on its
 label: for a field with a value it clears the field, for an empty one it removes the mention
 from the text. The field remains a task field; `taskFieldsMissingFromStatement` shows such a
-mismatch in «Данные задачи», and `mention-task-field` restores the mention in one step. The
-statement also counts a field as named when the text names the chosen object itself — «Дан
-цилиндр OO₁ … постройте сечение плоскостью MNK» disagrees with nothing.
+mismatch in “Problem data”, and `mention-task-field` restores the mention in one step. The
+statement also counts a field as named when the text names the chosen object itself — “Given
+cylinder OO₁ … construct the section by plane MNK” disagrees with nothing.
 
-In linked-statement mode, the «Данные задачи» block collapses once the text already names
+In linked-statement mode, the “Problem data” block collapses once the text already names
 every field: repeated rows would add no actions. Any unnamed field leaves the block open and
 does not let a mismatch be hidden. In plain text the block never collapses, because there is
 nowhere for fields to sit inside the line. The heading and wrapping actions occupy their
@@ -3076,8 +3135,8 @@ and sends no request in the offline build. It stays silent in a browser that rep
 belongs to the operator, whose own checks would otherwise be a large share of a small
 audience. A failed report is
 ignored, so neither local work nor sharing waits for analytics. The teacher is told what is
-collected in built-in help, as the «Какие данные собирает площадка» entry of «Сохранить и
-показать», beside the one about files, links and the account; a change to what is
+collected in built-in help, as the “What data the platform collects” entry of “Save and show”,
+beside the one about files, links and the account; a change to what is
 collected changes that entry and `public/legal/privacy.html` with it.
 
 `POST /api/telemetry` checks the platform origin and increments one `(UTC day, event)` row
@@ -3123,8 +3182,8 @@ question is answered once per browser and account.
 The list decides its order when it is built, not while it is on screen. Marking a card
 changes its star at once and its place only at the next opening, so the row a teacher was
 about to read does not move under their hand; within the marked group the newest mark
-leads. Marks obey the search and the filters instead of overriding them — «Только
-избранные» stands beside figure, method and level, and one reset clears them together
+leads. Marks obey the search and the filters instead of overriding them — “Favorites only” stands
+beside figure, method and level, and one reset clears them together
 (the collection choice below is a destination, not one of these filters, so it survives
 a reset, the way the built-in/community source already did).
 
@@ -3132,7 +3191,7 @@ Every built-in task also carries a `collection` code — `core` for the base tas
 `supplement-1` and further ones for a themed addition — read at display time from
 `LIBRARY_COLLECTIONS` (`src/tasks/catalogMetadata.ts`), the same table shape as levels and
 figures (D-021: the document holds a code, and a label is chosen where it is shown). The
-taskbook window's left rail lists «Все задачи», the core collection, and every further
+taskbook window's left rail lists “All problems”, the core collection, and every further
 collection that actually holds a task, each with a live count over the current search and
 filters; a collection nothing has been added to yet stays off the rail. Below about 1100 px
 of the dialog's own width the rail becomes a row of tabs above the filters instead of a
@@ -3220,7 +3279,7 @@ mixed product.
 availability. App memoizes one `SolveInput` containing the structured fields, resolved
 points, faces, bodies and original `Scene`; the same input serves availability and the
 chosen solver. Legacy round-solid solvers keep the `coordinate` document code but display
-«По формулам тела» through the same context-aware registry; their formulas do not become a
+“Solid formulas” through the same context-aware registry; their formulas do not become a
 new vector argument. Labels and availability are never inferred from a library title or prose.
 A task-book entry states the argument it opens with and the ones it advertises (`method`,
 `methods` in `src/tasks/library.ts`); the older per-id allow-list beside them is only the
@@ -3239,7 +3298,7 @@ solution argues in one plane of the figure — a face, a diagonal section, or a 
 through an edge and the midpoint of the opposite edge — with the lemmas of `planarRatio.ts`
 (`meetingRatioSchool.ts` reads the task's points into them and refuses what it cannot). Two
 parallel segments on lines a construction built — PQ ∥ CM, Q found on a line BL by the parallel
-through P (§8 пр. 5) — are projected along Q's line onto a face that holds the other segment
+through P (§8, example 5) — are projected along Q's line onto a face that holds the other segment
 (`projectionRatioSchool.ts`, a `projection` route per such face): Q goes to the end of its line
 on the face, a vertex off the face by Thales in a face through the direction, a point of an edge
 with its share, and PQ to an equal parallel segment. The ratio on the face is planar; when its
@@ -3248,10 +3307,11 @@ sum as the textbook's equation in x = the image and y = the second segment. The
 mutual position of two lines has both: the coordinate solution reads the verdict from
 `lineMeeting.ts`, and the geometric one (`linesPositionSchool.ts`) decides the same verdict
 exactly and then proves it with the engine of the parallelism proofs (`parallelProof.ts`) —
-the parallel chain plus «не совпадают», the skew criterion, two points of one line on the
+the parallel chain plus “do not coincide”, the skew criterion, two points of one line on the
 other for coincident lines, and for intersecting lines a face or a diagonal section that holds
 both and a common point (a point of the task, or the middle of the two diagonals of a
-parallelogram). A pair those criteria do not reach is refused and names the coordinate method. Some answers are words — «Прямые AB и CC₁ скрещиваются» — and KaTeX has no Cyrillic,
+parallelogram). A pair those criteria do not reach is refused and names the coordinate method.
+Some answers are words — “Lines AB and CC₁ are skew” — and KaTeX has no Cyrillic,
 so `Solution.answerText` carries the sentence and `answerTex` the facts that decide it: the
 parallelism, the mixed product, the common point and its place on the segment. The words
 follow the answer's disclosure (D-024, D-059) and are never stored; `answerKey` compares
@@ -3263,35 +3323,40 @@ names it with the first free of K, L, M, N, P, Q, T, X (`freshPointName`), and a
 finds a point says so in the step's `defines`. A point that cannot be written exactly is
 refused (D-069).
 
-«Вид сечения» asks for the name of the polygon a plane cuts out of a polyhedron. It is the
+“Shape of the section” asks for the name of the polygon a plane cuts out of a polyhedron. It is the
 same section as the area task's — the shared prefix in `figureSectionHead` (given points, the
-plane step, the exact crossing, «Вершины сечения»), whose printed output is pinned by a
+plane step, the exact crossing, “Section vertices”), whose printed output is pinned by a
 snapshot — followed by two steps written in `src/solve/sectionKind.ts`: the side vectors with
 their squared lengths, and the facts that decide the name. The name comes from the exact
 classifier `classifyPolygon` (`src/geometry/polygonKind.ts`): the most specific name wins
-(«равнобедренный прямоугольный треугольник» before «равнобедренный треугольник», «квадрат»
-before «ромб»), «разносторонний треугольник» is a triangle with no equal sides and no right
-angle, a kite is only «четырёхугольник» (not in the school programme), and a regular polygon
+(“isosceles right triangle” before “isosceles triangle”, “square”
+before “rhombus”), “scalene triangle” is a triangle with no equal sides and no right
+angle, a kite is only “quadrilateral” (not in the school programme), and a regular polygon
 of five or more sides is named by its count. `answerText` is the sentence, `answerTex` the
 certificate — `KL\parallel MN,\ LM=NK` for an isosceles trapezoid, the polygon's own name
 where nothing but the name is true. A plane that only touches the polyhedron has no
 polygon: one gate before the method dispatch refuses it for every argument and names the
 vertex or edge. The trace method builds the same section by its construction and reads the
-kind from the exact vertex coordinates, the same metric part its area has. The geometric
-argument refuses: parallelism, equality and perpendicularity of the sides are not derived
-from the condition, and the section is not built by the school proof. The section on the
-drawing can be built from this task exactly as from the area task (`isSectionTask`).
+kind from the exact vertex coordinates, the same metric part its area has; its method
+description discloses that coordinate transition for both area and classification. The
+geometric method first proves the section construction, then `syntheticSectionKind.ts`
+proves a square, rectangle, equilateral triangle or regular hexagon through homothety,
+translation, midlines, independently derived lengths and the converse Pythagorean theorem. The exact
+classifier selects and certifies the candidate; it does not supply the displayed proof.
+Other shapes or unsupported premises return a refusal. Classification does not require
+computing an area. The section on the drawing can be built from this task exactly as from
+the area task (`isSectionTask`).
 
-**A construction task's answer is the constructed object** (group «Построения»). «Построить
-сечение» asks for the section itself: both methods print the same sentence and certificate —
-«Сечение ABKL — четырёхугольник», `ABKL` — from the polygon's exact vertices (`constructedSection`),
+**A construction task's answer is the constructed object** (group “Constructions”). “Construct
+section” asks for the section itself: both methods print the same sentence and certificate —
+“Section ABKL is a quadrilateral”, `ABKL` — from the polygon's exact vertices (`constructedSection`),
 the coordinate method as the section of the area task without a measurement, the trace method as
-its construction ending in «Вершины сечения»; it shares the gate of «Вид сечения» and is a
-section task. «Построить параллельные сечения через две прямые» takes two lines (`l1`, `l2`),
+its construction ending in “Section vertices”; it shares the gate of “Shape of the section” and is a
+section task. “Construct parallel sections through two lines” takes two lines (`l1`, `l2`),
 reads the plane through each parallel to the other with `givenPlane` (the same reading a plane
-field of the same construction gets, D-097) and answers «Сечения ACD₁ и A₁BC₁ лежат в параллельных
-плоскостях»: the coordinate argument is two plane steps with their normals `n_1`, `n_2`, two
-polygons and the step «Плоскости параллельны» (proportional normals, a point of the second plane
+field of the same construction gets, D-097) and answers “Sections ACD₁ and A₁BC₁ lie in parallel
+planes”: the coordinate argument is two plane steps with their normals `n_1`, `n_2`, two
+polygons and the step “The planes are parallel” (proportional normals, a point of the second plane
 outside the first); the trace argument builds each section by `traceConstruction`, whose premises
 hold the parallel from the start, the second one's step ids prefixed `beta-` and its letters
 chosen after the first's. Lines that are not skew, no polyhedron, and a plane that misses or only
@@ -3299,14 +3364,16 @@ touches the figure are refused once, before any method, in the sentences of the 
 (`parallelSectionsGate`, `NOT_SKEW_PAIR`; D-072). The geometric method refuses: it derives
 lengths and angles, and the school side of a construction is the trace method. Nothing is built
 when the answer is revealed — the sections are cues and appear on the drawing only through the
-press «Построить сечения на чертеже» in «Данные задачи» (`planTaskConstruction`, the action
+press “Construct sections in the drawing” in “Problem data” (`planTaskConstruction`, the action
 `add-construction-from-task`): one history step, refused for a pair already there, with the drawing
 action's own reasons under the disabled button.
 
-«Построить прямую через точку параллельно прямой» and «Построить проекцию точки вдоль прямой» answer the
+“Construct a line through a point parallel to a line” and “Construct the projection of a point in
+a line's direction” answer the
 same way, from the cores of `model/parallelPlans.ts` (`solve/constructionTasks.ts`; a projection task
-projects one point): «Искомая прямая — KM: точка M на ребре BC», «Проекция точки O — точка M в грани …»,
-or «она сама» for a point already in the plane, the places decided from the exact geometry of the figure.
+projects one point): “The required line is KM, with M on edge BC”, “The projection of point O is
+point M in face …”,
+or “itself” for a point already in the plane, the places decided from the exact geometry of the figure.
 The coordinate argument lists the given points, finds each end or the image in a `derive-` step of the
 point (a copy of the point carrying its definition, D-091) and closes with the proportional vectors. The
 trace argument (`constructionTraces.ts`) is the textbook's construction in an auxiliary plane through the
@@ -3321,7 +3388,7 @@ projection is the trace, and the parallel meets it in the image. It refuses, nam
 method, where the plane of projection is not a face of the figure, the point is on the direction line,
 the auxiliary section cannot be built by traces, or the auxiliary plane has no trace on the face.
 
-«Вид многогранника» names a convex polyhedron — the figure or a polyhedron on chosen points — from
+“Type of polyhedron” names a convex polyhedron — the figure or a polyhedron on chosen points — from
 the exact coordinates of its vertices; the geometric method also names a polyhedron on points
 (below). The name comes
 from the exact classifier `classifyPolyhedron` (`src/geometry/polyhedronKind.ts`): equal lengths
@@ -3334,11 +3401,12 @@ parallelograms between them, right when the translation is perpendicular to the 
 when it is right over a regular polygon, with the parallelepipeds ranked cube, regular prism (a
 square base), rectangular, right, general; an octahedron has six vertices, eight triangular faces
 and four edges at every vertex, regular when all twelve edges are equal; anything else is
-«многогранник с N вершинами и F гранями». The solution (`src/solve/polyhedronKind.ts`) is the
-coordinates, «Грани многогранника» (the faces of the hull) and «Признаки вида», the facts the
+“polyhedron with N vertices and F faces”. The solution (`src/solve/polyhedronKind.ts`) is the
+coordinates, “Faces of the polyhedron” (the faces of the hull) and “Classification criteria”, the
+facts the
 classifier used: equal squared edges, the translation chain
 `\overrightarrow{AA_1}=\overrightarrow{BB_1}=…`, the zero scalar products of a right prism. The
-sentence is `answerText` («Многогранник MNKPQR — правильный октаэдр»), the certificate is
+sentence is `answerText` (“Polyhedron MNKPQR is a regular octahedron”), the certificate is
 `answerTex`, and the vertices' name stands where nothing but the name is true. Both methods take
 the vertex order, the name and the answer from one helper (`namedPolyhedronKind`), so their
 answers agree word for word.
@@ -3369,21 +3437,21 @@ helper above (`midlineSegment`); the proof is built with `SchoolProof`'s `genera
 general templates and seeds no lengths, so the pattern states the few it needs. Any other question on these
 bodies keeps its refusal.
 
-«Отношение, в котором плоскость делит отрезок» and «Длина отрезка до точки пересечения с
-плоскостью» are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
+“Ratio in which a plane divides a segment” and “Length from an endpoint to the intersection with a
+plane” are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
 not one kind with a form field: the solver reads only the kind and the structured fields
 (D-012), and everything that differs between the questions — the dimension of the answer, which
-configurations are refused, the statement clause, whether «Другие числа» applies — is per
+configurations are refused, the statement clause, whether “Different values” applies — is per
 kind. The plane field is the section's (`planeDefinitions`, three points or a construction by
 parallelism); the segment is two single-point fields, `from` and `to`, so that the clause can
-say «считая от точки {from}» live. The line of the segment meets the plane at the parameter
+say “measured from point {from}” live. The line of the segment meets the plane at the parameter
 `t = n·(P₀ − A) / n·(B − A)`, exact; the coordinate solution states the plane (the section's
 plane step, named by the plane), the line in parametric form, the linear equation for `t`, and
 ends in `AK : KB = t : (1 − t)` or in `AK = |t|·AB`. What the question presupposes is decided
 once, before any method runs (`segmentPlaneGate` in `solve`), so every method sees only an
 answerable configuration: coinciding ends, a line parallel to the plane, and a segment lying in
 it are refused by both kinds; a plane through an end or meeting the line outside the segment is
-refused by the ratio — a plane «делит» only at an inner point, and the refusal points at the
+refused by the ratio — a plane “divides” only at an inner point, and the refusal points at the
 length question — and answered by the length, whose note says where the point lies; an
 intersection that cannot be written exactly is refused (D-069). The meeting point is named as
 the scene names it, or by the next free letter. Steps that draw the segment are looked at with
@@ -3394,33 +3462,34 @@ point, which is not drawn before the step that finds it. The geometric argument
 planes):
 - `plane`: the segment lies in a face or a diagonal section; the trace of the plane there comes
   from `tracesOnPlane` (the trace method's own steps, printed as they are), one route per way the
-  trace method reaches it (`via` names the other sections it draws through, as §7 пр. 5 does
+  trace method reaches it (`via` names the other sections it draws through, as §7, example 5 does
   through ABC₁D₁ to a point beyond B), and the ratio from `planarRatio.ts`. Two routes whose
   similarity steps coincide are one argument, and only the cheaper is listed.
 - `projection` (§8, M2): onto a face along a line of α or a line α is parallel to, whether or not
   the segment lies in a plane of the figure. Each end's image is built in a face or section
   through it that holds a known parallel, or, across two parallel faces, by triangles with
-  parallel sides (§9 пр. 4's «замощение»); an image at a vertex of the figure moved by one edge is
+  parallel sides (§9, example 4's “tiling”); an image at a vertex of the figure moved by one edge is
   drawn with a dashed copy of the figure, a cue and never a document object. The trace on the
   face is the trace method's or passes through the images of α's own points; the planar ratio of
   the images is carried back, since projection keeps ratios on a line. Per face the cheapest
   direction is kept, and only the projections of least cost are offered.
-- `parallel-plane` (§10 пр. 1): for α through a line parallel to a skew line, the plane through
+- `parallel-plane` (§10, exercise 1): for α through a line parallel to a skew line, the plane through
   that line parallel to α, its traces, and α's trace parallel to it.
 
 The length is the ratio's share of the segment. Without a route the method refuses in words that
 say what is missing, and the exact meeting certifies every printed ratio (D-069, D-091).
 
-Proof tasks — «Доказать: прямые параллельны», «…прямая параллельна плоскости», «…плоскости
-параллельны», «…прямые скрещиваются», «…три отрезка пересекаются в одной точке» — are five
-kinds of their own group «Доказательства», one per claim, because the slots differ per claim
+Proof tasks — “Prove that the lines are parallel”, “…the line is parallel to the plane”, “…the
+planes are parallel”, “…the lines are skew”, “…three segments intersect at a single point” — are
+five
+kinds of their own group “Proofs”, one per claim, because the slots differ per claim
 (a line and a plane; two planes; three segments) and a kind's slots are static (D-012). The
 claim is decided once, exactly, before any method runs (`claims.ts`, `claimRefusal` behind the
 gate in `solve`, beside `segmentPlaneGate`): lines by `relateLines`, a line against a plane by
 `segmentMeetsPlane`, planes by `planeOfSlot` (every plane form, D-097), three segments by the
 common point of the first two and its parameter on each. A false or degenerate claim is refused
 at authoring time, as every method's reason, in the sentence that says what is true instead
-(«прямая MN пересекает плоскость α в точке K»); «parallel» never includes «lies in», and
+(“line MN intersects plane α at point K”); «parallel» never includes «lies in», and
 segments meet only at a point strictly inside each. Every method therefore sees a true claim and
 nothing is «disproved» as an answer. The coordinate proof (`proofSolvers.ts`) exhibits the
 certificate: the factor `k` with `CD = k·AB` and a point off the line, `n·a = 0` and a point off
@@ -3471,19 +3540,25 @@ and formula. A task point at the meeting is that point only by its definition as
 two of the segments; defined otherwise (a face centre where three medians of the face meet) it is
 refused, as is every configuration the two arguments do not reach.
 
-A point the scene defines as an intersection is found inside the coordinate solution rather
-than listed with the given ones (`src/solve/constructedPoints.ts`): a `cross-plane` without
-`shift` (any plane form, the line through two points or along a given direction) and a
-`cross-lines`. The opening `coords` step lists the given points and every point the derivation
-stands on, in dependency order; then one step `derive-<id>` per constructed point writes the
-line and the plane or second line (`planeMeetingLines`, `meetingLines` — the same derivation
-the plane-and-segment and the mutual-position questions print), and a point defined through
-another is derived after it. Listing such a point as given would present the result of an
-intersection as data, which is often the very content of the problem. Everything else stays
-listed as given, as before: a moved section's corner, a foot, a reflection, a centre — a limit
-of the pass, not a claim that those are conditions. A point whose derivation does not
-reproduce its resolved position is listed as given too. The school and trace methods are
-untouched; a solution without such a point opens exactly as it always did.
+Coordinate explanations introduce a rectangular frame from the verified template geometry
+(`templateCoordinates.ts`), then derive the coordinates actually needed by the task.
+Template premises are used only while rebuilding the template reproduces its current
+vertices. A manually changed figure therefore cannot inherit an obsolete dimension.
+`constructedPoints.ts` orders dependent coordinates after their premises: intersections,
+midpoints, ratios, affine face positions, supported centres, perpendicular feet and
+reflections carry their coordinate derivations. Points on round bodies use
+`roundPointCoordinates.ts` to derive positions from radius, angular or surface parameters,
+and the body's exact frame. These derivations retain translations and axis orientation;
+the printed coordinates are checked against the resolved point. Authored coordinates remain givens.
+Unsupported definitions are not relabelled as one of these derivations.
+
+`sectionCoordinates.ts` shares the coordinate intersection argument between ordinary
+section solutions and the measurement/classification stage following a trace construction.
+It distinguishes vertices in the plane, entire edges in the plane and crossings inside an
+edge. Each crossing is obtained by substituting the edge parameter into the plane equation;
+the resulting parameter establishes that the point lies on the segment. Polygon area
+steps separate the triangle products, their sum and the final norm, with the drawing cues
+of the piece each step measures.
 
 School-method generators build a justified chain from those premises. Coordinate arithmetic
 may certify constructions and compare exact answers internally, but a displayed geometric
@@ -3500,7 +3575,7 @@ divided the volume back into `d = 2√6` — the answer on screen three steps be
 claims to find it, under a sentence saying it was found independently. `volume()` therefore
 reports the height its measurement rested on (`supportingHeightSq`), and the distance
 through a volume refuses by name when that height equals the answer, pointing at the
-geometric argument the way the octahedron's volume already does (D-069). A zero distance is
+geometric argument (D-069). A zero distance is
 excluded: the point lies in the plane, both heights are zero because the figure is flat
 there, and showing that is the whole of what the method has to say. The rule reads the
 derivation rather than the number: a volume resting on a vertical the figure states — a
@@ -3527,7 +3602,8 @@ the angle between the lines is never derived, because the conclusion does not re
 degenerate tetrahedron says that its fourth vertex lies in the plane of the other three;
 `V = ⅓·S_{CBD}·AA = ⅓·8·0 = 0` measured a height whose two ends are one point.
 
-Over skew lines the volume method states `6V = AB·CD·d·sinφ` as a chain of steps rather than
+Both distance arguments first explain why changing the base recovers the requested height,
+before introducing measurements or auxiliary points. Over skew lines the volume method states `6V = AB·CD·d·sinφ` as a chain of steps rather than
 as one sentence about a construction nobody drew. The second line is carried to a vertex of
 the first, so `AK ∥ CD` and `AK = CD` make `AKDC` a parallelogram and `KD ∥ AC`: the apexes
 `K` and `D` stand at one height over the base `ABC`, and the tetrahedron `ABCK` carries the
@@ -3574,16 +3650,18 @@ The coordinate section argument takes its plane equation from the plane field's 
 the two parallel directions a plane given by parallelism names, or the normal of the plane it
 is parallel to, drawn through the field's first point. Its plane cue carries the section
 polygon as the sheet when there is one, since such a plane has no three corners of its own.
-The geometric method refuses these planes with its reason (D-091): its argument proves each
-new corner coplanar with three given points through ratios on edges, and a premise «α ∥ SC»
-needs a different corner derivation; the trace method is the school construction for them.
+For classification with a plane given by parallelism, the geometric method requires a proved
+trace construction and school derivations of every new corner’s edge ratio (D-091). If those
+premises cannot be established it refuses the operation. The geometric area method still
+requires a plane through three points; the trace method handles other plane definitions
+with coordinate measurement. The coordinate result alone never supplies a school premise.
 
 The note is also bounded, by `NOTE_BUDGET` beside `SolutionStep.note`. The explanation
 column is about 309 px wide on a phone, so a sentence is what fits under a screen of
 formulas and a five-sentence paragraph is a screen of prose above one line of algebra.
-What comes out under that bound is the step's own formulas said again in words — «считаем
-его определителем третьего порядка» over the determinant, «векторное произведение
-обозначено w, выбираем нормаль n, умножив его на коэффициент» over `w⃗ = …` and
+What comes out under that bound is the step's own formulas said again in words — “compute it as a
+third-order determinant” over the determinant, “the cross product is denoted w, we choose the
+normal n by multiplying it by a coefficient” over `w⃗ = …` and
 `n⃗ = ¼·w⃗` — never the mathematics, and never the reason a reduction or a substitution is
 allowed. `src/solve/skewVolume.test.ts` holds the volume method's decomposition to the
 same number.
@@ -3641,21 +3719,22 @@ storage order. Reused perpendicular feet carry both their length derivation and 
 independent position identity needed to identify the same foot in another triangle.
 
 A length the figure's own definition gives enters the proof as a step of its own, titled by
-what it measures — «Сторона основания», «Боковое ребро», «Диагональ грани», «Высота
-пирамиды» — beside a language-independent group code. A base diagonal is named by the
+what it measures — “Base side length”, “Lateral edge length”, “Face diagonal”, “Height of the
+pyramid” — beside a language-independent group code. A base diagonal is named by the
 vertices it skips, because an eight- or twelve-sided base has several classes of them. These
-steps are seeded lazily, each arriving where the reasoning first needs it, so one argument
-can state the same kind of dimension at four separate points; `compactSchoolSteps`
-(`src/solve/school.ts`) keeps one step per code, in the place of its first use and under its
-identifier, taking the plural title once it holds more than one segment. Equal lengths are
-then written as a single chain, grouped by value, four names to a line. In presentation mode
-the step counter is the class's only navigation, so no two steps of one solution measure the
-same thing under the same title. A perpendicular the figure's own definition gives states
-its length in the same line as the right angle, and the seeded dimension behind it is then
-not a step of its own; a derived length keeps its derivation.
+steps are seeded lazily, each arriving where the reasoning first needs it. A step's
+`dependsOn` records the prerequisite steps independently of its prose and formulas.
+`compactSchoolSteps` (`src/solve/school.ts`) combines one kind of computation at a time,
+remaps dependencies and retains separate groups when merging would create a cycle.
+Different dimension values do not become one long block of unrelated calculations.
+The completed argument is ordered after deduplication so prerequisites and point
+definitions precede their uses. Equal segments share a representative computation and a
+chain of equal lengths, while each step retains the cues of the segments it explains.
+A perpendicular given by the figure states its length with the right angle; a derived
+length keeps its derivation.
 
 The same rule governs every step, not only the dimensions. A step that measures one polygon
-names it — «Площадь прямоугольника ABB₁A₁», «Площадь треугольника BDA₁ по формуле Герона» —
+names it — “Area of rectangle ABB₁A₁”, “Area of triangle BDA₁ by Heron's formula” —
 and writes its area as `S_{ABB₁A₁}`, the name the total then adds up; the cosine theorem
 names its triangle and a parallelism given by the figure states the pair it is about. One
 area machinery serves a section, a face and a base, so the caller says which of the three it
@@ -3670,7 +3749,7 @@ object its own result cue highlights. The property is checked over the whole tas
 `src/solve/printedProof.test.ts`.
 
 That generic disambiguator cannot help when the two steps highlight the same object —
-«Коллинеарные лучи — φ» twice, «Точка в плоскости грани — A» twice, where the appended name
+“Collinear rays — φ” twice, “Point in the plane of the face — A” twice, where the appended name
 is the same name — so a title names its own objects instead of leaving it to be appended:
 the rays a collinearity is about, the base a centre is the centre of, the plane a point is
 proved to lie in, the line a right angle stands on, the segment a parallel translation
@@ -3680,15 +3759,16 @@ solution to want the same construction twice and the task book holds few of thos
 
 A step that builds a point says which point it built and what kind of point it is.
 `divisionTitle` (`src/solve/schoolProof.ts`) writes that title once, out of the segment and
-the directed share the division already holds — «Середина отрезка AC₁», «Точка на отрезке
-SB», «Точка на продолжении HM за M» — and a point the statement gives keeps that provenance
-with « по условию». A construction with a name of its own passes it instead: the centre of a
+the directed share the division already holds — “Midpoint of segment AC₁”, “Point on segment SB”,
+“Point on the extension of HM beyond M” — and a point the statement gives keeps that provenance
+with “ as given in the problem”. A construction with a name of its own passes it instead: the
+centre of a
 regular base, the intersection of medians, the point symmetric about a centre, the foot of a
 perpendicular the figure itself defines. Nothing is titled by the machinery that produced
-it: «Вспомогательное построение» stood over every one of them, and in presentation mode,
+it: “Auxiliary construction” stood over every one of them, and in presentation mode,
 where the step counter is the class's only navigation, three steps of one construction then
 read alike. A theorem is named by what the class has been taught — the length of a segment
-from a vertex to a point of a line is «Длина A₁K через теорему косинусов», with Stewart's
+from a vertex to a point of a line is “Length A₁K by the law of cosines”, with Stewart's
 name left inside the explanation, because the theorem is not in the grade 10-11 programme.
 
 A point is defined before the class first reads its name. Premises enter lazily, so the step
@@ -3703,27 +3783,17 @@ the directed share states where the foot is, the centre of symmetry states that 
 the diagonal — that step becomes the definition and the bare construction step is dropped
 rather than repeated under a second title.
 
-A trace of the section continues the way it is drawn at the board. A new corner enters the
-polygon through a parallel of a line already in it, and that parallel is taken from the
-figure: first from its own definition, where two lateral edges of a prism are parallel
-because a prism is what it is (`nativeParallel`), and otherwise from a pair of parallel
-faces, because two parallel planes cut by a third meet it in two parallel lines, so opposite
-bases and — on a prism with an even base — opposite side faces hand the parallelism over in
-one step (`parallelByFaces`, `src/solve/school.ts`). The shorter sentence wins and the
-definition wins a tie: deriving `DD₁ ∥ AA₁` from the two side faces those edges happen to
-lie in is a longer way to say what the figure states outright, and on a box it costs a
-plane-membership step first. Only the pairs that claim parallelism carry the side faces; a
-caller measuring the distance between two parallel planes takes it along the segment
-joining corresponding vertices, and between two opposite side faces of a hexagonal prism
-that segment is the long diagonal `AD = 4` while the planes are `2√3` apart.
-Underneath both lies the metric route — the median-length formula for every segment from a
-vertex to a constructed point, the cosine rule over them, and a collinearity read off the
-resulting angle — which is what a section of a hexagonal prism spends most of its steps on
-when neither shortcut applies. The corner is still *found* and then proved to lie on the
-trace, rather than being defined as the intersection of the trace with the edge; defining it
-that way is what would bring the longest sections down to the length a board writes them at.
+A geometric section searches the available elementary witnesses before falling back to a
+metric proof of parallelism. Figure-defined parallels, line membership, midlines and the
+shared parallelism engine provide complete school arguments for the new corners. Candidate
+cost counts the new proof steps, rather than accepting the first numerically suitable pair.
+Coordinates certify the candidate; membership in the cutting plane must still follow from
+the premises. The area may use a proved rectangular part and the remaining triangles when
+that decomposition avoids unnecessary diagonal lengths. Metric fallback remains bounded
+and refuses a construction it cannot justify.
 
-«Метод следов» (`src/solve/traces.ts`, code `traces`) is that shorter construction, kept
+
+“Trace method” (`src/solve/traces.ts`, code `traces`) is that shorter construction, kept
 apart from the geometric argument because it proves nothing metric: it is the school
 method of building a section, and its steps are the drawing. It reads the plane field
 through `planeOfSlot`, so a plane given by parallelism (D-097) is argued from its own
@@ -3755,17 +3825,17 @@ and a parallel from a plane known earlier; a
 vertex of the figure on a known trace counts for every face at that vertex), then walks
 the section's sides in their cyclic order, both ways round, and shows the shorter walk —
 between equal ones, the walk that draws fewer faces out of turn. A face is drawn from two
-points already on the board when it has them («След на грани …»), otherwise from one
-point and a parallel («След на грани … параллелен …»), and only otherwise from a point
-that an edge has to be continued to outside the figure («Продолжаем ребро …»); so a
+points already on the board when it has them (“Trace on face …”), otherwise from one
+point and a parallel (“The trace on face … is parallel to …”), and only otherwise from a point
+that an edge has to be continued to outside the figure (“Extend edge …”); so a
 parallel replaces exactly the auxiliary points it saves, and a corner that a given point
 and a premise draw on a neighbouring face is taken before an edge is continued, which is
-how both parallels of «через K и L ∥ SC» come before the side between their ends. A
+how both parallels of “through K and L ∥ SC” come before the side between their ends. A
 premise also draws a trace on the plane of a face the section does not cross — through
-A₁ parallel to AD₁ the plane meets the plane of AA₁D₁D beyond the face — titled «След на
-плоскости грани …» and named by its meeting with the line of the edge the neighbour
+A₁ parallel to AD₁ the plane meets the plane of AA₁D₁D beyond the face — titled “Trace on the
+plane of face …” and named by its meeting with the line of the edge the neighbour
 needs. A continuation is marked in the step that drew the trace it reaches — one more
-formula, «Продолжим AB до пересечения со следом — точка X.», the dashed continuation and
+formula, “Extend AB to meet the trace at point X.”, the dashed continuation and
 the point — the way the board marks every meeting of a line it has drawn, as long as that
 step keeps its sentence within the reading budget and holds at most two such points;
 otherwise it remains a step of its own. Walks are compared by their length after
@@ -3782,11 +3852,11 @@ figure edges or face diagonals, a given point stands in it as a corner or on a s
 and its trace comes from two known points or from one point and a premise lying in it or
 parallel by definition to one of its sides — never from a parallel carried across the
 figure, since it is no side of the section. Points travel along the shared lines both ways:
-a face trace that meets a face diagonal gives the section a point («След … пересекает …»),
+a face trace that meets a face diagonal gives the section a point (“The trace … intersects …”),
 and the section's trace, cut on its sides inside the section and on the line a face needs
 beyond it, gives the faces points on their edges and diagonals. The section's step
-(«След на диагональном сечении BDD₁B₁ параллелен BD₁») opens with the catalogue's reason,
-split into a step «Диагональное сечение …» of its own when one sentence would be too long.
+(“The trace on diagonal section BDD₁B₁ is parallel to BD₁”) opens with the catalogue's reason,
+split into a step “Diagonal section …” of its own when one sentence would be too long.
 Each way through is a route (`routes.ts`): faces only, each single section, and two
 sections only where neither faces nor one section reach. A route counts only if its walk
 used every section it names, and it prices its steps by §4.2 kind — a trace 1, a section 2
@@ -3844,7 +3914,7 @@ edges of a cube or a rectangular box out of one vertex and any line of the face 
 edge does not lie in, a right prism's lateral edge against every line of the base plane, and
 the square base of a regular quadrilateral prism or pyramid. Test and reason are decided
 together, so the two cannot disagree, and the answer reads the same wherever it is asked
-from — as a step of its own, «BA ⊥ BB₁ по определению фигуры», where the right angle is a
+from — as a step of its own, “BA ⊥ BB₁ by the definition of the figure”, where the right angle is a
 premise, and as the opening sentence of a step that measures with it. Every caller asks
 before it would need a metric route to the same fact: `footLine` asks before deriving the
 second distance, so the face or space diagonal that the converse Pythagorean theorem would
@@ -3865,8 +3935,8 @@ right angle at the end of a line through the converse Pythagorean theorem, and t
 a vertex of a triangle whose other vertex carries a right angle is written as the ratio of
 two of its sides — «cos φ = OH/SH» over the linear angle of a dihedral angle at the base of
 a regular pyramid, where the cosine rule used to restate `SO ⊥ (ABC)` through a height
-derived for that one purpose. The shape of the printed line follows «Угол прямой с её
-проекцией»: the substitution stands unless one of the two lengths is a fraction of its own,
+derived for that one purpose. The shape of the printed line follows “Angle between a line and its
+projection”: the substitution stands unless one of the two lengths is a fraction of its own,
 which would stack one bar over another, or unless it already coincides with the answer.
 `src/solve/school.test.ts` sweeps the corpus for both halves — no metric right-angle step on
 a pair the premise accepts, and no cosine rule on a triangle whose other vertex the figure
@@ -3887,7 +3957,7 @@ A whole face the definition gives is handed over the same way, by
 `SchoolProof.templateRectangleNote`: a face of a cube or a rectangular box, the square base
 of a regular quadrilateral prism or pyramid, and a lateral face of a right prism are
 rectangles because of what the figure is, and `quadrilateralArea` asks that before anything
-else. One premise step — «ABB₁A₁ — прямоугольник по определению фигуры» — then stands in
+else. One premise step — “ABB₁A₁ is a rectangle by the definition of the figure” — then stands in
 place of the chain that used to assemble the same face out of proved parallelism, a matching
 second pair of sides and a proved corner. Exactly those four cases: a diagonal section, a
 base of three, six, eight or twelve sides and every constructed quadrilateral fall through
@@ -3895,7 +3965,7 @@ to the parallelogram and trapezoid branches, where `nativeParallel` and the equa
 sides are the actual argument rather than a detour around a premise.
 
 A quadrilateral of four equal sides with that right angle is named a square and its area is
-written `S = AB²`; «Площадь прямоугольника» stays with the rectangle that is not one. A
+written `S = AB²`; “Area of a rectangle” stays with the rectangle that is not one. A
 triangle with two equal sides goes through the median to the base, which is its altitude:
 `h² = a² − b²/4` and `S = bh/2`, two lines naming the side taken as the base. Heron's
 formula is what is left for a triangle with no two equal sides, and a lateral face of a
@@ -3971,7 +4041,7 @@ angle relation are explicit. Angle steps and final cues use those same rays and 
 constructed vertices. Formula rendering and cue labels are verified alongside exact
 answers; disclosure state controls the complete cue set, including auxiliary labels.
 
-The authoring «Решить» row sticks to the bottom of the task section within its scroll
+The authoring “Solve” row sticks to the bottom of the task section within its scroll
 container. Long statements and method comparisons cannot push the primary action out
 of view; the row retains its own layout space so every field remains reachable by scrolling.
 
@@ -3983,22 +4053,22 @@ row itself, which a narrow column wraps onto a second line. Only growth scrolls 
 column: a recomputed solution carries the same progress over and must not move the page
 under a teacher who is reading. Places in the row belong to roles, not to whichever button
 exists at the moment: the reveal action on the left, the jump to the whole solution on the
-right («Показать все шаги» while something is still closed, «Свернуть шаги» once
+right (“Show all steps” while something is still closed, “Collapse steps” once
 everything is open). With everything open the left place holds a caption instead of a
 button, so the press a teacher repeats cannot land on collapsing the lesson.
 
 `TaskPanel` has one method choice (`MethodChooser`) both during preparation and in the
-presentation drawer. While the task is prepared it stands open: the «Метод решения» list, the
-chosen method's description, and a «Сравнить методы» disclosure. Once the task is solved, and
-in presentation, it is one line — «Метод · <name> [Сменить ▾]» — because the method is chosen
-at preparation and changed rarely, and the line is what the class reads; «Сменить ▾» (a full-size
-button) opens the same list and the comparison in place, and «Готово» folds it again. The
+presentation drawer. While the task is prepared it stands open: the “Solution method” list, the
+chosen method's description, and a “Compare methods” disclosure. Once the task is solved, and
+in presentation, it is one line — “Method <name> [Change ▾]” — because the method is chosen
+at preparation and changed rarely, and the line is what the class reads; “Change ▾” (a full-size
+button) opens the same list and the comparison in place, and “Done” folds it again. The
 folded body is not in the tree. The body is a column of blocks: the method list, then, when
-the solved task has two or more routes (`Solution.routes`), a second native list «Ход решения»
-(40 px, best route first, the default marked « — по умолчанию», one hint line that the answer is
+the solved task has two or more routes (`Solution.routes`), a second native list “Solution route”
+(40 px, best route first, the default marked “ - by default”, one hint line that the answer is
 the same). The list is not capped — a task has up to seven routes, and a cap would hide a valid
 one — and a single route shows nothing. The route label is built at display time from the
-current point names; the line then reads «Метод · <name> · <route>». The chosen route is
+current point names; the line then reads “Method <name> · <route>”. The chosen route is
 `solutionRoute`, a `RouteCode` over point ids in the document (v19, parsed with the same code
 by the server): absent means the default, and picking the default clears it so that it follows
 the cheapest route after an edit. A route belongs to its method, so a method change clears it;
@@ -4007,13 +4077,13 @@ quiet note beside the list. Like a method change, a route change is saved but is
 step (`PRESENTATION_ACTIONS`) and restarts the reveal; it is available in presentation. A
 `LibraryTask` may pin a route by point names (`route`); opening the task applies it.
 Each text is said once: the chosen method's description under the list, the reason it is
-unavailable in one callout (the comparison says «причина выше»), and the comparison describes
+unavailable in one callout (the comparison says “see the reason above”), and the comparison describes
 the other methods only. A task whose field names a round body is formula-only and shows a
 static method name and description instead — the same kind of task over the polyhedron is
 not; an unsupported saved method exposes an explicit recovery action. The comparison provides
 full-size method buttons for a touch-only comparison without a keyboard or native-select
 automation. An unavailable selection remains visible with its reason and an explicit action
-to choose an available method; «Решить» stays disabled. The teacher can compare arguments by
+to choose an available method; “Solve” stays disabled. The teacher can compare arguments by
 changing the method while retaining the same statement, construction and camera. Every change
 restarts the deliberate reveal flow. A fallback to the default route (`Solution.routeFallback`)
 is a flag of the preparation, never a line of `warnings`, which are shown over the answer in
@@ -4023,7 +4093,7 @@ The text of a solution step stands on the type scale: `--fs-step-title` and `--f
 (the body and secondary steps, so never below the 13 px floor and raised with a coarse
 pointer), the reason in the primary text colour; the presentation adds two points to both.
 
-The statement objects in read mode (after «Решить» and in presentation) are highlights rather
+The statement objects in read mode (after “Solve” and in presentation) are highlights rather
 than the primary action: with a fine pointer they are inline and text-height, with a coarse
 pointer and in the editor they keep the 40 px target.
 
@@ -4041,8 +4111,8 @@ free, inscribed or circumscribed body according to its stored relative definitio
 
 Polyhedron measurements are shared the same way. `src/model/polyhedronMeasures.ts` takes
 the hull's faces and returns the exact volume, the exact area of each face, and their sum;
-`src/model/measures.ts` writes those numbers into the «Фигура» overview card behind the
-same «Показать размеры» disclosure every other object uses, and the solver builds its
+`src/model/measures.ts` writes those numbers into the “Figure” overview card behind the
+same “Show dimensions” disclosure every other object uses, and the solver builds its
 displayed argument from the same result. The volume is a signed triple-product sum over a
 triangle fan of every face, taken about one vertex of the figure. `convexHullFaces` walks
 every contour counter-clockwise as seen from outside, so with the apex on the surface each
@@ -4054,7 +4124,7 @@ regular hexagonal prism is five pieces, not twelve. Faces through the apex contr
 exactly zero and are left out of the listing. A total surface is a sum of `polygonArea`
 values combined by `rootSumValue`, so radicals that do not collapse into one `Rad` still
 add up honestly; equal faces enter that sum as one term with a multiple, which is both how
-a teacher writes 2S_осн + S_бок and what keeps the written total finite when the faces'
+a teacher writes 2S_base + S_lat and what keeps the written total finite when the faces'
 areas are nested roots that cannot be added into a single `Rad`.
 
 An arrow that shows a direction is drawn at a share of the figure, not at the length its
@@ -4119,13 +4189,13 @@ between them while the dimension step directly above it substituted honestly and
 section below it did too. The radius enters as `r²`, the value the model holds and the step
 above introduces (D-003); squaring a radical back out of `r` would be a calculation the
 class has to trust. The dimension step draws what it states: the radius along the meridian
-the axial section and «точка на окружности основания» already use, the height, and — for a
+the axial section and “point on the base circle” already use, the height, and — for a
 cone — the slant, so the right triangle the sentence calls it the hypotenuse of is on the
 screen. A sphere has no meridian to choose (D-083) and its radius goes up its distinguished
-axis. The body stays the crimson answer «Объём тела» promises (`taskFieldAccent`), but only
+axis. The body stays the crimson answer “Solid volume” promises (`taskFieldAccent`), but only
 in the step that measures it; while the lengths are being read it is the ground they are
-read on. The solution's heading names the body — «Площадь полной поверхности конуса с
-вершиной S» — instead of splicing the whole description, sizes included, above every step of
+read on. The solution's heading names the body — “Total surface area of the cone with apex S” —
+instead of splicing the whole description, sizes included, above every step of
 a solution whose statement stands three lines higher.
 
 Four rules govern how a printed number and a printed substitution read.
@@ -4167,7 +4237,7 @@ the polygon has three corners, and the closing step then printed `S_{DBA₁} = 6
 under a sentence about diagonals cutting the figure up — a decomposition that did not
 happen, a sum of one summand, an equality between a number and itself. The triangle's own
 step has measured it under its own name and nothing is left to add. A section whose corners
-are all vertices the plane was given through says so too: «соединяем две найденные точки»
+are all vertices the plane was given through says so too: “join the two points found”
 opened a solution in which nothing had been found, and a sentence naming steps that do not
 exist is worse than none, because the class looks back for them.
 
@@ -4182,8 +4252,8 @@ that argues from the parallelogram afterwards.
 A premise states the one reason that applies to it. `templateRightNote` printed both of its
 sentences together, so a step about two edges out of a vertex carried a sentence about a
 face plane it never used, and a step about a face diagonal opened with a claim about edges
-the diagonal is not one of. A title names its objects for the same reason: «Длина части
-отрезка» and «Объём через известную высоту» stood over steps a solution can hold two of.
+the diagonal is not one of. A title names its objects for the same reason: “Length of a part of
+the segment” and “Volume using the known height” stood over steps a solution can hold two of.
 
 The auxiliary points are numbered by the ones the class actually sees. A name is reserved
 when a point is built and a construction the proof abandons keeps its reservation, so a
@@ -4222,18 +4292,18 @@ rather than listed by hand.
 
 The two measurement task kinds take a `solid` field: the figure, a round body, or a polyhedron
 on chosen points (`SlotSpec.target`; `targetTakes` in `src/solve/types.ts` is the one rule of
-what a body field holds, and every reader of the field goes through it). The section's «что
-сечём» is `figure-or-body` and never takes such an object, and «Вид многогранника» takes the
+what a body field holds, and every reader of the field goes through it). The section's “solid to
+cut” is `figure-or-body` and never takes such an object, and “Type of polyhedron” takes the
 figure or a polyhedron on points. The stored kind codes of the older kinds are unchanged, and a
 field value is `figure`, a round body's id or a polyhedron's id (`isPolyhedronId`); a
 statement names the last as a `polyhedron` reference. Their generated statement names the
 measured object through that field rather than in fixed words, so switching the field on a
 scene that holds both a polyhedron and a round body rewrites the sentence instead of
 leaving it asserting the wrong object. The figure is therefore not named a second time
-before the question: the template's sizes take a sentence of their own — «Дана фигура с
-параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.» — and a figure without
+before the question: the template's sizes take a sentence of their own — “A figure is given with
+parameters edge length = 4. Find the volume of the solid: ABCDA₁B₁C₁D₁.” — and a figure without
 template sizes leaves the question standing alone. A scene with nothing to name at all
-falls back to «Найдите объём тела.» `taskTarget` and `usesBodyFormulas`
+falls back to “Find the volume of the solid.” `taskTarget` and `usesBodyFormulas`
 (`src/solve/types.ts`) resolve that field once for every reader: the solver branch, the
 method label and the formula-only method display (D-091), the library's method filter, the
 statement's accent, and the check for missing round-body givens. An empty field means the
@@ -4241,7 +4311,7 @@ polyhedron.
 
 Over the polyhedron both arguments exist. The geometric one (`solidVolumeSolution` and
 `solidSurfaceSolution` in `src/solve/school.ts`) is what a teacher teaches: V = S·h for a
-prism, V = ⅓S·h for a pyramid, S = 2S_осн + S_бок and S = S_осн + ΣS_бок. Reading the
+prism, V = ⅓S·h for a pyramid, S = 2S_base + S_lat and S = S_base + ΣS_lat. Reading the
 figure is part of that argument rather than a precondition behind it — `readSolid` states
 «two equal parallel bases joined by equal parallel lateral edges» or «a face and one
 vertex off its plane» as a step, and says which face it took as the base and why, because
@@ -4270,21 +4340,15 @@ perpendicular to that face is `⅓·S·h`, the height that edge; a surface is su
 equilateral triangle with proved edges. The results are checked against `measuresOfPolyhedron`.
 Anything else refuses, naming the coordinate method, and so does the volume method.
 
-A regular octahedron is neither a prism nor a pyramid, so the geometric method refuses its
-volume by name and points at the coordinate one (D-069); `getMethodOptions` shows that
-sentence as the greyed-out method's reason. The refusal is about the volume and says so:
-`V = S·h` and `V = ⅓S·h` are what need the reading, and a total surface is a sum of face
-areas that needs neither two parallel bases nor a vertex off a plane. `readSolidFaces` is
-therefore the narrower entry the surface uses — faces grouped by the equalities the figure
-proves, without a base or an apex — and it sends the octahedron to `readOctahedron`, where
-twelve equal edges are the figure's own definition, the eight faces are equilateral
-triangles on that edge and equal by three sides, and `certifySolid` checks the count and
-the total against `measuresOfPolyhedron` as everywhere else. Refusing the surface in the
-volume's words would name a limit that is not there, which is the failure D-069 guards
-against from the other side. A figure whose vertices were moved by hand is refused
-earlier still, by `SchoolProof` itself, so an oblique prism can never be answered with its
-lateral edge in place of its height. «Метод объёмов» keeps its own refusal here: it
-recovers a height from a known volume and has no measurement task to do.
+A regular octahedron is measured geometrically as two equal square pyramids
+(`regularOctahedronSchool.ts`). The proof identifies the common square, establishes both
+perpendicular heights using its diagonals, derives their length by Pythagoras and adds
+the pyramid volumes. The final two-pyramid calculation is shared with the corresponding
+polyhedron-on-points decomposition (`bipyramidVolume.ts`). Its surface uses
+`readSolidFaces` and `readOctahedron`: the eight equilateral faces are equal by three sides.
+Both measurements are checked against `measuresOfPolyhedron`. A figure whose vertices were
+moved away from the template still loses those template premises. The separate volume
+method remains an argument for recovering distances from a known volume.
 
 A round body wearing one of the three task kinds that accept one is refused before the
 proof is built, in `schoolSolution`, for the volume, the total surface and the section
@@ -4343,7 +4407,7 @@ gradually.
 The second scenario is a teacher working at an interactive whiteboard. Significant actions
 must remain available without a keyboard or hover, and touch targets must be large enough.
 An object's complex properties are edited in a full-size master–detail inspector; the scene
-highlights the selected object. The «Задача и решение» tab combines what is sought, the
+highlights the selected object. The “Problem and solution” tab combines what is sought, the
 statement, and the solver's canonical data. After computation, the statement collapses into
 a readable summary, and the answer and steps stay hidden until the teacher explicitly opens
 them.
@@ -4351,13 +4415,13 @@ them.
 The interface uses domain terms. Internal model distinctions must not be turned into a
 user-facing action unless a correct geometric operation stands behind it.
 
-The left column (`Построение`) uses progressive disclosure through one named route state:
+The left column (“Construction”) uses progressive disclosure through one named route state:
 `overview | editor | catalog | add`, exposed as `data-figure-route` and never as a set of
 independent flags. The route is workspace state in `App`, next to the selection, because
 Escape and presentation mode must be able to send the column home — state hidden inside the
 panel is unreachable from outside it. Exactly one route is on screen, each back control is labelled with its
 destination, and a selection overlays the current route without replacing it — leaving the
-inspector returns to the place the object was chosen from. `Фигура` names a central drawing,
+inspector returns to the place the object was chosen from. “Figure” names a central drawing,
 so the column carrying figure, scene objects, and document scale is not called that too.
 
 Ownership is split once: the editor route owns the figure itself (template, sizes, vertex
@@ -4368,7 +4432,7 @@ in the overview, as one row under its cards.
 The overview is the first screen, so it holds only what the board has: the figure, a count of
 each kind of construction that exists (a kind with none is not listed), and the unit. The
 tools are the rail's, and the overview does not repeat them; what the rail cannot show — how
-an object's menu opens — is said by the hint under «Объекты и построения» while nothing is
+an object's menu opens — is said by the hint under “Objects and constructions” while nothing is
 constructed.
 
 A transient ordered `SceneObjectSelections` holds at most `MAX_SELECTED_OBJECTS` = three
@@ -4405,27 +4469,27 @@ What the table currently holds, in its order: a section through three points and
 through a line and a point; the intersection of two lines and the intersections of a line
 and a face circle; the projection of a point onto a face or onto a line; the point
 symmetric in a point and the point symmetric in the plane of a face; and last the two
-questions — «Найти угол с другой прямой…» and «Найти расстояние от этой точки до грани…»
-while they are still collecting, «Найти угол между прямыми» and «Найти расстояние до
-плоскости» once the objects are all named. Constructions stand before the questions
+questions — “Find the angle with another line…” and “Find the distance from this point to a face…”
+while they are still collecting, “Find the angle between the lines” and “Find the distance to the
+plane” once the objects are all named. Constructions stand before the questions
 because they mark the drawing, while the last two replace the task in the right column —
 the step a teacher least expects to happen by accident. A construction whose operand is a
 **typed value** rather than an object stays a form, deliberately: a point dividing a
 segment in ratio m : n, a point on a line with coefficient t, and points on the surface of
-a round solid by angle have nothing on the drawing to point at. The «+ Добавить объект»
+a round solid by angle have nothing on the drawing to point at. The “+ Add an object”
 forms remain beside the pointing route as the by-name entry for objects that are hard to
 hit.
 
 `objectActions` appends `multiObjectActions(context, [selection])` after the object's
 individual actions and before removal actions. This shared list feeds the inspector and
-context menu. The inspector groups multi-object actions under «С другими объектами»;
+context menu. The inspector groups multi-object actions under “With other objects”;
 the context menu offers sections and intersections, with the remaining actions available
 in the inspector. An inspector for an already selected set uses the same list without
 that heading.
 
 Pressing a `collect` entry starts an ordinary capture (D-042). `App` keeps only
 `collectingActionId` — the id of the action that is waiting — and everything the request
-bar shows, its title, its prompt, its «2 из 3» and whether the set is now complete, is
+bar shows, its title, its prompt, its “2 of 3” and whether the set is now complete, is
 recomputed from that id together with the objects currently chosen (`collectingAction`); a
 deletion or an undo underneath a half-finished request therefore cannot leave a stale
 sentence on screen. A click on any drawing names the next object, and while the request
@@ -4436,7 +4500,7 @@ and the net and the orthographic drawing ask the one shared rule `chooseFlatObje
 (`src/ui/flatPicking.ts`), which until then had been written out twice. Otherwise a circle
 whose contour runs close to the side it touches wins a press aimed at that side, and the
 teacher is refused for pointing exactly where they were asked to. A point is the single
-exception and takes the press whatever was asked for: it is visibly hit, «нужна прямая»
+exception and takes the press whatever was asked for: it is visibly hit, “a line is required”
 beside it is honest, and letting the press fall through would hand it to one of the edges
 meeting at that vertex — chosen by nothing anyone can see. `acceptsOperand` then decides
 whether what was named fits, and a click on something this step cannot take is answered in
@@ -4444,12 +4508,12 @@ words and changes nothing — at a board a slip of the finger is the ordinary ca
 starting the construction again costs the class's attention. A miss says what is still wanted instead of
 clearing the selection, and while a request waits a press on an object the drawing no
 longer offers is a miss too (`strayIsMiss` on `setPickOrder`): outside a request the scene
-stays silent there, because a poke at a face during «Перенести точку» must not drop the
+stays silent there, because a poke at a face during “Move point” must not drop the
 selection, but a miss costs a waiting request nothing, and silence after a press that
 visibly landed on the drawing reads as a fault. While a request runs, a right press names an object too and opens no
 context menu: an interactive board has no second button, and the capture must behave the
 same for both. The capture is mutually exclusive with the task-slot and statement-reference
-captures, and Escape, presentation mode, «Остановить выбор» in the request and an
+captures, and Escape, presentation mode, “Stop selecting” in the request and an
 emptied selection all cancel it. When the last object arrives the construction runs as one
 history step; when the completed action turns out to be refused after all, the objects stay
 chosen and the refusal is said out loud, so the inspector shows the very same sentence
@@ -4460,8 +4524,8 @@ selects it so its own actions become available. The marker is excluded from docu
 undo snapshots. The handover does not replace an open add form or figure editor, where
 teachers may enter several objects in sequence. Single-object actions opt into this
 handover with `reveal: true`; toggles keep the original selection. A section is the
-exception among toggles: a round solid's «Построить осевое сечение» and «Построить
-поперечное сечение» hand the new section over too, because its own column — the parallel
+exception among toggles: a round solid's “Construct axial section” and “Construct transverse
+section” hand the new section over too, because its own column — the parallel
 shift, its vertices, its task — is what the teacher needs next.
 
 `pairTask` is the one semantic rule for direct questions. Two line-like objects become
@@ -4470,38 +4534,38 @@ shift, its vertices, its task — is what the teacher needs next.
 `set-task-from-selection` applies the result, rebuilds the linked statement through
 `createSceneStatement`, and records one undo step. It uses the same task-replacement
 confirmation as the ordinary task selector whenever meaningful work would be replaced, and
-says «Задача уже задана», disabled, when this very question is already the one on screen.
+says “This problem is already set”, disabled, when this very question is already the one on screen.
 
 Two lines are also something to build with, and that is a construction rather than a
-question: `src/app/lineIntersections.ts` plans «Построить точку пересечения» for them, and
+question: `src/app/lineIntersections.ts` plans “Construct intersection point” for them, and
 the table and the `intersect-lines` reducer both ask it, so the availability, the wording
 and the refusals exist once. Naming two lines says everything the construction needs, which
 is what makes it work at a board — the alternative is aiming a finger at a place that may be
 outside the figure altogether. It covers edge×edge, edge×segment and segment×segment alike,
 because `LineSelection` is the same pair of ends in all three cases.
 
-When the lines meet only beyond what is drawn, the entry reads «Продолжить прямые и
-построить точку пересечения» and one press switches on the continuation of each line that
+When the lines meet only beyond what is drawn, the entry reads “Extend the lines and construct the
+intersection point” and one press switches on the continuation of each line that
 needs it and builds the point — the trace-method gesture, and one history step. The
-continuation it writes is the rule «Продолжить прямую» writes (`extendedSegment` /
+continuation it writes is the rule “Extend the line” writes (`extendedSegment` /
 `extendedEdgeStyle` in `src/model/scene.ts`), so a vector still loses its arrowhead when its
 line is continued, and there is no second answer to what continuing a line means (D-072). A
-line that already reaches the point is left alone, and the wording follows: «Продолжить
-прямую и построить…» in the singular, «Продолжить прямые до точки пересечения» when only the
+line that already reaches the point is left alone, and the wording follows: “Extend the line and
+construct…” in the singular, “Extend the lines to the intersection point” when only the
 continuation is left to do.
 
 Two lines that cannot meet keep the entry, disabled, and say why in the words
-`crossFailureText` already has: «прямые скрещиваются и не пересекаются», «прямые параллельны
-или совпадают», and — as a statement about the platform rather than about the drawing —
-«Точку пересечения не удалось выразить точно» (D-069). Identity is the definition and never
-the position (D-039): the same `cross-lines` construction asked for twice reports «Эта точка
-уже построена: M» in `add-derived-point`'s own words and restores it if it was hidden.
+`crossFailureText` already has: “the lines are skew and do not intersect”, “straight lines are
+parallel or coincide”, and — as a statement about the platform rather than about the drawing —
+“The intersection point could not be expressed exactly” (D-069). Identity is the definition and never
+the position (D-039): the same `cross-lines` construction asked for twice reports “This point has
+already been constructed: M” in `add-derived-point`'s own words and restores it if it was hidden.
 
 A point standing in that place by some other definition builds nothing either, but that is
 not a refused place and is not written as one: the lines do meet, and where they meet is a
 point the drawing already has, which is the answer the teacher was after. So the sentence
-states it — «Прямые пересекаются в вершине B» for a vertex of the figure, «Прямые
-пересекаются в точке M» for a construction — with the noun chosen by the same vertex/point
+states it — “The lines intersect at vertex B” for a vertex of the figure, “The lines intersect at
+point M” for a construction — with the noun chosen by the same vertex/point
 distinction `selectionDescription` uses everywhere else. The two edges of a figure that
 share a vertex are the ordinary case of it.
 
@@ -4521,12 +4585,12 @@ construction comes from explicit `ObjectAction.nextStep` metadata. The strip nev
 Russian button label and never reimplements whether a centre, circle, midpoint, axis, or
 section exists. Once the first construction becomes active, the next eligible action in the
 same ordinary list becomes the hint. For a chosen set the strip names the objects and then
-**quotes** the first available button verbatim — «Выбраны: ребро AB и ребро BC — в левой
-колонке „Построить точку пересечения“» — instead of retelling it in its own words. The
+**quotes** the first available button verbatim — “Selected: edge AB and edge BC — in the left
+column, “Construct intersection point”” — instead of retelling it in its own words. The
 quotation is deliberate: `multiObjectActions` words every such action once, and a second,
 lower-case retelling here would be a place for the two to drift apart, leaving a teacher
 hunting for a button that says something else. When every entry is refused, the strip says
-the first refusal rather than «общего действия для них нет»: the two states look identical
+the first refusal rather than “no shared action available”: the two states look identical
 from the strip and mean opposite things, and the commonest refusal is that the construction
 is already standing on the drawing. Only a set that fits no action at all gets that
 sentence, and it is one line — the combinations that do have an action are named in the
@@ -4538,20 +4602,21 @@ in progress, and presentation mode is unchanged because it clears authoring sele
 One list of actions per object, computed in `src/app/objectActions.ts` from the scene
 alone, feeds both surfaces that offer them. (The sketch page keeps its own small,
 parallel version of this pattern in `SketchInspector.tsx` rather than a fourth case here
-— see «Набросок» above for why sharing the type would have been the wrong kind of reuse.) The inspector draws the whole list; the
+— see “Sketch” above for why sharing the type would have been the wrong kind of reuse.) The
+inspector draws the whole list; the
 context menu draws the entries marked for the menu, in the same order and with the same
-wording, and adds «Свойства…» as the door back into the inspector. A menu item is
+wording, and adds “Properties...” as the door back into the inspector. A menu item is
 therefore derived rather than picked: it is the inspector's own action performed on the
-object under the pointer. Each action carries its removal question with it, so «что
-исчезнет вместе с этим» is asked in one voice wherever the deletion was started. An
+object under the pointer. Each action carries its removal question with it, so “what will
+disappear with this” is asked in one voice wherever the deletion was started. An
 action that would only switch to the tool already in use is dropped from the menu — the
-rule is left with «Перенести точку», the one entry a menu cannot carry out, because
+rule is left with “Move point”, the one entry a menu cannot carry out, because
 dragging is a gesture of the pointer. Destructive actions sit last, behind a separator
 that keyboard traversal over `[role="menuitem"]` steps past. Measurements, name and
 coordinate fields, definition cards, navigation to a related object and the colour palette
 are not actions and stay with the surface that shows them: a row of swatches is a choice
 among many, a setting over one object rather than a step. Thickness is the other way
-round — one press, one visible result, the lesson gesture «вот это ребро» — so it is an
+round — one press, one visible result, the lesson gesture “this edge” — so it is an
 action of every object that has one (edge, segment, circle, round solid), offered by the
 menu and by the inspector, while colour is offered only by the inspector. A topology edge
 is therefore not actionless even though it cannot be deleted: it has a midpoint
@@ -4561,15 +4626,15 @@ existing helpers (`pointName`, `faceName`, `describeCircle`, `bodyWord`), and an
 the empty background too — undo, fit, isometry, unfold on the scene; the drawing's own fit
 on a net or a projection.
 
-«Скрыть …» / «Показать …» is one entry of that list, and `visibilityAction` is exported so
+“Hide …” / “Show …” is one entry of that list, and `visibilityAction` is exported so
 the eye of the object catalogue runs the very same action rather than a similar button
 beside the list: one wording, one disabled reason, one dispatch. The empty-background menu
-carries its counterpart, «Показать всё скрытое», and only when something is actually
+carries its counterpart, “Show all hidden objects”, and only when something is actually
 hidden; it stands on every drawing, because hiding can be started from any of them and a
 hidden object can no longer be caught with the right button.
 
-One action of the list points away from the object: «Смотреть на эту грань» at a face and
-«Смотреть из этой вершины» at a vertex open the «Проекция» tab with that face or vertex as
+One action of the list points away from the object: “View this face” at a face and
+“View from this vertex” at a vertex open the “Projection” tab with that face or vertex as
 the base of the orthographic drawing. Both halves are ordinary store actions
 (`set-center-view`, `set-projection-base`), so this is a dispatch entry and not a workspace
 command — the drawing has always been able to stand on a face or a vertex, and only the
@@ -4577,14 +4642,14 @@ list in the projection panel could say which one. The entry stands after everyth
 to the object and before the removals. It disappears when it would change nothing: the tab
 is already open and the drawing already stands on this very object, which the context
 learns from `projectionBase` — the base the workspace resolved, since a stored `null` still
-draws some face. A round solid is offered nothing (its bases, «вдоль оси» and «поперёк
-оси», are not objects one can click) and neither is an auxiliary point. The base carries
+draws some face. A round solid is offered nothing (its bases, “along the axis” and “across the
+axis”, are not objects one can click) and neither is an auxiliary point. The base carries
 the face in the one traversal the face is named by everywhere (`faceRefsForDisplay`), so
 the document never holds a second spelling of the same face; the list of bases marks its
 row by `sameProjectionBase` rather than by a matching key, because the traversal of a face
 does not change the face.
 
-A face has one more entry after it, «Сделать эту грань передней», which flies the camera to
+A face has one more entry after it, “Make this the front face”, which flies the camera to
 the way a textbook draws a solid with that face in front: the face's two own axes drawn at
 0.94 of their length, the receding ones at half, the face upright and its top and side
 neighbours in view (GOST 2.317 rectangular dimetry, `frontViewOffset` in
@@ -4601,7 +4666,7 @@ constructive add/preparation side that is safe to repeat carries explicit `repea
 metadata: a semantic kind and a mathematical display label. After such an action is
 invoked, `AppState.lastConstruction` remembers only that kind. A menu for another object
 recomputes its ordinary `objectActions`, finds the same enabled add side, and places
-`Повторить: …` first; the accelerator copies the current action's effect and confirmation.
+“Repeat: …” first; the accelerator copies the current action's effect and confirmation.
 It therefore never stores target ids, object names, effects, or closures, and geometry and
 undo remain single-sourced. Toggle removal sides carry no metadata, so an existing
 construction cannot be repeated into a duplicate. Click-location placement, styling,
@@ -4628,13 +4693,13 @@ The gesture owns the press it answered: firing it clears `pointerDown`, so the s
 does not also become a tap, the way `secondaryPointer` keeps a right click from becoming
 one, and it raises `suppressNextContextMenu` because the browser answers its own long press
 with a `contextmenu` event of its own. A press that landed on a draggable point in
-«Двигать точки» never arms at all — `startDrag` has already taken it — and a second finger
+“Move point” never arms at all — `startDrag` has already taken it — and a second finger
 on the glass disarms it outright, because two fingers are a pinch. The third way in is
 the keyboard: `ContextMenu` and Shift+F10 open the menu of the selected object at the
 object, projecting its anchor with `toScreen`, the same projection the vertex picking uses;
 with nothing selected, or with the selection off camera, the menu opens at the centre of
 the canvas and speaks about the drawing. The keyboard has no click point and passes none,
-so its menu has no «здесь» entries — exactly like the inspector. Escape is one ladder in
+so its menu has no “here” entries — exactly like the inspector. Escape is one ladder in
 `App`, and the open menu is its first rung: it closes and hands the keys back to the canvas
 (`SceneController.focusCanvas`, a `tabIndex = -1` canvas that is focusable but not a tab
 stop) without also resetting the tool.
@@ -4651,19 +4716,19 @@ entry that wraps onto a second line changes the height that decides the side.
 The menu also acts where the pointer landed. `menuTargetAt` in `src/scene/viewport.ts`
 runs a full `pick`, so it hands out the place along with the object as one value —
 `ScenePickHit`, a face with the corners the ray met, a round solid, or a line. That place
-travels into `ObjectActionContext`, and where it exists the object gains «Поставить точку
-здесь»: a face, the surface of a round solid, an edge or a segment. The inspector has no
-click point and passes none, so it never shows that entry, and its own «Добавить точку на
-грани» — the parametric face point — stays what it is. The entry dispatches the single
+travels into `ObjectActionContext`, and where it exists the object gains “Place a point here”: a
+face, the surface of a round solid, an edge or a segment. The inspector has no
+click point and passes none, so it never shows that entry, and its own “Add point on face” — the
+parametric face point — stays what it is. The entry dispatches the single
 store action `place-point-at`, which builds the point through `pointAtHit`, the one
 function every way of clicking goes through: same snapping to `state.faceSnap`, same
-naming, same «Здесь уже есть точка N». It is deliberately not `pick-face` or
-`pick-body-surface`: those belong to the tools and in «Выбрать» give the click to the task
+naming, same “Point N is already here”. It is deliberately not `pick-face` or
+`pick-body-surface`: those belong to the tools and in “Select” give the click to the task
 statement instead of building. Being one action, it is also one undo step, and the tool in
 hand does not change.
 
-The menu also fills the statement. Above the constructions it lists «В условие: Первая
-прямая (0/2)» — one entry per unfilled field of the current task that this object goes
+The menu also fills the statement. Above the constructions it lists “Into the statement: First
+line (0/2)” — one entry per unfilled field of the current task that this object goes
 into, the waiting field first and labelled as waiting. What a field takes and when it is
 full are single rules, `slotTakes` and `slotFilled` in `src/solve/types.ts`, beside
 `SlotSpec` itself: the reducer reads them for `pick-point`, `pick-segment` and `pick-face`,
@@ -4721,18 +4786,18 @@ plane through its vertical direction (D-083) and therefore has no such command.
 The inspector answers with exact measurements, not only with styling: `src/model/measures.ts`
 returns them for a selected segment, face, circle, or solid from the same exact core the
 solvers use (`Rad`, `rootValue`, `rootSumValue`, `measuresOfSolid`, `polygonArea`), keeps π
-symbolic, and applies the document scale so a length reads `2√2 см ≈ 2,8284 см`. Measurement
+symbolic, and applies the document scale so a length reads `2√2 cm ≈ 2.8284 cm`. Measurement
 belongs to the model layer: a volume formula cannot live in markup.
 
 Those numbers are closed until asked for. The area of a face, the radius and the volume of a
 solid are usually the answer of the task on the board, and a click on the figure happens in
-front of the class, so `MeasureReveal` in `src/ui/FigurePanel.tsx` puts them behind «Показать
-размеры» and the inspector opens with the object's name and its actions instead. The reveal is
+front of the class, so `MeasureReveal` in `src/ui/FigurePanel.tsx` puts them behind “Show
+dimensions” and the inspector opens with the object's name and its actions instead. The reveal is
 neither document nor workspace state: `ObjectInspector` is keyed by the selection, so the next
 selected object arrives closed again. A point's coordinates are the exception and stay open —
 they are not an answer, and the point editor below prints and edits the same three numbers.
 
-The drawing writes one of those measurements beside the object itself when «Длины и площади»
+The drawing writes one of those measurements beside the object itself when “Lengths and areas”
 is on: the length of the selected segment or edge, the area of the selected face. The switch
 is off by default, for the same reason the inspector keeps its numbers closed; turning it on
 is the teacher's deliberate act and travels with the document as presentation state.
@@ -4799,7 +4864,7 @@ Inside a text field Escape belongs to the field.
 
 A click that lands on nothing takes the selection off. The viewport answers it with
 `onPickNothing`, raised only when a second pick over every kind — point, segment, circle,
-body, face — also misses: the current tool narrows the pick order (in «Перенести точку» it
+body, face — also misses: the current tool narrows the pick order (in “Move point” it
 holds points alone), and a poke at a face must not read as empty space. The miss cancels
 nothing that was started: a waiting task field, an unfinished segment and statement
 reference capture each have their own Escape rung and their own visible stop button.
@@ -4818,28 +4883,28 @@ What has just gone is said under the drawing, where it went. `state.message` car
 `AppMessage { text, undo? }`, and the removing reducers set `undo` — there is one message
 channel, not two, and the flag is what tells a change one undo step takes back from an
 ordinary notice. A notice goes to the toast in the top bar; a message with `undo` takes
-over `.center-status` and stands beside an «Отменить» button, because an interactive board
+over `.center-status` and stands beside an “Undo” button, because an interactive board
 has no Ctrl+Z and the top-bar undo is far from the object that vanished. The wording is the
 reducer's, so the notice is the same whether the deletion started in the menu, in the
-inspector or from the key, and it names the object («Точка M удалена», «Конус удалён»)
+inspector or from the key, and it names the object (“M point removed”, “Cone removed”)
 together with whatever went with it. The message is workspace state: `DraftSnapshot` holds
 mathematics only, so the line never enters the document, the undo history, or autosave, and
 it expires on the timer every message already had.
 
-Keys `1`–`4` are the rail's tools on the figure page (`1`–`9` on «Набросок», where «Обзор»
+Keys `1`–`4` are the rail's tools on the figure page (`1`–`9` on “Sketch”, where “Pan”
 takes `1` and everything after it moved down one) and `F` fits the figure. The order comes
 from the rail itself (`toolOrderFor` in `src/ui/ToolRail.tsx`), so rearranging the buttons
 rearranges the keys and the two cannot drift; a button's tooltip names its key by that same
 order, not by its place in a filtered rail, so presentation cannot renumber it. Keys are read
 by physical position (`event.code`), which leaves the Russian layout alone, and each tooltip
 names its key so it is learnt in passing. Presentation disables construction, so it disables
-the tool keys with it — «Выбрать» and «Обзор» excepted, the two that create nothing — and
-«вписать» stays, because framing the camera builds nothing. Space is deliberately bound to
+the tool keys with it — “Select” and “Pan” excepted, the two that create nothing — and
+“fit” stays, because framing the camera builds nothing. Space is deliberately bound to
 nothing at all: it belongs to whichever button holds focus, and taking it away would break
 keyboard navigation.
 
 Waiting for task data is started by the user, never by the app: opening a document, reloading
-the page, `Новая задача` and rebuilding the figure all leave `activeSlot` null. Otherwise the
+the page, “New problem” and rebuilding the figure all leave `activeSlot` null. Otherwise the
 platform greets a teacher with a mode nobody asked for, in which a click on the drawing lands
 in the statement instead of selecting an object.
 
@@ -4851,12 +4916,13 @@ alike, because neither can be answered by a click the mode itself refuses — th
 previous interaction mode on
 exit. The left drawer starts at its overview and permits read-only catalogue navigation
 and object inspection. The overview leaves out what could never be used there instead of
-greying it out — «Изменить» and «+ Добавить» are not drawn, and the length unit is stated as
+greying it out — “Edit” and “+ Add” are not drawn, and the length unit is stated as
 text, or not at all for a document without one. The drawer's dedicated read-only inspector
 displays definitions and explicit measurement reveal without mounting editors, construction
 actions, visibility mutations, or delete controls; its one control is a section's
-«Параллельный перенос» (D-059, «Moving the plane parallel to itself»), and it also offers
-a face's «Сделать эту грань передней», which turns the camera and edits nothing. The right drawer presents a statement-and-data summary plus the
+“Translation” (D-059, «Moving the plane parallel to itself»), and it also offers
+a face's “Make this the front face”, which turns the camera and edits nothing. The right drawer
+presents a statement-and-data summary plus the
 prepared solution. UI controls and the figure-dispatch
 boundary both reject geometry and task-data authoring while active, letting through only
 the move of a section's plane (`allowedWhilePresenting`) and, while the answer is followed,
@@ -4887,11 +4953,11 @@ continues to own subsequent clicks. This ownership never enters documents, and r
 the document or abandoning the construction clears it with the pending endpoint.
 
 The status strip under the drawing changes with it. Every authoring prompt names something
-presentation has taken off the screen — a column, a rail tool, «Решить» — so one branch
+presentation has taken off the screen — a column, a rail tool, “Solve” — so one branch
 answers for all of them and stands above them, below the error branches only: a broken figure
 is news in the middle of a lesson too. What it says is what presentation really has: dragging
 the 3D drawing to turn it and the camera views above it while the figure is the main drawing,
-and the «Задача и решение» drawer, which is where the statement, the steps and the answer are
+and the “Problem and solution” drawer, which is where the statement, the steps and the answer are
 during a lesson. A solved task says so and names that drawer instead of the right column.
 There is no branch for a stale answer, because a shown answer is never stale: the edit that
 makes one stale takes it down in the same step (`solved` and `solutionStale` below).
@@ -4905,7 +4971,7 @@ and position: meaningful work awaiting an explicit save gets the accent, and a c
 current named save is neutral. No other global command inherits that accent.
 
 At widths up to 600 px, or up to 1000 px with a coarse pointer, the title and work state stay visible, followed by Library,
-Presentation and the labeled «Действия» disclosure. Remaining commands are ordinary buttons
+Presentation and the labeled “Actions” disclosure. Remaining commands are ordinary buttons
 in that panel, reachable with Tab and touch. Escape closes it and restores focus; outside
 interaction/focus departure closes it. Modal commands first focus the persistent disclosure
 trigger so modal focus restoration has a live destination. Crossing the breakpoint resets
@@ -4978,7 +5044,7 @@ necessary.
 
 ### Theme
 
-«Оформление ▾» → «Тема» offers a light and a dark interface, the whole application at
+“Appearance ▾” → “Theme” offers a light and a dark interface, the whole application at
 once — the panels, the 3D scene, the net and orthographic drawings, the sketch, the notes
 over the scene, the guided lesson and help. It is a device preference like the camera, not
 lesson preparation (D-016): it is read from and written to `localStorage` in
@@ -5020,7 +5086,7 @@ What changes with the theme and what does not:
   that pair apart by hue at all; the dark set separates them by lightness (a deeper blue for
   the first object, a light lavender for the second). The axis triad is muted on the dark
   canvas, so a light red X axis does not stand on top of the answer's colour. Segment
-  colours a teacher chooses follow the cue colours; the neutral one («серый», stored as
+  colours a teacher chooses follow the cue colours; the neutral one (“grey”, stored as
   `dark`) is near-black on the light canvas and light grey on the dark one.
 - The bright signal colours — `drawn`, selection, hover, the practice halo, the draggable
   halo — are the same numbers on both themes: they clear 4.5:1 on the dark canvas as they are.
@@ -5039,7 +5105,7 @@ line colours to 3:1 on the light canvas and 4.5:1 on the dark one and keeps each
 ### The size of the drawing
 
 The drawing has a size of its own, prepared with the lesson and saved with it:
-«обычный», «крупнее», «крупно» under «Оформление ▾» → «Подписи» → «Размер». It answers
+“normal”, “larger”, “large” under “Appearance ▾” → “Labels” → “Size”. It answers
 one complaint — on a classroom projector a vertex name is about a centimetre tall, which
 the third row reads and the last one does not — so it is one control rather than three,
 and it multiplies everything that is read at a distance: label text, the screen-space
@@ -5075,7 +5141,7 @@ the figure editor, and in every parse, comparison, ordering and search. The name
 typed into, so its own value and its own label are ASCII too; a label announcing `A₁` over
 a box holding `A1` would name a different vertex. The traversal a face is named by is
 chosen over stored names for the same reason (`storedPointName`): a collator sorts `₁` by
-rules of its own, and «Грань AA₁B₁B» must not be findable in the catalogue under another
+rules of its own, and “Face AA₁B₁B” must not be findable in the catalogue under another
 name.
 
 Everything a person reads shows the index as a subscript — `displayName`, `A1` → `A₁` —
@@ -5129,10 +5195,10 @@ column, not the window and not the whole column: a collapsed side column changes
 available width at the same window size, and the tool rail permanently takes 96 px away from
 the column, which has nothing to do with the question "do two drawings fit side by side."
 The rail's width is set by the tool label's longest word: there is nowhere to wrap a label
-mid-word — hyphenation gives «Разло-жить» — so the word must fit on one line whole. The two
+mid-word — hyphenation gives “Un-fold” — so the word must fit on one line whole. The two
 drawings stand side by side as long as each has enough for the measured minimum (390 px),
 otherwise they stack; at phone width, the 3D figure yields its place to whichever flat
-drawing is selected, while the saved «фигура рядом» (figure beside it) setting is unchanged
+drawing is selected, while the saved “figure alongside” setting is unchanged
 and the figure returns on its own on a wide screen.
 If the selected companion drawing cannot exist, it is removed from the flex split while
 the exact refusal is overlaid on the full-size 3D scene. Unsupported content must explain
@@ -5149,7 +5215,7 @@ sits above the canvas and below everything a hand can reach for.
 narrow screen and in presentation mode. The area it eats into is recorded in the
 `--drawer-left-inset` and `--drawer-right-inset` variables on the workspace: both the corner
 button groups and the capture strip use them, centered not on the whole column but on
-whatever remains visible. Otherwise a button like «Остановить выбор» ("stop selecting")
+whatever remains visible. Otherwise a button like “Stop selecting”
 exists but has nothing to press it with. The two insets are registered as lengths
 (`@property`), so script reads them computed, in pixels, and the fit of a flat drawing and
 the aim of a camera flight take them from the same place (`src/ui/drawerCover.ts`) — each only
@@ -5159,9 +5225,9 @@ other canvas overlays do not: it hangs over the drawing while asking for an obje
 drawing, and the top edge of a box lands exactly under it — a swallowed press at a board
 means the object cannot be reached at all. Standing the strip in the layout instead is not
 the answer either: appearing, it would shift the drawing under the hand that is aiming at
-it. Only «Остановить выбор» inside the strip answers a press.
+it. Only “Stop selecting” inside the strip answers a press.
 
-**The width of «Задача и решение».** A strip on the panel's inner edge (`PanelResizeHandle`, an
+**The width of “Problem and solution”.** A strip on the panel's inner edge (`PanelResizeHandle`, an
 ARIA `separator`) changes the panel's width, in the column beside the drawing and in the
 drawer alike (presentation included). The width is a device preference like the theme
 (`src/app/panelWidth.ts`): it lives in `localStorage` under one key per shape, never in the
@@ -5176,7 +5242,7 @@ stored choice) feeds `--col-right` and `--task-drawer-width`, and the right draw
 computed from the latter, so the corner controls, the flat drawings and the camera cover all
 see the new width from the same two numbers. A drag moves only that variable and commits once at
 the end; the handle is under 760 px not offered (the drawer is 92 % of the window), and is not
-mounted while the panel is closed, in «Разбор» or in the guided lesson. Its press area is
+mounted while the panel is closed, in “Walkthrough” or in the guided lesson. Its press area is
 `--target` wide, 160 px tall strip centred on the edge, reaching 10 px into the panel: a
 full-height strip would take the presses of the drawing's corner buttons. After a commit the
 scene follows the rule for drawers: a drawer's width is part of the `drawers` key (an
@@ -5184,7 +5250,7 @@ untouched automatic frame is fitted again by `refitToDrawers`), a column's width
 `panelWidth` change that makes one `refitToLayout`; a camera the teacher has moved is not
 touched.
 
-**Fitting a flat drawing** («вписать» on the net and the orthographic drawing) is computed
+**Fitting a flat drawing** (“fit” on the net and the orthographic drawing) is computed
 in screen points, not as a fraction of the drawing's size: floating button groups of fixed
 screen size take up room, and the labels of the outermost vertices extend past the geometry
 itself. `useFlatView` fits everything drawn, together with its labels, into the canvas,
@@ -5193,8 +5259,9 @@ overlay drawer «the canvas» is the strip the drawer leaves: the fit takes the 
 from `drawerCover` and centres the drawing in the rest, so opening a step's plane in
 presentation does not put half its triangle under the task column. The canvas box does not
 change when a drawer opens or closes, so that alone refits no flat drawing; the scene's camera
-follows the drawers by the rule below; the next fit — «вписать», a new drawing, a resize — takes the drawers as they are, and so
-does the scene's own fit («вписать» and the opening frame of a task).
+follows the drawers by the rule below; the next fit — “fit”, a new drawing, a resize — takes the
+drawers as they are, and so
+does the scene's own fit (“fit” and the opening frame of a task).
 
 Two things about this fitting are about position, not size, and both are mandatory.
 
@@ -5210,7 +5277,7 @@ not drift away from the middle of the canvas.
 Measuring the drawing is done once per drawing, at a frame known in advance. `<text>`'s
 `getBBox` is not scale-invariant — glyph outlines come from the device's own raster, and the
 same text at a different zoom measures slightly differently, whereas geometry measures
-identically bit for bit. Measuring again on every fit would mean «вписать» on an unchanged
+identically bit for bit. Measuring again on every fit would mean “fit” on an unchanged
 drawing gives a slightly different frame each time.
 
 **The shell** is resolved by the window. Column widths are set by variables rather than a
@@ -5222,14 +5289,14 @@ cannot be tabbed to, pressed or read out either; on a wide screen the same attri
 on a column that is already `display: none` behind its stub. Focus that stood inside a
 column as it closed moves in the same commit to the control that brings it back — its
 button in the tab strip, or the stub on a wide screen — instead of dropping to the page, and
-a stub pressed from the keyboard hands focus to the «Скрыть» of the column that replaced it. A
+a stub pressed from the keyboard hands focus to the “Hide” of the column that replaced it. A
 path that opens a column and focuses something inside it in one update keeps working,
 because React removes the attribute before any effect of that commit runs; a focus
 scheduled for later has to wait for the commit that opens the column, as the sketch
 relation picker does when it reopens the drawer and returns focus to its trigger. A tab
 strip opens the drawers, and a drawer sits under it without covering its own button. The
 tab names the task drawer and closes it, so the drawer has no title row of its own: its
-«Скрыть» stays in the tree as the first keyboard stop inside it and shows in the corner only
+“Hide” stays in the tree as the first keyboard stop inside it and shows in the corner only
 while it has focus (a wide screen, which has no tab strip, keeps the row). Its
 lower edge ends above the fixed status strip, using the same `--center-status-height` as
 that strip. While the task drawer is open, a flat drawing paired with the figure takes the
@@ -5239,7 +5306,8 @@ starts the drawing tabs where it ends. A scroller says that it scrolls: the draw
 help article and the task book fade their text at the edge that has more
 (scroll-driven, in CSS only). Both compact authoring and presentation
 therefore preserve complete guidance and unique warnings below either drawer. Only the
-overlay changes height: the canvas bounds and camera do not change. «Режим показа» (presentation mode) is turned on with a
+overlay changes height: the canvas bounds and camera do not change. “Presentation mode” is turned
+on with a
 button in the top bar, applies the same model at any width, hides the global top bar, and
 leaves an explicit exit above the scene. This is transient UI state: it does not enter the
 document, the history, or autosave.
@@ -5252,19 +5320,19 @@ pointer.
 The vertical rail keeps its width in presentation mode too, so the drawing does not shift
 when entering it. The construction tools then disappear, while available camera/unfold
 controls remain. The sketch
-page keeps the two tools that create nothing — «Обзор» and «Выбрать» — because without the
-first there is no way to move the sheet during a lesson. On the pages where «Выбрать» is the
+page keeps the two tools that create nothing — “Pan” and “Select” — because without the
+first there is no way to move the sheet during a lesson. On the pages where “Select” is the
 only non-building tool left, the rail stays empty: a choice of one is not a choice — unless
-the answer is being followed, when «Перенести точку» stands beside «Выбрать». Every
+the answer is being followed, when “Move point” stands beside “Select”. Every
 icon is accompanied by a label: an interactive whiteboard has no hover tooltip that could
 name a non-obvious pictogram.
 
-The centre header combines the «Фигура | Развёртка | Проекция | Набросок» tabs with
-camera views. Camera views appear whenever the 3D scene is visible; «фигура рядом» appears
+The centre header combines the “Figure | Net | Projection | Sketch” tabs with
+camera views. Camera views appear whenever the 3D scene is visible; “figure alongside” appears
 for a companion drawing only when the document has a figure to place beside it. From a
 centre-container width of 840 px the selected tab visually continues into the drawing
 surface; in a narrower column it remains an ordinary tab because the strip may wrap.
-The bottom strip carries the current mode, exactly the next action, and the «Оформление»
+The bottom strip carries the current mode, exactly the next action, and the “Appearance”
 menu with its toggles and quick views. Its portal preserves a logical keyboard route:
 keyboard activation focuses the first enabled, visible control, skipping hidden, disabled
 and inert targets. Changes to those controls revalidate focus while it belongs to the
@@ -5278,27 +5346,27 @@ focus. This is a non-modal disclosure, not a focus trap.  Snapping, the drag dir
 coordinates, and expansion sit as overlays above the canvas and therefore do not change its
 size.
 
-The strip also carries the way back from a loss — «Отменить» beside a removal notice,
-«Вернуть как было» beside a broken or warned figure — and both stop at the door of
+The strip also carries the way back from a loss — “Undo” beside a removal notice,
+“Reset” beside a broken or warned figure — and both stop at the door of
 presentation. They dispatch the same `undo` over the document, and a lesson screen that
 refuses every construction, folds both columns and leaves the rail only the tools that
 build nothing must not keep one document-editing button within a tap of the class. The
 reason itself stays on the strip: a broken drawing is news mid-lesson too, and the way to
-act on it is «Завершить показ» above the drawing. The removal notice goes with its button,
+act on it is “End presentation” above the drawing. The removal notice goes with its button,
 because a report of an authoring step the class never saw is authoring as well.
 
 **The step remote in presentation.** In presentation, while a solution exists and the right
 drawer is closed, the bottom strip drives the steps itself instead of sending the class to the
-panel: «Следующий шаг» / «Показать первый шаг» / «Показать вычисление», «шаг N из M», and
-«Показать ответ» / «Скрыть ответ». They dispatch the panel's own `reveal-next` and
+panel: “Next step” / “Show first step” / “Show calculation”, “Step N of M”, and
+“Show answer” / “Hide answer”. They dispatch the panel's own `reveal-next` and
 `toggle-hide-answer`, and what the next press is called comes from one function
 (`stepProgress`, `src/ui/stepProgress.ts`) shared with the panel's row, so the two never say
-different things; the remote has no state of its own. «Показать все шаги» and «Свернуть шаги»
+different things; the remote has no state of its own. “Show all steps” and “Collapse steps”
 are deliberately left in the panel, since one press of either rewrites the whole solution in
 front of the class. Once every step is open the next-step button gives way to a caption, not
 to another action, as in the panel, so the repeated press cannot land on something else.
 Because the answer is otherwise only in the drawer, a shown answer is written in the strip
-(«Ответ: …») and replaces the «Задача решена» line; the text is the part of the strip that
+(“Answer: …”) and replaces the “Problem solved” line; the text is the part of the strip that
 scrolls, the remote keeps its size, and its buttons stand at `--target`.
 
 Over the drawing, in the same state, a caption names the step in focus — «N/M <title>» at
@@ -5306,18 +5374,18 @@ twice the body size on the overlay surface. It follows `activeStepId` (so a step
 panel is named too) and is absent when nothing is revealed or the final drawing is chosen. It
 is a layer with `pointer-events: none`, so it is no active area, like the capture prompt; it
 sits above the bottom overlay row and between the drawers' insets, clear of the top corners
-where the coordinate readout, «Пометки» and the camera views live. It gives way to the notes
+where the coordinate readout, “Annotations” and the camera views live. It gives way to the notes
 while they are edited, and to the drawer: with the right drawer open the strip and the caption
 return to what they were before (the panel shows the step in full and keeps its own
 controls), and closing the drawer returns both at the same step, since the state is one. The
 left drawer only narrows the strip the caption centres in.
 
-**«Разбор», the third presentation layout.** The presentation's «Панели» row carries a third
-tab beside «Построение» and «Задача и решение»; it is enabled while a solution exists. It
+**“Walkthrough”, the third presentation layout.** The presentation's “Panels” row carries a third
+tab beside “Construction” and “Problem and solution”; it is enabled while a solution exists. It
 puts both drawers away and gives the right side of the workspace (two fifths; the drawing
 keeps three fifths) to `StepReview` (`src/ui/PresentationSteps.tsx`): only the step in focus,
-large, with a bar under it — «‹ Шаг назад», an indicator of open steps (not a control),
-«Следующий шаг ›» and «Показать ответ» / «Скрыть ответ». Like the remote it has no state of
+large, with a bar under it — “‹ Step back”, an indicator of open steps (not a control),
+“Next step ›” and “Show answer” / “Hide answer”. Like the remote it has no state of
 its own and no field in the document: the step is `revealed` / `revealedStage` /
 `activeStepId` (the last open step when the final drawing is chosen), the answer is
 `hideAnswer`, and the only thing the layout itself remembers is a UI flag in `App`
@@ -5327,11 +5395,11 @@ are not shown in it, since the step is already on the right. A step too long for
 scrolls inside the card; the bar and the page never scroll. On a phone-width screen the card
 goes under the drawing instead of beside it.
 
-Sizes follow «Оформление → Размер» (`labelScale`) rather than a setting of their own: the
+Sizes follow “Appearance → Size” (`labelScale`) rather than a setting of their own: the
 card's custom property `--razbor-scale` is the chosen factor over the default one, so the
 default is the designed 24 px title, formulas drawn at about 28 px and a 22 px note, and the
 larger steps grow from it. A step back is the reducer's `reveal-prev`, the exact inverse of one
-`reveal-next` — with «Шаг в два касания» a step open in full first goes back to its question.
+`reveal-next` — with “Reveal steps in two taps” a step open in full first goes back to its question.
 
 The canvas changes width on entering and leaving the layout, and the drawers' cover does not
 (there is none), so `refitToDrawers` would never fire. The workspace passes a `layout` key to
@@ -5339,7 +5407,7 @@ the scene, and a change of it makes one `refitToLayout`: an untouched automatic 
 (`AutoFrame.isAutomatic`) is fitted once to the new canvas, measured at that moment rather
 than left to the resize observer, which would rescale the old fit. A camera the teacher has
 moved, a folded figure and a point in a drag are left alone, as for a drawer. Revealing and
-stepping move no camera; a step's own cues and views («Взглянуть …», «Вынести на плоскость»,
+stepping move no camera; a step's own cues and views (“View …”, “Show in a plane”,
 D-060) still drive the scene and are offered on the card.
 
 The strip describes the answer's freshness with one flag, not two. `solved` and
@@ -5347,9 +5415,9 @@ The strip describes the answer's freshness with one flag, not two. `solved` and
 to the current figure, or a previous solution that is stale — in which case it is no longer
 on screen. There is no "shown and stale" pair: an edit that raises `solutionStale` clears
 `solved` in the same action, and an opened document arrives with both cleared, because
-`DocumentState` does not store them. A stale solution is announced by the «Задача и
-решение» column with the line «Задача изменилась — решите заново» ("the task has changed —
-solve again"), next to the «Решить» button; at that moment the strip calls for pressing it.
+`DocumentState` does not store them. A stale solution is announced by the “Problem and solution”
+column with the line “The problem has changed — solve it again”, next to the “Solve” button; at
+that moment the strip calls for pressing it.
 The invariant is pinned by exhaustive sweep in `src/app/solutionFreshness.test.ts`.
 
 The header uses explicit layout tiers rather than allowing unrelated command groups to
@@ -5361,7 +5429,7 @@ belongs to the active tool and meaningful work awaiting explicit Save; tabs and 
 commands use shape without competing for that color.
 
 When four drawing tabs leave insufficient room for the full row of camera words, the camera
-group becomes one native «Вид камеры…» selector through a centre-column query. Every
+group becomes one native “Camera view...” selector through a centre-column query. Every
 command remains visible and usable without hover or a keyboard, while wider centres keep
 the direct buttons. This compact form, rather than smaller labels or touch targets, keeps
 the desktop strip on one row across system-font and coarse-pointer differences.
@@ -5377,7 +5445,7 @@ through small camera movements; larger displacements receive a thin leader back 
 anchor. This also separates height cues from nearly coincident round-body centres.
 
 The size of the selected object hangs in the same group as the vertex names, so it obeys
-the «Названия вершин» switch and the same layout. Its own place is decided across the
+the “Vertex names” switch and the same layout. Its own place is decided across the
 line rather than around the anchor: a length sits at the middle of the segment and steps
 aside along the screen normal of the projected line, by half the extent of the label in
 that direction, so the measured line stays visible at any camera angle; an area sits at
@@ -5469,29 +5537,29 @@ recorded, not the task, so the solution recomputes synchronously and never goes 
 the same reason, an undo that did not touch the figure, the task, or the data does not
 invalidate a shown solution.
 
-«Следить за ответом» moves that boundary for one deliberate exploration (D-024). The switch
+“Update answer as you edit” moves that boundary for one deliberate exploration (D-024). The switch
 stands under a shown answer and sets the transient `AppState.exploring`. While it is on, an
 edit, a drag's end, or an undo or redo whose question keeps its `questionShape`, task kind
 and task data keeps `solved`, the answer, the open steps, their stage and the active cue,
 and the workspace recomputes the explanation from the new values — during a drag too, on
 every snapped step. Any other change of the question invalidates as above. The reducer ends
 the exploration whenever the task stops being solved or its answer is hidden, so a method
-switch, a new solve, «Скрыть ответ» and an opened document end it without each having to
+switch, a new solve, “Hide answer” and an opened document end it without each having to
 remember it. A position the solver refuses leaves the exploration on: the answer card shows
 the refusal in the answer's place and the steps disappear, while the reveal progress waits
 in the store and comes back — carried over from the last list that had steps — when the
-point returns to a position the solver accepts. In presentation the rail keeps «Перенести
-точку» while the answer is followed (`presentationKeeps` in `ToolRail`, shared with the tool
+point returns to a position the solver accepts. In presentation the rail keeps “Move point” while
+the answer is followed (`presentationKeeps` in `ToolRail`, shared with the tool
 keys); the tool and its mode leave with the exploration.
 
 A step opens in one press or in two. The saved presentation option `stepReveal`
-(«Оформление» → «Решение» → «Шаг в два касания») decides; the transient `revealedStage` says
+(“Appearance” → “Solution” → “Reveal steps in two taps”) decides; the transient `revealedStage` says
 how far the last revealed step is open. At its `question` stage a step shows its number,
 title and cues on the drawing — it becomes the active step, so its cues are the ones drawn
 (D-060) — while its formulas and note stay behind a visibly closed area of the same card.
-«Следующий шаг» completes a waiting step to `full` («Показать вычисление» names that press)
-before it opens the next one's question; «Показать все шаги» opens everything in full and
-«Свернуть шаги» closes everything. Only the last revealed step can wait, so one stage beside
+“Next step” completes a waiting step to `full` (“Show calculation” names that press)
+before it opens the next one's question; “Show all steps” opens everything in full and
+“Collapse steps” closes everything. Only the last revealed step can wait, so one stage beside
 the counter is enough: `reveal-next`, `reveal-all`, `collapse-steps`, `sync-step-progress`
 and `reconcileProgress` carry it, and the reducer resets it to `full` whenever nothing is
 revealed or the option is off — which is why the option changes nothing while it is off.
@@ -5504,25 +5572,25 @@ presses under its card while it is the active step — the one whose cues are on
 Under the card, because a press inside it only re-selects the step; under the active one
 only, because a trace-method solution has a dozen steps and a pair under each would double
 the column. A step becomes active when it is opened or pressed, so the presses are there from the
-step's question on, in preparation and in presentation; «Показать все шаги» shows the final
+step's question on, in preparation and in presentation; “Show all steps” shows the final
 drawing, where no step is active, and a press on a card brings them back. Both keep their
 step the active one, so what is drawn is what the step talks about.
 
-«Взглянуть …» (the words complete it: «вдоль ребра AB», «на плоскость ABC») flies the scene's
+“View …” (the words complete it: “along edge AB”, “onto plane ABC”) flies the scene's
 camera to the view (`Viewport.flyAlong`, see «The camera frame»), aimed into the part of the
 canvas an open overlay drawer leaves. With no figure on screen
 the figure is first put beside the flat drawing — `set-with-figure`, the saved presentation
-choice, as if «фигура рядом» had been pressed — and `App` starts the flight once the scene
+choice, as if “figure alongside” had been pressed — and `App` starts the flight once the scene
 has mounted. The flight is the teacher's camera and never document state.
 
-«Вынести на плоскость …» is offered where the view is `trueShape`: the orthographic drawing
+“Show in a plane …” is offered where the view is `trueShape`: the orthographic drawing
 stands on the plane of the step's figure, beside the figure, so the class sees where the flat
 triangle comes from. The press is completed by the plane's short name (`StepPlane.short`),
 one rule for every situation: the named points that span the plane where there are such —
 «ABC», «BDC₁», a face, the section's «MNK» — and otherwise the angle it carries in school
-notation — «∠ при AB», «∠(AB, CD)», «∠(AB, ABC)», «∠(ABC, ABD)». A name longer than twelve
-characters is a phrase rather than a name read at a glance; the press then says «Вынести на
-плоскость» and carries the name in its accessible name and title. The tab and the figure
+notation — “∠ at AB”, “∠(AB, CD)”, “∠(AB, ABC)”, “∠(ABC, ABD)”. A name longer than twelve
+characters is a phrase rather than a name read at a glance; the press then says “Show in a plane”
+and carries the name in its accessible name and title. The tab and the figure
 beside it go through their ordinary presentation actions (`set-center-view`, `set-with-figure`: saved, no undo entry, no invalidation); the
 step's plane itself is transient `AppState.stepPlaneId`, set with the active step by
 `show-step-plane`. Only the step's id is kept: the plane is that step's `view` read from the
@@ -5541,9 +5609,9 @@ document format does not know the fifth kind exists; `project`, `projectionPlane
 rule every base uses (`drawingAxes`: the world vertical up, and where the look is vertical
 the step's `up` or the x-axis rule), and the exact side decides the labels on the step's own
 values, so lengths in the plane are written exactly as on a face base and a point of the
-plane has no height. The list shows the plane as its current entry, «шаг N · …» with the same
-short name in a «Решение» group — short so that it is read whole in the list rather than cut
-at its end — and «Смотреть на эту грань» is offered as usual, since the drawing is not
+plane has no height. The list shows the plane as its current entry, “step N · …” with the same
+short name in a “Solution” group — short so that it is read whole in the list rather than cut
+at its end — and “View this face” is offered as usual, since the drawing is not
 standing on a face.
 
 The orthographic drawing draws the active step's cues whenever it has them, not only on the
@@ -5648,13 +5716,13 @@ and a proportion, and a test sweeps it over a grid of container shapes without W
 **Fitting** places the camera at the distance where a sphere around the figure, taken with
 a margin for labels and axis arrows, sits inside the tighter side. That one distance serves
 the standard views, the reset after the figure changes size (`resetView`) and the fit of an
-unfolded net, so «вписать» and «изометрия» cannot disagree about how much room a figure needs.
+unfolded net, so “fit” and “isometric” cannot disagree about how much room a figure needs.
 
 **A container that changes shape keeps the reach of the frame, not the default view.** The
 camera's vertical angle does not depend on the panel, so a panel that grows narrower used to
 keep the figure's height on screen and lose it sideways: opening a flat drawing beside the
 figure — which every companion tab does by default — pushed the names of a cube's vertices
-outside the panel, and the teacher had to press «вписать» to see the figure whole. On every
+outside the panel, and the teacher had to press “fit” to see the figure whole. On every
 resize the distance is now scaled by exactly the ratio the frame narrowed by
 (`reframeScale`), which preserves the reach: the radius the frame covers around the point
 the camera looks at. Only the distance moves. A scene turned by hand keeps its direction, a
@@ -5689,7 +5757,7 @@ view offset, `applyScreenShift` — rather than the camera, since only a camera 
 sees it end-on, and the camera stands farther where the strip is narrower than the frame's
 tighter side. The offset turns with the flight (`CameraPose.shift`) and stays until a
 standard view or the fold frames the figure anew; those aim at the whole canvas. The opening
-frame of a figure and «вписать» aim into the strip too (`setStandardView` with `intoDrawers`:
+frame of a figure and “fit” aim into the strip too (`setStandardView` with `intoDrawers`:
 the fit distance times the strip's scale, the same offset), so a drawer that is open when a
 task opens or when the teacher fits does not cover the figure's side; a strip narrower than a
 quarter of the canvas is aimed past as if nothing covered it. The same arithmetic
@@ -5724,8 +5792,8 @@ edge, a median, a line to an edge midpoint — within 5° of another on the scre
 M the midpoint of BD: the planes of symmetry of a regular tetrahedron); where no readable view
 clears them the standard one stays. A sweep over the templates and the regular pyramids of every proportion pins it (`isoView.test.ts`).
 
-**The standard views** are the isometry, the four views along an axis — «сверху», «снизу»,
-«спереди», «сбоку» — and «вписать». Looking from below is a viewpoint of its own rather than a
+**The standard views** are the isometry, the four views along an axis — “top”, “downward”,
+“front”, “side” — and “fit”. Looking from below is a viewpoint of its own rather than a
 mirror the teacher has to imagine: a round body shows nothing of its lower base from above.
 An axis view does not aim exactly along its axis but a ten-thousandth off it, because the
 camera's up vector points along `Oz` and a direction that coincides with it leaves the

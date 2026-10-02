@@ -32,9 +32,9 @@ import {
 } from './helpers';
 
 /**
- * Проверяется только то, чего не видно модульным тестам: попадание луча по грани,
- * живая сцена three.js и круг «построил — сохранил — открыл заново».
- * Вся арифметика и редьюсер закрыты тестами в src/.
+ * Checks only what unit tests cannot see: a ray hitting a face,
+ * the live three.js scene and the "built — saved — reopened" loop.
+ * All the arithmetic and the reducer are covered by tests in src/.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -60,7 +60,7 @@ test('right drag pans without opening the context menu', async ({ page }) => {
 });
 
 /**
- * The background menu speaks about the drawing itself. «Отменить последнее» comes first
+ * The background menu speaks about the drawing itself. “Undo last action” comes first
  * and stays visible when there is nothing to undo: otherwise the list of entries would
  * jump around from one construction to the next.
  */
@@ -93,11 +93,11 @@ test('the background menu takes the last construction back', async ({ page }) =>
  * that appeared: the scene itself promises, under the pointer, what a click there would
  * build — and the entry must build exactly that, without changing the tool.
  */
-test('«Поставить точку здесь» ставит точку под курсором, не меняя инструмента', async ({ page }) => {
+test('“Place a point here” places a point under the cursor without changing the tool', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   const spot = await faceSpot(page);
   const promised = await previewAt(page, spot);
-  expect(promised, 'сцена должна обещать точку на грани').not.toBeNull();
+  expect(promised, 'the scene must promise a point on a face').not.toBeNull();
 
   const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
   await select.click();
@@ -110,19 +110,19 @@ test('«Поставить точку здесь» ставит точку по�
   await expect(menu.locator('.scene-context-menu__title')).toHaveText(/^Грань /);
   await menu.getByRole('menuitem', { name: 'Поставить точку здесь' }).click();
 
-  // Инструмент не сменился: учитель был в «Выбрать» и там же остался.
+  // The tool did not change: the teacher was in “Select” and stayed there.
   await expect(select).toHaveAttribute('aria-pressed', 'true');
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
   await expect(pointDefs(page).first()).toContainText(promised as string);
 
-  // Одно построение — один шаг отмены.
+  // One construction — one undo step.
   await page.keyboard.press('Control+z');
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
 /** The same entry along a line: it lands on the edge, not on the face beside it. */
-test('«Поставить точку здесь» на ребре даёт точку ребра', async ({ page }) => {
+test('“Place a point here” on an edge gives an edge point', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
@@ -133,7 +133,7 @@ test('«Поставить точку здесь» на ребре даёт то
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   const promised = await previewAt(page, spot);
-  expect(promised, 'сцена должна обещать точку на ребре').not.toBeNull();
+  expect(promised, 'the scene must promise a point on an edge').not.toBeNull();
 
   const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
   await select.click();
@@ -174,8 +174,8 @@ test('a right click names the vertex and opens that same vertex in the inspector
   await expect(inspector.locator('.context-panel__head')).toContainText('Вершина A');
 });
 
-/** У мыши правая кнопка уже есть: задержанная левая ничего нового не значит. */
-test('долгое удержание левой кнопки меню не открывает', async ({ page }) => {
+/** A mouse already has a right button: a held left button means nothing new. */
+test('a long hold of the left button does not open the menu', async ({ page }) => {
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   const x = bounds.x + bounds.width * 0.32;
@@ -183,8 +183,8 @@ test('долгое удержание левой кнопки меню не от
 
   await page.mouse.move(x, y);
   await page.mouse.down();
-  // Кнопку держат дольше выдержки долгого нажатия: сорок пять кадров сцены дольше
-  // полусекунды на любой машине, а на медленной — дольше во столько же раз.
+  // The button is held longer than the long-press delay: forty-five scene frames take longer than
+  // half a second on any machine, and on a slow one proportionally longer.
   await nextFrames(page, 45);
   await expect(page.getByRole('menu', { name: 'Действия с объектом' })).toHaveCount(0);
   await page.mouse.up();
@@ -192,11 +192,11 @@ test('долгое удержание левой кнопки меню не от
 });
 
 /**
- * То же меню без мыши. Клавиша Menu и Shift+F10 открывают его для выделенного объекта,
- * и место берётся у самого объекта: меню в углу холста не сказало бы, о чём оно.
- * Escape — одна ступенька: меню уходит, а инструмент и выделение остаются на месте.
+ * The same menu without a mouse. The Menu key and Shift+F10 open it for the selected object,
+ * and its place is taken from the object itself: a menu in a corner of the canvas would not say what it is about.
+ * Escape is one step: the menu goes away while the tool and the selection stay in place.
  */
-test('клавиша Menu открывает меню выделенного объекта у него самого', async ({ page }) => {
+test("the Menu key opens the selected object's menu at the object itself", async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   const select = page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' });
@@ -213,7 +213,7 @@ test('клавиша Menu открывает меню выделенного о�
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
   const box = await menu.boundingBox();
-  if (!box) throw new Error('Меню не отрисовано');
+  if (!box) throw new Error('The menu is not drawn');
   // Beside the vertex, not in a corner of the canvas and not over the vertex either: the
   // keyboard anchors the menu at the vertex's projection, and the menu opens from there
   // like one opened by a press — downwards, or upwards with its bottom edge at the vertex.
@@ -225,7 +225,7 @@ test('клавиша Menu открывает меню выделенного о�
   expect(opensDown || opensUp, `menu y ${box.y}…${box.y + box.height}, vertex y ${at.y}`).toBe(true);
   expect(box.y).toBeGreaterThanOrEqual(8);
   expect(box.y + box.height).toBeLessThanOrEqual((viewport?.height ?? 0) - 8);
-  // Точки нажатия у клавиатуры нет, поэтому и пунктов «здесь» в таком меню нет.
+  // The keyboard has no press point, so such a menu has no «here» items either.
   await expect(menu.getByRole('menuitem', { name: 'Поставить точку здесь' })).toHaveCount(0);
 
   await page.keyboard.press('Escape');
@@ -233,7 +233,7 @@ test('клавиша Menu открывает меню выделенного о�
   await expect(select).toHaveAttribute('aria-pressed', 'true');
   await expect(inspector.locator('.context-panel__head')).toContainText('Вершина A');
 
-  // Клавиша Menu делает ровно то же.
+  // The Menu key does exactly the same.
   await page.keyboard.press('ContextMenu');
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
 });
@@ -276,8 +276,8 @@ test.describe('on a 1920×1080 screen', () => {
   });
 });
 
-/** Ничего не выделено — меню говорит о самом чертеже и встаёт посередине холста. */
-test('без выделения клавиша Menu даёт меню сцены посреди холста', async ({ page }) => {
+/** Nothing is selected — the menu speaks of the drawing itself and stands in the middle of the canvas. */
+test('with no selection the Menu key gives the scene menu in the middle of the canvas', async ({ page }) => {
   await page.keyboard.press('ContextMenu');
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Сцена');
@@ -288,28 +288,28 @@ test('без выделения клавиша Menu даёт меню сцены
   expect(Math.abs(box.y - (bounds.y + bounds.height / 2))).toBeLessThan(40);
 });
 
-test('точка по координатам не становится вершиной и не ломает грани', async ({ page }) => {
+test('a point given by coordinates does not become a vertex and does not break faces', async ({ page }) => {
   await addPointByCoords(page, '2', '-1', '3/2');
 
   await expect(pointDefs(page)).toHaveText(['координаты']);
-  // Вершин по-прежнему восемь: свободная точка в выпуклую оболочку не попадает.
+  // There are still eight vertices: a free point does not enter the convex hull.
   await openFigureEditor(page);
   await expect(page.locator('.coords tbody tr')).toHaveCount(8);
   await expect(page.locator('.coords__error')).toHaveCount(0);
 });
 
-test('щелчок по грани ставит точку с параметрами по четвертям', async ({ page }) => {
+test('a click on a face places a point with parameters by quarters', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
 
   await expect(pointDefs(page)).toHaveText([ON_FACE_SNAPPED]);
 });
 
-test('точку можно поставить на любой грани, а не только на передних', async ({ page }) => {
+test('a point can be placed on any face, not only on the front ones', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
 
-  // Верхняя грань: у неё обход вершин противоположен передним, и односторонний
-  // материал делал её невидимой для луча — щелчки по ней пропадали молча.
+  // The top face: its vertex winding is opposite to the front ones, and a single-sided
+  // material made it invisible to the ray — clicks on it vanished silently.
   await clickScene(page, SPOT.topFace);
   await expect(pointDefs(page)).toHaveCount(1);
 
@@ -317,23 +317,23 @@ test('точку можно поставить на любой грани, а н
   await expect(pointDefs(page)).toHaveCount(2);
 });
 
-test('щелчок у ребра ставит точку на ребре, а не на грани', async ({ page }) => {
-  // Экранные места вершин ищем по подписям — так же, как в проверках перетаскивания.
+test('a click near an edge places a point on the edge, not on the face', async ({ page }) => {
+  // Screen positions of vertices are found by their labels — the same way as in the drag checks.
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  // Пятая часть ребра AB, сдвинутая на пару процентов внутрь грани, чтобы луч наверняка
-  // попал. Дальше от середины, чем кажется по экрану: перспектива растягивает ближний конец.
+  // A fifth of edge AB, shifted a couple of percent into the face so that the ray surely
+  // hits. Farther from the middle than it looks on screen: perspective stretches the near end.
   await clickScene(page, [a[0] + (b[0] - a[0]) * 0.2, a[1] + (b[1] - a[1]) * 0.2 - 0.02]);
 
   await expect(pointDefs(page).first()).toHaveText(ON_EDGE);
 });
 
-test('без граней поверхность не выбирается, а дальнее ребро доступно насквозь', async ({ page }) => {
-  // DD₁ проходит за видимыми гранями куба. Запоминаем его экранное положение до
-  // перехода в режим точек: координаты берутся по настоящим вершинам, не на глаз.
+test('without faces the surface cannot be picked, and the far edge is reachable through it', async ({ page }) => {
+  // DD₁ runs behind the visible faces of the cube. Remember its screen position before
+  // switching to the point mode: coordinates are taken from the real vertices, not by eye.
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const d = await findPointSpot(page, 'D');
   const d1 = await findPointSpot(page, 'D1');
@@ -343,16 +343,16 @@ test('без граней поверхность не выбирается, а �
   ] as const;
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  // Места внутри граней выбирает сама сцена: доля от размеров канваса попадала бы
-  // то на грань, то на ребро — смотря как поделён центр.
+  // Places inside faces are chosen by the scene itself: a fraction of the canvas size would land
+  // now on a face, now on an edge — depending on how the centre is divided.
   const onFace = await faceSpots(page);
   await (await displaySwitch(page, 'Заливка поверхностей')).click();
   await closeDisplayMenu(page);
   await expect(page.locator('.center-status')).toContainText('Каркас');
 
-  // Пустое место бывшей поверхности больше не создаёт точку на грани. Берём то из
-  // них, за которым не оказалось дальнего ребра: сквозная доступность рёбер — предмет
-  // отдельной проверки ниже.
+  // The empty place of the former surface no longer creates a point on a face. Take the one of
+  // them that had no far edge behind it: see-through availability of edges is the subject of
+  // a separate check below.
   let empty: [number, number] | null = null;
   for (const spot of onFace) {
     if ((await previewAt(page, spot)) === null) {
@@ -360,18 +360,18 @@ test('без граней поверхность не выбирается, а �
       break;
     }
   }
-  expect(empty, 'в каркасе не нашлось пустого места бывшей грани').not.toBeNull();
+  expect(empty, 'no empty spot of the former face was found in the wireframe').not.toBeNull();
 
   await clickScene(page, empty as [number, number]);
   await expect(pointDefs(page)).toHaveCount(0);
 
-  // Та же поверхность больше не заслоняет дальнее ребро.
+  // The same surface no longer hides the far edge.
   await clickScene(page, hiddenEdge);
   await expect(pointDefs(page)).toHaveCount(1);
   await expect(pointDefs(page).first()).toHaveText(ON_EDGE);
 
-  // В режиме построения пустая поверхность также ничего не начинает, а уже
-  // доступная точка на дальнем ребре может стать концом отрезка.
+  // In the construction mode an empty surface also starts nothing, and a point
+  // already available on the far edge can become the end of a segment.
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, empty as [number, number]);
   await expect(page.locator('.segment-end')).toBeHidden();
@@ -379,16 +379,16 @@ test('без граней поверхность не выбирается, а �
   await expect(page.locator('.segment-end')).toBeVisible();
 });
 
-test('без привязки точка встаёт ровно туда, куда щёлкнули', async ({ page }) => {
+test('without snapping a point lands exactly where it was clicked', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await sceneSwitch(page, 'К характерным точкам').click();
   await clickScene(page, SPOT.faceFree);
 
-  // Приближённые значения вместо дробей — признак того, что округления не было.
+  // Approximate values instead of fractions are a sign that no rounding happened.
   await expect(pointDefs(page).first()).toHaveText(ON_FACE_FREE);
 });
 
-test('повторный щелчок по тому же месту не плодит точки', async ({ page }) => {
+test('a repeated click on the same spot does not multiply points', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
   await clickScene(page, SPOT.faceFree);
@@ -396,7 +396,7 @@ test('повторный щелчок по тому же месту не пло�
   await expect(pointDefs(page)).toHaveCount(1);
 });
 
-test('центр выбирается только по настоящей валидированной грани', async ({ page }) => {
+test('a centre is chosen only on a genuine validated face', async ({ page }) => {
   await openPointForm(page);
   await page.getByLabel('Способ задания точки').selectOption('face-center');
   const faces = page.getByLabel('Грань для центра');
@@ -423,8 +423,8 @@ test('the incentre of a face is offered with its radius and named as itself', as
 });
 
 test('a face with no inscribed circle says so instead of offering one', async ({ page }) => {
-  // Ребро 4×3×5: каждая грань — прямоугольник, в который окружность не вписывается,
-  // а описанная около него есть.
+  // Edges 4×3×5: every face is a rectangle into which a circle cannot be inscribed,
+  // while one circumscribed about it exists.
   await openFigureEditor(page);
   await page.getByLabel('Заготовка фигуры').selectOption('box');
   await openPointForm(page);
@@ -437,11 +437,11 @@ test('a face with no inscribed circle says so instead of offering one', async ({
   await expect(page.getByLabel('Грань для центра').locator('option')).not.toHaveCount(1);
 });
 
-test('отрезок от точки на грани до точки, заданной координатами', async ({ page }) => {
+test('a segment from a point on a face to a point given by coordinates', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.rightFace);
 
-  // Пока второй конец не указан, под сценой предлагают задать его координатами.
+  // While the second end is not given, the strip under the scene offers to enter it by coordinates.
   const form = page.locator('.segment-end');
   await expect(form).toBeVisible();
   await expect(page.locator('.center-status')).toContainText('Отрезок начат в');
@@ -452,32 +452,32 @@ test('отрезок от точки на грани до точки, задан
   await expect(form).toBeHidden();
   const drawn = page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row');
   await expect(drawn).toHaveCount(1);
-  // Концы: точка на грани и свободная точка — обе дополнительные.
+  // The ends: a point on a face and a free point — both additional.
   await expect(pointDefs(page)).toHaveCount(2);
 });
 
-test('новый размер ребра применяется сразу и сохраняет точку на грани', async ({ page }) => {
+test('a new edge size applies at once and keeps the point on the face', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
   const before = await pointDefs(page).first().textContent();
   expect(before).toMatch(ON_FACE_SNAPPED);
 
-  // Кнопки «Построить» больше нет — фигура перестраивается на ввод, без подтверждения.
+  // There is no «Построить» button any more — the figure is rebuilt on input, without confirmation.
   await openFigureEditor(page);
   await page.getByLabel('Длина ребра').fill('6');
 
-  // Фигура стала больше: у вершины напротив A теперь координата 6, а не 4.
+  // The figure became larger: the vertex opposite A now has coordinate 6, not 4.
   const values = await vertexInputs(page).evaluateAll((els) =>
     els.map((el) => (el as HTMLInputElement).value),
   );
   expect(values).toContain('6');
   expect(values).not.toContain('4');
-  // Точка описана относительно вершин, поэтому переезжает вместе с гранью.
+  // The point is described relative to the vertices, so it moves together with the face.
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveText([before ?? '']);
 });
 
-test('смена заготовки спрашивает, прежде чем стереть построенное', async ({ page }) => {
+test('changing the blank asks before erasing what has been built', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
@@ -487,7 +487,7 @@ test('смена заготовки спрашивает, прежде чем с
   const dialog = page.getByRole('dialog', { name: 'Это другая фигура' });
   await expect(dialog).toBeVisible();
 
-  // Передумали — фигура и точка на месте.
+  // Changed their minds — the figure and the point are in place.
   await dialog.getByRole('button', { name: 'Оставить как есть' }).click();
   await expect(page.locator('.coords tbody tr')).toHaveCount(8);
   await openObjectCatalog(page);
@@ -501,7 +501,7 @@ test('смена заготовки спрашивает, прежде чем с
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
-test('«Новая задача» оставляет предыдущую работу в recovery', async ({ page }) => {
+test('“New problem” leaves the previous work in recovery', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(1);
@@ -527,7 +527,7 @@ test('«Новая задача» оставляет предыдущую раб
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('ссылка восстанавливает точки на гранях и построенный отрезок', async ({ page }) => {
+test('a link restores the points on faces and the built segment', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, SPOT.faceFree);
   await clickScene(page, SPOT.faceFreeOther);
@@ -537,7 +537,7 @@ test('ссылка восстанавливает точки на гранях �
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const originalUrl = page.url();
   const url = await copyShareLink(page);
-  // Адрес рабочей вкладки ссылка не трогает.
+  // The link does not touch the address of the working tab.
   expect(page.url()).toBe(originalUrl);
   expect(url).toContain('#s=');
 
@@ -563,7 +563,7 @@ test('ссылка восстанавливает точки на гранях �
   await expect(page.locator('.coords__error')).toHaveCount(0);
 });
 
-test('проекция точки на плоскость грани строится из формы и называет себя', async ({ page }) => {
+test('the projection of a point onto a face plane is built from the form and names itself', async ({ page }) => {
   await addPointByCoords(page, '1', '1', '8');
   await openPointForm(page);
   await page.getByLabel('Способ задания точки').selectOption('foot-plane');
@@ -945,23 +945,23 @@ test('the selected object keeps its size closed until it is asked for', async ({
   const inspector = page.locator('.column--left .object-inspector');
   await expect(inspector).toHaveAttribute('data-inspects', 'edge');
   const measure = page.locator('.viewport-labels .scene-label--measure');
-  // Выбранное ребро названо, но не измерено: ни в сцене, ни в колонке.
+  // The selected edge is named but not measured: neither in the scene nor in the column.
   await expect(measure).toHaveCount(0);
   await expect(inspector.getByTestId('measure-row')).toHaveCount(0);
 
   await revealMeasures(inspector);
   const length = inspector.getByTestId('measure-row').first();
   await expect(length).toContainText('Длина');
-  // Раскрытие спрашивает про этот объект, а не про все: чертёж остаётся чистым.
+  // The reveal asks about this object, not about all of them: the drawing stays clean.
   await expect(measure).toHaveCount(0);
 
-  // Следующий объект снова закрыт — открытое однажды не открыто навсегда.
+  // The next object is closed again — opened once does not mean opened forever.
   await clickScene(page, SPOT.faceFree);
   await expect(inspector).toHaveAttribute('data-inspects', 'face');
   await expect(inspector.getByTestId('measure-row')).toHaveCount(0);
 
-  // Переключатель — намеренный показ: подпись встаёт у самой грани и слово в слово
-  // повторяет строку инспектора.
+  // The toggle is a deliberate display: the label stands right at the face and repeats the
+  // inspector row word for word.
   const toggle = await displaySwitch(page, 'Длины и площади');
   await toggle.click();
   await closeDisplayMenu(page);
@@ -979,7 +979,7 @@ test('the selected object keeps its size closed until it is asked for', async ({
   await expect(inspector).toHaveCount(0);
   await expect(measure).toHaveCount(0);
 
-  // Ребро подписано той же записью, что и в колонке.
+  // The edge is labelled by the same entry as in the column.
   await clickScene(page, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
   await expect(inspector).toHaveAttribute('data-inspects', 'edge');
   await revealMeasures(inspector);
@@ -989,14 +989,14 @@ test('the selected object keeps its size closed until it is asked for', async ({
 });
 
 /**
- * Скрыть построение и вернуть его.
+ * Hide a construction and bring it back.
  *
- * Проверяется всё, чего не видно модульным тестам: объект уходит с холста вместе со
- * своей подписью, перестаёт ловить щелчки, остаётся в каталоге с пометкой, возвращается
- * общим Ctrl+Z и переживает перезагрузку страницы.
+ * Checks everything unit tests cannot see: the object leaves the canvas together with
+ * its label, stops catching clicks, stays in the catalogue with a mark, comes back with
+ * a common Ctrl+Z and survives a page reload.
  */
-test('скрытая точка уходит с чертежа, остаётся в каталоге и возвращается', async ({ page }) => {
-  // Точка на грани, а не внутри тела: изнутри её закрывала бы сама грань.
+test('a hidden point leaves the drawing, stays in the catalogue and comes back', async ({ page }) => {
+  // A point on a face, not inside the body: from inside the face itself would cover it.
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, await faceSpot(page));
   await openObjectCatalog(page);
@@ -1008,7 +1008,7 @@ test('скрытая точка уходит с чертежа, остаётся
     .filter({ has: page.locator('.scene-label__name', { hasText: new RegExp(`^${name}$`) }) });
   await expect(label).toHaveCount(1);
 
-  // Где точка лежит на холсте, сцена отвечает сама.
+  // Where the point lies on the canvas, the scene answers by itself.
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, name, { preferInterior: true });
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
@@ -1021,24 +1021,24 @@ test('скрытая точка уходит с чертежа, остаётся
   await expect(menu.locator('.scene-context-menu__title')).toHaveText(`Точка ${name}`);
   await menu.getByRole('menuitem', { name: 'Скрыть точку' }).click();
 
-  // Точка ушла с холста целиком — вместе со своей подписью.
+  // The point left the canvas entirely — together with its label.
   await expect(label).toHaveCount(0);
-  // И перестала быть активной областью: щелчок в её месте её больше не находит.
+  // And it stopped being an active area: a click at its place no longer finds it.
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await expect(menu.locator('.scene-context-menu__title')).not.toHaveText(`Точка ${name}`);
   await page.keyboard.press('Escape');
 
-  // В каталоге она осталась и говорит о себе.
+  // It stayed in the catalogue and says so about itself.
   await openObjectCatalog(page);
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('не на чертеже');
   await expect(page.getByTestId('visibility-toggle').first()).toHaveAttribute('aria-label', 'Показать точку');
 
-  // Ctrl+Z отменяет скрытие наравне с любой правкой сцены.
+  // Ctrl+Z undoes hiding on a par with any scene edit.
   await page.keyboard.press('Control+z');
   await expect(label).toHaveCount(1);
 
-  // Скрываем снова — теперь глазом каталога — и перезагружаем страницу.
+  // Hide again — now with the catalogue's eye — and reload the page.
   await openObjectCatalog(page);
   await page.getByTestId('visibility-toggle').first().click();
   await expect(label).toHaveCount(0);
@@ -1047,19 +1047,19 @@ test('скрытая точка уходит с чертежа, остаётся
   await waitForScene(page);
   await expect(label).toHaveCount(0);
 
-  // «Показать всё скрытое» стоит в меню пустого места и возвращает построение.
+  // “Show all hidden objects” stands in the empty-space menu and brings the construction back.
   await page.mouse.click(bounds.x + 12, bounds.y + 12, { button: 'right' });
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Сцена');
   await menu.getByRole('menuitem', { name: 'Показать всё скрытое' }).click();
   await expect(label).toHaveCount(1);
 
-  // Показывать больше нечего — пункт исчезает.
+  // There is nothing more to show — the item disappears.
   await page.mouse.click(bounds.x + 12, bounds.y + 12, { button: 'right' });
   await expect(menu.getByRole('menuitem', { name: 'Показать всё скрытое' })).toHaveCount(0);
 });
 
-/** Вершину многогранника скрывать нечем: фигура задана своими вершинами. */
-test('у вершины многогранника пункта «Скрыть» нет', async ({ page }) => {
+/** A polyhedron vertex has nothing to hide with: the figure is defined by its vertices. */
+test('a polyhedron vertex has no “Hide” item', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
@@ -1071,7 +1071,7 @@ test('у вершины многогранника пункта «Скрыть»
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
   await expect(menu.getByRole('menuitem', { name: /^Скрыть/ })).toHaveCount(0);
 
-  // И в каталоге у вершин глаза нет, а у построений он есть.
+  // And in the catalogue vertices have no eye, while constructions have one.
   await page.keyboard.press('Escape');
   await openObjectCatalog(page);
   const vertices = page.locator('[data-catalog-group="vertices"]');

@@ -2,68 +2,68 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { displayName } from '../src/math/format';
 
 /**
- * Общие приёмы работы со страницей. Главное здесь — щелчки по сцене:
- * координаты задаются долями от размера канваса, чтобы не зависеть от разрешения.
+ * Shared page-handling devices. The main thing here is clicks on the scene:
+ * coordinates are given as fractions of the canvas size, so as not to depend on resolution.
  */
 
 /**
- * Точки на грани куба в изометрии — доли ширины и высоты канваса.
+ * Points on a cube face in isometry — fractions of the canvas width and height.
  *
- * Место на грани свободно и от проекций дальних рёбер: линия выбирается на любой
- * глубине (D-073), и щелчок в трёх пикселях от штрихового ребра принадлежит ребру,
- * а не грани перед ним.
+ * The place on the face is also free of the projections of far edges: a line is picked at any
+ * depth (D-073), and a click three pixels from a dashed edge belongs to the edge,
+ * not to the face in front of it.
  */
 export const SPOT = {
-  /** Левая грань, в стороне от вершин, середин рёбер и центра. */
+  /** The left face, away from the vertices, the edge midpoints and the centre. */
   faceFree: [0.377, 0.675],
-  /** Левая грань, другое место — чтобы получилась вторая точка. */
+  /** The left face, another place — to get a second point. */
   faceFreeOther: [0.29, 0.5],
-  /** Ещё одно место на левой грани. */
+  /** One more place on the left face. */
   faceThird: [0.36, 0.56],
-  /** Правая грань. */
+  /** The right face. */
   rightFace: [0.62, 0.55],
-  /** Верхняя грань — её обход вершин противоположен передним. */
+  /** The top face — its vertex winding is opposite to the front ones. */
   topFace: [0.5, 0.34],
 } as const;
 
 /**
- * Имя объекта в любом тексте, который читает человек: буквы и подстрочные индексы.
- * Обычная цифра сюда не входит намеренно — на экране её быть не должно.
+ * An object's name in any text a person reads: letters and subscripts.
+ * An ordinary digit is deliberately not included — there must be none on the screen.
  */
 const SHOWN_NAME = '[A-Z\u2080-\u2089]+';
 
 /**
- * Точное место щелчка зависит от кадра камеры и размера окна, поэтому проверяется
- * форма результата: точка на грани с долями, кратными четверти, вдоль названных рёбер.
- * После сокращения дроби знаменатель бывает только 1, 2 или 4.
+ * The exact click position depends on the camera frame and the window size, so what is checked
+ * is the shape of the result: a point on a face with fractions that are multiples of a quarter, along the named edges.
+ * After reducing the fraction the denominator can only be 1, 2 or 4.
  */
 export const ON_FACE_SNAPPED = new RegExp(
   `^на грани ${SHOWN_NAME}: -?\\d+(\\/[24])? по ${SHOWN_NAME}, -?\\d+(\\/[24])? по ${SHOWN_NAME}$`,
 );
 
-/** То же, но с приближёнными значениями — так выглядит выключенная привязка. */
+/** The same, but with approximate values — this is how a switched-off snapping looks. */
 export const ON_FACE_FREE = new RegExp(
   `^на грани ${SHOWN_NAME}: -?\\d+\\.\\d+ по ${SHOWN_NAME}, -?\\d+\\.\\d+ по ${SHOWN_NAME}$`,
 );
 
-/** Точка на ребре: «на ребре AB, 1 : 3 от A». */
+/** A point on an edge: «на ребре AB, 1 : 3 от A». */
 export const ON_EDGE = new RegExp(`^на ребре ${SHOWN_NAME}, \\d+ : \\d+ от ${SHOWN_NAME}$`);
 
-/** Форма имени в подписях и заголовках — для регулярок в спеках. */
+/** The form of a name in labels and headings — for regexes in the specs. */
 export const SHOWN_NAME_PATTERN = SHOWN_NAME;
 
 export function canvas(page: Page): Locator {
   return page.locator('.viewport canvas');
 }
 
-/** Переключатель по подписи: сам чекбокс скрыт оформлением, нажатие ловит подпись. */
+/** A toggle by its label: the checkbox itself is hidden by the styling, the label catches the press. */
 export function sceneSwitch(page: Page, label: string): Locator {
   return page.locator('label.switch').filter({ hasText: label });
 }
 
 /**
- * Переключатель показа объёмного чертежа лежит в списке под кнопкой «Оформление»
- * в строке подсказки — постоянной полосы под сценой у них больше нет.
+ * The 3D drawing's display toggle lies in the list under the «Оформление» button
+ * in the hint row — there is no permanent strip under the scene any more.
  */
 export async function displaySwitch(page: Page, label: string): Promise<Locator> {
   const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
@@ -83,16 +83,16 @@ export async function setParallelProjection(page: Page, on: boolean): Promise<vo
   await nextFrames(page, 3);
 }
 
-/** Закрыть список показа: пока он открыт, он закрывает собой угол чертежа. */
+/** Close the display list: while it is open it covers the corner of the drawing. */
 export async function closeDisplayMenu(page: Page): Promise<void> {
   const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
   if ((await button.getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Escape');
 }
 
 /**
- * Подписи плоского чертежа остаются открытым рядом поверх него. Ряд у каждого
- * чертежа свой — и «длины» развёртки, и «длины» выносного чертежа зовутся
- * одинаково, поэтому панель указывается явно.
+ * The labels of a flat drawing stay as an open row over it. Each drawing
+ * has its own row — both the net's «длины» and the detached drawing's «длины» are called
+ * the same, so the panel is specified explicitly.
  */
 export function flatSwitch(page: Page, label: string, panel: '.net-panel' | '.proj-panel'): Locator {
   return page.locator(panel).locator('label.switch').filter({ hasText: label });
@@ -231,14 +231,14 @@ export async function pointLabelAnchors(page: Page): Promise<{ id: string; x: nu
   );
 }
 
-/** Размеры холста — по ним доли превращаются в экранные точки. */
+/** The canvas size — fractions are turned into screen points by it. */
 async function canvasBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   return box;
 }
 
-/** Щелчок по сцене в долях от размеров канваса. */
+/** A click on the scene in fractions of the canvas size. */
 export async function clickScene(page: Page, [fx, fy]: readonly [number, number]): Promise<void> {
   const box = await canvasBox(page);
   await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
@@ -246,8 +246,8 @@ export async function clickScene(page: Page, [fx, fy]: readonly [number, number]
 }
 
 /**
- * Что сцена обещает поставить в этом месте холста, или null, если ничего.
- * Требует режима, в котором подсветка вообще работает: «Поставить точку» или
+ * What the scene promises to place at this spot of the canvas, or null if nothing.
+ * Requires a mode in which the highlight works at all: «Поставить точку» or
  * «Строить отрезки».
  */
 export async function previewAt(
@@ -258,9 +258,9 @@ export async function previewAt(
   const at = box ?? (await canvasBox(page));
   await page.mouse.move(at.x + at.width * fx, at.y + at.height * fy);
   const preview = page.locator('.viewport-labels .scene-label--preview');
-  // Пустой ответ — законный: над этим местом сцена не обещает ничего. Поэтому его
-  // нельзя ждать таймаутом, и вместо ожидания даётся второй кадр: если подпись
-  // должна была появиться, она появится в нём.
+  // An empty answer is legitimate: over this spot the scene promises nothing. So it
+  // cannot be waited out by a timeout, and instead of waiting a second frame is given: if a label
+  // was due to appear, it appears in it.
   for (const frames of [2, 3]) {
     await nextFrames(page, frames);
     if ((await preview.count()) > 0) return await preview.first().textContent();
@@ -268,34 +268,34 @@ export async function previewAt(
   return null;
 }
 
-/** Сетка проб по холсту — по ней ищут место с нужным поведением. */
+/** A grid of probes over the canvas — it is used to look for a spot with the needed behaviour. */
 const PROBES: [number, number][] = [0.58, 0.5, 0.66, 0.42].flatMap((fy) =>
   [0.34, 0.4, 0.28, 0.46].map((fx): [number, number] => [fx, fy]),
 );
 
 /**
- * Места внутри видимых граней — в долях от размеров канваса.
+ * Places inside visible faces — in fractions of the canvas size.
  *
- * Готовые доли из `SPOT` привязаны к пропорциям холста: стоит центру поделиться
- * между двумя чертежами, и та же доля уезжает с грани на ребро или на пустое место.
- * Поэтому места спрашиваем у самой сцены: ведём указателем по пробам и берём те,
- * над которыми она обещает точку на грани. Требует режима «Поставить точку».
+ * The ready fractions from `SPOT` are tied to the canvas proportions: once the centre is shared
+ * between two drawings, the same fraction moves from a face onto an edge or an empty place.
+ * So the places are asked of the scene itself: move the pointer over the probes and take those
+ * over which it promises a point on a face. Requires the «Поставить точку» mode.
  */
 export async function faceSpots(page: Page, limit = PROBES.length): Promise<[number, number][]> {
   const box = await canvasBox(page);
   const found: [number, number][] = [];
   for (const probe of PROBES) {
-    // «… по AB, … по AD» — обещание точки на грани, а не на ребре и не поверх вершины.
+    // «… по AB, … по AD» is a promise of a point on a face, not on an edge and not over a vertex.
     if (/ по /.test((await previewAt(page, probe, box)) ?? '')) found.push(probe);
     if (found.length >= limit) break;
   }
   return found;
 }
 
-/** Первое такое место: перебор останавливается на нём, остальные пробы не нужны. */
+/** The first such place: the search stops at it, the other probes are not needed. */
 export async function faceSpot(page: Page): Promise<[number, number]> {
   const [first] = await faceSpots(page, 1);
-  if (!first) throw new Error('Свободного места на грани не нашлось');
+  if (!first) throw new Error('No free room was found on the face');
   return first;
 }
 
@@ -307,14 +307,14 @@ async function openFigurePanel(page: Page): Promise<void> {
   await expect(panelTab).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** Куда ведут маршруты колонки: обзор, редактор фигуры, каталог объектов, добавление. */
+/** Where the column routes lead: overview, figure editor, object catalogue, adding. */
 type FigureRoute = 'overview' | 'editor' | 'catalog' | 'add';
 
 /**
- * Поставить колонку на нужный маршрут.
+ * Put the column on the needed route.
  *
- * Маршрут не угадывается по видимым кнопкам: колонка называет его сама атрибутом
- * `data-figure-route`, и переход делается по состоянию, а не вслепую.
+ * The route is not guessed from visible buttons: the column names it itself by the attribute
+ * `data-figure-route`, and the transition is made by state, not blindly.
  */
 export async function openFigureRoute(page: Page, route: FigureRoute): Promise<void> {
   await openFigurePanel(page);
@@ -335,14 +335,14 @@ export async function openFigureRoute(page: Page, route: FigureRoute): Promise<v
     if (current === 'overview' && route !== 'overview') {
       await column.getByRole('button', { name: openers[route], exact: true }).click();
     } else {
-      // «Назад» подписано местом, куда возвращает, поэтому берём его позицией в шапке.
+      // «Назад» is labelled by the place it returns to, so we take it by its position in the header.
       await column.locator('.context-panel__head .btn').first().click();
     }
   }
-  throw new Error(`Не удалось открыть маршрут колонки «${route}»`);
+  throw new Error(`Could not open the column route «${route}»`);
 }
 
-/** Полный редактор фигуры: заготовка, размеры и таблица координат. */
+/** The full figure editor: blank, dimensions and the coordinate table. */
 /**
  * A guided step whose answer is a value in a list. A mouse answers in the browser's own
  * list, which automation reaches only through `selectOption`; where the pointer is coarse
@@ -364,46 +364,57 @@ export async function openFigureEditor(page: Page): Promise<void> {
   await expect(page.getByLabel('Заготовка фигуры')).toBeVisible();
 }
 
-/** Каталог объектов сцены: в нём же видны их определения и ошибки. */
+/** The scene's object catalogue: their definitions and errors are visible in it. */
 export async function openObjectCatalog(page: Page): Promise<void> {
   await openFigureRoute(page, 'catalog');
 }
 
-/** Форма новой точки. */
+/** The new point form. */
 export async function openPointForm(page: Page): Promise<void> {
   await openFigureRoute(page, 'add');
   await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
   await expect(page.getByLabel('Способ задания точки')).toBeVisible();
 }
 
-/** Форма новой окружности грани. */
+/** The new face circle form. */
 export async function openCircleForm(page: Page): Promise<void> {
   await openFigureRoute(page, 'add');
   await page.locator('.add-object-panel').getByRole('button', { name: 'Окружность', exact: true }).click();
   await expect(page.getByLabel('Вид окружности')).toBeVisible();
 }
 
-/** Форма нового круглого тела. */
+/** The new round solid form. */
 export async function openBodyForm(page: Page): Promise<void> {
   await openFigureRoute(page, 'add');
   await page.locator('.add-object-panel').getByRole('button', { name: 'Тело', exact: true }).click();
   await expect(page.getByLabel('Вид круглого тела')).toBeVisible();
 }
 
-/** Описания дополнительных точек — по ним видно, каким способом задана каждая. */
+/** Descriptions of additional points — they show by which method each was defined. */
 export function pointDefs(page: Page): Locator {
   return page.getByTestId('point-def');
 }
 
 /**
- * Раскрыть размеры выбранного объекта. Инспектор держит их закрытыми: площадь грани и
- * объём тела — это, как правило, ответ задачи, и открывает его учитель, а не щелчок.
+ * Reveal the selected object's dimensions. The inspector keeps them closed: a face's area and
+ * a solid's volume are, as a rule, the answer to the problem, and it is the teacher who opens it, not a click.
  */
 export async function revealMeasures(scope: Locator): Promise<void> {
   await scope.getByRole('button', { name: 'Показать размеры' }).click();
 }
 
-/** Ждём, пока сцена соберётся: канвас есть и вершины куба посчитаны. */
+/**
+ * What a teacher sees after opening an untouched taskbook task: the localized name is the top-bar
+ * title input's placeholder and the input itself is empty (the document stores no name until
+ * the teacher types one). A title the teacher typed still goes to the value.
+ */
+export async function expectOpenedTask(page: Page, title: string | RegExp): Promise<void> {
+  const input = page.getByLabel('Название задачи', { exact: true });
+  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('placeholder', title);
+}
+
+/** Wait until the scene is assembled: the canvas exists and the cube's vertices are computed. */
 export async function waitForScene(page: Page, dismissWelcome = true): Promise<void> {
   await expect(canvas(page)).toBeVisible();
   await expect.poll(
@@ -426,10 +437,10 @@ export async function waitForScene(page: Page, dismissWelcome = true): Promise<v
  * of what was just typed.
  */
 export async function waitForSavedDraft(page: Page, fragment: string): Promise<void> {
-  await expect.poll(() => readDraft(page), { message: `черновик с «${fragment}»` }).toContain(fragment);
+  await expect.poll(() => readDraft(page), { message: `draft with «${fragment}»` }).toContain(fragment);
 }
 
-/** Черновик на диске одной строкой — по ней узнают и содержимое, и записанную ревизию. */
+/** The draft on disk as one line — it tells both the content and the written revision. */
 export async function readDraft(page: Page): Promise<string> {
   return await page.evaluate(() => new Promise<string>((resolve) => {
     const opening = indexedDB.open('stereometry-documents-scoped');
@@ -466,11 +477,11 @@ export async function waitForStoredWork(page: Page): Promise<void> {
       const stored = /"revision":(\d+)/.exec(draft)?.[1] ?? '—';
       const sameDocument = documentId !== null && draft.includes(documentId);
       return `экран ${revision}/${stage}, черновик ${stored}${sameDocument ? '' : ' (другой документ)'}: ${status}`;
-    }, { message: 'работа записана' })
+    }, { message: 'work saved' })
     .toContain(': на устройстве');
 }
 
-/** Перетаскивание по сцене: доли канваса, как и у щелчка. */
+/** Dragging over the scene: fractions of the canvas, as with a click. */
 export async function dragScene(
   page: Page,
   [fromX, fromY]: readonly [number, number],
@@ -479,7 +490,7 @@ export async function dragScene(
   const box = await canvasBox(page);
   await page.mouse.move(box.x + box.width * fromX, box.y + box.height * fromY);
   await page.mouse.down();
-  // Несколько шагов: первый уходит на порог, отличающий перетаскивание от щелчка.
+  // Several steps: the first goes to the threshold that tells a drag from a click.
   for (let step = 1; step <= 6; step += 1) {
     await page.mouse.move(
       box.x + box.width * (fromX + ((toX - fromX) * step) / 6),
@@ -487,17 +498,17 @@ export async function dragScene(
     );
   }
   await page.mouse.up();
-  // Последний кадр переноса накоплен и ещё не разослан: ждём его и отрисовку.
+  // The last frame of the move is accumulated and not yet dispatched: wait for it and for the render.
   await nextFrames(page, 3);
 }
 
 /**
- * Грубый указатель без мобильной эмуляции.
+ * A coarse pointer without mobile emulation.
  *
- * `hasTouch` даёт события касания, но `(pointer: coarse)` при этом продолжает не
- * совпадать, и все правила для доски остаются непроверенными. `isMobile` совпадение
- * даёт, но заодно меняет layout viewport и искажает проверки раскладки. Эмуляция
- * медиа через CDP — единственный рычаг, который делает ровно то, что нужно.
+ * `hasTouch` gives touch events, but `(pointer: coarse)` still does not
+ * match, and all the rules for the board remain unchecked. `isMobile` gives the match,
+ * but at the same time changes the layout viewport and distorts layout checks. Media
+ * emulation through CDP is the only lever that does exactly what is needed.
  */
 export async function useCoarsePointer(page: Page): Promise<void> {
   const session = await page.context().newCDPSession(page);
@@ -511,9 +522,9 @@ export async function useCoarsePointer(page: Page): Promise<void> {
 }
 
 /**
- * Настоящее касание: Playwright умеет только тап, поэтому палец ведём через CDP.
- * Подшаги обязательны — дрожание пальца отличается от осознанной протяжки не
- * итоговым смещением, а тем, как оно набиралось.
+ * A real touch: Playwright can only tap, so the finger is led through CDP.
+ * The substeps are mandatory — finger jitter differs from a deliberate drag not
+ * by the final displacement but by how it was accumulated.
  */
 export async function touchDrag(
   page: Page,
@@ -577,12 +588,12 @@ export async function touchTap(
 }
 
 /**
- * Палец, который остаётся на экране.
+ * A finger that stays on the screen.
  *
- * `touchDrag` начинает и заканчивает касание одним вызовом, поэтому подержать палец им
- * нельзя, а долгое нажатие только этим и проверяется. Здесь касание разложено на шаги:
- * опустили, при желании подвинули, подняли — и всё, что должно случиться за время
- * удержания, проверяется между ними обычным самоповторяющимся утверждением.
+ * `touchDrag` begins and ends a touch in one call, so a finger cannot be held with it,
+ * and a long press is checked only by this. Here the touch is split into steps:
+ * put down, optionally move, lift — and whatever must happen during the
+ * hold is checked between them by an ordinary self-repeating assertion.
  */
 export async function touchFinger(page: Page): Promise<{
   down: (at: { x: number; y: number }) => Promise<void>;
@@ -708,9 +719,9 @@ export async function svgTouchHold(target: Locator): Promise<{
 }
 
 /**
- * Дрожание от центра SVG-многоугольника. Центр и события вычисляются в одной
- * browser task: responsive container query не успевает сделать экранную
- * координату устаревшей между измерением грани и pointerdown.
+ * Jitter from the centre of an SVG polygon. The centre and the events are computed in one
+ * browser task: the responsive container query does not manage to make the screen
+ * coordinate stale between measuring the face and pointerdown.
  */
 export async function svgTouchJitterAtPolygon(polygon: Locator, dx: number, dy: number): Promise<void> {
   await expect(polygon).toBeVisible();
@@ -760,19 +771,19 @@ export async function svgTouchCancel(target: Locator, from: { x: number; y: numb
   await svgPointerPath(target, [from, { x: from.x + dx, y: from.y + dy }], 'pointercancel');
 }
 
-/** Кадр плоского чертежа: по нему видно, панорамировали его или нет. */
+/** The frame of a flat drawing: it shows whether it was panned or not. */
 export async function viewBoxOf(locator: Locator): Promise<number[]> {
   const value = await locator.getAttribute('viewBox');
-  if (!value) throw new Error('У чертежа нет viewBox');
+  if (!value) throw new Error('The drawing has no viewBox');
   return value.trim().split(/\s+/).map(Number);
 }
 
 /**
- * Где на канвасе лежит точка с такой подписью. Экранное место зависит от кадра камеры
- * и размера окна, поэтому берём его от самой подписи: она нарисована рядом с точкой,
- * отступив от центра фигуры. Идём от подписи к центру канваса, пока сцена не покажет
- * курсор `grab` — то есть пока под указателем не окажется перетаскиваемая точка.
- * Требует включённого режима «Двигать точки».
+ * Where on the canvas a point with such a label lies. The screen position depends on the camera frame
+ * and the window size, so we take it from the label itself: it is drawn beside the point,
+ * offset from the figure's centre. Go from the label to the canvas centre until the scene shows
+ * the `grab` cursor — that is, until a draggable point is under the pointer.
+ * Requires the «Двигать точки» mode to be on.
  */
 export async function findPointSpot(
   page: Page,
@@ -780,16 +791,16 @@ export async function findPointSpot(
   options: { preferInterior?: boolean } = {},
 ): Promise<[number, number]> {
   const box = await canvas(page).boundingBox();
-  // Спека называет точку так, как она записана в документе, — «B1». На чертеже стоит то,
-  // что читает человек, поэтому имя переводится тем же правилом, что и в продукте.
+  // The spec names a point as it is recorded in the document — «B1». The drawing shows
+  // what a person reads, so the name is translated by the same rule as in the product.
   const shown = displayName(name);
-  // Берём саму подпись, а не строку имени внутри неё: подпись привязана к точке
-  // серединой, и её середина не уезжает от того, включены ли координаты.
+  // Take the label itself, not the name line inside it: the label is attached to the point
+  // by its middle, and its middle does not move depending on whether coordinates are on.
   const label = await page
     .locator('.viewport-labels .scene-label')
     .filter({ has: page.locator('.scene-label__name', { hasText: new RegExp(`^${shown}$`) }) })
     .boundingBox();
-  if (!box || !label) throw new Error(`Не найдена подпись точки ${name}`);
+  if (!box || !label) throw new Error(`The label of point ${name} was not found`);
 
   const center = { x: label.x + label.width / 2, y: label.y + label.height / 2 };
   const toX = box.x + box.width / 2 - center.x;
@@ -846,7 +857,7 @@ export async function findPointSpot(
     }
     return normalized(await matches(interior.x, interior.y) ? interior : seed);
   }
-  throw new Error(`Точку ${name} не удалось поймать под курсором`);
+  throw new Error(`Point ${name} could not be caught under the cursor`);
 }
 
 /**
@@ -868,14 +879,14 @@ export async function pointCentres(page: Page, names: readonly string[]): Promis
   return spots;
 }
 
-/** Значения полей таблицы вершин — по ним видно, что именно сдвинулось. */
+/** The values of the vertex table fields — they show what exactly moved. */
 export function vertexInputs(page: Page): Locator {
   return page.locator('table.coords input');
 }
 
 /**
- * Точка по координатам: форма живёт в «Добавить объект», а список готовых точек — в
- * каталоге, поэтому помощник возвращает колонку туда, где точку видно.
+ * A point by coordinates: the form lives in «Добавить объект», while the list of ready points is in
+ * the catalogue, so the helper returns the column to where the point is visible.
  */
 export async function addPointByCoords(page: Page, x: string, y: string, z: string): Promise<void> {
   await openPointForm(page);
@@ -887,15 +898,15 @@ export async function addPointByCoords(page: Page, x: string, y: string, z: stri
   await openObjectCatalog(page);
 }
 
-/** Величина длины выбирается списком: «без единицы», «масштаб a», «см» и т. п. */
+/** The length unit is chosen from a list: «без единицы», «масштаб a», «см» and so on. */
 export async function chooseScale(page: Page, label: string): Promise<void> {
   await openFigureRoute(page, 'overview');
   await page.getByLabel('Единица длины').selectOption({ label });
 }
 
 /**
- * Ссылка на сцену. Без аккаунта площадка кладёт сцену прямо в адрес — именно эту
- * форму и проверяют тесты: облака в офлайн-сборке нет.
+ * A link to a scene. Without an account the platform puts the scene right into the address — exactly this
+ * form is what the tests check: there is no cloud in the offline build.
  */
 export async function copyShareLink(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Поделиться' }).click();

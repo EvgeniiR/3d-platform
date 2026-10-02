@@ -1,13 +1,13 @@
 /**
- * Разбор публикуемого снимка на границе сервера.
+ * Parsing a published snapshot at the server's boundary.
  *
- * Тело запроса — `ShareRecord` (`src/app/share.ts`), и его разбирает тот же
- * `parseDocument`, что и клиент: одинаковое понимание документа — единственный способ не
- * получить в базе запись, которую площадка потом не откроет. Клиентские проверки при этом
- * не являются защитой: сюда приходит запрос, а не наш код.
+ * The request body is a `ShareRecord` (`src/app/share.ts`), and it is parsed by the same
+ * `parseDocument` as on the client: the same understanding of a document is the only way not
+ * to end up with a record in the database that the platform will not open later. The client
+ * checks are not a defence here: what arrives is a request, not our code.
  *
- * Снимок неизменяем, поэтому всё, что записано, записано навсегда — исправить строку
- * потом нельзя ничем. Это делает проверку на входе последним рубежом, а не первым.
+ * A snapshot is immutable, so whatever is written is written forever — the row cannot be
+ * fixed afterwards by anything. This makes the check on entry the last line of defence, not the first.
  */
 
 import { createHash } from 'node:crypto';
@@ -22,14 +22,14 @@ import { isShareId } from '../../src/app/share';
 import { parseDocument } from '../../src/app/persist';
 import { ApiError } from '../errors';
 
-/** Готовая к записи публикация: `payload` уже в канонической записи, хеш посчитан. */
+/** A publication ready to be written: `payload` is already in canonical form, the hash computed. */
 export interface ShareSubmission {
   readonly shareId: string;
   readonly title: string;
   readonly createdAt: string;
-  /** Каноническая запись документа: ровно эта строка ложится в `share_payloads`. */
+  /** The canonical record of the document: exactly this string goes into `share_payloads`. */
   readonly payload: string;
-  /** sha256 канонической записи — адрес содержимого в `share_payloads`. */
+  /** The sha256 of the canonical record — the content address in `share_payloads`. */
   readonly payloadHash: Buffer;
 }
 
@@ -42,10 +42,10 @@ function invalid(message: string): ApiError {
 }
 
 /**
- * Разбирает тело `POST /api/shares` либо бросает `ApiError` по контракту.
+ * Parses the body of `POST /api/shares` or throws an `ApiError` per the contract.
  *
- * Размер `payload` меряется по **своей** канонической записи, а не по присланным байтам:
- * клиентская проверка (`checkedCloudPayload`) — вежливость, авторитет у `413` отсюда.
+ * The size of `payload` is measured on **its own** canonical record, not on the bytes sent:
+ * the client check (`checkedCloudPayload`) is courtesy, the authority is the `413` from here.
  */
 export function parseShareSubmission(body: unknown): ShareSubmission {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {

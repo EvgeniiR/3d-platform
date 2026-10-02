@@ -1,21 +1,16 @@
 /**
- * Перетаскивание точки мышью: из места, куда её притащили, — в новое определение.
+ * Dragging a point with the mouse: from the place it was dragged to — into a new definition.
  *
- * Точка живёт не координатами, а определением (PointDef), и считается точной
- * арифметикой. Мышь же даёт float, поэтому «положить куда притащили» нельзя: одно
- * перетаскивание вершины превратило бы √3 в 1.7321 и обесценило бы точный ответ.
- * Поэтому драг записывает только узлы сетки — ровно как привязка при щелчке по грани.
+ * A point lives not by coordinates but by a definition (PointDef), and is computed with
+ * exact arithmetic. The mouse gives a float, so "put it where it was dragged" is not
+ * allowed: one drag of a vertex would turn √3 into 1.7321 and devalue the exact answer.
+ * So a drag records only grid nodes — exactly like the snap on a click on a face.
  *
- * Второе правило: перетаскивание не меняет вид определения. Щелчок по грани может
- * стать «серединой AB» (snapToNode в onFace.ts), но точка, которую тащат, обязана
- * остаться тем же, чем была, — иначе она сменит природу прямо под курсором.
+ * The second rule: a drag does not change the kind of the definition. A click on a face may
+ * become the "midpoint of AB" (snapToNode in onFace.ts), but the point being dragged must
+ * remain what it was — otherwise it would change its nature right under the cursor.
  *
- * On a round solid this rule follows the semantic surface rather than its record shape.
- * The point stays on the same cap or lateral surface; snapping decides whether an angle
- * or chart definition records the new place. `bodyTargetToPointDef` preserves that
- * surface, so a lateral point cannot slip onto a rim and become unable to move back.
- *
- * Модуль намеренно не зависит ни от three.js, ни от React — только числа.
+ * The module deliberately depends on neither three.js nor React — only numbers.
  */
 
 import type { PointDef } from './types';
@@ -29,23 +24,23 @@ import {
   type Vec,
 } from './onFace';
 
-/** Поверхность, по которой едет точка. Сцена по ней строит луч, модель — определение. */
+/** The surface along which the point travels. The scene builds a ray from it, the model a definition. */
 export type DragConstraint =
-  /** Свободно: горизонталь через точку, а с Shift — вертикаль. */
+  /** Free: the horizontal through the point, and with Shift the vertical. */
   | { kind: 'space'; origin: Vec }
-  /** Плоскость грани. */
+  /** The plane of a face. */
   | { kind: 'plane'; origin: Vec; normal: Vec }
-  /** Прямая, на которой лежит точка. */
+  /** The line on which the point lies. */
   | { kind: 'line'; from: Vec; to: Vec };
 
 export interface DragOptions {
-  /** Позиции опорных точек определения — вершины грани для on-face, концы отрезка для ratio. */
+  /** The positions of the definition's supporting points — the vertices of the face for on-face, the ends of the segment for ratio. */
   refs: readonly Vec[];
-  /** Привязка к сетке. Тот же выключатель, что и у щелчка по грани. */
+  /** Snapping to the grid. The same switch as for a click on a face. */
   snap: boolean;
 }
 
-/** Шаг сетки для свободных координат: половинки читаются как школьные, четверти уже мельче нужного. */
+/** The grid step for free coordinates: halves read as school-style, quarters are already finer than needed. */
 export const COORD_STEP = 1 / 2;
 
 function sub(a: Vec, b: Vec): Vec {
@@ -61,9 +56,9 @@ function cross(a: Vec, b: Vec): Vec {
 }
 
 /**
- * Ближайшее кратное шагу — так, чтобы −0 не попал в запись.
+ * The nearest multiple of the step — so that −0 does not get into the record.
  *
- * Exported for the flat «Набросок» page too: a sketch point drags on the same grid step
+ * Exported for the flat “Sketch” page too: a sketch point drags on the same grid step
  * as a scene point (`COORD_STEP`), so the two pages feel like one document even though a
  * sketch coordinate is a plain number, not a `Rad` (see `SketchPoint` in `model/types.ts`).
  */
@@ -73,8 +68,8 @@ export function snapTo(value: number, step: number): number {
 }
 
 /**
- * Можно ли двигать такую точку и по какой поверхности.
- * null — положение определяется другими точками (середина, центр), двигать нечего.
+ * Whether such a point can be moved and along which surface.
+ * null — the position is determined by other points (a midpoint, a centre), there is nothing to move.
  */
 export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]): DragConstraint | null {
   switch (def.kind) {
@@ -144,9 +139,9 @@ export function isDraggable(def: PointDef): boolean {
 }
 
 /**
- * Точка притащена в target — каким станет её определение.
- * null означает «оставить как было»: точку вытащили за пределы грани, грань вырождена
- * или новое место совпало со старым.
+ * The point was dragged to target — what its definition becomes.
+ * null means "leave as it was": the point was pulled outside the face, the face is
+ * degenerate, or the new place coincided with the old one.
  */
 export function dragToDef(def: PointDef, target: Vec, options: DragOptions): PointDef | null {
   const { refs, snap } = options;
@@ -165,11 +160,11 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
       .map((corner) => faceParameters(refs, corner))
       .filter((p): p is { u: number; v: number } => p !== null);
     if (polygon.length !== refs.length) return null;
-    // За край грани точку не пускаем: она перестала бы быть точкой этой грани.
+    // The point is not let past the edge of a face: it would cease to be a point of that face.
     if (!insideFace(polygon, params.u, params.v)) return null;
 
-    // Сетка четвертей частично выходит за треугольные и шестиугольные грани — там,
-    // как и при щелчке, честнее оставить точку на месте, а не выкидывать её за край.
+    // The grid of quarters partly goes outside triangular and hexagonal faces — there,
+    // as with a click, it is more honest to leave the point in place than to throw it past the edge.
     const snappedU = snapTo(params.u, 1 / 4);
     const snappedV = snapTo(params.v, 1 / 4);
     const useSnapped = snap && insideFace(polygon, snappedU, snappedV);
@@ -185,8 +180,8 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     const leg = sub(refs[1], refs[0]);
     const lengthSq = dot(leg, leg);
     if (lengthSq < 1e-18) return null;
-    // Не ограничиваем отрезком — в этом и смысл точки на прямой, — но и улететь
-    // на сто длин не даём: случайный рывок мышью иначе раздувает всю сцену.
+    // We do not restrict it to the segment — that is the point of a point on a line — but we
+    // do not let it fly off a hundred lengths either: a random jerk of the mouse would otherwise inflate the whole scene.
     const raw = Math.min(5, Math.max(-4, dot(sub(target, refs[0]), leg) / lengthSq));
     return { ...def, t: snap ? quarterString(snapTo(raw, 1 / 4)) : decimalString(raw) };
   }

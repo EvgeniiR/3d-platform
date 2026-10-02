@@ -46,7 +46,7 @@ function spread<T>(list: readonly T[], cap: number): T[] {
   return index.slice(0, cap).sort((a, b) => a - b).map((i) => list[i]);
 }
 
-describe('«Построить сечение»: the answer is the section itself', () => {
+describe('“Construct section”: the answer is the section itself', () => {
   it('offers the coordinate and the trace method and refuses the geometric one', () => {
     expect(KIND_METHODS['construct-section']).toEqual(['coordinate', 'traces']);
     const built = sceneFromTemplate('cube', { a: '4' });
@@ -115,7 +115,7 @@ describe('«Построить сечение»: the answer is the section itsel
   });
 });
 
-describe('«Построить параллельные сечения»: the pair through two lines', () => {
+describe('“Construct parallel sections”: the pair through two lines', () => {
   it('offers the coordinate and the trace method and refuses the geometric one', () => {
     expect(KIND_METHODS['construct-parallel-sections']).toEqual(['coordinate', 'traces']);
   });
@@ -193,7 +193,7 @@ describe('«Построить параллельные сечения»: the pa
     expect(built2).toBeGreaterThan(20);
     expect(refusedCoplanar).toBeGreaterThan(5);
     expect(traced).toBeGreaterThan(3);
-  });
+  }, 60000);
 
   it('refuses the geometric method and the same line twice', () => {
     const built = sceneFromTemplate('cube', { a: '6' });

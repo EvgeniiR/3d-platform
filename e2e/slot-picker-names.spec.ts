@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { openTaskFields, waitForScene, SHOWN_NAME_PATTERN } from './helpers';
 
 /**
- * The point picker («+ точка») printed the stored ASCII name (`A1`) while every
+ * The point picker (“+ point”) printed the stored ASCII name (`A1`) while every
  * other list beside it — the chips of the same slot, the construction panel's own
  * lists — already prints the display form (`A₁`). The default cube's top face
  * (A, B, C, D) has no subscript to get wrong, which is how the earlier tests that pick

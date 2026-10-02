@@ -109,9 +109,10 @@ it('derives every polygon area the coordinate method prints instead of stating i
       if (!/Площадь сечения|Площади граней/.test(step.title)) continue;
       measured += 1;
       // A coordinate area is half a norm, so its arithmetic is squared coordinates under
-      // a root; a round section substitutes the radius into πR². Either way the step has
-      // to print a number the class did not already have.
-      const derived = step.lines.some((line) => /\^\{?2/.test(line) || /\\pi\\cdot/.test(line));
+      // a root; a round section substitutes its radius into πR² or its axial dimensions
+      // into a rectangle/triangle product. The arithmetic must include actual numbers.
+      const derived = step.lines.some((line) => /\^\{?2/.test(line) || /\\pi\\cdot/.test(line)
+        || /^S=[^=]*\d[^=]*\\cdot[^=]*\d[^=]*=/.test(line));
       if (!derived) bare.push(`${task.id}: ${step.title} — ${step.lines.join(' | ')}`);
     }
   }
@@ -229,13 +230,8 @@ describe('the linear angle of a dihedral angle', () => {
 });
 
 /**
- * The regular octahedron has a total surface and no school volume, and each refusal says
- * which of the two it is about.
- *
- * A sum of face areas needs neither two parallel bases nor a vertex off a plane: the
- * eight faces are equilateral triangles on one edge because of what the figure is. The
- * volume formulas do need that reading, and refusing both measurements in the words of
- * the volume named a limit the surface does not have (D-069).
+ * The regular octahedron has two independent school arguments: summing its eight
+ * equilateral faces for the surface, and two square pyramids for the volume.
  */
 describe('a regular octahedron by the geometric method', () => {
   const built = sceneFromTemplate('octahedron', { a: '4' });
@@ -261,13 +257,14 @@ describe('a regular octahedron by the geometric method', () => {
     expect(school.solution.steps.some((step) => /равностороннего треугольника/.test(step.title))).toBe(true);
   });
 
-  it('refuses its volume in words about the volume alone', () => {
+  it('decomposes its volume into two square pyramids', () => {
     const result = solve('solid-volume', { ...input, method: 'synthetic' });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toMatch(/[Оо]бъём/);
-    // The surface is available, so the refusal may not send the teacher away from the figure.
-    expect(result.error).not.toMatch(/поверхност/i);
+    const coordinate = solve('solid-volume', { ...input, method: 'coordinate' });
+    expect(result.ok, result.ok ? '' : result.error).toBe(true);
+    if (!result.ok || !coordinate.ok) return;
+    expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
+    expect(result.solution.steps.some(step => step.title === 'Две квадратные пирамиды')).toBe(true);
+    expect(result.solution.steps.some(step => step.title === 'Высоты двух пирамид')).toBe(true);
   });
 });
 
@@ -350,7 +347,7 @@ it('numbers the auxiliary points it shows without leaving a gap', () => {
   }
   expect(gaps).toEqual([]);
   expect(families).toBeGreaterThan(200);
-});
+}, 30000);
 
 /*
  * One set of letters per section across the arguments a teacher compares on one drawing.

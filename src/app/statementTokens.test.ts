@@ -14,22 +14,22 @@ function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reducer, state);
 }
 
-/** Узел условия, в котором стоит плейсхолдер этого поля. */
+/** The statement node holding this field's placeholder. */
 function tokenOf(state: AppState, key: string): string {
-  if (state.statement.mode !== 'scene') throw new Error('условие должно быть связанным');
+  if (state.statement.mode !== 'scene') throw new Error('the statement must be linked');
   const node = state.statement.nodes.find(
     (candidate) => candidate.kind === 'reference'
       && candidate.reference.kind === 'taskField'
       && candidate.reference.key === key,
   );
-  if (!node) throw new Error(`условие не называет поле ${key}`);
+  if (!node) throw new Error(`the statement does not name the field ${key}`);
   return node.id;
 }
 
 const FIELD = (key: string) => ({ kind: 'taskField', key }) as const;
 
-describe('крестик у плейсхолдера поля задачи', () => {
-  it('у пустого поля предлагает убрать упоминание, у заполненного — стереть значение', () => {
+describe('the cross on a task-field placeholder', () => {
+  it('offers to remove the mention for an empty field and to erase the value for a filled one', () => {
     const empty = createInitialState();
     const id = tokenOf(empty, 'l1');
     expect(statementNodeRemoval(empty, id, FIELD('l1'))).toEqual({ kind: 'remove-node', id });
@@ -42,7 +42,7 @@ describe('крестик у плейсхолдера поля задачи', () 
     });
   });
 
-  it('частично заполненное поле тоже сначала стирается, а не убирается из текста', () => {
+  it('a partially filled field is erased first too, rather than removed from the text', () => {
     const state = createInitialState();
     const [a] = state.scene.points.map((point) => point.id);
     const partial = run(state, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-point', id: a });
@@ -50,15 +50,15 @@ describe('крестик у плейсхолдера поля задачи', () 
     expect(statementNodeRemoval(partial, tokenOf(partial, 'l1'), FIELD('l1')).kind).toBe('reset-slot');
   });
 
-  it('«что сечём» по умолчанию значения не имеет: крестик убирает упоминание', () => {
+  it('“what to cut” has no value by default: the cross removes the mention', () => {
     const cylinder = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!cylinder.ok) throw new Error(cylinder.error);
     const state = run(
       { ...createInitialState(), scene: cylinder.scene },
       { type: 'set-task-kind', kind: 'section' },
     );
-    // Плейсхолдер рисует тело или многогранник, но само поле никто не трогал — правило
-    // крестика читает значение поля, а не подпись плейсхолдера.
+    // The placeholder draws a body or a polyhedron, but nobody touched the field itself — the
+    // cross rule reads the field's value, not the placeholder's label.
     const plain = { ...state, slots: { ...state.slots, target: [] } };
     expect(statementNodeRemoval(plain, 'node-1', FIELD('target'))).toEqual({ kind: 'remove-node', id: 'node-1' });
 
@@ -66,20 +66,20 @@ describe('крестик у плейсхолдера поля задачи', () 
     expect(statementNodeRemoval(chosen, 'node-1', FIELD('target')).kind).toBe('reset-slot');
   });
 
-  it('плейсхолдер поля, которого у задачи больше нет, только убирается', () => {
+  it('a placeholder of a field the task no longer has is only removed', () => {
     const state = createInitialState();
     const id = tokenOf(state, 'l1');
     expect(referencedSlot(state, FIELD('нет-такого'))).toBeNull();
     expect(statementNodeRemoval(state, id, FIELD('нет-такого'))).toEqual({ kind: 'remove-node', id });
   });
 
-  it('обычная ссылка на объект остаётся обычным удалением', () => {
+  it('an ordinary object reference stays an ordinary deletion', () => {
     const state = createInitialState();
     expect(statementNodeRemoval(state, 'node-1', { kind: 'figure' })).toEqual({ kind: 'remove-node', id: 'node-1' });
   });
 });
 
-describe('условие и данные задачи как два вида одного состояния', () => {
+describe('the statement and the task data as two views of one state', () => {
   it('recognizes an authored object reference only while that object is the selected target', () => {
     const cylinder = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!cylinder.ok) throw new Error(cylinder.error);
@@ -116,15 +116,15 @@ describe('условие и данные задачи как два вида о�
     expect(statementText(state)).not.toContain('высота равна');
   });
 
-  it('стартовое условие называет каждое поле задачи', () => {
+  it('the starting statement names every task field', () => {
     const state = createInitialState();
     expect(taskFieldsMissingFromStatement(state)).toEqual([]);
     expect(statementNamesTaskField(state, 'l1')).toBe(true);
   });
 
-  it('поле, убранное из текста, названо в панели и возвращается одним действием', () => {
+  it('a field removed from the text is named in the panel and returned by one action', () => {
     const state = createInitialState();
-    if (state.statement.mode !== 'scene') throw new Error('условие должно быть связанным');
+    if (state.statement.mode !== 'scene') throw new Error('the statement must be linked');
     const id = tokenOf(state, 'l1');
     const without = run(state, {
       type: 'set-scene-statement',
@@ -136,17 +136,17 @@ describe('условие и данные задачи как два вида о�
     const back = run(without, { type: 'mention-task-field', key: 'l1' });
     expect(taskFieldsMissingFromStatement(back)).toEqual([]);
     expect(statementText(back)).toContain('Первая прямая');
-    // Возврат упоминания — правка условия, а не другая задача: решение не сбрасывается.
+    // Restoring a mention is an edit of the statement, not another task: the solution is not reset.
     expect(back.slots).toEqual(without.slots);
   });
 
-  it('вернуть уже названное поле нечем — состояние не меняется', () => {
+  it('there is nothing to restore for a field that is already named — the state does not change', () => {
     const state = createInitialState();
     expect(run(state, { type: 'mention-task-field', key: 'l1' })).toBe(state);
     expect(run(state, { type: 'mention-task-field', key: 'нет-такого' })).toBe(state);
   });
 
-  it('условие обычным текстом площадка не разбирает и полей в нём не ищет', () => {
+  it('the platform does not parse a plain-text statement and does not look for fields in it', () => {
     const state = run(createInitialState(), { type: 'set-statement-mode', mode: 'plain' });
     expect(taskFieldsMissingFromStatement(state)).toEqual([]);
     expect(statementNamesTaskField(state, 'l1')).toBe(false);

@@ -3,12 +3,12 @@ import { expect, test } from './fixtures';
 import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, waitForScene, openTaskFields } from './helpers';
 
 /**
- * Точки на отрезках: по диагонали грани, по отрезку внутри фигуры, в пересечении
- * и на пунктирном продолжении. Всё это не видно модульным тестам — там нет ни луча,
- * ни порядка разбора попаданий.
+ * Points on segments: along a face diagonal, along a segment inside the figure, at an intersection
+ * and on a dashed extension. None of this is visible to unit tests — they have neither a ray
+ * nor the order in which hits are resolved.
  */
 
-/** Отрезок между двумя вершинами: два щелчка в режиме построения. */
+/** A segment between two vertices: two clicks in the construction mode. */
 async function drawSegment(page: Page, from: [number, number], to: [number, number]): Promise<void> {
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, from);
@@ -25,14 +25,14 @@ test.beforeEach(async ({ page }) => {
   await openObjectCatalog(page);
 });
 
-test('точка ставится на проведённой диагонали, а не на грани под ней', async ({ page }) => {
+test('a point is placed on a drawn diagonal, not on the face under it', async ({ page }) => {
   const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
   await expect(drawnRows(page)).toHaveCount(1);
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  // Середина диагонали по экрану: из-за перспективы доля может выйти не ровно 1/2,
-  // поэтому проверяем главное — точка легла на диагональ, а не на грань под ней.
+  // The middle of the diagonal on screen: because of perspective the fraction may not come out exactly 1/2,
+  // so we check the main thing — the point lay on the diagonal, not on the face under it.
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
 
   await expect(pointDefs(page)).toHaveCount(1);
@@ -40,7 +40,7 @@ test('точка ставится на проведённой диагонали
   await expect(pointDefs(page).first()).not.toHaveText(/на грани/);
 });
 
-test('щелчок в пересечении диагоналей даёт точку пересечения', async ({ page }) => {
+test('a click at the intersection of diagonals gives the intersection point', async ({ page }) => {
   const [a, b1, b, a1] = await pointCentres(page, ['A', 'B1', 'B', 'A1']);
   await drawSegment(page, a, b1);
   await drawSegment(page, b, a1);
@@ -49,11 +49,11 @@ test('щелчок в пересечении диагоналей даёт то�
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
 
-  // Диагонали грани пересекаются в её центре — площадка обязана назвать это пересечением.
+  // The diagonals of a face intersect at its centre — the platform must name this an intersection.
   await expect(pointDefs(page).filter({ hasText: 'пересечение' })).toHaveCount(1);
 });
 
-test('продолжение включается действием отрезка и по нему ставится точка', async ({ page }) => {
+test('the extension is switched on by the segment action and a point is placed on it', async ({ page }) => {
   const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
 
@@ -64,22 +64,22 @@ test('продолжение включается действием отрез�
   await expect(page.getByRole('button', { name: 'Убрать продолжение' })).toHaveAttribute('aria-pressed', 'true');
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  // За концом B1 по той же прямой — это уже вне куба, на пунктире.
+  // Beyond end B1 along the same line — that is already outside the cube, on the dashed part.
   await clickScene(page, [b1[0] + (b1[0] - a[0]) * 0.25, b1[1] + (b1[1] - a[1]) * 0.25]);
 
-  // Инспектор отрезка занимает колонку целиком — список точек ждёт в каталоге.
+  // The segment inspector takes the whole column — the list of points waits in the catalogue.
   await openObjectCatalog(page);
   await expect(pointDefs(page).filter({ hasText: 'на прямой' })).toHaveCount(1);
 });
 
 /**
- * «Продолжить ребро AB» — первый ход школьного метода следов, и до сих пор ребро этого
- * не умело: продолжить можно было только проведённую линию, а второй отрезок поверх ребра
- * площадка не пускает. Продолжение стало оформлением самого ребра: линия по-прежнему
- * приходит из граней оболочки (D-030), а по пунктиру за вершиной можно ставить точки —
- * ровно как по продолжению построенного отрезка.
+ * “Extend edge AB” is the first move of the school trace method, and until now an edge could
+ * not do this: only a drawn line could be extended, and the platform does not allow a second segment
+ * over an edge. The extension became a styling of the edge itself: the line still
+ * comes from the faces of the hull (D-030), and points can be placed on the dashed part beyond the vertex —
+ * exactly as on the extension of a built segment.
  */
-test('ребро продолжается действием, и по продолжению ставится точка', async ({ page }) => {
+test('an edge is extended by an action, and a point is placed on the extension', async ({ page }) => {
   const [a, a1] = await pointCentres(page, ['A', 'A1']);
 
   await openObjectCatalog(page);
@@ -87,14 +87,14 @@ test('ребро продолжается действием, и по продо
   await edges.locator('.catalog-group__toggle').click();
   await edges.locator('.object-row').filter({ hasText: 'AA₁' }).first().click();
 
-  // Имя объекта живёт в шапке маршрута колонки и следует тому, что нарисовано.
+  // The object's name lives in the column route's header and follows what is drawn.
   const heading = page.locator('.context-panel__head strong');
   await expect(heading).toHaveText('Ребро AA₁');
   await page.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(heading).toHaveText('Прямая AA₁');
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  // За вершиной A₁ по той же прямой — это уже вне куба, на пунктире.
+  // Beyond vertex A₁ along the same line — that is already outside the cube, on the dashed part.
   await clickScene(page, [a1[0] + (a1[0] - a[0]) * 0.3, a1[1] + (a1[1] - a[1]) * 0.3]);
 
   await openObjectCatalog(page);
@@ -148,18 +148,18 @@ test('a segment and an edge build the point they meet at beyond their ends', asy
   await expect(drawnRows(page)).toHaveCount(1);
 });
 
-test('точка на отрезке остаётся на нём при переносе вершины', async ({ page }) => {
+test('a point on a segment stays on it when a vertex is moved', async ({ page }) => {
   const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await clickScene(page, [(a[0] + b1[0]) / 2, (a[1] + b1[1]) / 2]);
   const before = await pointDefs(page).first().textContent();
 
-  // Тащим вершину: определение точки не меняется, меняется только её место.
+  // Drag a vertex: the point's definition does not change, only its place changes.
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   await page.mouse.move(box.x + box.width * spot[0], box.y + box.height * spot[1]);
   await page.mouse.down();
   for (let step = 1; step <= 6; step += 1) {
@@ -171,30 +171,30 @@ test('точка на отрезке остаётся на нём при пер�
 });
 
 /**
- * Esc — лестница выхода. Проверяется порядок ступенек: пока начатое действие есть,
- * нажатие отменяет только его и инструмент не трогает; когда отменять нечего, то же
- * нажатие возвращает рабочее место в исходное положение.
+ * Esc is a ladder of exit. The order of the rungs is checked: while there is a begun action,
+ * the press cancels only it and does not touch the tool; when there is nothing to cancel, the same
+ * press returns the workspace to its initial position.
  */
-test('Esc сначала отменяет начатое, а потом возвращает рабочее место в исходное', async ({ page }) => {
+test('Esc first cancels what was begun, then returns the workspace to its initial state', async ({ page }) => {
   const [a] = await pointCentres(page, ['A']);
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, a);
   await expect(page.locator('.center-status')).toContainText('Отрезок начат в');
 
-  // Первое нажатие снимает начатый отрезок, но остаётся в том же инструменте.
+  // The first press drops the begun segment but stays in the same tool.
   await page.keyboard.press('Escape');
   await expect(page.locator('.center-status')).not.toContainText('Отрезок начат в');
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' })).toHaveAttribute('aria-pressed', 'true');
   await expect(drawnRows(page)).toHaveCount(0);
 
-  // Второе — уже нечего отменять: инструмент «Выбрать» и обзор в левой колонке.
+  // The second one — there is nothing to cancel any more: the “Select” tool and the overview in the left column.
   await page.keyboard.press('Escape');
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.column--left [data-figure-route]').first())
     .toHaveAttribute('data-figure-route', 'overview');
 });
 
-test('Esc снимает выделение объекта и закрывает его инспектор', async ({ page }) => {
+test('Esc clears the object selection and closes its inspector', async ({ page }) => {
   const [a, b1] = await pointCentres(page, ['A', 'B1']);
   await drawSegment(page, a, b1);
   await drawnRows(page).last().click();
@@ -207,18 +207,18 @@ test('Esc снимает выделение объекта и закрывает
 });
 
 /**
- * Ожидание данных задачи — начатое дело, а не состояние по умолчанию. Прежде площадка
- * встречала им и после перезагрузки, и после «Новой задачи»: плашка над чертежом требовала
- * выбрать точку, а щелчок по фигуре попадал в условие вместо выделения объекта.
+ * Waiting for task data is a begun undertaking, not a default state. Before, the platform
+ * met the teacher with it both after a reload and after “New problem”: a plate over the drawing demanded
+ * to pick a point, and a click on the figure went into the statement instead of selecting an object.
  */
-test('перезагрузка не включает выбор данных задачи, а Esc его останавливает', async ({ page }) => {
+test('a reload does not switch on picking of task data, and Esc stops it', async ({ page }) => {
   await expect(page.locator('.capture-bar')).toHaveCount(0);
 
   await page.reload();
   await waitForScene(page);
   await expect(page.locator('.capture-bar')).toHaveCount(0);
 
-  // Ожидание данных включает явное действие — щелчок по строке слота в правой колонке.
+  // Waiting for data is switched on by an explicit action — a click on a slot row in the right column.
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
   await page.locator('.column--right').getByRole('button', { name: /Выбрать на чертеже/ }).first().click();
@@ -232,35 +232,35 @@ test('перезагрузка не включает выбор данных з�
  * One line, one name — gathered from every surface that writes one down.
  *
  * The ends of a drawn segment are stored in the order the pencil went, and the surfaces
- * used to spell that order out one by one: a segment drawn from C to A read «отрезок CA»
- * in the strip, in the heading of its own menu and in the row of «Все объекты», beside a
+ * used to spell that order out one by one: a segment drawn from C to A read “segment CA”
+ * in the strip, in the heading of its own menu and in the row of “All objects”, beside a
  * statement calling the same line AC. The names are compared with each other rather than
  * with a word written into the test, so a surface that forgets the rule is caught here
  * whatever the cube happens to be called.
  */
 function sameNameEverywhere(names: Record<string, string>): void {
   const values = Object.values(names);
-  expect(values[0], `собрано: ${JSON.stringify(names)}`).not.toBe('');
+  expect(values[0], `collected: ${JSON.stringify(names)}`).not.toBe('');
   for (const [where, name] of Object.entries(names)) {
     expect(`${where}: ${name}`).toBe(`${where}: ${values[0]}`);
   }
 }
 
-test('проведённый в обратную сторону отрезок назван одинаково на всех поверхностях', async ({ page }) => {
+test('a segment drawn in the opposite direction is named the same on all surfaces', async ({ page }) => {
   const [c, a] = await pointCentres(page, ['C', 'A']);
   await drawSegment(page, c, a);
   await expect(drawnRows(page)).toHaveCount(1);
 
   const names: Record<string, string> = {};
-  names['строка каталога'] = ((await drawnRows(page).first().locator('.object-row__copy strong').innerText())).trim();
+  names['catalogue row'] = ((await drawnRows(page).first().locator('.object-row__copy strong').innerText())).trim();
 
   // The row opens the inspector of that very segment: its heading and its «Вектор» switch.
   await drawnRows(page).first().click();
   const inspector = page.getByTestId('segment-inspector');
   await expect(inspector).toHaveCount(1);
-  names['заголовок инспектора'] = ((await page.locator('.context-panel__head strong').innerText()))
+  names['inspector heading'] = ((await page.locator('.context-panel__head strong').innerText()))
     .replace('Отрезок ', '').trim();
-  names['переключатель «Вектор»'] = ((await inspector.getByRole('radio', { name: /^Отрезок / })
+  names['«Вектор» toggle'] = ((await inspector.getByRole('radio', { name: /^Отрезок / })
     .or(inspector.getByRole('button', { name: /^Отрезок / })).first().innerText()))
     .replace('Отрезок ', '').trim();
 
@@ -269,7 +269,7 @@ test('проведённый в обратную сторону отрезок �
   const middle: [number, number] = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
   await clickScene(page, middle);
   await expect(page.locator('.center-status')).toContainText('Выбран отрезок');
-  names['строка состояния'] = ((await page.locator('.center-status__text').first().innerText()))
+  names['status row'] = ((await page.locator('.center-status__text').first().innerText()))
     .replace(/^.*Выбран отрезок /s, '').replace(/ —.*$/s, '').trim();
 
   const bounds = await canvas(page).boundingBox();
@@ -280,12 +280,12 @@ test('проведённый в обратную сторону отрезок �
     { button: 'right' },
   );
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
-  names['заголовок меню'] = ((await menu.locator('.scene-context-menu__title').innerText()))
+  names['menu heading'] = ((await menu.locator('.scene-context-menu__title').innerText()))
     .replace('Отрезок ', '').trim();
 
   // The same line inside the sentence, filled from the object's own menu.
   await menu.getByRole('menuitem', { name: /В условие: Первая прямая/ }).click();
-  names['токен условия'] = ((await page
+  names['statement token'] = ((await page
     .locator('.statement-token--taskField .statement-token__value').first().innerText())).trim();
 
   sameNameEverywhere(names);
@@ -303,7 +303,7 @@ test('проведённый в обратную сторону отрезок �
  * to know what this cube's vertices are called — only that the two readings differ, which is
  * what says the arrow is being followed rather than the canon.
  */
-test('вектор назван по стрелке — и словом, и буквами — в каталоге и в переключателе', async ({ page }) => {
+test('a vector is named by its arrow — both in words and in letters — in the catalogue and in the toggle', async ({ page }) => {
   const [c, a] = await pointCentres(page, ['C', 'A']);
   // Drawn from C to A: the stored order runs against the name, so a surface that spells the
   // stored order out is telling on itself.
@@ -340,7 +340,7 @@ test('вектор назван по стрелке — и словом, и бу
  * The sentences about taking a line off the drawing name it too, and by the same rule: the
  * line the teacher is told about must be the line they see in the list they clicked.
  */
-test('сообщения о скрытии и удалении называют отрезок так же, как каталог', async ({ page }) => {
+test('hide and delete messages name the segment the same way the catalogue does', async ({ page }) => {
   const [c, a] = await pointCentres(page, ['C', 'A']);
   await drawSegment(page, c, a);
   const row = drawnRows(page).first();
@@ -365,7 +365,7 @@ test('сообщения о скрытии и удалении называют 
  * edge itself, so the list says what the heading and the list of objects the statement
  * offers say; the three are compared with each other, not with names written down here.
  */
-test('ребро названо одинаково в каталоге, в заголовке и в списке объектов условия', async ({ page }) => {
+test('an edge is named the same in the catalogue, in the heading and in the list of statement objects', async ({ page }) => {
   const group = page.locator('[data-catalog-group="edges"]');
   await group.locator('.catalog-group__toggle').click();
   const rows = group.locator('.object-row');

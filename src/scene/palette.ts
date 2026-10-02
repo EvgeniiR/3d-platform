@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /** One palette for the scene and the panels, so a step's highlight and its labels match. */
 
 /**
@@ -18,17 +19,18 @@ const SHARED = {
   drawn: 0xd06e12,
   practice: 0xffa400,
   /**
-   * Лаймовый, а не соседний оттенок красного: рядом с `cue.result` любой розовый
-   * или алый почти сливался с ним по светлоте, различить их выручал бы только тон
-   * в 10-15°, а не хватало бы и его. Ореол выбора теперь не в тёплой части круга вовсе.
+   * Lime, not a neighbouring shade of red: next to `cue.result` any pink or scarlet nearly
+   * merged with it in lightness, only a hue difference of 10-15° would have told them apart,
+   * and even that would not have been enough. The selection halo is now not in the warm part of
+   * the hue circle at all.
    */
   selection: 0x84cc16,
   /**
-   * Жёлтый, а не оранжевый: рядом с `axisX` и `drawn` тот же тёплый тон терялся.
-   * Не самый яркий жёлтый: тот слишком светлел на фоне сцены и терял контраст.
+   * Yellow, not orange: next to `axisX` and `drawn` the same warm hue got lost.
+   * Not the brightest yellow: that one grew too light against the scene background and lost contrast.
    */
   hover: 0xeab308,
-  /** Ореол вокруг точки, которую можно взять и перенести. */
+  /** The halo around a point that can be grabbed and moved. */
   draggable: 0x0ea5e9,
 };
 
@@ -42,7 +44,7 @@ const SHARED = {
  * `statementAccent.test.ts` holds each CSS set to its palette.
  */
 const LIGHT = {
-  /** Тот же цвет, что и `--scene-surface` в стилях: с ним сливается активная вкладка. */
+  /** The same colour as `--scene-surface` in the styles: the active tab merges with it. */
   background: 0xf4f6fa,
   face: 0xa9c1de,
   edge: 0x33415a,
@@ -51,27 +53,27 @@ const LIGHT = {
   vertex: 0x1e293b,
   aux: 0x0f766e,
   /**
-   * Тёмный, приглушённый ржавый, а не тот же оранжевый, что `drawn`: при протанопии
-   * и дейтеранопии (~8% мужчин) их прежняя пара почти сливалась — цвет держал
-   * различие только тоном, а именно тон и подводит при красно-зелёной слепоте.
-   * Разница в светлоте здесь выручает даже там, где оттенок уже не помогает.
+   * Dark, muted rust, not the same orange as `drawn`: with protanopia and deuteranopia (~8% of
+   * men) their former pair nearly merged — the colour kept the difference by hue alone, and hue
+   * is exactly what fails in red-green colour blindness. The difference in lightness helps here
+   * even where the hue no longer does.
    */
   axisX: 0x7c2d12,
   axisY: 0x15803d,
-  /** Тёмный индиго, а не тот же синий, что `cue.a`: ось — фон, а не подсказка шага,
-   *  и почти неотличимым синим их было не развести. */
+  /** Dark indigo, not the same blue as `cue.a`: the axis is background, not a step cue,
+   *  and a nearly indistinguishable blue could not tell them apart. */
   axisZ: 0x312e81,
   grid: 0xc9d2e0,
   cue: {
     a: 0x2563eb,
     b: 0x7c3aed,
-    /** Малиновый, а не тот же красный, что `--danger` в стилях: подсказка «ответ» —
-     *  не сообщение об ошибке, и в цвете это не должно читаться одинаково. */
+    /** Crimson, not the same red as `--danger` in the styles: the «answer» cue is
+     *  not an error message, and in colour it must not read the same. */
     result: 0xe11d48,
-    /** Приглушённый: держит плоскость проекции и прочий фон шага не громче фигуры. */
+    /** Muted: keeps the projection plane and the rest of the step's background quieter than the figure. */
     aux: 0x64748b,
-    /** Отдельный от `aux`: тем же серым красили и объект, на который наведена ссылка
-     *  в условии, — а фигура и так серо-голубая, такая подсветка на ней терялась. */
+    /** Separate from `aux`: the same grey was used to paint the object a reference in the
+     *  statement points at — and the figure is already grey-blue, so such a highlight got lost on it. */
     focus: 0xc026d3,
   },
   /** The two segment colours of `SEGMENT_COLORS` that are not cue colours. */
@@ -135,10 +137,10 @@ export type ThemeName = 'light' | 'dark';
 const THEMED: Record<ThemeName, typeof LIGHT> = { light: LIGHT, dark: DARK };
 
 /**
- * Палитра — общий изменяемый объект, а не значение: сцена и оба плоских чертежа читают
- * `PALETTE.xxx` заново при каждой перестройке, а не запоминают число один раз при загрузке
- * модуля, поэтому смена темы меняет именно эти поля, не заменяя сам объект и не заставляя
- * никого, кто уже сделал `import { PALETTE }`, получать новую ссылку.
+ * The palette is a shared mutable object, not a value: the scene and both flat drawings read
+ * `PALETTE.xxx` anew on every rebuild instead of remembering a number once at module load, so a
+ * theme change alters exactly these fields without replacing the object itself and without making
+ * anyone who already did `import { PALETTE }` obtain a new reference.
  */
 export const PALETTE = { ...LIGHT, ...SHARED };
 
@@ -147,7 +149,7 @@ export function themePalette(theme: ThemeName): typeof PALETTE {
   return { ...THEMED[theme], ...SHARED };
 }
 
-/** Переключает тему на месте: см. комментарий у `PALETTE`. */
+/** Switches the theme in place: see the comment at `PALETTE`. */
 export function setPaletteTheme(theme: ThemeName): void {
   Object.assign(PALETTE, THEMED[theme]);
 }
@@ -155,24 +157,25 @@ export function setPaletteTheme(theme: ThemeName): void {
 export type CueColorKey = keyof typeof PALETTE.cue;
 
 /**
- * Цвета, которыми учитель размечает отрезки и векторы. Набор нарочно короткий и взят
- * из той же палитры, что и остальная площадка: эти цвета уже проверены на проекторе
- * и на белом фоне, а свободная пипетка легко даёт линию, которую с задней парты не видно.
+ * The colours a teacher uses to mark segments and vectors. The set is deliberately short and
+ * taken from the same palette as the rest of the platform: these colours have already been checked
+ * on a projector and on a white background, whereas a free eyedropper easily yields a line
+ * that cannot be seen from the back desk.
  *
- * В сцену и в файл идёт **имя** цвета, а не код: палитру можно перенастроить в одном
- * месте, а сохранённая задача остаётся читаемой.
+ * What goes into the scene and the file is the colour **name**, not a code: the palette can be
+ * retuned in one place while a saved task stays readable.
  */
 export const SEGMENT_COLORS = [
-  { key: 'default', label: 'обычный' },
-  { key: 'blue', label: 'синий' },
-  { key: 'violet', label: 'фиолетовый' },
-  { key: 'red', label: 'красный' },
-  // Свои значения, а не PALETTE.axisY / PALETTE.edge: отрезок вдоль оси или рядом
-  // с ребром фигуры не должен сливаться с ними в один и тот же цвет.
-  { key: 'green', label: 'зелёный' },
+  { key: 'default', label: tr("обычный") },
+  { key: 'blue', label: tr("синий") },
+  { key: 'violet', label: tr("фиолетовый") },
+  { key: 'red', label: tr("красный") },
+  // Own values, not PALETTE.axisY / PALETTE.edge: a segment along an axis or next to a figure
+  // edge must not merge with them into one and the same colour.
+  { key: 'green', label: tr("зелёный") },
   // Stored as `dark`, the code it has always had; the label names what it is on both
   // themes — near-black ink on the light canvas, light grey on the dark one.
-  { key: 'dark', label: 'серый' },
+  { key: 'dark', label: tr("серый") },
 ] as const;
 
 export type SegmentColor = (typeof SEGMENT_COLORS)[number]['key'];
@@ -182,8 +185,8 @@ export function isSegmentColor(value: unknown): value is SegmentColor {
 }
 
 /**
- * Цвет отрезка. Без выбранного цвета линия остаётся цвета своего вида — ребро тёмным,
- * построенный отрезок оранжевым, — поэтому у нетронутой фигуры ничего не меняется.
+ * A segment's colour. With no colour chosen the line keeps the colour of its kind — an edge dark,
+ * a constructed segment orange — so an untouched figure changes nothing.
  */
 export function segmentColor(kind: 'edge' | 'drawn', color?: SegmentColor): number {
   switch (color) {
@@ -205,7 +208,7 @@ export function bodyColor(color?: SegmentColor): number {
   return segmentColor('drawn', color);
 }
 
-/** CSS-строка того же цвета — для подписей и легенды в панелях. */
+/** A CSS string of the same colour — for labels and the legend in the panels. */
 export function cssColor(value: number): string {
   return `#${value.toString(16).padStart(6, '0')}`;
 }

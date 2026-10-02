@@ -1,14 +1,15 @@
+import { tr } from '../i18n/messages';
 /**
- * Условие, записанное строкой с предметными плейсхолдерами.
+ * A statement written as a string with subject placeholders.
  *
- * `В кубе {figure} с ребром {param:a} найдите угол между {field:l1} и {field:l2}.`
+ * `In the cube {figure} with edge {param:a} find the angle between {field:l1} and {field:l2}.`
  *
- * Это форма записи для человека и для генерации: ссылки называются по смыслу, а не
- * по внутренним ключам, и подпись каждой из них потом строится из текущей модели —
- * переименование точки или смена размера условие не ломают.
+ * This is a form of writing for a person and for generation: references are named by meaning,
+ * not by internal keys, and the label of each one is then built from the current model —
+ * renaming a point or changing the size does not break the statement.
  *
- * Одна реализация на задачник и на разбор документа: два разных компилятора одного
- * синтаксиса разошлись бы при первой же правке.
+ * One implementation for the taskbook and for document parsing: two different compilers of one
+ * syntax would diverge at the first edit.
  */
 
 import {
@@ -25,7 +26,7 @@ export type CompileOutcome =
   | { ok: false; error: string };
 
 /**
- * @param resolvePoint имя точки → её id; `null`, если такой точки нет.
+ * @param resolvePoint a point's name → its id; `null` if there is no such point.
  */
 export function compileStatementTemplate(
   template: string,
@@ -64,7 +65,7 @@ export function compileStatementTemplate(
       }
     }
 
-    if (!reference) return { ok: false, error: `не удалось разобрать ссылку «${match[0]}»` };
+    if (!reference) return { ok: false, error: tr("не удалось разобрать ссылку «{{0}}»", [match[0]]) };
     nodes.push(statementReferenceNode(reference));
     offset = index + match[0].length;
   }

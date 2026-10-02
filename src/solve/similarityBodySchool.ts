@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The geometric method on the stage-4 bodies: three bounded similarity patterns.
  *
@@ -49,7 +50,7 @@ const triangleArea = (a: V3, b: V3, c: V3): Rad => {
   const u = vSub(b, a), v = vSub(c, a);
   const sq = radSub(radMul(vLenSq(u), vLenSq(v)), square(dot(u, v)));
   const root = rootValue(radDiv(sq, radFromInt(4))!).exact;
-  if (!root) throw new SchoolProofError('Площадь треугольника не выражается точно.');
+  if (!root) throw new SchoolProofError(tr("Площадь треугольника не выражается точно."));
   return root;
 };
 const dot = (u: V3, v: V3): Rad => radAdd(radAdd(radMul(u.x, v.x), radMul(u.y, v.y)), radMul(u.z, v.z));
@@ -60,7 +61,7 @@ interface Givens { a: Rad; b: Rad; h: Rad; angle: string; sin: Rad; cos: Rad }
 function givensOf(input: SolveInput): Givens {
   const params = input.scene?.template?.params ?? {};
   const angle = params.angle;
-  if (!angle) throw new SchoolProofError('Угол основания не задан условием.');
+  if (!angle) throw new SchoolProofError(tr("Угол основания не задан условием."));
   const angleRat = rat(BigInt(angle));
   return { a: parseExact(params.a), b: parseExact(params.b), h: parseExact(params.h), angle, sin: sinDeg(angleRat), cos: cosDeg(angleRat) };
 }
@@ -72,7 +73,7 @@ function givensOf(input: SolveInput): Givens {
 const displayAngle = (vertex: Pt): string => texPoint(vertex);
 
 const refusal = (kind: TaskKind, what: string): SchoolProofError =>
-  new SchoolProofError(`Геометрический метод решает на этой фигуре три задачи: площадь треугольника на центрах боковых граней призмы, объём тетраэдра на центрах граней тетраэдра и объём тетраэдра ACB₁D₁ в параллелепипеде. ${what} ${otherMethodsSentence(kind, 'synthetic')}`);
+  new SchoolProofError(tr("Геометрический метод решает на этой фигуре три задачи: площадь треугольника на центрах боковых граней призмы, объём тетраэдра на центрах граней тетраэдра и объём тетраэдра ACB₁D₁ в параллелепипеде. {{0}} {{1}}", [what, otherMethodsSentence(kind, 'synthetic')]));
 
 /** The faces of a point defined as a face centre, by the vertex ids; null for any other definition. */
 function centreRefs(input: SolveInput, point: Pt): string[] | null {
@@ -85,12 +86,12 @@ function baseArea(proof: SchoolProof, vertices: readonly Pt[], g: Givens, name: 
   const [a, b, c] = vertices;
   const value = radMul(radMul(radMul(g.a, g.b), g.sin), HALF);
   const base = tex([a, b, c]);
-  const step = proof.step(`Площадь основания ${name}`, [
+  const step = proof.step(tr("Площадь основания {{0}}", [name]), [
     `S_{${base}}=\\dfrac12\\,${texSegment(a, b)}\\cdot ${texSegment(a, c)}\\cdot\\sin\\angle ${displayAngle(a)}`,
     `S_{${base}}=\\dfrac12\\cdot ${valueInContextTex(g.a, 'factor')}\\cdot ${valueInContextTex(g.b, 'factor')}\\cdot ${valueInContextTex(g.sin, 'factor')}`,
     `S_{${base}}=${radToTex(value)}`,
-  ], 'Площадь треугольника равна половине произведения двух сторон на синус угла между ними.', [{ kind: 'polygon', points: [a, b, c].map((p) => p.position), color: 'a', filled: true }]);
-  if (!radEq(value, triangleArea(a.position, b.position, c.position))) throw new SchoolProofError('Площадь основания не подтвердилась в точной модели.');
+  ], tr("Площадь треугольника равна половине произведения двух сторон на синус угла между ними."), [{ kind: 'polygon', points: [a, b, c].map((p) => p.position), color: 'a', filled: true }]);
+  if (!radEq(value, triangleArea(a.position, b.position, c.position))) throw new SchoolProofError(tr("Площадь основания не подтвердилась в точной модели."));
   return { value, step };
 }
 
@@ -99,22 +100,22 @@ function baseArea(proof: SchoolProof, vertices: readonly Pt[], g: Givens, name: 
 function prismCentres(proof: SchoolProof, context: PointBodyContext, input: SolveInput, g: Givens): Solution {
   const tri = input.slots.tri;
   const v = proof.vertices as Pt[];
-  if (tri?.length !== 3 || v.length !== 6) throw refusal('triangle-area', 'Треугольник не составлен из центров трёх боковых граней треугольной призмы.');
+  if (tri?.length !== 3 || v.length !== 6) throw refusal('triangle-area', tr("Треугольник не составлен из центров трёх боковых граней треугольной призмы."));
   const lateral = [0, 1, 2].map((i) => [v[i], v[(i + 1) % 3], v[3 + ((i + 1) % 3)], v[3 + i]]);
   const key = (ids: readonly string[]) => [...ids].sort().join('|');
   const faces = tri.map((p) => lateral.findIndex((face) => { const refs = centreRefs(input, p); return refs !== null && key(refs) === key(face.map((q) => q.id)); }));
-  if (faces.some((f) => f < 0) || new Set(faces).size !== 3) throw refusal('triangle-area', 'Треугольник не составлен из центров трёх боковых граней треугольной призмы.');
+  if (faces.some((f) => f < 0) || new Set(faces).size !== 3) throw refusal('triangle-area', tr("Треугольник не составлен из центров трёх боковых граней треугольной призмы."));
   const [a, b, c] = v;
   // The bases are equal triangles (a translation), so one statement of the sides serves both rings.
   const third = radAdd(radAdd(square(g.a), square(g.b)), radNeg(radMul(radMul(radFromInt(2), radMul(g.a, g.b)), g.cos)));
-  const sides = proof.step('Стороны оснований', [
+  const sides = proof.step(tr("Стороны оснований"), [
     `${texSegment(a, b)}=${valueInContextTex(g.a, 'factor')}`,
     `${texSegment(a, c)}=${valueInContextTex(g.b, 'factor')}`,
     `${texSegment(b, c)}^2=${texSegment(a, b)}^2+${texSegment(a, c)}^2`,
     `{}-2\\cdot ${texSegment(a, b)}\\cdot ${texSegment(a, c)}\\cos\\angle ${displayAngle(a)}`,
     `${texSegment(b, c)}^2=${valueInContextTex(g.a, 'factor')}^2+${valueInContextTex(g.b, 'factor')}^2-2\\cdot ${valueInContextTex(g.a, 'factor')}\\cdot ${valueInContextTex(g.b, 'factor')}\\cdot ${valueInContextTex(g.cos, 'factor')}`,
     `${texSegment(b, c)}^2=${radToTex(third)}`,
-  ], 'Третья сторона основания следует из теоремы косинусов. Основания призмы равны (параллельный перенос), поэтому соответствующие стороны верхнего основания равны им.', [segmentCue(a, b, 'a'), segmentCue(a, c, 'a'), segmentCue(b, c, 'b')]);
+  ], tr("Третья сторона основания следует из теоремы косинусов. Основания призмы равны (параллельный перенос), поэтому соответствующие стороны верхнего основания равны им."), [segmentCue(a, b, 'a'), segmentCue(a, c, 'a'), segmentCue(b, c, 'b')]);
   const sq = [square(g.a), square(g.b), third];
   [[0, 1], [0, 2], [1, 2]].forEach(([i, j], n) => {
     proof.deriveLength(v[i], v[j], sq[n], [sides]);
@@ -124,7 +125,7 @@ function prismCentres(proof: SchoolProof, context: PointBodyContext, input: Solv
   const pairs: [Pt, Pt][] = [[tri[0], tri[1]], [tri[1], tri[2]], [tri[0], tri[2]]];
   const facts = pairs.map(([p, q]) => {
     const fact = midlineSegment(context, p, q);
-    if (!fact || !radEq(fact.factor, HALF)) throw refusal('triangle-area', 'Сторона треугольника не оказалась средней линией.');
+    if (!fact || !radEq(fact.factor, HALF)) throw refusal('triangle-area', tr("Сторона треугольника не оказалась средней линией."));
     return fact;
   });
   const base = (p: Pt): Pt => v[v.findIndex((q) => q.id === p.id) % 3];
@@ -132,22 +133,22 @@ function prismCentres(proof: SchoolProof, context: PointBodyContext, input: Solv
   // The corner of the base each corner of the triangle answers to: the vertex its two sides' bases share.
   const corner = (first: number, second: number): Pt | undefined => over[first].find((p) => over[second].some((q) => q.id === p.id));
   const match = [corner(0, 2), corner(0, 1), corner(1, 2)];
-  if (match.some((p) => p === undefined) || new Set(match.map((p) => p!.id)).size !== 3) throw refusal('triangle-area', 'Стороны треугольника не соответствуют сторонам основания.');
+  if (match.some((p) => p === undefined) || new Set(match.map((p) => p!.id)).size !== 3) throw refusal('triangle-area', tr("Стороны треугольника не соответствуют сторонам основания."));
   const name = tex(tri), image = tex(match as Pt[]);
   const ratio = pairs.map(([p, q], i) => `\\dfrac{${texSegment(p, q)}}{${texSegment(over[i][0], over[i][1])}}`).join('=');
   const value = radMul(area.value, radMul(HALF, HALF));
-  if (!radEq(value, triangleArea(tri[0].position, tri[1].position, tri[2].position))) throw new SchoolProofError('Площадь треугольника не подтвердилась в точной модели.');
+  if (!radEq(value, triangleArea(tri[0].position, tri[1].position, tri[2].position))) throw new SchoolProofError(tr("Площадь треугольника не подтвердилась в точной модели."));
   const cues: Cue[] = [{ kind: 'polygon', points: tri.map((p) => p.position), color: 'result', filled: true }];
-  const similar = proof.step(`Подобие треугольников ${plain(tri)} и ${plain(match as Pt[])}`, [
+  const similar = proof.step(tr("Подобие треугольников {{0}} и {{1}}", [plain(tri), plain(match as Pt[])]), [
     `${ratio}=\\dfrac12`,
     `\\triangle ${name}\\sim\\triangle ${image},\\qquad k=\\dfrac12`,
-  ], 'Все три стороны треугольника относятся к сторонам основания как 1 : 2, значит, треугольники подобны. Площади подобных фигур относятся как квадрат коэффициента подобия.', cues);
-  const result = proof.step('Площадь треугольника', [
+  ], tr("Все три стороны треугольника относятся к сторонам основания как 1 : 2, значит, треугольники подобны. Площади подобных фигур относятся как квадрат коэффициента подобия."), cues);
+  const result = proof.step(tr("Площадь треугольника"), [
     `S_{${name}}=k^2\\cdot S_{${image}}=\\dfrac14\\cdot ${valueInContextTex(exactValue(area.value), 'factor')}=${radToTex(value)}`,
-  ], 'Площадь треугольника на центрах боковых граней — четверть площади основания.', cues);
+  ], tr("Площадь треугольника на центрах боковых граней — четверть площади основания."), cues);
   const middle = facts.flatMap((f) => combineSteps(f.premises, f.lemma));
   return {
-    question: `Площадь треугольника ${plain(tri)}`,
+    question: tr("Площадь треугольника {{0}}", [plain(tri)]),
     steps: combineSteps([sides], [area.step], placementStep(context, facts.flatMap((f) => f.placed)), middle, [similar, result]),
     answerTex: `S = ${lengthAnswer(exactValue(value))}`,
     cues,
@@ -160,32 +161,32 @@ function prismCentres(proof: SchoolProof, context: PointBodyContext, input: Solv
 function tetrahedronCentroids(proof: SchoolProof, input: SolveInput, g: Givens): Solution {
   const tetra = input.slots.tetra;
   const v = proof.vertices as Pt[];
-  if (tetra?.length !== 4 || v.length !== 4) throw refusal('tetrahedron-volume', 'Тетраэдр не составлен из точек пересечения медиан четырёх граней.');
+  if (tetra?.length !== 4 || v.length !== 4) throw refusal('tetrahedron-volume', tr("Тетраэдр не составлен из точек пересечения медиан четырёх граней."));
   // Each centroid answers to the vertex its face lies opposite.
   const opposite = tetra.map((p) => {
     const refs = centreRefs(input, p);
     const missing = refs?.length === 3 ? v.filter((q) => !refs.includes(q.id)) : [];
     return missing.length === 1 ? missing[0] : null;
   });
-  if (opposite.some((q) => q === null) || new Set(opposite.map((q) => q!.id)).size !== 4) throw refusal('tetrahedron-volume', 'Тетраэдр не составлен из точек пересечения медиан четырёх граней.');
+  if (opposite.some((q) => q === null) || new Set(opposite.map((q) => q!.id)).size !== 4) throw refusal('tetrahedron-volume', tr("Тетраэдр не составлен из точек пересечения медиан четырёх граней."));
   const apex = v[3], [a, b, c] = v;
   const area = baseArea(proof, [a, b, c], g, plain([a, b, c]));
   const volume = radMul(radMul(radMul(area.value, g.h), THIRD), ONE);
-  if (!radEq(volume, tripleVolume(a.position, b.position, c.position, apex.position))) throw new SchoolProofError('Объём тетраэдра не подтвердился в точной модели.');
+  if (!radEq(volume, tripleVolume(a.position, b.position, c.position, apex.position))) throw new SchoolProofError(tr("Объём тетраэдра не подтвердился в точной модели."));
   const whole = tex(v);
-  const volumeStep = proof.step(`Объём тетраэдра ${plain(v)}`, [
+  const volumeStep = proof.step(tr("Объём тетраэдра {{0}}", [plain(v)]), [
     `V_{${whole}}=\\dfrac13\\,S_{${tex([a, b, c])}}\\cdot h=\\dfrac13\\cdot ${valueInContextTex(exactValue(area.value), 'factor')}\\cdot ${valueInContextTex(g.h, 'factor')}`,
     `V_{${whole}}=${radToTex(volume)}`,
-  ], `Объём пирамиды равен трети произведения площади основания на высоту; высота из вершины ${plain([apex])} задана условием.`, [{ kind: 'polygon', points: [a, b, c].map((p) => p.position), color: 'a', filled: true }, { kind: 'point', at: apex.position, label: displayName(apex.name), color: 'aux' }]);
+  ], tr("Объём пирамиды равен трети произведения площади основания на высоту; высота из вершины {{0}} задана условием.", [plain([apex])]), [{ kind: 'polygon', points: [a, b, c].map((p) => p.position), color: 'a', filled: true }, { kind: 'point', at: apex.position, label: displayName(apex.name), color: 'aux' }]);
   // One pair of faces in full: the median plane through their common edge's midpoint.
   const [kp, kq] = tetra, p = opposite[0]!, q = opposite[1]!;
   const [r, t] = v.filter((w) => w.id !== p.id && w.id !== q.id);
   const e = proof.divide(r, t, HALF, 'E');
   const ends = `${plain([r, t])}`;
-  const medians = proof.step(`Медианы граней ${plain([q, r, t])} и ${plain([p, r, t])}`, [
+  const medians = proof.step(tr("Медианы граней {{0}} и {{1}}", [plain([q, r, t]), plain([p, r, t])]), [
     `${texSegment(e, r)}=${texSegment(e, t)}`,
     `${texSegment(e, kp)}=\\dfrac13\\,${texSegment(e, q)},\\qquad ${texSegment(e, kq)}=\\dfrac13\\,${texSegment(e, p)}`,
-  ], `${displayName(e.name)} — середина общего ребра ${ends}, ${displayName(q.name)}${displayName(e.name)} и ${displayName(p.name)}${displayName(e.name)} — медианы граней. Точка пересечения медиан делит медиану в отношении 2 : 1, считая от вершины.`, [
+  ], tr("{{0}} — середина общего ребра {{1}}, {{2}}{{3}} и {{4}}{{5}} — медианы граней. Точка пересечения медиан делит медиану в отношении 2 : 1, считая от вершины.", [displayName(e.name), ends, displayName(q.name), displayName(e.name), displayName(p.name), displayName(e.name)]), [
     segmentCue(q, e, 'a'), segmentCue(p, e, 'a'), { kind: 'point', at: kp.position, label: displayName(kp.name), color: 'result' }, { kind: 'point', at: kq.position, label: displayName(kq.name), color: 'result' },
   ]);
   proof.certifyDivision(kp, q, e, TWO_THIRDS, [medians]);
@@ -200,29 +201,29 @@ function tetrahedronCentroids(proof: SchoolProof, input: SolveInput, g: Givens):
     carrier: { kind: 'median', points: [p, q, e] }, points: known, figure: pointBodyContext(proof, input).figure, names: proof.points,
     target: { kind: 'parallel-segments', first: [kp, kq], second: [p, q] },
   });
-  if (!result.ok || !radEq(result.derivations[0].value, THIRD)) throw refusal('tetrahedron-volume', 'Отрезок между центрами двух граней не оказался третью ребра.');
+  if (!result.ok || !radEq(result.derivations[0].value, THIRD)) throw refusal('tetrahedron-volume', tr("Отрезок между центрами двух граней не оказался третью ребра."));
   const derivation = result.derivations[0];
   // The other five edges the same way: two faces share an edge, and the medians to its midpoint are cut 1 : 2.
   const edges: string[] = [];
   for (let i = 0; i < 4; i += 1) for (let j = i + 1; j < 4; j += 1) {
     const from = tetra[i].position, to = tetra[j].position, first = opposite[i]!.position, second = opposite[j]!.position;
     if (!radEq(vLenSq(vSub(to, from)), radMul(vLenSq(vSub(second, first)), square(THIRD))) || !vParallel(vSub(to, from), vSub(second, first))) {
-      throw new SchoolProofError('Ребро тетраэдра на центрах граней не оказалось третью ребра исходного тетраэдра.');
+      throw new SchoolProofError(tr("Ребро тетраэдра на центрах граней не оказалось третью ребра исходного тетраэдра."));
     }
     edges.push(`${texSegment(tetra[i], tetra[j])}=\\dfrac13\\,${texSegment(opposite[i]!, opposite[j]!)}`);
   }
   const cues: Cue[] = [{ kind: 'polygon', points: tetra.map((k) => k.position), color: 'result' }];
-  const similar = proof.step(`Подобие тетраэдров ${plain(tetra)} и ${plain(v)}`, [
+  const similar = proof.step(tr("Подобие тетраэдров {{0}} и {{1}}", [plain(tetra), plain(v)]), [
     ...edges,
     `${tex(tetra)}\\sim ${whole},\\qquad k=\\dfrac13`,
-  ], 'Каждые две грани имеют общее ребро, и к его середине их медианы делятся в отношении 1 : 2 — рассуждение, выше записанное для одной пары. Все шесть рёбер относятся как 1 : 3, значит, тетраэдры подобны.', cues);
+  ], tr("Каждые две грани имеют общее ребро, и к его середине их медианы делятся в отношении 1 : 2 — рассуждение, выше записанное для одной пары. Все шесть рёбер относятся как 1 : 3, значит, тетраэдры подобны."), cues);
   const answer = radMul(volume, radMul(radMul(THIRD, THIRD), THIRD));
-  if (!radEq(answer, tripleVolume(tetra[0].position, tetra[1].position, tetra[2].position, tetra[3].position))) throw new SchoolProofError('Объём тетраэдра на центрах граней не подтвердился в точной модели.');
-  const conclusion = proof.step(`Объём тетраэдра ${plain(tetra)}`, [
+  if (!radEq(answer, tripleVolume(tetra[0].position, tetra[1].position, tetra[2].position, tetra[3].position))) throw new SchoolProofError(tr("Объём тетраэдра на центрах граней не подтвердился в точной модели."));
+  const conclusion = proof.step(tr("Объём тетраэдра {{0}}", [plain(tetra)]), [
     `V_{${tex(tetra)}}=k^3\\cdot V_{${whole}}=\\dfrac1{27}\\cdot ${valueInContextTex(exactValue(volume), 'factor')}=${radToTex(answer)}`,
-  ], 'Объёмы подобных тел относятся как куб коэффициента подобия.', cues);
+  ], tr("Объёмы подобных тел относятся как куб коэффициента подобия."), cues);
   return {
-    question: `Объём тетраэдра ${plain(tetra)}`,
+    question: tr("Объём тетраэдра {{0}}", [plain(tetra)]),
     steps: combineSteps([area.step, volumeStep], proof.divisionOf(e)?.steps ?? [], [medians], derivation.steps, [similar, conclusion]),
     answerTex: `V = ${lengthAnswer(exactValue(answer))}`,
     cues,
@@ -235,41 +236,41 @@ function tetrahedronCentroids(proof: SchoolProof, input: SolveInput, g: Givens):
 function parallelepipedTetrahedron(proof: SchoolProof, input: SolveInput, g: Givens): Solution {
   const tetra = input.slots.tetra;
   const v = proof.vertices as Pt[];
-  if (tetra?.length !== 4 || v.length !== 8) throw refusal('tetrahedron-volume', 'Тетраэдр не составлен из четырёх вершин параллелепипеда, никакие две из которых не соединены ребром.');
+  if (tetra?.length !== 4 || v.length !== 8) throw refusal('tetrahedron-volume', tr("Тетраэдр не составлен из четырёх вершин параллелепипеда, никакие две из которых не соединены ребром."));
   const index = tetra.map((p) => v.findIndex((q) => q.id === p.id));
   // An edge of the parallelepiped: a side of a base ring, or a lateral edge between the rings.
   const adjacent = (i: number, j: number): boolean => (i < 4) === (j < 4) ? ((i - j + 4) % 4) % 2 === 1 : i % 4 === j % 4;
-  if (index.some((i) => i < 0) || index.some((i) => index.some((j) => i !== j && adjacent(i, j)))) throw refusal('tetrahedron-volume', 'Тетраэдр не составлен из четырёх вершин параллелепипеда, никакие две из которых не соединены ребром.');
+  if (index.some((i) => i < 0) || index.some((i) => index.some((j) => i !== j && adjacent(i, j)))) throw refusal('tetrahedron-volume', tr("Тетраэдр не составлен из четырёх вершин параллелепипеда, никакие две из которых не соединены ребром."));
   const [a, b, , d] = v;
   const baseArea4 = radMul(radMul(g.a, g.b), g.sin);
-  const base = proof.step('Площадь основания', [
+  const base = proof.step(tr("Площадь основания"), [
     `S_{${tex(v.slice(0, 4))}}=${texSegment(a, b)}\\cdot ${texSegment(a, d)}\\cdot\\sin\\angle ${tex([b, a, d])}`,
     `S_{${tex(v.slice(0, 4))}}=${valueInContextTex(g.a, 'factor')}\\cdot ${valueInContextTex(g.b, 'factor')}\\cdot ${valueInContextTex(g.sin, 'factor')}=${radToTex(baseArea4)}`,
-  ], 'Площадь параллелограмма равна произведению двух соседних сторон на синус угла между ними.', [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a', filled: true }]);
+  ], tr("Площадь параллелограмма равна произведению двух соседних сторон на синус угла между ними."), [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a', filled: true }]);
   const whole = radMul(baseArea4, g.h);
-  const volumeStep = proof.step('Объём параллелепипеда', [
+  const volumeStep = proof.step(tr("Объём параллелепипеда"), [
     `V=S_{${tex(v.slice(0, 4))}}\\cdot h=${valueInContextTex(exactValue(baseArea4), 'factor')}\\cdot ${valueInContextTex(g.h, 'factor')}=${radToTex(whole)}`,
-  ], 'Объём призмы, в том числе параллелепипеда, равен произведению площади основания на высоту; высота задана условием.', [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a' }]);
+  ], tr("Объём призмы, в том числе параллелепипеда, равен произведению площади основания на высоту; высота задана условием."), [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a' }]);
   // The four vertices left out each cut off a corner: its three neighbours are all in the tetrahedron.
   const sixth = radDiv(whole, radFromInt(6))!;
   const corners = v.map((w, i) => ({ w, i })).filter(({ i }) => !index.includes(i)).map(({ w, i }) => {
     const around = v.filter((_, j) => adjacent(i, j) && j !== i);
     if (around.length !== 3 || !radEq(tripleVolume(w.position, around[0].position, around[1].position, around[2].position), sixth)) {
-      throw new SchoolProofError('Угловой тетраэдр не оказался шестой частью объёма параллелепипеда.');
+      throw new SchoolProofError(tr("Угловой тетраэдр не оказался шестой частью объёма параллелепипеда."));
     }
     return [w, ...around];
   });
-  const cornerStep = proof.step('Четыре угловых тетраэдра', [
+  const cornerStep = proof.step(tr("Четыре угловых тетраэдра"), [
     ...corners.map((corner) => `V_{${tex(corner)}}=\\dfrac13\\cdot\\dfrac12\\,S_{${tex(v.slice(0, 4))}}\\cdot h=\\dfrac16\\,V`),
-  ], 'Диагональ делит параллелограмм-грань на два равных треугольника; высота от третьего ребра — высота параллелепипеда. Объём пирамиды — треть произведения площади основания на высоту.', corners.flatMap((corner): Cue[] => [{ kind: 'polygon', points: corner.map((p) => p.position), color: 'aux' }]));
+  ], tr("Диагональ делит параллелограмм-грань на два равных треугольника; высота от третьего ребра — высота параллелепипеда. Объём пирамиды — треть произведения площади основания на высоту."), corners.flatMap((corner): Cue[] => [{ kind: 'polygon', points: corner.map((p) => p.position), color: 'aux' }]));
   const answer = radSub(whole, radMul(radFromInt(4), sixth));
-  if (!radEq(answer, tripleVolume(tetra[0].position, tetra[1].position, tetra[2].position, tetra[3].position))) throw new SchoolProofError('Объём тетраэдра не подтвердился в точной модели.');
+  if (!radEq(answer, tripleVolume(tetra[0].position, tetra[1].position, tetra[2].position, tetra[3].position))) throw new SchoolProofError(tr("Объём тетраэдра не подтвердился в точной модели."));
   const cues: Cue[] = [{ kind: 'polygon', points: tetra.map((p) => p.position), color: 'result' }];
-  const result = proof.step(`Объём тетраэдра ${plain(tetra)}`, [
+  const result = proof.step(tr("Объём тетраэдра {{0}}", [plain(tetra)]), [
     `V_{${tex(tetra)}}=V-4\\cdot\\dfrac{V}{6}=\\dfrac{V}{3}`,
     `V_{${tex(tetra)}}=\\dfrac13\\cdot ${valueInContextTex(exactValue(whole), 'factor')}=${radToTex(answer)}`,
-  ], 'Тетраэдр — то, что остаётся от параллелепипеда после отсечения четырёх угловых тетраэдров.', cues);
-  return { question: `Объём тетраэдра ${plain(tetra)}`, steps: [base, volumeStep, cornerStep, result], answerTex: `V = ${lengthAnswer(exactValue(answer))}`, cues, warnings: [] };
+  ], tr("Тетраэдр — то, что остаётся от параллелепипеда после отсечения четырёх угловых тетраэдров."), cues);
+  return { question: tr("Объём тетраэдра {{0}}", [plain(tetra)]), steps: [base, volumeStep, cornerStep, result], answerTex: `V = ${lengthAnswer(exactValue(answer))}`, cues, warnings: [] };
 }
 
 /**
@@ -280,7 +281,7 @@ export function similarityBodySolution(kind: TaskKind, input: SolveInput): { sol
   const id = input.scene?.template?.id;
   const inPattern = (kind === 'triangle-area' && id === 'general-prism')
     || (kind === 'tetrahedron-volume' && (id === 'general-tetrahedron' || id === 'general-triangular-pyramid' || id === 'parallelepiped'));
-  if (!inPattern) throw refusal(kind, 'Этот вопрос на этой фигуре в них не входит.');
+  if (!inPattern) throw refusal(kind, tr("Этот вопрос на этой фигуре в них не входит."));
   const proof = new SchoolProof(input.scene, input.allPoints, undefined, input.planeNames, true);
   const g = givensOf(input);
   const solution = kind === 'triangle-area' ? prismCentres(proof, pointBodyContext(proof, input), input, g)

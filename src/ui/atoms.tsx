@@ -1,4 +1,5 @@
-/** Мелкие элементы интерфейса: кнопки, поля, переключатели, разделы панелей. */
+import { tr } from '../i18n/messages';
+/** Small interface elements: buttons, fields, switches, panel sections. */
 
 import katex from 'katex';
 import { createPortal } from 'react-dom';
@@ -15,7 +16,7 @@ export function Formula({ tex, block = false }: { tex: string; block?: boolean }
   return (
     <span
       className={block ? 'formula formula--block' : 'formula'}
-      // KaTeX возвращает готовую разметку формулы.
+      // KaTeX returns the ready-made markup of the formula.
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
@@ -30,7 +31,7 @@ interface ButtonProps {
   disabled?: boolean;
   title?: string;
   active?: boolean;
-  /** Для кнопок, подписанных значком: словами — для скринридера и тестов. */
+  /** For buttons labelled with an icon: the words, for the screen reader and the tests. */
   ariaLabel?: string;
   ariaExpanded?: boolean;
   ariaControls?: string;
@@ -38,8 +39,9 @@ interface ButtonProps {
   buttonRef?: RefObject<HTMLButtonElement | null>;
   role?: 'menuitem';
   /**
-   * `submit` — только для кнопки, завершающей форму: без неё браузер не отправляет форму
-   * по Enter, и учителю пришлось бы тянуться мышью после набора пароля.
+   * `submit` is only for the button that completes a form: without it the browser does not
+   * submit the form on Enter, and the teacher would have to reach for the mouse after typing
+   * the password.
    */
   type?: 'button' | 'submit';
 }
@@ -122,9 +124,9 @@ export function Section({
   defaultOpen?: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(defaultOpen);
-  // Раздел, в котором появилось содержимое, раскрывается сам: иначе точка, поставленная
-  // щелчком в сцене, не оставляла в панели никакого следа. Сворачивать за пользователем
-  // не будем — закрыл, значит закрыл.
+  // A section in which content has appeared expands by itself: otherwise a point placed by a
+  // click in the scene left no trace in the panel. We do not collapse it behind the user —
+  // closed means closed.
   useEffect(() => {
     if (defaultOpen) setOpen(true);
   }, [defaultOpen]);
@@ -134,8 +136,8 @@ export function Section({
     <section className="section" aria-labelledby={headingId}>
       <header className="section__header">
         {collapsible ? (
-          // Не section__title: тот же класс на кнопке-переключателе означал бы, что
-          // разметка внутри секции повторяется дважды для любого локатора по этому классу.
+          // Not section__title: the same class on the toggle button would mean the markup
+          // inside the section repeats twice for any locator that goes by this class.
           <h3 id={headingId} className="section__heading">
             <button type="button" className="section__toggle hit-target" onClick={() => setOpen(!open)} aria-expanded={isOpen}>
               <span className={`chevron${isOpen ? ' chevron--open' : ''}`} aria-hidden="true" />
@@ -202,7 +204,7 @@ export function TextInput({
 }: {
   value: string;
   onChange: (value: string) => void;
-  /** Ввод с клавиатуры завершается по Enter — удобно для коротких форм. */
+  /** Keyboard input is completed with Enter — convenient for short forms. */
   onEnter?: () => void;
   placeholder?: string;
   invalid?: boolean;
@@ -493,7 +495,7 @@ export function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  /** Значок — только подспорье подписи: сама подпись остаётся на месте. */
+  /** The icon only supports the label: the label itself stays in place. */
   options: { value: T; label: string; title?: string; icon?: ReactNode; disabled?: boolean }[];
   ariaLabel?: string;
 }): ReactNode {
@@ -523,9 +525,9 @@ export function Segmented<T extends string>({
 }
 
 /**
- * Кнопка вертикального рельса инструментов: значок и подпись под ним. Подпись
- * оставлена намеренно — у доски всплывающих подсказок нет, а угадывать значок
- * посреди урока учителю негде.
+ * A button of the vertical tool rail: an icon and a label under it. The label is kept on
+ * purpose — there are no tooltips at the board, and a teacher has nowhere to guess an icon
+ * in the middle of a lesson.
  */
 export function ToolButton({
   icon,
@@ -775,7 +777,7 @@ export function Callout({
 export function Chip({
   children,
   onRemove,
-  removeLabel = 'Убрать',
+  removeLabel = tr("Убрать"),
   color,
   title,
 }: {

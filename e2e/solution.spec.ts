@@ -3,8 +3,8 @@ import { expect, test } from './fixtures';
 import { chooseMethod, chooseScale, nextFrames, waitForScene, openTaskFields } from './helpers';
 
 /**
- * Показ решения классом. Проверяется то, чего не видит модуль: что раскрытые шаги
- * переживают пересчёт, а ответ не появляется и не исчезает сам по себе.
+ * Showing a solution to the class. Checks what the module does not see: that the opened steps
+ * survive a recalculation, and the answer neither appears nor disappears by itself.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-/** Угол между прямыми AB и AC — задача по умолчанию, заполняется двумя списками. */
+/** The angle between lines AB and AC — the default task, filled in with two lists. */
 async function solveAngleLines(page: Page): Promise<void> {
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
@@ -109,7 +109,7 @@ test('angle annotation also keeps clear of drawing labels', async ({ page }) => 
   expect(await cueLabelsOutside(page)).toEqual([]);
 });
 
-test('единица длины пересчитывает решение, не сворачивая показанное классу', async ({ page }) => {
+test('a unit of length recalculates the solution without collapsing what is shown to the class', async ({ page }) => {
   await solveAngleLines(page);
 
   await page.getByRole('button', { name: 'Показать первый шаг' }).click();
@@ -117,7 +117,7 @@ test('единица длины пересчитывает решение, не 
   const shown = await page.locator('.step__title').allTextContents();
   expect(shown).toHaveLength(2);
 
-  // Подсвечиваем второй шаг и открываем ответ — так выглядит подготовленный показ.
+  // Highlight the second step and open the answer — this is what a prepared show looks like.
   const secondStep = page.locator('.step').nth(1);
   await secondStep.click();
   await expect(secondStep).toHaveAttribute('aria-pressed', 'true');
@@ -127,19 +127,19 @@ test('единица длины пересчитывает решение, не 
 
   await chooseScale(page, 'масштаб a');
 
-  // Решение осталось на экране и уже в новых единицах.
+  // The solution stayed on screen and is already in the new units.
   await expect(page.locator('.solution__question')).toHaveCount(1);
   await expect(page.getByText('Задача изменилась — решите заново.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Решить' })).toHaveCount(0);
   await expect(answer).toBeVisible();
 
-  // Показанные шаги на месте, к ним добавилась нормировка масштаба, подсветка сохранена.
+  // The shown steps are in place, scale normalisation was added to them, the highlight is kept.
   const after = await page.locator('.step__title').allTextContents();
   expect(after).toEqual(['Нормировка масштаба', ...shown]);
   await expect(page.locator('.step[aria-pressed="true"] .step__title')).toHaveText(shown[1]);
 });
 
-test('выключение единицы длины возвращает исходное решение', async ({ page }) => {
+test('switching off the unit of length restores the original solution', async ({ page }) => {
   await chooseScale(page, 'масштаб a');
   await solveAngleLines(page);
   await page.getByRole('button', { name: 'Показать все шаги' }).click();
@@ -169,8 +169,15 @@ test('a task field token wears the accent its own object has in the drawing', as
   await expect(page.locator('.statement-token--cue-b')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Показать первый шаг' }).click();
-  await page.getByRole('button', { name: 'Следующий шаг' }).click();
-  await nextFrames(page);
+  // The coordinate method opens with steps that paint only muted background cues (the frame,
+  // the point coordinates): walk on to the first step whose drawing gives the lines their
+  // own accents, instead of assuming it is the second.
+  const accented = page.locator('.viewport-labels .scene-label--cue-a');
+  for (let opened = 1; opened < 6 && await accented.count() === 0; opened += 1) {
+    await page.getByRole('button', { name: 'Следующий шаг' }).click();
+    await nextFrames(page);
+  }
+  await expect(accented.first()).toBeVisible();
   await expect(page.locator('.statement-token--cue-a .statement-token__value')).toHaveText('AB');
   await expect(page.locator('.statement-token--cue-b .statement-token__value')).toHaveText('AC');
 
@@ -193,7 +200,7 @@ test('a task field token wears the accent its own object has in the drawing', as
 });
 
 /**
- * Одно место экрана на весь показ.
+ * One place of the screen for the whole show.
  *
  * The controls used to stand above the steps: every press opened a step below the fold, so
  * the teacher scrolled down after it and back up after the button — and on the last step
@@ -221,8 +228,8 @@ test('the reveal control holds one place and brings every opened step into view'
     const place = (await reveal.boundingBox())!;
     const column = (await scroll.boundingBox())!;
     // The press itself never asks for a scroll: the button is whole inside the column.
-    expect(place.y, `кнопка шага ${opened} целиком в колонке`).toBeGreaterThanOrEqual(column.y - 1);
-    expect(place.y + place.height, `кнопка шага ${opened} целиком в колонке`).toBeLessThanOrEqual(column.y + column.height + 1);
+    expect(place.y, `the button of step ${opened} is wholly inside the column`).toBeGreaterThanOrEqual(column.y - 1);
+    expect(place.y + place.height, `the button of step ${opened} is wholly inside the column`).toBeLessThanOrEqual(column.y + column.height + 1);
     pressed.push(place);
 
     await reveal.click();
@@ -232,8 +239,8 @@ test('the reveal control holds one place and brings every opened step into view'
     const step = (await page.locator('.step').nth(opened - 1).boundingBox())!;
     const row = (await controls.boundingBox())!;
     const view = (await scroll.boundingBox())!;
-    expect(step.y + step.height, `конец шага ${opened} не ушёл под кнопки`).toBeLessThanOrEqual(row.y + 1);
-    expect(step.y + step.height, `конец шага ${opened} виден в колонке`).toBeGreaterThan(view.y);
+    expect(step.y + step.height, `the end of step ${opened} did not go under the buttons`).toBeLessThanOrEqual(row.y + 1);
+    expect(step.y + step.height, `the end of step ${opened} is visible in the column`).toBeGreaterThan(view.y);
     await expect(counter).toHaveText(`шаг ${opened} из ${total}`);
   }
 
@@ -247,13 +254,13 @@ test('the reveal control holds one place and brings every opened step into view'
     (spot) => document.elementFromPoint(spot.x, spot.y)?.closest('button')?.textContent?.trim() ?? null,
     { x: repeated.x + repeated.width / 2, y: repeated.y + repeated.height / 2 },
   );
-  expect(button, 'под последним нажатием не должно остаться кнопки').toBeNull();
+  expect(button, 'no button should remain under the last press').toBeNull();
   await expect(page.getByText('Все шаги показаны')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Свернуть шаги', exact: true })).toBeVisible();
 });
 
 /**
- * Клавиатура доходит до конца решения и не сворачивает его.
+ * The keyboard reaches the end of the solution and does not collapse it.
  *
  * The button that opens steps disappears with the last step it had to open, and a keyboard
  * standing on it used to be dropped to the page — with the whole application to tab through
@@ -280,7 +287,7 @@ test('a keyboard walking the solution with Enter never lands on collapsing it', 
 });
 
 /**
- * Пересчёт не уводит класс с того места, которое читают.
+ * A recalculation does not take the class away from the place being read.
  *
  * Switching the length unit inserts a scale step at the front of the solution, and every
  * step below it moves down by that step's height. Nothing about the reveal changed, so the
@@ -302,5 +309,5 @@ test('a recomputed solution keeps the step under discussion in its place', async
   const active = page.locator('.step[aria-pressed="true"]');
   await expect(active).toBeInViewport();
   const after = (await active.boundingBox())!;
-  expect(Math.abs(after.y - before.y), 'шаг остался на том же месте экрана').toBeLessThan(3);
+  expect(Math.abs(after.y - before.y), 'the step stayed at the same place on the screen').toBeLessThan(3);
 });

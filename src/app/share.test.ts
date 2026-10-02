@@ -23,10 +23,10 @@ function atLocation(): void {
   vi.stubGlobal('location', { origin: 'https://school.example', pathname: '/geometry/' });
 }
 
-describe('ссылка на сцену', () => {
+describe('scene link', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('встроенная ссылка читается и даёт независимую копию', () => {
+  it('an embedded link is read and gives an independent copy', () => {
     atLocation();
     const document = toDocumentState(createInitialState());
     const url = shareUrlEmbedded(document);
@@ -35,8 +35,8 @@ describe('ссылка на сцену', () => {
     expect(incoming?.kind).toBe('embedded');
     if (incoming?.kind !== 'embedded') return;
     expect(incoming.document.scene).toEqual(document.scene);
-    // Ссылка несёт снимок как есть; независимую копию из него делает приложение
-    // при открытии — одинаково для обеих форм ссылки.
+    // The link carries the snapshot as is; the application makes an independent copy from it
+    // when opening — in the same way for both link forms.
     expect(incoming.document.documentId).toBe(document.documentId);
   });
 
@@ -91,7 +91,7 @@ describe('ссылка на сцену', () => {
     expect(incoming.document.scene).toEqual(document.scene);
   });
 
-  it('ссылка на облачный снимок несёт только идентификатор', () => {
+  it('a cloud snapshot link carries only an identifier', () => {
     atLocation();
     const record = shareRecord(toDocumentState(createInitialState()), 'Куб');
     const url = shareUrlById(record.shareId);
@@ -101,7 +101,7 @@ describe('ссылка на сцену', () => {
     expect(readShare(new URL(url).hash)).toEqual({ kind: 'id', shareId: record.shareId });
   });
 
-  it('идентификатор снимка случаен и не равен адресу рабочего документа', () => {
+  it('the snapshot identifier is random and not equal to the working document address', () => {
     const document = toDocumentState(createInitialState());
     const ids = new Set(Array.from({ length: 20 }, () => shareRecord(document, 'Куб').shareId));
     expect(ids.size).toBe(20);
@@ -109,7 +109,7 @@ describe('ссылка на сцену', () => {
     expect([...ids].every(isShareId)).toBe(true);
   });
 
-  it('список публикаций сортируется по дате без изменения backend-массива', () => {
+  it('the publication list is sorted by date without changing the backend array', () => {
     const source = [
       { shareId: 'old', title: 'Старая', createdAt: '2026-01-01T00:00:00.000Z' },
       { shareId: 'new', title: 'Новая', createdAt: '2026-02-01T00:00:00.000Z' },
@@ -118,7 +118,7 @@ describe('ссылка на сцену', () => {
     expect(source.map((item) => item.shareId)).toEqual(['old', 'new']);
   });
 
-  it('повреждённая ссылка отличается от её отсутствия', () => {
+  it('a corrupted link is distinguished from a missing one', () => {
     expect(readShare('#s=bm90LWpzb24')).toEqual({ kind: 'broken', errors: expect.anything() });
     expect(readShare('#i=abc')).toEqual({ kind: 'broken', errors: [expect.objectContaining({ path: 'shareId' })] });
     expect(readShare('#i=AbCdEfGhIjKlMnOp!')).toEqual({ kind: 'broken', errors: [expect.objectContaining({ path: 'shareId' })] });
@@ -141,7 +141,7 @@ describe('ссылка на сцену', () => {
     expect(isMeaningfulDocument({ ...clean, provenance: { ...clean.provenance, source: 'share' } }, 1)).toBe(true);
   });
 
-  it('state machine различает embedded, повреждение и outcomes облачного fetch', () => {
+  it('the state machine distinguishes embedded, corruption and cloud fetch outcomes', () => {
     const document = toDocumentState(createInitialState());
     expect(initialIncomingShareState({ kind: 'id', shareId: 'one' })).toEqual({ kind: 'loading', shareId: 'one' });
     expect(initialIncomingShareState({ kind: 'embedded', document })).toMatchObject({ kind: 'ready', document });
@@ -157,7 +157,7 @@ describe('ссылка на сцену', () => {
     });
   });
 
-  it('потребление share hash сохраняет pathname и search', () => {
+  it('consuming the share hash keeps pathname and search', () => {
     const replaceState = vi.fn();
     consumeShareHash(
       { pathname: '/geometry/', search: '?class=11' } as Location,
@@ -166,7 +166,7 @@ describe('ссылка на сцену', () => {
     expect(replaceState).toHaveBeenCalledWith(null, '', '/geometry/?class=11');
   });
 
-  it('онлайн выбирается по умолчанию только при доступном publisher и сети', () => {
+  it('online is the default only when the publisher and the network are available', () => {
     expect(canPublishOnline(true, true)).toBe(true);
     expect(defaultShareKind(canPublishOnline(true, true))).toBe('id');
 
@@ -176,13 +176,13 @@ describe('ссылка на сцену', () => {
     expect(defaultShareKind(canPublishOnline(true, false))).toBe('embedded');
   });
 
-  it('явный выбор определяет тип, но недоступный онлайн не выбирается', () => {
+  it('an explicit choice determines the kind, but an unavailable online option is not chosen', () => {
     expect(chooseShareKind('embedded', true)).toBe('embedded');
     expect(chooseShareKind('id', true)).toBe('id');
     expect(chooseShareKind('id', false)).toBe('embedded');
   });
 
-  it('встроенный адрес блокируется только после превышения предела', () => {
+  it('an embedded address is blocked only after the limit is exceeded', () => {
     expect(assessEmbeddedLink('12345', 5)).toEqual({ kind: 'ready', length: 5, limit: 5 });
     expect(assessEmbeddedLink('123456', 5)).toEqual({ kind: 'too-long', length: 6, limit: 5 });
   });

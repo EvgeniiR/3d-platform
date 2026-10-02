@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import type { FavoriteEntry, TaskbookTarget } from './catalog';
 import type { PersistenceScope } from './repository';
 
@@ -71,7 +72,7 @@ export function favoriteCount(state: FavoritesState): number {
 
 export class FavoritesLimitError extends Error {
   constructor() {
-    super(`В избранном уже ${FAVORITES_LIMIT} задач. Снимите отметку с ненужных, чтобы добавить новые.`);
+    super(tr("В избранном уже {{0}} задач. Снимите отметку с ненужных, чтобы добавить новые.", [FAVORITES_LIMIT]));
     this.name = 'FavoritesLimitError';
   }
 }

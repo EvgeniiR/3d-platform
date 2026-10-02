@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The polyhedra of a scene as the solver reads them (`SolveInput.polyhedra`).
  *
@@ -13,7 +14,7 @@ import type { Scene } from './types';
 
 export interface PolyhedronSolveInput {
   id: string;
-  /** «многогранник MNKPQR». */
+  /** “polyhedron MNKPQR”. */
   label: string;
   /** «MNKPQR»: the points in the order the teacher chose them. */
   name: string;
@@ -34,7 +35,7 @@ export function polyhedronSolveInputs(scene: Scene, resolved: readonly ResolvedP
       name: polyhedron.refs.map((ref) => pointName(scene, ref)).join(''),
       refs: [...polyhedron.refs],
       faces: found && found.error === null ? found.faces.map((face) => [...face.positions]) : [],
-      error: found ? found.error : 'Многогранник не удалось построить',
+      error: found ? found.error : tr("Многогранник не удалось построить"),
     };
   });
 }

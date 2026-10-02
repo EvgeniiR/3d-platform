@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The point where two selected lines meet — planned once, pressed once.
  *
@@ -9,7 +10,7 @@
  * one history step.
  *
  * Nothing here is a second command model (D-072): the continuation is the very rule
- * «Продолжить прямую» writes (`extendedSegment` / `extendedEdgeStyle`), the intersection is
+ * “Extend the line” writes (`extendedSegment` / `extendedEdgeStyle`), the intersection is
  * the ordinary `cross-lines` definition a click produces, and a place that is already taken
  * is answered in the words `add-derived-point` answers it in (D-039). The panel and the
  * reducer both ask this module, so the availability, the wording and the refusals cannot
@@ -87,7 +88,7 @@ function beyondEnds(line: Line, at: V3): boolean {
   return radSign(vDot(vSub(at, line.from), leg)) < 0 || radSign(vDot(vSub(at, line.to), leg)) > 0;
 }
 
-/** Continue this line past its ends, by the one rule «Продолжить прямую» writes. */
+/** Continue this line past its ends, by the one rule “Extend the line” writes. */
 function withLineExtended(scene: Scene, line: Line): Scene {
   if (line.edge) {
     const style = scene.edgeStyles.find((candidate) => candidate.key === line.key) ?? { key: line.key };
@@ -105,12 +106,12 @@ function withLineExtended(scene: Scene, line: Line): Scene {
 }
 
 function refusalText(why: CrossFailure): string {
-  // «Точку пересечения не удалось выразить точно» is not a statement about the lines, so
+  // “The intersection point could not be expressed exactly” is not a statement about the lines, so
   // it may not be read as one: a platform that cannot compute has not proved anything
   // about the drawing (D-069).
   return why === 'inexpressible'
     ? capitalize(crossFailureText(why))
-    : `Пересечения нет: ${crossFailureText(why)}`;
+    : tr("Пересечения нет: {{0}}", [crossFailureText(why)]);
 }
 
 /**
@@ -127,9 +128,9 @@ export function planLineIntersection(
 ): LineIntersectionPlan {
   const lines = selections.map((selection) => lineFacts(scene, resolved, selection));
   const [first, second] = lines;
-  if (!first || !second) return { ok: false, reason: 'У одного из концов прямой нет координат' };
+  if (!first || !second) return { ok: false, reason: tr("У одного из концов прямой нет координат") };
   if (canonicalEdgeKey(first.a, first.b) === canonicalEdgeKey(second.a, second.b)) {
-    return { ok: false, reason: 'Выберите две разные прямые' };
+    return { ok: false, reason: tr("Выберите две разные прямые") };
   }
 
   const outcome = crossLines(
@@ -148,11 +149,11 @@ export function planLineIntersection(
   // refused a place here, though: the lines do meet, and the meeting place is a point the
   // drawing already has — which is what the teacher was asking. So the sentence states that,
   // and calls the point what the rest of the interface calls it (`selectionDescription`):
-  // a vertex of the figure is «вершина», a construction of the teacher's is «точка».
+  // a vertex of the figure is “vertex”, a construction of the teacher's is “point”.
   const occupant = built ?? findPointAt(scene, def);
   if (occupant && !built) {
-    const where = occupant.role === 'vertex' ? 'вершине' : 'точке';
-    return { ok: false, reason: `Прямые пересекаются в ${where} ${pointName(scene, occupant.id)}` };
+    const where = occupant.role === 'vertex' ? tr("вершине") : tr("точке");
+    return { ok: false, reason: tr("Прямые пересекаются в {{0}} {{1}}", [where, pointName(scene, occupant.id)]) };
   }
 
   let next = scene;
@@ -178,18 +179,18 @@ export function planLineIntersection(
   const name = pointName(next, pointId);
   const many = continued.length > 1;
   const label = continued.length === 0
-    ? 'Построить точку пересечения'
+    ? tr("Построить точку пересечения")
     : placed === 'built'
-      ? `Продолжить ${many ? 'прямые' : 'прямую'} и построить точку пересечения`
-      : `Продолжить ${many ? 'прямые' : 'прямую'} до точки пересечения`;
-  const continuedText = many ? 'Прямые продолжены' : 'Прямая продолжена';
+      ? tr("Продолжить {{0}} и построить точку пересечения", [many ? tr("прямые") : tr("прямую")])
+      : tr("Продолжить {{0}} до точки пересечения", [many ? tr("прямые") : tr("прямую")]);
+  const continuedText = many ? tr("Прямые продолжены") : tr("Прямая продолжена");
   const message = placed === 'standing' && continued.length === 0
-    ? `Эта точка уже построена: ${name}`
+    ? tr("Эта точка уже построена: {{0}}", [name])
     : continued.length === 0
       ? placed === 'restored'
-        ? `Точка пересечения ${name} снова на чертеже`
-        : `Точка пересечения: ${name}`
-      : `${continuedText}; точка пересечения: ${name}`;
+        ? tr("Точка пересечения {{0}} снова на чертеже", [name])
+        : tr("Точка пересечения: {{0}}", [name])
+      : tr("{{0}}; точка пересечения: {{1}}", [continuedText, name]);
 
   return { ok: true, scene: next, pointId, label, message, done: next === scene };
 }

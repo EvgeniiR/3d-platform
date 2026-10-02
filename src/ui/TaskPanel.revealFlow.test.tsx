@@ -3,9 +3,9 @@
 /**
  * The answer card and the step list as the reveal flow leaves them.
  *
- * «Следить за ответом» stands under a shown answer; while it is on, a position the solver
+ * “Update answer as you edit” stands under a shown answer; while it is on, a position the solver
  * refuses takes the answer's own place instead of a stale number (D-024, D-069).
- * «Шаг в два касания» shows the waiting step's title over a closed computation, and the
+ * “Reveal steps in two taps” shows the waiting step's title over a closed computation, and the
  * press below says what it opens next.
  */
 
@@ -110,7 +110,7 @@ const followSwitch = (host: HTMLElement): HTMLInputElement | null =>
 const buttonTexts = (host: HTMLElement): string[] =>
   [...host.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '');
 
-describe('«Следить за ответом» in the answer card', () => {
+describe('“Update answer as you edit” in the answer card', () => {
   it('is offered over a shown answer only, in preparation and in presentation alike', async () => {
     const solved = solvedPrism();
     expect(followSwitch(await renderPanel(solved))).toBeNull();
@@ -166,7 +166,7 @@ describe('«Следить за ответом» in the answer card', () => {
   });
 });
 
-describe('«Шаг в два касания» in the step list', () => {
+describe('“Reveal steps in two taps” in the step list', () => {
   it("shows the waiting step's title over a closed computation, and names the next press", async () => {
     const solved = solvedPrism({ type: 'set-step-reveal', value: 'question' });
     const ids = stepIds(solved);

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * Nets of round solids: a cylinder and a cone laid flat, a sphere refused.
  *
@@ -65,10 +66,10 @@ export type SolidNetOutcome = { ok: true; net: SolidNet } | { ok: false; reason:
 const TAU = 2 * Math.PI;
 
 const SPHERE_REASON =
-  'Сферу нельзя развернуть на плоскость без искажений: её кривизна не равна нулю (теорема Гаусса)';
+  tr("Сферу нельзя развернуть на плоскость без искажений: её кривизна не равна нулю (теорема Гаусса)");
 
 const DEGENERATE_REASON =
-  'Развернуть нечего: радиус и высота должны быть положительными числами';
+  tr("Развернуть нечего: радиус и высота должны быть положительными числами");
 
 // ───────────────────────────── bounds ─────────────────────────────
 

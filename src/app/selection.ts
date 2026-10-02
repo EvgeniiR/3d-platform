@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The object currently selected in the drawing.
  *
@@ -36,15 +37,15 @@ export type SceneObjectSelections = readonly SceneObjectSelection[];
 /**
  * How many objects may be chosen at once.
  *
- * Three, because a cutting plane is named by three points and that construction — «сечение
- * через три точки» — is the commonest one of the whole course. Nothing the platform can do
+ * Three, because a cutting plane is named by three points and that construction — «a section
+ * through three points» — is the commonest one of the whole course. Nothing the platform can do
  * takes four objects of mixed kinds, and an unbounded selection would turn a mis-click into a
  * set nobody meant to build. Only a set of points goes further (`MAX_SELECTED_POINTS`).
  *
  * The order carries meaning — the first member is the object an action was started from —
  * but the drawings do not draw it: every member gets the one selection highlight, and what
  * says which is which is the numbered list in the inspector of the set. A second highlight
- * colour would have to mean something at a glance, and «этот был первым» is not something
+ * colour would have to mean something at a glance, and «this one was first» is not something
  * a class needs to read off the figure.
  */
 export const MAX_SELECTED_OBJECTS = 3;
@@ -109,9 +110,9 @@ export function selectionKey(selection: SceneObjectSelection): string {
 
 export interface PairTask {
   kind: Extract<TaskKind, 'angle-lines' | 'distance-point-plane'>;
-  label: 'Найти угол между прямыми' | 'Найти расстояние до плоскости';
+  label: string;
   /** The direct next step shown under the drawing; it is not inferred from `label`. */
-  nextStep: 'можно найти угол между прямыми' | 'можно найти расстояние до плоскости';
+  nextStep: string;
   slots: Record<string, SlotValue>;
 }
 
@@ -160,9 +161,9 @@ export function updateSelections(
 }
 
 /**
- * Выделение, у которого ещё есть предмет. Удаление, пересборка по заготовке и Ctrl+Z
- * убирают объекты, а выделение — не ссылка на объект, а лишь его имя: оставленное без
- * присмотра, оно открыло бы инспектор того, чего в сцене больше нет.
+ * A selection that still has a subject. Deletion, rebuilding from a template and Ctrl+Z remove
+ * objects, while a selection is not a reference to an object but merely its name: left unattended,
+ * it would open the inspector of something that is no longer in the scene.
  */
 export function liveSelection(
   selection: SceneObjectSelection | null,
@@ -269,8 +270,8 @@ export function pairTask(
     const lines = [canonicalLine(scene, first), canonicalLine(scene, second)];
     return {
       kind: 'angle-lines',
-      label: 'Найти угол между прямыми',
-      nextStep: 'можно найти угол между прямыми',
+      label: tr("Найти угол между прямыми"),
+      nextStep: tr("можно найти угол между прямыми"),
       slots: { l1: lines[0], l2: lines[1] },
     };
   }
@@ -279,8 +280,8 @@ export function pairTask(
   if (!point || !face) return null;
   return {
     kind: 'distance-point-plane',
-    label: 'Найти расстояние до плоскости',
-    nextStep: 'можно найти расстояние до плоскости',
+    label: tr("Найти расстояние до плоскости"),
+    nextStep: tr("можно найти расстояние до плоскости"),
     slots: {
       point: [point.id],
       plane: planePoints('distance-point-plane', 'plane', faceRefsForDisplay(scene, face.ids)),

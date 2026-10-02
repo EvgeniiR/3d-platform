@@ -1,4 +1,5 @@
-/** Точное распознавание граней, у которых в школьной геометрии однозначно задан центр. */
+import { tr } from '../i18n/messages';
+/** Exact recognition of faces whose centre is unambiguously defined in school geometry. */
 
 import { radEq } from '../math/rad';
 import { vAdd, vCentroid, vDot, vEq, vSub, type V3 } from '../math/vec3';
@@ -15,14 +16,14 @@ function squaredDistance(a: V3, b: V3) {
   return vDot(delta, delta);
 }
 
-/** Вершины должны уже пройти проверку плоскостности, выпуклости и порядка обхода. */
+/** The vertices must already have passed the checks of planarity, convexity and traversal order. */
 export function recognizeFaceCenter(points: readonly V3[]): FaceCenterSupport {
   if (points.length === 3) {
-    return { supported: true, definition: 'triangle-medians', label: 'пересечение медиан' };
+    return { supported: true, definition: 'triangle-medians', label: tr("пересечение медиан") };
   }
 
   if (points.length === 4 && vEq(vAdd(points[0], points[2]), vAdd(points[1], points[3]))) {
-    return { supported: true, definition: 'parallelogram-diagonals', label: 'пересечение диагоналей' };
+    return { supported: true, definition: 'parallelogram-diagonals', label: tr("пересечение диагоналей") };
   }
 
   if (points.length >= 5) {
@@ -37,13 +38,13 @@ export function recognizeFaceCenter(points: readonly V3[]): FaceCenterSupport {
       return {
         supported: true,
         definition: 'regular-polygon-symmetry',
-        label: 'центр симметрии правильного многоугольника',
+        label: tr("центр симметрии правильного многоугольника"),
       };
     }
   }
 
   return {
     supported: false,
-    reason: 'центр не определён однозначно: поддерживаются треугольник, параллелограмм и точно распознанный правильный многоугольник',
+    reason: tr("центр не определён однозначно: поддерживаются треугольник, параллелограмм и точно распознанный правильный многоугольник"),
   };
 }

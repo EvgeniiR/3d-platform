@@ -71,7 +71,7 @@ export function chooseFlatObject(
   const free = wanted === null;
   /*
    * A point takes the press whether or not it is what was asked for. It is a distinct,
-   * visible object: hitting it and being told «нужна прямая» is honest, while letting the
+   * visible object: hitting it and being told “a line is required” is honest, while letting the
    * press fall through would either say nothing or, in the spatial scene, hand it to one
    * of the edges meeting at that vertex — chosen by nothing the teacher can see.
    */

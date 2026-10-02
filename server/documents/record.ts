@@ -1,16 +1,16 @@
 /**
- * Разбор присланной записи документа и то, ради чего затевалась вся миграция:
- * **серверная валидация содержимого**.
+ * Parsing a submitted document record and what the whole migration was undertaken for:
+ * **server-side validation of the content**.
  *
- * Firestore Rules не умели заглянуть внутрь документа в принципе — они видели строку и её
- * длину. Здесь запись проходит тем же `parseDocument`, что и клиент, и невалидный документ
- * отвергается до записи. Поэтому же в БД ложится не то, что прислали, а **каноническая
- * запись разобранного документа**: то, что валидатор принял, и то, что вернётся
- * устройствам, — один и тот же текст.
+ * Firestore Rules could not look inside a document at all — they saw a string and its length.
+ * Here the record passes through the same `parseDocument` as on the client, and an invalid
+ * document is rejected before the write. For the same reason what lands in the database is
+ * not what was sent but the **canonical record of the parsed document**: what the validator
+ * accepted and what will be returned to the devices are one and the same text.
  *
- * Пределы импортируются из `src/app/cloudLimits.ts` и не дублируются числами: три копии
- * предела разъезжаются молча. По той же причине здесь переиспользуются `checked*`-функции
- * вместе с их продуктовыми текстами — сообщение показывается учителю дословно.
+ * The limits are imported from `src/app/cloudLimits.ts` and are not duplicated as numbers:
+ * three copies of a limit drift apart silently. For the same reason the `checked*` functions
+ * are reused here together with their product texts — the message is shown to the teacher verbatim.
  */
 
 import {
@@ -25,8 +25,8 @@ import { parseDocument } from '../../src/app/persist';
 import { ApiError } from '../errors';
 
 /**
- * Запись документа, готовая лечь в строку `documents`. `payload` — уже каноническая
- * строка JSON: она же участвует в сравнении при повторе операции.
+ * A document record ready to go into a `documents` row. `payload` is already a canonical JSON
+ * string: it also takes part in the comparison on a repeat of the operation.
  */
 export interface DocumentRecord {
   readonly documentId: string;
@@ -39,8 +39,8 @@ export interface DocumentRecord {
 }
 
 /**
- * Подробностей в ответе ровно столько, чтобы понять причину по журналу. Ограничение
- * существенно: у документа с сотнями точек список находок сам становится крупным телом.
+ * Details in the response are only as many as needed to understand the cause from the log. The
+ * restriction is essential: for a document with hundreds of points the list of findings is itself a large body.
  */
 const MAX_DETAILS = 20;
 
@@ -55,7 +55,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Формат идентификатора живёт в `cloudLimits`; здесь только перевод отказа в код ответа. */
+/** The identifier format lives in `cloudLimits`; here is only the translation of a refusal into a response code. */
 export function isCloudDocumentId(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   try {
@@ -66,7 +66,7 @@ export function isCloudDocumentId(value: unknown): value is string {
   }
 }
 
-/** Идентификатор попадает в адрес записи, поэтому его формат ограничен и на границе. */
+/** The identifier goes into the record's address, so its format is limited at the boundary too. */
 export function invalidDocumentIdError(): ApiError {
   return new ApiError(
     400,
@@ -80,8 +80,8 @@ function invalidDocument(details: readonly DocumentIssue[]): ApiError {
 }
 
 function inconsistent(field: string, message: string): ApiError {
-  // Расхождение оболочки с содержимым — неисправность клиента, а не работы учителя:
-  // текст говорит про отправку, а подробность уходит в журнал.
+  // A mismatch of the envelope with the content is a client fault, not the teacher's work: the
+  // text speaks about sending, and the detail goes to the log.
   return new ApiError(
     400,
     'inconsistent-envelope',
@@ -91,36 +91,36 @@ function inconsistent(field: string, message: string): ApiError {
 }
 
 /**
- * Разбор тела записи. `expectedDocumentId` задан для сцены (он приходит адресом) и опущен
- * для draft, у которого адрес идентификатора не содержит.
+ * Parsing the record body. `expectedDocumentId` is set for a scene (it arrives in the address)
+ * and omitted for the draft, whose address contains no identifier.
  */
 export function parseDocumentRecord(body: unknown, expectedDocumentId?: string): DocumentRecord {
-  if (!isRecord(body)) throw invalidDocument([{ path: '', message: 'нужен объект записи документа' }]);
+  if (!isRecord(body)) throw invalidDocument([{ path: '', message: 'a document record object is required' }]);
 
   if (!isCloudDocumentId(body.documentId)) throw invalidDocumentIdError();
   const documentId = body.documentId;
   if (expectedDocumentId !== undefined && documentId !== expectedDocumentId) {
-    throw inconsistent('documentId', 'идентификатор в адресе и в записи не совпадают');
+    throw inconsistent('documentId', 'the identifier in the address and in the record differ');
   }
 
   if (!isCloudRevision(body.revision)) {
-    throw invalidDocument([{ path: 'revision', message: 'ревизия — целое число от 1 до 2147483647' }]);
+    throw invalidDocument([{ path: 'revision', message: 'revision is an integer from 1 to 2147483647' }]);
   }
   for (const field of ['createdAt', 'updatedAt'] as const) {
     try {
       checkedCloudTimestamp(body[field], field);
     } catch (error) {
-      throw invalidDocument([{ path: field, message: reason(error, `${field} прочитан не как отметка времени`) }]);
+      throw invalidDocument([{ path: field, message: reason(error, `${field} was not read as a timestamp`) }]);
     }
   }
   const createdAt = body.createdAt as string;
   const updatedAt = body.updatedAt as string;
 
   if (typeof body.source !== 'string') {
-    throw invalidDocument([{ path: 'source', message: 'происхождение документа должно быть строкой' }]);
+    throw invalidDocument([{ path: 'source', message: 'the document source must be a string' }]);
   }
   if (typeof body.title !== 'string') {
-    throw invalidDocument([{ path: 'title', message: 'название должно быть строкой' }]);
+    throw invalidDocument([{ path: 'title', message: 'the title must be a string' }]);
   }
   try {
     checkedCloudTitle(body.title);
@@ -128,24 +128,24 @@ export function parseDocumentRecord(body: unknown, expectedDocumentId?: string):
     throw new ApiError(413, 'title-too-large', reason(error, 'Название слишком длинное для облака.'), { cause: error });
   }
 
-  // Здесь и происходит то, чего Firestore Rules не умели: документ разбирается целиком.
+  // This is where what Firestore Rules could not do happens: the document is parsed as a whole.
   const parsed = parseDocument(body.payload);
   if (!parsed.ok) throw invalidDocument(parsed.errors);
   const document = parsed.document;
 
-  // Те же четыре сверки, что делает сегодня чтение записи Firestore (`fromRow`): оболочка
-  // денормализована ради списка, и разъехавшаяся оболочка означала бы список, который врёт.
-  if (document.documentId !== documentId) throw inconsistent('payload.documentId', 'идентификатор внутри документа другой');
-  if (document.revision !== body.revision) throw inconsistent('payload.revision', 'ревизия внутри документа другая');
+  // The same four checks that reading a Firestore record does today (`fromRow`): the envelope
+  // is denormalized for the list, and a diverged envelope would mean a list that lies.
+  if (document.documentId !== documentId) throw inconsistent('payload.documentId', 'the identifier inside the document differs');
+  if (document.revision !== body.revision) throw inconsistent('payload.revision', 'the revision inside the document differs');
   if (document.provenance.source !== body.source) {
-    throw inconsistent('payload.provenance.source', 'происхождение внутри документа другое');
+    throw inconsistent('payload.provenance.source', 'the source inside the document differs');
   }
-  if (document.scene.title !== body.title) throw inconsistent('payload.scene.title', 'название внутри документа другое');
+  if (document.scene.title !== body.title) throw inconsistent('payload.scene.title', 'the title inside the document differs');
 
   let payload: string;
   try {
-    // Предел применяется к канонической записи разобранного документа, а не к присланным
-    // байтам: клиентская проверка — вежливость, авторитет у этой.
+    // The limit is applied to the canonical record of the parsed document, not to the bytes
+    // sent: the client's check is courtesy, the authority is this one.
     payload = checkedCloudPayload(document);
   } catch (error) {
     throw new ApiError(413, 'payload-too-large', reason(error, 'Работа слишком большая для облака.'), { cause: error });

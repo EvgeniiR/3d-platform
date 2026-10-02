@@ -1,4 +1,5 @@
-/** Типы задач, шаги решения и подсказки для 3D-сцены. */
+import { tr } from '../i18n/messages';
+/** Task kinds, solution steps and cues for the 3D scene. */
 
 import type { Plane } from '../geometry/section';
 import type { RouteCode } from './routes';
@@ -13,13 +14,14 @@ export interface Pt {
 }
 
 /**
- * Цветовые роли подсветки: первый объект, второй объект, результат, вспомогательное
- * (плоскость проекции и прочий фон шага — приглушённый, не должен спорить с фигурой),
- * фокус (объект, на который сейчас наведена ссылка в условии — должен быть заметен).
+ * The colour roles of highlighting: the first object, the second object, the result, the
+ * auxiliary one (the projection plane and the rest of a step's background — muted, it must not
+ * compete with the figure), and focus (the object a reference in the statement is currently
+ * hovered over — it must stand out).
  */
 export type CueColor = 'a' | 'b' | 'result' | 'aux' | 'focus';
 
-/** Что показать в сцене на данном шаге решения. */
+/** What to show in the scene at a given step of the solution. */
 export type Cue =
   | { kind: 'body'; id: string; color: CueColor }
   | { kind: 'point'; at: V3; label?: string; color: CueColor }
@@ -28,7 +30,7 @@ export type Cue =
   | { kind: 'line'; through: V3; direction: V3; color: CueColor; label?: string }
   | { kind: 'plane'; plane: Plane; outline?: V3[]; color: CueColor; label?: string }
   | { kind: 'polygon'; points: V3[]; color: CueColor; label?: string; filled?: boolean }
-  /** Круг сечения круглого тела: центр, плоскость и квадрат радиуса — как всюду. */
+  /** The circle of a round body's section: the centre, the plane and the squared radius — as everywhere. */
   | { kind: 'circle'; center: V3; normal: V3; radiusSq: Rad; color: CueColor; label?: string }
   | { kind: 'angle'; at: V3; toward1: V3; toward2: V3; color: CueColor; label?: string };
 
@@ -70,7 +72,7 @@ interface StepLook {
    */
   up?: V3;
   /**
-   * Russian words completing «Взглянуть …»: «вдоль ребра AB», «на плоскость BDC₁». They name
+   * The words completing “View …” in the interface language: “along edge AB”, “onto plane BDC₁”. They name
    * objects of the task; like `title`, they are display text and never enter a document.
    */
   along: string;
@@ -88,20 +90,20 @@ interface StepLook {
 /**
  * The plane, perpendicular to the view, that holds the step's own figure — the linear
  * angle, the triangle, the section. Seen along the view it is drawn in true shape, which is
- * what «Вынести на плоскость» puts on the flat drawing.
+ * what “Show in a plane” puts on the flat drawing.
  */
 export interface StepPlane {
   /** A point of the figure: the plane of the flat drawing passes through it. */
   through: V3;
-  /** What lies in the plane, in the nominative: «линейный угол при ребре AB», «треугольник ABC». */
+  /** What lies in the plane, in the nominative: “linear angle at edge AB”, “triangle ABC”. */
   name: string;
   /**
    * The plane's short name, written the way a school solution names a plane: by the named
    * points that span it — «ABC», «BDC₁», «ABCD», the section's «MNK» — and, where no named
-   * points span it, by the angle it carries in school notation — «∠ при AB» for the linear
+   * points span it, by the angle it carries in school notation — “∠ at AB” for the linear
    * angle at an edge, «∠(AB, CD)» between lines, «∠(AB, ABC)» between a line and a plane,
-   * «∠(ABC, ABD)» between planes. It completes «Вынести на плоскость …» and names the plane
-   * in the drawing's base list («шаг 4 · ∠ при AB»), where a phrase would not fit.
+   * «∠(ABC, ABD)» between planes. It completes “Show in a plane” and names the plane
+   * in the drawing's base list (“step 4 · ∠ at AB”), where a phrase would not fit.
    */
   short: string;
 }
@@ -112,27 +114,30 @@ export type StepView =
 
 export interface SolutionStep {
   /**
-   * Устойчивое имя шага. Заголовок — видимая подпись, id — то, чем шаг остаётся при
-   * пересчёте: смена единиц не должна сворачивать шаги, уже показанные классу.
+   * The step's stable name. The title is the visible label, the id is what the step remains
+   * under a recomputation: a change of units must not collapse steps already shown to the class.
    *
-   * Правило: один и тот же математический шаг в задаче одного вида всегда имеет один
-   * id; шаг, который в другой ветке заменяет этот, получает другой id — это другой шаг.
+   * The rule: one and the same mathematical step in a task of one kind always has one id; a
+   * step that replaces it in another branch gets another id — it is another step.
    */
   id: string;
   title: string;
-  /** Формулы шага в LaTeX — каждая строка выводится отдельно. */
+  /** The step's formulas in LaTeX — each line is output separately. */
   lines: string[];
-  /** Пояснение обычным текстом: зачем этот шаг. */
+  /** A plain-text explanation: why this step. */
   note?: string;
   cues: Cue[];
   /**
    * A homogeneous family of steps: same `code` means the same kind of measurement of the
-   * same figure, stated for different segments. A finished solution keeps one step per
-   * code, in the place of its first use, titled `plural` once it holds more than one
+   * same figure, stated for different segments. The optional computation identifies an
+   * equal-value class within that family. A finished solution combines compatible steps
+   * only after all their prerequisites, titled `plural` once it holds more than one
    * segment. The code is a language-independent identity; the titles are what the class
    * sees.
    */
-  group?: { code: string; plural: string };
+  group?: { code: string; plural: string; computation?: string };
+  /** Stable IDs of prerequisite proof steps; grouping must preserve these dependencies. */
+  dependsOn?: string[];
   /**
    * The point this step builds, by the label the drawing shows — «P₁», «H», «O».
    *
@@ -145,8 +150,8 @@ export interface SolutionStep {
   defines?: string;
   /**
    * The viewpoint this step is best read from, when the school picture has one: the class
-   * may fly the camera there («Взглянуть …») and, when the step's figure lies in a plane
-   * across the view, put that plane on the flat drawing («Вынести на плоскость»). A step
+   * may fly the camera there (“View …”) and, when the step's figure lies in a plane
+   * across the view, put that plane on the flat drawing (“Show in a plane”). A step
    * without a natural viewpoint — coordinates, a normal, arithmetic — has none.
    */
   view?: StepView;
@@ -167,10 +172,10 @@ export interface Solution {
   routeFallback?: true;
   /** Stable preparation choice; display names are localized by the method registry. */
   method?: SolutionMethod;
-  /** Что именно найдено — заголовок над решением. */
+  /** What exactly is found — the heading over the solution. */
   question: string;
   steps: SolutionStep[];
-  /** Итоговый ответ в LaTeX (без слова «Ответ»). */
+  /** The final answer in LaTeX (without the word “Answer”). */
   answerTex: string;
   /**
    * The answer in words, for a question whose answer is a word — the kind of a polygon, the
@@ -178,7 +183,7 @@ export interface Solution {
    * hidden and revealed together with `answerTex` (D-024, D-059); never stored.
    */
   answerText?: string;
-  /** Подсветка итогового кадра. */
+  /** Highlighting of the final frame. */
   cues: Cue[];
   /** Always-visible limits or omitted context; task conclusions belong to revealed steps. */
   warnings: string[];
@@ -247,7 +252,7 @@ export type TaskKind =
 
 export type TaskGroup = 'angles' | 'distances' | 'relations' | 'proofs' | 'planes' | 'measures' | 'sections' | 'constructions';
 
-/** Значение слота выбора тела, означающее сам многогранник. */
+/** The value of a body-choice slot that means the polyhedron itself. */
 export const FIGURE_TARGET = 'figure';
 
 /** A polyhedron on chosen points has ids of its own kind, told apart from a body's `body-N` (`model/polyhedra.ts`). */
@@ -291,12 +296,12 @@ export function targetTakes(target: SlotTarget | undefined, object: TargetObject
 export interface SlotSpec {
   key: string;
   label: string;
-  /** Сколько точек нужно выбрать. */
+  /** How many points must be chosen. */
   count: number;
   /**
-   * Слот задаёт плоскость: такой можно заполнить одним щелчком по грани.
-   * Признак нужен явный — по количеству точек плоскость не отличить от,
-   * например, вершин треугольника, у которых тоже count = 3.
+   * The slot defines a plane: such a slot can be filled with one click on a face. An explicit
+   * flag is needed — by the number of points a plane cannot be told from, for example, the
+   * vertices of a triangle, which also have count = 3.
    */
   plane?: boolean;
   /**
@@ -307,13 +312,13 @@ export interface SlotSpec {
    */
   planeDefinitions?: true;
   /**
-   * Слот выбирает **тело**, а не точки: значение — `figure` (многогранник фигуры),
-   * идентификатор круглого тела или идентификатор многогранника на точках. Отдельный признак
-   * нужен потому, что всё остальное в полях задачи — идентификаторы точек, и разбор документа
-   * проверяет их по сцене. Что именно поле принимает, решает `targetTakes`.
+   * The slot chooses a **body**, not points: the value is `figure` (the figure's polyhedron),
+   * the id of a round body or the id of a polyhedron on points. A separate flag is needed
+   * because everything else in a task's fields is point ids, and parsing the document checks
+   * them against the scene. What the field accepts is decided by `targetTakes`.
    */
   target?: SlotTarget;
-  /** Подсказка под слотом. */
+  /** The hint under the slot. */
   hint?: string;
 }
 
@@ -321,10 +326,10 @@ export interface TaskSpec {
   kind: TaskKind;
   title: string;
   group: TaskGroup;
-  /** Ключевая формула — показывается в панели задачи до решения. */
+  /** The key formula — shown in the task panel before the solution. */
   formulaTex: string;
   slots: SlotSpec[];
-  /** Короткое описание метода. */
+  /** A short description of the method. */
   method: string;
 }
 
@@ -341,28 +346,28 @@ export interface TaskSpec {
  * solely to build this list. The stored codes are the task kinds, and those are unchanged.
  */
 export const TASK_GROUPS: { id: TaskGroup; title: string }[] = [
-  { id: 'angles', title: 'Углы' },
-  { id: 'distances', title: 'Расстояния' },
-  { id: 'relations', title: 'Отношения и расположение' },
-  { id: 'proofs', title: 'Доказательства' },
-  { id: 'planes', title: 'Плоскости' },
-  { id: 'measures', title: 'Площади и объёмы' },
-  { id: 'sections', title: 'Сечения' },
-  { id: 'constructions', title: 'Построения' },
+  { id: 'angles', title: tr("Углы") },
+  { id: 'distances', title: tr("Расстояния") },
+  { id: 'relations', title: tr("Отношения и расположение") },
+  { id: 'proofs', title: tr("Доказательства") },
+  { id: 'planes', title: tr("Плоскости") },
+  { id: 'measures', title: tr("Площади и объёмы") },
+  { id: 'sections', title: tr("Сечения") },
+  { id: 'constructions', title: tr("Построения") },
 ];
 
 const twoPointLine = (key: string, label: string): SlotSpec => ({
   key,
   label,
   count: 2,
-  hint: 'две точки прямой',
+  hint: tr("две точки прямой"),
 });
 
 const segmentEnds = (key: string, label: string): SlotSpec => ({
   key,
   label,
   count: 2,
-  hint: 'два конца отрезка',
+  hint: tr("два конца отрезка"),
 });
 
 const threePointPlane = (key: string, label: string): SlotSpec => ({
@@ -370,272 +375,272 @@ const threePointPlane = (key: string, label: string): SlotSpec => ({
   label,
   count: 3,
   plane: true,
-  hint: 'три точки плоскости',
+  hint: tr("три точки плоскости"),
 });
 
 export const TASK_SPECS: TaskSpec[] = [
   {
     kind: 'angle-lines',
-    title: 'Угол между прямыми',
+    title: tr("Угол между прямыми"),
     group: 'angles',
-    method: 'Через направляющие векторы прямых.',
+    method: tr("Через направляющие векторы прямых."),
     formulaTex: '\\cos\\varphi=\\dfrac{\\left|\\vec{a}\\cdot\\vec{b}\\right|}{\\left|\\vec{a}\\right|\\cdot\\left|\\vec{b}\\right|}',
-    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+    slots: [twoPointLine('l1', tr("Первая прямая")), twoPointLine('l2', tr("Вторая прямая"))],
   },
   {
     kind: 'angle-line-plane',
-    title: 'Угол между прямой и плоскостью',
+    title: tr("Угол между прямой и плоскостью"),
     group: 'angles',
-    method: 'Через направляющий вектор прямой и нормаль плоскости.',
+    method: tr("Через направляющий вектор прямой и нормаль плоскости."),
     formulaTex: '\\sin\\varphi=\\dfrac{\\left|\\vec{a}\\cdot\\vec{n}\\right|}{\\left|\\vec{a}\\right|\\cdot\\left|\\vec{n}\\right|}',
-    slots: [twoPointLine('line', 'Прямая'), threePointPlane('plane', 'Плоскость')],
+    slots: [twoPointLine('line', tr("Прямая")), threePointPlane('plane', tr("Плоскость"))],
   },
   {
     kind: 'angle-planes',
-    title: 'Угол между плоскостями',
+    title: tr("Угол между плоскостями"),
     group: 'angles',
-    method: 'Через нормали двух плоскостей; получается острый угол.',
+    method: tr("Через нормали двух плоскостей; получается острый угол."),
     formulaTex:
       '\\cos\\varphi=\\dfrac{\\left|\\vec{n_1}\\cdot\\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right|\\cdot\\left|\\vec{n_2}\\right|}',
-    slots: [threePointPlane('plane1', 'Первая плоскость'), threePointPlane('plane2', 'Вторая плоскость')],
+    slots: [threePointPlane('plane1', tr("Первая плоскость")), threePointPlane('plane2', tr("Вторая плоскость"))],
   },
   {
     kind: 'dihedral-edge',
-    title: 'Двугранный угол при ребре',
+    title: tr("Двугранный угол при ребре"),
     group: 'angles',
-    method: 'Через перпендикуляры к ребру в каждой грани — даёт и тупой угол тоже.',
+    method: tr("Через перпендикуляры к ребру в каждой грани — даёт и тупой угол тоже."),
     formulaTex: '\\cos\\varphi=\\dfrac{\\vec{u}\\cdot\\vec{v}}{\\left|\\vec{u}\\right|\\cdot\\left|\\vec{v}\\right|}',
     slots: [
-      twoPointLine('edge', 'Ребро угла'),
-      { key: 'p1', label: 'Точка в первой грани', count: 1 },
-      { key: 'p2', label: 'Точка во второй грани', count: 1 },
+      twoPointLine('edge', tr("Ребро угла")),
+      { key: 'p1', label: tr("Точка в первой грани"), count: 1 },
+      { key: 'p2', label: tr("Точка во второй грани"), count: 1 },
     ],
   },
   {
     kind: 'distance-point-plane',
-    title: 'Расстояние от точки до плоскости',
+    title: tr("Расстояние от точки до плоскости"),
     group: 'distances',
-    method: 'По уравнению плоскости.',
+    method: tr("По уравнению плоскости."),
     formulaTex: 'd=\\dfrac{\\left|Ax_0+By_0+Cz_0+D\\right|}{\\sqrt{A^2+B^2+C^2}}',
-    slots: [{ key: 'point', label: 'Точка', count: 1 }, threePointPlane('plane', 'Плоскость')],
+    slots: [{ key: 'point', label: tr("Точка"), count: 1 }, threePointPlane('plane', tr("Плоскость"))],
   },
   {
     kind: 'distance-point-line',
-    title: 'Расстояние от точки до прямой',
+    title: tr("Расстояние от точки до прямой"),
     group: 'distances',
-    method: 'Через векторное произведение.',
+    method: tr("Через векторное произведение."),
     formulaTex: 'd=\\dfrac{\\left|\\overrightarrow{AM}\\times\\vec{a}\\right|}{\\left|\\vec{a}\\right|}',
-    slots: [{ key: 'point', label: 'Точка', count: 1 }, twoPointLine('line', 'Прямая')],
+    slots: [{ key: 'point', label: tr("Точка"), count: 1 }, twoPointLine('line', tr("Прямая"))],
   },
   {
     kind: 'distance-skew-lines',
-    title: 'Расстояние между скрещивающимися прямыми',
+    title: tr("Расстояние между скрещивающимися прямыми"),
     group: 'distances',
-    method: 'Через общий перпендикуляр и смешанное произведение.',
+    method: tr("Через общий перпендикуляр и смешанное произведение."),
     formulaTex:
       'd=\\dfrac{\\left|\\overrightarrow{AC}\\cdot\\left(\\vec{a}\\times\\vec{b}\\right)\\right|}{\\left|\\vec{a}\\times\\vec{b}\\right|}',
-    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+    slots: [twoPointLine('l1', tr("Первая прямая")), twoPointLine('l2', tr("Вторая прямая"))],
   },
   {
     kind: 'segment-length',
-    title: 'Длина отрезка',
+    title: tr("Длина отрезка"),
     group: 'distances',
-    method: 'Через координаты вектора отрезка.',
+    method: tr("Через координаты вектора отрезка."),
     formulaTex: 'AB=\\sqrt{\\left(x_B-x_A\\right)^2+\\left(y_B-y_A\\right)^2+\\left(z_B-z_A\\right)^2}',
-    slots: [segmentEnds('segment', 'Отрезок')],
+    slots: [segmentEnds('segment', tr("Отрезок"))],
   },
   {
     kind: 'segment-ratio',
-    title: 'Отношение длин отрезков',
+    title: tr("Отношение длин отрезков"),
     group: 'relations',
-    method: 'Через длины векторов; для параллельных отрезков — через коэффициент между векторами.',
+    method: tr("Через длины векторов; для параллельных отрезков — через коэффициент между векторами."),
     formulaTex: '\\dfrac{PQ}{CM}=\\dfrac{\\left|\\overrightarrow{PQ}\\right|}{\\left|\\overrightarrow{CM}\\right|}',
-    slots: [segmentEnds('s1', 'Первый отрезок'), segmentEnds('s2', 'Второй отрезок')],
+    slots: [segmentEnds('s1', tr("Первый отрезок")), segmentEnds('s2', tr("Второй отрезок"))],
   },
   {
     kind: 'lines-position',
-    title: 'Взаимное расположение прямых',
+    title: tr("Взаимное расположение прямых"),
     group: 'relations',
-    method: 'Через направляющие векторы и смешанное произведение; для пересекающихся прямых находится общая точка.',
+    method: tr("Через направляющие векторы и смешанное произведение; для пересекающихся прямых находится общая точка."),
     formulaTex: '\\vec{a}\\times\\vec{b}=\\vec{0},\\quad \\left(\\overrightarrow{AC},\\vec{a},\\vec{b}\\right)=0',
-    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+    slots: [twoPointLine('l1', tr("Первая прямая")), twoPointLine('l2', tr("Вторая прямая"))],
   },
   {
     kind: 'prove-lines-parallel',
-    title: 'Доказать: прямые параллельны',
+    title: tr("Доказать: прямые параллельны"),
     group: 'proofs',
-    method: 'Направляющие векторы коллинеарны, а прямые не совпадают.',
+    method: tr("Направляющие векторы коллинеарны, а прямые не совпадают."),
     formulaTex: '\\overrightarrow{CD}=k\\,\\overrightarrow{AB},\\quad C\\notin AB',
-    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+    slots: [twoPointLine('l1', tr("Первая прямая")), twoPointLine('l2', tr("Вторая прямая"))],
   },
   {
     kind: 'prove-line-plane-parallel',
-    title: 'Доказать: прямая параллельна плоскости',
+    title: tr("Доказать: прямая параллельна плоскости"),
     group: 'proofs',
-    method: 'Направляющий вектор прямой перпендикулярен нормали плоскости, а точка прямой не лежит в плоскости.',
+    method: tr("Направляющий вектор прямой перпендикулярен нормали плоскости, а точка прямой не лежит в плоскости."),
     formulaTex: '\\vec{n}\\cdot\\vec{a}=0,\\quad M\\notin\\alpha',
-    slots: [twoPointLine('line', 'Прямая'), { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true }],
+    slots: [twoPointLine('line', tr("Прямая")), { ...threePointPlane('plane', tr("Плоскость")), planeDefinitions: true }],
   },
   {
     kind: 'prove-planes-parallel',
-    title: 'Доказать: плоскости параллельны',
+    title: tr("Доказать: плоскости параллельны"),
     group: 'proofs',
-    method: 'Нормали плоскостей коллинеарны, а плоскости не совпадают.',
+    method: tr("Нормали плоскостей коллинеарны, а плоскости не совпадают."),
     formulaTex: '\\vec{n}_2=k\\,\\vec{n}_1,\\quad P\\notin\\alpha',
     slots: [
-      { ...threePointPlane('plane1', 'Первая плоскость'), planeDefinitions: true },
-      { ...threePointPlane('plane2', 'Вторая плоскость'), planeDefinitions: true },
+      { ...threePointPlane('plane1', tr("Первая плоскость")), planeDefinitions: true },
+      { ...threePointPlane('plane2', tr("Вторая плоскость")), planeDefinitions: true },
     ],
   },
   {
     kind: 'prove-lines-skew',
-    title: 'Доказать: прямые скрещиваются',
+    title: tr("Доказать: прямые скрещиваются"),
     group: 'proofs',
-    method: 'Смешанное произведение вектора между точками прямых и их направляющих векторов не равно нулю.',
+    method: tr("Смешанное произведение вектора между точками прямых и их направляющих векторов не равно нулю."),
     formulaTex: '\\left(\\overrightarrow{AC},\\vec{a},\\vec{b}\\right)\\ne 0',
-    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+    slots: [twoPointLine('l1', tr("Первая прямая")), twoPointLine('l2', tr("Вторая прямая"))],
   },
   {
     kind: 'prove-segments-concurrent',
-    title: 'Доказать: три отрезка пересекаются в одной точке',
+    title: tr("Доказать: три отрезка пересекаются в одной точке"),
     group: 'proofs',
-    method: 'Находим общую точку двух отрезков и проверяем, что третий проходит через неё; параметры показывают отношения деления.',
+    method: tr("Находим общую точку двух отрезков и проверяем, что третий проходит через неё; параметры показывают отношения деления."),
     formulaTex: 'AA_1\\cap BB_1\\cap CC_1=G',
-    slots: [segmentEnds('s1', 'Первый отрезок'), segmentEnds('s2', 'Второй отрезок'), segmentEnds('s3', 'Третий отрезок')],
+    slots: [segmentEnds('s1', tr("Первый отрезок")), segmentEnds('s2', tr("Второй отрезок")), segmentEnds('s3', tr("Третий отрезок"))],
   },
   {
     kind: 'segment-plane-ratio',
-    title: 'Отношение, в котором плоскость делит отрезок',
+    title: tr("Отношение, в котором плоскость делит отрезок"),
     group: 'relations',
-    method: 'Через уравнение плоскости и параметр точки пересечения на прямой отрезка.',
+    method: tr("Через уравнение плоскости и параметр точки пересечения на прямой отрезка."),
     formulaTex: '\\dfrac{AK}{KB}=\\dfrac{t}{1-t},\\quad K=A+t\\,\\overrightarrow{AB}\\in\\alpha',
     slots: [
-      { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true },
-      { key: 'from', label: 'Начало отрезка', count: 1 },
-      { key: 'to', label: 'Конец отрезка', count: 1 },
+      { ...threePointPlane('plane', tr("Плоскость")), planeDefinitions: true },
+      { key: 'from', label: tr("Начало отрезка"), count: 1 },
+      { key: 'to', label: tr("Конец отрезка"), count: 1 },
     ],
   },
   {
     kind: 'segment-plane-length',
-    title: 'Длина отрезка до точки пересечения с плоскостью',
+    title: tr("Длина отрезка до точки пересечения с плоскостью"),
     group: 'distances',
-    method: 'Через уравнение плоскости и параметр точки пересечения на прямой; длина — модуль параметра, умноженный на длину вектора.',
+    method: tr("Через уравнение плоскости и параметр точки пересечения на прямой; длина — модуль параметра, умноженный на длину вектора."),
     formulaTex: 'AK=\\left|t\\right|\\cdot AB,\\quad K=A+t\\,\\overrightarrow{AB}\\in\\alpha',
     slots: [
-      { ...threePointPlane('plane', 'Плоскость'), planeDefinitions: true },
-      { key: 'from', label: 'Начало отсчёта', count: 1 },
-      { key: 'to', label: 'Вторая точка прямой', count: 1 },
+      { ...threePointPlane('plane', tr("Плоскость")), planeDefinitions: true },
+      { key: 'from', label: tr("Начало отсчёта"), count: 1 },
+      { key: 'to', label: tr("Вторая точка прямой"), count: 1 },
     ],
   },
   {
     kind: 'plane-equation',
-    title: 'Уравнение плоскости',
+    title: tr("Уравнение плоскости"),
     group: 'planes',
-    method: 'По трём точкам через нормаль.',
+    method: tr("По трём точкам через нормаль."),
     formulaTex: 'Ax+By+Cz+D=0',
-    slots: [threePointPlane('plane', 'Плоскость')],
+    slots: [threePointPlane('plane', tr("Плоскость"))],
   },
   {
     kind: 'triangle-area',
-    title: 'Площадь треугольника',
+    title: tr("Площадь треугольника"),
     group: 'measures',
-    method: 'Через векторное произведение.',
+    method: tr("Через векторное произведение."),
     formulaTex: 'S=\\dfrac{1}{2}\\left|\\overrightarrow{AB}\\times\\overrightarrow{AC}\\right|',
-    slots: [{ key: 'tri', label: 'Вершины треугольника', count: 3 }],
+    slots: [{ key: 'tri', label: tr("Вершины треугольника"), count: 3 }],
   },
   {
     kind: 'tetrahedron-volume',
-    title: 'Объём тетраэдра',
+    title: tr("Объём тетраэдра"),
     group: 'measures',
-    method: 'Через смешанное произведение.',
+    method: tr("Через смешанное произведение."),
     formulaTex:
       'V=\\dfrac{1}{6}\\left|\\left(\\overrightarrow{AB},\\overrightarrow{AC},\\overrightarrow{AD}\\right)\\right|',
-    slots: [{ key: 'tetra', label: 'Вершины тетраэдра', count: 4 }],
+    slots: [{ key: 'tetra', label: tr("Вершины тетраэдра"), count: 4 }],
   },
   {
     kind: 'solid-volume',
-    title: 'Объём тела',
+    title: tr("Объём тела"),
     group: 'measures',
-    method: 'У круглого тела — по радиусу и высоте; у многогранника — разбиением на тетраэдры.',
-    formulaTex: 'V_{\\text{цил}}=\\pi r^2h,\\quad V_{\\text{кон}}=\\dfrac{1}{3}\\pi r^2h,\\quad V_{\\text{шара}}=\\dfrac{4}{3}\\pi r^3,\\quad V=\\sum V_{\\text{тетр}}',
-    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'solid', hint: 'многогранник или круглое тело' }],
+    method: tr("У круглого тела — по радиусу и высоте; у многогранника — разбиением на тетраэдры."),
+    formulaTex: tr("V_{\\text{цил}}=\\pi r^2h,\\quad V_{\\text{кон}}=\\dfrac{1}{3}\\pi r^2h,\\quad V_{\\text{шара}}=\\dfrac{4}{3}\\pi r^3,\\quad V=\\sum V_{\\text{тетр}}"),
+    slots: [{ key: 'body', label: tr("Тело"), count: 1, target: 'solid', hint: tr("многогранник или круглое тело") }],
   },
   {
     kind: 'solid-surface-area',
-    title: 'Площадь полной поверхности',
+    title: tr("Площадь полной поверхности"),
     group: 'measures',
-    method: 'У круглого тела — основание и боковая поверхность; у многогранника — сумма площадей граней.',
-    formulaTex: 'S_{\\text{цил}}=2\\pi r(r+h),\\quad S_{\\text{кон}}=\\pi r(r+l),\\quad S_{\\text{шара}}=4\\pi r^2,\\quad S=\\sum S_{\\text{грани}}',
-    slots: [{ key: 'body', label: 'Тело', count: 1, target: 'solid', hint: 'многогранник или круглое тело' }],
+    method: tr("У круглого тела — основание и боковая поверхность; у многогранника — сумма площадей граней."),
+    formulaTex: tr("S_{\\text{цил}}=2\\pi r(r+h),\\quad S_{\\text{кон}}=\\pi r(r+l),\\quad S_{\\text{шара}}=4\\pi r^2,\\quad S=\\sum S_{\\text{грани}}"),
+    slots: [{ key: 'body', label: tr("Тело"), count: 1, target: 'solid', hint: tr("многогранник или круглое тело") }],
   },
   {
     kind: 'polyhedron-kind',
-    title: 'Вид многогранника',
+    title: tr("Вид многогранника"),
     group: 'measures',
-    method: 'По координатам вершин определяются грани, параллельность, равенство и перпендикулярность рёбер и подбирается самое точное название.',
+    method: tr("По координатам вершин определяются грани, параллельность, равенство и перпендикулярность рёбер и подбирается самое точное название."),
     formulaTex: '\\overrightarrow{AA_1}=\\overrightarrow{BB_1}=\\ldots',
-    slots: [{ key: 'body', label: 'Многогранник', count: 1, target: 'polyhedron', hint: 'многогранник фигуры или построенный на точках' }],
+    slots: [{ key: 'body', label: tr("Многогранник"), count: 1, target: 'polyhedron', hint: tr("многогранник фигуры или построенный на точках") }],
   },
   {
     kind: 'section',
-    title: 'Сечение плоскостью',
+    title: tr("Сечение плоскостью"),
     group: 'sections',
-    method: 'Плоскость задаётся тремя точками; строится многоугольник сечения и его площадь.',
+    method: tr("Плоскость задаётся тремя точками; строится многоугольник сечения и его площадь."),
     formulaTex: 'S=\\dfrac{1}{2}\\left|\\sum\\overrightarrow{P_0P_i}\\times\\overrightarrow{P_0P_{i+1}}\\right|',
     slots: [
-      { key: 'target', label: 'Что сечём', count: 1, target: 'figure-or-body' },
-      { ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true },
+      { key: 'target', label: tr("Что сечём"), count: 1, target: 'figure-or-body' },
+      { ...threePointPlane('plane', tr("Секущая плоскость")), planeDefinitions: true },
     ],
   },
   {
     kind: 'section-kind',
-    title: 'Вид сечения',
+    title: tr("Вид сечения"),
     group: 'sections',
-    method: 'Строится многоугольник сечения; по координатам вершин проверяются параллельность, равенство и перпендикулярность сторон.',
+    method: tr("Строится многоугольник сечения; по координатам вершин проверяются параллельность, равенство и перпендикулярность сторон."),
     formulaTex: '\\overrightarrow{KL}\\parallel\\overrightarrow{MN},\\quad \\overrightarrow{KL}\\cdot\\overrightarrow{LM}=0,\\quad KL^2=LM^2',
-    slots: [{ ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true }],
+    slots: [{ ...threePointPlane('plane', tr("Секущая плоскость")), planeDefinitions: true }],
   },
   {
     kind: 'construct-section',
-    title: 'Построить сечение',
+    title: tr("Построить сечение"),
     group: 'constructions',
-    method: 'Строится многоугольник, по которому секущая плоскость пересекает многогранник; ответ — само сечение.',
+    method: tr("Строится многоугольник, по которому секущая плоскость пересекает многогранник; ответ — само сечение."),
     formulaTex: '\\alpha\\cap(ABCD\\ldots)',
-    slots: [{ ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true }],
+    slots: [{ ...threePointPlane('plane', tr("Секущая плоскость")), planeDefinitions: true }],
   },
   {
     kind: 'construct-parallel-sections',
-    title: 'Построить параллельные сечения через две прямые',
+    title: tr("Построить параллельные сечения через две прямые"),
     group: 'constructions',
-    method: 'Через каждую из двух скрещивающихся прямых проводится плоскость, параллельная другой; строятся сечения фигуры этими плоскостями.',
+    method: tr("Через каждую из двух скрещивающихся прямых проводится плоскость, параллельная другой; строятся сечения фигуры этими плоскостями."),
     formulaTex: '\\alpha\\parallel\\beta,\\quad a\\subset\\alpha,\\quad b\\subset\\beta',
-    slots: [twoPointLine('l1', 'Первая прямая'), twoPointLine('l2', 'Вторая прямая')],
+    slots: [twoPointLine('l1', tr("Первая прямая")), twoPointLine('l2', tr("Вторая прямая"))],
   },
   {
     kind: 'construct-parallel-line',
-    title: 'Построить прямую через точку параллельно прямой',
+    title: tr("Построить прямую через точку параллельно прямой"),
     group: 'constructions',
-    method: 'Через точку проводится прямая, параллельная данной; ответ — отрезок, который она высекает из фигуры.',
+    method: tr("Через точку проводится прямая, параллельная данной; ответ — отрезок, который она высекает из фигуры."),
     formulaTex: 'a\\ni K,\\quad a\\parallel l',
-    slots: [{ key: 'point', label: 'Точка', count: 1 }, twoPointLine('line', 'Прямая')],
+    slots: [{ key: 'point', label: tr("Точка"), count: 1 }, twoPointLine('line', tr("Прямая"))],
   },
   {
     kind: 'construct-projection',
-    title: 'Построить проекцию точки вдоль прямой',
+    title: tr("Построить проекцию точки вдоль прямой"),
     group: 'constructions',
-    method: 'Через точку проводится прямая, параллельная направлению проектирования; проекция — точка её пересечения с плоскостью.',
+    method: tr("Через точку проводится прямая, параллельная направлению проектирования; проекция — точка её пересечения с плоскостью."),
     formulaTex: 'KK\'\\parallel l,\\quad K\'\\in\\alpha',
     slots: [
-      { key: 'point', label: 'Точка', count: 1 },
-      twoPointLine('direction', 'Направление проектирования'),
-      { ...threePointPlane('plane', 'Плоскость проекции'), planeDefinitions: true },
+      { key: 'point', label: tr("Точка"), count: 1 },
+      twoPointLine('direction', tr("Направление проектирования")),
+      { ...threePointPlane('plane', tr("Плоскость проекции")), planeDefinitions: true },
     ],
   },
 ];
 
 export function getTaskSpec(kind: TaskKind): TaskSpec {
   const spec = TASK_SPECS.find((s) => s.kind === kind);
-  if (!spec) throw new Error(`Неизвестный тип задачи: ${kind}`);
+  if (!spec) throw new Error(tr("Неизвестный тип задачи: {{0}}", [kind]));
   return spec;
 }
 
@@ -780,7 +785,7 @@ export function sameSlotValue(a: SlotValueLike | undefined, b: SlotValueLike | u
  * the solver and the task-book loader.
  */
 export function threePointPlaneOnly(spec: Pick<SlotSpec, 'label'>): string {
-  return `Поле «${spec.label}» принимает только плоскость по трём точкам`;
+  return tr("Поле «{{0}}» принимает только плоскость по трём точкам", [spec.label]);
 }
 
 /**

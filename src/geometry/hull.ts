@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * Faces of a polyhedron from its vertices — an exact convex hull.
  *
@@ -48,10 +49,10 @@ export function convexHullFaces(points: readonly HullInput[]): HullResult {
   }
 
   if (unique.length < 4) {
-    return failed('Для объёмной фигуры нужно не меньше четырёх вершин', coincident);
+    return failed(tr("Для объёмной фигуры нужно не меньше четырёх вершин"), coincident);
   }
   if (unique.length > MAX_VERTICES) {
-    return failed(`Автоматический подбор граней работает до ${MAX_VERTICES} вершин`, coincident);
+    return failed(tr("Автоматический подбор граней работает до {{0}} вершин", [MAX_VERTICES]), coincident);
   }
 
   const n = unique.length;
@@ -91,12 +92,12 @@ export function convexHullFaces(points: readonly HullInput[]): HullResult {
   }
 
   if (found.length === 0) {
-    return failed('Вершины лежат на одной прямой — объёмной фигуры нет', coincident);
+    return failed(tr("Вершины лежат на одной прямой — объёмной фигуры нет"), coincident);
   }
   // A flat set is caught here rather than by counting faces: one supporting plane
   // holding every vertex is exactly what "a figure without volume" means.
   if (found.some((facet) => facet.indices.length === n)) {
-    return failed('Вершины лежат в одной плоскости — объёмной фигуры нет', coincident);
+    return failed(tr("Вершины лежат в одной плоскости — объёмной фигуры нет"), coincident);
   }
 
   const centre = vCentroid(unique.map((p) => p.position));

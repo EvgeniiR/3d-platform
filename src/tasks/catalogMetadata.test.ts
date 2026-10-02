@@ -95,7 +95,9 @@ describe('school catalogue filters', () => {
       // templates (`SCHOOL_PROOF_TEMPLATES`). The exceptions are the three similarity tasks of
       // `similarityBodySchool.ts`, which the next check requires to advertise the geometric method too.
       const generalBody = !(SCHOOL_PROOF_TEMPLATES as readonly string[]).includes(task.template.id) && task.kind !== 'section';
-      expect(task.methods?.length, task.id).toBeGreaterThanOrEqual(byConfiguration || byParallelism || onPolyhedronObject || generalBody || SINGLE_METHOD[task.id] !== undefined ? 1 : Math.min(2, KIND_METHODS[task.kind].length));
+      // Round-solid sections use the body's formulas; traces and polyhedron theorems do not apply.
+      const roundBody = ['cylinder', 'cone', 'sphere'].includes(task.template.id);
+      expect(task.methods?.length, task.id).toBeGreaterThanOrEqual(byConfiguration || byParallelism || onPolyhedronObject || generalBody || roundBody || SINGLE_METHOD[task.id] !== undefined ? 1 : Math.min(2, KIND_METHODS[task.kind].length));
       expect(task.expected).toBeTruthy();
       expect(task.oracleReason).toBeTruthy();
       expect(task.focus).toBeTruthy();

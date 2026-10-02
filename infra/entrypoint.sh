@@ -1,8 +1,8 @@
 #!/bin/sh
 #
-# Сервер и ничего больше. Статику в общий том выкладывает отдельный одноразовый контейнер
-# `static-sync` из того же образа: ему для этого нужны права на запись в том, а серверу,
-# который смотрит наружу через Caddy, такие права ни к чему.
+# The server and nothing else. The static files are put into the shared volume by a separate
+# one-shot container, `static-sync`, from the same image: it needs write access to the volume
+# for that, while the server, which faces outward through Caddy, has no use for such rights.
 set -eu
 
 exec node /app/server/dist/index.js

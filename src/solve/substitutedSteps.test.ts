@@ -14,9 +14,10 @@
  *
  * - A *formula*: it does not evaluate, it relates named quantities, and it carries an
  *   operation. `AB\cdot BB_{1}` and `(1-t)\,AC^2+t\,AC_{1}^2-t(1-t)\,CC_{1}^2` are formulas.
- * - A *value*: a number in the form the solver prints one, which is `radToTex` — a chain of
- *   rational and radical terms whose radicands are collected, hence distinct, over at most
- *   one common denominator in lowest terms. `2√6`, `-⅓` and `√936` are values.
+ * - A *value*: a number in the form the solver prints one: `radToTex` collects rational
+ *   and radical terms over at most one common denominator in lowest terms; `rootValue`
+ *   also wraps a normalized expression in a square root when it cannot be flattened.
+ *   `2√6`, `-⅓`, `√936` and `√(4 + 2√2)` are exact values.
  * - A *calculation*: it evaluates, and it is not already a value. `32 − ¼·32`, `16/48` and
  *   `36 − 12` are calculations — the last two have the shape of a number and the radicands
  *   or the common factor of a division, which is exactly what makes them arithmetic the
@@ -111,7 +112,13 @@ function evaluateOnce(clause: string): { value: number; signed: boolean } | null
  */
 function printedNumber(clause: string): boolean {
   const shape = NUMBER.exec(clause);
-  if (!shape) return false;
+  if (!shape) {
+    // An exact root need not flatten into Rad. Its normalized radicand is already a
+    // value: asking for a decimal after sqrt(4 + 2 sqrt(2)) would discard exactness.
+    // Arithmetic under the root, such as sqrt(36 - 12), remains a calculation.
+    const root = /^\\sqrt\{(.+)\}$/.exec(clause);
+    return Boolean(root && printedNumber(root[1]));
+  }
   const body = shape.groups?.plain ?? shape.groups?.over ?? '';
   const radicands: string[] = [];
   let common = shape.groups?.under === undefined ? 0n : BigInt(shape.groups.under);
@@ -221,6 +228,15 @@ function solution(task: LibraryTask, method: SolutionMethod) {
   if (!result.ok) throw new Error(result.error);
   return result.solution;
 }
+
+it('accepts exact nested-root values while still requiring arithmetic under a root to finish', () => {
+  for (const value of [String.raw`\sqrt{4+2\sqrt{2}}`, String.raw`\sqrt{\dfrac{3+\sqrt{2}}{2}}`]) {
+    expect(kindOf(value), value).toBe('value');
+  }
+  for (const calculation of [String.raw`\sqrt{36-12}`, String.raw`\sqrt{\dfrac{16}{48}}`]) {
+    expect(kindOf(calculation), calculation).toBe('calculation');
+  }
+});
 
 it('substitutes into every school formula of the task book before printing its value', () => {
   const steps: { label: string; step: SolutionStep }[] = [];

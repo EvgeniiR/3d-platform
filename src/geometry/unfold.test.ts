@@ -18,10 +18,10 @@ import {
   type Vec,
 } from './unfold';
 
-/** Грани заготовки в том виде, в каком их видит развёртка: числа, а не точные значения. */
+/** The template's faces as the net sees them: numbers, not exact values. */
 function templateFaces(id: string, params: Record<string, string> = {}): UnfoldInput[] {
   const template = getTemplate(id);
-  if (!template) throw new Error(`Нет заготовки ${id}`);
+  if (!template) throw new Error(`No template ${id}`);
   const built = sceneFromTemplate(id, { ...defaultParams(template), ...params });
   if (!built.ok) throw new Error(built.error);
   const geometry = computeFigure(built.scene, resolveScene(built.scene));
@@ -39,13 +39,13 @@ function distance2(a: Pt2, b: Pt2): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-describe('развёртка', () => {
-  it('у куба раскладываются все шесть граней', () => {
+describe('net', () => {
+  it('all six faces of a cube are laid out', () => {
     const unfolding = unfoldFigure(templateFaces('cube'));
     expect(unfolding.faces).toHaveLength(6);
     expect(unfolding.warning).toBeNull();
 
-    // Дерево связно: корень один, у остальных есть родитель и ребро сгиба.
+    // The tree is connected: one root, the others have a parent and a fold edge.
     const roots = unfolding.faces.filter((face) => face.parent === null);
     expect(roots).toHaveLength(1);
     for (const face of unfolding.faces) {
@@ -54,7 +54,7 @@ describe('развёртка', () => {
     }
   });
 
-  it('раскладка сохраняет длины рёбер — это движение, а не проекция', () => {
+  it('the layout preserves edge lengths — it is a motion, not a projection', () => {
     for (const id of ['cube', 'prism', 'pyramid', 'tetrahedron', 'octahedron']) {
       const faces = templateFaces(id);
       const unfolding = unfoldFigure(faces);
@@ -62,7 +62,7 @@ describe('развёртка', () => {
 
       for (const [index, face] of unfolding.faces.entries()) {
         const source = faces.find((candidate) => candidate.ids.join() === face.ids.join());
-        expect(source, `${id}: грань ${index}`).toBeDefined();
+        expect(source, `${id}: face ${index}`).toBeDefined();
         const corners = (source as UnfoldInput).corners;
         for (let i = 0; i < corners.length; i += 1) {
           const j = (i + 1) % corners.length;
@@ -72,20 +72,20 @@ describe('развёртка', () => {
     }
   });
 
-  it('площадь развёртки равна площади поверхности', () => {
+  it('the area of the net equals the surface area', () => {
     const faces = templateFaces('cube', { a: '4' });
     const unfolding = unfoldFigure(faces);
     const total = unfolding.faces.reduce((sum, face) => sum + polygonArea(face.flat), 0);
-    // Куб со стороной 4: шесть квадратов по 16.
+    // A cube with side 4: six squares of 16 each.
     expect(total).toBeCloseTo(96, 9);
   });
 
-  it('точка развёртки возвращается в свою грань с теми же долями', () => {
+  it('a net point returns to its face with the same fractions', () => {
     const faces = templateFaces('cube', { a: '4' });
     const unfolding = unfoldFigure(faces);
 
     for (const face of unfolding.faces) {
-      // Произвольная точка внутри грани: четверть по одному ребру, треть по другому.
+      // An arbitrary point inside the face: a quarter along one edge, a third along the other.
       const origin = face.flat[0];
       const legA = face.flat[1];
       const legB = face.flat[face.flat.length - 1];
@@ -97,13 +97,13 @@ describe('развёртка', () => {
       const source = faces.find((candidate) => candidate.ids.join() === face.ids.join()) as UnfoldInput;
       const params = faceParameters(source.corners, flatToSpace(face, at));
       expect(params).not.toBeNull();
-      // Те самые u и v, на которых держится щелчок по развёртке.
+      // The very u and v that a click on the net relies on.
       expect((params as { u: number; v: number }).u).toBeCloseTo(0.25, 9);
       expect((params as { u: number; v: number }).v).toBeCloseTo(1 / 3, 9);
     }
   });
 
-  it('вершина грани переводится обратно в саму себя', () => {
+  it('a face vertex is carried back into itself', () => {
     const faces = templateFaces('pyramid');
     const unfolding = unfoldFigure(faces);
 
@@ -115,10 +115,10 @@ describe('развёртка', () => {
     }
   });
 
-  it('ни одна заготовка не накладывается сама на себя', () => {
-    // Выбор корня по наибольшей площади даёт чистую развёртку для всех заготовок
-    // площадки — в том числе для октаэдра и восьмиугольной призмы. Возможность
-    // развернуть от другой грани остаётся на случай фигуры, набранной вручную.
+  it('no template overlaps itself', () => {
+    // Choosing the root by the largest area gives a clean net for all of the platform's
+    // templates — including the octahedron and the octagonal prism. The ability to unfold
+    // from another face remains for the case of a hand-assembled figure.
     const cases: [string, Record<string, string>][] = [
       ['cube', {}],
       ['box', {}],
@@ -140,7 +140,7 @@ describe('развёртка', () => {
     }
   });
 
-  it('щелчок попадает в ту грань, в которую целились', () => {
+  it('a click lands in the face that was aimed at', () => {
     const unfolding = unfoldFigure(templateFaces('cube'));
     for (const [index, face] of unfolding.faces.entries()) {
       const center: Pt2 = [
@@ -149,25 +149,25 @@ describe('развёртка', () => {
       ];
       expect(faceAt(unfolding, center)).toBe(index);
     }
-    // Заведомо снаружи развёртки.
+    // Certainly outside the net.
     const { max } = unfolding.bounds;
     expect(faceAt(unfolding, [max[0] + 10, max[1] + 10])).toBeNull();
   });
 
-  it('пустой фигуре развёртки нет, и об этом сказано', () => {
+  it('an empty figure has no net, and this is stated', () => {
     const unfolding = unfoldFigure([]);
     expect(unfolding.faces).toEqual([]);
     expect(unfolding.warning).toContain('нет граней');
   });
 
-  it('корневую грань можно выбрать, и от неё зависит раскладка', () => {
+  it('the root face can be chosen, and the layout depends on it', () => {
     const faces = templateFaces('cube');
     const first = unfoldFigure(faces, { root: 0 });
     const second = unfoldFigure(faces, { root: 3 });
 
     expect(first.faces.find((face) => face.parent === null)?.ids).toEqual(faces[0].ids);
     expect(second.faces.find((face) => face.parent === null)?.ids).toEqual(faces[3].ids);
-    // Раскладка другая, но длины по-прежнему на месте — проверено выше для обеих.
+    // The layout is different, but the lengths are still in place — checked above for both.
     expect(second.faces).toHaveLength(6);
   });
 
@@ -239,8 +239,8 @@ describe('развёртка', () => {
   });
 });
 
-describe('складывание', () => {
-  /** Точки грани в пространстве при данной степени раскрытия. */
+describe('folding', () => {
+  /** The face's points in space at a given degree of opening. */
   function facePoints(unfolding: ReturnType<typeof unfoldFigure>, t: number, index: number): Vec[] {
     const placements = foldTransforms(unfolding, t);
     return unfolding.faces[index].flat.map((at) => placeAt(placements[index], at));
@@ -248,7 +248,7 @@ describe('складывание', () => {
 
   const CASES = ['cube', 'prism', 'pyramid', 'tetrahedron', 'octahedron'];
 
-  it('при t = 0 грани стоят там же, где вершины фигуры', () => {
+  it('at t = 0 the faces stand where the figure vertices are', () => {
     for (const id of CASES) {
       const faces = templateFaces(id);
       const unfolding = unfoldFigure(faces);
@@ -256,18 +256,18 @@ describe('складывание', () => {
         const source = faces.find((candidate) => candidate.ids.join() === face.ids.join()) as UnfoldInput;
         const points = facePoints(unfolding, 0, index);
         for (const [i, corner] of source.corners.entries()) {
-          expect(distance(points[i], corner), `${id}: грань ${index}, вершина ${i}`).toBeLessThan(1e-9);
+          expect(distance(points[i], corner), `${id}: face ${index}, vertex ${i}`).toBeLessThan(1e-9);
         }
       }
     }
   });
 
-  it('при t = 1 вся фигура лежит в плоскости корневой грани', () => {
+  it('at t = 1 the whole figure lies in the plane of the root face', () => {
     for (const id of CASES) {
       const unfolding = unfoldFigure(templateFaces(id));
       const root = unfolding.faces.findIndex((face) => face.parent === null);
       const placements = foldTransforms(unfolding, 1);
-      // Нормаль корневой грани: по ней и проверяем, что все точки в одной плоскости.
+      // The normal of the root face: we use it to check that all points are in one plane.
       const base = placements[root];
       const normal = base.ez;
       const origin = base.origin;
@@ -276,15 +276,15 @@ describe('складывание', () => {
           const leg = placeAt(placements[index], at);
           const off =
             (leg[0] - origin[0]) * normal[0] + (leg[1] - origin[1]) * normal[1] + (leg[2] - origin[2]) * normal[2];
-          expect(Math.abs(off), `${id}: грань ${index}`).toBeLessThan(1e-9);
+          expect(Math.abs(off), `${id}: face ${index}`).toBeLessThan(1e-9);
         }
       }
     }
   });
 
-  it('при t = 1 развёртка лежит в плоскости корневой грани', () => {
-    // Фигура раскрывается на своём основании и никуда не переезжает: доворачивать её
-    // к мировой горизонтали пробовали — движение вышло менее понятным, чем без него.
+  it('at t = 1 the net lies in the plane of the root face', () => {
+    // The figure opens out on its own base and does not move anywhere: turning it further
+    // to the world horizontal was tried — the motion turned out less clear than without it.
     for (const id of CASES) {
       const unfolding = unfoldFigure(templateFaces(id));
       const root = unfolding.faces.findIndex((face) => face.parent === null);
@@ -296,13 +296,13 @@ describe('складывание', () => {
         for (const at of face.flat) {
           const leg = placeAt(placements[index], at).map((v, axis) => v - origin[axis]);
           const off = leg[0] * normal[0] + leg[1] * normal[1] + leg[2] * normal[2];
-          expect(Math.abs(off), `${id}, грань ${index}`).toBeLessThan(1e-9);
+          expect(Math.abs(off), `${id}, face ${index}`).toBeLessThan(1e-9);
         }
       }
     }
   });
 
-  it('на полпути длины целы, а грани не расходятся по сгибам', () => {
+  it('halfway, lengths are intact and the faces do not come apart at the folds', () => {
     for (const id of CASES) {
       const unfolding = unfoldFigure(templateFaces(id));
       for (const t of [0.17, 0.37, 0.5, 0.83]) {
@@ -313,11 +313,11 @@ describe('складывание', () => {
           for (let i = 0; i < points.length; i += 1) {
             const j = (i + 1) % points.length;
             const flatLength = distance2(face.flat[i], face.flat[j]);
-            expect(distance(points[i], points[j]), `${id} @${t}: ребро ${index}/${i}`).toBeCloseTo(flatLength, 9);
+            expect(distance(points[i], points[j]), `${id} @${t}: edge ${index}/${i}`).toBeCloseTo(flatLength, 9);
           }
 
-          // Общее ребро с родителем должно совпасть точка в точку — иначе фигура
-          // разъезжается на куски, а не складывается.
+          // The edge shared with the parent must coincide point to point — otherwise the figure
+          // falls apart into pieces instead of folding.
           if (face.parent === null || face.hinge === null) continue;
           const parent = unfolding.faces[face.parent];
           for (const id2 of face.hinge) {
@@ -325,14 +325,14 @@ describe('складывание', () => {
             const theirs = parent.flat[parent.ids.indexOf(id2)];
             const a = placeAt(placements[index], mine);
             const b = placeAt(placements[face.parent], theirs);
-            expect(distance(a, b), `${id} @${t}: сгиб грани ${index}`).toBeLessThan(1e-9);
+            expect(distance(a, b), `${id} @${t}: fold of face ${index}`).toBeLessThan(1e-9);
           }
         }
       }
     }
   });
 
-  it('точка на грани едет вместе с ней', () => {
+  it('a point on a face moves together with it', () => {
     const faces = templateFaces('cube', { a: '4' });
     const unfolding = unfoldFigure(faces);
     const spot: Pt2 = [
@@ -340,7 +340,7 @@ describe('складывание', () => {
       (unfolding.faces[2].flat[0][1] + unfolding.faces[2].flat[2][1]) / 2,
     ];
 
-    // В сложенном виде — центр своей грани; в развёрнутом — по-прежнему на ней.
+    // Folded — the centre of its face; unfolded — still on it.
     const folded = placeAt(foldTransforms(unfolding, 0)[2], spot);
     const source = faces.find((f) => f.ids.join() === unfolding.faces[2].ids.join()) as UnfoldInput;
     const centre = source.corners.reduce(

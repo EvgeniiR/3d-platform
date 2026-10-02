@@ -7,7 +7,7 @@ import { solidSection } from './solidSection';
 
 const int = (n: number) => ({ terms: n === 0 ? [] : [{ r: 1n, c: { n: BigInt(n), d: 1n } }] });
 
-/** Цилиндр радиуса 2 высотой 5 вдоль оси z. */
+/** A cylinder of radius 2 and height 5 along the z axis. */
 const cylinder: BodyGeometry = {
   kind: 'cylinder',
   base: v3int(0, 0, 0),
@@ -15,7 +15,7 @@ const cylinder: BodyGeometry = {
   radiusSq: int(4),
 };
 
-/** Конус радиуса 2 высотой 4 вдоль оси z. */
+/** A cone of radius 2 and height 4 along the z axis. */
 const cone: BodyGeometry = {
   kind: 'cone',
   base: v3int(0, 0, 0),
@@ -27,78 +27,78 @@ const sphere: BodyGeometry = { kind: 'sphere', center: v3int(0, 0, 0), radiusSq:
 
 function plane(a: V3, b: V3, c: V3) {
   const built = planeFromPoints(a, b, c);
-  if (!built) throw new Error('плоскость не построилась');
+  if (!built) throw new Error('the plane was not built');
   return built;
 }
 
-describe('сечение круглого тела', () => {
-  it('перпендикулярно оси цилиндр даёт круг своего радиуса', () => {
+describe('section of a round solid', () => {
+  it('perpendicular to the axis a cylinder gives a disc of its own radius', () => {
     const cut = solidSection(cylinder, plane(v3int(1, 0, 2), v3int(0, 1, 2), v3int(-1, 0, 2)));
     expect(cut.ok).toBe(true);
-    if (!cut.ok || cut.section.kind !== 'circle') throw new Error('ожидался круг');
+    if (!cut.ok || cut.section.kind !== 'circle') throw new Error('a disc was expected');
     expect(radToNumber(cut.section.radiusSq)).toBeCloseTo(4, 12);
     expect(radToNumber(cut.section.center.z)).toBeCloseTo(2, 12);
   });
 
-  it('перпендикулярно оси конус даёт подобный круг', () => {
-    // На половине высоты радиус вдвое меньше, значит r² вчетверо меньше.
+  it('perpendicular to the axis a cone gives a similar disc', () => {
+    // At half the height the radius is half as large, so r² is four times smaller.
     const cut = solidSection(cone, plane(v3int(1, 0, 2), v3int(0, 1, 2), v3int(-1, 0, 2)));
     expect(cut.ok).toBe(true);
-    if (!cut.ok || cut.section.kind !== 'circle') throw new Error('ожидался круг');
+    if (!cut.ok || cut.section.kind !== 'circle') throw new Error('a disc was expected');
     expect(radToNumber(cut.section.radiusSq)).toBeCloseTo(1, 12);
   });
 
-  it('осевое сечение цилиндра — прямоугольник 2r на h', () => {
+  it('the axial section of a cylinder is a 2r by h rectangle', () => {
     const cut = solidSection(cylinder, plane(v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 0, 1)));
     expect(cut.ok).toBe(true);
-    if (!cut.ok || cut.section.kind !== 'polygon') throw new Error('ожидался многоугольник');
+    if (!cut.ok || cut.section.kind !== 'polygon') throw new Error('a polygon was expected');
     const [a, b, c] = cut.section.polygon;
     expect(cut.section.polygon).toHaveLength(4);
     expect(radToNumber(vLenSq(vSub(b, a)))).toBeCloseTo(16, 10);
     expect(radToNumber(vLenSq(vSub(c, b)))).toBeCloseTo(25, 10);
   });
 
-  it('осевое сечение конуса — треугольник с вершиной конуса', () => {
+  it('the axial section of a cone is a triangle with the cone apex', () => {
     const cut = solidSection(cone, plane(v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 0, 1)));
     expect(cut.ok).toBe(true);
-    if (!cut.ok || cut.section.kind !== 'polygon') throw new Error('ожидался многоугольник');
+    if (!cut.ok || cut.section.kind !== 'polygon') throw new Error('a polygon was expected');
     expect(cut.section.polygon).toHaveLength(3);
     expect(radToNumber(cut.section.polygon[2].z)).toBeCloseTo(4, 12);
   });
 
-  it('любое сечение шара — круг, и через центр он большой', () => {
+  it('any section of a sphere is a disc, and through the center it is a great one', () => {
     const through = solidSection(sphere, plane(v3int(1, 0, 0), v3int(0, 1, 0), v3int(-1, 0, 0)));
     expect(through.ok).toBe(true);
-    if (!through.ok || through.section.kind !== 'circle') throw new Error('ожидался круг');
+    if (!through.ok || through.section.kind !== 'circle') throw new Error('a disc was expected');
     expect(radToNumber(through.section.radiusSq)).toBeCloseTo(25, 12);
     expect(through.note).toContain('большой круг');
 
-    // Плоскость z = 3: r² = 25 − 9 = 16.
+    // The plane z = 3: r² = 25 − 9 = 16.
     const aside = solidSection(sphere, plane(v3int(1, 0, 3), v3int(0, 1, 3), v3int(-1, 0, 3)));
     expect(aside.ok).toBe(true);
-    if (!aside.ok || aside.section.kind !== 'circle') throw new Error('ожидался круг');
+    if (!aside.ok || aside.section.kind !== 'circle') throw new Error('a disc was expected');
     expect(radToNumber(aside.section.radiusSq)).toBeCloseTo(16, 12);
   });
 
-  it('плоскость мимо шара не даёт сечения', () => {
+  it('a plane missing the sphere gives no section', () => {
     const cut = solidSection(sphere, plane(v3int(1, 0, 7), v3int(0, 1, 7), v3int(-1, 0, 7)));
     expect(cut.ok).toBe(false);
     if (!cut.ok) expect(cut.reason).toContain('не пересекает');
   });
 
-  it('плоскость выше цилиндра не даёт сечения', () => {
+  it('a plane above the cylinder gives no section', () => {
     const cut = solidSection(cylinder, plane(v3int(1, 0, 9), v3int(0, 1, 9), v3int(-1, 0, 9)));
     expect(cut.ok).toBe(false);
     if (!cut.ok) expect(cut.reason).toContain('не пересекает');
   });
 
-  it('наклонное сечение цилиндра блокируется с объяснением', () => {
+  it('an oblique section of a cylinder is blocked with an explanation', () => {
     const cut = solidSection(cylinder, plane(v3int(0, 0, 1), v3int(1, 0, 2), v3int(0, 1, 1)));
     expect(cut.ok).toBe(false);
     if (!cut.ok) expect(cut.reason).toContain('эллипс');
   });
 
-  it('наклонное сечение конуса блокируется тем же объяснением', () => {
+  it('an oblique section of a cone is blocked with the same explanation', () => {
     const cut = solidSection(cone, plane(v3int(0, 0, 1), v3int(1, 0, 2), v3int(0, 1, 1)));
     expect(cut.ok).toBe(false);
     if (!cut.ok) expect(cut.reason).toContain('эллипс');

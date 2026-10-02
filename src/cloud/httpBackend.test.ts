@@ -12,7 +12,7 @@ function envelope(title: string): DocumentEnvelope {
   return envelopeDocument(toDocumentState(reducer(createInitialState(), { type: 'set-scene-title', title })));
 }
 
-/** Тело записи в том виде, в каком его отдаёт сервер: оболочка без маркеров формата. */
+/** A record body as the server returns it: the envelope without format markers. */
 function body(item: DocumentEnvelope): Record<string, unknown> {
   return {
     documentId: item.documentId,
@@ -30,7 +30,7 @@ interface Call {
   init: RequestInit & { headers: Record<string, string> };
 }
 
-/** Ответ собирается на каждый вызов заново: тело `Response` читается только один раз. */
+/** The response is built anew on every call: a `Response` body can be read only once. */
 function respond(status: number, payload: unknown, headers: Record<string, string> = {}): () => Response {
   return () => new Response(status === 204 ? null : JSON.stringify(payload), {
     status,
@@ -54,22 +54,22 @@ function stubFetch(...answers: (() => Response)[]): Call[] {
   return calls;
 }
 
-/** Проверяется именно отказ: успешный ответ на этих ветках сам по себе является падением. */
+/** A rejection is what is checked: a successful answer on these branches is itself a failure. */
 async function failureOf(call: () => Promise<unknown>): Promise<unknown> {
   try {
     await call();
   } catch (error) {
     return error;
   }
-  throw new Error('ожидался отказ, а вызов завершился успешно');
+  throw new Error('a rejection was expected, but the call succeeded');
 }
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('условные заголовки записи', () => {
-  it('предъявляет If-Match при обновлении и If-None-Match при создании', async () => {
+describe('conditional write headers', () => {
+  it('sends If-Match on update and If-None-Match on create', async () => {
     const calls = stubFetch(respond(200, { documentId: 'x', seq: 12 }));
     const backend = new HttpBackend('teacher');
     const scene = envelope('Сцена');
@@ -86,7 +86,7 @@ describe('условные заголовки записи', () => {
     expect(calls[1].init.headers['if-match']).toBeUndefined();
   });
 
-  it('возвращает новый seq как подтверждение записи', async () => {
+  it('returns the new seq as the write confirmation', async () => {
     stubFetch(respond(200, { documentId: 'x', seq: 12 }));
     await expect(new HttpBackend('teacher').putDraft(envelope('Черновик'), null)).resolves.toEqual({
       documentId: 'x',
@@ -94,7 +94,7 @@ describe('условные заголовки записи', () => {
     });
   });
 
-  it('удаление предъявляет If-Match и не имеет тела', async () => {
+  it('deletion sends If-Match and has no body', async () => {
     const calls = stubFetch(respond(200, { documentId: 'x', seq: 13 }));
     await new HttpBackend('teacher').deleteScene('x', 5);
     expect(calls[0].init.method).toBe('DELETE');
@@ -103,8 +103,8 @@ describe('условные заголовки записи', () => {
   });
 });
 
-describe('инкрементальный список', () => {
-  it('разбирает изменения, удаления и признак полноты', async () => {
+describe('incremental list', () => {
+  it('parses changes, deletions and the completeness flag', async () => {
     const scene = envelope('Сцена');
     stubFetch(respond(200, {
       seq: 131,
@@ -120,21 +120,21 @@ describe('инкрементальный список', () => {
     expect(list.changes).toHaveLength(1);
     expect(list.changes[0]).toMatchObject({ seq: 129, envelope: { documentId: scene.documentId } });
     expect(list.deleted).toEqual([{ seq: 131, documentId: 'gone' }]);
-    // Непонятная этой версии запись остаётся увиденной: она не должна выглядеть удалением.
+    // A record this version does not understand stays seen: it must not look like a deletion.
     expect([...list.seenIds].sort()).toEqual([scene.documentId, 'broken', 'gone'].sort());
     expect(list.unreadable?.map((item) => item.documentId)).toEqual(['broken']);
   });
 
-  it('отсутствующий draft — это не отказ и не непонятная запись', async () => {
+  it('a missing draft is neither a rejection nor an unintelligible record', async () => {
     stubFetch(respond(200, { seq: null, document: null }));
     await expect(new HttpBackend('teacher').getDraft()).resolves.toEqual({ seq: null, document: null, seen: false });
   });
 });
 
-describe('таблица кодов ответа', () => {
+describe('response code table', () => {
   const scene = envelope('Сцена');
 
-  it('409 приезжает состоянием строки, а не отказом', async () => {
+  it('409 arrives as a row state, not as a rejection', async () => {
     const other = envelope('Другая ветка');
     stubFetch(respond(409, {
       error: { code: 'conflict', message: 'Сцена изменена на другом устройстве.' },
@@ -149,7 +149,7 @@ describe('таблица кодов ответа', () => {
     expect((failure as CloudConflictError).current?.document?.documentId).toBe(other.documentId);
   });
 
-  it('409 поверх tombstone не отдаёт документа, а отсутствие строки — вовсе не отдаёт current', async () => {
+  it('409 over a tombstone returns no document, and a missing row returns no current at all', async () => {
     stubFetch(
       respond(409, { error: { code: 'conflict', message: 'Сцена удалена на другом устройстве.' }, current: { seq: 9, deleted: true, document: null } }),
       respond(409, { error: { code: 'conflict', message: 'Работы больше нет в облаке.' }, current: null }),
@@ -167,7 +167,7 @@ describe('таблица кодов ответа', () => {
     [400, 'invalid-document'],
     [403, 'quota-bytes'],
     [413, 'payload-too-large'],
-  ])('%i снимает операцию с очереди навсегда', async (status, code) => {
+  ])('%i removes the operation from the queue for good', async (status, code) => {
     stubFetch(respond(status, { error: { code, message: 'Работа сохранена локально.' } }));
     const failure = await new HttpBackend('teacher').putScene(scene, 7).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(CloudRejectedError);
@@ -175,21 +175,21 @@ describe('таблица кодов ответа', () => {
     expect((failure as Error).message).toBe('Работа сохранена локально.');
   });
 
-  it('401 — временный отказ, требующий входа', async () => {
+  it('401 is a temporary rejection that requires signing in', async () => {
     stubFetch(respond(401, { error: { code: 'unauthenticated', message: 'Чтобы работать с облаком, войдите в аккаунт.' } }));
     const failure = await new HttpBackend('teacher').putScene(scene, 7).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(CloudUnauthenticatedError);
     expect(failure).not.toBeInstanceOf(CloudRejectedError);
   });
 
-  it('429 остаётся временным и называет срок из Retry-After', async () => {
+  it('429 stays temporary and names the delay from Retry-After', async () => {
     stubFetch(respond(429, { error: { code: 'rate-limited', message: 'Слишком много обращений подряд.' } }, { 'retry-after': '30' }));
     const failure = await failureOf(() => new HttpBackend('teacher').putScene(scene, 7));
     expect(failure).not.toBeInstanceOf(CloudRejectedError);
     expect((failure as Error).message).toContain('30');
   });
 
-  it('500 и обрыв связи одинаково временны и не называют причину', async () => {
+  it('500 and a connection break are equally temporary and name no reason', async () => {
     stubFetch(respond(500, { error: { code: 'internal', message: 'Не удалось связаться с облаком.' } }), fails(new TypeError('network error')));
     const backend = new HttpBackend('teacher');
     const server = await failureOf(() => backend.putScene(scene, 7));
@@ -199,7 +199,7 @@ describe('таблица кодов ответа', () => {
     expect((offline as Error).message).toContain('Работа сохранена локально');
   });
 
-  it('своя проверка предела отказывает до отправки и не блокирует очередь', async () => {
+  it('the own limit check rejects before sending and does not block the queue', async () => {
     const calls = stubFetch(respond(200, { documentId: 'x', seq: 1 }));
     const huge = envelope('Слишком большая');
     const failure = await new HttpBackend('teacher')
@@ -210,25 +210,25 @@ describe('таблица кодов ответа', () => {
   });
 });
 
-describe('чтение снимка по ссылке', () => {
+describe('reading a snapshot by link', () => {
   const shareId = 'kZ3rQ1pAbCdEfGhI';
 
-  it('404 — единственная причина отсутствия снимка', async () => {
+  it('404 is the only reason for a missing snapshot', async () => {
     stubFetch(respond(404, { error: { code: 'not-found', message: 'Такой ссылки не существует.' } }));
     await expect(new HttpBackend('anonymous').fetchShare(shareId)).resolves.toEqual({ kind: 'not-found' });
   });
 
-  it('непонятная запись отличается от отсутствующей', async () => {
+  it('an unintelligible record differs from a missing one', async () => {
     stubFetch(respond(200, { format: 'что-то другое' }));
     await expect(new HttpBackend('anonymous').fetchShare(shareId)).resolves.toEqual({ kind: 'invalid' });
   });
 
-  it('временный отказ не выдаётся за отсутствие снимка', async () => {
+  it('a temporary rejection is not passed off as a missing snapshot', async () => {
     stubFetch(respond(500, { error: { code: 'internal', message: 'Не удалось связаться с облаком.' } }));
     await expect(new HttpBackend('anonymous').fetchShare(shareId)).rejects.toThrow();
   });
 
-  it('повреждённый адрес отсекается до запроса', async () => {
+  it('a corrupted address is cut off before the request', async () => {
     const calls = stubFetch(respond(200, {}));
     await expect(new HttpBackend('anonymous').fetchShare('сломано')).resolves.toEqual({ kind: 'invalid' });
     expect(calls).toHaveLength(0);

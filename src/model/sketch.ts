@@ -1,5 +1,5 @@
 /**
- * Pure operations on a `Sketch`: the flat, non-exact «Набросок» page of the document.
+ * Pure operations on a `Sketch`: the flat, non-exact “Sketch” page of the document.
  *
  * A sketch is a schematic textbook drawing, not geometry: points sit wherever the
  * teacher put them, a line is solid or dashed by choice, and a "plane" is a labelled
@@ -147,7 +147,7 @@ export function setSketchLabelPlacement(
  * list. Used to decide whether a destructive whole-sketch action needs a confirmation
  * (`sketchPresetReplacementConfirmation`/`sketchClearConfirmation` in
  * `app/sketchPresetChange.ts`) — nothing is lost by replacing or clearing a sketch that
- * looks exactly like this. Also gates whether «Очистить набросок» is offered at all
+ * looks exactly like this. Also gates whether “Clear the sketch” is offered at all
  * (`SketchOverview` in `ui/SketchInspector.tsx`): an action that could only ever do
  * nothing must not sit there looking available.
  */
@@ -162,7 +162,7 @@ export function isSketchEmpty(sketch: Sketch): boolean {
 
 /**
  * The rectangle every visible sketch object sits in, or `null` when there is nothing to
- * bound. Shared by `SketchPanel`'s «вписать» (fit to content) and the preset picker's
+ * bound. Shared by `SketchPanel`'s “fit” (fit to content) and the preset picker's
  * preview frame, so the two ways of asking "what does this sketch occupy" agree.
  */
 export function sketchBounds(sketch: Sketch): { minX: number; minY: number; maxX: number; maxY: number } | null {

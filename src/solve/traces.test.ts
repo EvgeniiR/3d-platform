@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { crossSection, planeFromPoints, type Plane } from '../geometry/section';
-import { displayName, plainName, radToPlain } from '../math/format';
+import { displayName, escapeName, plainName, radToPlain } from '../math/format';
 import { radFromRat, radIsZero, radSign } from '../math/rad';
 import { rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
@@ -30,12 +30,19 @@ import { getMethodOptions } from './methods';
 import { solve, type SolveInput } from './solvers';
 import { TRACE_NO_PARALLEL_START, TRACE_NO_START, TRACE_STUCK, traceConstruction, traceOnPlane, type TraceRoute } from './traces';
 import type { PointHow } from './planarRatio';
-import { NOTE_BUDGET, type Pt } from './types';
+import { NOTE_BUDGET, type Pt, type SolutionStep } from './types';
 import { routeCost } from './routes';
 
 interface Fixture { id: string; scene: Scene; points: Pt[]; faces: V3[][]; grid: Pt[] }
 
 const THIRD = radFromRat(rat(1n, 3n));
+
+/** The face construction ends before coordinates and metric derivations begin. */
+function constructionSteps(steps: readonly SolutionStep[]): SolutionStep[] {
+  const close = steps.findIndex(step => step.id === 'traces-close');
+  expect(close, 'the trace construction closes its polygon').toBeGreaterThanOrEqual(0);
+  return steps.slice(0, close);
+}
 
 /** The figure, its named points and a grid of surface points: vertices, midpoints, thirds and face centres. */
 function fixture(id: string, params: Record<string, string>): Fixture {
@@ -589,7 +596,7 @@ describe('the parallel traces of the textbook sections', () => {
     if (!result.ok || !coordinate.ok) return [];
     expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
     expect(result.solution.answerTex).toContain(area);
-    return result.solution.steps.map((step) => step.title).slice(0, -3);
+    return constructionSteps(result.solution.steps).map(step => step.title);
   }
 
   it('draws the trace on CSD through K parallel to CD, since the plane ABK holds AB ∥ CD', () => {
@@ -813,7 +820,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(coordinate.ok).toBe(true);
     if (!result.ok || !coordinate.ok) return { titles: [], steps: [] };
     expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
-    const steps = result.solution.steps.slice(0, -3);
+    const steps = constructionSteps(result.solution.steps);
     return { titles: steps.map((step) => step.title), steps };
   }
   function refused(data: SolveInput): string {
@@ -826,7 +833,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     ['L', (d) => vMid(at(d, 'S'), at(d, 'B'))],
   ], ['K', 'L', 'S', 'C'], 'parallel-line');
 
-  it('§7 пр. 2: draws both traces parallel to SC before the side between their ends', () => {
+  it('§7, example 2: draws both traces parallel to SC before the side between their ends', () => {
     const { titles, steps } = traced(pyramid3());
     expect(titles).toEqual(['След на грани ABS', 'След на грани BCS параллелен SC', 'След на грани ACS параллелен SC', 'След на грани ABC']);
     expect(steps[0].lines[0]).toBe('\\alpha=(K, L \\parallel SC)');
@@ -839,7 +846,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(parallel.defines).toBe('P₁');
   });
 
-  it('§9 упр. 2: a section through a point parallel to a plane draws every trace from the plane it is parallel to', () => {
+  it('§9, exercise 2: a section through a point parallel to a plane draws every trace from the plane it is parallel to', () => {
     // а: a cube through M on AA₁ parallel to the base — each side face meets the base in its edge.
     const a = traced(field('cube', { a: '6' }, [['M', (d) => between(at(d, 'A'), at(d, 'A1'), 1n, 2n)]], ['M', 'A', 'B', 'C', 'D'], 'parallel-plane'));
     expect(a.titles).toEqual(['След на грани AA₁B₁B параллелен AB', 'След на грани AA₁D₁D параллелен AD', 'След на грани CC₁D₁D параллелен CD', 'След на грани BB₁C₁C']);
@@ -868,7 +875,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(titles).toEqual(['След на грани AA₁D₁D параллелен B₁C', 'След на грани ABCD параллелен BD', 'След на грани AA₁B₁B']);
   });
 
-  it('§10 пр. 1: the plane through the median AN parallel to the median DM', () => {
+  it('§10, example 1: the plane through the median AN parallel to the median DM', () => {
     const tetra = (refs: string[]) => field('tetrahedron', { a: '6' }, [
       ['M', (d) => vMid(at(d, 'B'), at(d, 'C'))],
       ['N', (d) => vMid(at(d, 'C'), at(d, 'D'))],
@@ -884,7 +891,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(paired.steps[2].lines).toContain('X\\in AC\\subset(ABC)');
   });
 
-  it('§7 упр. 7б: through A₁ parallel to AD₁ the trace runs on the plane of AA₁D₁D outside the face', () => {
+  it('§7, exercise 7b: through A₁ parallel to AD₁ the trace runs on the plane of AA₁D₁D outside the face', () => {
     const data = field('cube', { a: '6' }, [['K', (d) => vMid(at(d, 'C'), at(d, 'C1'))]], ['A1', 'K', 'A', 'D1'], 'parallel-line');
     const { titles, steps } = traced(data);
     expect(titles).toContain('След на плоскости грани AA₁D₁D параллелен AD₁');
@@ -911,7 +918,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(lateral.endsWith('Выберите координатно-векторный метод.')).toBe(true);
   });
 
-  it('§7 пр. 3: starts in the diagonal section BDD₁B₁, where the plane through K parallel to BD₁ meets BD', () => {
+  it('§7, example 3: starts in the diagonal section BDD₁B₁, where the plane through K parallel to BD₁ meets BD', () => {
     // A cube through K on DD₁ and L on B₁C₁ parallel to the space diagonal BD₁: no face holds
     // BD₁ or a parallel of it, but the diagonal section BDD₁B₁ holds both BD₁ and K.
     const data = field('cube', { a: '6' }, [['K', (d) => vMid(at(d, 'D'), at(d, 'D1'))], ['L', (d) => vMid(at(d, 'B1'), at(d, 'C1'))]], ['K', 'L', 'B', 'D1'], 'parallel-line');
@@ -929,7 +936,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(construction.ok && construction.code).toEqual({ kind: 'traces', sections: [['B', 'D', 'D1', 'B1']] });
   });
 
-  it('§9 пр. 2: through M on SD parallel to SAB, the diagonal sections SAD and SBD are both routes', () => {
+  it('§9, example 2: through M on SD parallel to SAB, the diagonal sections SAD and SBD are both routes', () => {
     // §9 пр. 2 is on a pentagonal pyramid, which is not a template; the octagonal one has the same
     // obstacle — no line of SAB lies in a face through M or is parallel to one of its edges.
     const data = field('pyramid', { n: '8', a: '2', h: '6' }, [['M', (d) => vMid(at(d, 'S'), at(d, 'D'))]], ['M', 'S', 'A', 'B'], 'parallel-plane');
@@ -968,7 +975,7 @@ describe('the trace method on the task book', () => {
     // it: six traces and no step of its own (it was seven steps before continuations were marked).
     expect(titles.filter((title) => title.startsWith('Продолжаем ребро'))).toEqual([]);
     expect(titles.filter((title) => title.startsWith('След на грани'))).toHaveLength(6);
-    expect(titles).toHaveLength(6 + 3);
+    expect(constructionSteps(result.solution.steps)).toHaveLength(6);
     // The opposite faces of the cube carry the traces MN and NK across.
     expect(titles).toContain('След на грани A₁B₁C₁D₁ параллелен MN');
     expect(titles).toContain('След на грани AA₁D₁D параллелен NK');
@@ -981,7 +988,12 @@ describe('the trace method on the task book', () => {
     // The step declares what it built itself; X is marked where it is first shown.
     expect(base.defines).toBeUndefined();
     expect(result.solution.steps.find((step) => step.title === 'След на грани CC₁D₁D')!.lines).toContain('X\\in CD\\subset(CC_{1}D_{1}D)');
-    expect(titles.slice(-3)).toEqual(['Замыкаем многоугольник сечения', 'Вершины сечения', 'Площадь сечения']);
+    const close = result.solution.steps.findIndex(step => step.id === 'traces-close');
+    const vertices = result.solution.steps.findIndex(step => step.id === 'traces-vertices');
+    expect(titles[close]).toBe('Замыкаем многоугольник сечения');
+    expect(vertices).toBeGreaterThan(close);
+    expect(titles[vertices]).toBe('Вершины сечения');
+    expect(titles.at(-1)).toBe('Площадь сечения');
     expect(result.solution.answerTex).toBe('S = 12\\sqrt{3} \\approx 20,7846');
     // A step that builds a point is the first step to show it.
     for (const [index, step] of result.solution.steps.entries()) {
@@ -991,11 +1003,11 @@ describe('the trace method on the task book', () => {
     }
   });
 
-  it('§9 пр. 3: the parallel through M marks its meeting with DD₁ in the step that draws it', () => {
+  it('§9, example 3: the parallel through M marks its meeting with DD₁ in the step that draws it', () => {
     const result = solve('section', { ...taskInput('supplement1-cube-hexagon'), method: 'traces' });
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
-    const construction = result.solution.steps.slice(0, -3);
+    const construction = constructionSteps(result.solution.steps);
     // Seven steps before continuations were marked: the continuation of DD₁ stood on its own.
     expect(construction.length).toBeLessThan(7);
     expect(construction.map((step) => step.title)).toEqual([
@@ -1168,17 +1180,20 @@ describe('the plane and a segment on an edge, by traces', () => {
     expect(traced.solution.answerTex).toBe(coordinate.solution.answerTex);
     expect(traced.solution.answerTex).toBe(answer);
     const ids = traced.solution.steps.map((step) => step.id);
-    expect(ids.slice(-3, -1)).toEqual(['traces-close', 'traces-vertices']);
+    expect(ids.indexOf('traces-close')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('traces-vertices')).toBeGreaterThan(ids.indexOf('traces-close'));
     expect(ids.at(-1)).toBe(kind === 'segment-plane-ratio' ? 'traces-division' : 'traces-length');
     expect(traced.solution.steps.every((step) => step.cues.length > 0 && (step.note ?? '').length > 0)).toBe(true);
     // The construction and the closing step call the meeting point the same letter.
     const letter = traced.solution.steps.at(-1)!.note?.match(/^Вершина (\S+) сечения построена на ребре/)?.[1];
     expect(letter).toBeDefined();
-    expect(traced.solution.steps.at(-2)!.lines.some((line) => line.startsWith(`${letter}\\left(`))).toBe(true);
+    const vertices = traced.solution.steps.find(step => step.id === 'traces-vertices')!;
+    expect(vertices.lines[0].split('\\to ')).toContain(escapeName(plainName(letter!)));
+    expect(vertices.cues.some(cue => cue.kind === 'point' && cue.label === letter)).toBe(true);
     expect(traced.solution.answerTex).toContain(letter!);
   });
 
-  it('§7 пр. 5: reaches the base through a diagonal section holding BD₁, and lists every section that does', () => {
+  it('§7, example 5: reaches the base through a diagonal section holding BD₁, and lists every section that does', () => {
     const cube = ask('cube', { a: '4' }, [['M', (d) => vMid(at(d, 'C'), at(d, 'D'))]], ['C1', 'M', 'B', 'D1'], 'parallel-line', 'B', 'C');
     const result = solve('segment-plane-ratio', { ...cube, method: 'traces' });
     const coordinate = solve('segment-plane-ratio', { ...cube, method: 'coordinate' });
@@ -1201,7 +1216,7 @@ describe('the plane and a segment on an edge, by traces', () => {
     expect(result.solution.routes!.map((route) => route.cost)).toEqual([...result.solution.routes!.map((route) => route.cost)].sort((p, q) => p - q));
   });
 
-  it('is offered for such a task, and refuses a diagonal with its reason (§8 пр. 4)', () => {
+  it('is offered for such a task, and refuses a diagonal with its reason (§8, example 4)', () => {
     const edge = CASES[0][1];
     expect(getMethodOptions('segment-plane-ratio', edge).find((option) => option.method === 'traces')?.available).toBe(true);
     const diagonal = ask('box', { a: '4', b: '3', c: '5' }, [], ['A1', 'D', 'C1'], undefined, 'B', 'D1');

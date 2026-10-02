@@ -1,9 +1,9 @@
 /**
- * 3D-сцена на Three.js.
+ * The 3D scene on Three.js.
  *
- * Отвечает за три вещи: показать многогранник (грани, рёбра, подписанные вершины),
- * дать выбирать вершины, рёбра и грани мышью и подсветить то, о чём идёт речь
- * в текущем шаге решения — векторы, нормали, дуги углов, перпендикуляры, сечения.
+ * It is responsible for three things: showing a polyhedron (faces, edges, labelled vertices),
+ * letting the user pick vertices, edges and faces with the mouse, and highlighting what the
+ * current solution step is about — vectors, normals, angle arcs, perpendiculars, sections.
  */
 
 import * as THREE from 'three';
@@ -33,7 +33,7 @@ import { cueFramePoints, cueFrameRadius, CueFramePreparation, openingFramePoints
 import { applyScreenShift, planFlight, type Flight } from './flight';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { pickCircleOnScreen } from './circlePicking';
-// Описание вида живёт отдельно — его читает и сохраняемый документ, куда three.js не ходит.
+// The view description lives separately — the saved document reads it, and three.js is not pulled into that.
 export type { DragAxis, LabelScale, PickKind, Projection, StandardView, ViewportFlags } from './view';
 import {
   LABEL_SCALE_STEPS,
@@ -78,7 +78,7 @@ import {
   type Eye,
   type Occluders,
 } from '../geometry/visible';
-import { radToNumber } from '../math/rad';
+import { radIsZero, radToNumber } from '../math/rad';
 import { type V3, vApprox } from '../math/vec3';
 import type { DragConstraint } from '../model/drag';
 import { polyhedronOfEdgeId } from '../model/polyhedra';
@@ -93,7 +93,7 @@ export interface RenderPoint {
   name: string;
   xyz: [number, number, number];
   role: 'vertex' | 'aux';
-  /** Точная запись координат — «(0; 4; 5/2)». Показывается в подписи и при наведении. */
+  /** The exact coordinate notation — «(0; 4; 5/2)». Shown in the label and on hover. */
   coords: string;
 }
 
@@ -101,18 +101,18 @@ export interface RenderSegment {
   /** A circle construction may extend beyond its supporting face polygon. */
   faceIds?: readonly string[];
   id: string;
-  /** Идентификаторы концов — по ним щелчок по ребру заполняет условие задачи. */
+  /** The endpoints' identifiers — a click on the edge uses them to fill in the task statement. */
   aId: string;
   bId: string;
   a: [number, number, number];
   b: [number, number, number];
   kind: 'edge' | 'drawn';
-  /** Рисовать ли пунктирное продолжение за концами и пускать ли по нему щелчок. */
+  /** Whether to draw the dashed extension beyond the endpoints and let a click hit it. */
   extend?: boolean;
-  /** Оформление, уже разобранное: имя цвета превращено в число там же, где собрана фигура. */
+  /** The styling, already parsed: the colour name is turned into a number where the figure is assembled. */
   color: number;
   bold?: boolean;
-  /** Стрелка у конца b — отрезок нарисован вектором. */
+  /** An arrowhead at end b — the segment is drawn as a vector. */
   arrow?: boolean;
 }
 
@@ -120,28 +120,29 @@ export interface RenderFace {
   ids: string[];
   corners: [number, number, number][];
   /**
-   * Цвет, которым закрашена грань, либо `undefined` — обычная заливка.
+   * The colour a face is filled with, or `undefined` — the ordinary fill.
    *
-   * Он приходит и уходит вместе с самой заливкой: выключатель «Заливка поверхностей»
-   * говорит, что тело не непрозрачно, а у неналитой грани нечего красить. Сечение при
-   * этом остаётся закрашенным — см. `RenderSection`: это собственная пометка учителя, а
-   * не утверждение о непрозрачности тела.
+   * It comes and goes together with the fill itself: the «Surface fill» switch says that the
+   * body is not opaque, and an unfilled face has nothing to paint. The section stays filled
+   * all the same — see `RenderSection`: that is the teacher's own mark, not a statement that
+   * the body is opaque.
    */
   color?: number;
 }
 
 /**
- * Окружность на грани, уже разложенная в замкнутую ломаную.
+ * A circle on a face, already expanded into a closed polyline.
  *
- * Видимость ей достаётся от грани целиком: у выпуклого тела всё, что лежит в плоскости
- * обращённой к зрителю грани, видно, а всё остальное закрыто телом. Резать дугу на
- * куски, как произвольный отрезок, не нужно — отсюда и `faceIds` вместо геометрии.
+ * It gets its visibility from the face as a whole: on a convex body everything lying in the
+ * plane of a face turned toward the viewer is visible, and everything else is hidden by the
+ * body. There is no need to cut the arc into pieces like an arbitrary segment — hence `faceIds`
+ * instead of geometry.
  */
 export interface RenderCircle {
   id: string;
   faceIds: string[];
   center: [number, number, number];
-  /** Нормаль плоскости окружности — по ней строится и ломаная, и эллипс проекции. */
+  /** The normal of the circle's plane — both the polyline and the projection ellipse are built from it. */
   normal: [number, number, number];
   radius: number;
   color: number;
@@ -149,53 +150,53 @@ export interface RenderCircle {
 }
 
 /**
- * Сечение плоскостью — уже посчитанный многоугольник.
+ * A section by a plane — an already computed polygon.
  *
- * Хранится в сцене плоскость, а не он (D-092): здесь он приходит готовым, как и всё
- * остальное на чертеже. Видимость контура решает общее правило — сечение лежит внутри
- * тела, и его дальняя половина закрывается ровно так же, как любой проведённый отрезок.
+ * The scene stores the plane, not this polygon (D-092): here it arrives ready, like everything
+ * else on the drawing. The outline's visibility is decided by the general rule — the section
+ * lies inside the body, and its far half is hidden exactly as any drawn segment is.
  */
 export interface RenderSection {
   id: string;
   /**
-   * Вершины по обходу сечения: по ним строится заливка.
+   * The vertices in section traversal order: the fill is built from them.
    *
-   * У круглого сечения это его же ломаная: заливка круга и заливка многоугольника —
-   * одна и та же веерная триангуляция, и второго кода для неё не нужно.
+   * For a round section this is its own polyline: the fill of a disc and the fill of a polygon
+   * are one and the same fan triangulation, and no second code is needed for it.
    */
   corners: [number, number, number][];
   /**
-   * Стороны, которые сечение рисует само.
+   * The sides that the section draws itself.
    *
-   * Сторону, уже проведённую отрезком или идущую по ребру фигуры, оно не рисует: два
-   * совпавших штриха читаются как одна необъяснимо жирная линия. Какие именно —
-   * решает сборка чертежа в `App.tsx`, одна на все три чертежа.
+   * It does not draw a side already drawn as a segment or running along a figure edge: two
+   * coinciding strokes read as one inexplicably bold line. Which ones those are is decided by
+   * the drawing assembly in `App.tsx`, one for all three drawings.
    */
   sides: { a: [number, number, number]; b: [number, number, number] }[];
   color: number;
   bold?: boolean;
   /**
-   * Сечение круглого тела: окружность, лежащая на поверхности этого тела.
+   * A section of a round body: a circle lying on the surface of that body.
    *
-   * Общее правило видимости здесь не работает: все точки такой линии лежат ровно на
-   * поверхности, и «внутри тела» для них ложно — дальняя половина осталась бы сплошной.
-   * Решает `hiddenOnOwnSurface`, ровно как у очерка оснований, а середину куска даёт
-   * `arcMidpoint`: у дуги она не совпадает с серединой хорды.
+   * The general visibility rule does not work here: all points of such a line lie exactly on
+   * the surface, and «inside the body» is false for them — the far half would stay solid.
+   * `hiddenOnOwnSurface` decides, exactly as for the outline of the bases, and the middle of a
+   * piece is given by `arcMidpoint`: for an arc it does not coincide with the middle of the chord.
    */
   circle?: {
-    /** Тело, на поверхности которого лежит окружность; остальные закрывают её обычно. */
+    /** The body on whose surface the circle lies; the others hide it in the ordinary way. */
     bodyId: string;
     center: Vec;
     normal: Vec;
     radius: number;
-    /** Своя копия тела: сечение видно и тогда, когда само тело снято с чертежа. */
+    /** Its own copy of the body: the section is visible even when the body itself is removed from the drawing. */
     solid: RenderSolid;
   };
 }
 
 /**
- * Круглое тело в числах. Форма та же, какой её видит геометрия видимости: одна запись
- * на оба применения, чтобы отрисовка и заслонение не разошлись в понимании тела.
+ * A round body in numbers. The shape is the same as the visibility geometry sees it: one record
+ * for both uses, so that drawing and occlusion do not diverge in their understanding of the body.
  */
 export type RenderSolid =
   | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
@@ -218,7 +219,7 @@ export interface RenderFigure {
   bodies: RenderBody[];
 }
 
-/** Что появится по щелчку: место и словесное описание — «середина AB», «центр ABCD». */
+/** What appears on a click: a place and a verbal description — «midpoint of AB», «centre of ABCD». */
 export interface FacePreview {
   at: [number, number, number];
   label: string;
@@ -230,7 +231,7 @@ export interface BodyPreview extends FacePreview {
   surface: BodySurface;
 }
 
-/** Куда именно попал луч по грани — этого хватает, чтобы поставить там точку. */
+/** Exactly where the ray hit the face — enough to place a point there. */
 export interface FacePickHit {
   corners: [number, number, number][];
   at: [number, number, number];
@@ -241,20 +242,20 @@ export interface BodyPickHit {
 }
 
 /**
- * Где именно нажали: объект под указателем вместе с местом на нём — одной вещью.
+ * Exactly where the click landed: the object under the pointer together with the place on it — as one thing.
  *
- * Щелчок знает и то и другое, и разлучать их нельзя: точка ставится по месту, а место
- * без объекта ничего не значит. Грань несёт с собой свои углы в тех же координатах, в
- * которых попал луч, — по ним считаются доли, и во время раскладывания фигуры они
- * остаются верными, хотя грань уже уехала от своих вершин в сцене.
+ * A click knows both, and they must not be separated: a point is placed by the place, and a
+ * place without an object means nothing. A face carries its own corners in the same coordinates
+ * in which the ray hit, from which the fractions are computed, and while the figure is being
+ * unfolded they stay correct even though the face has already moved away from its vertices in the scene.
  */
 export type ScenePickHit =
   | ({ kind: 'face'; ids: string[] } & FacePickHit)
   | ({ kind: 'body'; id: string } & BodyPickHit)
   | { kind: 'circle'; id: string; at: [number, number, number] }
-  // Сечение сюда не входит: `ScenePickHit` — это «место, на которое можно что-то
-  // поставить», а на сечении в этой части ничего не строится. Часть 2 заводит на нём
-  // именованные вершины и стороны — тогда у него появится и место.
+  // The section is not included here: `ScenePickHit` is a «place where something can be
+  // put», and nothing is built on a section in this part. Part 2 introduces named vertices and
+  // sides on it — then it will get a place as well.
   | { kind: 'line'; pointIds: [string, string]; at: [number, number, number] };
 
 /**
@@ -274,17 +275,17 @@ const practiceKey = (target: PracticeTarget | null): string =>
 const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'section', 'body', 'face'];
 
 /**
- * Занимает ли попадание этого вида область экрана. Область — это заливка: грань и
- * поверхность круглого тела. Такие цели соревнуются глубиной, ближайшая выигрывает.
- * Остальное — тонкие цели: у точки, линии и очерка своё место на чертеже, и целятся
- * именно в него, на какой бы глубине оно ни лежало (D-073). Очерк тела тонкий и
- * поэтому ищется не лучом, а по экрану — `pickBodyOutline`.
+ * Whether a hit of this kind occupies an area of the screen. An area is a fill: a face and the
+ * surface of a round body. Such targets compete by depth, and the nearest wins. The rest are
+ * thin targets: a point, a line and an outline have their own place on the drawing, and they are
+ * aimed at exactly there, whatever the depth it lies at (D-073). A body outline is thin and is
+ * therefore found not by a ray but by screen position — `pickBodyOutline`.
  */
 function filledArea(kind: PickKind): boolean {
   return kind === 'face' || kind === 'body';
 }
 
-/** Какая доля отрезка на экране ближе всего к указателю: она же и место на самой линии. */
+/** What fraction of the segment on screen is closest to the pointer: it is also the place on the line itself. */
 function shareAlong(a: readonly [number, number], b: readonly [number, number], at: readonly [number, number]): number {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -313,7 +314,7 @@ export interface ViewportCallbacks {
   onPickCircle(id: string, at: [number, number, number], additive: boolean): void;
   onPickSection(id: string, additive: boolean): void;
   onPickFace(pointIds: string[], hit: FacePickHit, additive: boolean): void;
-  /** Щелчок по круглому телу: его можно вставить в условие или в поле задачи. */
+  /** A click on a round body: it can be inserted into the statement or into a task field. */
   onPickBody(id: string, hit: BodyPickHit, additive: boolean): void;
   /**
    * The click landed on nothing: no point, line, face or solid under it — not merely
@@ -333,36 +334,36 @@ export interface ViewportCallbacks {
     clientY: number,
   ): void;
   onHoverPoint(id: string | null): void;
-  /** Точку потащили — вызывается один раз, когда курсор ушёл дальше порога. */
+  /** A point was dragged — called once, when the cursor has gone past the threshold. */
   onDragStart(id: string): void;
   onDragMove(id: string, at: [number, number, number]): void;
   onDragEnd(): void;
-  /** Жест оборван (Escape, pointercancel): точку нужно вернуть на место. */
+  /** The gesture was interrupted (Escape, pointercancel): the point must be returned to its place. */
   onDragCancel(): void;
   /**
-   * Перенос замер или не начался, и почему. Молчать здесь нельзя: у доски замерший
-   * жест неотличим от зависшей программы.
+   * The drag has frozen or has not started, and why. Staying silent here is not allowed: at the
+   * board a frozen gesture is indistinguishable from a hung program.
    */
   onDragStatus(status: DragFreezeReason | null): void;
   /**
-   * Жест переноса идёт. Наружу это нужно ровно для одного: Escape отменяет начатое,
-   * и пока жест жив, он принадлежит жесту, а не выходу из режима.
+   * A drag gesture is in progress. Outside this is needed for exactly one thing: Escape cancels
+   * what was begun, and while the gesture is alive it belongs to the gesture, not to leaving the mode.
    */
   onDragActive(active: boolean): void;
   /**
-   * Что и где появится, если щёлкнуть по этому месту грани. Считается той же функцией,
-   * что и сам щелчок, поэтому подсветка не может разойтись с делом.
+   * What appears and where if the user clicks this place on the face. It is computed by the same
+   * function as the click itself, so the highlight cannot diverge from the action.
    */
   previewFace(pointIds: string[], hit: FacePickHit): FacePreview | null;
   previewCircle(id: string, at: [number, number, number]): FacePreview | null;
-  /** То же для отрезка: что и где появится при щелчке по этому месту. */
+  /** The same for a segment: what appears and where on a click at this place. */
   previewSegment(pointIds: string[], at: [number, number, number]): FacePreview | null;
   /** The exact snapped point and surface promised by a click on a round solid. */
   previewBody(id: string, hit: BodyPickHit): BodyPreview | null;
 }
 
 
-/** Что рисуется при складывании: точки и отрезки поверхности в координатах развёртки. */
+/** What is drawn while folding: surface points and segments in the net's coordinates. */
 export interface FoldSurface {
   marks: readonly SurfaceMark[];
   segments: readonly SurfaceSegment[];
@@ -371,11 +372,11 @@ export interface FoldSurface {
 
 export interface FoldState {
   plan: FoldPlan;
-  /** Степень раскрытия: 0 — фигура, 1 — плоская развёртка. */
+  /** The degree of opening: 0 — the figure, 1 — the flat net. */
   t: number;
 }
 
-/** Отрезок общего буфера, принадлежащий одной грани. */
+/** A stretch of the shared buffer belonging to one face. */
 interface FoldSpan {
   face: number;
   start: number;
@@ -428,13 +429,13 @@ interface CameraFrame {
 }
 
 
-/** Почему перенос замер: луч скользит по поверхности сноса или кадр вышел разрывным. */
+/** Why the drag froze: the ray grazes the drag surface or the frame came out discontinuous. */
 export type DragFreezeReason = 'grazing' | 'discontinuous';
 
 /**
- * Величины, замороженные на время жеста. Пока указатель не отпущен, перенос считается
- * в той же системе отсчёта, в которой начался: камера, поверхность сноса и размер сцены
- * не должны меняться от самого переноса.
+ * The quantities frozen for the duration of a gesture. While the pointer is not released, the
+ * drag is computed in the same frame of reference in which it began: the camera, the drag
+ * surface and the scene size must not change because of the drag itself.
  */
 interface FrozenProjection {
   plane: THREE.Plane;
@@ -442,21 +443,21 @@ interface FrozenProjection {
   sceneRadius: number;
 }
 
-/** Жизненный цикл жеста: candidate → active → (frozen ⇄ active) → commit | cancelled. */
+/** The gesture lifecycle: candidate → active → (frozen ⇄ active) → commit | cancelled. */
 interface DragSession {
   gesture: GestureSession<null>;
   id: string;
   constraint: DragConstraint;
-  /** Направление переноса, прочитанное на нажатии. */
+  /** The drag direction, read at the press. */
   vertical: boolean;
-  /** Положение точки в момент захвата — от него отсчитываются все смещения. */
+  /** The point's position at the moment of the grab — all displacements are counted from it. */
   startPosition: THREE.Vector3;
-  /** Пересечение луча с замороженной плоскостью в момент захвата. */
+  /** The intersection of the ray with the frozen plane at the moment of the grab. */
   grab: THREE.Vector3;
   frozen: FrozenProjection;
   phase: 'active' | 'frozen';
   freezeReason: DragFreezeReason | null;
-  /** Последнее принятое положение и соответствующая ему точка экрана. */
+  /** The last accepted position and the screen point corresponding to it. */
   last: THREE.Vector3;
   lastX: number;
   lastY: number;
@@ -465,10 +466,10 @@ interface DragSession {
 
 const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], sections: [], bodies: [] };
 
-/** Отступ меню, открытого с клавиатуры, от подсветки объекта — в CSS-пикселях. */
+/** The offset of a keyboard-opened menu from the object's highlight — in CSS pixels. */
 const KEYBOARD_MENU_OFFSET = 12;
 
-/** Набирают ли сейчас текст: тогда клавиши принадлежат полю, а не чертежу. */
+/** Whether text is being typed now: then the keys belong to the field, not to the drawing. */
 function typingInto(target: EventTarget | null): boolean {
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return true;
   return target instanceof HTMLElement && target.isContentEditable;
@@ -498,19 +499,19 @@ export class Viewport {
   private readonly gridGroup = new THREE.Group();
   private readonly axesGroup = new THREE.Group();
   private readonly facesGroup = new THREE.Group();
-  /** Заливка круглого тела — она же его непрозрачность; гасится вместе с гранями. */
+  /** The fill of a round body — also its opacity; switched off together with the faces. */
   private readonly bodyFillGroup = new THREE.Group();
-  /** Очерк круглого тела: он и есть чертёж тела и остаётся при снятой заливке. */
+  /** The outline of a round body: it is the drawing of the body and stays when the fill is removed. */
   private readonly bodyOutlineGroup = new THREE.Group();
   /**
-   * Заливка сечения. Своя группа, а не `facesGroup`, именно потому, что выключатель
-   * «Заливка поверхностей» её не снимает: он про непрозрачность тела, а сечение —
-   * пометка учителя, и каркас с закрашенным сечением — обычный учебниковый чертёж.
+   * The section fill. A group of its own, not `facesGroup`, precisely because the «Surface fill»
+   * switch does not remove it: that switch is about the body's opacity, while a section is the
+   * teacher's mark, and a wireframe with a filled section is an ordinary textbook drawing.
    */
   private readonly sectionFillGroup = new THREE.Group();
   private readonly edgesGroup = new THREE.Group();
   private readonly segmentSelectionGroup = new THREE.Group();
-  /** Подсветка того, над чем сейчас курсор: отдельно от выбора в инспекторе. */
+  /** The highlight of what the cursor is over now: separate from the selection in the inspector. */
   private readonly segmentHoverGroup = new THREE.Group();
   private readonly sectionHoverGroup = new THREE.Group();
   private readonly faceHoverGroup = new THREE.Group();
@@ -539,15 +540,15 @@ export class Viewport {
     clientY: number;
   } | null = null;
   /**
-   * Палец, поставленный на чертёж и ещё не ушедший: из него вырастает долгое нажатие.
-   * Живёт ровно от нажатия до отпускания, поэтому и хранится одним полем рядом с
-   * состоянием правой кнопки — это тот же жест, только другим указателем.
+   * A finger placed on the drawing and not yet lifted: a long press grows out of it. It lives
+   * exactly from the press to the release, so it is stored as one field next to the right-button
+   * state — it is the same gesture, only by another pointer.
    */
   private longPress: { timer: number; pointerId: number; x: number; y: number; slop: number } | null = null;
 
   private previewEnabled = false;
   private previewAnchor: string | null = null;
-  /** Ключ показанного призрака — чтобы не пересобирать его на каждый кадр движения мыши. */
+  /** The key of the ghost shown — so it is not rebuilt on every mouse-move frame. */
   private previewKey: string | null = null;
 
   private dragEnabled = false;
@@ -556,11 +557,11 @@ export class Viewport {
   private drag: DragSession | null = null;
   private dragStatus: DragFreezeReason | null = null;
   /**
-   * Последним работали пальцем или пером. Именно последним, а не «устройство такое»:
-   * к доске подключают и мышь, и media query о смене в середине урока не скажет.
+   * A finger or a pen was used last. Specifically last, not «the device is such»:
+   * a mouse is also connected to a board, and a media query will not report a change mid-lesson.
    */
   private coarse = false;
-  /** Кадр камеры, отложенный до конца жеста. */
+  /** A camera frame deferred until the end of the gesture. */
   private pendingRefit = false;
 
   private figure: RenderFigure = EMPTY_FIGURE;
@@ -585,7 +586,7 @@ export class Viewport {
     coords: false,
     dashed: true,
   };
-  /** Сплошная и штриховая копии каждой линии: переключается видимость, а не материал. */
+  /** Solid and dashed copies of each line: visibility is toggled, not the material. */
   private readonly lines: {
     segment: RenderSegment;
     from: Vec;
@@ -594,21 +595,21 @@ export class Viewport {
     dashed: LineSegments2;
     arrow: THREE.Mesh<THREE.ConeGeometry, THREE.MeshStandardMaterial> | null;
   }[] = [];
-  /** Стороны многоугольников решения разделяются на видимые и закрытые части. */
+  /** The sides of the solution's polygons are split into visible and hidden parts. */
   private readonly cueLines: { from: Vec; to: Vec; solid: LineSegments2; dashed: LineSegments2 }[] = [];
   /**
-   * Очерк круглых тел. Он зависит от того, откуда смотрят, поэтому пересчитывается
-   * вместе со штриховкой, а не собирается один раз с фигурой.
+   * The outline of round bodies. It depends on where one looks from, so it is recomputed
+   * together with the dashing rather than built once with the figure.
    */
   private readonly bodyOutlines: {
     body: RenderBody;
     solid: LineSegments2;
     dashed: LineSegments2;
-    /** Куски очерка, нарисованные сейчас: по ним щёлкают, и по ним же тело выбирается. */
+    /** The outline pieces drawn now: they are clicked, and the body is picked through them. */
     spans: [Vec, Vec][];
   }[] = [];
 
-  /** Окружности граней: ломаная целиком либо сплошная, либо штриховая. */
+  /** The circles of faces: the whole polyline is either solid or dashed. */
   private readonly circleLines: {
     faceKey: string;
     spans: [Vec, Vec][];
@@ -616,17 +617,17 @@ export class Viewport {
     dashed: LineSegments2;
   }[] = [];
   /**
-   * Стороны сечений: каждая режется общим правилом видимости, как проведённый отрезок.
+   * The section sides: each is cut by the general visibility rule, like a drawn segment.
    *
-   * Сечение лежит внутри тела, поэтому его дальняя половина закрыта — ровно так же, как
-   * у диагонали, — и штриховой она становится тем же кодом, а не вторым правилом.
+   * The section lies inside the body, so its far half is hidden — exactly as for a diagonal —
+   * and it becomes dashed by the same code, not by a second rule.
    */
   private readonly sectionLines: {
     from: Vec;
     to: Vec;
     solid: LineSegments2;
     dashed: LineSegments2;
-    /** Кусок окружности круглого сечения: у него своё правило видимости. */
+    /** A piece of the circle of a round section: it has its own visibility rule. */
     arc?: RenderSection['circle'];
   }[] = [];
   /**
@@ -650,12 +651,12 @@ export class Viewport {
   /** Ends of the measured line: the label steps aside across it, never along it. */
   private measureSpan: [THREE.Vector3, THREE.Vector3] | null = null;
   private hoveredId: string | null = null;
-  /** Отрезок и грань под курсором — не то же самое, что выбор в инспекторе. */
+  /** The segment and the face under the cursor are not the same as the selection in the inspector. */
   private hoveredSegmentId: string | null = null;
   private hoveredSectionId: string | null = null;
   private hoveredFaceKey: string | null = null;
   private hoveredBodySurface: { id: string; surface: BodySurface } | null = null;
-  /** Порядок разбора попаданий: что ближе к началу, то и выигрывает щелчок. */
+  /** The order in which hits are resolved: the nearer to the start, the more the click is won. */
   private pickOrder: readonly PickKind[] = ['point', 'segment', 'face', 'body'];
   /** Whether a press on an object `pickOrder` ignores is a miss — see `setPickOrder`. */
   private strayIsMiss = false;
@@ -696,21 +697,21 @@ export class Viewport {
   private readonly endCameraGesture = () => { this.trackCameraGesture(); this.cameraGesture = null; };
   private sceneCentre = new THREE.Vector3();
   private sceneBox = new THREE.Box3();
-  /** Клетка и масштаб, под которые построены сетка с осями. */
+  /** The cell and the scale for which the grid with the axes was built. */
   private gridSpan = 0;
   private gridUnit = 1;
-  /** Длины осей, под которые они построены, — строкой: по ней и решается перестройка. */
+  /** The axis lengths the axes were built for, as a string: the rebuild decision is made on it. */
   private axesKey = '';
-  /** Подписи точек живут между перестройками: пересоздавать DOM каждый кадр незачем. */
+  /** Point labels live between rebuilds: there is no need to recreate the DOM every frame. */
   private readonly pointLabels = new Map<string, CSS2DObject>();
   private originLabel: CSS2DObject | null = null;
-  /** Раскладка DOM-подписей нужна после движения камеры или геометрии, но не каждый кадр. */
+  /** The DOM labels' layout is needed after camera or geometry movement, but not every frame. */
   private labelsDirty = true;
   /** Retaining a valid offset prevents labels jumping during small camera moves. */
   private labelOffsets = new WeakMap<HTMLElement,[number,number]>();
-  /** Размер сцены на момент последней подгонки камеры. */
+  /** The scene size at the last camera fit. */
   private fittedRadius = 0;
-  /** Буферы складывания: живут, пока фигура и её развёртка не сменились. */
+  /** The folding buffers: they live while the figure and its net have not changed. */
   private fold: FoldBuffers | null = null;
   private foldLabels: CSS2DObject[] = [];
   /** The authored 3D view is restored exactly when the net is folded back. */
@@ -753,8 +754,8 @@ export class Viewport {
     this.renderer.setClearColor(PALETTE.background, 1);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.touchAction = 'none';
-    // Холст умеет принимать фокус, но не встаёт в обход по Tab: клавиши сцены слушает
-    // окно, а фокус нужен только затем, чтобы вернуть его сюда после закрытого меню.
+    // The canvas can take focus but is not in the Tab order: the scene's keys are listened to by
+    // the window, and focus is needed only to return it here after a closed menu.
     this.renderer.domElement.tabIndex = -1;
     container.appendChild(this.renderer.domElement);
 
@@ -764,7 +765,7 @@ export class Viewport {
     container.appendChild(this.labelRenderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.05, 2000);
-    this.camera.up.set(0, 0, 1); // в школьной системе координат вверх смотрит Oz
+    this.camera.up.set(0, 0, 1); // in the school coordinate system Oz points up
     this.camera.position.set(12, -16, 11);
     this.parallelCamera.up.set(0, 0, 1);
 
@@ -869,7 +870,7 @@ export class Viewport {
     this.labelRenderer.domElement.remove();
   }
 
-  // ───────────────────────────── публичный API ─────────────────────────────
+  // ───────────────────────────── public API ─────────────────────────────
 
   setFigure(figure: RenderFigure, options: { refit: boolean }): void {
     this.invalidate();
@@ -892,9 +893,9 @@ export class Viewport {
       this.cuePalette = PALETTE.cue;
       this.setCues(this.cues);
     }
-    // Сравниваем с размером, под который камера подбиралась в прошлый раз: пока
-    // правки координат мелкие, кадр не дёргается, а если фигура выросла или
-    // сжалась заметно — подбираем заново. Во время переноса — только после него.
+    // Compare with the size the camera was last fitted to: while coordinate edits are small
+    // the frame does not twitch, and if the figure has grown or shrunk noticeably — fit
+    // again. During a drag — only after it.
     const decision = refitDecision({
       requested: options.refit,
       sceneRadius: this.sceneRadius,
@@ -933,6 +934,7 @@ export class Viewport {
     this.clear(this.cuesGroup);
     this.cueLines.length = 0;
     for (const cue of cues) this.addCue(cue);
+    this.syncOriginLabel();
     // Cue labels are DOM elements and join the same screen-space layout as point and
     // axis labels. A changed solution therefore invalidates layout even when neither
     // the camera nor the figure moved.
@@ -948,9 +950,9 @@ export class Viewport {
   }
 
   /**
-   * Выбранный объект получает заметный ореол поверх фигуры. Наведение гасится на том
-   * же объекте, что теперь выбран: обе подсветки на одной линии только мешали бы
-   * друг другу.
+   * The selected object gets a noticeable halo over the figure. Hover is suppressed on the
+   * object that is now selected: both highlights on one line would only get in each
+   * other's way.
    */
   setSelectedObjects(selections: readonly SceneObjectSelection[]): void {
     this.invalidate();
@@ -980,7 +982,7 @@ export class Viewport {
     this.rebuildMeasure();
   }
 
-  /** Вернуть фокус холсту: закрытое меню отдаёт клавиши обратно чертежу. */
+  /** Return focus to the canvas: a closed menu gives the keys back to the drawing. */
   focus(): void {
     this.invalidate();
     this.renderer.domElement.focus({ preventScroll: true });
@@ -1017,7 +1019,7 @@ export class Viewport {
     this.strayIsMiss = strayIsMiss;
   }
 
-  /** Включено ли перетаскивание точек. В остальных режимах зажатие на точке вращает камеру. */
+  /** Whether point dragging is enabled. In other modes pressing on a point rotates the camera. */
   setDragEnabled(enabled: boolean): void {
     this.invalidate();
     if (this.dragEnabled === enabled) return;
@@ -1026,7 +1028,7 @@ export class Viewport {
     this.rebuildMarkers();
   }
 
-  /** Какие точки можно двигать и по какой поверхности каждая едет. */
+  /** Which points can be moved and along which surface each one travels. */
   setDraggable(constraints: ReadonlyMap<string, DragConstraint>): void {
     this.invalidate();
     this.draggable = new Map(constraints);
@@ -1035,16 +1037,16 @@ export class Viewport {
   }
 
   /**
-   * Куда ведёт перенос свободной точки: по горизонтали или по высоте.
-   * Задаётся кнопкой на экране, чтобы работать без клавиатуры; Shift на время меняет
-   * выбор на противоположный — привычная мышиная скоропись.
+   * Where dragging a free point leads: horizontally or in height.
+   * Set by an on-screen button so as to work without a keyboard; Shift temporarily swaps the
+   * choice for the opposite — the familiar mouse shorthand.
    */
   setDragAxis(axis: DragAxis): void {
     this.invalidate();
     this.dragAxis = axis;
   }
 
-  /** Показывать ли под курсором, где появится точка или отрезок. */
+  /** Whether to show under the cursor where a point or a segment will appear. */
   setPreviewEnabled(enabled: boolean): void {
     this.invalidate();
     if (this.previewEnabled === enabled) return;
@@ -1052,7 +1054,7 @@ export class Viewport {
     if (!enabled) this.showPreview(null);
   }
 
-  /** От какой точки тянется будущий отрезок; null — отрезок ещё не начат. */
+  /** The point the future segment extends from; null — the segment has not been started. */
   setPreviewAnchor(id: string | null): void {
     this.invalidate();
     if (this.previewAnchor === id) return;
@@ -1077,7 +1079,7 @@ export class Viewport {
     this.bodyFillGroup.visible = this.flags.faces;
     this.labelsGroup.visible = this.flags.labels;
     if (showedCoords !== this.flags.coords) this.syncPointLabels();
-    // Подсветка тела меняет форму вместе с заливкой: с ней — поверхность, без неё — очерк.
+    // The body's highlight changes shape with the fill: with it — the surface, without it — the outline.
     if (showedFaces !== this.flags.faces) {
       this.rebuildFaceHover();
       this.rebuildSegmentSelection();
@@ -1189,7 +1191,7 @@ export class Viewport {
     return { centre, radius: Math.max(reach, 1e-6) };
   }
 
-  /** Расстояние, при котором фигура целиком помещается в кадр с небольшим полем. */
+  /** The distance at which the figure fits the frame entirely with a small margin. */
   private framingRadius(): number {
     return this.framingSphere().radius;
   }
@@ -1375,22 +1377,23 @@ export class Viewport {
     if (flight.plan.done(elapsed)) this.flight = null;
   }
 
-  // ────────────────────────────── построение ──────────────────────────────
+  // ────────────────────────────── construction ──────────────────────────────
 
   /**
-   * Коробка фигуры вместе с телами — общий источник правды для камеры (`updateBounds`) и
-   * для сетки с осями (`rebuildGridAndAxes`). Раньше у каждой из них была своя копия этого
-   * расчёта со своим запасным случаем для пустой сцены — они разошлись, и переход к
-   * фигуре без точек и тел давал то центр орбиты не в начале координат, то оси длиной в
-   * одну клетку. Пустой и граничный случаи (начало координат внутри коробки) решает
-   * `resolveFigureBox` — числами, без three.js, и потому проверяется перебором фигур в
+   * The figure's box together with the bodies — the common source of truth for the camera
+   * (`updateBounds`) and for the grid with the axes (`rebuildGridAndAxes`). Previously each of
+   * them had its own copy of this computation with its own fallback for the empty scene — they
+   * diverged, and a transition to a figure without points and bodies gave either an orbit
+   * centre away from the origin or axes one cell long. The empty and boundary cases (the
+   * origin inside the box) are decided by `resolveFigureBox` — in numbers, without three.js,
+   * and therefore checked by sweeping over figures in
    * `axes.test.ts`.
    */
   private figureBox(): THREE.Box3 {
     const box = new THREE.Box3();
     for (const p of this.figure.points) box.expandByPoint(new THREE.Vector3(...p.xyz));
-    // Круглое тело в кадр входит целиком, а не одной своей осью: у сцены с единственным
-    // шаром иначе не было бы размера вовсе, и камера встала бы вплотную к его центру.
+    // A round body enters the frame whole, not by its one axis: a scene with a single sphere
+    // would otherwise have no size at all, and the camera would stand right at its centre.
     for (const body of this.figure.bodies) {
       for (const at of solidExtent(body.solid)) box.expandByPoint(new THREE.Vector3(...at));
     }
@@ -1407,22 +1410,23 @@ export class Viewport {
     this.sceneRadius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1);
   }
 
-  /** Характерный размер сцены — от него зависят толщина, размер стрелок и подписей. */
+  /** The scene's characteristic size — the thickness and the size of arrows and labels depend on it. */
   private get unit(): number {
     return this.sceneRadius;
   }
 
   private rebuildGridAndAxes(): void {
-    // Та же коробка, что и у камеры (`figureBox`) — круглые тела мерят оси наравне с
-    // вершинами, а пустая сцена даёт симметричную коробку вокруг начала координат
-    // вместо вырожденной в точку, из-за которой оси схлопывались до одной клетки.
+    // The same box as the camera's (`figureBox`) — round bodies measure the axes on a par with
+    // vertices, and an empty scene gives a box symmetric about the origin instead of one
+    // degenerate to a point, because of which the axes collapsed to a single cell.
     const box = this.figureBox();
     const size = box.getSize(new THREE.Vector3());
     const span = Math.max(4, Math.ceil(Math.max(size.x, size.y)) + 2);
 
-    // Ось идёт от края фигуры до края фигуры с небольшим выносом: стрелка стоит за
-    // телом, а не внутри него, и вместе с буквой попадает в кадр «вписать». Само правило
-    // живёт в `axes.ts` — числами, без сцены, и потому проверяется перебором фигур.
+    // The axis runs from the figure's edge to the figure's edge with a small overshoot: the arrow
+    // stands beyond the body, not inside it, and falls in the «fit to view» frame together with
+    // its letter. The rule itself lives in `axes.ts` — in numbers, without a scene, and is
+    // therefore checked by sweeping over figures.
     const frame: AxisFrame = {
       min: [box.min.x, box.min.y, box.min.z],
       max: [box.max.x, box.max.y, box.max.z],
@@ -1444,9 +1448,9 @@ export class Viewport {
       { dir: new THREE.Vector3(0, 0, 1), color: PALETTE.axisZ, label: 'z', tick: new THREE.Vector3(1, 0, 0) },
     ].map((axis, index) => ({ ...axis, ...axisSpan(frame, index as 0 | 1 | 2) }));
 
-    // При перетаскивании точки границы сцены дышат каждый кадр, а сетка со штрихами
-    // и стрелками стоит дороже всего остального вместе взятого. Перестраиваем её,
-    // только когда клетка сменилась, масштаб уехал заметно или ось выросла на полделения.
+    // While a point is dragged the scene bounds breathe every frame, and a grid with ticks
+    // and arrows costs more than everything else together. We rebuild it only when the cell
+    // changed, the scale moved noticeably, or an axis grew by half a division.
     const key = `${span}|${axes.map((axis) => `${axis.forward}:${axis.backward}`).join(',')}`;
     if (this.gridSpan === span && this.axesKey === key && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
     this.gridSpan = span;
@@ -1473,7 +1477,7 @@ export class Viewport {
       label.element.dataset.axisLabel = axis.label;
       this.axesGroup.add(label);
 
-      // Единичные штрихи одной геометрией — чтобы масштаб был виден, но сцена осталась лёгкой.
+      // Unit ticks as one geometry — so that the scale is visible but the scene stays light.
       const ticks: number[] = [];
       const half = this.unit * 0.02;
       for (let k = -Math.floor(axis.backward); k <= Math.floor(axis.forward); k += 1) {
@@ -1494,15 +1498,16 @@ export class Viewport {
       'axis',
     );
     this.originLabel.element.dataset.axisLabel = 'O';
-    // Начало координат читают с задней парты вместе с вершинами, поэтому подпись у него
-    // такая же плотная, как у них, — а не блёклая буква оси.
+    // The origin is read from the back desk together with the vertices, so its label
+    // is as dense as theirs — not a faded axis letter.
     this.originLabel.element.classList.add('scene-label--origin');
     this.axesGroup.add(this.originLabel);
+    this.syncOriginLabel();
     this.axesGroup.visible = this.flags.axes;
     this.gridGroup.visible = this.flags.grid;
 
-    // Сетка и оси — декорация: проведённый отрезок, легший на ось координат, обязан
-    // остаться видимым поверх неё. Поэтому они рисуются первыми и не пишут глубину.
+    // The grid and axes are decoration: a drawn segment lying on a coordinate axis must
+    // remain visible over it. So they are drawn first and do not write depth.
     for (const group of [this.gridGroup, this.axesGroup]) {
       group.traverse((node) => {
         node.renderOrder = -1;
@@ -1523,8 +1528,8 @@ export class Viewport {
     for (const face of this.figure.faces) {
       if (face.corners.length < 3) continue;
       const geometry = fanGeometry(face.corners);
-      // Закрашенная грань берёт свой цвет и заметно более плотную заливку: смысл
-      // закраски — «вот эта грань», и её должно быть видно с последней парты.
+      // A filled face takes its own colour and a noticeably denser fill: the point of the
+      // fill is «this face», and it must be visible from the back desk.
       const material = new THREE.MeshStandardMaterial({
         color: face.color ?? PALETTE.face,
         transparent: true,
@@ -1536,9 +1541,9 @@ export class Viewport {
       });
       this.facesGroup.add(new THREE.Mesh(geometry, material));
 
-      // Двусторонний намеренно: обход вершин у граней шаблона не выдержан в одну сторону,
-      // и односторонний материал делал часть граней невидимой для луча — щелчок по ним
-      // не попадал никуда. Какая грань ближе, разбирается ниже, по расстоянию.
+      // Double-sided on purpose: the vertex order of the template's faces is not consistent in
+      // one direction, and a single-sided material made some faces invisible to the ray — a click
+      // on them hit nothing. Which face is nearer is resolved below, by distance.
       const pickMesh = new THREE.Mesh(
         geometry.clone(),
         new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }),
@@ -1554,10 +1559,10 @@ export class Viewport {
       const isDrawn = segment.kind === 'drawn';
       const width = (isDrawn ? 4.4 : 2.4) * (segment.bold ? 1.85 : 1);
 
-      // Вектор упирается в стрелку, поэтому линия не доходит до конца. У ребра —
-      // доходит: конец ребра это вершина, где сходятся другие рёбра, и укороченная
-      // линия оставила бы в каркасе дыру. Ребро рисуется целиком, а голова стрелки
-      // ставится прямо в вершину.
+      // A vector ends in an arrowhead, so the line does not reach the end. For an edge it
+      // does: the edge's end is a vertex where other edges meet, and a shortened line would
+      // leave a hole in the wireframe. An edge is drawn whole, and the arrowhead is
+      // placed right at the vertex.
       const direction = to.clone().sub(from);
       const head = segment.arrow && direction.lengthSq() > 1e-12
         ? Math.min(this.unit * 0.075 * this.drawScale, direction.length() * 0.28)
@@ -1570,19 +1575,19 @@ export class Viewport {
         : null;
       if (arrow) this.edgesGroup.add(arrow);
 
-      // Сплошная и штриховая копии строятся сразу, а переключается видимость:
-      // `dashed` у материала — это define в шейдере, и менять его на каждом повороте
-      // камеры значило бы пересобирать программу по нескольку раз за оборот.
+      // Solid and dashed copies are built at once, and visibility is toggled:
+      // a material's `dashed` is a define in the shader, and changing it on every camera
+      // turn would mean rebuilding the program several times per revolution.
       const solid = this.fatSegments([[from, tip]], segment.color, width);
       const dashed = this.fatSegments([[from, tip]], segment.color, width, true, false, 1.65);
       this.edgesGroup.add(solid);
       this.edgesGroup.add(dashed);
       this.lines.push({ segment, from: toTriple(from), to: toTriple(tip), solid, dashed, arrow });
 
-      // Продолжение рисуется пунктиром за обоими концами — так его и проводят на доске,
-      // чтобы найти пересечение за пределами фигуры. По пунктиру можно щёлкать: пикер
-      // растягивается на ту же длину. The dashes carry the line's own thickness: «Сделать
-      // прямую жирной» has to make a line bold, not the middle of one.
+      // The extension is drawn dotted beyond both ends — that is how it is drawn on a board,
+      // to find an intersection outside the figure. The dotted line can be clicked: the picker
+      // is stretched to the same length. The dashes carry the line's own thickness: “Make the
+      // line bold” has to make a line bold, not the middle of one.
       const [tail, beyond] = this.lineSpan(segment, from, to);
       if (tail !== from || beyond !== to) {
         this.edgesGroup.add(this.fatLine([tail, from], segment.color, width, true));
@@ -1599,17 +1604,17 @@ export class Viewport {
       if (mesh) {
         mesh.userData.foldBodyId = body.id;
         this.bodyFillGroup.add(mesh);
-        // Отдельный невидимый меш для луча: у видимого выключена запись глубины и
-        // включена прозрачность, а пикеру нужна только форма.
+        // A separate invisible mesh for the ray: the visible one has depth writing off and
+        // transparency on, and the picker needs only the shape.
         const picker = solidPickerMesh(body.solid);
         if (picker) {
           picker.userData = { kind: 'body', id: body.id };
           this.pickGroup.add(picker);
         }
       }
-      // Очерк — основания плюс образующие силуэта — рисуется линиями поверх поверхности:
-      // именно он читается как чертёж, а полупрозрачный меш только даёт телу объём.
-      // Сами куски назначает `applyDashed`, когда известно, откуда смотрят.
+      // The outline — the bases plus the silhouette generators — is drawn as lines over the surface:
+      // it is what reads as the drawing, while the translucent mesh only gives the body volume.
+      // The pieces themselves are assigned by `applyDashed`, when it is known where one looks from.
       const width = 3.4 * (body.bold ? 1.85 : 1);
       const solid = this.fatSegments([], body.color, width);
       const dashed = this.fatSegments([], body.color, width, true, false, 1.2);
@@ -1620,19 +1625,18 @@ export class Viewport {
       this.bodyOutlines.push({ body, solid, dashed, spans: [] });
     }
 
-    // Сечение: контур обычным конвейером видимости плюс полупрозрачная заливка.
+    // Section: the outline through the ordinary visibility pipeline plus a translucent fill.
     //
-    // Заливка намеренно не подчиняется выключателю «Заливка поверхностей». Тот
-    // выключатель говорит про непрозрачность тела, а сечение — собственная пометка
-    // учителя: каркасная фигура с закрашенным сечением это ровно то, как рисует учебник.
-    // Нарисованное остаётся щёлкаемым (D-073), поэтому вместе с заливкой на месте
-    // остаётся и её пикер.
+    // The fill deliberately does not obey the «Surface fill» switch. That switch is about the
+    // body's opacity, while a section is the teacher's own mark: a wireframe figure with a
+    // filled section is exactly how a textbook draws it. What is drawn stays clickable (D-073),
+    // so together with the fill its picker stays in place.
     this.sectionLines.length = 0;
     for (const section of this.figure.sections) {
       const width = 3.6 * (section.bold ? 1.85 : 1);
-      // Круглое сечение приходит центром, нормалью и радиусом — как окружность грани, и
-      // по той же причине: ломаная это способ нарисовать, а не то, чем окружность
-      // является. Строится она здесь, а заливка — тем же веером, что у многоугольника.
+      // A round section arrives as a centre, a normal and a radius — like a face's circle, and
+      // for the same reason: a polyline is a way to draw, not what a circle is. It is built here,
+      // and the fill is by the same fan as for a polygon.
       const path = section.circle
         ? circlePath(section.circle.center, section.circle.normal, section.circle.radius)
         : null;
@@ -1878,9 +1882,9 @@ export class Viewport {
       return;
     }
     if (selection.kind === 'section') {
-      // У сечения две нарисованные части, и подсветка повторяет обе: контур и заливку.
-      // Заливка остаётся на чертеже при снятой «Заливке поверхностей», поэтому ореол
-      // ничего не возвращает — он светит ровно по тому, что нарисовано.
+      // A section has two drawn parts, and the highlight repeats both: the outline and the fill.
+      // The fill stays on the drawing when «Surface fill» is off, so the halo
+      // returns nothing — it lights exactly what is drawn.
       const section = this.figure.sections.find((candidate) => candidate.id === selection.id);
       if (!section || section.corners.length < 2) return;
       const corners = section.corners.map((corner) => new THREE.Vector3(...corner));
@@ -1917,8 +1921,8 @@ export class Viewport {
       return;
     }
     if (selection.kind === 'body') {
-      // Со снятой заливкой поверхности на чертеже нет, и подсвечивать её нечем:
-      // ореол идёт по очерку — по тому самому, которым тело в каркасном виде и выбирается.
+      // With the surface fill off there is no surface on the drawing and nothing to highlight:
+      // the halo follows the outline — the very one by which a body in wireframe view is also picked.
       if (!this.flags.faces) {
         const halo = this.bodyOutlineHalo(selection.id, PALETTE.selection, 8, 0.5);
         if (halo) this.segmentSelectionGroup.add(halo);
@@ -1959,8 +1963,8 @@ export class Viewport {
   }
 
   /**
-   * Ореол под курсором на отрезке — отдельный от выбора в инспекторе и тоньше его,
-   * чтобы «наведено» и «выбрано» не читались одинаково, если совпали на одном отрезке.
+   * The hover halo on a segment is separate from the selection in the inspector and thinner than it,
+   * so that «hovered» and «selected» do not read the same when they coincide on one segment.
    */
   private rebuildSegmentHover(): void {
     this.clear(this.segmentHoverGroup);
@@ -1984,7 +1988,7 @@ export class Viewport {
     this.segmentHoverGroup.add(halo);
   }
 
-  /** Сечение под курсором — та же пара частей, что и у выбора, но тоньше и бледнее. */
+  /** The section under the cursor — the same pair of parts as for selection, but thinner and paler. */
   private rebuildSectionHover(): void {
     this.clear(this.sectionHoverGroup);
     const selected = this.selectedObjects
@@ -2007,8 +2011,8 @@ export class Viewport {
   }
 
   /**
-   * Заливка грани под курсором. Обычная заливка (`PALETTE.face` при 20% непрозрачности)
-   * сама почти сливается с фоном сцены — наведение без этого никак не было видно.
+   * The fill of a face under the cursor. The ordinary fill (`PALETTE.face` at 20% opacity)
+   * nearly merges with the scene background by itself — without this, hover was not visible at all.
    */
   private rebuildFaceHover(): void {
     this.clear(this.faceHoverGroup);
@@ -2030,9 +2034,9 @@ export class Viewport {
     }
 
     if (!this.hoveredBodySurface) return;
-    // Без заливки под курсором нарисован очерк, а не поверхность: он и светится.
-    // Отдельная часть поверхности — основание, бок, сфера — в каркасе не различается,
-    // потому что не нарисована.
+    // With no fill, what is drawn under the cursor is the outline, not the surface: so it glows.
+    // A separate part of the surface — a base, the lateral surface, a sphere — is not
+    // distinguished in the wireframe, because it is not drawn.
     if (!this.flags.faces) {
       const halo = this.bodyOutlineHalo(this.hoveredBodySurface.id, PALETTE.hover, 6, 0.55);
       if (halo) this.faceHoverGroup.add(halo);
@@ -2052,11 +2056,11 @@ export class Viewport {
   }
 
   /**
-   * Ореол вдоль очерка круглого тела — тем же кускам, которые сейчас нарисованы.
+   * The halo along the outline of a round body — on the same pieces that are drawn now.
    *
-   * Очерк зависит от камеры, поэтому ореол живёт ровно столько же: `updateBodyOutlines`
-   * пересобирает его вместе со спанами, иначе от прошлого положения остались бы куски.
-   * Пустые спаны — тело ещё не считалось под эту камеру; ореола просто нет.
+   * The outline depends on the camera, so the halo lives exactly as long: `updateBodyOutlines`
+   * rebuilds it together with the spans, otherwise pieces from the previous position would remain.
+   * Empty spans mean the body has not yet been computed for this camera; there is simply no halo.
    */
   private bodyOutlineHalo(id: string, color: number, width: number, opacity: number): LineSegments2 | null {
     const outline = this.bodyOutlines.find((candidate) => candidate.body.id === id);
@@ -2073,7 +2077,7 @@ export class Viewport {
     return halo;
   }
 
-  /** Подсветка незалитого тела держится за очерк и пересобирается вместе с ним. */
+  /** The highlight of an unfilled body holds on to the outline and is rebuilt together with it. */
   private refreshBodyOutlineHighlight(): void {
     if (this.flags.faces) return;
     if (this.hoveredBodySurface) this.rebuildFaceHover();
@@ -2081,12 +2085,12 @@ export class Viewport {
   }
 
   /**
-   * Что закрыто телом, а что видно. Правило общее с выносным чертежом
-   * (`geometry/visible.ts`), поэтому ребро, штриховое на чертеже, не окажется
-   * сплошным в сцене рядом с ним.
+   * What is hidden by the body and what is visible. The rule is shared with the callout drawing
+   * (`geometry/visible.ts`), so an edge that is dashed on the drawing does not turn out
+   * solid in the scene next to it.
    *
-   * Пересчитывается только когда камера действительно сдвинулась: рёбрам хватает
-   * обращённости граней, а произвольные линии режутся по границам заслонения.
+   * Recomputed only when the camera has really moved: for edges the facing of the faces is
+   * enough, while arbitrary lines are cut at the occlusion boundaries.
    */
   private applyDashed(): void {
     if (
@@ -2115,8 +2119,8 @@ export class Viewport {
         this.setLineSegments(side.solid, [[side.from, side.to]]);
         side.dashed.visible = false;
       }
-      // Очерк тела зависит от камеры и без штриховки: пунктира не будет, но сам он
-      // обязан стоять на месте, поэтому считается тем же кодом.
+      // The body's outline depends on the camera even without dashing: there will be no dotted
+      // line, but the outline itself must stay in place, so it is computed by the same code.
       this.updateBodyOutlines(false);
       this.dashedEye = null;
       return;
@@ -2135,8 +2139,8 @@ export class Viewport {
 
     for (const line of this.lines) {
       const { segment } = line;
-      // Ребро самого многогранника решается обращённостью его граней, но круглое тело
-      // рядом может закрыть и его — тогда ребро режется общим правилом, как построение.
+      // A polyhedron's own edge is decided by the facing of its faces, but a round body
+      // nearby may hide it too — then the edge is cut by the general rule, like a construction.
       if (segment.kind === 'edge' && solids.length === 0) {
         const shown = faces.length === 0 || visible.has(edgeKey(segment.aId, segment.bId));
         this.setLineSegments(line.solid, shown ? [[line.from, line.to]] : []);
@@ -2167,13 +2171,13 @@ export class Viewport {
       );
     }
 
-    // Сторона сечения — обычная линия внутри тела, и режется она тем же правилом, что
-    // и проведённый отрезок: половина, уходящая за дальние грани, становится штриховой.
+    // A section side is an ordinary line inside the body, and it is cut by the same rule as
+    // a drawn segment: the half going behind the far faces becomes dashed.
     for (const side of this.sectionLines) {
       if (side.arc) {
-        // Окружность сечения лежит на поверхности своего тела, поэтому её половину
-        // закрывает само тело — тем же вопросом, каким закрывается очерк основания.
-        // Остальные тела спрашиваются обычным правилом.
+        // A section circle lies on the surface of its own body, so half of it is
+        // hidden by the body itself — by the same question that hides the outline of a base.
+        // The other bodies are asked by the ordinary rule.
         const arc = side.arc;
         const others = this.figure.bodies
           .filter((body) => body.id !== arc.bodyId)
@@ -2190,8 +2194,8 @@ export class Viewport {
       this.setLineSegments(side.dashed, spans.filter((span) => span.hidden).map((span) => [span.from, span.to]));
     }
 
-    // Окружность целиком лежит в плоскости своей грани, а у выпуклого тела обращённая
-    // грань видна вся: значит и окружность либо вся видна, либо вся закрыта.
+    // A circle lies entirely in the plane of its face, and on a convex body a front-facing
+    // face is visible whole: so the circle is either wholly visible or wholly hidden.
     const frontKeys = new Set(faces.filter((_, index) => front[index]).map((face) => faceKey(face.ids)));
     for (const circle of this.circleLines) {
       const shown = (faces.length === 0 || frontKeys.has(circle.faceKey))
@@ -2216,12 +2220,12 @@ export class Viewport {
   }
 
   /**
-   * Очерк круглых тел под текущую камеру.
+   * The outline of round bodies for the current camera.
    *
-   * Образующие силуэта — это край тела, они видны всегда. Окружности оснований телом
-   * закрыты наполовину, и разделить их аналитически нечем: граница проходит там, где
-   * окружность касается силуэта. Поэтому окружность идёт ломаной, и каждый её кусок
-   * спрашивает общее правило видимости — то же самое, что режет произвольный отрезок.
+   * The silhouette generators are the body's edge, and they are always visible. The base circles
+   * are half hidden by the body, and there is no way to split them analytically: the boundary
+   * passes where the circle touches the silhouette. So the circle goes as a polyline, and each of
+   * its pieces asks the general visibility rule — the same one that cuts an arbitrary segment.
    */
   private updateBodyOutlines(dashed: boolean): void {
     if (this.bodyOutlines.length === 0) return;
@@ -2273,8 +2277,8 @@ export class Viewport {
   }
 
   /**
-   * Подписи точек обновляются на месте: элемент подписи — это DOM, и пересоздавать
-   * его на каждый кадр перетаскивания дороже, чем подвинуть.
+   * Point labels are updated in place: a label element is DOM, and recreating
+   * it on every drag frame costs more than moving it.
    */
   private syncPointLabels(): void {
     const alive = new Set<string>();
@@ -2298,10 +2302,7 @@ export class Viewport {
       coordsNode.hidden = coords === '';
     }
 
-    const originOccupied = this.figure.points.some(
-      (point) => Math.abs(point.xyz[0]) < 1e-9 && Math.abs(point.xyz[1]) < 1e-9 && Math.abs(point.xyz[2]) < 1e-9,
-    );
-    if (this.originLabel) this.originLabel.element.dataset.suppressed = String(originOccupied);
+    this.syncOriginLabel();
 
     for (const [id, label] of this.pointLabels) {
       if (alive.has(id)) continue;
@@ -2312,7 +2313,20 @@ export class Viewport {
     this.labelsDirty = true;
   }
 
-  /** Подпись точки состоит из имени и координат — второе показывается по переключателю. */
+  /** A named construction at the origin replaces the axis label while that cue is shown. */
+  private syncOriginLabel(): void {
+    if (!this.originLabel) return;
+    const originOccupied = this.figure.points.some(
+      (point) => Math.abs(point.xyz[0]) < 1e-9 && Math.abs(point.xyz[1]) < 1e-9 && Math.abs(point.xyz[2]) < 1e-9,
+    ) || this.cues.some(cue => cue.kind === 'point' && !!cue.label
+      && radIsZero(cue.at.x) && radIsZero(cue.at.y) && radIsZero(cue.at.z));
+    this.originLabel.element.dataset.suppressed = String(originOccupied);
+    // Cue labels remain visible when ordinary point labels are switched off, so this
+    // cannot depend on the optional screen-space label layout running afterward.
+    this.originLabel.element.style.visibility = originOccupied ? 'hidden' : '';
+  }
+
+  /** A point's label consists of the name and the coordinates — the latter is shown by a switch. */
   private createPointLabel(id: string): CSS2DObject {
     const element = document.createElement('div');
     element.dataset.pointLabel = id;
@@ -2331,14 +2345,14 @@ export class Viewport {
   }
 
   /**
-   * Показать фигуру в промежуточном состоянии между собой и своей развёрткой.
-   * `null` — вернуться к обычному виду.
+   * Show the figure in an intermediate state between itself and its net.
+   * `null` — return to the ordinary view.
    *
-   * Путь намеренно отдельный и тощий. Обычная сборка фигуры на каждый вызов создаёт
-   * заново меш и материал на грань, невидимый пикер на грань, по два толстых отрезка
-   * на ребро и сферу на точку — шестьдесят раз в секунду этого не выдержит ни один
-   * школьный ноутбук. Складыванию столько и не нужно: две геометрии на всю фигуру,
-   * координаты которых переписываются на месте, и подписи, которые только двигаются.
+   * The path is deliberately separate and lean. The ordinary figure assembly creates anew, on
+   * every call, a mesh and a material per face, an invisible picker per face, two thick
+   * segments per edge and a sphere per point — no school laptop will sustain that sixty times a
+   * second. Folding does not need so much: two geometries for the whole figure whose
+   * coordinates are rewritten in place, and labels that only move.
    */
   setFold(state: FoldState | null): void {
     this.invalidate();
@@ -2368,8 +2382,8 @@ export class Viewport {
     if (!this.foldCameraPrepared) this.prepareFoldCamera();
     this.updateFoldCamera(state.t);
 
-    // Пока фигура раскрыта, показывается преобразованная копия, а не сама модель:
-    // щёлкать и тащить не по чему, и подсветка шага решения к ней не относится.
+    // While the figure is unfolded, a transformed copy is shown, not the model itself:
+    // there is nothing to click or drag, and the solution step's highlight does not apply to it.
     // Unsupported round solids stay as spatial context; cones represented by the plan
     // are replaced by their moving developable copies. A section lives on the faces
     // being unfolded, not beside them like a round body — left in place it would hang
@@ -2427,13 +2441,13 @@ export class Viewport {
     this.applyDashed();
   }
 
-  /** Геометрия под складывание: буферы выделяются один раз на фигуру. */
+  /** The geometry for folding: buffers are allocated once per figure. */
   private buildFold(state: FoldState): void {
     const { plan } = state;
     const { unfolding, polyhedron: surface } = plan;
 
-    // Грани веером: у каждой n вершин дают n − 2 треугольника, и все они лежат подряд,
-    // поэтому одну грань можно двигать, зная только её отрезок в общем буфере.
+    // Faces as fans: n vertices give n − 2 triangles, and they all lie in a row,
+    // so one face can be moved knowing only its stretch in the shared buffer.
     const spans: FoldSpan[] = [];
     let vertices = 0;
     const indices: number[] = [];
@@ -2463,8 +2477,8 @@ export class Viewport {
     );
     mesh.frustumCulled = false;
 
-    // Рёбра каждой грани — своими парами. Общее ребро двух граней рисуется дважды,
-    // но они совпадают при любом раскрытии, так что видно одну линию.
+    // The edges of each face as its own pairs. An edge shared by two faces is drawn twice,
+    // but they coincide at any degree of opening, so one line is seen.
     const edgePairs: { face: number; a: number; b: number }[] = [];
     for (const [index, face] of unfolding.faces.entries()) {
       for (let i = 0; i < face.flat.length; i += 1) {
@@ -2489,8 +2503,8 @@ export class Viewport {
     );
     drawn.frustumCulled = false;
 
-    // Окружность едет вместе со своей гранью: кольцо считается один раз в координатах
-    // развёртки, а складывание переносит его точки тем же движением, что и грань.
+    // A circle travels with its face: the ring is computed once in the net's coordinates,
+    // and folding moves its points by the same motion as the face.
     const rings = surface.circles.map((circle) => ({ circle, ring: surfaceCircleRing(circle) }));
     const ringPositions = new Float32Array(rings.reduce((total, item) => total + item.ring.length * 6, 0));
     const ringGeometry = new THREE.BufferGeometry();
@@ -2503,9 +2517,9 @@ export class Viewport {
 
     this.foldGroup.add(mesh, edges, drawn, circles);
 
-    // Подпись на каждую пару «грань + точка»: при раскрытии вершина A видна трижды,
-    // при складывании три буквы съезжаются в одну — этим движение и объясняет,
-    // какая грань куда уходит.
+    // A label per «face + point» pair: when unfolded, vertex A is seen three times,
+    // and when folding, the three letters converge into one — that is how the motion explains
+    // which face goes where.
     for (const mark of surface.marks) {
       const element = document.createElement('div');
       element.className = `scene-label scene-label--${mark.role}`;
@@ -2847,7 +2861,7 @@ export class Viewport {
     if (this.foldCameraTarget) this.applyCameraFrame(this.foldCameraTarget);
   }
 
-  /** Пересчёт координат под новую степень раскрытия — без единого выделения памяти. */
+  /** Recomputing the coordinates for a new degree of opening — without a single memory allocation. */
   private updateFold(t: number): void {
     const fold = this.fold;
     if (!fold) return;
@@ -3027,14 +3041,14 @@ export class Viewport {
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
       );
       mesh.position.set(...point.xyz);
-      // Ореол переноса — самый крупный: без явного порядка он перекрывал бы более
-      // узкие ореолы выбора и наведения, поставленные позже в тот же кадр.
+      // The drag halo is the largest: without an explicit order it would cover the narrower
+      // selection and hover halos placed later in the same frame.
       mesh.renderOrder = order;
       this.markersGroup.add(mesh);
     };
-    // На интерактивной доске курсора нет, поэтому в режиме переноса видно без наведения,
-    // за какие точки вообще можно взяться. Под пальцем ореол дорисовывается до реальной
-    // зоны попадания: обещать меньше, чем берётся, — значит учить целиться мимо.
+    // An interactive board has no cursor, so in drag mode it shows without hover
+    // which points can be grabbed at all. Under a finger the halo is drawn out to the real
+    // hit zone: promising less than is picked up teaches the user to aim wrong.
     if (this.dragEnabled) {
       for (const id of this.draggable.keys()) add(id, PALETTE.draggable, 0.34, 1, 2.4, this.coarse);
     }
@@ -3051,15 +3065,15 @@ export class Viewport {
     if (this.hoveredId && !this.selectedIds.includes(this.hoveredId)) add(this.hoveredId, PALETTE.hover, 0.45, 3);
   }
 
-  // ──────────────────────────────── подсказки ────────────────────────────────
+  // ──────────────────────────────── hints ────────────────────────────────
 
   /**
-   * У этой точки уже стоит такая подпись.
+   * Whether this point already carries such a label.
    *
-   * Подсказка шага называет вершину, которая на чертеже подписана с самого начала:
-   * второй буквы на том же месте быть не должно — читается как две разные точки.
-   * Своя подпись подсказки остаётся у всего, чего на чертеже ещё нет: у середины
-   * отрезка без имени, у центра сечения, у результата построения.
+   * A step's hint names a vertex that is labelled on the drawing from the very start:
+   * a second letter in the same place must not appear — it reads as two different points.
+   * The hint's own label stays for everything that is not yet on the drawing: the midpoint
+   * of an unnamed segment, the centre of a section, the result of a construction.
    */
   private alreadyNamed(text: string, at: THREE.Vector3): boolean {
     if (!this.flags.labels) return false;
@@ -3104,8 +3118,8 @@ export class Viewport {
         break;
       }
       case 'circle': {
-        // Круг сечения: та же ломаная, что и у окружности грани, но поверх всего —
-        // это результат решения, и его не должно закрывать тело, которое он рассекает.
+        // The section disc: the same polyline as for a face's circle, but over everything —
+        // it is the result of the solution, and the body it cuts must not hide it.
         const radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
         const path = circlePath(vApprox(cue.center), vApprox(cue.normal), radius);
         if (path.length >= 3) {
@@ -3247,7 +3261,7 @@ export class Viewport {
     axis.normalize();
 
     if (Math.abs(cos) < 1e-9) {
-      // Прямой угол принято отмечать уголком, а не дугой.
+      // A right angle is customarily marked with a square corner, not an arc.
       const size = radius * 0.75;
       const corner1 = at.clone().addScaledVector(d1, size);
       const corner2 = at.clone().addScaledVector(d2, size);
@@ -3293,11 +3307,11 @@ export class Viewport {
     }
   }
 
-  // ──────────────────────────── строительные блоки ────────────────────────────
+  // ──────────────────────────── building blocks ────────────────────────────
 
   /**
-   * Толстая линия. Подсказки решения рисуются поверх фигуры (onTop):
-   * иначе вектор, совпадающий с уже построенным отрезком, тонет под ним.
+   * A thick line. The solution's hints are drawn over the figure (onTop):
+   * otherwise a vector coinciding with an already constructed segment sinks under it.
    */
   private fatLine(
     points: THREE.Vector3[],
@@ -3328,7 +3342,7 @@ export class Viewport {
     return line;
   }
 
-  /** Набор независимых толстых отрезков с одним материалом. */
+  /** A set of independent thick segments with one material. */
   private fatSegments(
     spans: readonly (readonly [THREE.Vector3, THREE.Vector3])[],
     color: number,
@@ -3356,7 +3370,7 @@ export class Viewport {
     return line;
   }
 
-  /** Обновляет видимые куски линии после поворота камеры. */
+  /** Updates the line's visible pieces after a camera rotation. */
   private setLineSegments(
     line: LineSegments2,
     spans: readonly (readonly [Vec, Vec])[],
@@ -3605,8 +3619,8 @@ export class Viewport {
       placeAnchored(element);
     }
 
-    // Ось, смотрящая в зрителя, вырождается в точку: её буква оказалась бы посреди
-    // фигуры и читалась бы как подпись к тому, что под ней. В таком виде её не ставят.
+    // An axis pointing at the viewer degenerates to a point: its letter would land in the middle
+    // of the figure and read as a label for whatever is under it. In such a view it is not placed.
     const gaze = this.camera.getWorldDirection(new THREE.Vector3());
     const headOn = new Set(
       (['x', 'y', 'z'] as const).filter((_, index) => Math.abs(gaze.getComponent(index)) > 0.97),
@@ -3619,8 +3633,8 @@ export class Viewport {
         continue;
       }
       element.style.visibility = '';
-      // Буква оси разводится теми же смещениями, что и подпись точки: на конце оси
-      // может стоять вершина или центр основания, и садиться прямо на них нельзя.
+      // The axis letter is offset by the same shifts as a point's label: an axis end
+      // may hold a vertex or a base centre, and it must not sit right on them.
       const placed = tryPlace(element, candidates);
       if (placed) occupied.push(placed);
       else element.style.visibility = 'hidden';
@@ -3628,11 +3642,11 @@ export class Viewport {
   }
 
   /**
-   * Насколько продлевать отрезок за концы: до края сцены, но не бесконечно —
-   * иначе пунктир уводит камеру и мешает смотреть на саму фигуру. И в любом случае —
-   * до точек, которые на этой прямой стоят: след секущей плоскости строится как раз за
-   * концом, и пунктир, не дошедший до него, говорит, что точка лежит не на прямой
-   * (`standingReach`).
+   * How far to extend a segment beyond its ends: to the edge of the scene, but not infinitely —
+   * otherwise the dotted line drags the camera away and gets in the way of looking at the figure
+   * itself. And in any case — up to the points that stand on this line: the cutting plane's trace
+   * is built just beyond the end, and a dotted line that stops short of it says the point does not
+   * lie on the line (`standingReach`).
    */
   private extensionSpan(from: THREE.Vector3, to: THREE.Vector3): number {
     const length = to.distanceTo(from);
@@ -3663,12 +3677,12 @@ export class Viewport {
     return [from.clone().sub(step), to.clone().add(step)];
   }
 
-  /** Невидимый цилиндр вокруг отрезка — чтобы по ребру можно было щёлкнуть мышью. */
+  /** An invisible cylinder around a segment — so that the edge can be clicked with the mouse. */
   private segmentPicker(from: THREE.Vector3, to: THREE.Vector3, segment: RenderSegment): THREE.Mesh {
     const direction = to.clone().sub(from);
     const length = Math.max(direction.length(), 1e-4);
-    // Отрезок теперь полноценная мишень для щелчка, а не только способ выбрать ребро
-    // в условии задачи: тонкий цилиндр в 3 пикселя мышью не поймать, а пальцем тем более.
+    // A segment is now a full click target, not just a way to pick an edge
+    // in the task statement: a thin 3-pixel cylinder is hard to catch with a mouse, and with a finger even more so.
     const radius = Math.max(this.unit * 0.035, 0.035);
     const mesh = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, length, 8, 1, true),
@@ -3687,7 +3701,7 @@ export class Viewport {
     return mesh;
   }
 
-  /** Тонкая цель вдоль стороны сечения — та же, что у линии, и с тем же приоритетом. */
+  /** A thin target along a section side — the same as for a line, and with the same priority. */
   private sectionPicker(from: THREE.Vector3, to: THREE.Vector3, id: string): THREE.Mesh {
     const direction = to.clone().sub(from);
     const length = Math.max(direction.length(), 1e-4);
@@ -3718,7 +3732,7 @@ export class Viewport {
     return mesh;
   }
 
-  // ───────────────────────────── взаимодействие ─────────────────────────────
+  // ───────────────────────────── interaction ─────────────────────────────
 
   private handlePointerDown = (event: PointerEvent): void => {
     this.invalidate();
@@ -3729,7 +3743,7 @@ export class Viewport {
     this.hoverPending = null;
     this.notePointerKind(event);
     this.cancelLongPress();
-    // Прошлое подавление относилось к прошлому нажатию: новое начинает счёт заново.
+    // The previous suppression belonged to the previous press: a new one starts the count afresh.
     this.suppressNextContextMenu = false;
     // A secondary click belongs to the context menu and must never also become a tap.
     if (event.button !== 0) {
@@ -3739,26 +3753,26 @@ export class Viewport {
       }
       return;
     }
-    // Прошлый отказ объяснён и больше не актуален: следующее нажатие начинает всё заново.
+    // The previous refusal has been explained and is no longer relevant: the next press starts afresh.
     this.setDragStatus(null);
-    // Перетаскивание перехватывает нажатие раньше орбиты, но только на самой точке:
-    // с любого другого места сцена по-прежнему вращается.
+    // A drag intercepts the press before the orbit, but only on the point itself:
+    // from any other place the scene still rotates.
     if (this.dragEnabled && event.button === 0 && this.startDrag(event)) return;
     this.pointerDown = beginGesture(event, null);
     this.armLongPress(event);
   };
 
   /**
-   * Долгое нажатие пальцем — правая кнопка интерактивной доски.
+   * A long press by a finger is the right button of an interactive board.
    *
-   * Мышь сюда не попадает: правый щелчок у неё уже есть, и задержанная левая кнопка не
-   * должна вдруг начать означать меню. Жест не заводится и там, где нажатие уже забрал
-   * перенос точки: до этой строки он не доходит.
+   * A mouse does not get here: it already has a right click, and a held left button
+   * must not suddenly start to mean a menu. The gesture is not started either where the press has
+   * already been taken by a point drag: it does not reach this line.
    */
   private armLongPress(event: PointerEvent): void {
     if (event.pointerType === 'mouse') return;
-    // Второй палец на стекле — это уже щипок: меню не вырастает ни из него, ни из
-    // первого пальца, который его дождался.
+    // A second finger on the glass is already a pinch: the menu grows neither from it nor from
+    // the first finger that waited for it.
     if (!event.isPrimary) return;
     const { clientX, clientY, pointerType } = event;
     this.longPress = {
@@ -3769,8 +3783,8 @@ export class Viewport {
       pointerId: event.pointerId,
       x: clientX,
       y: clientY,
-      // Порог тот же, за которым нажатие превращается в поворот сцены: одно число на
-      // оба исхода, иначе между ними остался бы промежуток без всякого смысла.
+      // The threshold is the same one past which a press turns into a scene rotation: one number
+      // for both outcomes, otherwise a gap with no meaning would remain between them.
       slop: gestureSlop(pointerType, 'drag'),
     };
   }
@@ -3783,11 +3797,11 @@ export class Viewport {
 
   private openLongPressMenu(clientX: number, clientY: number, pointerType: string): void {
     this.longPress = null;
-    // То же касание не должно стать ещё и тапом: на нажатие уже ответили меню. У правой
-    // кнопки это решает `secondaryPointer`, у пальца — снятый жест щелчка.
+    // The same touch must not also become a tap: the press has already been answered with a menu.
+    // For the right button this is decided by `secondaryPointer`, for a finger — by the click gesture removed.
     this.pointerDown = null;
-    // На своё долгое нажатие браузер отвечает ещё и событием `contextmenu`. Меню на одно
-    // нажатие — одно, поэтому следующее такое событие пропускается.
+    // For its long press the browser also answers with a `contextmenu` event. There is one menu per
+    // press, so the next such event is skipped.
     this.suppressNextContextMenu = true;
     const target = this.menuTargetAt({ clientX, clientY, pointerType });
     this.callbacks.onContextObject(target.selection, target.hit, clientX, clientY);
@@ -3825,7 +3839,7 @@ export class Viewport {
       return;
     }
     if (this.callbacks.allowPracticePick && !this.callbacks.allowPracticePick(hit)) { this.callbacks.onPracticeMiss?.(); return; }
-    // Касание не даёт наведения, поэтому щелчок по точке сам показывает её координаты.
+    // A touch gives no hover, so a click on a point itself shows its coordinates.
     const additive = event.ctrlKey || event.metaKey;
     if (hit.kind === 'point') this.focusPoint(hit.id);
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id, additive);
@@ -3868,11 +3882,11 @@ export class Viewport {
   };
 
   /**
-   * Что за объект под этой точкой экрана и где именно на нём — одним разбором.
+   * What object is under this screen point and where exactly on it — one resolution.
    *
-   * Правый щелчок, долгое нажатие пальцем и клавиша Menu открывают одно и то же меню,
-   * поэтому и попадание им считает одна функция: разойтись они не могут. Радиус выбора
-   * берётся по виду указателя — палец целится грубее мыши.
+   * A right click, a finger long press and the Menu key open the same menu, so the hit is
+   * computed for them by one function: they cannot diverge. The pick radius is taken by the
+   * pointer kind — a finger aims more coarsely than a mouse.
    */
   private menuTargetAt(
     sample: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
@@ -3915,7 +3929,7 @@ export class Viewport {
     return { selection, hit: place };
   }
 
-  /** Ореол «за это можно взяться» рисуется под тот указатель, которым сейчас работают. */
+  /** The «can be grabbed» halo is drawn for the pointer that is being used now. */
   private notePointerKind(event: PointerEvent): void {
     const coarse = event.pointerType !== 'mouse';
     if (this.coarse === coarse) return;
@@ -3926,7 +3940,7 @@ export class Viewport {
 
   private handlePointerMove = (event: PointerEvent): void => {
     this.notePointerKind(event);
-    // Палец сошёл с места — это уже поворот сцены, и меню из него не вырастет.
+    // The finger moved away — that is already a scene rotation, and no menu grows from it.
     if (this.longPress && this.longPress.pointerId === event.pointerId) {
       const drift = Math.hypot(event.clientX - this.longPress.x, event.clientY - this.longPress.y);
       if (drift > this.longPress.slop) this.cancelLongPress();
@@ -3973,8 +3987,8 @@ export class Viewport {
     const grabbable = id !== null && this.dragEnabled && this.draggable.has(id);
     this.renderer.domElement.style.cursor = grabbable ? 'grab' : hit ? 'pointer' : 'default';
     this.focusPoint(id);
-    // Каждый кадр попадает ровно в один вид — грань, ребро или точку, — поэтому
-    // подсветка отрезка и грани гасится, если куратор навёлся на что-то другое.
+    // Each frame lands on exactly one kind — a face, an edge or a point — so
+    // the highlight of a segment and of a face is cleared if the cursor moved to something else.
     this.focusSegment(hit?.kind === 'segment' ? hit.segmentId : null);
     this.focusSection(hit?.kind === 'section' ? hit.id : null);
     this.focusFace(hit?.kind === 'face' ? faceKey(hit.pointIds) : null);
@@ -3985,8 +3999,8 @@ export class Viewport {
   }
 
   /**
-   * Призрак того, что появится по щелчку: точка на своём месте — уже с учётом привязки —
-   * и, если отрезок начат, пунктир до неё. Место считает та же функция, что и щелчок.
+   * A ghost of what will appear on a click: the point in its place — already with snapping taken
+   * into account — and, if a segment is started, a dotted line to it. The place is computed by the same function as the click.
    */
   private updatePreview(hit: ReturnType<Viewport['pick']>, bodyPreview: BodyPreview | null): void {
     if (!this.previewEnabled) {
@@ -4035,7 +4049,7 @@ export class Viewport {
     mesh.renderOrder = 12;
     this.previewGroup.add(mesh);
 
-    // Подпись говорит не только где, но и что получится: «середина AB», «центр ABCD».
+    // The label says not only where but what will result: «midpoint of AB», «centre of ABCD».
     if (preview?.label) {
       const offset = target.clone().sub(this.sceneCentre);
       if (offset.lengthSq() < 1e-9) offset.set(0, 0, 1);
@@ -4049,7 +4063,7 @@ export class Viewport {
     }
   }
 
-  /** Точка, о которой сейчас идёт речь: под курсором, под пальцем или в переносе. */
+  /** The point being talked about now: under the cursor, under a finger or in a drag. */
   private focusPoint(id: string | null): void {
     if (id === this.hoveredId) return;
     this.hoveredId = id;
@@ -4101,8 +4115,8 @@ export class Viewport {
     this.focusSection(null);
     this.focusFace(null);
     this.focusBodySurface(null);
-    // Палец «уходит» с экрана сразу после касания, а прочитать координаты нужно уже
-    // после того, как точку отпустили. Поэтому гасим показ координат только для мыши.
+    // A finger «leaves» the screen right after the touch, yet the coordinates must be read
+    // only after the point has been released. So the coordinate display is cleared only for a mouse.
     if (event.pointerType === 'mouse') this.focusPoint(null);
   };
 
@@ -4117,11 +4131,11 @@ export class Viewport {
   };
 
   /**
-   * Клавиши, принадлежащие самому чертежу.
+   * The keys that belong to the drawing itself.
    *
-   * Escape отменяет начатый перенос — путь у доски дублируется кнопкой «Отменить».
-   * Клавиша Menu и Shift+F10 открывают меню выделенного объекта: то же меню, что у
-   * правого щелчка и у долгого нажатия, — иначе без мыши к нему хода нет вовсе.
+   * Escape cancels a begun drag — on the board the path is duplicated by the «Отменить» (Cancel) button.
+   * The Menu key and Shift+F10 open the menu of the selected object: the same menu as the
+   * right click and the long press — otherwise there is no way to it without a mouse.
    */
   private handleKeyDown = (event: KeyboardEvent): void => {
     if (!this.looping) return;
@@ -4131,20 +4145,20 @@ export class Viewport {
       return;
     }
     if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
-    // Набор координаты клавиши забирает себе: меню объекта не перебивает ввод.
+    // Coordinate entry takes the keys for itself: the object menu does not interrupt typing.
     if (typingInto(event.target)) return;
     event.preventDefault();
     this.openMenuForSelection();
   };
 
   /**
-   * Меню выделенного объекта, открытое с клавиатуры.
+   * The menu of the selected object, opened from the keyboard.
    *
-   * Место — у самого объекта: меню в углу холста не сказало бы, о чём оно. Экранная
-   * точка считается той же проекцией, по которой раскладываются подписи вершин. Если
-   * ничего не выделено, меню говорит о самом чертеже и встаёт посередине холста; там же
-   * оно встаёт, когда выделенное ушло за кадр. Точки нажатия у клавиатуры нет, поэтому
-   * пунктов «здесь» в таком меню нет тоже — ровно как в инспекторе.
+   * The place is right at the object: a menu in a corner of the canvas would not say what it is
+   * about. The screen point is computed by the same projection by which vertex labels are laid out.
+   * If nothing is selected, the menu speaks of the drawing itself and stands in the middle of the
+   * canvas; it stands there too when the selection has gone out of frame. A keyboard has no press
+   * point, so there are no «here» items in such a menu either — exactly as in the inspector.
    */
   private openMenuForSelection(): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -4156,8 +4170,8 @@ export class Viewport {
       return;
     }
     const at = this.toScreen(anchor);
-    // Небольшой отступ от объекта: угол меню, поставленный ровно на него, накрыл бы
-    // его подсветку — а именно она и говорит, о чём меню.
+    // A small offset from the object: a menu corner placed exactly on it would cover
+    // its highlight — and that is what says what the menu is about.
     this.callbacks.onContextObject(
       primary,
       null,
@@ -4171,7 +4185,7 @@ export class Viewport {
     return this.figure.segments.filter((segment) => polyhedronOfEdgeId(segment.id) === id);
   }
 
-  /** Точка чертежа, о которой объект: по ней меню находит своё место на экране. */
+  /** The drawing point the object is about: the menu finds its place on screen from it. */
   private anchorOf(selection: SceneObjectSelection): THREE.Vector3 | null {
     switch (selection.kind) {
       case 'point': {
@@ -4221,14 +4235,14 @@ export class Viewport {
     }
   }
 
-  // ────────────────────────────── перетаскивание ──────────────────────────────
+  // ────────────────────────────── dragging ──────────────────────────────
 
   /**
-   * Нажатие пришлось на перетаскиваемую точку? Тогда захватываем указатель и глушим орбиту.
+   * Did the press land on a draggable point? Then we capture the pointer and silence the orbit.
    *
-   * Жест не начинается, пока луч не лёг на поверхность сноса: раньше в этом случае
-   * захват брался с нулевым смещением, и первый же принятый кадр телепортировал точку
-   * туда, куда попал луч.
+   * The gesture does not start until the ray has lain on the drag surface: previously in this
+   * case the grab was taken with zero offset, and the first accepted frame teleported the point
+   * to where the ray had hit.
    */
   private startDrag(event: PointerEvent): boolean {
     const hit = this.pick(event, ['point']);
@@ -4275,18 +4289,18 @@ export class Viewport {
     this.controls.enabled = false;
     this.renderer.domElement.setPointerCapture(event.pointerId);
     this.renderer.domElement.style.cursor = 'grabbing';
-    // Во время переноса координаты видно в углу сцены — это и есть обратная связь на доске.
+    // During a drag the coordinates show in a corner of the scene — that is the feedback on the board.
     this.focusPoint(hit.id);
     this.setDragStatus(null);
     return true;
   }
 
   /**
-   * Кадр переноса.
+   * A drag frame.
    *
-   * Плоскость сноса и радиус сцены взяты один раз, на захвате. Пересчитывать их по
-   * текущему положению точки нельзя: плоскость гналась бы за точкой, которую сама же
-   * и ведёт, и разгоняла бы её — так и получались скачки на тысячи единиц.
+   * The drag plane and the scene radius are taken once, at the grab. They must not be recomputed
+   * from the point's current position: the plane would chase the point it itself leads,
+   * and accelerate it — that is how jumps of thousands of units came about.
    */
   private moveDrag(event: PointerEvent): void {
     const drag = this.drag;
@@ -4301,7 +4315,7 @@ export class Viewport {
     }
 
     const target = drag.startPosition.clone().add(at.sub(drag.grab));
-    // По высоте точка ходит строго вверх и вниз: x и y остаются прежними.
+    // In height the point moves strictly up and down: x and y stay as they were.
     if (drag.constraint.kind === 'space' && drag.vertical) {
       target.x = drag.startPosition.x;
       target.y = drag.startPosition.y;
@@ -4331,8 +4345,8 @@ export class Viewport {
   }
 
   /**
-   * Кадр отвергнут: точку не двигаем и меряем следующий кадр от последнего принятого
-   * состояния. Молча замирать нельзя — на доске это выглядит как зависшая программа.
+   * The frame is rejected: we do not move the point and measure the next frame from the last accepted
+   * state. Freezing silently is not allowed — on a board it looks like a hung program.
    */
   private freezeDrag(reason: DragFreezeReason): void {
     const drag = this.drag;
@@ -4355,7 +4369,7 @@ export class Viewport {
     if (drag.moved) this.callbacks.onDragEnd();
   }
 
-  /** Жест оборван: точка возвращается на место, а не остаётся там, где её застали. */
+  /** The gesture is interrupted: the point returns to its place rather than staying where it was caught. */
   private cancelDrag(): void {
     const drag = this.drag;
     if (!drag) return;
@@ -4372,7 +4386,7 @@ export class Viewport {
     if (this.renderer.domElement.hasPointerCapture(drag.gesture.pointerId)) {
       this.renderer.domElement.releasePointerCapture(drag.gesture.pointerId);
     }
-    // Кадр камеры откладывался, пока шёл жест: теперь можно подогнать.
+    // The camera frame was deferred while the gesture ran: now it can be fitted.
     if (this.pendingRefit) {
       this.pendingRefit = false;
       this.resetView();
@@ -4380,15 +4394,15 @@ export class Viewport {
   }
 
   /**
-   * Shift на время меняет выбранное направление переноса на противоположное.
-   * Читается один раз, на нажатии: сменить поверхность сноса посреди жеста — значит
-   * заново взять захват в кадре, который жест уже сдвинул.
+   * Shift temporarily swaps the chosen drag direction for the opposite one.
+   * It is read once, at the press: changing the drag surface mid-gesture means
+   * taking the grab anew in a frame the gesture has already shifted.
    */
   private verticalDrag(shift: boolean): boolean {
     return (this.dragAxis === 'vertical') !== shift;
   }
 
-  /** Поверхность сноса в виде плоскости: по ней и ведём луч мыши. */
+  /** The drag surface as a plane: the mouse ray is led along it. */
   private dragPlane(constraint: DragConstraint, position: THREE.Vector3, vertical: boolean): THREE.Plane {
     if (constraint.kind === 'plane') {
       const normal = new THREE.Vector3(...constraint.normal).normalize();
@@ -4398,8 +4412,8 @@ export class Viewport {
     if (constraint.kind === 'line') {
       const from = new THREE.Vector3(...constraint.from);
       const direction = new THREE.Vector3(...constraint.to).sub(from).normalize();
-      // Плоскость, содержащая прямую и развёрнутая к камере: ведём по ней, а на саму
-      // прямую точку спроецирует уже модель.
+      // A plane containing the line and turned toward the camera: we lead along it, and the
+      // model projects the point onto the line itself.
       const toCamera = this.towardEye(from);
       const normal = toCamera.addScaledVector(direction, -toCamera.dot(direction));
       if (normal.lengthSq() < 1e-12) normal.set(0, 0, 1);
@@ -4407,7 +4421,7 @@ export class Viewport {
     }
 
     if (vertical) {
-      // Вертикаль: плоскость через точку, повёрнутая к камере, но стоящая отвесно.
+      // The vertical: a plane through the point, turned toward the camera but standing upright.
       const toCamera = this.towardEye(position);
       toCamera.z = 0;
       if (toCamera.lengthSq() < 1e-12) toCamera.set(0, -1, 0);
@@ -4417,9 +4431,9 @@ export class Viewport {
   }
 
   /**
-   * Точка пересечения луча мыши с плоскостью.
-   * Скользящий луч (вид сверху при сносе по вертикали) отбрасываем: он уводит точку
-   * на километры от одного пикселя дрожания.
+   * The point where the mouse ray meets the plane.
+   * A grazing ray (a top view when dragging vertically) is discarded: it carries the point
+   * away by kilometres from one pixel of jitter.
    */
   private rayOnPlane(plane: THREE.Plane): THREE.Vector3 | null {
     if (Math.abs(this.raycaster.ray.direction.dot(plane.normal)) < 0.12) return null;
@@ -4470,7 +4484,7 @@ export class Viewport {
     return middle;
   }
 
-  /** Наводим луч по положению указателя. */
+  /** Aim the ray by the pointer position. */
   private aim(event: Pick<PointerEvent, 'clientX' | 'clientY'>): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set(
@@ -4491,25 +4505,25 @@ export class Viewport {
     | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
     | { kind: 'body'; id: string; at: [number, number, number] }
     | null {
-    // Пока фигура раскрыта, на экране её преобразованная копия, а пикеры остались
-    // от сложенной. Щёлкать по ним нельзя: попадёшь не туда, куда целился.
+    // While the figure is unfolded, its transformed copy is on screen, and the pickers remain
+    // from the folded one. They cannot be clicked: you would hit not where you aimed.
     if (this.fold) return null;
 
     this.aim(event);
     const rays = this.raycaster.intersectObjects(this.pickGroup.children, false);
-    // Заливка снята — поверхность ушла с чертежа и перестала быть областью щелчка:
-    // за ней становятся доступны линии и точки, а сама она больше не принимает точку.
+    // The fill is off — the surface has left the drawing and stopped being a click area:
+    // lines and points become reachable behind it, and it no longer accepts a point itself.
     const hits = rays.filter((hit) => {
       const kind = hit.object.userData.kind as PickKind;
       if (!kinds.includes(kind)) return false;
-      // «Заливка поверхностей» снимает с чертежа поверхность тела, а не сечение: оно
-      // нарисовано в обоих случаях и потому в обоих остаётся целью (D-073).
+      // «Surface fill» removes the body's surface from the drawing, not the section: it is
+      // drawn in both cases and therefore remains a target in both (D-073).
       if (kind === 'section') return true;
       return this.flags.faces || !filledArea(kind);
     });
 
-    // Точку ищем по экрану: её зона не должна сжиматься вместе с отдалением фигуры.
-    // Остальное разбирает рейкаст — у ребра и грани есть настоящая протяжённость.
+    // A point is searched on screen: its zone must not shrink as the figure recedes.
+    // The rest is resolved by the raycast — an edge and a face have real extent.
     if (kinds.includes('point')) {
       const id = this.pickPointOnScreen(event, rays);
       if (id !== null) return { kind: 'point', id };
@@ -4525,9 +4539,9 @@ export class Viewport {
       ? pickCircleOnScreen(this.figure.circles, [event.clientX, event.clientY], onScreen, pickRadiusPx(event.pointerType))
       : null;
 
-    // Сначала тонкие цели, в порядке видов и на любой глубине: их место на экране —
-    // это нарисованная линия, и щелчок по ней однозначен, даже если линия проходит
-    // внутри тела или за гранью.
+    // First the thin targets, in kind order and at any depth: their place on the screen
+    // is a drawn line, and a click on it is unambiguous even if the line passes
+    // inside the body or behind a face.
     for (const kind of kinds) {
       if (kind === 'body') {
         const outline = this.pickBodyOutline(event);
@@ -4538,8 +4552,8 @@ export class Viewport {
         continue;
       }
       if (kind === 'section') {
-        // Контур сечения — тонкая цель с приоритетом линии; его заливка соревнуется
-        // глубиной ниже, вместе с гранями и телами.
+        // The section outline is a thin target with line priority; its fill competes
+        // by depth below, together with the faces and the bodies.
         const outline = hits.find((h) => h.object.userData.kind === 'section' && h.object.userData.area !== true);
         if (outline) {
           return {
@@ -4611,12 +4625,12 @@ export class Viewport {
   }
 
   /**
-   * Очерк круглого тела под указателем.
+   * The outline of a round body under the pointer.
    *
-   * Очерк — линия, а не поверхность: у него нет протяжённости, в которую попал бы луч,
-   * поэтому он ищется по экрану тем же радиусом, что и точка, — 10 px мыши, 20 px пальцу.
-   * Ищется по тем самым кускам, которые сейчас нарисованы: и по сплошным, и по штриховым,
-   * потому что штриховая линия на чертеже есть (D-073).
+   * The outline is a line, not a surface: it has no extent for a ray to hit, so it is
+   * searched on screen with the same radius as a point — 10 px for a mouse, 20 px for a finger.
+   * It is searched over the very pieces that are drawn now: both solid and dashed ones,
+   * because a dashed line exists on the drawing (D-073).
    */
   private pickBodyOutline(
     event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
@@ -4625,8 +4639,8 @@ export class Viewport {
     const at: [number, number] = [event.clientX - rect.left, event.clientY - rect.top];
     const radius = pickRadiusPx(event.pointerType);
     const view = this.view();
-    // Кусков очерка — сотни, и каждое движение мыши пересчитывает их заново. Поэтому
-    // размеры холста берутся один раз, а не через `toScreen` на каждый конец.
+    // There are hundreds of outline pieces, and every mouse move recomputes them. So
+    // the canvas size is taken once, not through `toScreen` for every end.
     const onScreen = (point: Vec): [number, number] | null => {
       const projected = new THREE.Vector3(...point).project(view);
       if (projected.z > 1) return null;
@@ -4657,20 +4671,20 @@ export class Viewport {
     return best ? { kind: 'body', id: best.id, at: best.at } : null;
   }
 
-  /** Сколько мира занимает экранный радиус на удалении этой точки. */
+  /** How much world a screen radius takes at the distance of this point. */
   private screenRadiusInWorld(at: THREE.Vector3, pixels: number): number {
     return pixels * this.worldPerPixel(at, 1, this.height);
   }
 
   /**
-   * Точка под указателем по экранному расстоянию.
+   * The point under the pointer by screen distance.
    *
-   * Закрытость определяется тем же рейкастом: если ближайшая заливка — грань или
-   * поверхность круглого тела — лежит между зрителем и точкой, точка закрыта и уступает
-   * открытым. Полностью её при этом не убираем — иначе в каркасном виде и на просвет
-   * вершину было бы не взять вовсе. Заливки считаются все, а не только те виды, которые
-   * ловит текущий режим: в «Перенести точку» луч разбирает одни точки, но ближняя
-   * вершина куба всё равно должна выигрывать у дальней.
+   * Occlusion is determined by the same raycast: if the nearest fill — a face or the surface
+   * of a round body — lies between the viewer and the point, the point is hidden and yields to
+   * the open ones. We do not remove it entirely though — otherwise in the wireframe view and
+   * see-through one could not pick a vertex at all. All fills are counted, not only the kinds
+   * the current mode catches: in «Перенести точку» the ray resolves points alone, but the near
+   * vertex of a cube must still win over the far one.
    */
   private pickPointOnScreen(
     event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
@@ -4687,7 +4701,7 @@ export class Viewport {
     for (const point of this.figure.points) {
       const position = new THREE.Vector3(...point.xyz);
       const screen = this.toScreen(position, view);
-      // За спиной камеры и вне кадра точек не выбираем: там нет и зоны попадания.
+      // Behind the camera and outside the frame no points are picked: there is no hit zone there either.
       if (!screen) continue;
       const x = screen.x - rect.left;
       const y = screen.y - rect.top;
@@ -4707,11 +4721,11 @@ export class Viewport {
   }
 
   /**
-   * Куда точка чертежа попадает на экране, в координатах окна.
+   * Where a drawing point lands on screen, in window coordinates.
    *
-   * Один перевод на всех: по нему выбирается вершина под пальцем и по нему же меню,
-   * открытое с клавиатуры, находит выделенный объект. Позади камеры экранного места
-   * нет — там `null`, а не бессмысленная точка на противоположной стороне кадра.
+   * One conversion for everyone: it picks the vertex under a finger and it is also how the
+   * keyboard-opened menu finds the selected object. Behind the camera there is no screen
+   * place — there `null`, not a meaningless point on the opposite side of the frame.
    *
    * A caller converting many points passes the camera it took from `view()` once.
    */
@@ -4725,7 +4739,7 @@ export class Viewport {
     };
   }
 
-  // ─────────────────────────────── служебное ───────────────────────────────
+  // ─────────────────────────────── utility ───────────────────────────────
 
   private get width(): number {
     return Math.max(this.container.clientWidth, 1);
@@ -4815,8 +4829,8 @@ export class Viewport {
     const width = this.width;
     const height = this.height;
     const previousAspect = this.camera.aspect;
-    // updateStyle оставляем включённым: иначе canvas растягивается до размера
-    // в физических пикселях и ломает раскладку колонок.
+    // updateStyle is left on: otherwise the canvas stretches to the size
+    // in physical pixels and breaks the column layout.
     this.renderer.setSize(width, height);
     this.labelRenderer.setSize(width, height);
     this.camera.aspect = width / height;
@@ -4884,7 +4898,7 @@ export class Viewport {
     this.labelsDirty = true;
   };
 
-  /** Очистка группы с освобождением геометрий, материалов и DOM-подписей. */
+  /** Clearing a group with release of geometries, materials and DOM labels. */
   private clear(group: THREE.Group): void {
     for (const child of [...group.children]) {
       group.remove(child);
@@ -4976,8 +4990,8 @@ export class Viewport {
     if (this.labelsDirty) this.needsRender = true;
     if (!this.needsRender) return;
     this.needsRender = false;
-    // Штриховка зависит от того, откуда смотрят, поэтому проверяется каждый кадр —
-    // но сам пересчёт идёт, только если камера сдвинулась.
+    // Dashing depends on where one looks from, so it is checked every frame —
+    // but the recomputation itself runs only if the camera has moved.
     if (this.flags.dashed) this.applyDashed();
     else this.followOutlines();
     if (this.fold) this.hideFoldBodies();
@@ -5000,9 +5014,9 @@ export class Viewport {
   };
 }
 
-// ───────────────────────────── вспомогательные ─────────────────────────────
+// ───────────────────────────── helpers ─────────────────────────────
 
-/** Ось тела: от чего к чему оно тянется. У шара оси нет, и в кадр он входит радиусом. */
+/** A body's axis: from what to what it extends. A sphere has no axis, and it enters the frame by its radius. */
 function solidAxis(solid: RenderSolid): { from: Vec; to: Vec } | null {
   if (solid.kind === 'sphere') return null;
   return solid.kind === 'cylinder'
@@ -5010,7 +5024,7 @@ function solidAxis(solid: RenderSolid): { from: Vec; to: Vec } | null {
     : { from: solid.base, to: solid.apex };
 }
 
-/** Точки, которых хватает, чтобы тело целиком попало в кадр. */
+/** The points sufficient for a body to fit the frame entirely. */
 function solidExtent(solid: RenderSolid): Vec[] {
   const r = solid.radius;
   if (solid.kind === 'sphere') {
@@ -5025,8 +5039,8 @@ function solidExtent(solid: RenderSolid): Vec[] {
 }
 
 /**
- * Полупрозрачное тело. Прозрачность здесь не оформление, а условие задачи: шар,
- * вписанный в куб, должен быть виден вместе с кубом, а не вместо него.
+ * A translucent body. Transparency here is not decoration but a condition of the task: a sphere
+ * inscribed in a cube must be visible together with the cube, not instead of it.
  */
 function solidMesh(solid: RenderSolid): THREE.Mesh | null {
   const material = new THREE.MeshStandardMaterial({
@@ -5050,14 +5064,14 @@ function solidMesh(solid: RenderSolid): THREE.Mesh | null {
   const height = direction.length();
   if (height < 1e-9 || solid.radius <= 0) return null;
 
-  // Основания входят в тело, а не только его бок: без них цилиндр при взгляде вдоль оси
-  // выглядел кольцом с дырой посередине, сквозь которую видно фон.
+  // The bases belong to the body, not only its side: without them a cylinder viewed along its axis
+  // looked like a ring with a hole in the middle through which the background shows.
   const geometry = solid.kind === 'cylinder'
     ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, false)
     : new THREE.ConeGeometry(solid.radius, height, 64, 1, false);
   const mesh = new THREE.Mesh(geometry, material);
-  // Оба тела three.js строит вдоль оси Y от середины: поворачиваем ось на место
-  // и ставим середину между концами.
+  // Three.js builds both bodies along the Y axis from the middle: we turn the axis into place
+  // and put the middle between the ends.
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
   mesh.position.set(...axis.from).addScaledVector(direction, 0.5);
   return mesh;
@@ -5122,12 +5136,12 @@ function toTriple(v: THREE.Vector3): [number, number, number] {
   return [v.x, v.y, v.z];
 }
 
-/** Ключ грани по вершинам — им же помечен пикер грани в userData. */
+/** A face's key by its vertices — the face's picker in userData is marked with it too. */
 function faceKey(ids: readonly string[]): string {
   return ids.join('|');
 }
 
-/** Треугольный веер по контуру выпуклого многоугольника. */
+/** A triangular fan over the contour of a convex polygon. */
 function fanGeometry(corners: readonly Vec[]): THREE.BufferGeometry {
   const positions: number[] = [];
   for (let i = 1; i + 1 < corners.length; i += 1) {

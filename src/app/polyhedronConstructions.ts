@@ -1,3 +1,5 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 /**
  * Building a polyhedron on chosen points: the one planner behind the button, the several-object
  * request and the reducer (D-072).
@@ -19,14 +21,14 @@ export const MOST_POLYHEDRON_POINTS = 40;
 export const LEAST_POLYHEDRON_POINTS = 4;
 
 /**
- * «5 точек (нужно не меньше 4)» — how far the open-ended request has come. The noun follows
+ * “5 points (at least 4 needed)” — how far the open-ended request has come. The noun follows
  * the number the way Russian does: одна точка, две точки, пять точек.
  */
 export function pointsProgress(named: number, atLeast: number): string {
   const lastTwo = named % 100;
   const last = named % 10;
-  const noun = lastTwo >= 11 && lastTwo <= 14 ? 'точек' : last === 1 ? 'точка' : last >= 2 && last <= 4 ? 'точки' : 'точек';
-  return `${named} ${noun} (нужно не меньше ${atLeast})`;
+  const noun = appLocale() === 'en' ? (named === 1 ? tr('точка') : tr('точек')) : lastTwo >= 11 && lastTwo <= 14 ? tr("точек") : last === 1 ? tr("точка") : last >= 2 && last <= 4 ? tr("точки") : tr("точек");
+  return tr("{{0}} {{1}} (нужно не меньше {{2}})", [named, noun, atLeast]);
 }
 
 export type PolyhedronPlan =
@@ -48,16 +50,16 @@ export function planPolyhedron(
   refs: readonly string[],
 ): PolyhedronPlan {
   if (refs.length < LEAST_POLYHEDRON_POINTS) {
-    return { ok: false, reason: 'Для многогранника нужно не меньше четырёх точек' };
+    return { ok: false, reason: tr("Для многогранника нужно не меньше четырёх точек") };
   }
   if (refs.length > MOST_POLYHEDRON_POINTS) {
-    return { ok: false, reason: `Многогранник строится не больше чем на ${MOST_POLYHEDRON_POINTS} точках` };
+    return { ok: false, reason: tr("Многогранник строится не больше чем на {{0}} точках", [MOST_POLYHEDRON_POINTS]) };
   }
   if (new Set(refs).size !== refs.length) {
-    return { ok: false, reason: 'Каждая точка называется один раз' };
+    return { ok: false, reason: tr("Каждая точка называется один раз") };
   }
   const missing = refs.find((ref) => !scene.points.some((point) => point.id === ref));
-  if (missing !== undefined) return { ok: false, reason: 'Одной из точек в сцене больше нет' };
+  if (missing !== undefined) return { ok: false, reason: tr("Одной из точек в сцене больше нет") };
 
   const existing = polyhedronOnPoints(scene, refs) !== null;
   const trial = existing ? scene : withPolyhedron(scene, refs);

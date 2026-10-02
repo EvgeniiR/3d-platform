@@ -23,7 +23,7 @@ const CASES = librarySolutions();
 
 /**
  * A step that draws a planar figure — a lemma of the planar ratio engine, the textbook's
- * «выносной чертёж» — is looked at across that figure's plane in any kind of task: every
+ * “auxiliary drawing” — is looked at across that figure's plane in any kind of task: every
  * point its cues name lies in the plane the view shows in true shape.
  */
 function drawsItsPlane(step: { view?: StepView; cues: Cue[] }): boolean {
@@ -135,14 +135,25 @@ describe('the viewpoint of a solution step', () => {
           default: expect(aim, `${where}: a plane faces the camera from anywhere`).toBeUndefined();
         }
         if (expected?.along) {
-          // A trace-method step stands on the face whose trace it draws, or on the diagonal section it draws in.
-          const face = method === 'traces' && !parallel(view.direction, expected.along)
+          const given = input.planes?.plane;
+          const planeTask = ['triangle-area', 'section', 'section-kind', 'construct-section'].includes(task.kind);
+          const targetOrigin = typeof given === 'object' ? given.plane.point
+            : task.kind === 'triangle-area' ? slots.tri[0].position
+              : ['section', 'section-kind', 'construct-section'].includes(task.kind) ? slots.plane[0]?.position : undefined;
+          // Trace steps carry completed section sides as context beside their own face.
+          // Only a declared angle or polygon promises a complete figure in true shape.
+          const figures = step.cues.filter(cue => cue.kind !== 'segment' && cue.kind !== 'vector');
+          const showsTaskFigure = targetOrigin && figuresAcross(figures, expected.along).some(points => points.length >= 3
+            && points.slice(2).some(point => !parallel(vSub(points[1], points[0]), vSub(point, points[0])))
+            && points.every(point => perpendicular(vSub(point, targetOrigin), expected.along!)));
+          // A geometric auxiliary lemma can stand on its carrier face or its own plane.
+          // A step drawing the actual task figure must still face that figure's plane.
+          const face = !showsTaskFigure && (method === 'traces' || (method === 'synthetic' && planeTask)) && !parallel(view.direction, expected.along)
             ? faces.find((corners) => parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))))
             : undefined;
-          // The geometric method on a general body argues its midlines in the carrier plane, in true shape (D-060).
-          const planar = task.kind === 'triangle-area' && method === 'synthetic' && Boolean(view.trueShape && view.plane);
-          const section = method === 'traces' && step.id.startsWith('traces-section-');
-          expect(parallel(view.direction, expected.along) || face !== undefined || planar || section, `${where}: along the task's own line`).toBe(true);
+          const planar = !showsTaskFigure && planeTask && (method === 'synthetic' || method === 'traces') && view.trueShape
+            && figuresAcross(step.cues, view.direction).some(points => points.every(point => perpendicular(vSub(point, view.plane.through), view.direction)));
+          expect(parallel(view.direction, expected.along) || face !== undefined || planar, `${where}: along the task's own line`).toBe(true);
         }
       }
     }
@@ -283,7 +294,7 @@ describe('the viewpoint of a plane-and-segment solution', () => {
             const n = given.plane.normal;
             const u = vSub(to.position, from.position);
             for (const step of outcome.solution.steps) {
-              const draws = strokes(step.cues).length > 0;
+              const draws = strokes(step.cues).some(([p, q]) => parallel(vSub(p, from.position), u) && parallel(vSub(q, from.position), u));
               expect(step.view !== undefined, `${where} / ${step.id}: a view exactly where the segment is drawn`).toBe(draws);
               const view = step.view;
               if (!view) continue;

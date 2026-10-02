@@ -44,7 +44,7 @@ export async function expectCardFits(page: Page): Promise<void> {
   });
   if (!report) return;
   // A pixel of rounding is not a clipped sentence.
-  expect(report.over, `карточка «${report.step}» не помещается на ${page.viewportSize()?.width} px`).toBeLessThanOrEqual(1);
+  expect(report.over, `the card «${report.step}» does not fit at ${page.viewportSize()?.width} px`).toBeLessThanOrEqual(1);
 }
 
 /**

@@ -18,7 +18,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
 }
@@ -41,7 +41,7 @@ const width = (page: Page): number => page.viewportSize()!.width;
 const methodLine = (page: Page) => page.locator('.method-line');
 const change = (page: Page) => page.getByRole('button', { name: /^Сменить/ });
 
-test('a solved task shows its method as one line, and «Сменить» opens the choice in place', async ({ page }) => {
+test('a solved task shows its method as one line, and “Change” opens the choice in place', async ({ page }) => {
   await start(page, 1366, 768);
   await openTask(page, CUBE);
   await openDrawer(page);
@@ -96,7 +96,7 @@ test('the reason a method is unavailable is said once, and the comparison points
   await expect(reason).toHaveCount(1);
   const text = (await reason.textContent())!.trim();
   await page.getByText('Сравнить методы', { exact: true }).click();
-  // The chosen method's row in the comparison says «причина выше» instead of repeating it.
+  // The chosen method's row in the comparison says “reason above” instead of repeating it.
   const chosen = page.locator('.solution-method__options li').filter({ has: page.getByRole('button', { name: 'Геометрический', exact: true }) });
   await expect(chosen).toContainText('Не подходит — причина выше.');
   await expect(chosen).not.toContainText(text);
@@ -157,7 +157,7 @@ test('the status strip stops pointing at the panel once it is open', async ({ pa
  */
 for (const [w, h] of [[1366, 768], [1280, 720], [1100, 700]] as const) {
   for (const title of [CUBE, PRISM]) {
-    test(`«вписать» stands the figure left of the open drawer at ${w}×${h}: ${title}`, async ({ page }) => {
+    test(`“fit” stands the figure left of the open drawer at ${w}×${h}: ${title}`, async ({ page }) => {
       await start(page, w, h);
       await openTask(page, title);
       await openDrawer(page);
@@ -254,7 +254,7 @@ test('presentation shows the method as a line, and the text of a step is larger 
 for (const title of [CUBE, 'Куб: плоскость через C₁M параллельно BD₁', PRISM, 'Пирамида: прямая через K параллельно SC', 'Куб: вид многогранника с вершинами в центрах граней',
   // A long trace solution, and a proof.
   'Куб: сечение через точки на AB, AA₁ и C₁D₁', 'Параллелепипед: ребро AA₁ и плоскость DD₁C₁']) {
-  test(`at 1366 the answer card is on the first screen after «Решить»: ${title}`, async ({ page }) => {
+  test(`at 1366 the answer card is on the first screen after “Solve”: ${title}`, async ({ page }) => {
     await start(page, 1366, 768);
     await openTask(page, title);
     await openDrawer(page);

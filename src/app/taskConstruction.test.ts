@@ -59,7 +59,7 @@ const taskWith = (state: AppState, l1: readonly string[], l2: readonly string[])
   ...l2.map((id): Action => ({ type: 'slot-add-point', key: 'l2', id })),
 );
 
-describe('the press of «Построить параллельные сечения»', () => {
+describe('the press of “Construct parallel sections”', () => {
   const cube = run(createInitialState(), { type: 'set-template', id: 'cube' });
   const id = (state: AppState, name: string) => state.scene.points.find((point) => point.name === name)?.id ?? '';
 
@@ -163,7 +163,7 @@ function withNamedPoints(templateId: string): AppState {
 
 const plain = (text: string): string => text.replace(/\s+/g, '');
 
-describe('«Построить прямую через точку параллельно прямой»: the solver, the panel and the reducer answer alike', () => {
+describe('“Construct a line through a point parallel to a line”: the solver, the panel and the reducer answer alike', () => {
   it.each(['cube', 'tetrahedron', 'pyramid', 'prism'])('%s: refuses what the planner refuses; the segment is the chord, named as the press names it', (templateId) => {
     const state = withNamedPoints(templateId);
     const ids = state.scene.points.map((point) => point.id);
@@ -232,7 +232,7 @@ const taskWithLine = (state: AppState, point: string, line: readonly string[]): 
   ...line.map((id): Action => ({ type: 'slot-add-point', key: 'line', id })),
 );
 
-describe('«Построить проекцию точки»: the solver, the panel and the reducer answer alike', () => {
+describe('“Construct the projection of a point”: the solver, the panel and the reducer answer alike', () => {
   it.each(['cube', 'tetrahedron', 'pyramid', 'prism'])('%s: the image lies in the plane on the line through the point, and the names are the press\'s', (templateId) => {
     const state = withNamedPoints(templateId);
     const ids = state.scene.points.map((point) => point.id);

@@ -1,97 +1,101 @@
-# Развёртывание
+# Deployment
 
-Одна виртуальная машина в Yandex Cloud (`ru-central1-a`, 2 vCPU со стопроцентной долей и
-4 ГБ), Ubuntu 24.04 LTS, работа под непривилегированным пользователем. Приложение
-раздаётся по пути `/stereometry/`, корень оставлен под витрину.
+One virtual machine in Yandex Cloud (`ru-central1-b`, 2 vCPU with a 100% share and 4 GB),
+Ubuntu 24.04 LTS, running under an unprivileged user. The application is served at the path
+`/stereometry/`; the root is left for a showcase.
 
-Раз открытая страница открывается и без интернета: service worker хранит последнюю
-удачно загруженную копию (D-089). Ему нужен заголовок `Service-Worker-Allowed` из
-`Caddyfile` — без него область воркера сузится до `/stereometry/`, и на корневом адресе
-без сети браузер снова покажет свою страницу ошибки.
+A page that has been opened once opens without the internet too: the service worker keeps the
+last successfully loaded copy (D-089). It needs the `Service-Worker-Allowed` header from the
+`Caddyfile` — without it the worker's scope narrows to `/stereometry/`, and at the root address
+without a network the browser shows its own error page again.
 
-Площадка стоит в России не ради скорости: она обрабатывает персональные данные российских
-учителей, а закон требует, чтобы база при этом находилась в стране. Отсюда же и остальные
-решения этого каталога — реестр образов, хранилище бэкапов и набор провайдеров входа
-выбраны так, чтобы выкат и работа не зависели от доступности зарубежных сервисов.
+The platform is hosted in Russia not for speed: it processes the personal data of Russian
+teachers, and the law requires the database to be located in the country. The rest of this
+directory's decisions follow from that — the image registry, the backup storage and the set
+of sign-in providers are chosen so that deploying and running do not depend on the
+availability of foreign services.
 
-Реквизиты — адрес машины, домен, учётные записи — здесь не хранятся: они живут в `.env` на
-самой машине и в рабочих заметках владельца.
+The particulars — the machine's address, the domain, the accounts — are not stored here: they
+live in `.env` on the machine itself and in the owner's working notes.
 
-## Что здесь лежит
+## What is here
 
-| Файл | Зачем |
+| File | Purpose |
 |---|---|
-| `yc-provision.sh` | Создание облачных ресурсов: адрес, машина, реестр, бакет, зона DNS, сервисные аккаунты |
-| `bootstrap.sh` | Первичная настройка машины: `deploy`, `ufw`, `fail2ban`, автообновления, Docker, подкачка, `cr-login` |
-| `Dockerfile` | Образ: клиент и сервер собираются вместе и едут одним артефактом |
-| `entrypoint.sh` | Выкладывает статику образа в общий том, затем запускает сервер |
+| `yc-provision.sh` | Creating the cloud resources: address, machine, registry, bucket, DNS zone, service accounts |
+| `bootstrap.sh` | Initial setup of the machine: `deploy`, `ufw`, `fail2ban`, automatic updates, Docker, swap, `cr-login` |
+| `Dockerfile` | The image: the client and the server are built together and ship as one artifact |
+| `entrypoint.sh` | Puts the image's static files into the shared volume, then starts the server |
 | `docker-compose.yml` | Caddy + api + PostgreSQL |
-| `Caddyfile` | TLS, статика по `/stereometry/`, проксирование `/api`, область service worker |
-| `env.example` | Шаблон `.env`; заполненный файл живёт только на машине |
-| `backup.sh` | Дамп → шифрование → выгрузка наружу |
-| `restore.sh` | Учение и настоящее восстановление |
-| `backup.service`, `backup.timer` | Ежедневный бэкап в 03:00 UTC |
+| `Caddyfile` | TLS, static files at `/stereometry/`, proxying of `/api`, service worker scope |
+| `env.example` | A template of `.env`; the filled-in file lives only on the machine |
+| `backup.sh` | Dump -> encryption -> upload off the machine |
+| `restore.sh` | The drill and the real restore |
+| `backup.service`, `backup.timer` | Daily backup at 03:00 UTC |
 
-Выкат — `.github/workflows/deploy.yml`: проверки, сборка образа и отправка в Yandex
-Container Registry, `docker compose pull && up -d` по SSH, ожидание живого `/api/health`.
+The deploy is `.github/workflows/deploy.yml`: checks, building the image and pushing it to
+Yandex Container Registry, `docker compose pull && up -d` over SSH, waiting for a live
+`/api/health`.
 
-Пароля к реестру на машине нет: `cr-login` берёт короткоживущий токен из сервиса метаданных
-по привязанному к машине сервисному аккаунту, у которого единственная роль — тянуть образы.
+There is no registry password on the machine: `cr-login` takes a short-lived token from the
+metadata service through the service account attached to the machine, whose only role is
+pulling images.
 
-## Первая установка
+## First installation
 
-Ресурсы создаёт `./yc-provision.sh` (нужен настроенный `yc init`); он идемпотентен и
-печатает в конце адрес машины, идентификатор реестра, ключи и имена серверов зоны DNS.
+The resources are created by `./yc-provision.sh` (a configured `yc init` is required); it is
+idempotent and prints at the end the machine's address, the registry identifier, the keys and
+the names of the DNS zone's servers.
 
-Зона живёт в Yandex Cloud DNS, а домен — у своего регистратора: там переключаются `NS` на
-выданные имена. Разделение намеренное. Домен в зоне `.app` — единственный адрес площадки, и
-все выданные классам ссылки держатся на нём; если он и зона окажутся у одного поставщика,
-любая проблема с этим аккаунтом отнимет и то, и другое разом. Продление домена стоит
-поставить на автоплатёж и проверять раз в год: публикации неотзываемы, и умерший домен —
-единственный оставшийся способ сломать их все сразу.
+The zone lives in Yandex Cloud DNS, while the domain is at its own registrar: that is where
+`NS` are switched to the issued names. The separation is deliberate. The domain in the `.app`
+zone is the platform's only address, and all links handed to classes rest on it; if it and the
+zone ended up at one provider, any problem with that account would take both away at once.
+Domain renewal should be set to autopay and checked once a year: publications are
+irrevocable, and a dead domain is the only remaining way to break them all at once.
 
-Затем настройка самой машины:
+Then the setup of the machine itself:
 
 ```sh
-scp infra/bootstrap.sh yc-user@<адрес>:
-ssh yc-user@<адрес> 'sudo bash bootstrap.sh'
+scp infra/bootstrap.sh yc-user@<address>:
+ssh yc-user@<address> 'sudo bash bootstrap.sh'
 ```
 
-Дальше — на машине:
+Next, on the machine:
 
 ```sh
 sudo install -d -o deploy -g deploy /opt/mathplatform
 cd /opt/mathplatform
-# из репозитория: docker-compose.yml, Caddyfile, backup.sh, restore.sh
+# from the repository: docker-compose.yml, Caddyfile, backup.sh, restore.sh
 cp env.example .env && chmod 600 .env
-$EDITOR .env          # пароль базы, PUBLIC_ORIGIN, домен, почта ACME, ключи провайдеров
+$EDITOR .env          # database password, PUBLIC_ORIGIN, domain, ACME email, provider keys
 ```
 
 ```sh
 cr-login && docker compose up -d
 ```
 
-Бэкапы:
+Backups:
 
 ```sh
-# Каталог локальных копий: скрипт работает от deploy и /var/backups сам не создаст.
+# The directory for local copies: the script runs as deploy and cannot create /var/backups itself.
 sudo install -d -o deploy -g deploy -m 700 /var/backups/mathplatform
 sudo cp backup.service backup.timer /etc/systemd/system/
 sudo systemctl enable --now backup.timer
-sudo systemctl start backup.service    # первый прогон сразу, не дожидаясь ночи
+sudo systemctl start backup.service    # the first run right away, without waiting for the night
 ```
 
-## Секреты в GitHub
+## GitHub secrets
 
-`DEPLOY_HOST` — адрес машины, `DEPLOY_USER` — пользователь выката, `DEPLOY_SSH_KEY` —
-приватный ключ, чья публичная половина лежит в `authorized_keys` этого пользователя.
-Заводить отдельный ключ для CI, а не переиспользовать личный: отзывать придётся именно его.
-`YC_CI_KEY` — содержимое JSON-ключа сервисного аккаунта `mathplatform-ci` (файл после
-переноса в секрет удалить). Идентификатор реестра — это не секрет, поэтому он живёт в
-переменной репозитория `YC_REGISTRY_ID`, а не среди секретов.
+`DEPLOY_HOST` is the machine's address, `DEPLOY_USER` is the deploy user, `DEPLOY_SSH_KEY` is
+the private key whose public half lies in this user's `authorized_keys`. Create a separate key
+for CI rather than reusing a personal one: it is this key that will have to be revoked.
+`YC_CI_KEY` is the content of the JSON key of the service account `mathplatform-ci` (delete
+the file after moving it into the secret). The registry identifier is not a secret, so it
+lives in the repository variable `YC_REGISTRY_ID` rather than among the secrets.
 
-Джоба выката выполняется только при переменной репозитория `DEPLOY_ENABLED=true` — пока её
-нет, выкат пропускается и ветка остаётся зелёной.
+The deploy job runs only when the repository variable `DEPLOY_ENABLED=true` is set — until
+then the deploy is skipped and the branch stays green.
 
 ## Location database
 
@@ -126,38 +130,40 @@ Set a disk alert below the point at which PostgreSQL or Docker cannot write. Ins
 actual allocation, not only `df`: `docker system df -v` reports release images and builder
 cache separately, while `docker compose logs` retains the bounded recent history.
 
-## Проверка восстановления
+## Restore check
 
-Раз в квартал и после каждой правки схемы:
+Once a quarter and after every change to the schema:
 
 ```sh
-./restore.sh /var/backups/mathplatform/platform-<штамп>.dump.gpg
+./restore.sh /var/backups/mathplatform/platform-<stamp>.dump.gpg
 ```
 
-Поднимает копию в отдельной базе рядом с боевой и показывает, сколько восстановилось
-пользователей и публикаций. Боевую базу не трогает. Настоящее восстановление —
-`--to-prod`, с подтверждением словом и остановкой сервера.
+It brings up a copy in a separate database next to the production one and shows how many
+users and publications were restored. It does not touch the production database. The real
+restore is `--to-prod`, with confirmation by typing a word and with the server stopped.
 
-Парольную фразу `BACKUP_PASSPHRASE` держите отдельно от машины и от бэкапов. Дамп без неё
-не читается — это и есть смысл шифрования, и это же способ потерять всё разом.
+Keep the passphrase `BACKUP_PASSPHRASE` separate from the machine and from the backups. A dump
+cannot be read without it — that is the whole point of encryption, and it is also a way to
+lose everything at once.
 
-## Куда уезжают бэкапы
+## Where the backups go
 
-Yandex Object Storage, S3-совместимый доступ через `rclone`. Ключи выдаёт `yc-provision.sh`
-сервисному аккаунту, у которого нет прав ни на машину, ни на реестр.
+Yandex Object Storage, S3-compatible access through `rclone`. The keys are issued by
+`yc-provision.sh` to a service account that has no rights to either the machine or the
+registry.
 
 Each run reads the uploaded object back, decrypts it, and checks that `pg_restore` can list
 its contents. An upload acknowledgement is not treated as proof that the remote backup can
 be used.
 
-**Слабое место, названное вслух.** Хранилище у того же поставщика, что и машина, — а бэкап
-в одном аккаунте с боевой системой не переживает блокировку аккаунта, то есть ровно тот
-случай, ради которого он и делается. Прежний адресат (Cloudflare R2) из России недоступен,
-а вывоз персональных данных за границу — трансграничная передача, требующая отдельного
-уведомления в РКН. Поэтому раз в квартал, вместе с проверкой восстановления, свежий
-зашифрованный дамп уносится за пределы облака вручную. Пока это делается руками, это
-единственная процедура здесь, которая держится на памяти человека.
+**A weak spot, named openly.** The storage is at the same provider as the machine — and a
+backup in the same account as the production system does not survive the account being
+blocked, which is exactly the case it is made for. The previous destination (Cloudflare R2)
+is unavailable from Russia, and taking personal data abroad is a cross-border transfer that
+requires a separate notification to Roskomnadzor. So once a quarter, together with the
+restore check, a fresh encrypted dump is carried outside the cloud by hand. As long as this is
+done by hand, it is the only procedure here that rests on a person's memory.
 
-Локально держится семь последних копий (`KEEP`), в хранилище — девяносто дней
-(`REMOTE_KEEP_DAYS`). Срок задан в `backup.sh`, а не правилами жизненного цикла бакета,
-чтобы вся процедура читалась в одном месте.
+The last seven copies are kept locally (`KEEP`), and ninety days in the storage
+(`REMOTE_KEEP_DAYS`). The period is set in `backup.sh`, not by the bucket's lifecycle rules,
+so that the whole procedure reads in one place.

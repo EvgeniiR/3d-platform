@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /** Exact points on face circles, with numeric clicks converted to relative charts. */
 import { footOnLine } from '../geometry/section';
 import { RAD_ONE, radDiv, radIsZero, type Rad } from '../math/rad';
@@ -25,10 +26,10 @@ export function circlePointFrame(circle: SceneCircle, corners: readonly V3[]): C
   const normal = vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]));
   const length = vLen(normal);
   const inverse = length && !radIsZero(length) ? radDiv(RAD_ONE, length) : null;
-  if (!inverse) return 'Направление плоскости окружности не выражается точно';
+  if (!inverse) return tr("Направление плоскости окружности не выражается точно");
   // A circumcircle already has an exact point. The incircle supplies one by tangency.
   const seed = circle.kind === 'face-circumcircle' ? corners[0] : footOnLine(center, corners[0], corners[1]);
-  if (!seed) return 'Точка касания окружности не выражается точно';
+  if (!seed) return tr("Точка касания окружности не выражается точно");
   const first = vSub(seed, center);
   return { center, first, second: vCross(vScale(normal, inverse), first), normal, radiusSq };
 }

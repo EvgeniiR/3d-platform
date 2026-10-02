@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Action, AppState } from '../app/store';
 import { labelScaleFactor } from '../scene/view';
@@ -12,7 +13,7 @@ import { FlattenButton } from './TaskPanel';
  *
  * It presses the very actions the panel's own row does (`reveal-next`, `toggle-hide-answer`)
  * and keeps no state of its own, so the two can never disagree about which step is open.
- * Only the next step and the answer are here: «Показать все шаги» and «Свернуть шаги»
+ * Only the next step and the answer are here: “Show all steps” and “Collapse steps”
  * stay in the panel, because one press of either rewrites the whole solution in front of
  * the class and deserves the deliberate trip to the drawer. Once every step is open the
  * next-step button gives way to a caption rather than turning into something else, for the
@@ -31,19 +32,19 @@ export function StepRemote({
   const stepIds = solution.steps.map((step) => step.id);
   const { total, revealed, allOpen, nextLabel } = stepProgress(state, stepIds.length);
   return (
-    <span className="step-remote" role="group" aria-label="Шаги решения">
+    <span className="step-remote" role="group" aria-label={tr("Шаги решения")}>
       {total > 0 ? (
         allOpen ? (
-          <span className="step-remote__done">Все шаги показаны</span>
+          <span className="step-remote__done">{tr("Все шаги показаны")}</span>
         ) : (
           <Button variant="primary" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>{nextLabel}</Button>
         )
       ) : null}
       {total > 0 ? (
-        <span className="step-remote__counter" role="status" aria-live="polite">шаг {revealed} из {total}</span>
+        <span className="step-remote__counter" role="status" aria-live="polite">{tr("шаг ")}{revealed}{tr(" из ")}{total}</span>
       ) : null}
       <Button onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-        {state.hideAnswer ? 'Показать ответ' : 'Скрыть ответ'}
+        {state.hideAnswer ? tr("Показать ответ") : tr("Скрыть ответ")}
       </Button>
     </span>
   );
@@ -76,7 +77,7 @@ export function StepCaption({
 }
 
 /**
- * «Разбор»: the third presentation layout. The drawing keeps the left of the workspace, and
+ * “Walkthrough”: the third presentation layout. The drawing keeps the left of the workspace, and
  * this is its right side — only the step in focus, written large, with the controls that
  * drive the lesson in a bar under it.
  *
@@ -85,8 +86,8 @@ export function StepCaption({
  * `hideAnswer` and the drawings' `labelScale`, so leaving the layout or the lesson loses
  * nothing and the drawer and this card can never disagree about the step open.
  *
- * The type size follows «Подписи → Размер» rather than a setting of its own: one choice for
- * the one complaint, «не видно с задней парты». The scale is the step's factor over the
+ * The type size follows “Labels → Size” rather than a setting of its own: one choice for
+ * the one complaint, “cannot be seen from the back desk”. The scale is the step's factor over the
  * default one, so the default size is the designed 24 px title and the larger steps grow
  * from it; a step that no longer fits scrolls inside its card (never the page).
  *
@@ -117,20 +118,20 @@ export function StepReview({
   return (
     <section
       className="razbor"
-      aria-label="Разбор решения"
+      aria-label={tr("Разбор решения")}
       data-testid="razbor"
       style={{ '--razbor-scale': scale } as CSSProperties}
     >
       <div className="razbor__card">
         <p className="razbor__counter" role="status" aria-live="polite">
-          {step ? `Шаг ${index + 1} из ${total}` : `Шагов: ${total}`}
+          {step ? tr("Шаг {{0}} из {{1}}", [index + 1, total]) : tr("Шагов: {{0}}", [total])}
         </p>
-        <div className="razbor__scroll" tabIndex={0} aria-label="Текущий шаг решения">
+        <div className="razbor__scroll" tabIndex={0} aria-label={tr("Текущий шаг решения")}>
           {step ? (
             <div className="razbor__step" data-step-stage={atQuestion ? 'question' : 'full'}>
               <h2 className="razbor__title">{step.title}</h2>
               {atQuestion ? (
-                <p className="razbor__closed">Вычисление пока скрыто</p>
+                <p className="razbor__closed">{tr("Вычисление пока скрыто")}</p>
               ) : (
                 <>
                   <div className="razbor__lines">
@@ -141,7 +142,7 @@ export function StepReview({
               )}
               {step.view && (onLookAlong || onFlatten) ? (
                 <div className="razbor__views">
-                  {onLookAlong ? <Button onClick={() => onLookAlong(step)}>{`Взглянуть ${step.view.along}`}</Button> : null}
+                  {onLookAlong ? <Button onClick={() => onLookAlong(step)}>{tr("Взглянуть {{0}}", [step.view.along])}</Button> : null}
                   {onFlatten && step.view.trueShape ? <FlattenButton size="md" plane={step.view.plane} onPress={() => onFlatten(step)} /> : null}
                 </div>
               ) : null}
@@ -149,22 +150,22 @@ export function StepReview({
           ) : (
             <div className="razbor__step">
               <h2 className="razbor__title">{solution.question}</h2>
-              <p className="razbor__closed">Нажмите «{nextLabel}», чтобы открыть первый шаг.</p>
+              <p className="razbor__closed">{tr("Нажмите «")}{nextLabel}{tr("», чтобы открыть первый шаг.")}</p>
             </div>
           )}
         </div>
         {state.hideAnswer ? null : (
           <p className="razbor__answer" data-testid="razbor-answer">
-            <span className="razbor__answer-label">Ответ</span>
+            <span className="razbor__answer-label">{tr("Ответ")}</span>
             {solution.answerText !== undefined ? <span>{solution.answerText}</span> : null}
             <Formula tex={solution.answerTex} />
           </p>
         )}
       </div>
-      <div className="razbor__bar" role="group" aria-label="Шаги решения">
-        <Button onClick={() => dispatch({ type: 'reveal-prev', stepIds })} disabled={revealed === 0}>‹ Шаг назад</Button>
+      <div className="razbor__bar" role="group" aria-label={tr("Шаги решения")}>
+        <Button onClick={() => dispatch({ type: 'reveal-prev', stepIds })} disabled={revealed === 0}>{tr("‹ Шаг назад")}</Button>
         {/* An indicator, not controls: no presses, and no place in the Tab order. */}
-        <span className="razbor__dots" role="img" aria-label={`Открыто шагов: ${revealed} из ${total}`}>
+        <span className="razbor__dots" role="img" aria-label={tr("Открыто шагов: {{0}} из {{1}}", [revealed, total])}>
           {stepIds.map((id, dot) => (
             <span key={id} className={`razbor__dot${dot < revealed ? ' is-open' : ''}${dot === index ? ' is-current' : ''}`} aria-hidden="true" />
           ))}
@@ -174,10 +175,10 @@ export function StepReview({
           disabled={allOpen}
           onClick={() => dispatch({ type: 'reveal-next', stepIds })}
         >
-          {allOpen ? 'Все шаги показаны' : `${nextLabel} ›`}
+          {allOpen ? tr("Все шаги показаны") : `${nextLabel} ›`}
         </Button>
         <Button onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-          {state.hideAnswer ? 'Показать ответ' : 'Скрыть ответ'}
+          {state.hideAnswer ? tr("Показать ответ") : tr("Скрыть ответ")}
         </Button>
       </div>
     </section>

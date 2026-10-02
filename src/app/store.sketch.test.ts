@@ -303,7 +303,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     expect(roundTrip.mode).toBe('draw');
   });
 
-  it('keeps an unfinished line through «Обзор» and continues it on the way back', () => {
+  it('keeps an unfinished line through “Pan” and continues it on the way back', () => {
     const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
     const begun = run(start, { type: 'set-mode', mode: 'draw' }, { type: 'sketch-draw-at', x: 8, y: 9 });
     const first = begun.pendingSketchLineStart;
@@ -349,7 +349,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     const start = createInitialState();
     const begun = reducer(start, { type: 'sketch-draw-at', x: 8, y: 9 });
     expect(toDocumentState(begun).scene.sketch).toEqual(start.scene.sketch);
-    expect(toDraftHistoryRecord(begun).history).toEqual(start.history);
+    expect(toDraftHistoryRecord(begun).history).toEqual(toDraftHistoryRecord(start).history);
 
     const withPoint = reducer(start, { type: 'add-sketch-point', x: 1, y: 2 });
     const point = withPoint.scene.sketch.points[0];
@@ -360,7 +360,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     );
     expect(moved.scene.sketch.points[0]).toMatchObject({ x: 5, y: -1 });
     expect(toDocumentState(moved).scene.sketch).toEqual(withPoint.scene.sketch);
-    expect(toDraftHistoryRecord(moved).history).toEqual(withPoint.history);
+    expect(toDraftHistoryRecord(moved).history).toEqual(toDraftHistoryRecord(withPoint).history);
   });
 
   it('commits the first auto-ended sketch line as one revision and one Undo step', () => {
@@ -730,7 +730,7 @@ describe('sketch: inserting a ready-made preset', () => {
   });
 });
 
-describe('sketch: clearing («Очистить набросок»)', () => {
+describe('sketch: clearing (“Clear the sketch”)', () => {
   it('empties every drawn point, line, blob and label in one undo step', () => {
     const drawn = reducer(
       reducer(
@@ -1422,7 +1422,7 @@ describe('sketch: dragging the objects that move as a whole', () => {
   });
 });
 
-describe('sketch: «Выделить цветом»', () => {
+describe('sketch: “Highlight with color”', () => {
   it('marks the object it names and nothing else, and clears back to the document it started as', () => {
     let state = addPoint(addPoint(createInitialState(), 0, 0), 3, 0);
     const [a, b] = state.scene.sketch.points.map((point) => point.id);
@@ -1438,8 +1438,8 @@ describe('sketch: «Выделить цветом»', () => {
   });
 });
 
-describe('sketch: «Добавить середину»', () => {
-  /** Две точки и линия между ними, с их id. */
+describe('sketch: “Add midpoint”', () => {
+  /** Two points and the line between them, with their ids. */
   function joined(ax: number, ay: number, bx: number, by: number): { state: AppState; lineId: string } {
     let state = addPoint(addPoint(createInitialState(), ax, ay), bx, by);
     const [a, b] = state.scene.sketch.points.map((point) => point.id);
@@ -1453,7 +1453,7 @@ describe('sketch: «Добавить середину»', () => {
     expect(after.scene.sketch.points).toHaveLength(3);
     const placed = after.scene.sketch.points[2];
     expect([placed.x, placed.y]).toEqual([1, -1.5]);
-    // Поставлена нарочно, а не как побочный конец линии: удаление линии её не тронет.
+    // Placed deliberately, not as a side end of the line: deleting the line will not touch it.
     expect(placed.origin).toBeUndefined();
     expect(placed.name).toBe('C');
     expect(after.message?.text).toContain(placed.name);
@@ -1464,7 +1464,7 @@ describe('sketch: «Добавить середину»', () => {
     const withMiddle = reducer(state, { type: 'add-sketch-midpoint', id: lineId });
     const [a] = withMiddle.scene.sketch.points.map((point) => point.id);
 
-    // Набросок не хранит связей: середина — обычная точка, поставленная один раз.
+    // The sketch stores no links: the midpoint is an ordinary point, placed once.
     const moved = run(
       withMiddle,
       { type: 'sketch-drag-start', target: { kind: 'point', id: a } },

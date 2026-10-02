@@ -3,7 +3,7 @@
  *
  * A click on a line hands the reducer the two ends in whatever order the hit test met
  * them, and the statement used to spell that order out: the strip under the drawing said
- * «Выбрано ребро AB» while the statement next to it read «между прямыми BA и C₁B₁» — one
+ * “Edge AB is selected” while the statement next to it read “between lines BA and C₁B₁” — one
  * object, named two ways by one click. A teacher dictates the statement from the screen,
  * so the name may not depend on which side of the figure the ray came from.
  *
@@ -34,14 +34,14 @@ function edgeClicks(state: AppState): { pair: [string, string]; reversed: [strin
   return faceBoundaryEdges(facesOf(state)).map(([a, b]) => ({ pair: [a, b], reversed: [b, a] }));
 }
 
-/** What the strip under the drawing calls this edge — «ребро AB». */
+/** What the strip under the drawing calls this edge — “edge AB”. */
 function stripName(state: AppState, pair: [string, string]): string {
   const description = selectionDescription(state.scene, facesOf(state), {
     kind: 'edge',
     key: canonicalEdgeKey(pair[0], pair[1]),
     pointIds: pair,
   });
-  if (!description) throw new Error('у ребра должно быть описание');
+  if (!description) throw new Error('the edge must have a description');
   return description.label.replace('ребро ', '');
 }
 

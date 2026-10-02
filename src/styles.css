@@ -1,43 +1,43 @@
-/* Оформление площадки: спокойный светлый интерфейс, чтобы внимание оставалось на чертеже и выкладках. */
+/* Styling of the platform: a calm light interface, so that attention stays on the drawing and the working-out. */
 
 :root {
   --bg: #eef1f6;
   --panel: #ffffff;
   --panel-soft: #f7f9fc;
-  /* Поверхность объёмной сцены. Тот же цвет задан числом в PALETTE.background:
-     очисткой кадра ведает WebGL, и подхватить переменную оттуда нечем. Меняются
-     они только вместе — иначе вкладка перестанет сливаться с холстом. */
+  /* Surface of the 3D scene. The same colour is set as a number in PALETTE.background:
+     WebGL owns clearing the frame, and a variable cannot be picked up from there. They change
+     only together — otherwise the tab stops blending into the canvas. */
   --scene-surface: #f4f6fa;
   --border: #dde3ec;
   --border-strong: #c3cddc;
   --text: #16202e;
-  /* Осмысленный вторичный текст: подсказки, счётчики, статусы, значения.
-     5,4:1 на панели и 4,5:1 на фоне страницы — WCAG AA для обычного текста. */
+  /* Meaningful secondary text: hints, counters, statuses, values.
+     5.4:1 on the panel and 4.5:1 on the page background — WCAG AA for ordinary text. */
   --text-secondary: #5b6b80;
-  /* Надписи, которые ничего не объясняют: заглавные шапки разделов, шевроны.
-     4,76:1 на панели и 4,51:1 на мягкой панели; на фоне страницы не применяется. */
+  /* Labels that explain nothing: capitalised section headers, chevrons.
+     4.76:1 on the panel and 4.51:1 on the soft panel; it does not apply on the page background. */
   --text-decorative: #64748b;
-  /* Выключенный элемент: контраст к нему не предъявляется, но отличаться от
-     работающего он обязан не одной лишь прозрачностью. */
+  /* A disabled element: no contrast is demanded of it, but it must differ from a working
+     one by more than transparency alone. */
   --text-disabled: #8695a8;
   --accent: #2563eb;
   --accent-soft: #e9effd;
   --accent-border: #b9cdf8;
-  /* Текст поверх `--accent-soft`: сам `--accent` достаточен как рамка или значок (3:1),
-     но как сплошной текст на бледной заливке не проходит AA — нужен более тёмный оттенок. */
+  /* Text over `--accent-soft`: `--accent` itself is enough as a border or an icon (3:1),
+     but as solid text on a pale fill it fails AA — a darker shade is needed. */
   --accent-strong: #1e3f86;
   --danger: #dc2626;
   --danger-soft: #fdecec;
   --warn: #b45309;
   --warn-soft: #fdf4e7;
-  /* Личная отметка в задачнике: не предупреждение и не цвет построения. */
+  /* A personal mark in the taskbook: neither a warning nor a construction colour. */
   --mark: #c2610a;
   --mark-border: #e7c79a;
   --ok: #15803d;
   /* The same number as `PALETTE.drawn`. */
   --drawn: #d06e12;
-  /* Тот же цвет, что и `PALETTE.cue.focus` в сцене: подсветка наведённого объекта
-     обязана совпадать на всех трёх чертежах. */
+  /* The same colour as `PALETTE.cue.focus` in the scene: the highlight of a hovered object
+     must be the same in all three drawings. */
   --cue-focus: #c026d3;
   /* The step colours of a solution, the same values as `PALETTE.cue` in the scene: a
      statement token wearing the accent of its object may not differ from the object by a
@@ -109,13 +109,13 @@
   --shadow-modal: 0 20px 60px rgb(10 20 35 / 0.28);
   --backdrop: rgb(16 26 40 / 0.42);
   color-scheme: light;
-  /* Шкала кегля. Инструктивный текст не бывает мельче --fs-secondary: его читают
-     с учебной дистанции, а не с расстояния вытянутой руки. */
+  /* The type-size scale. Instructional text is never smaller than --fs-secondary: it is read
+     from a teaching distance, not at arm's length. */
   --fs-body: 14px;
   --fs-secondary: 13px;
-  /* Плотные таблицы и числовые ячейки, смысл которых несёт колонка. */
+  /* Dense tables and numeric cells, whose meaning is carried by the column. */
   --fs-caption: 12px;
-  /* Только заглавные шапки разделов. */
+  /* Section capitalised headers only. */
   --fs-micro: 11px;
   /* The text of a solution step: its title and the reason that justifies it. It is the main
      text of a school argument and is read from the class, so it stands on the scale, never
@@ -123,15 +123,14 @@
      A coarse pointer raises it with the scale. */
   --fs-step-title: var(--fs-body);
   --fs-step-note: var(--fs-secondary);
-  /* Минимальная зона касания. Она не обязана совпадать с тем, насколько крупно
-     элемент нарисован: плотность рабочего места на ПК сохраняется, а промахнуться
-     пальцем всё равно нельзя. */
+  /* The minimum touch zone. It need not match how large the element is drawn: the density
+     of a PC workplace is kept, yet a finger still cannot miss. */
   --target: 40px;
-  /* Ширина рельса инструментов: значок плюс читаемая подпись в две строки. Нижняя
-     граница — самое длинное слово подписи («Разложить»): переносить внутри слова
-     нечем, а системный шрифт у каждой машины свой, поэтому запас берётся с полем. */
+  /* Width of the tool rail: an icon plus a legible two-line label. The lower bound is the
+     longest word of a label (“Unfold”): there is nothing to break inside a word with,
+     and every machine has its own system font, so the allowance is taken with a margin. */
   --rail: 96px;
-  /* Видимая высота элемента управления. */
+  /* The visible height of a control. */
   --control-h: 32px;
   --control-h-sm: 26px;
   --icon-visual: 22px;
@@ -161,7 +160,7 @@
   --z-flat-unavailable: 3;
   --z-capture-bar: 4;
   --z-center-status: 5;
-  /** Метка знакомства: поверх полос, которые висят над чертежом (см. `practice.css`). */
+  /** The familiarity mark: over the strips that hang above the drawing (see `practice.css`). */
   --z-practice-mark: 6;
   --center-status-height: calc(var(--target) + 12px);
   --z-drawer: 40;
@@ -199,7 +198,7 @@
   --accent: #5b9dff;
   --accent-soft: #132542;
   --accent-border: #2f4f7d;
-  /* Тот же текст, что и `--accent-strong` на светлой теме, только светлее фона, а не темнее. */
+  /* The same text as `--accent-strong` on the light theme, only lighter than the background rather than darker. */
   --accent-strong: #bcd4ff;
   --danger: #f37272;
   --danger-soft: #3a1620;
@@ -266,7 +265,7 @@
   color-scheme: dark;
 }
 
-/* Доску и планшет читают с расстояния: вся шкала кегля становится крупнее. */
+/* The board and the tablet are read from a distance: the whole type scale becomes larger. */
 @media (pointer: coarse) {
   :root {
     --fs-body: 15px;
@@ -282,13 +281,13 @@
 }
 
 /*
- * Зона касания больше нарисованного элемента.
+ * The touch zone is larger than the drawn element.
  *
- * Наложение принадлежит самому элементу, поэтому указатель внутри него попадает
- * туда же, куда и по видимой части. Раскладку это не двигает: соседи не разъезжаются,
- * плотность десктопа остаётся прежней. Условие на соседство одно и обязательное —
- * центры соседних целей не ближе --target, иначе зоны перекрываются и щелчок уходит
- * не тому элементу.
+ * The overlay belongs to the element itself, so a pointer inside it lands where it would on
+ * the visible part. The layout does not move: neighbours do not drift apart, and the desktop
+ * density stays as it was. There is one mandatory condition on neighbours — the centres of
+ * adjacent targets are no closer than --target, otherwise the zones overlap and a click goes
+ * to the wrong element.
  */
 .hit-target {
   position: relative;
@@ -314,8 +313,8 @@ body {
   margin: 0;
 }
 
-/* Высота задаётся от окна напрямую: страницу можно встроить, и цепочка
-   height: 100% от предков тогда не работает. */
+/* The height is set from the window directly: the page can be embedded, and a chain of
+   height: 100% from the ancestors then does not work. */
 #root {
   height: 100dvh;
 }
@@ -328,8 +327,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Доступно только программам чтения с экрана: не занимает места и не дублирует
-   видимый текст визуально. */
+/* Available only to screen readers: takes no room and does not visually duplicate
+   the visible text. */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -357,14 +356,14 @@ kbd {
   padding: 0 4px;
 }
 
-/** Клавиша выглядит нажимаемой: чуть плотнее рамка и тень снизу. */
+/** A key looks pressable: a slightly denser border and a shadow below. */
 kbd {
   border-color: var(--border-strong);
   box-shadow: 0 1px 0 var(--border-strong);
   white-space: nowrap;
 }
 
-/* ───────────────────────────── каркас ───────────────────────────── */
+/* ───────────────────────────── frame ───────────────────────────── */
 
 /* The single column is pinned to the window: `minmax(0, 1fr)` instead of the implicit
    `auto`. An auto column takes the widest intrinsic minimum of its rows, so the top bar,
@@ -479,22 +478,23 @@ kbd {
   initial-value: 0px;
 }
 
-/* Ширины колонок — переменные, а не отдельные раскладки на каждое сочетание:
-   иначе правило для узкого ноутбука перебивало свёрнутую колонку, и она всё равно
-   занимала полную ширину. */
+/* Column widths are variables, not separate layouts for each combination:
+   otherwise the rule for a narrow laptop overrode a collapsed column, and it still
+   took the full width. */
 /*
- * Створки и полоса чертежа, которая остаётся видна рядом с ними.
+ * The drawers and the strip of the drawing that stays visible beside them.
  *
- * Накладная створка приходит поверх чертежа в двух случаях — на узком экране и в режиме
- * показа, — и оба раза закрывает край рабочей области. Всё, что стоит поверх чертежа
- * само (угловые группы кнопок, полоса захвата), должно уместиться в оставшейся полосе,
- * иначе кнопка есть, а нажать её нечем. Поэтому ширина створки и съеденное ею поле
- * записаны здесь один раз: правила ниже только пользуются вставками и не считают их
- * заново. Пока накладной створки нет, вставки нулевые и ничего не сдвигают.
+ * An overlay drawer comes over the drawing in two cases — on a narrow screen and in
+ * presentation mode — and both times it covers the edge of the workspace. Everything that
+ * stands over the drawing by itself (the corner button groups, the grab strip) must fit
+ * into the strip that is left, otherwise the button exists but there is nothing to press it
+ * with. That is why the drawer width and the margin it eats are written down once here: the
+ * rules below only use the insets and do not recompute them. While there is no overlay
+ * drawer, the insets are zero and shift nothing.
  */
 .workspace {
   --col-left: 348px;
-  /* `--task-width` is the width the teacher gave the «Задача и решение» panel with its handle
+  /* `--task-width` is the width the teacher gave the “Problem and solution” panel with its handle
      (`PanelResizeHandle`); it is set inline only for a remembered choice, so with none the
      two defaults below are exactly the widths from before the handle. */
   --col-right: var(--task-width, 430px);
@@ -524,7 +524,7 @@ kbd {
   --col-right: var(--target);
 }
 
-/* Свёрнутая колонка уступает место вертикальной заглушке — той же ширины. */
+/* A collapsed column gives way to a vertical stub — of the same width. */
 .workspace--left-closed > .column--left,
 .workspace--right-closed > .column--right,
 .workspace--panel-left > .column-stub--left,
@@ -736,13 +736,13 @@ kbd {
   overscroll-behavior: contain;
 }
 
-/* Контейнером запроса служит не сама колонка, а холст внутри неё (`.center-stage`):
-   рельс инструментов её ширину съедает, а на то, помещаются ли два чертежа рядом,
-   не влияет. */
+/* The query container is not the column itself but the canvas inside it (`.center-stage`):
+   the tool rail eats the column's width, yet has no effect on whether two drawings fit
+   side by side. */
 .column--center {
   padding: 0;
-  /* От ширины самой колонки зависит, укладывается ли полоса показа в одну строку:
-     ширина окна об этом не говорит — свёрнутая боковая колонка её меняет. */
+  /* Whether the presentation strip fits on one line depends on the width of the column
+     itself: the window width says nothing about it — a collapsed side column changes it. */
   container-type: inline-size;
   container-name: centercol;
 }
@@ -766,7 +766,7 @@ kbd {
   border-color: var(--accent-border);
 }
 
-/* ───────────────────────────── панели ───────────────────────────── */
+/* ───────────────────────────── panels ───────────────────────────── */
 
 .panel {
   display: flex;
@@ -920,7 +920,7 @@ kbd {
  * The way back out of an inspector is a primary control, so it keeps the primary size.
  *
  * It used to be 26 px tall with a mouse — the coarse-pointer rule lifted it only at the
- * board, where every target grows. But «К обзору» is how a teacher leaves an object at a
+ * board, where every target grows. But “Overview” is how a teacher leaves an object at a
  * PC too, and it is the one control in the column that a press must never miss (D-009).
  */
 .context-panel__head .btn {
@@ -946,8 +946,8 @@ kbd {
   position: sticky;
   bottom: 0;
   display: flex;
-  /* Кнопки переносятся на вторую строку, а не уезжают за левый край колонки:
-     «Убрать построенные» рядом с «+ Добавить объект» в 348 пикселей не помещается. */
+  /* Buttons wrap onto a second line rather than run off the left edge of the column:
+     “Remove constructions” does not fit next to “+ Add an object” in 348 pixels. */
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
@@ -1019,16 +1019,16 @@ kbd {
 
 .object-catalog > .segmented,
 /*
- * Четыре вида объекта — сеткой 2 × 2, а не тремя в ряд и одним под ними: одинокая
- * четвёртая кнопка читается как «что-то не поместилось», а не как равный выбор.
+ * The four kinds of object form a 2 × 2 grid, not three in a row and one below them: a lone
+ * fourth button reads as "something did not fit", not as an equal choice.
  */
 .add-object-panel > .segmented {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* В сетке «предыдущий сосед» — не тот, что слева, поэтому разделители рисуются
-   по месту ячейки, а не по порядку в разметке. */
+/* In a grid the "previous neighbour" is not the one on the left, so the dividers are drawn
+   by the cell's position, not by order in the markup. */
 .add-object-panel > .segmented > .segmented__item:nth-child(odd) {
   border-left: none;
 }
@@ -1048,8 +1048,8 @@ kbd {
 }
 
 /*
- * Строка каталога и глаз рядом с ней. Строка ведёт в инспектор, глаз убирает объект с
- * чертежа — два разных действия, поэтому две кнопки, а не одна с зонами внутри.
+ * A catalogue row and the eye beside it. The row leads to the inspector, the eye removes the
+ * object from the drawing — two different actions, hence two buttons, not one with zones inside.
  */
 .object-row-line {
   display: flex;
@@ -1062,7 +1062,7 @@ kbd {
   min-width: 0;
 }
 
-/* Скрытый объект остаётся в списке, но виден как выключенный. */
+/* A hidden object stays in the list but looks disabled. */
 .object-row-line[data-hidden='true'] .object-row__copy strong {
   color: var(--text-secondary);
 }
@@ -1151,7 +1151,7 @@ kbd {
   font-size: var(--fs-caption);
 }
 
-/* Объект, который не удалось построить, говорит об этом в своей же строке. */
+/* An object that could not be built says so in its own row. */
 .object-row__error {
   color: var(--danger);
 }
@@ -1180,7 +1180,7 @@ kbd {
   background: transparent;
 }
 
-/* Сечение в списке — закрашенный многоугольник: то самое, что видно на чертеже. */
+/* A section in the list is a filled polygon: the very thing that is visible on the drawing. */
 .object-row__icon--section {
   border-radius: 2px;
   background: var(--accent-soft);
@@ -1200,8 +1200,8 @@ kbd {
 }
 
 /*
- * Точные размеры выбранного объекта. Значение выровнено по левому краю второй
- * колонки: сравнивать «2√2» и «4» глазами проще в столбик.
+ * The exact dimensions of the selected object. The value is aligned to the left edge of the
+ * second column: comparing «2√2» and «4» by eye is easier in a column.
  */
 .measure-list {
   margin: 0;
@@ -1233,16 +1233,16 @@ kbd {
   text-align: right;
 }
 
-/* Размеры инспектора закрыты до нажатия: щелчок по фигуре при классе не должен
-   публиковать ответ задачи. Кнопка стоит там же, где раньше стоял список. */
+/* The inspector's dimensions are closed until pressed: a click on a figure with a class
+   present must not publish the answer to the problem. The button stands where the list used to be. */
 .measure-reveal {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-/* Полноразмерная цель: инспектором пользуются и пальцем на интерактивной доске, а
-   строка текста высотой в кегль там не нажимается. */
+/* A full-size target: the inspector is also used by finger on an interactive board, and
+   a line of text one font-size tall cannot be pressed there. */
 .measure-reveal__toggle {
   display: flex;
   align-items: center;
@@ -1310,7 +1310,7 @@ kbd {
   white-space: normal;
 }
 
-/* Заголовок меню — имя объекта на языке предмета, а не подпись первого пункта. */
+/* The menu heading is the name of the object in the language of the subject, not the label of the first item. */
 .scene-context-menu__title {
   margin: 0;
   padding: 4px 8px 6px;
@@ -1543,7 +1543,7 @@ kbd {
 }
 
 /*
- * Read mode — the statement after «Решить» and in presentation. There the objects are
+ * Read mode — the statement after “Solve” and in presentation. There the objects are
  * highlights that point at the drawing, not the primary action, and 40 px boxes made a
  * two-sentence statement 210–280 px tall. With a fine pointer they are set inline at the
  * height of the text, so the statement reads like text; the editor, where the same tokens are
@@ -1690,7 +1690,7 @@ kbd {
 .save-status__line--warn { color: var(--warn); }
 .save-status__line--danger { color: var(--danger); }
 
-/* Значок синхронизации в списке сцен: спокойный, читается издалека, не спорит с названием. */
+/* The sync icon in the scene list: calm, legible from afar, does not compete with the title. */
 .sync-badge {
   justify-self: start;
   padding: 1px 8px;
@@ -1727,15 +1727,15 @@ kbd {
   font-weight: 600;
 }
 
-/* Провайдеры входа равноправны: одинаковый вид, одна полоса, перенос по ширине. */
-/* Способы входа перечисляются в строку, каждый со своим действием. */
+/* Sign-in providers are equal: the same look, one strip, wrapping by width. */
+/* The ways to sign in are listed in a row, each with its own action. */
 .account__way-in + .account__way-in::before {
   content: ' · ';
   color: var(--text-secondary);
 }
 
-/* Форма входа: поля в столбец, действия под ними. Разделитель перед провайдерами рисует
-   сама полоса кнопок отступом — лишняя линия в окне из двух полей только шумит. */
+/* The sign-in form: fields in a column, actions below them. The divider before the providers is drawn
+   by the button strip itself with a margin — an extra line in a window of two fields only adds noise. */
 .account__form {
   display: flex;
   flex-direction: column;
@@ -1743,10 +1743,10 @@ kbd {
   margin: 16px 0 4px;
 }
 
-/* Второстепенное действие текстом: раскрыть смену пароля, отвязать провайдера. Не для
-   входа/регистрации — там кнопка «Прислать ссылку на почту» стоит рядом с «Войти» и того же
-   размера, иначе учитель, впервые видящий окно, действие не замечает (AGENTS.md: не меньше
-   40 px на основной элемент, не прятать важное за некликабельным на вид текстом). */
+/* A secondary action as text: reveal the password change, unlink a provider. Not for
+   sign-in/registration — there the “Email me a link” button stands next to “Sign in” and of the same
+   size, otherwise a teacher seeing the window for the first time does not notice the action (AGENTS.md: at least
+   40 px for a primary element, do not hide important things behind text that does not look clickable). */
 .link-button {
   border: 0;
   padding: 0;
@@ -1834,7 +1834,7 @@ kbd {
   min-height: var(--target);
 }
 
-/* Подтверждение необратимой публикации: отдельный блок, а не строка мелким шрифтом. */
+/* Confirmation of an irreversible publication: a separate block, not a line in small type. */
 .share-publish-confirm {
   margin: 12px 0;
   padding: 12px 14px;
@@ -1936,7 +1936,7 @@ kbd {
   }
 }
 
-/* Отмена и возврат: с подписями — на проекторе один значок не читается. */
+/* Undo and redo: with labels — on a projector a lone icon is not legible. */
 .topbar__history {
   display: flex;
   gap: 8px;
@@ -1953,7 +1953,7 @@ kbd {
 
 .storage-warning {
   position: relative;
-  /* Системное предупреждение должно оставаться читаемым поверх открытых окон. */
+  /* A system warning must stay legible over open windows. */
   z-index: var(--z-storage-warning);
   padding: 8px 20px;
   background: var(--danger-soft);
@@ -1961,8 +1961,8 @@ kbd {
 }
 
 /*
- * Полоса, которая не просто сообщает, а отдаёт файл. Кнопка стоит в строке рядом с
- * текстом и переносится вместе с ним: на доске эта полоса живёт во всю ширину экрана.
+ * A strip that does not merely report but hands over a file. The button stands in the line next to
+ * the text and wraps together with it: on the board this strip lives across the whole screen width.
  */
 .storage-warning--actions {
   display: flex;
@@ -1973,7 +1973,7 @@ kbd {
   padding-bottom: 6px;
 }
 
-/* Кнопки переносятся вместе: «Скрыть» под своей парой, а не в одиночку под текстом. */
+/* The buttons wrap together: “Hide” under its pair, not alone under the text. */
 .storage-warning__text {
   flex: 1 1 360px;
   min-width: 0;
@@ -1994,7 +1994,7 @@ kbd {
  * The press that saves the teacher's work keeps the primary size.
  *
  * Inside the strip the buttons came out 32 px tall at a PC, smaller than every other
- * control in the shell — and «Выгрузить файл» is the only way a draft this build cannot
+ * control in the shell — and “Download file” is the only way a draft this build cannot
  * read leaves the machine. A control that rescues work is not a place to save eight
  * pixels (D-009).
  */
@@ -2009,11 +2009,11 @@ kbd {
 }
 
 /*
- * Открытое окно она не перекрывает. Предупреждение о хранилище держится поверх окон
- * намеренно — оно говорит о том, что делает бессмысленным нажатие «Сохранить». У этой
- * полосы задача обратная: она отдаёт файл, и та же выгрузка есть в самом окне. Поверх
- * чужих вкладок она только крала бы у них нажатие, оставаясь тонкой полосой текста над
- * чужим заголовком.
+ * It does not overlap an open window. The storage warning is held over windows
+ * deliberately — it says something that makes pressing “Save” pointless. This
+ * strip has the opposite job: it hands over a file, and the same export is in the window
+ * itself. Over other people's tabs it would only steal their presses, remaining a thin strip of text over
+ * someone else's heading.
  */
 body:has(.modal-backdrop) .storage-warning--actions {
   display: none;
@@ -2085,7 +2085,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--target);
 }
 
-/* ─────────────────────── элементы управления ─────────────────────── */
+/* ─────────────────────── controls ─────────────────────── */
 
 .btn {
   display: inline-flex;
@@ -2118,8 +2118,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--accent-strong);
 }
 
-/* Выключенная кнопка остаётся читаемой: на проекторе прозрачность превращает её
-   в пятно, а отличить работающее от неработающего всё равно нужно. */
+/* A disabled button stays legible: on a projector transparency turns it
+   into a smudge, yet a working one must still be told from a non-working one. */
 .btn:disabled {
   color: var(--text-disabled);
   border-color: var(--border);
@@ -2210,9 +2210,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--danger);
 }
 
-/* У поля и списка зона касания — они сами: ::after на них браузер не рисует,
-   прозрачным расширением тут не обойтись. Ширина ограничена так же, как высота:
-   узкая ячейка имени вершины иначе оставалась мельче цели. */
+/* For a field and a list the touch zone is the element itself: the browser does not draw ::after on them,
+   so a transparent extension will not do here. The width is limited the same way as the height:
+   a narrow cell of a vertex name would otherwise stay smaller than the target. */
 .text-input,
 .select {
   border: 1px solid var(--border-strong);
@@ -2517,7 +2517,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 700;
 }
 
-/* «Параллельный перенос» of a section. The slider is as tall as a touch target, since a
+/* “Translation” of a section. The slider is as tall as a touch target, since a
    browser draws no ::after on an input; the step buttons are at least a target wide, so
    their centres stand a whole target apart from the slider's ends. The row keeps its width
    while the plane moves: nothing appears beside the slider and pushes it under the finger. */
@@ -2654,7 +2654,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   display: none;
 }
 
-/* ───────────────────────── таблица координат ───────────────────────── */
+/* ───────────────────────── coordinate table ───────────────────────── */
 
 .coords {
   width: 100%;
@@ -2691,7 +2691,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding: 0 4px 4px;
 }
 
-/* Поля правки точки стоят в строку и переносятся, когда их не вместить. */
+/* The point-edit fields stand in a row and wrap when they cannot all fit. */
 .point-list__edit {
   display: flex;
   align-items: center;
@@ -2788,25 +2788,25 @@ body:has(.modal-backdrop) .storage-warning--actions {
   text-align: center;
 }
 
-/* ─────────────────────────────── сцена ─────────────────────────────── */
+/* ─────────────────────────────── scene ─────────────────────────────── */
 
 /*
- * Центральная колонка. Вертикали ей достаётся мало, а горизонтали много, поэтому
- * постоянное место по высоте занимают ровно две строки: шапка с вкладками (на что
- * смотрим) и строка состояния (что от меня сейчас хотят). Инструменты стоят в рельсе
- * сбоку, всё остальное плавает поверх холста и высоты не отнимает.
+ * The central column. It gets little vertical room and a lot of horizontal, so exactly
+ * two rows take permanent height: the header with tabs (what we are looking at) and the
+ * status row (what is wanted of me now). Tools stand in the rail at the side, and everything
+ * else floats over the canvas and takes no height.
  *
- * Прежняя лента режимов в одну строку требовала 1307 px и потому переносилась
- * на две-три строки на любом экране: обвязка съедала у чертежа 345 px из 683.
+ * The former single-row mode ribbon needed 1307 px and so wrapped onto two or three
+ * lines on any screen: the surrounding chrome ate 345 px of the drawing's 683.
  */
 /*
- * Полоса показа: какой чертёж перед нами и с какой стороны на него смотреть.
- * Оба вопроса об одном — о центре целиком, — поэтому стоят рядом. Высота задана
- * строкой и не зависит от того, есть ли в ней «фигура рядом».
+ * The display strip: which drawing is in front of us and from which side to look at it.
+ * Both questions are about one thing — the centre as a whole — so they stand together. The
+ * height is set by the row and does not depend on whether it holds a “figure alongside”.
  *
- * Полоса утоплена до фона страницы, а выбранная вкладка поднята до цвета чертежа:
- * вкладка не просто отмечена — она продолжается в холст, и «что выбрано» читается
- * с задней парты формой, а не только цветом подписи.
+ * The strip is sunk to the page background, and the selected tab is raised to the colour of
+ * the drawing: the tab is not merely marked — it continues into the canvas, and "what is
+ * selected" is read from the back desk by shape, not only by the colour of the label.
  */
 .center-tabs {
   position: relative;
@@ -2821,15 +2821,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Ни вкладки, ни виды не сжимаются: сжатая лента превращалась в нечитаемые обрубки,
- * по которым к тому же не попасть. Не хватило ширины — переносится группа целиком.
+ * Neither tabs nor views shrink: a squeezed ribbon turned into illegible stubs that
+ * could not be hit either. If the width runs out, the group wraps as a whole.
  */
 .center-tabs > * {
   flex: none;
 }
 
-/* Вкладки относятся к чертежу, поэтому начинаются над холстом, а не над
-   самостоятельным рельсом инструментов. */
+/* The tabs belong to the drawing, so they start above the canvas, not above the
+   free-standing tool rail. */
 .center-tabs__views {
   position: relative;
   z-index: 1;
@@ -2858,7 +2858,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 600;
 }
 
-/* Базовый разделитель сегментов вкладкам не нужен: их разделяет форма. */
+/* The base segment divider is not needed for the tabs: their shape divides them. */
 .center-tabs__views .segmented__item + .segmented__item {
   border-left: 1px solid transparent;
 }
@@ -2869,9 +2869,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Вкладки отвечают за контекст, а не за главное действие, поэтому сплошной синей
- * заливки здесь нет: активный инструмент остаётся единственной такой кнопкой
- * вокруг холста. Отмечает выбранную вкладку поднятый фон и линия снизу.
+ * The tabs answer for context, not for the main action, so there is no solid blue
+ * fill here: the active tool stays the only such button around the canvas. The selected
+ * tab is marked by a raised background and a line below.
  */
 .center-tabs__views .segmented__item.is-active {
   background: var(--panel);
@@ -2880,8 +2880,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   box-shadow: inset 0 -3px 0 var(--accent);
 }
 
-/* Под полосой стоит объёмная сцена — вкладка берёт её цвет, а не белый цвет
-   плоского чертежа: иначе на стыке остаётся тонкая светлая полоска. */
+/* Under the strip stands the 3D scene — the tab takes its colour, not the white
+   of the flat drawing: otherwise a thin light stripe remains at the join. */
 .center-tabs--over-scene .segmented__item.is-active {
   background: var(--scene-surface);
 }
@@ -2904,10 +2904,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Виды камеры — своей обведённой группой у правого края: это не выбор чертежа,
- * а взгляд на него. Общая рамка и волосяные разделители делают из четырёх слов
- * один предмет, поэтому заголовок «Вид камеры» группе больше не нужен — он только
- * отнимал ширину у полосы.
+ * The camera views — in their own outlined group at the right edge: this is not a choice
+ * of drawing but a look at it. A shared frame and hairline dividers make one object of
+ * four words, so the “Camera view” heading is no longer needed by the group — it only
+ * took width from the strip.
  */
 .center-tabs__camera {
   margin-left: auto;
@@ -2939,11 +2939,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .center-tabs__camera .btn {
   min-height: var(--target);
-  /* Четыре текстовых ракурса должны оставаться в одной строке с вкладками даже
-     в узком центре трёхколоночной раскладки — теперь рядом с четырьмя вкладками
-     чертежа, а не тремя, и рядом с более широким рельсом на грубом указателе
-     (`--rail` растёт вместе с `--target`). Высота цели при этом не меняется: зону
-     касания держит `.hit-target`, а не видимая заливка кнопки. */
+  /* The four text view buttons must stay on one row with the tabs even in the narrow centre
+     of the three-column layout — now beside four drawing tabs rather than three, and beside
+     a wider rail on a coarse pointer (`--rail` grows with `--target`). The target height does not
+     change: the touch zone is held by `.hit-target`, not by the button's visible fill. */
   padding: 6px 3px;
   border-radius: 0;
   font-size: 13px;
@@ -2974,20 +2973,20 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Вкладка срастается с чертежом только там, где полоса заведомо укладывается
- * в одну строку. Перенеслась группа видов — линия ушла бы вниз, под вторую
- * строку, и «сросшаяся» вкладка повисла бы над разрывом: в узком центре она
- * поэтому остаётся обычной, с подчёркиванием.
+ * The tab fuses with the drawing only where the strip surely fits on one
+ * line. If the view group wrapped, the line would drop below the second row, and the
+ * "fused" tab would hang over a gap: in the narrow centre it therefore
+ * stays ordinary, with an underline.
  */
 @container centercol (min-width: 840px) {
   .center-tabs {
-    /* Снизу отступа нет: вкладке нужно достать до линии, чтобы её разорвать. */
+    /* No padding below: the tab must reach the line to break it. */
     padding-bottom: 0;
     border-bottom: none;
   }
 
-  /* Линия, отделяющая обвязку от чертежа. Слоем, а не рамкой полосы: рамку
-     активная вкладка перекрыть не может, а этот слой — может. */
+  /* The line separating the chrome from the drawing. A layer, not the strip's border: the active
+     tab cannot cover a border, but it can cover this layer. */
   .center-tabs::after {
     content: '';
     position: absolute;
@@ -3002,8 +3001,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
     align-self: stretch;
   }
 
-  /* Вкладка цвета чертежа, без нижней границы, с акцентом сверху: она садится
-     на линию полосы и закрывает её собой. */
+  /* A tab of the drawing's colour, with no bottom border and an accent on top: it sits
+     on the strip's line and covers it with itself. */
   .center-tabs__views .segmented__item.is-active {
     box-shadow: inset 0 3px 0 var(--accent);
   }
@@ -3031,11 +3030,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * The request for the next object — which object, how many are named, «Готово» and «Остановить
- * выбор» — stands in the status strip under the drawing, in place of its hint, and not over
+ * The request for the next object — which object, how many are named, “Done” and “Stop selecting” — stands in the status strip under the drawing, in place of its hint, and not over
  * the drawing. It stays up the whole while the teacher keeps clicking the figure, and a bar
  * over the top of the drawing hid the very labels the teacher had to pick (C₁ and D₁ at
- * 1366 px). The strip is the one band that already answers «что от меня сейчас хотят» and
+ * 1366 px). The strip is the one band that already answers «what is wanted of me now» and
  * its height is fixed, so the request neither covers a vertex nor moves the canvas under the
  * hand that is aiming at it. The text gives way and scrolls (the strip's own rule); the
  * buttons keep their target height and never shrink.
@@ -3086,9 +3084,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Строка состояния. Высота задана и не выведена из содержимого: длинное
- * предупреждение приходит как раз посреди перетаскивания, и сдвинь оно холст —
- * точка уехала бы из-под пальца вместе с кадром камеры.
+ * The status row. Its height is set and not derived from the content: a long
+ * warning arrives right in the middle of a drag, and were it to shift the canvas, the
+ * point would slip from under the finger together with the camera frame.
  */
 .center-status {
   grid-column: 1 / -1;
@@ -3226,7 +3224,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * not a control: no presses, so the drawing under it stays as grabbable as without it.
  * It lies above the bottom overlay row (fold slider, segment end) and between the drawers'
  * insets, like the capture prompt, and stays clear of the top corners where the readout,
- * «Пометки» and the view buttons live.
+ * “Annotations” and the view buttons live.
  */
 .step-caption {
   position: absolute;
@@ -3264,7 +3262,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   overflow-wrap: anywhere;
 }
 
-/* ──────────────────────── рельс инструментов ──────────────────────── */
+/* ──────────────────────── tool rail ──────────────────────── */
 
 .toolrail {
   flex: none;
@@ -3295,11 +3293,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
   line-height: 1.15;
   text-align: center;
   /*
-   * Переносить подпись инструмента можно только между словами. `hyphens: auto` рвал
-   * её посреди слова — «Разло-жить», — и это не оговорка ширины: слово влезает в рельс
-   * с запасом в единицы пикселей, а системный шрифт у каждой машины свой, поэтому на
-   * одной дефис появлялся, а на другой нет. Ширину рельса задаёт самое длинное слово
-   * подписи (см. `--rail`), так что переносить внутри слова незачем.
+   * A tool label may wrap only between words. `hyphens: auto` tore
+   * it in the middle of the Russian label «Разло-жить» (English: “Unfold”), and this is not a width slip: the word fits the rail
+   * with a margin of a few pixels, and every machine has its own system font, so on
+   * one the hyphen appeared and on another it did not. The rail width is set by the longest word of
+   * a label (see `--rail`), so there is no reason to break inside a word.
    */
   hyphens: manual;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
@@ -3321,8 +3319,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Подпись переносится между словами и целиком помещается по ширине: «не влезло» здесь
- * значит «обрезано», потому что рельс прокручивается только по вертикали.
+ * A label wraps between words and fits entirely in the width: "did not fit" here
+ * means "cut off", because the rail scrolls only vertically.
  */
 .tool__label {
   display: block;
@@ -3348,7 +3346,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--accent);
 }
 
-/* Выбранный инструмент читается через всю аудиторию: одной рамки на проекторе мало. */
+/* The selected tool must be readable across the whole auditorium: one border is too little on a projector. */
 .tool.is-active {
   background: var(--accent);
   border-color: var(--accent);
@@ -3367,12 +3365,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--border-strong);
 }
 
-/* ─────────────────── плавающие группы поверх холста ─────────────────── */
+/* ─────────────────── floating groups over the canvas ─────────────────── */
 
 /*
- * Всё, что не «чем работаю» и не «что от меня хотят», лежит поверх чертежа. Так оно
- * ничего не стоит по высоте, а холст перестаёт менять размер при смене режима —
- * значит, и щелчок попадает туда, куда целились.
+ * Everything that is not "what I work with" and not "what is wanted of me" lies over the drawing. That way it
+ * costs nothing in height, and the canvas stops changing size when the mode changes —
+ * so a click lands where it was aimed.
  */
 .canvas-overlay {
   position: absolute;
@@ -3384,21 +3382,21 @@ body:has(.modal-backdrop) .storage-warning--actions {
   justify-content: space-between;
   gap: 8px;
   padding: 8px;
-  /* Сам слой прозрачен для указателя: вращать сцену можно и сквозь него. */
+  /* The layer itself is transparent to the pointer: the scene can be rotated through it too. */
   pointer-events: none;
 }
 
 /*
- * Верхний ряд переносится, а не обрезается. У наброска с фигурой рядом холст вдвое уже, и
- * группа переключателей вместе с кнопками масштаба в одну строку не помещается — «вписать»
- * уезжала за край и переставала нажиматься. Ряд растёт вниз, внутрь холста, зеркально
- * нижнему (`wrap-reverse` там), а `margin-left: auto` у последней группы держит её у
- * правого края и на своей строке.
+ * The top row wraps rather than being clipped. For a sketch with a figure beside it the canvas is half as wide, and
+ * the group of toggles together with the zoom buttons does not fit on one line — «fit»
+ * ran off the edge and could no longer be pressed. The row grows downward, into the canvas, mirroring
+ * the bottom one (`wrap-reverse` there), and `margin-left: auto` on the last group keeps it at
+ * the right edge, on its own line as well.
  *
- * Междустрочный зазор больше обычного нарочно: `hit-target::after` растягивает зону
- * касания переключателя до `--target` поверх его собственной высоты, и при обычных 8px
- * зоны соседних строк перекрылись бы — ровно то, чего избегает `.overlay-group--snap`,
- * оставаясь в одну строку внутри себя.
+ * The line gap is deliberately larger than usual: `hit-target::after` stretches a toggle's touch
+ * zone to `--target` beyond its own height, and with the usual 8px the zones of adjacent
+ * rows would overlap — exactly what `.overlay-group--snap` avoids by
+ * staying on one line within itself.
  */
 .canvas-overlay--top {
   top: 0;
@@ -3406,7 +3404,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   row-gap: 16px;
 }
 
-/* Нижние группы разрастаются вверх, а не вниз: край холста должен остаться краем. */
+/* The bottom groups grow upward, not downward: the edge of the canvas must remain the edge. */
 .canvas-overlay--bottom {
   bottom: 0;
   align-items: flex-end;
@@ -3426,7 +3424,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   box-shadow: var(--overlay-shadow);
 }
 
-/* Группа без собственной плашки: её содержимое либо само с рамкой, либо его нет. */
+/* A group without its own plate: its content either has a border of its own or there is none. */
 .overlay-group--plain {
   border: none;
   background: none;
@@ -3440,8 +3438,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * The sketch's two placement-precision toggles («К опорным направлениям» и «Привязка к
- * сетке»): one bordered box reads as one group of related settings rather than two
+ * The sketch's two placement-precision toggles (“Snap to directions” and “Snap to grid”): one bordered box reads as one group of related settings rather than two
  * floating labels crowding the drawing. Kept to a single row — `hit-target::after`
  * expands each switch's touch zone to at least `--target` regardless of its own visible
  * height, so two rows this close together would need real row spacing of their own or
@@ -3452,27 +3449,27 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Ряд переключателей показа. Открытый, а не за створкой: что включено, видно не
- * нажимая. Переносится на узком холсте — плавающему ряду это ничего не стоит.
- * Высота строки равна зоне касания, поэтому соседние ряды не отбирают нажатия
- * друг у друга.
+ * A row of display toggles. Open, not behind a drawer: what is on can be seen without
+ * pressing. It wraps on a narrow canvas — that costs a floating row nothing.
+ * The row height equals the touch zone, so adjacent rows do not take presses
+ * from each other.
  */
-/* Немногочисленные подписи плоского чертежа остаются открытым рядом: их одна-две,
-   и прятать их в список — больше движений, чем пользы. */
+/* The few labels of a flat drawing stay as an open row: there are one or two,
+   and hiding them in a list means more motions than benefit. */
 .overlay-group--flags .switch {
   min-height: var(--target);
   font-size: var(--fs-caption);
 }
 
-/* Подпись рядом с переключателем — например текущий шаг сетки наброска. Не кнопка и не
-   поле: только то, к чему сейчас притягивается точка. */
+/* A label beside a toggle — for example the current grid step of a sketch. Neither a button nor a
+   field: only what the point is currently attracted to. */
 .overlay-note {
   color: var(--text-decorative);
   font-size: var(--fs-caption);
   white-space: nowrap;
 }
 
-/* Пустая группа не рисует пустую плашку и не ловит нажатия. */
+/* An empty group draws no empty plate and does not catch presses. */
 .overlay-group:empty {
   display: none;
 }
@@ -3502,7 +3499,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: 13px;
 }
 
-/* ─────────────────────── список настроек в кнопке ─────────────────────── */
+/* ─────────────────────── settings list in a button ─────────────────────── */
 
 .popover {
   position: relative;
@@ -3604,12 +3601,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: var(--fs-secondary);
 }
 
-/* Второй заголовок внутри группы — «Размер» под переключателями подписей. */
+/* A second heading inside a group — “Size” under the label toggles. */
 .display-settings__title:not(:first-child) {
   margin-top: 7px;
 }
 
-/* Ступени размера делят ширину списка поровну: у доски это ещё и три крупные цели. */
+/* The size steps divide the list width equally: on a board that is also three large targets. */
 .display-settings .segmented {
   display: flex;
 }
@@ -3631,7 +3628,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   position: relative;
 }
 
-/* Своя прокрутка у каждой панели: соседняя не должна уезжать вместе с этой. */
+/* Each panel has its own scroll: the neighbouring one must not move away together with this one. */
 .center-views > * {
   flex: 1;
   min-width: 0;
@@ -3644,12 +3641,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Делить центр пополам имеет смысл, только пока каждой половине хватает ширины.
- * Порог считается по самому центру, а не по окну: свёрнутая боковая колонка меняет
- * его ширину, а окно при этом остаётся прежним — именно поэтому две панели по 255 px
- * получались на вполне широком экране.
+ * Splitting the centre in half makes sense only while each half has enough width.
+ * The threshold is computed from the centre itself, not from the window: a collapsed side column changes
+ * its width while the window stays the same — which is exactly why two 255 px panels
+ * appeared on a perfectly wide screen.
  *
- * 390 px на панель — измеренный минимум содержимого сцены плюс угловая плашка координат.
+ * 390 px per panel is the measured minimum of the scene's content plus the corner coordinates plate.
  */
 @container center (max-width: 779px) {
   .center-views--both {
@@ -3663,10 +3660,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 }
 
-/* Ещё уже — и стопка не работает: каждой панели достаётся меньше трети высоты.
-   Тогда место остаётся за тем чертежом, который выбран лентой, а объёмная фигура
-   уступает. Сохранённая настройка при этом не меняется: на широком экране фигура
-   вернётся сама. */
+/* Narrower still and the stack does not work: each panel gets less than a third of the height.
+   Then the place stays with the drawing chosen by the ribbon, and the 3D figure
+   gives way. The saved setting does not change: on a wide screen the figure
+   returns by itself. */
 @container center (max-width: 359px) {
   .center-views--both > .scene-panel {
     display: none;
@@ -3706,7 +3703,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   pointer-events: none;
 }
 
-/* Браузер без container queries получает прежнее поведение по ширине окна. */
+/* A browser without container queries gets the former behaviour by window width. */
 @supports not (container-type: inline-size) {
   @media (max-width: 1180px) {
     .center-views--both {
@@ -3722,7 +3719,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: 0;
 }
 
-/* Координаты точки, о которой сейчас идёт речь: в углу, чтобы не засорять чертёж. */
+/* The coordinates of the point being discussed: in the corner, so as not to clutter the drawing. */
 .scene-readout {
   display: flex;
   align-items: baseline;
@@ -3759,8 +3756,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   height: 100%;
 }
 
-/* Фокус на холсте виден только с клавиатуры: Escape из меню объекта возвращает
-   клавиши чертежу, и это должно быть заметно тому, кто работает без мыши. */
+/* Focus on the canvas is visible only from the keyboard: Escape from the object menu returns
+   the keys to the drawing, and that must be noticeable to someone working without a mouse. */
 .viewport canvas:focus-visible {
   outline: 2px solid var(--accent-soft);
   outline-offset: -2px;
@@ -3784,10 +3781,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   z-index: var(--z-scene-labels);
   pointer-events: none;
   /*
-   * Размер чертежа: «крупнее» и «крупно» для дальних рядов. Ступень ставит на этот же
-   * узел `Viewport.applyLabelScale` — одним свойством, а не тремя правилами, поэтому
-   * буква вершины, буква оси и подпись шага остаются в прежнем соотношении между собой.
-   * Значения по умолчанию — обычный размер: подпись читается и до первой отрисовки.
+   * The size of the drawing: “larger” and “large” for the back rows. The step sets on this same
+   * node `Viewport.applyLabelScale` — with one property, not three rules, so that
+   * a vertex letter, an axis letter and a step label keep their ratio to one another.
+   * The defaults are the ordinary size: a label is legible even before the first render.
    */
   --scene-label-size: calc(12.5px * var(--scene-label-scale, 1));
   --scene-label-veil: 0.88;
@@ -3797,9 +3794,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   pointer-events: none;
 }
 
-/* Второй конец отрезка задаётся координатами прямо поверх чертежа: своей строки
-   у формы нет намеренно — пока холст не меняет высоту, щелчок попадает туда,
-   куда целились. */
+/* The second end of a segment is entered as coordinates right over the drawing: the form
+   deliberately has no row of its own — while the canvas does not change height, a click lands
+   where it was aimed. */
 .segment-end {
   display: flex;
   align-items: center;
@@ -3817,7 +3814,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--target);
 }
 
-/* Ползунок раскрытия: под палец у доски, поэтому дорожка и бегунок крупные. */
+/* The reveal slider: for a finger at the board, so the track and thumb are large. */
 .fold-range {
   width: calc(var(--target) * 3.3);
   height: var(--target);
@@ -3826,7 +3823,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   cursor: pointer;
 }
 
-/* ─────────────────────────── развёртка ─────────────────────────── */
+/* ─────────────────────────── net ─────────────────────────── */
 
 .net-panel,
 .proj-panel {
@@ -3837,9 +3834,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--panel);
 }
 
-/* Холст плоского чертежа: тот же приём, что и у сцены, — управление лежит поверх
-   рисунка и высоты у него не отнимает. Название чертежа не повторяется, его говорит
-   вкладка над колонкой. */
+/* The flat-drawing canvas: the same device as the scene's — the controls lie over
+   the picture and take no height from it. The drawing's name is not repeated; the
+   tab above the column says it. */
 .flat-stage {
   position: relative;
   flex: 1;
@@ -3878,10 +3875,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Толщины линий плоского чертежа заданы здесь, а не в разметке: при
- * `vector-effect: non-scaling-stroke` это экранные пиксели, и увеличение не должно
- * зависеть от текущего масштаба просмотра. Ступень размера чертежа ставит на сам
- * `<svg>` множитель `--flat-line`; без него всё как было.
+ * The line weights of a flat drawing are set here, not in the markup: with
+ * `vector-effect: non-scaling-stroke` they are screen pixels, and the enlargement must not
+ * depend on the current viewing scale. The drawing's size step sets the factor `--flat-line`
+ * on the `<svg>` itself; without it everything is as it was.
  */
 .net-svg,
 .proj-svg {
@@ -3895,7 +3892,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   --flat-line: 1;
 }
 
-/* В режимах постановки курсор — крестик: щелчок здесь что-то создаёт. */
+/* In the placement modes the cursor is a cross: a click here creates something. */
 .net-svg--placing,
 .proj-svg--placing {
   cursor: crosshair;
@@ -3906,17 +3903,17 @@ body:has(.modal-backdrop) .storage-warning--actions {
   fill-opacity: 0.32;
 }
 
-/* Закрашенная грань плотнее обычной заливки: смысл закраски — «вот эта грань», и её
-   должно быть видно с последней парты. Выделение и наведение рисуются обводкой поверх,
-   поэтому цвет с ними не спорит. */
+/* A painted face is denser than an ordinary fill: the point of the paint is "this very face", and it
+   must be visible from the last desk. Selection and hover are drawn as an outline on top,
+   so the colour does not compete with them. */
 .net-face--painted,
 .proj-face--painted {
   fill-opacity: 0.55;
 }
 
-/* Заливка сечения — та же лёгкая плёнка, что и в 3D-сцене: сечение видно как область,
-   но грань под ним читается насквозь. Щелчок она не принимает: на плоском чертеже нет
-   глубины, которой заливки соревнуются в сцене (D-092). */
+/* The section fill is the same light film as in the 3D scene: the section is seen as a region,
+   but the face under it reads through. It does not accept a click: a flat drawing has no
+   depth by which fills compete in the scene (D-092). */
 .proj-section-fill {
   fill-opacity: 0.22;
   stroke: none;
@@ -3926,7 +3923,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   stroke-width: calc(2px * var(--flat-line, 1));
 }
 
-/* Сгиб — внутреннее ребро развёртки: две грани легли по разные стороны от него. */
+/* A fold is an interior edge of the net: two faces lie on different sides of it. */
 .net-fold {
   stroke-width: calc(1.25px * var(--flat-line, 1));
   stroke-dasharray: 7 5;
@@ -3940,7 +3937,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /* A bold line of a flat drawing.
    The width lives here and not in the element's attribute: a presentation attribute loses
-   to any CSS rule, so «Сделать прямую жирной» quietly failed to reach either flat drawing —
+   to any CSS rule, so “Make the line bold” quietly failed to reach either flat drawing —
    the line kept its width while the test saw only the attribute itself. The two-class
    selector outweighs the base rule rather than merely following it, so the width does not
    depend on where the next rule lands in this file. */
@@ -3986,8 +3983,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   vector-effect: non-scaling-stroke;
 }
 
-/* Наведение из списка — другой разговор, чем выделение: тоньше, цветом подсказки,
-   и только пока курсор стоит на строке. */
+/* Hover from the list is a different conversation than selection: thinner, in the hint colour,
+   and only while the cursor stands on the row. */
 .net-face[data-hovered='true'] {
   stroke: var(--cue-focus);
   stroke-width: calc(3px * var(--flat-line, 1));
@@ -4035,9 +4032,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Подпись читается поверх грани благодаря ореолу цвета фона. Толщина ореола задаётся
- * в разметке, а не здесь: внутри viewBox «3px» означает три единицы чертежа, то есть
- * десятки экранных пикселей, и подписи закрасили бы собой весь чертёж.
+ * A label is legible over a face thanks to a halo in the background colour. The halo width is set
+ * in the markup, not here: inside a viewBox «3px» means three drawing units, that is
+ * tens of screen pixels, and the labels would paint over the whole drawing.
  */
 .net-name,
 .net-length,
@@ -4079,11 +4076,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * «Набросок» — условный чертёж, и его палитра нарочно не пересекается ни со сценой
- * (`scene/palette.ts`), ни с развёрткой/проекцией: тёплые «карандашные» тона вместо
- * холодных синих точной модели, чтобы условная картинка не читалась даже мельком как
- * снимок посчитанной фигуры (AGENTS.md, «не выдавайте приближённую визуализацию за
- * точную математику»).
+ * “Sketch” is a schematic drawing, and its palette deliberately does not intersect either the scene
+ * (`scene/palette.ts`) or the net/projection: warm "pencil" tones instead of the
+ * cold blues of the exact model, so that a schematic picture is not read, even at a glance, as a
+ * snapshot of a computed figure (AGENTS.md, "do not present an approximate visualization as
+ * exact mathematics").
  */
 
 :root {
@@ -4133,7 +4130,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   /*
    * Just the paper. The squares used to be painted here as a CSS background sized in
    * percentages of the element — a texture that neither panned nor zoomed with the
-   * drawing, and had nothing to do with the coordinates «Привязка к сетке» rounds to. The
+   * drawing, and had nothing to do with the coordinates “Snap to grid” rounds to. The
    * grid is now drawn inside the SVG, in the drawing's own coordinates (`ui/sketchGrid.ts`).
    */
   background: var(--sketch-paper);
@@ -4159,7 +4156,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   cursor: crosshair;
 }
 
-/* «Обзор» is a hand: open while the sheet is still, closed while it is being dragged. */
+/* “Pan” is a hand: open while the sheet is still, closed while it is being dragged. */
 .sketch-svg--panning {
   cursor: grab;
 }
@@ -4427,8 +4424,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Свободный карандашный штрих: та же «карандашная» палитра, но чуть тоньше линии
- * построения — это пометка от руки, а не часть схемы.
+ * A free pencil stroke: the same "pencil" palette, but a little thinner than a construction
+ * line — it is a hand-drawn mark, not part of the diagram.
  */
 .sketch-stroke {
   stroke: var(--sketch-ink);
@@ -4471,7 +4468,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   opacity: 0.8;
 }
 
-/* Дуга угла и квадратик прямого угла — тоньше самих линий: пометка поверх чертежа. */
+/* The angle arc and the right-angle square are thinner than the lines themselves: a mark over the drawing. */
 .sketch-angle-mark {
   stroke: var(--sketch-ink);
   stroke-width: 1.8;
@@ -4500,10 +4497,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * «Выделить цветом» — одна вторая раскраска на весь набросок (`SketchAccent` в
- * `model/types.ts`). Красный учебника, а не акцент интерфейса: подчёркнутый отрезок
- * должен читаться как часть чертежа, а не как выбранный в приложении объект — тот уже
- * занят `var(--accent)`, и два разных «выделено» на одном рисунке не различить.
+ * “Highlight with color” is the one second colouring for the whole sketch (`SketchAccent` in
+ * `model/types.ts`). The textbook's red, not the interface accent: an underlined segment
+ * must read as part of the drawing, not as an object selected in the app — that one is already
+ * taken by `var(--accent)`, and two different "selected" on one picture cannot be told apart.
  */
 .sketch-dot.is-accent {
   fill: var(--sketch-accent);
@@ -4526,8 +4523,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   fill: var(--sketch-accent);
 }
 
-/* Выбор в приложении перекрывает выделение цветом: это разные вопросы, и «что сейчас
-   открыто в свойствах» важнее, пока панель открыта. */
+/* A selection in the app overrides the colour highlight: these are different questions, and "what is currently
+   open in the properties" matters more while the panel is open. */
 .sketch-dot.is-accent.is-selected {
   fill: var(--accent);
 }
@@ -4546,7 +4543,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /**
- * Preview markers for the construction aids on «Набросок» (`ui/sketchSnap.ts`'s own doc
+ * Preview markers for the construction aids on “Sketch” (`ui/sketchSnap.ts`'s own doc
  * comment covers what each snap kind means). Deliberately three visually distinct tiers,
  * not shades of the same mark: `--none`/`--grid` (nothing worth announcing beyond where
  * the coordinate itself will land) stay faint and dashed, so a teacher can tell at a
@@ -4615,8 +4612,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Точки, уже набранные «Пометкой угла». Вершина обведена плотнее остальных: на третьем
- * щелчке важно видеть не только «эти две уже выбраны», но и какая из них — угол.
+ * The points already gathered by “Angle mark”. The vertex is outlined more densely than the rest: at the third
+ * click it matters to see not only "these two are already chosen" but also which of them is the angle.
  */
 .sketch-angle-pick {
   fill: none;
@@ -4706,14 +4703,14 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 550;
 }
 
-/* Жест не отменён и ничего не сломано, но и не идёт: причина написана рядом. */
+/* The gesture is not cancelled and nothing is broken, but it is not going on either: the reason is written beside it. */
 .status--warning {
   color: var(--warn);
   font-weight: 550;
 }
 
-/* Подписи вершин и подсказок поверх сцены */
-/* Подпись точки: имя, а под ним координаты, если включён переключатель. */
+/* Labels of vertices and hints over the scene */
+/* A point label: the name, and under it the coordinates if the toggle is on. */
 .scene-label__coords {
   display: block;
   margin-top: 1px;
@@ -4732,8 +4729,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Плашка подписи. Чем она крупнее, тем хуже читается сквозь неё чертёж, поэтому на
- * увеличенных ступенях фон плотнее: `--scene-label-veil` приходит с той же ступенью.
+ * The label plate. The larger it is, the worse the drawing reads through it, so at
+ * enlarged steps the background is denser: `--scene-label-veil` arrives with the same step.
  */
 .scene-label {
   font: 650 var(--scene-label-size, 12.5px)/1 var(--sans);
@@ -4746,7 +4743,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   user-select: none;
 }
 
-/* Подпись призрака: что появится по щелчку. Приглушённее обычных, чтобы не спорить с ними. */
+/* A ghost label: what will appear on click. Quieter than the ordinary ones, so as not to compete with them. */
 .scene-label--preview {
   background: var(--label-preview);
   border-color: var(--label-preview-border);
@@ -4765,8 +4762,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * Начало координат подписано наравне с вершинами: его читают из задних рядов и по нему
- * отсчитывают все координаты. Блёклая буква оси для этого не годится.
+ * The origin is labelled on a par with the vertices: it is read from the back rows and all the coordinates
+ * are counted from it. A pale axis letter will not do for that.
  */
 .scene-label--origin {
   font-size: var(--scene-label-size, 12.5px);
@@ -4834,18 +4831,18 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-color: color-mix(in srgb, currentColor 35%, var(--panel));
 }
 
-/* ───────────────────────── выносной чертёж ───────────────────────── */
+/* ───────────────────────── detached drawing ───────────────────────── */
 
 /*
- * Панель, тулбар и холст оформлены теми же правилами, что и развёртка, — рядом
- * они читаются как два чертежа одной работы. Здесь только то, чего у развёртки нет:
- * невидимые линии, отметки углов и подписи высот.
+ * The panel, toolbar and canvas are styled by the same rules as the net — side by side
+ * they read as two drawings of one piece of work. Here is only what the net lacks:
+ * hidden lines, angle marks and altitude labels.
  */
 
 /*
  * The base list is as wide as its widest entry, up to a limit, and gives way first when the
  * header row runs short of room — beside a drawer — rather than pushing the zoom group over
- * itself. Its entries are names, short by design («шаг 4 · ∠ при AB»), so the limit holds
+ * itself. Its entries are names, short by design (“step 4 · ∠ at AB”), so the limit holds
  * them whole.
  */
 .proj-panel .canvas-overlay .select {
@@ -4863,7 +4860,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   stroke-width: calc(2px * var(--flat-line, 1));
 }
 
-/* Невидимое ребро: закрыто телом, поэтому пунктир — как на техническом чертеже. */
+/* A hidden edge: covered by the solid, so dashed — as on a technical drawing. */
 .proj-hidden {
   stroke-width: calc(1.5px * var(--flat-line, 1));
   stroke-dasharray: 6 5;
@@ -4882,7 +4879,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   fill-opacity: 0.22;
 }
 
-/* Грань, ради которой чертёж и вынесен: она одна видна в истинную величину. */
+/* The face for the sake of which the drawing is detached: it alone is seen in true size. */
 .proj-face--base {
   fill-opacity: 0.42;
 }
@@ -4934,7 +4931,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   stroke-linejoin: round;
 }
 
-/* ────────────────────────── задача и решение ────────────────────────── */
+/* ────────────────────────── problem and solution ────────────────────────── */
 
 .task-setup,
 .task-summary {
@@ -5155,7 +5152,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-width: 0;
 }
 
-/* Крестик строки — тот же жест, что крестик у плейсхолдера в условии: стереть выбранное. */
+/* A row's cross is the same gesture as the cross at a placeholder in the statement: erase the selection. */
 .slot__clear {
   min-width: var(--target);
   min-height: var(--target);
@@ -5324,7 +5321,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-style: italic;
 }
 
-/* Раскрытие ответа — обычная кнопка, прижатая к правому краю строки. */
+/* The answer reveal is an ordinary button, pressed against the right edge of the row. */
 .answer .btn {
   margin-left: auto;
 }
@@ -5337,7 +5334,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 600;
 }
 
-/* «Следить за ответом» sits right under the answer it follows. */
+/* “Update answer as you edit” sits right under the answer it follows. */
 .answer-follow {
   display: grid;
   gap: 2px;
@@ -5376,8 +5373,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /*
  * Both of these are pushed to the right edge, each on its own line when the row wraps.
- * Left flush, the jump control would land exactly under «Следующий шаг» — the press the
- * teacher repeats — and «Свернуть шаги» would take that press at the end of the solution.
+ * Left flush, the jump control would land exactly under “Next step” — the press the
+ * teacher repeats — and “Collapse steps” would take that press at the end of the solution.
  */
 .steps-controls__counter,
 .steps-controls__jump {
@@ -5554,7 +5551,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 600;
 }
 
-/* ─────────────────────────────── формулы ─────────────────────────────── */
+/* ─────────────────────────────── formulas ─────────────────────────────── */
 
 .formula {
   font-size: 14.5px;
@@ -5576,7 +5573,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   text-align: left;
 }
 
-/* ─────────────────────────── модальные окна ─────────────────────────── */
+/* ─────────────────────────── modal windows ─────────────────────────── */
 
 .modal-backdrop {
   position: fixed;
@@ -5653,7 +5650,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   justify-content: flex-end;
 }
 
-/* Подтверждение потери работы: читается издалека, кнопки — под палец у доски. */
+/* Confirmation of losing work: legible from afar, with buttons sized for a finger at the board. */
 .confirm__lost {
   margin: 0 0 10px;
   font-size: 14px;
@@ -5752,7 +5749,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   margin-top: 0;
 }
 
-/* Лента вкладок для выдвижных панелей: на десктопе её нет. */
+/* The tab ribbon for the slide-out panels: there is none on a desktop. */
 .workspace__tabs {
   display: none;
   align-items: center;
@@ -5779,23 +5776,23 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--accent-strong);
 }
 
-/* ─────────────────────────── узкие экраны ─────────────────────────── */
+/* ─────────────────────────── narrow screens ─────────────────────────── */
 
 /*
- * Ноутбук и узкий экран: центр остаётся на месте и виден первым.
+ * A laptop and a narrow screen: the centre stays in place and is seen first.
  *
- * Прежняя раскладка превращала площадку в длинную страницу — вся левая колонка выше
- * сцены, задача где-то на второй тысяче пикселей. Вместо этого боковые колонки
- * становятся выдвижными: они уезжают за край, но остаются в дереве, поэтому их
- * прокрутка и фокус живы, а сцена не размонтируется вместе с контекстом WebGL.
+ * The former layout turned the platform into a long page — the whole left column above
+ * the scene, the problem somewhere around the two-thousandth pixel. Instead, the side columns
+ * become slide-out drawers: they move off the edge but stay in the tree, so their
+ * scroll and focus stay alive, and the scene is not unmounted together with the WebGL context.
  */
 @media (max-width: 1400px) {
   /*
-   * `clip`, а не `hidden`: створка, уехавшая за край, остаётся в дереве и растит
-   * область прокрутки. У `hidden` эта область прокручиваема, и браузер, показывая
-   * только что нажатую кнопку внутри створки, сдвигал всю рабочую область влево —
-   * левый край с кнопкой панели и строкой состояния уходил за экран. `clip` не
-   * создаёт области прокрутки вовсе, и сдвинуть её нечем.
+   * `clip`, not `hidden`: a drawer that has moved off the edge stays in the tree and grows the
+   * scroll area. With `hidden` that area is scrollable, and the browser, when showing a
+   * just-pressed button inside the drawer, shifted the whole workspace to the left —
+   * the left edge with the panel button and the status row went off the screen. `clip` creates
+   * no scroll area at all, so there is nothing to shift.
    */
   .workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -5815,9 +5812,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
     position: relative;
   }
 
-  /* Панель занимает место под лентой вкладок, а не поверх неё: кнопка, которой её
-     закрывают, обязана остаться на виду. Отсчёт — от границы рабочей области:
-     отступ, высота ленты и промежуток под ней. */
+  /* The panel takes the place under the tab ribbon, not over it: the button that closes
+     it must stay in view. The offset is counted from the edge of the workspace:
+     the margin, the ribbon height and the gap beneath it. */
   .column--left,
   .column--right {
     position: absolute;
@@ -5849,9 +5846,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 
   /*
-   * Выдвинутая створка съедает у чертежа полосу своей ширины. Условие по ширине окна
-   * то же, что и в режиме показа: на телефоне створка занимает рабочую область целиком,
-   * и беречь там нечего.
+   * A pulled-out drawer eats from the drawing a strip of its width. The window-width condition is
+   * the same as in presentation mode: on a phone the drawer takes the whole workspace,
+   * and there is nothing to preserve there.
    */
   @media (min-width: 760px) {
     .workspace--panel-left {
@@ -5878,7 +5875,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
       display: none;
     }
 
-    /* The top corner groups («Пометки» and the readout) keep to the strip the drawers leave,
+    /* The top corner groups (“Annotations” and the readout) keep to the strip the drawers leave,
        as in presentation. */
     .workspace--panel-left .scene-panel .canvas-overlay--top {
       padding-left: calc(8px + var(--drawer-left-inset));
@@ -5920,10 +5917,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 
   /*
-   * The task drawer hangs under its own tab in the «Панели» row, which names it and closes it,
+   * The task drawer hangs under its own tab in the “Panels” row, which names it and closes it,
    * so a title row of its own repeated the tab and took 59 px of the panel's height (the guided
  * first drawing has no such tab, and keeps the row). The
-   * column's «Скрыть» stays for the keyboard: it is the first stop inside the drawer, and
+   * column's “Hide” stays for the keyboard: it is the first stop inside the drawer, and
    * appears in the corner while it has focus. Unfocused it takes no presses, so the corner of
    * the drawer is not an invisible active area.
    */
@@ -5935,7 +5932,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
     padding: 0;
     border: 0;
     background: none;
-    /* Its corner lies over the panel's own top-right control («Изменить»). */
+    /* Its corner lies over the panel's own top-right control (“Edit”). */
     pointer-events: none;
   }
 
@@ -5973,7 +5970,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   position: relative;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  /* См. про `clip` в правиле для узких экранов: у показа та же уехавшая створка. */
+  /* See the note on `clip` in the rule for narrow screens: presentation has the same drawer that moved off. */
   overflow: clip;
 }
 
@@ -6025,10 +6022,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * The task drawer hangs under its own tab in the «Панели» row, which names it and closes it,
+ * The task drawer hangs under its own tab in the “Panels” row, which names it and closes it,
  * so a title row of its own repeated the tab and took 59 px of the panel's height (the guided
  * first drawing has no such tab, and keeps the row). The
- * column's «Скрыть» stays for the keyboard: it is the first stop inside the drawer, and
+ * column's “Hide” stays for the keyboard: it is the first stop inside the drawer, and
  * appears in the corner while it has focus. Unfocused it takes no presses, so the corner of
  * the drawer is not an invisible active area.
  */
@@ -6040,7 +6037,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding: 0;
   border: 0;
   background: none;
-  /* Its corner lies over the panel's own top-right control («Изменить»). */
+  /* Its corner lies over the panel's own top-right control (“Edit”). */
   pointer-events: none;
 }
 
@@ -6122,13 +6119,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * «Разбор»: the drawing keeps about three fifths of the workspace and the step in focus
+ * “Walkthrough”: the drawing keeps about three fifths of the workspace and the step in focus
  * takes the rest (`StepReview`). Both drawers are put away, so nothing overlays the drawing
  * and its canvas simply has the width it is given; the camera is fitted once for it
  * (`ScenePanel` `layout`). The card is a real column of the grid, mounted only in this
  * layout, so a hidden card leaves no active area behind.
  *
- * `--razbor-scale` is the chosen «Подписи → Размер» over the default one (1 by default), so
+ * `--razbor-scale` is the chosen “Labels → Size” over the default one (1 by default), so
  * the default sizes are the designed ones: a title of 24 px, formulas of about 28 px (KaTeX
  * draws a formula at 1.21 of the size set here), a note of 22 px.
  */
@@ -6332,7 +6329,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /* Notebook: keep navigation, title, Save and work state together on the first row. */
-@media (max-width: 1700px) {
+@media (max-width: 1850px) {
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 16px; }
   .topbar__navigation { grid-row: 1; grid-column: 1; }
   .topbar__document { grid-row: 1; grid-column: 2 / -1; }
@@ -6448,7 +6445,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   flex-shrink: 0;
 }
 /*
- * «Задачник»: a collections rail beside the toolbar, the filters, and the browser — three
+ * “Problem library”: a collections rail beside the toolbar, the filters, and the browser — three
  * physical columns in all, since `.tasks-browser` itself still splits into a card grid and
  * a preview. The rail is a sibling of `.tasks-library__main`, not of the toolbar it used to
  * sit above, so it spans the full height of the tab instead of just its top row.
@@ -6775,7 +6772,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: 12px;
   line-height: 1.5;
 }
-/* Заголовок группы внутри списка: граница «избранное — остальные» в перетекающей сетке. */
+/* A group heading inside the list: the border between "favourites" and "the rest" in a flowing grid. */
 .tasks-group {
   margin: 16px 0 8px;
   font-size: 13px;
@@ -6790,13 +6787,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: 15px;
   line-height: 1;
 }
-/* В кнопке значок и подпись разводит её собственный gap, в надзаголовке — это поле. */
+/* In a button the icon and the label are separated by its own gap, in an eyebrow heading it is a margin. */
 .tasks-eyebrow > .tasks-mark {
   margin-right: 5px;
 }
 /*
- * Отмеченную карточку видно и от доски, и на проекторе: значок несёт смысл сам, полоса
- * слева лишь усиливает его. Цветом одним отметка не держится.
+ * A marked card is visible both from the board and on a projector: the icon carries the meaning itself, the stripe
+ * on the left only reinforces it. The mark does not rely on colour alone.
  */
 .tasks-result.is-favorite {
   border-color: var(--mark-border);
@@ -7199,7 +7196,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   /*
    * One narrow screen shows one thing: the collection, or the task chosen from it.
    * With the list gone the search and filters steer nothing, and the statement, its
-   * discussion and «Открыть задачу» need every pixel they were taking. By this width the
+   * discussion and “Open problem” need every pixel they were taking. By this width the
    * rail (below) is already the horizontal strip of tabs, and it goes too — a rail a
    * teacher cannot see the list of is not worth the row it stands on.
    */
@@ -7339,3 +7336,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .analytics-table-wrap__note { margin: 0; padding: 14px 20px 18px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
 @media (max-width: 600px) { .analytics-page { padding: 20px 14px; } .analytics-page__header { flex-direction: column; } .analytics-page__header > .btn { width: 100%; } .analytics-cards { grid-template-columns: 1fr; } .analytics-card { min-height: 126px; } .analytics-page__period .btn { flex: 1 1 auto; } }
 @media (pointer: coarse) { .analytics-page .btn { min-height: 48px; } }
+
+/* Language names remain visible and touch-accessible in both toolbar compositions. */
+.language-select { min-height: var(--target); width: auto; min-width: max(104px, var(--target)); }

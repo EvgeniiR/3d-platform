@@ -1,23 +1,24 @@
 /**
- * Вывод точных чисел в том виде, в каком их пишут в решении:
- * дробь с общим знаменателем, корень в числителе, ответ вида arccos(√2/3) ≈ 61°53′.
+ * Output of exact numbers in the form in which they are written in a solution:
+ * a fraction with a common denominator, the root in the numerator, an answer such as arccos(√2/3) ≈ 61°53′.
  */
 
 import { type Rad, RAD_ZERO, radAdd, radDiv, radEq, radFromInt, radIsOne, radIsZero, radMul, radMulRat, radNeg, radSign, radSqrt, radToNumber } from './rad';
 import { bigAbs, bigGcd, bigLcm, type Rat, rat, ratIsZero, ratToNumber } from './rational';
 import { cosDeg, sinDeg } from './parse';
 import type { V3 } from './vec3';
+import { decimalLabel } from '../i18n/numbers';
 
-/** Десятичное приближение по-русски: запятая, без хвостовых нулей. */
+/** A localized decimal approximation without trailing zeros. */
 export function formatNumber(x: number, digits = 4): string {
   if (!Number.isFinite(x)) return '—';
   let s = x.toFixed(digits);
   if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
   if (s === '-0') s = '0';
-  return s.replace('.', ',').replace('-', '−');
+  return decimalLabel(s).replace('-', '−');
 }
 
-/** Приведение суммы радикалов к единому знаменателю. */
+/** Bringing a sum of radicals to a single denominator. */
 function toCommonForm(x: Rad): { denominator: bigint; numerators: { n: bigint; r: bigint }[] } {
   let denominator = 1n;
   for (const t of x.terms) denominator = bigLcm(denominator, t.c.d);
@@ -77,7 +78,7 @@ function positiveTermFirst(numerators: readonly { n: bigint; r: bigint }[]): { n
   return [...numerators.filter((term) => term.n > 0n), ...numerators.filter((term) => term.n < 0n)];
 }
 
-/** Точное число в LaTeX: 3/2·√5 выводится как дробь с корнем в числителе. */
+/** An exact number in LaTeX: 3/2·√5 is output as a fraction with the root in the numerator. */
 export function radToTex(x: Rad): string {
   if (radIsZero(x)) return '0';
   const common = toCommonForm(x);
@@ -86,7 +87,7 @@ export function radToTex(x: Rad): string {
   return common.denominator === 1n ? body : `${sign}\\dfrac{${body}}{${common.denominator}}`;
 }
 
-/** Точное число обычным текстом — для таблиц и подписей в сцене. */
+/** An exact number as plain text — for tables and labels in the scene. */
 export function radToPlain(x: Rad): string {
   if (radIsZero(x)) return '0';
   const { denominator, numerators } = toCommonForm(x);
@@ -96,13 +97,13 @@ export function radToPlain(x: Rad): string {
 }
 
 /**
- * Читается ли точная запись числа на подписи чертежа.
+ * Whether the exact form of a number is readable on a drawing label.
  *
- * Щелчок по поверхности круглого тела записывает доли десятичным числом, и точное
- * значение координаты от них выходит дробью вроде −180200000/63057343. Дробь честная —
- * это ровно то место, куда попал луч, — но у подписи другая работа: её читают с задней
- * парты, а не проверяют по ней вычисления. Порог считается по числу цифр, а не по
- * «красоте»: до четырёх знаков в числителе, знаменателе и под корнем запись ещё читается.
+ * A click on the surface of a round solid records the fractions as a decimal number, and the exact
+ * value of the coordinate then comes out as a fraction such as −180200000/63057343. The fraction
+ * is honest — it is exactly the place the ray hit — but a label has a different job: it is read
+ * from the back desk, not used to check computations. The threshold counts digits, not
+ * «beauty»: up to four digits in the numerator, the denominator and under the root the form is still readable.
  */
 const LABEL_DIGITS = 9999n;
 
@@ -112,12 +113,12 @@ export function radIsReadable(x: Rad): boolean {
   ));
 }
 
-/** Число для подписи: точная запись, пока она читается, иначе десятичная. */
+/** A number for a label: the exact form while it is readable, otherwise a decimal. */
 export function radToLabel(x: Rad, digits = 4): string {
   return radIsReadable(x) ? radToPlain(x) : `≈ ${formatNumber(radToNumber(x), digits)}`;
 }
 
-/** Тройка координат для подписи — по тому же правилу. */
+/** A triple of coordinates for a label — by the same rule. */
 export function vecToLabel(v: V3): string {
   return `(${radToLabel(v.x)}; ${radToLabel(v.y)}; ${radToLabel(v.z)})`;
 }
@@ -126,7 +127,7 @@ export function radIsSimpleRational(x: Rad): boolean {
   return x.terms.length === 0 || (x.terms.length === 1 && x.terms[0].r === 1n);
 }
 
-/** Нужно ли дописывать «≈ …» к точной записи. */
+/** Whether «≈ …» must be appended to the exact form. */
 export function needsApprox(x: Rad): boolean {
   if (radIsZero(x)) return false;
   if (radIsSimpleRational(x)) return x.terms[0].c.d !== 1n;
@@ -195,7 +196,7 @@ export function plainName(text: string): string {
   return text.replace(/[₀-₉]/g, (digit) => String(SUBSCRIPT_DIGITS.indexOf(digit)));
 }
 
-/** A1 → A_{1}, чтобы индексы выглядели как в учебнике. */
+/** A1 → A_{1}, so that indices look as in a textbook. */
 export function escapeName(name: string): string {
   const ascii = plainName(name);
   const m = NAME_INDEX.exec(ascii);
@@ -210,7 +211,7 @@ export function segmentNameTex(from: string, to: string): string {
   return `${escapeName(from)}${escapeName(to)}`;
 }
 
-/** Значение квадратного корня: точное, если извлекается, иначе символьное √(…). */
+/** The value of a square root: exact if it can be extracted, otherwise the symbolic √(…). */
 export interface DisplayValue {
   exact: Rad | null;
   tex: string;
@@ -275,7 +276,7 @@ export function valueInContextTex(
 }
 
 export interface RootValue extends DisplayValue {
-  /** Подкоренное выражение — нужно, когда точный корень не извлекается. */
+  /** The radicand — needed when the root cannot be extracted exactly. */
   underRoot: Rad;
 }
 
@@ -350,15 +351,15 @@ export function rootSumValue(terms: readonly RootSumTerm[]): DisplayValue {
     form: terms.length > 1 ? 'sum' : (terms[0]?.coefficient.n ?? 0n) < 0n ? 'signed' : terms[0]?.coefficient.d === 1n && terms[0]?.coefficient.n !== 1n ? 'product' : 'atom' };
 }
 
-/** Градусы и минуты: 61,8788° → 61°53′. */
+/** Degrees and minutes: 61,8788° → 61°53′. */
 export function degMin(deg: number): string {
   const { degrees, minutes } = degreesAndMinutes(deg);
   return minutes === 0 ? `${degrees}°` : `${degrees}°${minutes.toString().padStart(2, '0')}′`;
 }
 
 /**
- * То же в LaTeX. Знак минут пишется командой, а не символом: KaTeX подставлял под «′»
- * запасной шрифт, и в ответе вместо «70°32′» появлялось «70°32ı».
+ * The same in LaTeX. The minutes sign is written with a command, not a symbol: KaTeX used a
+ * fallback font for «′», and the answer showed «70°32ı» instead of «70°32′».
  */
 export function degMinTex(deg: number): string {
   const { degrees, minutes } = degreesAndMinutes(deg);
@@ -380,11 +381,11 @@ function degreesAndMinutes(deg: number): { degrees: number; minutes: number } {
 export type AngleFunction = 'arccos' | 'arcsin' | 'arctg';
 
 export interface AngleAnswer {
-  /** Точное значение в градусах, если угол «табличный». */
+  /** The exact value in degrees if the angle is a «table» one. */
   exactDegrees: Rat | null;
-  /** Готовая строка ответа в LaTeX. */
+  /** The ready answer string in LaTeX. */
   tex: string;
-  /** Числовое значение угла в градусах. */
+  /** The numeric value of the angle in degrees. */
   degrees: number;
 }
 
@@ -405,7 +406,7 @@ function recognizeDegrees(fn: AngleFunction, value: Rad): Rat | null {
   return null;
 }
 
-/** Ответ-угол: точные градусы, если угол табличный, иначе arccos(…) ≈ …°…′. */
+/** An angle answer: exact degrees if the angle is a table one, otherwise arccos(…) ≈ …°…′. */
 export function angleAnswer(fn: AngleFunction, value: Rad): AngleAnswer {
   const exactDegrees = recognizeDegrees(fn, value);
   const v = radToNumber(value);
@@ -424,35 +425,35 @@ export function angleAnswer(fn: AngleFunction, value: Rad): AngleAnswer {
   };
 }
 
-/** Ответ-длина: точная запись плюс приближение, если ответ иррационален. */
+/** A length answer: the exact form plus an approximation if the answer is irrational. */
 export function lengthAnswer(value: DisplayValue): string {
   if (value.exact && !needsApprox(value.exact)) return value.tex;
   return `${value.tex} \\approx ${formatNumber(value.approx)}`;
 }
 
 /**
- * Ответ, в котором есть π: площадь круга, объём и поверхность круглого тела.
+ * An answer containing π: the area of a circle, the volume and surface of a round solid.
  *
- * π не принадлежит множеству Σcᵢ√rᵢ и никогда не будет: это не корень. Но и приближать
- * его нельзя — в ключе ЕГЭ написано «16π см³», а «≈50,2655» на этом месте было бы тем
- * самым приближением вместо математики. Поэтому π живёт не в числе, а в его записи:
- * множитель остаётся точным, а π стоит рядом с ним отдельным сомножителем.
+ * π does not belong to the set Σcᵢ√rᵢ and never will: it is not a root. But it must not be
+ * approximated either — the answer key of the EGE says «16π см³», and «≈50,2655» in its place would be
+ * exactly the approximation instead of mathematics. So π lives not in the number but in its notation:
+ * the factor stays exact, and π stands next to it as a separate multiplier.
  *
- * Это не второй независимый параметр и D-004 не затрагивает: π — константа, известная
- * заранее, а не неизвестная, по которой ветвится ответ.
+ * This is not a second independent parameter and does not affect D-004: π is a constant known
+ * in advance, not an unknown the answer branches on.
  */
 export interface PiValue {
-  /** Множитель при π. Сам может быть корнем: у боковой поверхности конуса это r·l. */
+  /** The factor of π. It can itself be a root: for the lateral surface of a cone it is r·l. */
   factor: DisplayValue;
-  /** Есть ли π вообще — тогда та же запись годится и для ответа без него. */
+  /** Whether there is a π at all — then the same notation also fits an answer without it. */
   pi: boolean;
 }
 
 /**
- * Точное число в оболочке `RootValue` — когда корня нет вовсе.
+ * An exact number wrapped in `RootValue` — when there is no root at all.
  *
- * Нужно там, где величина уже точна и извлекать из неё ничего не надо: площадь круга
- * равна π·R², и множителем при π стоит сам R², а не его корень.
+ * Needed where the quantity is already exact and nothing has to be extracted from it: the area of a circle
+ * equals π·R², and the factor of π is R² itself, not its root.
  */
 export function exactValue(value: Rad): RootValue {
   return {
@@ -471,7 +472,7 @@ export function piValue(factor: DisplayValue, pi = true): PiValue {
 
 export function piValueTex(value: PiValue): string {
   if (!value.pi) return value.factor.tex;
-  // Единица при π не пишется: «π», а не «1π».
+  // A unit before π is not written: «π», not «1π».
   const factor = value.factor.exact && radIsOne(value.factor.exact)
     ? ''
     : value.factor.sum
@@ -480,12 +481,12 @@ export function piValueTex(value: PiValue): string {
   return `${factor}\\pi`;
 }
 
-/** То же обычным текстом: подписям панели KaTeX не положен. */
+/** The same as plain text: KaTeX is not allowed in panel labels. */
 export function piValuePlain(value: PiValue): string {
   if (!value.pi) return value.factor.plain;
   if (value.factor.exact && radIsOne(value.factor.exact)) return 'π';
   if (value.factor.sum) return `(${value.factor.plain})π`;
-  // Дробный множитель: «20/3π» читается как 20/(3π), а это другое число.
+  // A fractional factor: «20/3π» reads as 20/(3π), and that is a different number.
   const fraction = /^(.+)\/(\d+)$/.exec(value.factor.plain);
   return fraction ? `${fraction[1]}π/${fraction[2]}` : `${value.factor.plain}π`;
 }
@@ -495,8 +496,8 @@ export function piValueApprox(value: PiValue): number {
 }
 
 /**
- * Ответ с π всегда получает и приближение: точная запись «16π» отвечает на вопрос,
- * а десятичная — на тот, который задают следом.
+ * An answer with π always gets an approximation too: the exact form «16π» answers the question,
+ * and the decimal one answers the question that is asked next.
  */
 export function piAnswer(value: PiValue): string {
   if (!value.pi) return lengthAnswer(value.factor);
@@ -504,9 +505,9 @@ export function piAnswer(value: PiValue): string {
 }
 
 /**
- * Сокращение набора рациональных величин до наименьших целых —
- * так уравнение плоскости записывают в ответе: 2x − y + 2z − 4 = 0.
- * Возвращает null, если среди величин есть иррациональные.
+ * Reduction of a set of rational quantities to the smallest integers —
+ * this is how a plane equation is written in an answer: 2x − y + 2z − 4 = 0.
+ * Returns null if some of the quantities are irrational.
  */
 export function toSmallestIntegers(values: readonly Rad[]): bigint[] | null {
   const rats: Rat[] = [];
@@ -532,8 +533,8 @@ export function toSmallestIntegers(values: readonly Rad[]): bigint[] | null {
 }
 
 /**
- * Нормаль/направляющий вектор в наименьших целых числах.
- * Если сократить нельзя (есть корни), возвращает исходный вектор.
+ * A normal/direction vector in the smallest integers.
+ * If it cannot be reduced (there are roots), returns the original vector.
  */
 export function simplifyDirection(v: V3): { vector: V3; changed: boolean } {
   const ints = toSmallestIntegers([v.x, v.y, v.z]);
@@ -549,7 +550,7 @@ export function radAbsTex(x: Rad): string {
   return radToTex(radSign(x) < 0 ? radNeg(x) : x);
 }
 
-/** Уравнение плоскости Ax + By + Cz + D = 0 в аккуратной записи. */
+/** A plane equation Ax + By + Cz + D = 0 in a tidy form. */
 export type CoordinateSymbols = readonly [string, string, string];
 
 export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint, variables: CoordinateSymbols = ['x', 'y', 'z']): string {

@@ -1,34 +1,34 @@
 /**
- * Перевод щелчка по отрезку в определение точки — зеркало `onFace.ts`, только вдоль
- * одной прямой, а не по двум направлениям.
+ * Translating a click on a segment into a point definition — a mirror of `onFace.ts`, only
+ * along one line rather than in two directions.
  *
- * Отрезком здесь считается и ребро многогранника, и любой проведённый отрезок, в том
- * числе идущий внутри фигуры: диагональ грани, диагональ куба, отрезок между двумя
- * вспомогательными точками. Если у отрезка включено продолжение, щёлкать можно и за
- * его концами — тогда получается точка на прямой с коэффициентом больше единицы.
+ * A segment here means both an edge of the polyhedron and any drawn segment, including one
+ * running inside the figure: a face diagonal, a cube diagonal, a segment between two
+ * auxiliary points. If a segment has its continuation switched on, one may also click
+ * beyond its ends — this gives a point on the line with a coefficient greater than one.
  *
- * Готовые точки пересечения приходят снаружи уже посчитанными: их вычисление точное
- * и стоит дорого, поэтому считается один раз на изменение сцены, а не на каждый щелчок.
+ * Ready intersection points arrive from outside already computed: their computation is exact
+ * and expensive, so it is done once per scene change, not on every click.
  *
- * Модуль намеренно не зависит ни от three.js, ни от React — только числа.
+ * The module deliberately depends on neither three.js nor React — only numbers.
  */
 
 import { decimalString, niceRatio, quarterString, ratioParts, type Vec } from './onFace';
 import type { PointDef } from './types';
 
-/** Кандидат-пересечение, лежащий на этой прямой: место и готовое определение. */
+/** A candidate intersection lying on this line: the place and the ready definition. */
 export interface SegmentCrossing {
   at: Vec;
   def: PointDef;
 }
 
 export interface SegmentHit {
-  /** Идентификаторы концов отрезка. */
+  /** The identifiers of the segment's ends. */
   a: string;
   b: string;
   from: Vec;
   to: Vec;
-  /** Куда попал луч. */
+  /** Where the ray hit. */
   at: Vec;
   crossings?: readonly SegmentCrossing[];
 }
@@ -44,17 +44,18 @@ export interface SegmentSnapOptions {
   snap: boolean;
 }
 
-/** Насколько близко к узлу нужно щёлкнуть, в долях длины отрезка. */
+/** How close to a node one has to click, in fractions of the segment's length. */
 const NODE_TOLERANCE = 0.12;
 
 /**
- * Допуск для точек пересечения — шире узлового. В пересечение целятся намеренно, а
- * попасть мышью в точку на прямой в пространстве трудно: промах в десятую долю длины
- * обычен. Если человек имел в виду не пересечение, он это увидит: призрак подписан.
+ * The tolerance for intersection points — wider than the node one. Intersections are aimed
+ * at deliberately, and hitting a point on a line in space with the mouse is hard: a miss by
+ * a tenth of the length is common. If the person did not mean the intersection, they will
+ * see it: the ghost is labelled.
  */
 const CROSSING_TOLERANCE = 0.2;
 
-/** Шаг привязки за пределами отрезка: половинки и четверти длины. */
+/** The snapping step beyond the segment: halves and quarters of the length. */
 const OUTSIDE_STEP = 1 / 4;
 
 function sub(a: Vec, b: Vec): Vec {
@@ -69,7 +70,7 @@ function dist(a: Vec, b: Vec): number {
   return Math.sqrt(dot(sub(a, b), sub(a, b)));
 }
 
-/** Точка прямой по доле: P = A + t·(B − A). */
+/** A point of the line by fraction: P = A + t·(B − A). */
 function at(from: Vec, to: Vec, t: number): Vec {
   return [0, 1, 2].map((axis) => from[axis] + t * (to[axis] - from[axis])) as unknown as Vec;
 }
@@ -80,11 +81,11 @@ function snapTo(value: number, step: number): number {
 }
 
 /**
- * Главная функция: щелчок по отрезку → точка.
+ * The main function: a click on a segment → a point.
  *
- * Каскад: конец → пересечение с другой прямой → середина → красивая доля.
- * Порядок именно такой, потому что каждый следующий шаг грубее предыдущего:
- * попав рядом с концом, человек имел в виду конец, а не «0,03 от начала».
+ * The cascade: an end → an intersection with another line → the midpoint → a nice fraction.
+ * The order is exactly this because each next step is coarser than the previous one:
+ * having hit near an end, the person meant the end, not "0.03 from the start".
  */
 export function segmentClickToPlacement(
   hit: SegmentHit,
@@ -103,21 +104,21 @@ export function segmentClickToPlacement(
     return { spot: { kind: 'new', def: onLine(a, b, decimalString(raw)) }, at: at(from, to, raw) };
   }
 
-  // Концы отрезка.
+  // The ends of the segment.
   if (Math.abs(raw) * length <= tolerance) return { spot: { kind: 'existing', id: a }, at: from };
   if (Math.abs(raw - 1) * length <= tolerance) return { spot: { kind: 'existing', id: b }, at: to };
 
-  // Пересечения с другими прямыми — раньше середины: точка пересечения диагоналей
-  // грани и есть её середина, но назвать её пересечением честнее.
+  // Intersections with other lines — before the midpoint: the intersection point of the
+  // diagonals of a face is its midpoint, but calling it an intersection is more honest.
   const crossing = nearestCrossing(hit, CROSSING_TOLERANCE * length);
   if (crossing) return { spot: { kind: 'new', def: crossing.def }, at: crossing.at };
 
-  // Середина.
+  // The midpoint.
   if (Math.abs(raw - 0.5) * length <= tolerance) {
     return { spot: { kind: 'new', def: { kind: 'midpoint', a, b } }, at: at(from, to, 0.5) };
   }
 
-  // Внутри отрезка — школьное отношение, за его пределами — доля вдоль прямой.
+  // Inside the segment — a school ratio, beyond it — a fraction along the line.
   if (raw > 0 && raw < 1) {
     const t = niceRatio(raw);
     if (t === 0) return { spot: { kind: 'existing', id: a }, at: from };

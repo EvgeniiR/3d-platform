@@ -8,20 +8,19 @@ import {
   nextFrames,
   openObjectCatalog,
   waitForScene,
-  waitForStoredWork,
-} from './helpers';
+  waitForStoredWork, expectOpenedTask } from './helpers';
 
 /**
  * Two changes to the way a solution is revealed, each reached as a teacher reaches it.
  *
- * «Следить за ответом»: over a shown answer, moving a point keeps the answer on the board
+ * “Update answer as you edit”: over a shown answer, moving a point keeps the answer on the board
  * and recomputes it exactly; any other change of the task hides it as before (D-024).
  *
- * «Шаг в два касания»: a step opens its question first — title and cues — and its
+ * “Reveal steps in two taps”: a step opens its question first — title and cues — and its
  * computation on the next press. The option is saved with the lesson; the progress is not.
  */
 
-/** «Треугольная призма: точка на четверти бокового ребра»: M divides CC₁ as 1 : 3. */
+/** “Triangular prism: point one quarter of the way along a lateral edge”: M divides CC₁ as 1 : 3. */
 const PRISM = 'Треугольная призма: точка на четверти бокового ребра';
 
 async function openTask(page: Page, title: string): Promise<void> {
@@ -32,7 +31,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
 }
@@ -100,7 +99,7 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
   await expect(followSwitch(page)).toHaveCount(0);
 });
 
-test('in presentation the followed answer keeps «Перенести точку» on the rail and follows a drag', async ({ page }) => {
+test('in presentation the followed answer keeps “Move point” on the rail and follows a drag', async ({ page }) => {
   await openTask(page, PRISM);
   await showAnswer(page);
   await followSwitch(page).click();
@@ -127,7 +126,7 @@ test('in presentation the followed answer keeps «Перенести точку�
   await expect(answerValue(page)).toBeVisible();
 });
 
-test('«Шаг в два касания» opens the question, then the computation, and is kept with the lesson', async ({ page }) => {
+test('“Reveal steps in two taps” opens the question, then the computation, and is kept with the lesson', async ({ page }) => {
   await openTask(page, PRISM);
   const option = await displaySwitch(page, 'Шаг в два касания');
   await option.click();
@@ -163,7 +162,7 @@ test('«Шаг в два касания» opens the question, then the computati
   await waitForStoredWork(page);
   await page.reload();
   // The reopened lesson is the prism — six vertices and M — not the cube `waitForScene` counts.
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(PRISM);
+  await expectOpenedTask(page, PRISM);
   await expect.poll(() => page.locator('.viewport-labels .scene-label__name').count()).toBe(7);
   const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
   if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();

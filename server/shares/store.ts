@@ -1,17 +1,17 @@
 /**
- * Хранение публикаций: запись, чтение по ссылке и список владельца.
+ * Storing publications: writing, reading by link and the owner's list.
  *
- * Тело снимка адресуется по `sha256` и лежит в `share_payloads` (миграция `0002`), а
- * `shares` на него ссылается: одна и та же сцена, опубликованная несколько раз подряд —
- * обычный ход событий, — занимает место один раз. Тот же хеш заодно отвечает на вопрос
- * «пришло ли ровно то же содержимое», не поднимая мегабайт текста из базы.
+ * The snapshot body is addressed by `sha256` and lies in `share_payloads` (migration `0002`),
+ * and `shares` refers to it: one and the same scene published several times in a row — the
+ * ordinary course of events — takes the space once. The same hash also answers the question
+ * "did exactly the same content arrive" without lifting a megabyte of text from the database.
  */
 
 import type { Database, Queryable } from '../db/database';
 import type { PublishedShare } from '../../src/app/share';
 import type { ShareSubmission } from './shareRecord';
 
-/** Снимок, каким он лежит в базе: `payload` — каноническая запись, а не объект. */
+/** A snapshot as it lies in the database: `payload` is the canonical record, not an object. */
 export interface StoredShare {
   readonly shareId: string;
   readonly title: string;
@@ -20,10 +20,11 @@ export interface StoredShare {
 }
 
 /**
- * Исход записи. `created` — снимок с таким адресом теперь существует и содержит ровно то,
- * что прислали; сюда же попадает точный повтор того же владельца: запись неизменяема,
- * поэтому «уже записано ровно это» и «записал сейчас» неразличимы по последствиям, а
- * потерянный ответ не должен выглядеть коллизией. `taken` — адрес занят чем-то другим.
+ * The outcome of a write. `created` — a snapshot with this address now exists and contains
+ * exactly what was sent; an exact repeat by the same owner lands here too: the record is
+ * immutable, so "already written exactly this" and "wrote it just now" are indistinguishable
+ * in their consequences, and a lost response must not look like a collision. `taken` — the
+ * address is occupied by something else.
  */
 export type PublishOutcome = 'created' | 'taken';
 
@@ -33,8 +34,8 @@ export async function publishShare(
   share: ShareSubmission,
 ): Promise<PublishOutcome> {
   return db.transaction(async (tx) => {
-    // Сравнение до записи, а не после: иначе на пути «адрес занят чужим» в
-    // `share_payloads` оставалось бы тело, на которое никто не ссылается.
+    // The comparison is before the write, not after: otherwise on the path "the address is
+    // taken by someone else's" a body that nobody refers to would be left in `share_payloads`.
     const existing = await sameShare(tx, ownerId, share);
     if (existing !== null) return existing ? 'created' : 'taken';
 
@@ -49,25 +50,26 @@ export async function publishShare(
     );
     if (inserted.rows.length === 1) return 'created';
 
-    // Ноль строк здесь означает гонку двух одновременных запросов: строку успели занять
-    // между сравнением и вставкой. Решает то же сравнение, что и выше.
+    // Zero rows here means a race of two simultaneous requests: the row was taken between the
+    // comparison and the insert. The same comparison as above decides.
     return (await sameShare(tx, ownerId, share)) ? 'created' : 'taken';
   });
 }
 
 /**
- * `true` — строка уже есть и это ровно тот же факт; `false` — есть, но другая (в том
- * числе чужая); `null` — строки нет. Сравнение целиком в SQL: чужой снимок не поднимается
- * в память сервера и тем более не уезжает наружу.
+ * `true` — the row already exists and it is exactly the same fact; `false` — it exists but a
+ * different one (someone else's included); `null` — there is no row. The comparison is
+ * entirely in SQL: someone else's snapshot is not lifted into the server's memory, let alone sent outward.
  */
 async function sameShare(
   tx: Queryable,
   ownerId: string,
   share: ShareSubmission,
 ): Promise<boolean | null> {
-  // `is not distinct from` вместо `=` для владельца: после удаления аккаунта у снимка
-  // `owner_id is null` (миграция `0003`), а сравнение с `null` по `=` дало бы не `false`, а
-  // `null`, и «адрес занят обезличенным снимком» перестало бы отличаться от «строки нет».
+  // `is not distinct from` instead of `=` for the owner: after an account is deleted the
+  // snapshot has `owner_id is null` (migration `0003`), and comparing with `null` by `=` would
+  // give not `false` but `null`, and "the address is taken by an anonymized snapshot" would
+  // stop differing from "there is no row".
   const found = await tx.query<{ same: boolean }>(
     'select (owner_id is not distinct from $2 and title = $3 and created_at = $4 and payload_hash = $5) as same'
     + ' from shares where share_id = $1',
@@ -76,7 +78,7 @@ async function sameShare(
   return found.rows.length === 0 ? null : found.rows[0].same;
 }
 
-/** Чтение по известному адресу. Владелец не спрашивается: эндпоинт публичный. */
+/** Reading by a known address. The owner is not asked: the endpoint is public. */
 export async function readShareSnapshot(db: Queryable, shareId: string): Promise<StoredShare | null> {
   const found = await db.query<{ share_id: string; title: string; created_at: string; payload: string }>(
     'select s.share_id, s.title, s.created_at, p.payload from shares s'
@@ -89,12 +91,12 @@ export async function readShareSnapshot(db: Queryable, shareId: string): Promise
 }
 
 /**
- * Список владельца. Ограничение по владельцу стоит в самом запросе, а не фильтром после
- * выборки: случайный `shareId` защищает снимок ровно до тех пор, пока коллекцию нельзя
- * перечислить. `payload` в список не входит вовсе.
+ * The owner's list. The restriction by owner stands in the query itself, not as a filter
+ * after the selection: a random `shareId` protects a snapshot only as long as the collection
+ * cannot be enumerated. `payload` is not in the list at all.
  *
- * Снимок удалённого аккаунта (`owner_id is null`, миграция `0003`) не попадает сюда ни при
- * каком аргументе: `null = $1` не выполняется никогда. Читается он по-прежнему по ссылке.
+ * A deleted account's snapshot (`owner_id is null`, migration `0003`) does not get here under
+ * any argument: `null = $1` is never true. It is still read by link.
  */
 export async function listOwnShares(db: Queryable, ownerId: string): Promise<PublishedShare[]> {
   const found = await db.query<{ share_id: string; title: string; created_at: string }>(

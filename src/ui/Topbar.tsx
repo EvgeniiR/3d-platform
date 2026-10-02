@@ -1,8 +1,10 @@
+import { tr } from '../i18n/messages';
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AuthState } from '../auth/useAuth';
 import type { LocalStage, SaveView } from '../app/saveState';
 import { AccountButton } from './Account';
 import { Button, TextInput } from './atoms';
+import { appLocale, changeLocale, isAppLocale, type AppLocale } from '../i18n/locale';
 
 interface TopbarProps {
   appTitle: string;
@@ -29,6 +31,8 @@ interface TopbarProps {
   onAccount: () => void;
   onExport: () => void;
   onRetry: () => void;
+  languageEnabled?: boolean;
+  onLanguageChange?: (locale: AppLocale) => void;
 }
 
 const COMPACT_TOOLBAR_QUERY = '(max-width: 600px), (max-width: 1000px) and (pointer: coarse)';
@@ -93,17 +97,26 @@ export function Topbar(props: TopbarProps) {
     }
     action();
   };
-  const saveButton = <Button variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>Сохранить</Button>;
-  const newButton = <Button onClick={run(props.onNew)} title="Оставить заготовку, убрать построенное и очистить условие">Новая задача</Button>;
-  const library = <Button onClick={run(props.onLibrary)}><Icon kind="library" />Библиотека</Button>;
-  const share = <Button onClick={run(props.onShare)}>Поделиться</Button>;
-  const presentation = <Button onClick={run(props.onPresentation)}><Icon kind="presentation" />Режим показа</Button>;
-  const history = <div className="topbar__history" role="group" aria-label="История изменений">
-    <Button onClick={run(props.onUndo)} disabled={!props.canUndo} title="Отменить последнее изменение (Ctrl+Z)"><Icon kind="undo" />Отменить</Button>
-    <Button onClick={run(props.onRedo)} disabled={!props.canRedo} title="Вернуть отменённое (Ctrl+Shift+Z)"><Icon kind="redo" />Вернуть</Button>
+  const saveButton = <Button variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>{tr("Сохранить")}</Button>;
+  const newButton = <Button onClick={run(props.onNew)} title={tr("Оставить заготовку, убрать построенное и очистить условие")}>{tr("Новая задача")}</Button>;
+  const library = <Button onClick={run(props.onLibrary)}><Icon kind="library" />{tr("Библиотека")}</Button>;
+  const share = <Button onClick={run(props.onShare)}>{tr("Поделиться")}</Button>;
+  const presentation = <Button onClick={run(props.onPresentation)}><Icon kind="presentation" />{tr("Режим показа")}</Button>;
+  const history = <div className="topbar__history" role="group" aria-label={tr("История изменений")}>
+    <Button onClick={run(props.onUndo)} disabled={!props.canUndo} title={tr("Отменить последнее изменение (Ctrl+Z)")}><Icon kind="undo" />{tr("Отменить")}</Button>
+    <Button onClick={run(props.onRedo)} disabled={!props.canRedo} title={tr("Вернуть отменённое (Ctrl+Shift+Z)")}><Icon kind="redo" />{tr("Вернуть", [], undefined, 'history.redo')}</Button>
   </div>;
-  const services = <><Button buttonRef={helpTrigger} onClick={run(props.onHelp)}>Справка</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} /></>;
-  const title = <div className="topbar__scene"><TextInput value={props.title} onChange={props.onTitle} ariaLabel="Название задачи" placeholder={props.placeholder} /></div>;
+  const services = <><Button buttonRef={helpTrigger} onClick={run(props.onHelp)}>{tr("Справка")}</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} />
+    <select className="text-input language-select" aria-label={tr('Язык')} value={appLocale()}
+      disabled={props.languageEnabled === false}
+      title={props.languageEnabled === false
+        ? tr('Дождитесь сохранения работы. Если хранилище недоступно, сначала экспортируйте задачу.')
+        : tr('Язык интерфейса. Работа откроется на выбранном языке; пометки и показ шагов сбросятся.')}
+      onChange={event => { if (isAppLocale(event.target.value) && props.languageEnabled !== false) (props.onLanguageChange ?? changeLocale)(event.target.value); }}>
+      <option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option>
+    </select>
+  </>;
+  const title = <div className="topbar__scene"><TextInput value={props.title} onChange={props.onTitle} ariaLabel={tr("Название задачи")} placeholder={props.placeholder} /></div>;
   const status = <span className="save-status" role="status" data-revision={props.revision} data-document={props.documentId} data-stage={props.stage}>
     <span className={`save-status__line save-status__line--${props.save.tone}`}>{props.save.label}</span>
     <span className="save-status__detail">{props.save.detail}</span>
@@ -120,25 +133,25 @@ export function Topbar(props: TopbarProps) {
             event.preventDefault(); event.stopPropagation(); setExpanded(false); trigger.current?.focus();
           }
         }}>
-          <Button buttonRef={trigger} ariaExpanded={expanded} ariaControls={panelId} onClick={() => setExpanded(!expanded)}>Действия <span aria-hidden="true">{expanded ? '▴' : '▾'}</span></Button>
-          <div id={panelId} className="topbar__panel" hidden={!expanded} role="group" aria-label="Действия с задачей">
+          <Button buttonRef={trigger} ariaExpanded={expanded} ariaControls={panelId} onClick={() => setExpanded(!expanded)}>{tr("Действия ")}<span aria-hidden="true">{expanded ? '▴' : '▾'}</span></Button>
+          <div id={panelId} className="topbar__panel" hidden={!expanded} role="group" aria-label={tr("Действия с задачей")}>
             {newButton}{saveButton}{share}{history}{services}
           </div>
         </div>
       </div>
     </> : <>
-      <div className="topbar__navigation" role="group" aria-label="Создание и открытие">{library}{newButton}</div>
-      <div className="topbar__document" role="group" aria-label="Текущая задача">{title}<div className="topbar__save">{saveButton}{status}</div></div>
+      <div className="topbar__navigation" role="group" aria-label={tr("Создание и открытие")}>{library}{newButton}</div>
+      <div className="topbar__document" role="group" aria-label={tr("Текущая задача")}>{title}<div className="topbar__save">{saveButton}{status}</div></div>
       {history}
       <div className="topbar__share">{share}</div>
-      <div className="topbar__workspace" role="group" aria-label="Показ и помощь">{presentation}{services}</div>
+      <div className="topbar__workspace" role="group" aria-label={tr("Показ и помощь")}>{presentation}{services}</div>
     </>}
     {props.save.issue && <div className={`topbar__issue save-status__line--${props.save.tone}`} role="status">
       <span>{props.save.issue}</span>
-      {props.save.offerExport && <Button onClick={run(props.onExport)}>Экспортировать</Button>}
-      {props.save.offerAccount && <Button onClick={run(props.onAccount)}>Открыть аккаунт</Button>}
+      {props.save.offerExport && <Button onClick={run(props.onExport)}>{tr("Экспортировать")}</Button>}
+      {props.save.offerAccount && <Button onClick={run(props.onAccount)}>{tr("Открыть аккаунт")}</Button>}
       {props.save.offerSave && narrow && saveButton}
-      {props.save.retryable && <Button onClick={run(props.onRetry)}>Повторить отправку</Button>}
+      {props.save.retryable && <Button onClick={run(props.onRetry)}>{tr("Повторить отправку")}</Button>}
     </div>}
   </header>;
 }

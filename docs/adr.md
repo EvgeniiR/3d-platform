@@ -128,7 +128,7 @@ The rejected alternatives are pretending that a vertex set describes an arbitrar
 surface or forcing a smooth solid into polyhedron topology. Both would make the saved
 model claim geometry it does not contain.
 
-A polyhedron on chosen points of the scene — «многогранник с вершинами в центрах граней куба» — is a
+A polyhedron on chosen points of the scene — “polyhedron with vertices at the centres of the faces of a cube” — is a
 second polyhedral body of the same kind: convex, stored as the points it is spanned by, its faces derived
 by the same exact hull (D-030). It is drawn and measured — its kind, volume and surface — and is not a
 figure: no sections, net, face picking or points on its surface. The rejected alternatives were a full
@@ -292,8 +292,8 @@ describe a different figure rather than a cleaner drawing (D-030). A hidden cons
 also ceases to be pickable under D-073.
 
 A plane section is the one construction a task never forces back. Its polygon is normally
-the answer the class is working towards, so hiding it is the ordinary preparation «постройте
-сами», and both the override and the disabled hide action would take that away. The accepted
+the answer the class is working towards, so hiding it is the ordinary preparation “construct
+it yourselves”, and both the override and the disabled hide action would take that away. The accepted
 cost is that a statement may name a plane whose cut is not on the drawing; this is safe
 because the points the sentence actually says are forced visible by the rule above,
 and a revealed solution step draws the cut from its own cue rather than from the object.
@@ -324,7 +324,7 @@ circle across the axis and a polygon through it, and a sphere's is always a circ
 constructions each answer both branches. We rejected keeping the round cuts as the loose
 points and segments they used to be. That was a stored snapshot of an answer — the very thing
 this decision rejects for the polyhedron — and it left the platform with two ways to say
-«сечение», one of which silently went out of date when the solid was resized.
+“section”, one of which silently went out of date when the solid was resized.
 
 ## D-097. A plane is kept as the construction that fixes it
 
@@ -336,7 +336,7 @@ none of them reduces it to three points.
 
 The rejected alternative keeps «three points» everywhere and adds a hidden point K + (C − S)
 for the third. It needs no new format, but the helper is a construction nobody made: a task
-field forces it onto the drawing, the section's name spells it («сечение KLX»), and the
+field forces it onto the drawing, the section's name spells it (“section KLX”), and the
 premise «∥ SC» disappears, so the trace method would have to rediscover the parallel from
 coordinates — exactly the evidence D-091 refuses as a reason.
 
@@ -636,7 +636,7 @@ it, and recalculation hides it again. There is no saved preference or separate s
 setting that bypasses this flow.
 
 The one exception is an exploration the teacher opens deliberately during the lesson,
-«Следить за ответом», offered only over an answer that is already shown. While it lasts, a
+“Update answer as you edit”, offered only over an answer that is already shown. While it lasts, a
 change of the question's values — a point moved along its segment, face or surface, a ratio
 or a dimension typed — recomputes the solution in place and keeps the answer and the open
 steps. Any change of the question's structure — a point added, removed, renamed or attached
@@ -681,12 +681,12 @@ presentation preparation, while an inspector reveal is transient (D-016). Presen
 keeps the object catalogue and a dedicated read-only inspector reachable. Browsing an object
 is navigation; construction, styling, visibility changes, and deletion remain authoring.
 The read-only inspector offers an explicit measurement reveal and mounts one edit control: a
-section's «Параллельный перенос», which moves an existing cutting plane parallel to itself.
+section's “Translation”, which moves an existing cutting plane parallel to itself.
 
 This replaces the earlier rule that the read-only inspector never mounts edit controls. Moving
 a plane the teacher already built constructs nothing and discloses nothing — the area stays
 behind the same reveal — and watching the cut change is the point of showing it to a class,
-so hiding it behind «Завершить показ» would take the lesson away. Where the plane stands is
+so hiding it behind “End presentation” would take the lesson away. Where the plane stands is
 lesson preparation (D-016) that the teacher may also move during the lesson, so the move is
 the same saved, undoable edit of the section in both modes. The accepted cost is that a
 presentation can now change the document; the workspace's dispatch boundary lets exactly this
@@ -755,13 +755,13 @@ when its object disappears, but it does not enter the document, autosave, or und
 ## D-093. An action over several objects is offered on one of them
 
 An action that needs more than one object is offered on every object it can start from.
-The button names the whole result — «Построить точку пересечения с другой прямой» — and,
+The button names the whole result — “Construct the intersection point with another line…” — and,
 once pressed, asks for what is still missing by pointing at any drawing (D-042). Nothing
 is reachable only through a selection that happened to form in the right combination.
 
 The rejected alternative is the selection-first model the platform used to have, and the
 one CAD tools are built on: choose the objects, then discover what can be done with them.
-It put a button «Выбрать второй объект» in every object's inspector, which a teacher had
+It put a button “Select second object” in every object's inspector, which a teacher had
 to press *before* learning that anything could be done with a pair at all, so the pair
 constructions — a section through a line and a point, the intersection of two lines, the
 angle question, the distance question — were effectively undiscoverable. A modifier-click
@@ -949,15 +949,15 @@ applicable, now lives at the destination named below.
 - D-080 — moved to the document-model description and its tests.
 - D-085 — retired; it recorded a second, sketch-page route to a figureless document,
   which turned out to be product decoration rather than a constraint on future work and
-  has since been removed. The one door into a figureless document — «Пустая сцена» in the
-  template picker — is described in `architecture.md`, «Набросок».
+  has since been removed. The one door into a figureless document — “Empty scene” in the
+  template picker — is described in `architecture.md`, “Sketch”.
 - D-086 — retired; it applied D-012's already-recorded warn-rather-than-refuse rule to a
   new field, which is implementation of that rule, not a decision of its own. Current
-  sketch-parsing behavior is described in `architecture.md`, «Набросок»; the governing
+  sketch-parsing behavior is described in `architecture.md`, “Sketch”; the governing
   rule remains D-012.
 - D-087 — retired; it recorded an ordinary correctness fix in statement generation (a
   stale reference removed alongside the figure it named), not a rejected alternative or a
   constraint on future work. Current behavior is described in `architecture.md`,
-  «Набросок».
+  “Sketch”.
 - D-088 — retired; it recorded the wording and placement of a single control, later
   removed along with that control. No content survives it.

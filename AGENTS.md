@@ -17,8 +17,10 @@ its design, environment, and file map; request shapes and response codes are in
 Write every repository artifact in English: documentation, code comments, test names,
 commit messages, issues and pull requests. The existing Russian text is being translated
 file by file, so match this rule in what you write, not in what you read. User-facing
-product text stays Russian — interface strings, built-in help, task statements and the
-task library — because the audience is Russian school teachers.
+product text is localized in Russian and English through `src/i18n/messages.ts`.
+Keep both versions mathematically precise and use the interface language only for product
+labels and generated text. Preserve teacher-authored names, statements and community content
+verbatim; the audience remains secondary-school mathematics teachers.
 
 ## Product scope
 

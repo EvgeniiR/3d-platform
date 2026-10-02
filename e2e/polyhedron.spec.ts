@@ -19,7 +19,7 @@ import {
  *
  * The unit tests own what the points span, the refusals and the derived sides; what only a
  * browser can answer is whether a teacher can name the points on the drawing, whether the
- * request closes on «Готово», whether the sides are drawn and picked as the object, and
+ * request closes on “Done”, whether the sides are drawn and picked as the object, and
  * whether hiding takes them away as an active area.
  */
 
@@ -45,7 +45,7 @@ async function cubeWithFaceCentres(page: Page): Promise<string[]> {
   return rows.allInnerTexts();
 }
 
-/** The drawn sides come from the object: without «Заливка поверхностей» every corner is on view. */
+/** The drawn sides come from the object: without “Fill surfaces” every corner is on view. */
 async function wireframe(page: Page): Promise<void> {
   await (await displaySwitch(page, 'Заливка поверхностей')).click();
   await page.keyboard.press('Escape');
@@ -56,7 +56,7 @@ async function canvasPicture(page: Page): Promise<Buffer> {
   return canvas(page).screenshot();
 }
 
-test('the polyhedron on the six face centres of a cube is named on the drawing and finished with «Готово»', async ({ page }, testInfo) => {
+test('the polyhedron on the six face centres of a cube is named on the drawing and finished with “Done”', async ({ page }, testInfo) => {
   const centres = await cubeWithFaceCentres(page);
   await wireframe(page);
   const before = await canvasPicture(page);
@@ -70,7 +70,7 @@ test('the polyhedron on the six face centres of a cube is named on the drawing a
   const bar = page.locator('.capture-bar');
   await expect(bar).toContainText('Многогранник на точках');
   await expect(bar).toContainText('1 точка (нужно не меньше 4)');
-  // No «Готово» until four points are named.
+  // No “Done” until four points are named.
   await expect(bar.getByRole('button', { name: 'Готово' })).toHaveCount(0);
 
   for (const [index, spot] of spots.entries()) {
@@ -171,7 +171,7 @@ async function buildOctahedron(page: Page): Promise<void> {
 test('the kind, then the volume of the polyhedron are asked from its inspector and answered', async ({ page }, testInfo) => {
   await buildOctahedron(page);
 
-  // «Определить вид этого многогранника» fills the task by itself; the answer is a sentence.
+  // “Classify this polyhedron” fills the task by itself; the answer is a sentence.
   await inspector(page).getByRole('button', { name: 'Определить вид этого многогранника' }).click();
   await expect(page.getByLabel('Что найти')).toHaveValue('polyhedron-kind');
   await openTaskFields(page);

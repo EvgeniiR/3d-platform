@@ -1,15 +1,4 @@
-/**
- * Упаковывает собранную страницу в самораспаковывающийся dist/app.html.
- *
- * Стили и скрипт складываются в один сжатый блок, а в файле остаётся крошечный
- * загрузчик, который разжимает его штатным DecompressionStream и вставляет обратно.
- * Файл по-прежнему открывается двойным кликом без сервера и интернета, но весит
- * вдвое меньше, а в «Просмотре кода» вместо исходников — база64.
- *
- * Защита тут ровно такая, какой её делает сжатие: от случайного чтения, не от
- * целенаправленного — распаковать base64+gzip несложно. Полноценный обфускатор
- * не подключается намеренно: он раздувает файл в разы и роняет частоту кадров.
- */
+/** Packs the offline page into a self-extracting HTML file using native gzip decoding. */
 import { gzipSync } from 'node:zlib';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
@@ -21,7 +10,7 @@ const requestedOutDir = process.argv[2] ?? 'dist';
 const outDir = resolve(root, requestedOutDir);
 const relativeOutDir = relative(root, outDir);
 if (!relativeOutDir || relativeOutDir.startsWith('..') || isAbsolute(relativeOutDir)) {
-  throw new Error('Каталог сборки должен находиться внутри проекта');
+  throw new Error('The build directory must be inside the project');
 }
 const sourcePath = resolve(outDir, 'index.html');
 const targetPath = resolve(outDir, 'app.html');
@@ -32,22 +21,28 @@ const script = tagBlock(source, /<script type="module"[^>]*>/, '</script>');
 
 const payload = gzipSync(Buffer.from(JSON.stringify({ css: style.inner, js: script.inner }), 'utf8'), { level: 9 });
 
-/**
- * Загрузчик — обычный скрипт, а не модуль: так он работает и с file://.
- * Разжатый код вставляется инлайновым модулем, который тоже исполняется с file://
- * (ограничение касается только внешних src), поэтому формат сборки менять не нужно.
- */
-const loader = `<div id="loading" style="font:14px system-ui;padding:24px;color:#64748b">Загрузка…</div>
+/** A plain inline loader also works on file://; the decoded application is an inline module. */
+const loader = `<div id="loading" style="font:14px system-ui;padding:24px;color:#64748b">Загрузка / Loading…</div>
 <script id="payload" type="application/octet-stream">${payload.toString('base64')}</script>
 <script>
 (function () {
   var holder = document.getElementById('payload');
   var loading = document.getElementById('loading');
+  var preference = new URL(location.href).searchParams.get('lang');
+  if (preference !== 'ru' && preference !== 'en') {
+    for (var store of ['localStorage', 'sessionStorage']) {
+      try {
+        var saved = window[store].getItem('stereometry.locale');
+        if (saved === 'ru' || saved === 'en') { preference = saved; break; }
+      } catch (_) {}
+    }
+  }
+  var russian = preference === 'ru' || (preference !== 'en' && (navigator.languages || [navigator.language]).some(function (tag) { return /^ru(?:-|$)/i.test(tag); }));
   function fail(text) {
     if (loading) loading.textContent = text;
   }
   if (typeof DecompressionStream !== 'function') {
-    fail('Нужен браузер посвежее: Chrome 80+, Firefox 113+ или Safari 16.4+. Рядом лежит несжатый index.html.');
+    fail(russian ? 'Нужен современный браузер с поддержкой DecompressionStream. Можно открыть несжатый index.html рядом с этим файлом.' : 'Use a modern browser with DecompressionStream support, or open the uncompressed index.html beside this file.');
     return;
   }
   var bytes = Uint8Array.from(atob(holder.textContent.trim()), function (c) { return c.charCodeAt(0); });
@@ -57,16 +52,15 @@ const loader = `<div id="loading" style="font:14px system-ui;padding:24px;color:
     holder.remove();
     if (loading) loading.remove();
     document.head.appendChild(Object.assign(document.createElement('style'), { textContent: parts.css }));
-    // Инлайновый модуль исполняется и с file:// — ограничение касается только внешних src.
+    // Inline modules work on file://; only external module sources are restricted.
     document.body.appendChild(Object.assign(document.createElement('script'), { type: 'module', textContent: parts.js }));
   }).catch(function (error) {
-    fail('Не удалось распаковать страницу: ' + error);
+    fail((russian ? 'Не удалось распаковать страницу: ' : 'Could not unpack the application: ') + error);
   });
 })();
 </script>`;
 
-// Всё остальное — доктайп, мета-теги, контейнер #root — остаётся из сборки как есть.
-// Стиль просто вырезается: загрузчик вернёт его из сжатого блока.
+// Keep the doctype, metadata and root element; the loader restores styles and the module.
 const [first, second] = [style, script].sort((a, b) => a.start - b.start);
 const page = source.slice(0, first.start) + source.slice(first.end, second.start) + loader + source.slice(second.end);
 
@@ -74,4 +68,4 @@ assertSelfContained(page);
 writeFileSync(targetPath, page);
 
 const saved = Math.round((1 - page.length / source.length) * 100);
-console.log(`${relativeOutDir}/app.html: ${kb(source.length)} → ${kb(page.length)} (−${saved} %), распаковка при запуске`);
+console.log(`${relativeOutDir}/app.html: ${kb(source.length)} → ${kb(page.length)} (−${saved} %), unpacked at startup`);

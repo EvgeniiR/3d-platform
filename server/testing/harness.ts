@@ -10,32 +10,32 @@ import type { Letter, Mailer } from '../mail/mailer';
 import { PgliteDatabase } from './pgliteDatabase';
 
 /**
- * Обвязка интеграционных тестов сервера.
+ * Wiring for the server's integration tests.
  *
- * Как пользоваться:
+ * How to use:
  *
  * ```ts
  * const database = useTestDatabase();
  *
- * it('пишет сцену', async () => {
+ * it('writes a scene', async () => {
  *   const app = await createTestApp(database.db);
  *   const response = await app.inject({ method: 'GET', url: '/api/health' });
  *   expect(response.statusCode).toBe(200);
  * });
  * ```
  *
- * Экземпляр PGlite поднимается один раз на файл (старт занимает секунды), а изоляция
- * между тестами достигается очисткой таблиц после каждого. Транзакция с откатом на роль
- * изоляции не годится: серверный код открывает собственные транзакции, а вложенных
- * транзакций в PostgreSQL нет.
+ * A PGlite instance is started once per file (the start takes seconds), and isolation between
+ * tests is achieved by clearing the tables after each. A transaction with a rollback does not
+ * work for isolation: the server code opens its own transactions, and PostgreSQL has no nested
+ * transactions.
  */
 
 export interface TestDatabase extends Database {
-  /** Очищает данные, оставляя схему и отметки применённых миграций. */
+  /** Clears the data, leaving the schema and the records of applied migrations. */
   truncateAll(): Promise<void>;
 }
 
-/** Чистая база с применёнными миграциями. Закрывать обязан вызывающий. */
+/** A clean database with the migrations applied. The caller is responsible for closing it. */
 export async function createTestDatabase(): Promise<TestDatabase> {
   const db = await PgliteDatabase.createInMemory();
   await migrate(db);
@@ -47,14 +47,14 @@ export interface TestDatabaseHandle {
 }
 
 /**
- * Регистрирует хуки vitest и отдаёт доступ к базе. Вызывается в теле `describe` или на
- * верхнем уровне файла — но не внутри `it`.
+ * Registers vitest hooks and gives access to the database. Called in the body of a `describe`
+ * or at the top level of a file — but not inside `it`.
  */
 export function useTestDatabase(): TestDatabaseHandle {
   let database: TestDatabase | null = null;
 
-  // Запас по времени: старт PostgreSQL в WASM занимает секунды и заметно зависит от
-  // загрузки машины, а падение по таймауту выглядело бы как ошибка теста.
+  // A time margin: starting PostgreSQL in WASM takes seconds and noticeably depends on the
+  // machine's load, and a timeout failure would look like a test error.
   beforeAll(async () => {
     database = await createTestDatabase();
   }, 60_000);
@@ -70,15 +70,15 @@ export function useTestDatabase(): TestDatabaseHandle {
 
   return {
     get db(): TestDatabase {
-      if (!database) throw new Error('useTestDatabase(): база доступна только внутри теста или хука после beforeAll');
+      if (!database) throw new Error('useTestDatabase(): the database is available only inside a test or a hook after beforeAll');
       return database;
     },
   };
 }
 
 /**
- * Конфигурация тестового приложения. `databaseUrl` здесь фиктивен: база приходит в
- * фабрику готовым объектом, строка подключения нужна только боевой точке входа.
+ * The configuration of the test application. `databaseUrl` is fictitious here: the database
+ * comes into the factory as a ready object, the connection string is needed only by the production entry point.
  */
 export const TEST_CONFIG: ServerConfig = {
   nodeEnv: 'test',
@@ -89,20 +89,20 @@ export const TEST_CONFIG: ServerConfig = {
   publicOrigin: 'http://localhost:5173',
   adminEmail: null,
   geoDatabase: null,
-  // Почта в тестах не настраивается: письма собирает `collectingMailer`, и настоящий SMTP
-  // не понадобился бы даже при желании — сети в прогоне нет.
+  // Mail is not configured in tests: letters are collected by `collectingMailer`, and a real
+  // SMTP would not be needed even if wanted — there is no network in the run.
   mail: null,
 };
 
 /**
- * Почтовый ящик теста. Письма проверяются как обычные данные: пришло ли, кому, и какая в
- * нём ссылка — токен иначе неоткуда взять, ведь наружу он уходит только письмом.
+ * A test mailbox. Letters are checked as ordinary data: whether one arrived, to whom, and
+ * what link is in it — otherwise the token has nowhere to come from, because it goes outward only in a letter.
  */
 export interface CollectedMail extends Mailer {
   readonly letters: Letter[];
-  /** Последнее письмо на этот адрес; `undefined` — не приходило ни одного. */
+  /** The last letter to this address; `undefined` — none has arrived. */
   lastTo(address: string): Letter | undefined;
-  /** Первая ссылка из последнего письма: то, по чему учитель и переходит. */
+  /** The first link of the last letter: what the teacher follows. */
   linkTo(address: string): string | null;
 }
 
@@ -127,7 +127,7 @@ export interface TestAppOptions {
   readonly config?: Partial<ServerConfig>;
   readonly mailer?: Mailer;
   readonly locate?: Locator;
-  /** По умолчанию журнал выключен; тест, проверяющий запись в журнал, передаёт свой поток. */
+  /** The log is off by default; a test that checks a log write passes its own stream. */
   readonly logger?: FastifyServerOptions['logger'];
 }
 
@@ -147,7 +147,7 @@ async function truncateAll(db: Database): Promise<void> {
   );
   if (tables.rows.length === 0) return;
   const names = tables.rows.map((row) => `"${row.tablename}"`).join(', ');
-  // `cascade` нужен из-за внешних ключей на `users`; `restart identity` возвращает
-  // последовательности в исходное состояние, чтобы порядок тестов не влиял на значения.
+  // `cascade` is needed because of the foreign keys on `users`; `restart identity` returns
+  // the sequences to their initial state so that the test order does not affect the values.
   await db.exec(`truncate ${names} restart identity cascade`);
 }

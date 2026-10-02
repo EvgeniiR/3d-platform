@@ -1,18 +1,19 @@
+import { tr } from '../i18n/messages';
 /**
- * Детерминированная browser/integration граница облака.
+ * Deterministic browser/integration boundary of the cloud.
  *
- * Она существует только в отдельной сборке Playwright: одного env-флага
- * недостаточно, требуется ещё Vite mode `cloud-e2e`. Обычная production-сборка
- * получает константу false, а ветки с fake отбрасываются минификатором.
+ * It exists only in a separate Playwright build: a single env flag is not enough, the Vite mode
+ * `cloud-e2e` is required as well. An ordinary production build gets the constant false, and the
+ * branches with the fake are dropped by the minifier.
  *
- * UI, IndexedDB repository и CloudSync остаются настоящими. Подменены ровно две
- * внешние границы — вход и `CloudBackend`, — поэтому тест не повторяет правила очереди,
- * ревизий или account namespace.
+ * The UI, the IndexedDB repository and CloudSync stay real. Exactly two external boundaries are
+ * replaced — sign-in and `CloudBackend` — so the test does not repeat the rules of the queue,
+ * revisions or account namespace.
  *
- * Облачная граница здесь — `MemoryCloudBackend`, то есть полная модель контракта с
- * условной записью, tombstone и матрицей `409`. Поддельный бэкенд, принимающий любую
- * запись, перестал бы быть честной моделью ровно в том месте, ради которого затевалась
- * миграция.
+ * The cloud boundary here is `MemoryCloudBackend`, that is, a full model of the contract with
+ * conditional writes, tombstones and the `409` matrix. A fake backend that accepted any write
+ * would stop being an honest model exactly at the place for the sake of which the migration was
+ * undertaken.
  */
 import type { AuthProvider, AuthUser } from '../auth/authService';
 import type { CloudBackend } from '../app/cloud';
@@ -36,7 +37,7 @@ let currentUser: AuthUser | null = null;
 const authListeners = new Set<AuthListener>();
 
 function assertEnabled(): void {
-  if (!cloudE2eEnabled) throw new Error('Cloud E2E seam недоступен в этой сборке');
+  if (!cloudE2eEnabled) throw new Error(tr("Cloud E2E seam недоступен в этой сборке"));
 }
 
 function emitAuth(): void {
@@ -44,9 +45,10 @@ function emitAuth(): void {
 }
 
 /**
- * Кого вернёт провайдер. Настоящий вход — редирект к внешнему провайдеру, которого в
- * прогоне нет, поэтому личность задаёт сам тест: `window.__cloudE2eIdentity` играет роль
- * выбранного в согласии аккаунта. Без него вход даёт одного и того же учителя.
+ * Whom the provider returns. A real sign-in is a redirect to an external provider, which is
+ * absent from the run, so the test sets the identity itself: `window.__cloudE2eIdentity` plays the
+ * role of the account chosen in the consent screen. Without it the sign-in yields the same
+ * teacher every time.
  */
 const DEFAULT_IDENTITY = 'teacher@example.test';
 
@@ -58,7 +60,7 @@ function chosenIdentity(): string {
 }
 
 function userForIdentity(identity: string, provider: AuthProvider): AuthUser {
-  // Личность теста задаётся адресом почты — тем же, чем она задаётся у настоящего входа.
+  // The test identity is set by an email address — the same way a real sign-in sets it.
   return {
     uid: `cloud-e2e:${identity}`,
     email: identity,
@@ -77,7 +79,7 @@ export function subscribeCloudE2eAuth(listener: AuthListener): () => void {
   return () => authListeners.delete(listener);
 }
 
-/** Возврат от провайдера: настоящий редирект заменён немедленным результатом согласия. */
+/** Return from the provider: the real redirect is replaced by an immediate consent result. */
 export async function cloudE2eSignIn(provider: AuthProvider): Promise<AuthUser> {
   assertEnabled();
   currentUser = userForIdentity(chosenIdentity(), provider);
@@ -105,7 +107,7 @@ function account(uid: string): MemoryCloudAccount {
 
 function requireOnline(): void {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new Error('Нет сети');
+    throw new Error(tr("Нет сети"));
   }
 }
 
@@ -114,7 +116,7 @@ export function createCloudE2eBackend(uid: string): CloudBackend {
   return new MemoryCloudBackend(uid, account(uid), shares, requireOnline);
 }
 
-/** Узкая read-only диагностика для browser suite; в production mode этот модуль отключён. */
+/** Narrow read-only diagnostics for the browser suite; in production mode this module is disabled. */
 export function inspectCloudE2eAccount(uid: string): { scenes: Map<string, unknown>; draft: unknown } {
   assertEnabled();
   const data = account(uid);

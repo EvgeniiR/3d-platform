@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * What the «Набросок» column's overview is responsible for.
+ * What the “Sketch” column's overview is responsible for.
  *
  * The column owns the whole drawing (insert a preset, list the objects, clear it) and the
  * door into one object's properties. The rail beside it owns the tools. These tests hold
@@ -96,7 +96,7 @@ function proseOf(host: HTMLElement): string {
   return [...host.querySelectorAll('p')].map((node) => (node.textContent ?? '').trim()).join(' ');
 }
 
-describe('«Набросок» overview: the actions it owns', () => {
+describe('“Sketch” overview: the actions it owns', () => {
   it('offers the ready-made schemes on an empty sketch, and nothing that could only do nothing', async () => {
     const overview = await renderOverview(emptySketch());
     const names = buttonNames(overview);
@@ -151,7 +151,7 @@ describe('«Набросок» overview: the actions it owns', () => {
   });
 });
 
-describe('«Набросок» overview: what it says', () => {
+describe('“Sketch” overview: what it says', () => {
   it('keeps the one sentence that separates a sketch from computed geometry', async () => {
     for (const sketch of [emptySketch(), drawn]) {
       const prose = proseOf(await renderOverview(sketch));

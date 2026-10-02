@@ -146,10 +146,10 @@ function expectSteps(solution: Solution, given: GivenPlane, where: string) {
   const cutting = solution.steps.find((step) => step.id === 'cutting-plane')!;
   expect(cutting, where).toBeDefined();
   // The step is the construction: its vectors are written from the field's own points.
-  expect(cutting.lines.join(' '), where).toContain('\\times');
-  const coords = solution.steps[0];
-  expect(coords.id).toBe('coords');
-  const listed = coords.cues.filter((cue) => cue.kind === 'point').map((cue) => (cue.kind === 'point' ? cue.label ?? '' : ''));
+  expect(solution.steps.find(step => step.id === 'cutting-plane-normal')!.lines.join(' '), where).toContain('\\times');
+  const coords = solution.steps.filter(step => /^coords(?:-|$)/.test(step.id));
+  expect(coords[0].id).toBe('coords');
+  const listed = coords.flatMap(step => step.cues).filter((cue) => cue.kind === 'point').map((cue) => (cue.kind === 'point' ? cue.label ?? '' : ''));
   const needed = [...given.through, ...given.lines.flat(), ...(given.parallelTo ?? [])].map((p) => p.name);
   for (const name of needed) expect(listed.some((label) => label.startsWith(displayName(name))), `${where}: ${name} listed`).toBe(true);
   // Each point once.
@@ -200,7 +200,9 @@ describe('the coordinate section solution for a plane given by parallelism', () 
       const given = givenPlane(ref, byId) as GivenPlane;
       const outcome = solve('section', { slots: { plane: given.through }, planes: { plane: given }, faces: cube.faces, allPoints: [...byId.values()] });
       if (!outcome.ok) throw new Error(outcome.error);
-      return outcome.solution.steps.find((step) => step.id === 'cutting-plane')!;
+      const cutting = outcome.solution.steps.find(step => step.id === 'cutting-plane')!;
+      const normal = outcome.solution.steps.find(step => step.id === 'cutting-plane-normal')!;
+      return { ...cutting, lines: normal.lines };
     };
     const line = solveRef({ refs: [k.id, l.id, at('B').id, at('B1').id], form: 'parallel-line' }, []);
     expect(line.note).toBe('Плоскость проходит через K и L параллельно BB₁: векторы KL и BB₁ ей параллельны, их векторное произведение — нормаль.');
@@ -240,7 +242,7 @@ describe('the section of a round solid by a plane given by parallelism', () => {
     const solution = run('cylinder', { r: '2', h: '5' }, [...base, ['M', '0', '0', '2']], (id) => ({ refs: [id('M'), id('O'), id('P'), id('Q')], form: 'parallel-plane' }));
     expect(solution.answerTex).toBe('S = 4\\pi \\approx 12,5664');
     expect(solution.question).toContain('плоскостью (M ∥ OPQ)');
-    expect(solution.steps.map((s) => s.id)).toEqual(['coords', 'cutting-plane', 'body-section-axis-intersection', 'body-section-circle', 'body-section-area']);
+    expect(solution.steps.map((s) => s.id)).toEqual(['coords', 'cutting-plane-normal', 'cutting-plane', 'body-section-axis-intersection', 'body-section-circle', 'body-section-area']);
     expect(solution.steps.some((s) => s.id === 'body-section-level')).toBe(false);
   });
 
@@ -276,6 +278,6 @@ describe('a plane given by three points keeps its steps', () => {
     const cue = outcome.solution.steps.find((s) => s.id === 'cutting-plane')!.cues[0];
     expect(outcome.solution.question).toBe('Сечение плоскостью ABC₁');
     expect(cue.kind === 'plane' && cue.outline).toEqual([a.position, b.position, c.position]);
-    expect(outcome.solution.steps[0].lines).toHaveLength(3);
+    expect(outcome.solution.steps.filter(step => /^coords(?:-|$)/.test(step.id)).flatMap(step => step.lines)).toHaveLength(cube.vertices.length);
   });
 });

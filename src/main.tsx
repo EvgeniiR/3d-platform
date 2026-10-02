@@ -1,19 +1,20 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './app/App';
-import { AnalyticsPage } from './admin/AnalyticsPage';
 import { notePageStart, sessionStore } from './app/crashRecovery';
-import { CrashBoundary } from './ui/CrashScreen';
-// Шрифты KaTeX встроены в этот файл как data:-URI, чтобы формулы работали офлайн.
+import { localeReady } from './i18n/locale';
+// KaTeX fonts are inlined as data URIs for offline formulas.
 import './vendor/katex-inlined.css';
 import './styles.css';
 
 const container = document.getElementById('root');
-if (!container) throw new Error('Не найден контейнер приложения');
+if (!container) throw new Error('Application root element is missing');
 
 const ANALYTICS_HASH = '#analytics';
 
-function Root() {
+function Root({ App, AnalyticsPage }: {
+  App: typeof import('./app/App')['App'];
+  AnalyticsPage: typeof import('./admin/AnalyticsPage')['AnalyticsPage'];
+}) {
   const [analytics, setAnalytics] = useState(() => location.hash === ANALYTICS_HASH);
   useEffect(() => {
     const update = () => setAnalytics(location.hash === ANALYTICS_HASH);
@@ -26,15 +27,22 @@ function Root() {
 // Before anything renders: a crash on this page is measured from here (`crashRecovery.ts`).
 notePageStart(sessionStore(), Date.now());
 
-createRoot(container).render(
-  <StrictMode>
-    {/* Around the router too, so the analytics page fails onto the same screen. A clean
+async function start() {
+  await localeReady;
+  const [{ App }, { AnalyticsPage }, { CrashBoundary }] = await Promise.all([
+    import('./app/App'), import('./admin/AnalyticsPage'), import('./ui/CrashScreen'),
+  ]);
+  createRoot(container!).render(
+    <StrictMode>
+      {/* Around the router too, so the analytics page fails onto the same screen. A clean
         board is offered only where a board was on screen. */}
-    <CrashBoundary board={() => location.hash !== ANALYTICS_HASH}>
-      <Root />
-    </CrashBoundary>
-  </StrictMode>,
-);
+      <CrashBoundary board={() => location.hash !== ANALYTICS_HASH}>
+        <Root App={App} AnalyticsPage={AnalyticsPage} />
+      </CrashBoundary>
+    </StrictMode>,
+  );
+}
+void start();
 
 /*
  * Keeping the page openable without the network (`public/sw.js`).

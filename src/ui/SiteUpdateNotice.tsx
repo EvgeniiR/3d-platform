@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { useEffect, useState } from 'react';
 import { watchSiteVersion } from '../app/siteVersion';
 import { Button } from './atoms';
@@ -11,18 +12,18 @@ export function SiteUpdateNotice({ canReload, storageUnavailable }: { canReload:
     return watchSiteVersion(import.meta.env.VITE_BUILD_ID, setVersion);
   }, []);
   if (!version || version === dismissed) return null;
-  return <aside className="site-update" aria-label="Обновление площадки">
+  return <aside className="site-update" aria-label={tr("Обновление площадки")}>
     <div className="site-update__text" role="status">
-      <strong>Доступна новая версия площадки.</strong>
+      <strong>{tr("Доступна новая версия площадки.")}</strong>
       <span>{storageUnavailable
-        ? 'Сначала экспортируйте задачу: автосохранение недоступно.'
+        ? tr("Сначала экспортируйте задачу: автосохранение недоступно.")
         : canReload
-          ? 'Задача сохранена на устройстве. При перезагрузке пометки и показ шагов сбросятся.'
-          : 'Ожидаем сохранения текущей работы на устройстве…'}</span>
+          ? tr("Задача сохранена на устройстве. При перезагрузке пометки и показ шагов сбросятся.")
+          : tr("Ожидаем сохранения текущей работы на устройстве…")}</span>
     </div>
     <div className="site-update__actions">
-      <Button onClick={() => { if (canReload) location.reload(); }} disabled={!canReload}>Перезагрузить страницу</Button>
-      <Button variant="ghost" onClick={() => setDismissed(version)}>Позже</Button>
+      <Button onClick={() => { if (canReload) location.reload(); }} disabled={!canReload}>{tr("Перезагрузить страницу")}</Button>
+      <Button variant="ghost" onClick={() => setDismissed(version)}>{tr("Позже")}</Button>
     </div>
   </aside>;
 }

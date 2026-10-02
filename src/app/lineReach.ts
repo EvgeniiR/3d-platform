@@ -1,13 +1,13 @@
 /**
  * Points that stand beyond the ends of a line the drawing does not continue.
  *
- * A point may be built past the end of a line on purpose — «точка на продолжении HM за M»
+ * A point may be built past the end of a line on purpose — “point on the extension of HM beyond M”
  * is a statement a task writes, and the trace method builds its first point exactly there.
  * Nothing about it is wrong, and nothing here forbids it. What is wrong is the picture
  * such a point makes when the line stops at its ends: the point hangs alone, with nothing
  * reaching it, and the drawing says less than the document does.
  *
- * The platform itself produces that state: «Убрать продолжение» takes the dashes away, and
+ * The platform itself produces that state: “Remove extension” takes the dashes away, and
  * so does putting an arrow on the line, because a vector ends at its arrowhead. So the
  * answer is the one the inspector already gives for a `cross-plane` point that slid off
  * its segment — we do not forbid it, but we say it — said once, for every definition that
@@ -51,7 +51,7 @@ function linesOf(def: PointDef): [string, string][] {
  * second segment over an edge is refused (D-030), so at most one of them answers. An
  * edge's own presentation is read by the rule that reads it everywhere (`edgeLine`); the
  * one thing said here is whether the hull has that edge at all, because a pair with no
- * line at all still needs a word, and «отрезок AB» is the word the rest of the interface
+ * line at all still needs a word, and “segment AB” is the word the rest of the interface
  * gives it.
  */
 function drawnLine(scene: Scene, edges: ReadonlySet<string>, a: string, b: string): LineFacts {
@@ -100,7 +100,7 @@ export function unreachedLines(
   return result;
 }
 
-/** «отрезка AC» — the phrase a notice about such a line is built from, in its own noun. */
+/** “of segment AC” — the phrase a notice about such a line is built from, in its own noun. */
 export function unreachedLinePhrase(scene: Scene, line: UnreachedLine): string {
   return `${lineNoun(line.facts).of} ${lineName(scene, line.facts)}`;
 }

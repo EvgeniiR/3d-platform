@@ -5,8 +5,7 @@
  * The drawing shows what the spatial scene shows (D-060): every cue the step names is drawn
  * here too, projected through the same basis as the figure, and not only while the drawing
  * stands on the step's own plane — otherwise the three views of one construction would
- * disagree about what the step is talking about. On the step's plane («Вынести на
- * плоскость») the same projection is the flat school drawing: its triangle in true shape,
+ * disagree about what the step is talking about. On the step's plane (“Show in a plane”) the same projection is the flat school drawing: its triangle in true shape,
  * its points lettered, its sides named, its angle marked.
  *
  * Every mark is the parallel projection of the mark the scene draws, never a mark redrawn
@@ -35,7 +34,7 @@ export type ProjectionOverlay =
       at: [Pt2, Pt2];
       color: string;
       dashed?: boolean;
-      /** The line is covered by the body and follows the global «Пунктир» switch. */
+      /** The line is covered by the body and follows the global “Dashed” switch. */
       hidden?: boolean;
       /** A vector: an arrowhead at the second end. */
       arrow?: boolean;

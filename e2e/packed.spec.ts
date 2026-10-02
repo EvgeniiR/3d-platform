@@ -5,43 +5,43 @@ import { expect, test } from './fixtures';
 import { ON_FACE_SNAPPED, SPOT, clickScene, openObjectCatalog, pointDefs, waitForScene } from './helpers';
 
 /**
- * Упакованная страница обязана работать так же, как обычная, и главное —
- * открываться двойным кликом, то есть по file://, без сервера и интернета.
- * Это единственная проверка самораспаковки: в модуле её не сделать.
+ * The packed page must work the same as an ordinary one, and above all —
+ * open by a double click, that is over file://, without a server or the internet.
+ * This is the only check of self-unpacking: it cannot be done in the module.
  */
 
 const BUILD_DIR = process.env.E2E_BUILD_DIR || 'dist';
 const PLAIN = resolve(BUILD_DIR, 'index.html');
 const PACKED = resolve(BUILD_DIR, 'app.html');
 
-test.describe('упакованная страница', () => {
-  test('весит заметно меньше и не показывает исходников', () => {
+test.describe('packed page', () => {
+  test('weighs noticeably less and does not show the sources', () => {
     const packed = statSync(PACKED).size;
     const plain = statSync(PLAIN).size;
     expect(packed).toBeLessThan(plain * 0.75);
 
-    // В файле не должно остаться читаемого кода: ни исходных имён, ни разметки стилей.
+    // No readable code must remain in the file: neither source names nor style markup.
     const text = readFileSync(PACKED, 'utf8');
     expect(text).not.toContain('toolrail');
     expect(text).not.toContain('WebGLRenderer');
     expect(text).toContain('DecompressionStream');
   });
 
-  test('распаковывается и работает по file://', async ({ page }) => {
+  test('unpacks and works over file://', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(String(error)));
 
     await page.goto(pathToFileURL(PACKED).href);
 
-    // Сцена собралась — значит, распаковка прошла и модуль исполнился.
+    // The scene assembled — so unpacking went through and the module ran.
     await waitForScene(page);
     expect(errors).toEqual([]);
 
-    // Заглушка загрузки убрана, стили применились.
+    // The loading stub is removed, the styles applied.
     await expect(page.locator('#loading')).toHaveCount(0);
     await expect(page.locator('.toolrail')).toBeVisible();
 
-    // И интерактив живой: точка ставится щелчком по грани.
+    // And interactivity is alive: a point is placed by a click on a face.
     await openObjectCatalog(page);
     await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
     await clickScene(page, SPOT.faceFree);

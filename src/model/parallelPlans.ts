@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The pure core of the constructions of a plane's parallels: what a line through a point
  * parallel to another line (X1) and the projection of a point along a line onto a plane (X2)
@@ -38,7 +39,7 @@ import {
 import type { PointDef, ResolvedScene, Scene, ScenePoint } from './types';
 
 /** The words a refusal about a missing coordinate is made of, kept in one place. */
-export const NO_COORDINATES = 'У одного из концов прямой или у точки нет координат';
+export const NO_COORDINATES = tr("У одного из концов прямой или у точки нет координат");
 
 export function positionOf(resolved: ResolvedScene, id: string): V3 | null {
   return resolved.byId.get(id)?.position ?? null;
@@ -82,9 +83,9 @@ export function placePoint(
     points: [...scene.points, { id: probeId, name: '?', role: 'aux', def }],
   });
   const target = probed.byId.get(probeId);
-  if (!target?.position) return capitalize(target?.error ?? 'Точка не вычислена');
+  if (!target?.position) return capitalize(target?.error ?? tr("Точка не вычислена"));
   const at = target.position;
-  if (expected && !vEq(at, expected)) return 'Точное положение точки не удалось выразить';
+  if (expected && !vEq(at, expected)) return tr("Точное положение точки не удалось выразить");
   const built = findPointByDefinition(scene, def);
   const existing = built
     ?? scene.points.find((point) => {
@@ -114,17 +115,17 @@ export function pointStandingAt(scene: Scene, resolved: ResolvedScene, at: V3): 
   }) ?? null;
 }
 
-/** Where on the drawing a place on the body's surface is, in words: «в точке B», «в точке ребра AB». */
+/** Where on the drawing a place on the body's surface is, in words: “at point B”, “at a point of edge AB”. */
 export function surfacePlace(scene: Scene, resolved: ResolvedScene, end: ChordEnd): string {
   const standing = pointStandingAt(scene, resolved, end.at);
-  if (standing) return `в точке ${pointName(scene, standing.id)}`;
+  if (standing) return tr("в точке {{0}}", [pointName(scene, standing.id)]);
   switch (end.kind) {
     case 'vertex':
-      return `в точке ${pointName(scene, end.pointId)}`;
+      return tr("в точке {{0}}", [pointName(scene, end.pointId)]);
     case 'edge':
-      return `в точке ребра ${pointName(scene, end.a)}${pointName(scene, end.b)}`;
+      return tr("в точке ребра {{0}}{{1}}", [pointName(scene, end.a), pointName(scene, end.b)]);
     case 'face':
-      return `в точке грани ${faceName(scene, end.refs)}`;
+      return tr("в точке грани {{0}}", [faceName(scene, end.refs)]);
   }
 }
 
@@ -155,7 +156,7 @@ export type ChordPlan =
 
 /**
  * The line through `point` parallel to `line` as the chord it cuts from the body, without the
- * press's own refusals («уже проведена», «Эта прямая — ребро»): the solver answers those.
+ * press's own refusals (“already drawn”, “This line is an edge”): the solver answers those.
  *
  * A point outside the body draws the line from itself to the far end of the chord; a point
  * inside or on the surface draws the whole chord. The refusals are exactly the ones a teacher
@@ -178,20 +179,20 @@ export function planChord(
   const lineText = lineNameForDisplay(scene, line[0], line[1]);
   const direction = vSub(to, from);
   if (vIsZero(direction)) {
-    return fail(`Точки ${pointName(scene, line[0])} и ${pointName(scene, line[1])} совпадают: направление не задано`);
+    return fail(tr("Точки {{0}} и {{1}} совпадают: направление не задано", [pointName(scene, line[0]), pointName(scene, line[1])]));
   }
   if (vIsZero(vCross(direction, vSub(k, from)))) {
-    return fail(`${kName} лежит на прямой ${lineText}: прямая через ${kName} параллельно ${lineText} — сама ${lineText}`);
+    return fail(tr("{{0}} лежит на прямой {{1}}: прямая через {{2}} параллельно {{3}} — сама {{4}}", [kName, lineText, kName, lineText, lineText]));
   }
   const chord = lineThroughBody(faces, k, direction);
   if (!chord.ok) {
     switch (chord.reason) {
       case 'misses':
-        return fail(`Прямая через ${kName} параллельно ${lineText} не проходит через фигуру`);
+        return fail(tr("Прямая через {{0}} параллельно {{1}} не проходит через фигуру", [kName, lineText]));
       case 'touches':
-        return fail(`Прямая через ${kName} параллельно ${lineText} касается фигуры только ${surfacePlace(scene, resolved, chord.end)}`);
+        return fail(tr("Прямая через {{0}} параллельно {{1}} касается фигуры только {{2}}", [kName, lineText, surfacePlace(scene, resolved, chord.end)]));
       case 'inexpressible':
-        return fail('Точки пересечения прямой с фигурой не удалось выразить точно');
+        return fail(tr("Точки пересечения прямой с фигурой не удалось выразить точно"));
     }
   }
   const [near, far] = chord.ends;
@@ -285,7 +286,7 @@ function planeNormal(scene: Scene, resolved: ResolvedScene, plane: PlaneOfRecord
       const fixed = planeFromPoints(corners[0], corners[1], corners[index]);
       if (fixed) return fixed.normal;
     }
-    return 'Грань вырождена: все её вершины лежат на одной прямой';
+    return tr("Грань вырождена: все её вершины лежат на одной прямой");
   }
   const read = readPlaneRef({ refs: plane.refs, form: plane.form });
   if (typeof read === 'string') return read;
@@ -321,7 +322,7 @@ export function planImage(
   const direction = vSub(end, start);
   const alongText = lineNameForDisplay(scene, along[0], along[1]);
   if (vIsZero(direction)) {
-    return fail(`Точки ${pointName(scene, along[0])} и ${pointName(scene, along[1])} совпадают: направление не задано`);
+    return fail(tr("Точки {{0}} и {{1}} совпадают: направление не задано", [pointName(scene, along[0]), pointName(scene, along[1])]));
   }
   // A moved plane keeps its normal, so the parallel test reads the plane where it stands.
   const normal = planeNormal(scene, resolved, plane);
@@ -330,7 +331,7 @@ export function planImage(
     const named = plane.form === undefined
       ? faceName(scene, plane.refs)
       : describePlane(scene, { refs: plane.refs, form: plane.form }, 'field');
-    return fail(`Прямая ${alongText} параллельна плоскости ${named}: проекции вдоль неё нет`);
+    return fail(tr("Прямая {{0}} параллельна плоскости {{1}}: проекции вдоль неё нет", [alongText, named]));
   }
   const def: PointDef = {
     kind: 'cross-plane',

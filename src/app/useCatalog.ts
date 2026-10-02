@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { useMemo } from 'react';
 import type { CatalogBackend } from './catalog';
 import { HttpCatalogBackend } from '../cloud/httpCatalog';
@@ -14,7 +15,7 @@ function testBackend(uid: string | null): CatalogBackend {
   }
   return new MemoryCatalogBackend(testState, uid, () => {
     try { localStorage.setItem(TEST_STORAGE_KEY, JSON.stringify(testState)); } catch { /* Keep the test service available in memory. */ }
-  }, () => { if (navigator.onLine === false) throw new Error('Нет сети. Подключитесь и повторите попытку.'); });
+  }, () => { if (navigator.onLine === false) throw new Error(tr("Нет сети. Подключитесь и повторите попытку.")); });
 }
 
 /** Profile and public interactions do not recreate the account document session. */

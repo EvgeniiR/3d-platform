@@ -146,7 +146,7 @@ const onPlane = (point: V3, plane: { point: V3; normal: V3 }): boolean =>
  * Shape by shape, and never «the cue that happens to be first»: a line is shown by a
  * vector or a segment between its two ends, or by a line drawn through them; a plane by a
  * plane containing all three of its points or by a polygon over exactly them; a point by
- * a point at it, or by the coloured half-plane it is the corner of (a двугранный угол
+ * a point at it, or by the coloured half-plane it is the corner of (a dihedral angle
  * paints the faces, not the two points that pick them).
  */
 function showsField(cue: Cue, field: SlotSpec, chosen: readonly V3[], bodyId: string | null): boolean {
@@ -163,7 +163,7 @@ function showsField(cue: Cue, field: SlotSpec, chosen: readonly V3[], bodyId: st
     return false;
   }
   // A field that fixes a plane is shown by a plane, and a field of vertices by the polygon
-  // over exactly them. The two are not interchangeable: the section of a cube by плоскость
+  // over exactly them. The two are not interchangeable: the section of a cube by the plane
   // BDA₁ is the triangle BDA₁ itself, and counting that polygon as the plane would let the
   // colour of the answer stand in for the colour of the plane the teacher chose.
   if (field.plane) return cue.kind === 'plane' && chosen.every((point) => onPlane(point, cue.plane));

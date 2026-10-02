@@ -1,20 +1,22 @@
 /**
- * Размерностный слой: одна общая величина, в которой записаны все длины сцены.
+ * Dimension layer: one common quantity in which all lengths of the scene are written.
  *
- * Геометрия хранит точные безразмерные коэффициенты: точка (2; 0; 1) означает
- * (2·q; 0; q), где q — выбранная величина. Благодаря этому ядру не нужна символьная
- * алгебра, а размерность возвращается только на границе представления результата.
+ * The geometry stores exact dimensionless coefficients: the point (2; 0; 1) means
+ * (2·q; 0; q), where q is the chosen quantity. Because of this the core needs no symbolic
+ * algebra, and the dimension is restored only at the boundary where a result is presented.
  *
- * Величина бывает трёх видов, и различаются они ровно двумя вещами — подписью и тем,
- * нужен ли шаг нормировки:
+ * A quantity comes in three kinds, and they differ in exactly two things: the label and
+ * whether a normalisation step is needed:
  *
- *   `plain`  — числа как есть, подписи нет;
- *   `symbol` — коэффициенты при неизвестном a > 0, и решение начинается с нормировки
- *              X = x/a: ученик должен видеть, откуда взялись безразмерные числа;
- *   `unit`   — обычные единицы длины (см, m). Координаты уже настоящие числа,
- *              делить не на что, поэтому нормировки нет — только подпись у ответа.
+ *   `plain`  — numbers as they are, no label;
+ *   `symbol` — coefficients of an unknown a > 0, and the solution starts with the
+ *              normalisation X = x/a: the student must see where the dimensionless
+ *              numbers came from;
+ *   `unit`   — ordinary units of length (cm, m). The coordinates are already real numbers,
+ *              there is nothing to divide by, so there is no normalisation — only a label
+ *              on the answer.
  *
- * В документе хранится код единицы (`cm`), а не подпись: см. `src/i18n/locale.ts`.
+ * The document stores the unit code (`cm`), not the label: see `src/i18n/locale.ts`.
  */
 
 import { valueInContextPlain, valueInContextTex } from './format';
@@ -40,12 +42,12 @@ export function sameScale(left: MeasureScale, right: MeasureScale): boolean {
   return true;
 }
 
-/** Нужен ли шаг «все числа ниже — коэффициенты при a». */
+/** Whether the step «all numbers below are coefficients of a» is needed. */
 export function needsNormalization(scale: MeasureScale): boolean {
   return scale.kind === 'symbol';
 }
 
-/** Есть ли у величины видимая подпись: у `plain` её нет, и весь слой становится пустым. */
+/** Whether the quantity has a visible label: `plain` has none, and the whole layer becomes empty. */
 export function hasLabel(scale: MeasureScale): boolean {
   return scale.kind !== 'plain';
 }
@@ -54,7 +56,7 @@ function baseLabel(scale: MeasureScale): string {
   return scale.kind === 'symbol' ? scale.symbol : scale.kind === 'unit' ? unitLabel(scale.unit) : '';
 }
 
-/** Подпись величины в нужной степени обычным текстом: `a²`, `см³`. */
+/** The label of the quantity to the required power as plain text: `a²`, `cm³`. */
 export function scaleLabelPlain(scale: MeasureScale, power: DimensionPower): string {
   if (power === 0 || !hasLabel(scale)) return '';
   const base = baseLabel(scale);
@@ -62,8 +64,8 @@ export function scaleLabelPlain(scale: MeasureScale, power: DimensionPower): str
 }
 
 /**
- * То же в LaTeX. Единица измерения — не переменная, поэтому идёт прямым шрифтом
- * через `\text`, а масштаб `a` остаётся математической переменной курсивом.
+ * The same in LaTeX. A unit of measurement is not a variable, so it is set upright
+ * via `\text`, while the scale `a` stays a mathematical variable in italics.
  */
 export function scaleLabelTex(scale: MeasureScale, power: DimensionPower): string {
   if (power === 0 || !hasLabel(scale)) return '';
@@ -72,11 +74,11 @@ export function scaleLabelTex(scale: MeasureScale, power: DimensionPower): strin
 }
 
 /**
- * Подпись поля ввода: `x`, `x/a`, `x, см`.
+ * The label of an input field: `x`, `x/a`, `x, см`.
  *
- * Разница не косметическая. При масштабе в поле пишут коэффициент — то, что получится
- * после деления на a, поэтому «/a». При единице измерения в поле пишут само значение,
- * и единица стоит рядом как у любой именованной величины.
+ * The difference is not cosmetic. With a scale the field holds the coefficient — what
+ * results after dividing by a, hence «/a». With a unit the field holds the value itself,
+ * and the unit stands beside it as with any named quantity.
  */
 export function measuredLabel(base: string, scale: MeasureScale): string {
   if (scale.kind === 'plain') return base;
@@ -84,12 +86,12 @@ export function measuredLabel(base: string, scale: MeasureScale): string {
   return `${base}, ${unitLabel(scale.unit)}`;
 }
 
-/** Между числом и единицей ставится пробел («4 см»), между числом и масштабом — нет («4a»). */
+/** A space goes between a number and a unit («4 см»), none between a number and the scale («4a»). */
 function plainGap(scale: MeasureScale): string {
   return scale.kind === 'unit' ? ' ' : '';
 }
 
-/** Числовой коэффициент → величина с подписью; нуль не засоряется множителем. */
+/** A numeric coefficient → a quantity with a label; zero is not cluttered with a factor. */
 export function dimensionalPlain(value: string, power: DimensionPower, scale: MeasureScale): string {
   if (power === 0 || !hasLabel(scale) || value === '0') return value;
   const label = scaleLabelPlain(scale, power);
@@ -108,7 +110,7 @@ function dimensionalTermTex(value: string, power: DimensionPower, scale: Measure
 }
 
 /**
- * Размерность добавляется к каждому члену точного/приближённого ответа:
+ * The dimension is appended to every term of an exact/approximate answer:
  * `d = √2 \approx 1,4142` → `d = √2 a \approx 1,4142 a`.
  */
 export function dimensionalEquationTex(

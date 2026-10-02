@@ -1,5 +1,5 @@
 /**
- * Point-in-polygon picking for the «Набросок» plane clouds.
+ * Point-in-polygon picking for the “Sketch” plane clouds.
  *
  * Lives apart from `SketchPanel.tsx` for the same reason `sketchCloud.ts` does: it is
  * arithmetic, not markup, and a `.tsx` module cannot be reached by the node-environment
@@ -72,7 +72,7 @@ export interface BlobLabelTarget<B> {
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   /**
    * Whether the label's own anchor sits outside the cloud it belongs to — the teacher
-   * carried its letter out onto open paper (`Смещение X`/`Y`), so it is ink in its own
+   * carried its letter out onto open paper (`X offset`/`Y offset`), so it is ink in its own
    * right rather than decoration lying inside its owner.
    *
    * A property of the *label*, deliberately, not of the pointer. Asking instead whether
@@ -131,7 +131,7 @@ function nearestOnSegment(point: Pt2, from: Pt2, to: Pt2): { point: Pt2; distanc
  * own doc comment), and a wide, flat cloud's trace naturally runs close to that same
  * middle. `plane-perpendiculars`' own `A₁B₁` came out directly under the centroid this way,
  * the label sitting on top of the line — found only by rendering the preset and looking,
- * not by an assertion (see `docs/architecture.md`, «Набросок»). The general rule fixes it
+ * not by an assertion (see `docs/architecture.md`, “Sketch”). The general rule fixes it
  * for every configuration at once rather than hand-placing one preset's label: when the
  * plain centroid sits closer than `clearance` to some line, the label steps away from the
  * nearest one along the direction already carried by "how far off-centre it already is"

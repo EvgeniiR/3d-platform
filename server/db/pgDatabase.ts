@@ -3,26 +3,25 @@ import pg from 'pg';
 import type { Database, Queryable, QueryResult } from './database';
 
 /**
- * `bigint` (`int8`) приходит наружу числом, а не строкой.
+ * `bigint` (`int8`) comes out as a number, not a string.
  *
- * По умолчанию `pg` отдаёт `int8` строкой — не всякое 64-битное целое помещается в
- * `number`, — а PGlite отдаёт число. Расхождение самое опасное из возможных: одна
- * реализация работает в тестах, другая в бою, и `row.seq === 1` молча оказывается ложью
- * ровно там, где тест зелёный. Правило объявляется один раз здесь и повторяется в
- * `server/testing/pgliteDatabase.ts`, чтобы обе реализации давали один и тот же тип.
+ * By default `pg` returns `int8` as a string — not every 64-bit integer fits into a
+ * `number` — while PGlite returns a number. The discrepancy is the most dangerous possible:
+ * one implementation works in tests, the other in production, and `row.seq === 1` silently
+ * turns out false exactly where the test is green. The rule is declared once here and
+ * repeated in `server/testing/pgliteDatabase.ts`, so that both implementations give the same type.
  *
- * Потери точности это не создаёт: `int8` в схеме — это `users.doc_seq`, `documents.seq` и
- * счётчики `count`/`sum`; первый растёт по единице на запись, остальные считают строки
- * одного пользователя. До 2^53 отсюда не добраться ни одному из них.
+ * This creates no loss of precision: the `int8` in the schema are `users.doc_seq`,
+ * `documents.seq` and the `count`/`sum` counters; the first grows by one per write, the
+ * others count the rows of one user. None of them can get anywhere near 2^53.
  */
 pg.types.setTypeParser(pg.types.builtins.INT8, Number);
 
 /**
- * Боевая реализация `Database` поверх пула соединений `pg`.
+ * The production implementation of `Database` over a `pg` connection pool.
  *
- * Пул, а не одиночное соединение: Fastify обслуживает запросы параллельно, а транзакция
- * обязана занимать одно соединение целиком — иначе `begin` одного запроса накроет запись
- * другого.
+ * A pool, not a single connection: Fastify serves requests in parallel, and a transaction
+ * must occupy one connection entirely — otherwise one request's `begin` would cover another's write.
  */
 export class PgDatabase implements Database {
   readonly #pool: pg.Pool;
@@ -54,7 +53,7 @@ export class PgDatabase implements Database {
       await client.query('commit');
       return result;
     } catch (error) {
-      // Откат не должен подменять исходную причину сбоя: наружу уходит она.
+      // A rollback must not replace the original cause of the failure: it is what goes outward.
       await client.query('rollback').catch(() => undefined);
       throw error;
     } finally {
@@ -82,6 +81,6 @@ async function runQuery<Row extends object>(
   params?: readonly unknown[],
 ): Promise<QueryResult<Row>> {
   const result = await executor.query(sql, params ? [...params] : undefined);
-  // `pg` отдаёт `rowCount: null` для операторов, у которых счётчика строк нет вовсе.
+  // `pg` returns `rowCount: null` for statements that have no row counter at all.
   return { rows: result.rows as Row[], rowCount: result.rowCount ?? 0 };
 }

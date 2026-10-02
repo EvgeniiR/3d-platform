@@ -1,3 +1,5 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 /** Places in the private dashboard: country names from the browser, Russian regions from here. */
 
 export interface Place {
@@ -144,11 +146,11 @@ const RUSSIAN_REGIONS = new Map<string, string>([
   ["Jewish Autonomous Oblast", "Еврейская автономная область"],
 ]);
 
-export const UNKNOWN_PLACE = 'Не определено';
+export const UNKNOWN_PLACE = tr("Не определено");
 
 const countryNames = (() => {
   try {
-    return new Intl.DisplayNames(['ru'], { type: 'region' });
+    return new Intl.DisplayNames([appLocale()], { type: 'region' });
   } catch {
     return null;
   }
@@ -164,7 +166,7 @@ export function countryLabel(code: string | null): string {
 }
 
 export function regionLabel(country: string, region: string): string {
-  return country === 'RU' ? RUSSIAN_REGIONS.get(region) ?? region : region;
+  return country === 'RU' && appLocale() === 'ru' ? RUSSIAN_REGIONS.get(region) ?? region : region;
 }
 
 function byVisitors<T extends { readonly visitors: number }>(label: (item: T) => string | null) {
@@ -172,7 +174,7 @@ function byVisitors<T extends { readonly visitors: number }>(label: (item: T) =>
     const leftLabel = label(left);
     const rightLabel = label(right);
     if ((leftLabel === null) !== (rightLabel === null)) return leftLabel === null ? 1 : -1;
-    return right.visitors - left.visitors || (leftLabel ?? '').localeCompare(rightLabel ?? '', 'ru');
+    return right.visitors - left.visitors || (leftLabel ?? '').localeCompare(rightLabel ?? '', appLocale());
   };
 }
 

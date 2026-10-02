@@ -1,12 +1,12 @@
 [Unit]
-Description=Ежедневный бэкап базы площадки
+Description=Daily backup of the platform database
 
 [Timer]
-# Ночью по UTC, до окна автообновлений с перезагрузкой (04:30).
+# At night UTC, before the window of automatic updates with a reboot (04:30).
 OnCalendar=*-*-* 03:00:00 UTC
-# Разброс, чтобы не биться в хранилище ровно в секунду вместе со всеми.
+# A spread, so as not to hit the storage in the very same second as everyone else.
 RandomizedDelaySec=15m
-# Пропущенный из-за выключенной машины бэкап делается при первой возможности.
+# A backup missed because the machine was off runs at the first opportunity.
 Persistent=true
 
 [Install]

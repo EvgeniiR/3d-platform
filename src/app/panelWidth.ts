@@ -1,5 +1,5 @@
 /**
- * The width of the «Задача и решение» panel, a layout preference of the device.
+ * The width of the “Problem and solution” panel, a layout preference of the device.
  *
  * Like the theme it is the property of a screen, not of a lesson: it lives in `localStorage`
  * and never enters the document, the history, a share link or a saved scene. The panel has

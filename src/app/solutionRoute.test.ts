@@ -7,7 +7,7 @@ import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { parseDocument } from './persist';
 import { applyDocumentState, createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
 
-/** §8 пр. 4: the diagonal BD₁ against the plane A₁DC₁ — six routes, the default through a section. */
+/** §8, example 4: the diagonal BD₁ against the plane A₁DC₁ — six routes, the default through a section. */
 const TASK = LIBRARY.find((task) => task.id === 'supplement1-box-plane-a1dc1')!;
 
 function run(state: AppState, ...actions: Action[]): AppState {

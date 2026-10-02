@@ -11,7 +11,7 @@ import {
 } from './helpers';
 
 /**
- * «Сделать эту грань передней»: the camera flies to the way a textbook draws a solid with
+ * “Make this the front face”: the camera flies to the way a textbook draws a solid with
  * the chosen face in front — the standard rectangular dimetry with that face as the frontal
  * plane. On the cube of edge 4 (A at the origin) the face ABB₁A₁ then reads: AA₁ vertical
  * with A₁ above A, AB a little below the horizontal (7.2°), AD receding up and to the right

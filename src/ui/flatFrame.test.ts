@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { coverOf, type SideCover } from './drawerCover';
 import { fitFrame, inkOnStage, visibleStrip, type FloatingControl, type ViewBox } from './flatFrame';
 
-/** Середина чертежа — то, что обязано прийтись на середину холста. */
+/** The middle of the drawing — what must land on the middle of the canvas. */
 function centreOf(box: ViewBox): { x: number; y: number } {
   return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
 }
 
 /**
- * Подписи вокруг геометрии. Они несимметричны нарочно: «A(A₁)» тянется вправо от своей
- * вершины, и посадка, центрирующая кадр по измеренной области, сдвинула бы чертёж.
+ * The labels around the geometry. They are asymmetric on purpose: «A(A₁)» extends to the right
+ * of its vertex, and a fit that centred the frame on the measured area would shift the drawing.
  */
 function withLabels(geometry: ViewBox): ViewBox {
   const right = geometry.w * 0.16;
@@ -18,15 +18,15 @@ function withLabels(geometry: ViewBox): ViewBox {
 }
 
 /**
- * Посадка плоского чертежа.
+ * The fit of a flat drawing.
  *
- * Дефект здесь живёт в параметрах — в пропорциях холста и чертежа, — а не в одном
- * неудачном случае: прежняя посадка отводила поле долей от размера чертежа, и совпадало
- * оно с экранным размером кнопок только при подходящих пропорциях окна. Поэтому проверка
- * идёт сеткой: квадратный чертёж и вытянутый, широкий холст и высокий.
+ * The defect lives in parameters — the proportions of the canvas and of the drawing — not in
+ * one unlucky case: the earlier fit left a margin as a share of the drawing's size, and that
+ * matched the on-screen size of the buttons only for suitable window proportions. So the
+ * check runs over a grid: a square drawing and an elongated one, a wide canvas and a tall one.
  */
 
-/** Полосы кнопок такие же, как у настоящих чертежей: группы по углам, высота 50. */
+/** The button strips are like those of real drawings: groups at the corners, height 50. */
 function controls(stage: { width: number; height: number }): FloatingControl[] {
   return [
     { side: 'top', left: 8, top: 8, right: 234, bottom: 58 },
@@ -67,7 +67,7 @@ describe('fitFrame', () => {
         const shown = inkOnStage(ink, fitFrame(centreOf(ink), ink, stage, controls(stage)), stage);
         for (const control of controls(stage)) {
           if (overlaps(shown, control)) {
-            covered.push(`${stage.width}×${stage.height}, чертёж ${ink.w}×${ink.h}, кнопки ${control.side}`);
+            covered.push(`${stage.width}×${stage.height}, drawing ${ink.w}×${ink.h}, buttons ${control.side}`);
           }
         }
       }
@@ -82,7 +82,7 @@ describe('fitFrame', () => {
         const shown = inkOnStage(ink, fitFrame(centreOf(ink), ink, stage, controls(stage)), stage);
         if (shown.left < -0.001 || shown.top < -0.001
           || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
-          clipped.push(`${stage.width}×${stage.height}, чертёж ${ink.w}×${ink.h}: ${JSON.stringify(shown)}`);
+          clipped.push(`${stage.width}×${stage.height}, drawing ${ink.w}×${ink.h}: ${JSON.stringify(shown)}`);
         }
       }
     }
@@ -90,9 +90,9 @@ describe('fitFrame', () => {
   });
 
   /**
-   * Кадр повторяет пропорции холста. Иначе `preserveAspectRatio="xMidYMid meet"`
-   * добавит от себя ещё поля, и отведённое под кнопки место перестанет быть тем,
-   * что посчитала посадка.
+   * The frame repeats the canvas proportions. Otherwise `preserveAspectRatio="xMidYMid meet"`
+   * adds margins of its own, and the room set aside for the buttons stops being what the fit
+   * computed.
    */
   it('repeats the aspect ratio of the stage', () => {
     for (const stage of STAGES) {
@@ -104,8 +104,8 @@ describe('fitFrame', () => {
   });
 
   /**
-   * Место под кнопки отводится только там, где кнопка действительно накрыла чертёж:
-   * группы стоят по углам, и узкая развёртка посреди холста ничего им не должна.
+   * Room for the buttons is set aside only where a button really covered the drawing: the
+   * groups stand at the corners, and a narrow net in the middle of the canvas owes them nothing.
    */
   it('gives up height only to a control the drawing runs into', () => {
     const stage = { width: 764, height: 384 };
@@ -116,12 +116,12 @@ describe('fitFrame', () => {
   });
 
   /**
-   * Середина холста — середина чертежа.
+   * The middle of the canvas is the middle of the drawing.
    *
-   * От этого зависит не красота, а попадание: щелчок в центр холста обязан попасть в
-   * центр грани, а привязка «центр грани» узкая. Подписи вокруг геометрии стоят
-   * несимметрично, и посадка, центрирующая кадр по измеренной вместе с ними области,
-   * уводит чертёж на ширину подписи.
+   * This is about hitting, not looks: a click at the canvas centre must hit the centre of a
+   * face, and the «face centre» snap is narrow. The labels around the geometry stand
+   * asymmetrically, and a fit that centres the frame on the area measured with them moves the
+   * drawing by the width of a label.
    */
   it('puts the middle of the drawing in the middle of the stage', () => {
     const adrift: string[] = [];
@@ -135,14 +135,14 @@ describe('fitFrame', () => {
           y: (centre.y - frame.y) * scale,
         };
         if (Math.abs(onStage.x - stage.width / 2) > 0.5 || Math.abs(onStage.y - stage.height / 2) > 0.5) {
-          adrift.push(`${stage.width}×${stage.height}, чертёж ${geometry.w}×${geometry.h}: ${JSON.stringify(onStage)}`);
+          adrift.push(`${stage.width}×${stage.height}, drawing ${geometry.w}×${geometry.h}: ${JSON.stringify(onStage)}`);
         }
       }
     }
     expect(adrift).toEqual([]);
   });
 
-  /** Несимметричные подписи при этом всё равно вмещаются целиком. */
+  /** Asymmetric labels still fit in full. */
   it('still fits labels that stick out to one side', () => {
     const clipped: string[] = [];
     for (const stage of STAGES) {
@@ -151,7 +151,7 @@ describe('fitFrame', () => {
         const shown = inkOnStage(ink, fitFrame(centreOf(geometry), ink, stage, controls(stage)), stage);
         if (shown.left < -0.001 || shown.top < -0.001
           || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
-          clipped.push(`${stage.width}×${stage.height}, чертёж ${geometry.w}×${geometry.h}`);
+          clipped.push(`${stage.width}×${stage.height}, drawing ${geometry.w}×${geometry.h}`);
         }
       }
     }
@@ -159,9 +159,9 @@ describe('fitFrame', () => {
   });
 
   /**
-   * Посадка — чистая функция своих доводов: на тех же числах тот же кадр. Само по себе
-   * это очевидно, но именно это свойство теряется, если мерить чертёж заново на каждую
-   * посадку: обмер текста зависит от масштаба, а масштаб ко второму разу уже другой.
+   * The fit is a pure function of its arguments: the same numbers give the same frame. That
+   * is obvious in itself, but the property is lost if the drawing is measured anew on every
+   * fit: text measurement depends on the scale, and by the second time the scale is different.
    */
   it('answers the same frame for the same drawing', () => {
     for (const stage of STAGES) {
@@ -217,7 +217,7 @@ describe('fitFrame beside an overlay drawer', () => {
           const shown = inkOnStage(ink, fitFrame(centreOf(geometry), ink, stage, stripControls(stage, cover), cover), stage);
           if (shown.left < cover.left - 0.001 || shown.right > stage.width - cover.right + 0.001
             || shown.top < -0.001 || shown.bottom > stage.height + 0.001) {
-            outside.push(`${stage.width}×${stage.height}, чертёж ${geometry.w}×${geometry.h}, cover ${JSON.stringify(cover)}: ${JSON.stringify(shown)}`);
+            outside.push(`${stage.width}×${stage.height}, drawing ${geometry.w}×${geometry.h}, cover ${JSON.stringify(cover)}: ${JSON.stringify(shown)}`);
           }
           // Two rows of controls over a canvas this low leave it less than a quarter of its
           // height, and the drawing is then shown smaller under them rather than not at all.

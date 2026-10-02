@@ -1,3 +1,4 @@
+import { storedStatement } from './document';
 import { describe, expect, it, vi } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
@@ -354,7 +355,7 @@ describe('statement references inside a pending line transaction', () => {
     expect(document).not.toBeNull();
     expect(document!.scene).toEqual(base.scene);
     expect(document!.revision).toBe(pending.revision);
-    expect(document!.statement).toEqual(pending.statement);
+    expect(document!.statement).toEqual(storedStatement(pending.statement));
     expect(rawHistory.revision).toBe(document!.revision);
     expect(rawHistory.history.past).toHaveLength(base.history.past.length + 1);
 

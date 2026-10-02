@@ -10,7 +10,7 @@ describe('circles on the drawings', () => {
       expect(point[2]).toBeCloseTo(3, 12);
       expect(Math.hypot(point[0] - 1, point[1] - 2)).toBeCloseTo(5, 12);
     }
-    // Замыкание: последнее звено возвращается в первую точку.
+    // Closure: the last link returns to the first point.
     const spans = pathSpans(path);
     expect(spans).toHaveLength(32);
     expect(spans[31][1]).toEqual(path[0]);
@@ -26,7 +26,7 @@ describe('circles on the drawings', () => {
   });
 
   it('projects a circle seen face-on as a circle', () => {
-    // Взгляд вдоль оси z: плоскость z = 0 ложится на чертёж один к одному.
+    // Looking along the z axis: the plane z = 0 lies on the drawing one to one.
     const flatten = (at: Vec): Pt2 => [at[0], at[1]];
     const ellipse = projectedCircle([0, 0, 0], [0, 0, 1], 3, flatten);
     expect(ellipse).not.toBeNull();
@@ -36,7 +36,7 @@ describe('circles on the drawings', () => {
   });
 
   it('projects a circle seen edge-on as a flattened ellipse', () => {
-    // Та же плоскость, но чертёж смотрит вдоль неё: круг вырождается в отрезок 2r.
+    // The same plane, but the drawing looks along it: the disc degenerates into a segment of length 2r.
     const flatten = (at: Vec): Pt2 => [at[0], at[2]];
     const ellipse = projectedCircle([0, 0, 0], [0, 0, 1], 3, flatten);
     expect(ellipse).not.toBeNull();
@@ -46,8 +46,8 @@ describe('circles on the drawings', () => {
   });
 
   it('finds the axes of a circle tilted 60° to the drawing', () => {
-    // Плоскость наклонена так, что вдоль одного направления масштаб сохраняется,
-    // а поперёк сжимается в cos 60° = 1/2.
+    // The plane is tilted so that the scale is preserved along one direction
+    // and across it is compressed by cos 60° = 1/2.
     const normal: Vec = [0, Math.sin(Math.PI / 3), Math.cos(Math.PI / 3)];
     const flatten = (at: Vec): Pt2 => [at[0], at[1]];
     const ellipse = projectedCircle([0, 0, 0], normal, 4, flatten);
@@ -58,15 +58,15 @@ describe('circles on the drawings', () => {
   });
 
   it('recovers the axes from a pair of conjugate diameters that are not axes', () => {
-    // f₁ и f₂ сопряжены, но не перпендикулярны: Rytz обязан вернуть настоящие оси.
+    // f₁ and f₂ are conjugate but not perpendicular: Rytz must return the true axes.
     const ellipse = ellipseFromConjugate([0, 0], [4, 0], [3, 2]);
     expect(ellipse).not.toBeNull();
     if (!ellipse) return;
-    // Площадь эллипса равна π·|f₁ × f₂| — величина, которую поворот осей не меняет.
+    // The area of the ellipse is π·|f₁ × f₂|, a quantity that rotating the axes does not change.
     expect(ellipse.rx * ellipse.ry).toBeCloseTo(Math.abs(4 * 2 - 0 * 3), 10);
     expect(ellipse.rx).toBeGreaterThanOrEqual(ellipse.ry);
 
-    // И обе исходные точки лежат на найденном эллипсе.
+    // And both original points lie on the ellipse found.
     for (const point of [[4, 0], [3, 2]] as Pt2[]) {
       const local = sub([point[0], point[1], 0], [0, 0, 0]);
       const cos = Math.cos(-ellipse.angle);

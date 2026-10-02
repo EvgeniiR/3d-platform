@@ -87,7 +87,7 @@ export function scaleSketchFrameAt(
 }
 
 /**
- * How much further out than «вписать» the sheet may be pulled before the zoom stops.
+ * How much further out than “fit” the sheet may be pulled before the zoom stops.
  *
  * The page has no other stop of its own. Line strokes are `non-scaling-stroke` and hold
  * their screen width at any zoom, but everything that carries meaning is drawn in the
@@ -102,17 +102,17 @@ export function scaleSketchFrameAt(
  * two orders of magnitude with nothing on screen changing character — an endless identical
  * grid looks the same at every scale.
  *
- * So the stop is taken from the drawing rather than from a round number: past «вписать»
+ * So the stop is taken from the drawing rather than from a round number: past “fit”
  * stretched by this much there is nothing left to look at that the teacher has not already
  * been shown, and everything they drew has turned into specks. The room is measured
- * against the frame «вписать» itself would choose, not against the drawing's own span, so
+ * against the frame “fit” itself would choose, not against the drawing's own span, so
  * the fit is inside the range by construction for any drawing and any canvas — the
- * padding «вписать» adds is already counted in the number this multiplies.
+ * padding “fit” adds is already counted in the number this multiplies.
  */
 export const SKETCH_ZOOM_ROOM = 1.6;
 
 /**
- * The frame an empty «Набросок» opens at — room enough for a dozen points without panning.
+ * The frame an empty “Sketch” opens at — room enough for a dozen points without panning.
  *
  * It lives here rather than in the panel because it is half of the zoom range: the sheet a
  * teacher starts on is the one they must always be able to get back to, however little is
@@ -129,7 +129,7 @@ export interface SketchDrawingBounds {
 }
 
 /**
- * The frame «вписать» shows for a drawing with these bounds — the drawing, a margin
+ * The frame “fit” shows for a drawing with these bounds — the drawing, a margin
  * around it, and the canvas centred on it.
  *
  * The margin is a quarter of the drawing's longer side plus one unit, so a drawing of any
@@ -166,16 +166,16 @@ export interface SketchScaleRange {
 /**
  * The scales this drawing may be shown at on this canvas.
  *
- * `fit` is the frame «вписать» would choose right now. The coarser of that and
+ * `fit` is the frame “fit” would choose right now. The coarser of that and
  * `SKETCH_OPENING_FRAME` sets the zoom-out stop (times `SKETCH_ZOOM_ROOM`): a small
  * drawing must not lock the teacher inside a frame tighter than the sheet they started
  * on, and a large one must stay reachable whole. Because the stop is measured from the
- * fit and the room is greater than one, «вписать» always lands inside the range.
+ * fit and the room is greater than one, “fit” always lands inside the range.
  *
  * The zoom-in stop is where the grid stops following: `gridStepFor` aims each rung at
  * `TARGET_CELL_PX`, and below `MIN_GRID_STEP / TARGET_CELL_PX` the ladder has run out of
  * rungs and the cells simply grow. Nothing on the page is drawn finer than that step, so
- * there is nothing further in to see either. A drawing small enough that «вписать» itself
+ * there is nothing further in to see either. A drawing small enough that “fit” itself
  * goes past that rung takes the range with it, for the same reason as at the other end:
  * whatever the fit shows must be a place the teacher is allowed to stand.
  */

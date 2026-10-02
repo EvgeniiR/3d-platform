@@ -56,7 +56,7 @@ async function expectHiddenPoint(page: import('@playwright/test').Page, name: st
     .toHaveCount(0);
 }
 
-test('именованная сцена создаётся, обновляется и переживает reload', async ({ page }) => {
+test('a named scene is created, updated and survives a reload', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Урок о кубе');
   await saveCurrent(page);
   await expect(page.locator('.toast')).toContainText('Сцена сохранена');
@@ -64,8 +64,8 @@ test('именованная сцена создаётся, обновляетс
   await page.getByLabel('Название задачи').fill('Урок о кубе — обновлён');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  // Запись асинхронна: перезагружаться можно, только когда правка уже в черновике,
-  // который эта перезагрузка и прочитает.
+  // Writing is asynchronous: reloading is allowed only when the edit is already in the draft
+  // that this reload will read.
   await waitForSavedDraft(page, 'Урок о кубе — обновлён');
   await page.reload();
   await waitForScene(page);
@@ -87,14 +87,14 @@ test('the local undo stack survives a reload beside the current draft', async ({
   await expect(page.getByRole('textbox', { name: 'Имя вершины A', exact: true })).toHaveValue('A');
 });
 
-test('Ctrl/Cmd+S повторяет главное сохранение без модального шага для именованной задачи', async ({ page }) => {
+test('Ctrl/Cmd+S repeats the main save without a modal step for a named task', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Горячая клавиша');
   await page.keyboard.press('Control+S');
   const firstSave = page.getByRole('dialog', { name: 'Сохранить сцену' });
   await expect(firstSave).toBeVisible();
   await firstSave.getByRole('button', { name: 'Сохранить' }).click();
-  // Первое сохранение должно договорить: правка поверх ещё идущей записи оставляет
-  // строку состояния той же самой, и «черновик» ниже проверял бы не то.
+  // The first save must finish: an edit on top of a write still in progress leaves
+  // the status row the same, and «черновик» below would check the wrong thing.
   await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
 
   await page.getByLabel('Название задачи').fill('Горячая клавиша — правка');
@@ -166,14 +166,15 @@ test('a fresh board that has only been looked at stays a fresh board, across a r
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(library).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Открыть другую сцену?' })).toHaveCount(0);
-  await expect(page.getByLabel('Название задачи')).not.toHaveValue('');
+  await expect(page.getByLabel('Название задачи')).toHaveValue('');
+  await expect(page.getByLabel('Название задачи')).not.toHaveAttribute('placeholder', '');
 
   // Nothing was put aside, because there was nothing to put aside.
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await expect(library.getByRole('tab', { name: 'Восстановление · 0', exact: true })).toBeVisible();
 });
 
-test('Сохранить копию создаёт новый documentId и не удаляет исходную сцену', async ({ page }) => {
+test('Save a copy creates a new documentId and does not delete the original scene', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Оригинал');
   await saveCurrent(page);
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -186,7 +187,7 @@ test('Сохранить копию создаёт новый documentId и не
   await expect(page.locator('.scene-card')).toHaveCount(2);
 });
 
-test('совпадающее имя предупреждает и перезаписывается только явно', async ({ page }) => {
+test('a matching name warns and is overwritten only explicitly', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Первая сцена');
   await saveCurrent(page);
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -210,7 +211,7 @@ test('совпадающее имя предупреждает и перезап
   await expect(page.locator('.scene-card strong')).toHaveText('первая СЦЕНА');
 });
 
-test('удаление заменяет окно сцен видимым подтверждением и возвращает список', async ({ page }) => {
+test('deletion replaces the scenes window with a visible confirmation and returns the list', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Удаляемая сцена');
   await saveCurrent(page);
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -236,13 +237,13 @@ test('удаление заменяет окно сцен видимым под�
   await expect(page.locator('.scene-card')).toHaveCount(0);
 });
 
-test('авточерновик восстанавливается, не перезаписывая именованную сцену', async ({ page }) => {
+test('the autosaved draft is restored without overwriting a named scene', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Сохранённая версия');
   await saveCurrent(page);
   await page.getByLabel('Название задачи').fill('Изменения в черновике');
-  // Строка состояния говорит о сохранности той версии, которую уже записали, и правку,
-  // ещё не дошедшую до записи, она застаёт словами «Только на устройстве» — то есть
-  // перезагружаться по ней рано. Ждём сам черновик, который эта перезагрузка прочитает.
+  // The status row speaks of the safety of the version already written, and an edit
+  // that has not yet reached the write it catches with the words «Только на устройстве» — that is,
+  // reloading by it is too early. Wait for the draft itself, which this reload will read.
   await waitForSavedDraft(page, 'Изменения в черновике');
   await expect(page.locator('.save-status__detail')).toHaveText('на устройстве');
   await page.reload();
@@ -255,7 +256,7 @@ test('авточерновик восстанавливается, не пере
   await expect(page.locator('.scene-card strong')).toHaveText('Сохранённая версия');
 });
 
-test('архив экспортируется и несовместимый JSON объясняется', async ({ page }) => {
+test('the archive is exported and an incompatible JSON is explained', async ({ page }) => {
   await saveCurrent(page);
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
@@ -267,19 +268,19 @@ test('архив экспортируется и несовместимый JSON
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл' }).click();
   await (await chooser).setFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from('{"version":1}') });
-  // Файл не открыт, и сказано, что именно с ним не так.
+  // The file is not opened, and it says exactly what is wrong with it.
   await expect(page.locator('.toast')).toContainText('Файл не открыт');
   await expect(page.locator('.toast')).toContainText('format');
 });
 
-test('основные действия окна задач не мельче 40 px', async ({ page }) => {
+test('the primary actions of the tasks window are no smaller than 40 px', async ({ page }) => {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const buttons = page.getByRole('dialog', { name: 'Библиотека' }).locator('button:not(.modal__close)');
   const heights = await buttons.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
   expect(heights.every((height) => height >= 40)).toBe(true);
 });
 
-test('офлайн-сборка честно выбирает данные в адресе и отключает онлайн', async ({ page }) => {
+test('the offline build honestly chooses data in the address and disables online', async ({ page }) => {
   await page.getByRole('button', { name: 'Поделиться' }).click();
   const dialog = page.getByRole('dialog', { name: 'Поделиться сценой' });
   await expect(dialog.getByRole('button', { name: 'Онлайн' })).toBeDisabled();
@@ -293,7 +294,7 @@ test('офлайн-сборка честно выбирает данные в а
   expect(heights.every((height) => height >= 40)).toBe(true);
 });
 
-test('слишком длинный адрес не выдаётся для копирования и предлагает экспорт файла', async ({ page }) => {
+test('an address that is too long is not offered for copying and suggests a file export', async ({ page }) => {
   await page.getByRole('button', { name: 'Обычный текст' }).click();
   await page.getByRole('dialog', { name: 'Сделать условие обычным текстом?' })
     .getByRole('button', { name: 'Заменить связанный текст' }).click();
@@ -313,7 +314,7 @@ test('слишком длинный адрес не выдаётся для ко
   expect((await download).suggestedFilename()).toMatch(/\.json$/);
 });
 
-test('отказ IndexedDB виден постоянно и предлагает экспорт', async ({ page }) => {
+test('an IndexedDB failure stays visible and suggests an export', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'indexedDB', {
       configurable: true,
@@ -326,10 +327,10 @@ test('отказ IndexedDB виден постоянно и предлагает
   await expect(page.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
 });
 
-test('подготовленное оформление переживает ссылку, а новый ответ остаётся скрытым', async ({ page, browser }) => {
-  // Готовим урок: выносной чертёж без фигуры рядом, часть выключателей переключена.
+test('prepared styling survives a link, and a new answer stays hidden', async ({ page, browser }) => {
+  // Prepare a lesson: a detached drawing without the figure beside it, some of the toggles switched.
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  // Выключатели показа лежат в створке над сценой — переключаем, пока она на экране.
+  // The display toggles lie in the drawer above the scene — switch them while it is on screen.
   await (await displaySwitch(page, 'координаты')).click();
   await (await displaySwitch(page, 'сетка')).click();
   // The open «Оформление» list reaches over the drawing's header, where «фигура рядом»
@@ -338,29 +339,29 @@ test('подготовленное оформление переживает с�
   await page.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  // Без аккаунта «Поделиться» кладёт сцену прямо в адрес — это и проверяем.
+  // Without an account «Поделиться» puts the scene right into the address — that is what we check.
   await page.getByRole('button', { name: 'Поделиться' }).click();
   await page.getByRole('button', { name: 'Создать ссылку' }).click();
   await page.getByRole('button', { name: 'Копировать' }).click();
   const url = await page.evaluate(() => navigator.clipboard.readText());
 
-  // Чистый контекст: другой компьютер перед уроком.
+  // A clean context: another computer before the lesson.
   const recipientContext = await browser.newContext();
   const recipient = await recipientContext.newPage();
   await recipient.goto(url);
 
-  // Ждать канвас нельзя: фигура рядом выключена — ровно то, что и проверяем.
+  // Waiting for the canvas is impossible: the figure beside is off — exactly what we check.
   await expect(recipient.getByTestId('projection')).toBeVisible();
   await expect(recipient.locator('.column--left .overview-card__summary').first()).toContainText('вершины: 8');
   await expect(recipient.locator('.viewport canvas')).toHaveCount(0);
 
-  // Вернём фигуру рядом — выключатели сцены должны быть в том же положении.
+  // Bring the figure beside back — the scene's toggles must be in the same position.
   await recipient.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
   await expect((await displaySwitch(recipient, 'координаты')).locator('input')).toBeChecked();
   await expect((await displaySwitch(recipient, 'сетка')).locator('input')).not.toBeChecked();
 
-  // Видимость ответа в документ не входит: любой новый расчёт безопасно начинает
-  // со скрытого результата.
+  // The visibility of the answer is not part of the document: any new calculation safely starts
+  // with a hidden result.
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(recipient);
   const first = recipient.getByLabel('Добавить точку: Первая прямая');
@@ -407,7 +408,7 @@ test('hidden construction survives an embedded link and an exported file', async
   await fileContext.close();
 });
 
-test('повторный расчёт снова скрывает ранее открытый ответ', async ({ page }) => {
+test('a repeated calculation hides a previously opened answer again', async ({ page }) => {
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -426,7 +427,7 @@ test('повторный расчёт снова скрывает ранее о�
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
-test('ссылка не передаёт раскрытие ответа и не предлагает отдельный переключатель', async ({ page, browser }) => {
+test('a link does not carry the answer reveal and does not offer a separate toggle', async ({ page, browser }) => {
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -493,7 +494,7 @@ test('work identity and Save emphasis survive autosave, width changes and named 
   await check('Сохранено в библиотеке', false);
 });
 
-test('чистая стартовая задача автоматически принимает embedded-копию, потребляет hash и не создаёт recovery', async ({ page, browser }) => {
+test('a clean starting task automatically accepts the embedded copy, consumes the hash and creates no recovery', async ({ page, browser }) => {
   const url = await embeddedLink(page, 'Входящая задача');
   const recipientContext = await browser.newContext();
   const recipient = await recipientContext.newPage();
@@ -515,7 +516,7 @@ test('чистая стартовая задача автоматически п
   await recipientContext.close();
 });
 
-test('meaningful работа остаётся до решения, подтверждение показывает оба названия и сохраняет recovery', async ({ page }) => {
+test('meaningful work stays until the decision, the confirmation shows both names and saves recovery', async ({ page }) => {
   const url = await embeddedLink(page, 'Задача из ссылки');
   await page.getByLabel('Название задачи').fill('Текущая подготовка');
   await waitForSavedDraft(page, 'Текущая подготовка');
@@ -585,7 +586,7 @@ test('switching between two saved lessons leaves one recovery slot per lesson', 
   await expect(library().getByRole('tab', { name: 'Восстановление · 2' })).toBeVisible();
 });
 
-test('осознанное «Оставить текущую» сохраняет работу и потребляет hash', async ({ page }) => {
+test('a deliberate “Keep current work” keeps the work and consumes the hash', async ({ page }) => {
   const url = await embeddedLink(page, 'Ненужная ссылка');
   await page.getByLabel('Название задачи').fill('Оставленная работа');
   await waitForSavedDraft(page, 'Оставленная работа');
@@ -597,7 +598,7 @@ test('осознанное «Оставить текущую» сохраняе�
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
 });
 
-test('offline-сборка различает недоступный клиент online-share и даёт убрать hash', async ({ page }) => {
+test('the offline build tells apart an unavailable online-share client and lets the hash be removed', async ({ page }) => {
   await page.goto('/#i=AbCdEfGhIjKlMnOp');
   const dialog = page.getByRole('dialog', { name: 'Открытие задачи из ссылки' });
   await expect(dialog).toContainText('Эта сборка площадки не умеет открывать облачные ссылки');
@@ -607,7 +608,7 @@ test('offline-сборка различает недоступный клиен�
   await waitForScene(page);
 });
 
-test('повреждённая embedded-ссылка имеет отдельное состояние и явную очистку адреса', async ({ page }) => {
+test('a damaged embedded link has a separate state and an explicit address cleanup', async ({ page }) => {
   await page.goto('/#s=bm90LWpzb24');
   const dialog = page.getByRole('dialog', { name: 'Открытие задачи из ссылки' });
   await expect(dialog).toContainText('повреждены');
@@ -618,11 +619,11 @@ test('повреждённая embedded-ссылка имеет отдельно
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
 });
 
-test('ошибка локального применения clean embedded не теряет снимок и hash', async ({ page }) => {
+test('a failure of local application of a clean embedded copy loses neither the snapshot nor the hash', async ({ page }) => {
   const url = await embeddedLink(page, 'Снимок при отказе хранилища');
   const target = new URL(url);
-  // Иной search гарантирует полную навигацию, поэтому addInitScript применяется,
-  // а переход не сводится браузером к одному hashchange текущей SPA.
+  // A different search guarantees a full navigation, so addInitScript applies,
+  // and the browser does not reduce the transition to a single hashchange of the current SPA.
   target.searchParams.set('storage-failure', '1');
   const expectedHash = target.hash;
   await page.addInitScript(() => {

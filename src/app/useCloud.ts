@@ -1,10 +1,11 @@
+import { tr } from '../i18n/messages';
 /**
- * Облачный слой как сессионное состояние — рядом с `useAuth` и по тем же причинам:
- * он ортогонален истории документа и в reducer'е ему делать нечего.
+ * The cloud layer as session state — next to `useAuth` and for the same reasons: it is
+ * orthogonal to the document history and has no business in the reducer.
  *
- * Обмен запускается там, где для него появился повод: вошли в аккаунт, вернулась сеть,
- * сохранили или удалили сцену. Опроса по таймеру нет — он тратил бы батарею и квоту
- * ради события, о котором браузер и так сообщает.
+ * A sync starts where there is a reason for it: signing in, the network coming back, saving or
+ * deleting a scene. There is no timer polling — it would spend battery and quota on an event
+ * the browser already reports by itself.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,21 +22,21 @@ import {
 } from '../testing/cloudE2e';
 
 export interface CloudSession {
-  /** Включено ли облако в этой сборке: в офлайн-варианте о нём говорить нечего. */
+  /** Whether the cloud is enabled in this build: an offline build has nothing to say about it. */
   available: boolean;
   auth: AuthState;
   status: CloudStatus;
   online: boolean;
   sync: CloudSync | null;
-  /** Запустить обмен вручную — после сохранения, удаления или по кнопке. */
+  /** Start a sync manually — after a save, a deletion or from a button. */
   refresh: () => void;
-  /** Опубликовать снимок для ссылки. Требует входа: снимок ложится в аккаунт автора. */
+  /** Publish a snapshot for a link. Requires sign-in: the snapshot goes into the author's account. */
   publishShare: ((record: ShareRecord) => Promise<void>) | null;
-  /** Прочитать снимок по ссылке. Входа не требует — получатель ссылки может быть кем угодно. */
+  /** Read a snapshot by link. No sign-in needed — the recipient of a link can be anyone. */
   fetchShare: (shareId: string) => Promise<ShareFetchOutcome>;
   /**
-   * Что владелец опубликовал. Только чтение: публикация неотзываема, снимок живёт вечно
-   * (D-026), поэтому действий над строкой, кроме копирования адреса, у списка нет.
+   * What the owner has published. Read-only: a publication cannot be revoked and a snapshot lives
+   * forever (D-026), so the list has no row actions other than copying the address.
    */
   listPublishedShares: (() => Promise<PublishedShare[]>) | null;
 }
@@ -64,9 +65,9 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
       setStatus(OFFLINE_STATUS);
       return;
     }
-    // SceneRepository/outbox — единственная офлайн-очередь. При заведомо отсутствующей
-    // сети обмен не запускается вовсе: показывать «обмен не удался» там, где сети нет,
-    // значит выдавать нормальную офлайн-работу за неисправность.
+    // SceneRepository/outbox is the only offline queue. When the network is known to be absent
+    // the sync is not started at all: showing «sync failed» where there is no network would
+    // present normal offline work as a malfunction.
     if (!isOnline()) {
       void repository.pendingOperations(Number.MAX_SAFE_INTEGER).then((pending) => {
         if (!isOnline()) {
@@ -76,7 +77,7 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
       return;
     }
     void sync.run().then((result) => {
-      // Список сцен мог измениться и без нашего участия — обновляем его после обмена.
+      // The scene list may have changed without our involvement — refresh it after the sync.
       if (result.state !== 'error') exchanged.current();
     });
   }, [repository, sync]);
@@ -105,20 +106,20 @@ export function useCloud(repository: SceneRepository, auth: AuthState, onExchang
   const fetchShare = useCallback(async (shareId: string): Promise<ShareFetchOutcome> => {
     if (sync) return sync.fetchShare(shareId);
     if (cloudE2eEnabled) return fetchCloudE2eShare(shareId);
-    // Чтение снимка публично: входа оно не требует, поэтому ветка «нет сессии — всё
-    // равно читаем» остаётся. UI отсечёт unavailable-client до вызова; это значение
-    // оставляет контракт типизированным и не выдаёт отсутствие клиента за отсутствие снимка.
+    // Reading a snapshot is public: it needs no sign-in, so the branch «no session — read anyway»
+    // stays. The UI cuts off an unavailable client before the call; this value keeps the contract
+    // typed and does not pass off a missing client as a missing snapshot.
     if (!cloudConfigured) return { kind: 'invalid' };
     return new HttpBackend('anonymous').fetchShare(shareId);
   }, [sync]);
 
   const publishShare = useCallback(async (record: ShareRecord): Promise<void> => {
-    if (!sync) throw new Error('Онлайн-публикация недоступна');
+    if (!sync) throw new Error(tr("Онлайн-публикация недоступна"));
     await sync.publishShare(record);
   }, [sync]);
 
   const listPublishedShares = useCallback(async (): Promise<PublishedShare[]> => {
-    if (!sync) throw new Error('Список публикаций недоступен');
+    if (!sync) throw new Error(tr("Список публикаций недоступен"));
     return sync.listPublishedShares();
   }, [sync]);
 

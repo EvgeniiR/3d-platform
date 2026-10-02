@@ -17,9 +17,9 @@ import {
 } from './cloudLimits';
 
 /**
- * Правдоподобная тяжёлая сцена в поддерживаемой продуктовой границе: 40 вершин,
- * построение и оформление для каждой из 780 пар и развёрнутое связанное условие.
- * Это измерительный ориентир, а не формальный максимум открытого JSON-формата.
+ * A plausible heavy scene within the supported product boundary: 40 vertices, a construction
+ * and styling for each of the 780 pairs, and an extended linked statement.
+ * This is a measuring reference point, not a formal maximum of the open JSON format.
  */
 function heavySupportedDocument() {
   const base = toDocumentState(createInitialState());
@@ -80,7 +80,7 @@ function heavySupportedDocument() {
 }
 
 describe('Cloud payload budget', () => {
-  it('оставляет измеренный запас над тяжёлой поддерживаемой сценой', () => {
+  it('leaves a measured margin above the heavy supported scene', () => {
     const document = heavySupportedDocument();
     const parsed = parseDocument(document);
     expect(parsed.ok).toBe(true);
@@ -90,19 +90,19 @@ describe('Cloud payload budget', () => {
     // The exact fixture size exposes format changes, including the saved method code and
     // the way solution steps open and the projection.
     expect(bytes).toBe(147_435);
-    // Предел в 1 МиБ вмещает такую сцену семь раз: тяжёлый документ product scope перестал
-    // быть близок к границе, и упереться в неё теперь может только работа вне этой границы.
+    // The 1 MiB limit holds such a scene seven times over: a heavy document within the product
+    // scope is no longer close to the boundary, and only work outside it can now run into it.
     expect(CLOUD_PAYLOAD_MAX_BYTES / bytes).toBeGreaterThan(7.1);
     expect(CLOUD_PAYLOAD_MAX_BYTES / bytes).toBeLessThan(7.15);
     expect(checkedCloudPayload(document)).toBe(JSON.stringify(document));
   });
 
-  it('останавливает oversized UTF-8 payload до сетевого вызова', () => {
+  it('stops an oversized UTF-8 payload before the network call', () => {
     expect(() => checkedCloudPayload({ text: 'я'.repeat(CLOUD_PAYLOAD_MAX_BYTES) }))
       .toThrow(/облачный предел/);
   });
 
-  it('держит границы revision, которые обязаны повторить сервер и БД', () => {
+  it('holds the revision bounds that the server and the database must repeat', () => {
     expect(checkedCloudRevision(1)).toBe(1);
     expect(checkedCloudRevision(CLOUD_REVISION_MAX)).toBe(CLOUD_REVISION_MAX);
     expect(isCloudRevision(0)).toBe(false);
@@ -111,7 +111,7 @@ describe('Cloud payload budget', () => {
     expect(() => checkedCloudRevision(CLOUD_REVISION_MAX + 1)).toThrow(/Ревизия/);
   });
 
-  it('ограничивает timestamp только длиной: строка до 64 UTF-8 bytes без разбора даты', () => {
+  it('limits a timestamp by length only: a string up to 64 UTF-8 bytes with no date parsing', () => {
     expect(checkedCloudTimestamp('', 'createdAt')).toBe('');
     expect(checkedCloudTimestamp('я'.repeat(CLOUD_TIMESTAMP_MAX_BYTES / 2), 'updatedAt'))
       .toBe('я'.repeat(CLOUD_TIMESTAMP_MAX_BYTES / 2));

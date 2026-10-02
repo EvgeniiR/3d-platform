@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, canvas, openFigureEditor, openFigureRoute, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, canvas, openFigureEditor, openFigureRoute, waitForScene, waitForStoredWork, expectOpenedTask } from './helpers';
 
 /** The three coordinate boxes of a vertex row, as the teacher reads them. */
 async function coordinatesOf(page: Page, name: string): Promise<string[]> {
@@ -60,7 +60,7 @@ async function openTaskFromFilter(page: Page, figure: string, title: string): Pr
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
   if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
 }
 

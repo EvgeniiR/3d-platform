@@ -1,7 +1,7 @@
 import type { MeasureScale } from '../math/dimension';
 import type { Scene } from '../model/types';
 import type { SlotValue, TaskKind } from '../solve/types';
-import type { StatementState } from './document';
+import type { StatementState, StoredStatementState } from './document';
 
 /** One undoable mathematical state. Presentation-only state never enters undo. */
 export interface DraftSnapshot {
@@ -23,7 +23,10 @@ export interface DraftHistoryRecord {
   version: 1;
   documentId: string;
   revision: number;
-  history: DraftHistory;
+  history: {
+    past: (Omit<DraftSnapshot, 'statement'> & { statement: StoredStatementState })[];
+    future: (Omit<DraftSnapshot, 'statement'> & { statement: StoredStatementState })[];
+  };
   /**
    * Only presentation had changed since the document was created, as of `revision`
    * (`AppState.pristineRevision`). Absent in records written before it existed, which is
@@ -33,4 +36,3 @@ export interface DraftHistoryRecord {
 }
 
 export const DRAFT_HISTORY_LIMIT = 30;
-

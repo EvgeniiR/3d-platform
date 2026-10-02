@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import { chooseMethod, chooseCameraView,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, chooseCameraView,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork, expectOpenedTask } from './helpers';
 const evidence='walkthrough/2026-09-13-school-notation-framing';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
@@ -12,7 +12,7 @@ async function openTask(page:Page,title:string,figure:string){
   const replacement=page.getByRole('dialog',{name:'Открыть другую сцену?',exact:true});
   if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть сцену',exact:true}).click();
   await expect(modal).toBeHidden();
-  await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await expect(page.getByRole('button',{name:'Решить',exact:true})).toBeVisible();
 }
 
@@ -78,7 +78,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       const path=await(await downloadEvent).path();if(!path)throw new Error('Missing exported lesson');
       const context=await browser.newContext({viewport:{width:1920,height:1080}});const recipient=await context.newPage();await recipient.goto('/');await waitForScene(recipient);
       await recipient.getByRole('button',{name:'Библиотека',exact:true}).click();const chooser=recipient.waitForEvent('filechooser');await recipient.getByRole('button',{name:'Открыть файл',exact:true}).click();await(await chooser).setFiles(path);
-      await expect(recipient.getByLabel('Название задачи',{exact:true})).toHaveValue(title);
+      await expectOpenedTask(recipient, title);
       await expect(recipient.getByLabel('Метод решения',{exact:true})).toHaveValue('coordinate');
       await expect(recipient.locator('.scene-label--cue')).toHaveCount(0);await expect(recipient.locator('.answer__value')).toHaveCount(0);await context.close();
     }

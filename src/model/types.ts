@@ -2,12 +2,12 @@ import type { V3 } from '../math/vec3';
 import type { SegmentColor } from '../scene/palette';
 import type { PlaneForm } from './planeRef';
 
-/** Способ задания точки. Всё, кроме 'coords', вычисляется из других точек. */
+/** The way a point is specified. Everything except 'coords' is computed from other points. */
 export type PointDef =
   | { kind: 'coords'; x: string; y: string; z: string }
-  /** Середина отрезка AB. */
+  /** The midpoint of segment AB. */
   | { kind: 'midpoint'; a: string; b: string }
-  /** Точка, делящая AB в отношении m : n, считая от A. */
+  /** The point dividing AB in the ratio m : n, counted from A. */
   | { kind: 'ratio'; a: string; b: string; m: string; n: string }
   /** A centre whose mathematical meaning is verified from the referenced vertices. */
   | {
@@ -15,10 +15,10 @@ export type PointDef =
       refs: string[];
       definition: 'center-of-symmetry' | 'regular-tetrahedron-center';
     }
-  /** Однозначно определённый центр настоящей грани многогранника. */
+  /** The uniquely determined centre of a genuine face of the polyhedron. */
   | {
       kind: 'face-center';
-      /** Вершины настоящей грани в порядке обхода. */
+      /** The vertices of the genuine face in traversal order. */
       refs: string[];
       definition: 'triangle-medians' | 'parallelogram-diagonals' | 'regular-polygon-symmetry';
     }
@@ -27,23 +27,23 @@ export type PointDef =
    *
    * Kept apart from 'face-center' on purpose: that one names a single point in three
    * ways, while these are two other points — for a scalene triangle all three stand
-   * apart, and it is these two that answer «основание высоты конуса».
+   * apart, and it is these two that answer “foot of the cone height”.
    */
   | { kind: 'face-incenter'; refs: string[] }
   | { kind: 'face-circumcenter'; refs: string[] }
   /** Both circle-centre properties must remain true after every geometry edit. */
   | { kind: 'face-common-circle-center'; refs: string[] }
   /**
-   * Точка на грани: P = A + u·(B−A) + v·(D−A), где A, B и D — первая, вторая
-   * и последняя вершины грани, то есть два ребра, выходящие из одного угла.
-   * `refs` — все вершины грани по кругу, как в гранях, найденных оболочкой.
+   * A point on a face: P = A + u·(B−A) + v·(D−A), where A, B and D are the first, second
+   * and last vertices of the face, that is, two edges leaving one corner.
+   * `refs` are all the vertices of the face around, as in the faces found by the hull.
    */
   | { kind: 'on-face'; refs: string[]; u: string; v: string }
   /** An exact relative point on an authored face circle. */
   | { kind: 'on-circle'; circleId: string; chart: 'positive' | 'negative'; u: string }
   /**
-   * Точка на прямой AB: P = A + t·(B−A). В отличие от 'ratio' коэффициент любой,
-   * в том числе больше единицы и отрицательный, — так задаётся точка на продолжении.
+   * A point on the line AB: P = A + t·(B−A). Unlike 'ratio', the coefficient is arbitrary,
+   * including greater than one and negative — this is how a point on a continuation is given.
    */
   | { kind: 'on-line'; a: string; b: string; t: string }
   /** Exact rational chart coordinates on a round solid's surface. */
@@ -58,31 +58,31 @@ export type PointDef =
     }
   /** An exact line-circle intersection, ordered along the directed line A → B. */
   | { kind: 'cross-circle'; circleId: string; a: string; b: string; branch: 'first' | 'second' }
-  /** Точка пересечения прямых AB и CD. */
+  /** The intersection point of lines AB and CD. */
   | { kind: 'cross-lines'; a: string; b: string; along?: undefined; c: string; d: string }
   /** The same, the first line being «through A, parallel to the line `along[0]along[1]`». */
   | { kind: 'cross-lines'; a: string; b?: undefined; along: [string, string]; c: string; d: string }
   /**
-   * Основание перпендикуляра из точки на плоскость грани — её проекция.
-   * Считается точно: частное на скалярный квадрат нормали остаётся в наших радикалах.
-   * Этим же определением задаётся точка касания вписанного шара с гранью.
+   * The foot of the perpendicular from a point to the plane of a face — its projection.
+   * Computed exactly: the quotient by the squared length of the normal stays within our radicals.
+   * The same definition gives the point where an inscribed sphere touches a face.
    *
    * The plane is `refs` read with `form`, as every plane of a record is (D-097,
    * `PlaneRef`); without a form it is the plane through the first three refs.
    */
   | { kind: 'foot-plane'; point: string; refs: string[]; form?: PlaneForm }
-  /** Основание перпендикуляра из точки на прямую AB — её проекция на прямую. */
+  /** The foot of the perpendicular from a point to the line AB — its projection onto the line. */
   | { kind: 'foot-line'; point: string; a: string; b: string }
-  /** Точка, симметричная данной относительно точки: диаметрально противоположная. */
+  /** The point symmetric to the given one about a point: the diametrically opposite one. */
   | { kind: 'reflect-point'; point: string; center: string }
-  /** Точка, симметричная данной относительно плоскости грани; плоскость — как у `foot-plane`. */
+  /** The point symmetric to the given one about the plane of a face; the plane is as in `foot-plane`. */
   | { kind: 'reflect-plane'; point: string; refs: string[]; form?: PlaneForm }
   /**
-   * Точка окружности основания круглого тела под заданным углом.
+   * A point on the base circle of a round body at a given angle.
    *
-   * Угол отсчитывается от того же нулевого направления, что и карта поверхности тела,
-   * поэтому 0° — ровно та точка, которую ставит кнопка «точка на окружности основания».
-   * Точен для углов, кратных 15°: у остальных косинус не записывается радикалами.
+   * The angle is measured from the same zero direction as the body's surface chart, so 0° is
+   * exactly the point that the “point on the base circle” button places.
+   * Exact for angles that are multiples of 15°: for the others the cosine cannot be written with radicals.
    */
   | { kind: 'rim-angle'; bodyId: string; cap: 'base' | 'top'; angle: string }
   /**
@@ -104,11 +104,11 @@ export type PointDef =
    */
   | { kind: 'side-angle'; bodyId: string; angle: string; t: string }
   /**
-   * Точка пересечения прямой AB с плоскостью грани (первые три вершины задают плоскость),
+   * The intersection point of the line AB with the plane of a face (the first three vertices define the plane),
    * or with any plane a record can write: `refs` read with `form` (D-097, `PlaneRef`), so a
    * corner of a section given by parallelism is written against that very construction.
    *
-   * `shift` moves that plane parallel to itself, the way a section's «Параллельный перенос»
+   * `shift` moves that plane parallel to itself, the way a section's “Translation”
    * moves its own (`SceneSection.shift`): the same rational share of the polyhedron's extent
    * across the plane, so a corner built on a moved section is written against the very
    * plane the section draws. Absent means the plane through the three points itself.
@@ -120,10 +120,10 @@ export type PointDef =
 export interface ScenePoint {
   id: string;
   name: string;
-  /** 'vertex' — вершина многогранника, 'aux' — вспомогательная точка (середина ребра и т. п.). */
+  /** 'vertex' — a vertex of the polyhedron, 'aux' — an auxiliary point (the midpoint of an edge, etc.). */
   role: 'vertex' | 'aux';
   def: PointDef;
-  /** Точка появилась как конец построения и удаляется, когда больше ничему не нужна. */
+  /** The point appeared as the end of a construction and is deleted when nothing needs it any more. */
   origin?: 'segment';
   /**
    * Taken off every drawing while it stays in the document (D-055).
@@ -135,25 +135,25 @@ export interface ScenePoint {
 }
 
 /**
- * Отрезок: ребро самого многогранника либо построенный отрезок между вершинами.
+ * A segment: an edge of the polyhedron itself or a constructed segment between vertices.
  *
- * Оформление — стрелка, цвет, жирность — необязательное: без него отрезок выглядит
- * ровно как раньше, поэтому прежние сохранённые задачи и ссылки читаются без изменений.
+ * The styling — arrow, colour, weight — is optional: without it the segment looks exactly
+ * as before, so previously saved tasks and links read unchanged.
  */
 export interface Segment {
   id: string;
   a: string;
   b: string;
   kind: 'edge' | 'drawn';
-  /** Продолжать ли прямую за концы: пунктиром, и по нему можно ставить точки. */
+  /** Whether to continue the line beyond the ends: dashed, and points can be placed on it. */
   extend?: boolean;
-  /** Стрелка у конца b — отрезок становится вектором. */
+  /** An arrow at end b — the segment becomes a vector. */
   arrow?: boolean;
-  /** Имя цвета из `SEGMENT_COLORS`; без него — цвет своего вида. */
+  /** The colour name from `SEGMENT_COLORS`; without it, the colour of its own kind. */
   color?: SegmentColor;
-  /** Жирная линия. */
+  /** A bold line. */
   bold?: boolean;
-  /** Убран с чертежей, но остался в документе (D-055). Только у `kind: 'drawn'`. */
+  /** Removed from the drawings but kept in the document (D-055). Only for `kind: 'drawn'`. */
   hidden?: true;
 }
 
@@ -167,12 +167,12 @@ export interface Segment {
 export interface SceneCircle {
   id: string;
   kind: 'face-incircle' | 'face-circumcircle';
-  /** Вершины грани по обходу — как в `on-face` и в гранях, найденных оболочкой. */
+  /** The vertices of the face in traversal order — as in `on-face` and in the faces found by the hull. */
   refs: string[];
-  /** Имя цвета из `SEGMENT_COLORS`; без него — свой цвет построения. */
+  /** The colour name from `SEGMENT_COLORS`; without it, the construction's own colour. */
   color?: SegmentColor;
   bold?: boolean;
-  /** Убрана с чертежей, но осталась в документе (D-055). */
+  /** Removed from the drawings but kept in the document (D-055). */
   hidden?: true;
 }
 
@@ -184,12 +184,12 @@ export interface SceneCircle {
 export interface ScenePolyhedron {
   /** Derived from the definition: `polyhedron-` + the ref ids sorted and joined with `+` (D-039). */
   id: string;
-  /** Point ids, in the order the teacher chose them: the order names it, «многогранник MNKPQR». */
+  /** Point ids, in the order the teacher chose them: the order names it, “polyhedron MNKPQR” (a polyhedron MNKPQR). */
   refs: string[];
-  /** Имя цвета из `SEGMENT_COLORS`; без него — цвет построения. */
+  /** The colour name from `SEGMENT_COLORS`; without it, the construction's colour. */
   color?: SegmentColor;
   bold?: boolean;
-  /** Убран с чертежей, но остался в документе (D-055). */
+  /** Removed from the drawings but kept in the document (D-055). */
   hidden?: true;
 }
 
@@ -212,7 +212,7 @@ export interface SceneSection {
    * The cutting plane as the teacher gave it (D-097): the point ids of its construction,
    * laid out as `PlaneRef.refs` for `form` (`src/model/planeRef.ts`). Without a form these
    * are exactly three points in the order the teacher named them — the order is what the
-   * name «сечение MNK» is read from.
+   * name “section MNK” is read from.
    */
   plane: string[];
   /** How `plane` fixes the plane; absent means through its three points. */
@@ -237,46 +237,45 @@ export interface SceneSection {
    * which is the only plane a task field can name (`sectionOfTaskField`).
    */
   shift?: string;
-  /** Имя цвета из `SEGMENT_COLORS`; без него — свой цвет построения. */
+  /** The colour name from `SEGMENT_COLORS`; without it, the construction's own colour. */
   color?: SegmentColor;
   bold?: boolean;
-  /** Убрано с чертежей, но осталось в документе (D-055). */
+  /** Removed from the drawings but kept in the document (D-055). */
   hidden?: true;
 }
 
 /**
- * Радиус круглого тела. Как и всё в сцене, он задан смыслом, а не числом: «радиус
- * вписанной окружности основания» переживает изменение размеров пирамиды, а
- * записанное вместо него число — нет.
+ * The radius of a round body. Like everything in the scene, it is given by meaning, not by
+ * a number: “radius of the inscribed circle of the base” (the radius of the base's inscribed
+ * circle) survives a change of the pyramid's dimensions, while a number written in its place does not.
  */
 export type BodyRadius =
-  /** Выражение: `2`, `5/2`, `√3`. */
+  /** An expression: `2`, `5/2`, `√3`. */
   | { kind: 'expr'; value: string }
-  /** Расстояние между двумя точками — так задаётся шар, описанный около многогранника. */
+  /** The distance between two points — this is how a sphere circumscribed about a polyhedron is given. */
   | { kind: 'to-point'; from: string; to: string }
-  /** Радиус вписанной или описанной окружности грани — так вписывают конус и цилиндр. */
+  /** The radius of the inscribed or circumscribed circle of a face — this is how a cone and a cylinder are inscribed. */
   | { kind: 'face-incircle'; refs: string[] }
   | { kind: 'face-circumcircle'; refs: string[] };
 
 /**
- * Круглое тело: цилиндр, конус или шар.
+ * A round body: a cylinder, a cone or a sphere.
  *
- * Оно не описывается списком граней и потому живёт рядом с многогранником, а не внутри
- * него. Ось и центр задаются точками сцены: тогда «конус, вписанный в пирамиду» — это
- * вершина S, центр вписанной окружности основания и её же радиус, то есть ровно то, что
- * сказано в условии задачи.
+ * It is not described by a list of faces and therefore lives beside the polyhedron, not
+ * inside it. The axis and centre are given by scene points: then “cone inscribed in a pyramid” (a cone inscribed in a pyramid) is the vertex S, the centre of the base's
+ * inscribed circle and its radius, that is, exactly what the problem statement says.
  */
 export type SceneBody =
   | {
       id: string;
       kind: 'cylinder';
-      /** Центры оснований. */
+      /** The centres of the bases. */
       base: string;
       top: string;
       radius: BodyRadius;
       color?: SegmentColor;
       bold?: boolean;
-      /** Убрано с чертежей, но осталось в документе (D-055). */
+      /** Removed from the drawings but kept in the document (D-055). */
       hidden?: true;
     }
   | {
@@ -287,7 +286,7 @@ export type SceneBody =
       radius: BodyRadius;
       color?: SegmentColor;
       bold?: boolean;
-      /** Убрано с чертежей, но осталось в документе (D-055). */
+      /** Removed from the drawings but kept in the document (D-055). */
       hidden?: true;
     }
   | {
@@ -297,14 +296,14 @@ export type SceneBody =
       radius: BodyRadius;
       color?: SegmentColor;
       bold?: boolean;
-      /** Убрано с чертежей, но осталось в документе (D-055). */
+      /** Removed from the drawings but kept in the document (D-055). */
       hidden?: true;
     };
 
 /**
- * Тело до того, как получило имя. Условный тип распределяется по вариантам —
- * обычный `Omit` схлопнул бы размеченное объединение в один объект без различающего
- * поля, и `body.kind` перестал бы сужать тип.
+ * A body before it received a name. The conditional type distributes over the variants —
+ * a plain `Omit` would collapse the discriminated union into one object without the
+ * discriminating field, and `body.kind` would stop narrowing the type.
  */
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 
@@ -344,10 +343,10 @@ export interface EdgeStyleOverride {
  *
  * The same shape, and the same reason, as `EdgeStyleOverride` above: the face itself is
  * never stored, it comes out of the hull (D-030), and this record only dresses the surface
- * the hull already draws. «Закрасить грань ABCD» is what a teacher does to point at one
+ * the hull already draws. “Paint face ABCD” is what a teacher does to point at one
  * without a laser pointer, and it carries no claim that anything was constructed.
  *
- * Unlike a section's fill, a face colour **goes away with «Заливка поверхностей»**: that
+ * Unlike a section's fill, a face colour **goes away with “Fill surfaces”**: that
  * switch says the body is not opaque, and an unfilled face has no surface left to colour,
  * while a section is the teacher's own mark and stays. See `Scene.faceStyles` below and
  * the comment where the rule is applied.
@@ -364,7 +363,7 @@ export interface TemplateState {
 }
 
 /**
- * A point on the flat «Набросок» (sketch) page — a schematic textbook-style drawing,
+ * A point on the flat “Sketch” (sketch) page — a schematic textbook-style drawing,
  * not a vertex of the figure.
  *
  * Its coordinates are plain numbers, not the `Rad` the rest of the scene uses for exact
@@ -402,8 +401,8 @@ export interface SketchPoint {
   /**
    * The point appeared as a line's own endpoint and is deleted once nothing else needs
    * it — the sketch's own version of `ScenePoint.origin: 'segment'` above, set exactly
-   * where that one is: tapping empty canvas with «Линия / ломаная» (`sketch-draw-at` in
-   * `app/store.ts`), never «Поставить точку» (`add-sketch-point`) or a preset
+   * where that one is: tapping empty canvas with “Line / polyline” (`sketch-draw-at` in
+   * `app/store.ts`), never “Place point” (`add-sketch-point`) or a preset
    * (`model/sketchPresets.ts`, built from named points on purpose). See
    * `deleteSketchLineWithOwnedPoints` below for the "nothing else needs it" test.
    */
@@ -447,7 +446,7 @@ export interface SketchLine {
   /** Parallelism arrows: none, single or double chevrons. */
   parallelMarks: 0 | 1 | 2;
   /**
-   * A caption riding at the middle of the line — «a», «5 см», «h» — offset just off the
+   * A caption riding at the middle of the line — «a», “5 cm”, «h» — offset just off the
    * stroke so it never sits on it. Unlike a `SketchLabel`, which is placed at a spot of
    * its own and stays there, this one is stored on the line and therefore follows both
    * ends wherever they are dragged: the whole reason a length or a name written beside a
@@ -461,7 +460,7 @@ export interface SketchLine {
 }
 
 /**
- * A freehand stroke: whatever the teacher traced with «Карандаш», kept as the polyline
+ * A freehand stroke: whatever the teacher traced with “Pencil”, kept as the polyline
  * it was drawn as (thinned by `simplifyStroke` in `ui/sketchStroke.ts`, never resampled
  * into anything regular) and rendered as a smooth open curve.
  *
@@ -581,14 +580,14 @@ export interface SketchLabel {
 }
 
 /**
- * The «Набросок» page: a schematic, textbook-style drawing kept beside the exact scene.
+ * The “Sketch” page: a schematic, textbook-style drawing kept beside the exact scene.
  *
  * This is the hard boundary the product decision drew (schematic-diagrams-proposal,
- * "Граница с точной моделью"): a sketch has no expressions, no convex hull, and never
+ * "the boundary with the exact model"): a sketch has no expressions, no convex hull, and never
  * resolves to `ResolvedScene`. It never enters a solver, never appears in a
  * `StatementReference`, and is never exported as coordinates — illustrating a problem
  * statement is not the same claim as measuring one, and the platform must not blur the
- * two (AGENTS.md: "не выдавайте приближённую визуализацию за точную математику").
+ * two (AGENTS.md: "do not present an approximate visualization as exact mathematics").
  */
 export interface Sketch {
   points: SketchPoint[];
@@ -603,7 +602,7 @@ export interface Sketch {
 
 /**
  * Every sketch object carries an optional `accent` flag, and it means one thing
- * everywhere: «это то, о чём идёт речь». A schematic is read at a distance, in one look,
+ * everywhere: “this is what is being talked about”. A schematic is read at a distance, in one look,
  * and the one thing a teacher needs to do to it that the pencil palette cannot express is
  * to lift a part of it out of the rest — the segment being proved equal, the plane the
  * section cuts. It is deliberately a flag and not a colour: a palette would invite a
@@ -615,16 +614,16 @@ export type SketchAccent = boolean;
 
 export interface Scene {
   title: string;
-  /** Шаблон, из которого получена фигура (для повторной генерации по параметрам). */
+  /** The template the figure came from (for regeneration by parameters). */
   template: TemplateState | null;
   points: ScenePoint[];
   segments: Segment[];
   circles: SceneCircle[];
-  /** Многогранники на выбранных точках: хранятся точки, грани считаются заново (D-030). */
+  /** Polyhedra on chosen points: the points are stored, the faces are recomputed (D-030). */
   polyhedra: ScenePolyhedron[];
-  /** Сечения плоскостью: хранится плоскость, многоугольник считается заново (D-092). */
+  /** Sections by a plane: the plane is stored, the polygon is recomputed (D-092). */
   sections: SceneSection[];
-  /** Круглые тела рядом с многогранником: он остаётся телом вершин, они — своим. */
+  /** Round bodies beside the polyhedron: it remains the body of the vertices, they the body of their own. */
   bodies: SceneBody[];
   edgeStyles: EdgeStyleOverride[];
   /**
@@ -640,7 +639,7 @@ export interface ResolvedPoint {
   id: string;
   name: string;
   role: 'vertex' | 'aux';
-  /** Точная позиция либо null, если в определении ошибка. */
+  /** The exact position, or null if the definition has an error. */
   position: V3 | null;
   error: string | null;
 }
@@ -648,7 +647,7 @@ export interface ResolvedPoint {
 export interface ResolvedScene {
   points: ResolvedPoint[];
   byId: Map<string, ResolvedPoint>;
-  /** Точки с корректными координатами — с ними работают решатели. */
+  /** Points with correct coordinates — the solvers work with them. */
   valid: (ResolvedPoint & { position: V3 })[];
   errors: { pointId: string; name: string; message: string }[];
 }

@@ -1,27 +1,45 @@
 /**
- * Текст письма.
+ * The text of the letter.
  *
- * Оно у площадки одно: «задайте пароль». Ни рассылок, ни уведомлений нет, поэтому здесь ни
- * очереди, ни отписок, ни шаблонизатора. Живёт отдельно от маршрутов, потому что это
- * единственное, что учитель читает от площадки вне её интерфейса: тон и точность важнее
- * удобства вызова. Письмо объясняет, почему пришло и что делать, если его не ждали, — иначе
- * оно выглядит как попытка взлома, каковой вполне может быть.
+ * The platform has one: "set a password". There are no mailings or notifications, so there is
+ * no queue, no unsubscribe and no templating engine here. It lives apart from the routes
+ * because it is the only thing a teacher reads from the platform outside its interface: tone
+ * and accuracy matter more than convenience of calling. The letter explains why it came and
+ * what to do if it was not expected — otherwise it looks like a hacking attempt, which it may
+ * well be.
  *
- * Ссылка несёт токен в hash: то, что после `#`, браузер не отправляет ни в `Referer`, ни
- * в журнал сервера, а форму пароля всё равно рисует клиент.
+ * The link carries the token in the hash: what comes after `#` the browser sends neither in
+ * `Referer` nor to the server log, and the password form is drawn by the client anyway.
  */
 
 import { APP_PATH } from '../appPath';
 import type { Letter } from './mailer';
+import type { AppLocale } from '../../src/i18n/locale';
 
 /**
- * «Задайте пароль» — единственное письмо, которым открывается доступ к аккаунту.
+ * “Set your password” ("Set a password") — the only letter that opens access to an account.
  *
- * Одно и то же и при заведении аккаунта, и при восстановлении: в обоих случаях пароль
- * задаёт тот, кто получил письмо, и никто другой. Поэтому текст говорит про действие, а
- * не про повод, — иначе пришлось бы объяснять разницу, которой нет.
+ * The same one both when creating an account and when recovering: in both cases the password
+ * is set by whoever received the letter, and nobody else. So the text speaks about the action,
+ * not about the occasion — otherwise one would have to explain a difference that does not exist.
  */
-export function setPasswordLetter(to: string, origin: string, token: string, isNew: boolean): Letter {
+export function setPasswordLetter(to: string, origin: string, token: string, isNew: boolean, locale: AppLocale = 'ru'): Letter {
+  if (locale === 'en') {
+    const link = `${origin}${APP_PATH}?lang=en#reset=${encodeURIComponent(token)}`;
+    return {
+      to,
+      subject: isNew ? 'MathPlatform · Solid geometry: set your password' : 'MathPlatform · Solid geometry: reset your password',
+      text: [
+        'Hello,', '',
+        isNew ? 'A request was made to create a MathPlatform account using this email address.'
+          : 'A password reset was requested for the MathPlatform account associated with this email address.',
+        'Use the link below to set your password and sign in:', '', link, '',
+        'This link expires in one hour and can be used only once.', '',
+        'If you did not request this email, you can ignore or delete it.',
+        'Nothing has changed. This request cannot give anyone access to your account unless the link is used.',
+      ].join('\n'),
+    };
+  }
   const link = `${origin}${APP_PATH}#reset=${encodeURIComponent(token)}`;
   return {
     to,

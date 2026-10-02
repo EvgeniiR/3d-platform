@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /** Semantic circle constructions shared by the inspector and the reducer. */
 import { displayName } from '../math/format';
 import { radEq, radSign } from '../math/rad';
@@ -74,11 +75,11 @@ export type CircleCenterResult = { ok: true; scene: Scene; center: string } | { 
 /** A shared centre asserts both circle properties instead of retaining a coincidental one. */
 export function ensureCircleCenter(source: Scene, circleId: string): CircleCenterResult {
   const circle = source.circles.find((item) => item.id === circleId);
-  if (!circle) return { ok: false, reason: 'Окружность недоступна' };
+  if (!circle) return { ok: false, reason: tr("Окружность недоступна") };
   const existing = findCircleCenter(source, circle);
   if (existing) {
     const resolved = resolveScene(source).byId.get(existing.id);
-    if (!resolved?.position) return { ok: false, reason: resolved?.error ?? 'Центр окружности недоступен' };
+    if (!resolved?.position) return { ok: false, reason: resolved?.error ?? tr("Центр окружности недоступен") };
     return { ok: true, center: existing.id, scene: existing.hidden
       ? updatePoint(source, existing.id, { hidden: undefined }) : source };
   }
@@ -99,12 +100,12 @@ export function ensureCircleCenter(source: Scene, circleId: string): CircleCente
         }
       }
     }
-    return { ok: false, reason: `В центре уже стоит точка ${displayName(occupant.name)}, заданная другим способом. Её определение не заменено.` };
+    return { ok: false, reason: tr("В центре уже стоит точка {{0}}, заданная другим способом. Её определение не заменено.", [displayName(occupant.name)]) };
   }
   const added = addPoint(source, { name: suggestAuxName(source), role: 'aux', def });
   const point = resolveScene(added.scene).byId.get(added.id);
   return point?.position ? { ok: true, scene: added.scene, center: added.id }
-    : { ok: false, reason: point?.error ?? 'Центр окружности нельзя построить точно' };
+    : { ok: false, reason: point?.error ?? tr("Центр окружности нельзя построить точно") };
 }
 
 /** Build an entire mathematical action atomically, including any missing centre. */
@@ -114,13 +115,13 @@ export function constructCircle(
   const circle = source.circles.find((item) => item.id === circleId);
   const resolved = resolveScene(source);
   const geometry = resolveCircles(source, resolved).find((item) => item.id === circleId);
-  if (!circle || !geometry?.geometry) return { ok: false, reason: geometry?.error ?? 'Окружность недоступна' };
+  if (!circle || !geometry?.geometry) return { ok: false, reason: geometry?.error ?? tr("Окружность недоступна") };
   if (construction === 'contacts' && circle.kind !== 'face-incircle') {
-    return { ok: false, reason: 'Точки касания со сторонами есть у вписанной окружности' };
+    return { ok: false, reason: tr("Точки касания со сторонами есть у вписанной окружности") };
   }
   if ((construction === 'radius' || construction === 'antipode')
     && (!pointId || !pointBelongsToCircle(source, circleId, pointId))) {
-    return { ok: false, reason: 'Выберите точку на этой окружности' };
+    return { ok: false, reason: tr("Выберите точку на этой окружности") };
   }
 
   const centered = ensureCircleCenter(source, circleId);
@@ -139,10 +140,10 @@ export function constructCircle(
     const occupant = findPointAt(scene, def);
     if (occupant) {
       if (def.kind === 'reflect-point') {
-        failure = `Диаметрально противоположная точка уже есть: ${displayName(occupant.name)}. Дополнительная точка не нужна.`;
+        failure = tr("Диаметрально противоположная точка уже есть: {{0}}. Дополнительная точка не нужна.", [displayName(occupant.name)]);
         return null;
       }
-      failure = `Здесь уже есть точка ${displayName(occupant.name)}, заданная другим способом. Построение не выполнено: совпадение сейчас не сохраняет нужное свойство при изменении фигуры.`;
+      failure = tr("Здесь уже есть точка {{0}}, заданная другим способом. Построение не выполнено: совпадение сейчас не сохраняет нужное свойство при изменении фигуры.", [displayName(occupant.name)]);
       return null;
     }
     const added = addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def });
@@ -157,13 +158,13 @@ export function constructCircle(
     for (let i = 0; i < circle.refs.length; i++) {
       const target = ensurePoint({ kind: 'foot-line', point: center,
         a: circle.refs[i], b: circle.refs[(i + 1) % circle.refs.length] });
-      if (!target) return { ok: false, reason: failure ?? 'Точку касания нельзя построить точно' };
+      if (!target) return { ok: false, reason: failure ?? tr("Точку касания нельзя построить точно") };
       targets.push(target);
     }
   }
   if (construction === 'antipode') {
     if (!ensurePoint({ kind: 'reflect-point', point: pointId!, center })) {
-      return { ok: false, reason: failure ?? 'Диаметрально противоположную точку нельзя построить точно' };
+      return { ok: false, reason: failure ?? tr("Диаметрально противоположную точку нельзя построить точно") };
     }
   } else if (construction !== 'contacts') {
     const edges = topologyEdgeKeys(computeFigure(scene, resolveScene(scene)).faces);

@@ -1,8 +1,11 @@
+import { storedErrorMessage } from '../i18n/storedErrors';
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 /**
- * Вход в аккаунт.
+ * Account sign-in.
  *
- * Без входа владелец библиотеки — это устройство. После входа владельцем становится
- * аккаунт, а локальная IndexedDB служит его офлайн-кэшем и очередью (D-022).
+ * Without signing in, the owner of the library is the device. After signing in the owner
+ * becomes the account, and the local IndexedDB serves as its offline cache and queue (D-022).
  */
 
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
@@ -35,26 +38,26 @@ export function AccountButton({
 }): ReactNode {
   if (auth.status === 'unavailable') return null;
   const label = auth.status === 'signed-in'
-    ? 'Аккаунт'
+    ? tr("Аккаунт")
     : auth.status === 'loading'
-      ? 'Аккаунт…'
-      : 'Войти';
+      ? tr("Аккаунт…")
+      : tr("Войти");
   return (
-    <Button variant="ghost" onClick={onOpen} title={auth.status === 'signed-in' ? 'Аккаунт и синхронизация' : 'Войти в облачную библиотеку аккаунта'}>
+    <Button variant="ghost" onClick={onOpen} title={auth.status === 'signed-in' ? tr("Аккаунт и синхронизация") : tr("Войти в облачную библиотеку аккаунта")}>
       {label}
     </Button>
   );
 }
 
 function messageOf(error: unknown): string {
-  // Сообщения приходят с сервера готовым русским текстом и показываются дословно.
-  return error instanceof Error ? error.message : 'Не удалось войти';
+  // Messages arrive from the server as ready-made Russian text and are shown verbatim.
+  return error instanceof Error ? error.message : tr("Не удалось войти");
 }
 
 /**
- * Провайдеры равноправны и стоят рядом. Яндекс ID — не запасной путь на случай отказа
- * Google, а основной для сетей, где Google недоступен (D-029), поэтому он не спрятан под
- * «другие способы».
+ * The providers are equals and stand side by side. Yandex ID is not a fallback for when
+ * Google fails but the main route for networks where Google is unreachable (D-029), so it
+ * is not hidden under «other ways».
  */
 const SIGN_IN_PROVIDERS: readonly AuthProvider[] = ['google', 'yandex'];
 
@@ -100,39 +103,31 @@ function AccountPanel({
 
   if (auth.status === 'signed-in') {
     const cloudLabel = cloudStatus.state === 'syncing'
-      ? 'Идёт обмен с аккаунтом'
+      ? tr("Идёт обмен с аккаунтом")
       : cloudStatus.state === 'error'
-        ? 'Обмен не удался'
+        ? tr("Обмен не удался")
         : cloudStatus.pending > 0
-          ? online ? `Ждут отправки: ${cloudStatus.pending}` : 'Нет сети — отправим позже'
-          : 'Все очереди отправлены';
+          ? online ? tr("Ждут отправки: {{0}}", [cloudStatus.pending]) : tr("Нет сети — отправим позже")
+          : tr("Все очереди отправлены");
     const cloudDetail = cloudStatus.state === 'error'
-      ? cloudStatus.error ?? 'Облако недоступно'
+      ? cloudStatus.error ?? tr("Облако недоступно")
       : cloudStatus.lastSyncedAt
-        ? `Последний обмен: ${new Date(cloudStatus.lastSyncedAt).toLocaleTimeString('ru-RU')}`
-        : 'Обмен запускается при сохранении, входе и возврате сети.';
+        ? tr("Последний обмен: {{0}}", [new Date(cloudStatus.lastSyncedAt).toLocaleTimeString(appLocale())])
+        : tr("Обмен запускается при сохранении, входе и возврате сети.");
     return (
       <div className="account">
-        <p className="modal__lead">
-          Вы вошли как <b>{auth.user?.email ?? 'пользователь'}</b>. Эта библиотека
-          принадлежит аккаунту; на устройстве хранится устойчивый офлайн-кэш. Работать можно без сети,
-          а изменения уезжают в аккаунт, как только она появится.
-        </p>
+        <p className="modal__lead">{tr("Вы вошли как ")}<b>{auth.user?.email ?? tr("пользователь")}</b>{tr(". Эта библиотека принадлежит аккаунту; на устройстве хранится устойчивый офлайн-кэш. Работать можно без сети, а изменения уезжают в аккаунт, как только она появится.")}</p>
         <p className={`account__status${cloudStatus.pending > 0 ? ' account__status--pending' : ''}`} aria-live="polite">
           {cloudLabel} — {cloudDetail}
         </p>
         <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
         <div className="confirm__actions">
-          <Button onClick={onSync} disabled={busy}>Синхронизировать сейчас</Button>
-          <Button variant="ghost" disabled={busy} onClick={() => void run(signOutUser).then(onClose)}>
-            Выйти
-          </Button>
+          <Button onClick={onSync} disabled={busy}>{tr("Синхронизировать сейчас")}</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void run(signOutUser).then(onClose)}>{tr("Выйти")}</Button>
         </div>
-        <p className="hint">
-          Выход не удаляет кэш аккаунта с устройства: он снова станет виден только после входа в этот аккаунт.
-        </p>
+        <p className="hint">{tr("Выход не удаляет кэш аккаунта с устройства: он снова станет виден только после входа в этот аккаунт.")}</p>
         {catalog ? <ProfilePanel catalog={catalog} online={online} /> : null}
-        {onPublications ? <Button onClick={onPublications}>Мои публикации в задачнике</Button> : null}
+        {onPublications ? <Button onClick={onPublications}>{tr("Мои публикации в задачнике")}</Button> : null}
         <LinkedProviders linked={auth.user?.providers ?? []} busy={busy} run={run} />
         <PasswordSection hasPassword={auth.user?.hasPassword ?? false} />
         <RejectedOperationsPanel
@@ -148,26 +143,29 @@ function AccountPanel({
 }
 
 /**
- * Экран входа: пара полей и две равные кнопки под ними.
+ * The sign-in screen: a pair of fields and two equal buttons under them.
  *
- * Отдельной страницы регистрации нет намеренно. «Завести аккаунт» и «Забыли пароль» — на
- * сервере почти одно и то же действие (`POST /api/auth/send-link`), и вопрос «кто вы здесь,
- * новый или уже бывавший» площадке безразличен, а ошибиться в нём легко: учитель, забывший,
- * что регистрировался год назад, выбрал бы «завести аккаунт». Поэтому выбор у него один:
- * знает пароль — вводит его и жмёт «Войти», не знает (в том числе потому, что аккаунта ещё
- * нет) — жмёт «Прислать ссылку на почту».
+ * There is deliberately no separate registration page. «Create an account» and «Forgot the
+ * password» are almost the same action on the server (`POST /api/auth/send-link`), and the
+ * question «who are you here, new or returning» is of no interest to the platform, while
+ * getting it wrong is easy: a teacher who forgot that they registered a year ago would pick
+ * «create an account». So there is one choice: if they know the password, they type it and
+ * press «Войти»; if they do not (including because there is no account yet), they press
+ * «Прислать ссылку на почту».
  *
- * Обе кнопки стоят рядом и одного размера. Раньше вторая была подчёркнутой ссылкой внутри
- * подсказки — учитель, впервые видящий это окно, её не замечал и пытался угадать пароль,
- * которого не существует (AGENTS.md запрещает прятать важное действие за некликабельным на
- * вид текстом и требует не меньше 40 px на основной элемент — этой ссылке не хватало ни того,
- * ни другого).
+ * The two buttons stand side by side and are the same size. The second used to be an
+ * underlined link inside a hint — a teacher seeing this window for the first time did not
+ * notice it and tried to guess a password that does not exist (AGENTS.md forbids hiding an
+ * important action behind text that does not look clickable and requires at least 40 px for
+ * a primary element — this link had neither).
  *
- * Пароль в форме нужен только для входа: заведение аккаунта его не принимает вовсе, потому
- * что задать пароль должен владелец ящика, а не тот, кто заполнил форму (D-065).
+ * The password in the form is needed only for signing in: creating an account does not
+ * accept it at all, because the password must be set by the owner of the mailbox, not by
+ * whoever filled in the form (D-065).
  *
- * Экран «письмо ушло» одинаков для нового и существующего адреса — ответ обязан быть
- * одинаковым, иначе форма превращается в способ узнать, есть ли у человека здесь аккаунт.
+ * The «letter sent» screen is the same for a new and an existing address — the answer has
+ * to be the same, otherwise the form becomes a way to find out whether a person has an
+ * account here.
  */
 function SignInPanel({
   busy,
@@ -177,7 +175,7 @@ function SignInPanel({
 }: {
   busy: boolean;
   error: string | null;
-  /** Чем закончился возврат от провайдера. Не отказ формы: отмена входа — не ошибка. */
+  /** How the return from the provider ended. Not a form failure: cancelling sign-in is not an error. */
   notice: string | null;
   run: (action: () => Promise<unknown>) => Promise<void>;
 }): ReactNode {
@@ -188,16 +186,10 @@ function SignInPanel({
   if (sent) {
     return (
       <div className="account">
-        <p className="modal__lead">
-          Письмо ушло на <b>{email}</b>. Перейдите по ссылке из него и задайте пароль — после этого
-          вы сразу окажетесь в аккаунте.
-        </p>
-        <p className="hint">
-          Письма нет через несколько минут — загляните в «Спам»: площадка пишет редко, и почтовые
-          службы иногда принимают такие письма за незнакомые.
-        </p>
+        <p className="modal__lead">{tr("Письмо ушло на ")}<b>{email}</b>{tr(". Перейдите по ссылке из него и задайте пароль — после этого вы сразу окажетесь в аккаунте.")}</p>
+        <p className="hint">{tr("Письма нет через несколько минут — загляните в «Спам»: площадка пишет редко, и почтовые службы иногда принимают такие письма за незнакомые.")}</p>
         <div className="confirm__actions">
-          <Button variant="ghost" onClick={() => setSent(false)}>Вернуться ко входу</Button>
+          <Button variant="ghost" onClick={() => setSent(false)}>{tr("Вернуться ко входу")}</Button>
         </div>
       </div>
     );
@@ -205,11 +197,7 @@ function SignInPanel({
 
   return (
     <div className="account">
-      <p className="modal__lead">
-        Без входа библиотека принадлежит этому устройству, и площадка работает полностью локально.
-        После входа основной библиотекой станет аккаунт, а это устройство будет хранить её офлайн-кэш;
-        задачи откроются и на других компьютерах. Локальные задачи переносятся в аккаунт только явно.
-      </p>
+      <p className="modal__lead">{tr("Без входа библиотека принадлежит этому устройству, и площадка работает полностью локально. После входа основной библиотекой станет аккаунт, а это устройство будет хранить её офлайн-кэш; задачи откроются и на других компьютерах. Локальные задачи переносятся в аккаунт только явно.")}</p>
       <div aria-live="polite">
         {error ? <p className="field-error">{error}</p> : null}
         {!error && notice ? <p className="hint">{notice}</p> : null}
@@ -223,7 +211,7 @@ function SignInPanel({
         }}
       >
         <label className="field">
-          <span className="field__label">Почта</span>
+          <span className="field__label">{tr("Почта")}</span>
           <input
             className="text-input"
             type="email"
@@ -234,7 +222,7 @@ function SignInPanel({
           />
         </label>
         <label className="field">
-          <span className="field__label">Пароль</span>
+          <span className="field__label">{tr("Пароль")}</span>
           <input
             className="text-input"
             type="password"
@@ -245,7 +233,7 @@ function SignInPanel({
           />
         </label>
         <div className="confirm__actions">
-          <Button type="submit" variant="primary" disabled={busy}>Войти</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{tr("Войти")}</Button>
           <Button
             type="button"
             variant="ghost"
@@ -254,17 +242,11 @@ function SignInPanel({
               await requestSignInLink(email);
               setSent(true);
             })}
-          >
-            Прислать ссылку на почту
-          </Button>
+          >{tr("Прислать ссылку на почту")}</Button>
         </div>
       </form>
 
-      <p className="hint">
-        Ещё нет аккаунта или забыли пароль — введите почту и нажмите «Прислать ссылку на почту»:
-        по ней вы зададите пароль и сразу окажетесь внутри. Поле пароля при этом можно оставить
-        пустым.
-      </p>
+      <p className="hint">{tr("Ещё нет аккаунта или забыли пароль — введите почту и нажмите «Прислать ссылку на почту»: по ней вы зададите пароль и сразу окажетесь внутри. Поле пароля при этом можно оставить пустым.")}</p>
 
       <div className="account__providers">
         {SIGN_IN_PROVIDERS.map((provider) => (
@@ -273,33 +255,32 @@ function SignInPanel({
             variant="ghost"
             disabled={busy}
             onClick={() => void run(() => signInWithProvider(provider))}
-          >
-            Через {AUTH_PROVIDER_TITLES[provider]}
+          >{tr("Через ")}{AUTH_PROVIDER_TITLES[provider]}
           </Button>
         ))}
       </div>
+      <p className="hint">{tr("Вход через сервис и вход паролем ведут в один и тот же аккаунт, если адрес почты совпадает.")}</p>
       <p className="hint">
-        Вход через сервис и вход паролем ведут в один и тот же аккаунт, если адрес почты совпадает.
-      </p>
-      <p className="hint">
-        <a href="/privacy" target="_blank" rel="noreferrer">Политика конфиденциальности</a>
+        <a href={appLocale() === 'en' ? '/privacy/en' : '/privacy'} target="_blank" rel="noreferrer">{tr("Политика конфиденциальности")}</a>
         {' · '}
-        <a href="/terms" target="_blank" rel="noreferrer">Условия использования</a>
+        <a href={appLocale() === 'en' ? '/terms/en' : '/terms'} target="_blank" rel="noreferrer">{tr("Условия использования")}</a>
       </p>
     </div>
   );
 }
 
 /**
- * Способы входа в этот аккаунт.
+ * Ways to sign in to this account.
  *
- * Привязать провайдера, который не подтверждает адрес почты, можно **только** изнутри
- * открытой сессии — снаружи такой вход в существующий аккаунт запрещён (D-065). Без этой
- * кнопки учитель, заведший аккаунт паролем, не смог бы пользоваться «Через Google» никогда.
+ * A provider that does not confirm the mailbox address can be linked **only** from inside an
+ * open session — such a sign-in to an existing account from outside is forbidden (D-065).
+ * Without this button a teacher who created an account with a password could never use
+ * «Через Google».
  *
- * Отвязка здесь по той же причине, по какой вообще нужна: без неё привязка необратима, и
- * человек, нажавший «привязать» не в том аккаунте, навсегда переадресовал бы свою кнопку в
- * чужую библиотеку. Последний способ входа сервер отвязать не даст.
+ * Unlinking is here for the same reason linking is needed at all: without it, linking is
+ * irreversible, and a person who pressed «link» in the wrong account would have redirected
+ * their button to someone else's library for good. The server will not unlink the last way
+ * to sign in.
  */
 function LinkedProviders({
   linked,
@@ -323,7 +304,7 @@ function LinkedProviders({
               disabled={busy}
               onClick={() => void run(() => (isLinked ? unlinkProvider(provider) : signInWithProvider(provider)))}
             >
-              {isLinked ? 'отвязать' : 'привязать'}
+              {isLinked ? tr("отвязать") : tr("привязать")}
             </button>
           </span>
         );
@@ -333,14 +314,14 @@ function LinkedProviders({
 }
 
 /**
- * Пароль в окне аккаунта.
+ * The password in the account window.
  *
- * Свёрнут по умолчанию: пароль меняют раз в несколько лет, а окно аккаунта открывают, чтобы
- * посмотреть очередь и опубликованные ссылки. Разворачивается одной кнопкой.
+ * Collapsed by default: a password is changed once in several years, while the account
+ * window is opened to look at the queue and the published links. It expands with one button.
  *
- * У аккаунта, заведённого через Google или Яндекс ID, пароля нет — там это заведение
- * первого, и поля «прежний пароль» нет вовсе: спрашивать то, чего не существует, значит
- * ставить человека в тупик.
+ * An account created through Google or Yandex ID has no password — here this is setting the
+ * first one, and there is no «previous password» field at all: asking for something that
+ * does not exist leaves the person at a dead end.
  */
 function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
   const [open, setOpen] = useState(false);
@@ -354,9 +335,9 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
     return (
       <p className="hint">
         <button type="button" className="link-button" onClick={() => setOpen(true)}>
-          {hasPassword ? 'Изменить пароль' : 'Завести пароль для входа'}
+          {hasPassword ? tr("Изменить пароль") : tr("Завести пароль для входа")}
         </button>
-        {hasPassword ? null : ' — тогда войти можно будет и без внешнего сервиса.'}
+        {hasPassword ? null : tr(" — тогда войти можно будет и без внешнего сервиса.")}
       </p>
     );
   }
@@ -386,11 +367,11 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
     >
       <div aria-live="polite">
         {error ? <p className="field-error">{error}</p> : null}
-        {done ? <p className="hint">Пароль сохранён.</p> : null}
+        {done ? <p className="hint">{tr("Пароль сохранён.")}</p> : null}
       </div>
       {hasPassword ? (
         <label className="field">
-          <span className="field__label">Прежний пароль</span>
+          <span className="field__label">{tr("Прежний пароль")}</span>
           <input
             className="text-input"
             type="password"
@@ -402,7 +383,7 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
         </label>
       ) : null}
       <label className="field">
-        <span className="field__label">Новый пароль</span>
+        <span className="field__label">{tr("Новый пароль")}</span>
         <input
           className="text-input"
           type="password"
@@ -413,8 +394,8 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
         />
       </label>
       <div className="confirm__actions">
-        <Button type="submit" variant="primary" disabled={busy}>Сохранить</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{tr("Сохранить")}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>{tr("Отмена")}</Button>
       </div>
     </form>
   );
@@ -422,20 +403,21 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
 
 function publishedAt(value: string): string {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Дата публикации неизвестна';
-  return new Intl.DateTimeFormat('ru-RU', {
+  if (Number.isNaN(date.getTime())) return tr("Дата публикации неизвестна");
+  return new Intl.DateTimeFormat(appLocale(), {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
 }
 
 /**
- * Что облако отказалось принять навсегда.
+ * What the cloud refused to accept for good.
  *
- * Такая операция снята с очереди — иначе за ней не уехало бы ничего, — но работа на
- * устройстве цела. Учитель видит название и причину и может отправить заново, когда
- * причина устранена: сцена с тех пор не менялась, новой операции сама собой не возникнет.
- * Пустой список раздела не рисует: обычное состояние площадки — молчание.
+ * Such an operation is taken off the queue — otherwise nothing behind it would go out — but
+ * the work on the device is intact. The teacher sees the title and the reason and can send
+ * it again once the reason is removed: the scene has not changed since, so a new operation
+ * will not appear by itself. An empty list draws no section: the platform's normal state is
+ * silence.
  */
 function RejectedOperationsPanel({
   listRejectedOperations,
@@ -459,7 +441,7 @@ function RejectedOperationsPanel({
       setItems(await listRejectedOperations());
     } catch (failure) {
       setItems([]);
-      setLoadError(failure instanceof Error ? failure.message : 'Не удалось прочитать список');
+      setLoadError(failure instanceof Error ? failure.message : tr("Не удалось прочитать список"));
     }
   }, [listRejectedOperations]);
 
@@ -471,11 +453,11 @@ function RejectedOperationsPanel({
     setRetrying(id);
     setActionError(null);
     try {
-      if (!retryRejectedOperation) throw new Error('Повторная отправка в этой сборке недоступна');
+      if (!retryRejectedOperation) throw new Error(tr("Повторная отправка в этой сборке недоступна"));
       await retryRejectedOperation(id);
       await load();
     } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : 'Не удалось поставить в очередь');
+      setActionError(failure instanceof Error ? failure.message : tr("Не удалось поставить в очередь"));
     } finally {
       setRetrying(null);
     }
@@ -485,16 +467,12 @@ function RejectedOperationsPanel({
 
   return (
     <section className="rejected-operations" aria-labelledby="rejected-operations-heading">
-      <h3 id="rejected-operations-heading">Не отправлено в облако</h3>
-      <p className="hint">
-        Облако не приняло эти изменения, и они убраны из очереди, чтобы не задерживать остальные задачи.
-        На устройстве работа цела. Устраните причину — например, освободите место — и нажмите
-        «Отправить заново».
-      </p>
+      <h3 id="rejected-operations-heading">{tr("Не отправлено в облако")}</h3>
+      <p className="hint">{tr("Облако не приняло эти изменения, и они убраны из очереди, чтобы не задерживать остальные задачи. На устройстве работа цела. Устраните причину — например, освободите место — и нажмите «Отправить заново».")}</p>
       {loadError ? (
         <div className="published-shares__error" role="alert">
           <p>{loadError}</p>
-          <Button onClick={() => void load()}>Повторить</Button>
+          <Button onClick={() => void load()}>{tr("Повторить")}</Button>
         </div>
       ) : null}
       {actionError ? <p className="field-error" role="alert">{actionError}</p> : null}
@@ -505,10 +483,10 @@ function RejectedOperationsPanel({
               <div className="rejected-operation__body">
                 <strong>
                   {item.operation === 'delete'
-                    ? 'Удаление задачи'
-                    : item.title || (item.operation === 'put-draft' ? 'Текущая работа' : 'Без названия')}
+                    ? tr("Удаление задачи")
+                    : item.title || (item.operation === 'put-draft' ? tr("Текущая работа") : tr("Без названия"))}
                 </strong>
-                <span className="rejected-operation__reason">{item.reason}</span>
+                <span className="rejected-operation__reason">{storedErrorMessage(item)}</span>
                 <span>{publishedAt(item.rejectedAt)}</span>
               </div>
               <div className="rejected-operation__actions">
@@ -517,7 +495,7 @@ function RejectedOperationsPanel({
                   disabled={retrying === item.id}
                   onClick={() => void retry(item.id)}
                 >
-                  {retrying === item.id ? 'Ставим в очередь…' : 'Отправить заново'}
+                  {retrying === item.id ? tr("Ставим в очередь…") : tr("Отправить заново")}
                 </Button>
               </div>
             </li>
@@ -529,10 +507,10 @@ function RejectedOperationsPanel({
 }
 
 /**
- * Что владелец опубликовал.
+ * What the owner has published.
  *
- * Только чтение: публикация неотзываема (D-026), ссылка, отданная классу, не может
- * перестать работать. Единственное действие строки — снова скопировать адрес.
+ * Read-only: publication is irrevocable (D-026), and a link handed to a class cannot stop
+ * working. The row's only action is to copy the address again.
  */
 function PublishedSharesPanel({
   listPublishedShares,
@@ -549,11 +527,11 @@ function PublishedSharesPanel({
     setShares(null);
     setLoadError(null);
     try {
-      if (!listPublishedShares) throw new Error('Список ссылок в этой сборке недоступен');
+      if (!listPublishedShares) throw new Error(tr("Список ссылок в этой сборке недоступен"));
       setShares(await listPublishedShares());
     } catch (failure) {
       setShares([]);
-      setLoadError(failure instanceof Error ? failure.message : 'Не удалось загрузить ссылки');
+      setLoadError(failure instanceof Error ? failure.message : tr("Не удалось загрузить ссылки"));
     }
   }, [listPublishedShares]);
 
@@ -566,44 +544,40 @@ function PublishedSharesPanel({
     setCopied(null);
     setManualLink(null);
     try {
-      if (!navigator.clipboard) throw new Error('Буфер обмена недоступен');
+      if (!navigator.clipboard) throw new Error(tr("Буфер обмена недоступен"));
       await navigator.clipboard.writeText(shareUrlById(share.shareId));
       setCopied(share.shareId);
     } catch {
       setManualLink(shareUrlById(share.shareId));
-      setActionError('Браузер не дал скопировать ссылку. Выделите адрес и скопируйте вручную.');
+      setActionError(tr("Браузер не дал скопировать ссылку. Выделите адрес и скопируйте вручную."));
     }
   };
 
   return (
     <section className="published-shares" aria-labelledby="published-shares-heading">
-      <h3 id="published-shares-heading">Ссылки на сцены</h3>
-      <p className="hint">
-        Ссылки из «Поделиться сценой» дают отдельную копию и не добавляют задачу в общий
-        задачник. Выданный адрес продолжает работать и не меняется от ваших правок.
-        Здесь можно найти ссылку и скопировать её заново.
-      </p>
-      {shares === null ? <p role="status" aria-live="polite">Загружаем ссылки…</p> : null}
+      <h3 id="published-shares-heading">{tr("Ссылки на сцены")}</h3>
+      <p className="hint">{tr("Ссылки из «Поделиться сценой» дают отдельную копию и не добавляют задачу в общий задачник. Выданный адрес продолжает работать и не меняется от ваших правок. Здесь можно найти ссылку и скопировать её заново.")}</p>
+      {shares === null ? <p role="status" aria-live="polite">{tr("Загружаем ссылки…")}</p> : null}
       {loadError ? (
         <div className="published-shares__error" role="alert">
           <p>{loadError}</p>
-          <Button onClick={() => void load()}>Повторить</Button>
+          <Button onClick={() => void load()}>{tr("Повторить")}</Button>
         </div>
       ) : null}
       {actionError ? <p className="field-error" role="alert">{actionError}</p> : null}
-      {manualLink ? <label>Адрес сцены<input className="text-input" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} /></label> : null}
-      {shares?.length === 0 && !loadError ? <p className="hint">Опубликованных онлайн-ссылок пока нет.</p> : null}
+      {manualLink ? <label>{tr("Адрес сцены")}<input className="text-input" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} /></label> : null}
+      {shares?.length === 0 && !loadError ? <p className="hint">{tr("Опубликованных онлайн-ссылок пока нет.")}</p> : null}
       {shares && shares.length > 0 ? (
         <ul className="published-shares__list">
           {shares.map((share) => (
             <li key={share.shareId} className="published-share">
               <div className="published-share__body">
-                <strong>{share.title || 'Без названия'}</strong>
+                <strong>{share.title || tr("Без названия")}</strong>
                 <span>{publishedAt(share.createdAt)}</span>
               </div>
               <div className="published-share__actions">
                 <Button onClick={() => void copy(share)}>
-                  {copied === share.shareId ? 'Ссылка скопирована' : 'Копировать ссылку'}
+                  {copied === share.shareId ? tr("Ссылка скопирована") : tr("Копировать ссылку")}
                 </Button>
               </div>
             </li>
@@ -615,34 +589,35 @@ function PublishedSharesPanel({
 }
 
 /**
- * Чем закончился возврат от провайдера: `?auth=` в адресе страницы.
+ * How the return from the provider ended: `?auth=` in the page address.
  *
- * Без этого разбора неудачный вход выглядит как ничего не произошедшее: человек нажал
- * «Через Google», сходил на страницу согласия, вернулся — и видит себя невошедшим без
- * единого слова о причине. Нажимает снова, и снова то же самое.
+ * Without this parsing a failed sign-in looks like nothing happened: the person pressed
+ * «Через Google», went to the consent page, came back — and finds themselves not signed in
+ * without a single word about why. They press again, and the same thing happens again.
  */
 export function readAuthOutcome(search: string): string | null {
   const outcome = new URLSearchParams(search).get('auth');
   if (outcome === 'failed') {
-    return 'Войти этим способом не получилось. Если у вас уже есть аккаунт с этим адресом почты, войдите паролем.';
+    return tr("Войти этим способом не получилось. Если у вас уже есть аккаунт с этим адресом почты, войдите паролем.");
   }
-  if (outcome === 'cancelled') return 'Вход отменён.';
+  if (outcome === 'cancelled') return tr("Вход отменён.");
   return null;
 }
 
-/** Токен из ссылки письма о восстановлении: `#reset=...` в адресе страницы. */
+/** The token from the link in the recovery letter: `#reset=...` in the page address. */
 export function readResetToken(hash: string): string | null {
   const found = /[#&]reset=([^&]+)/.exec(hash);
   return found ? decodeURIComponent(found[1]) : null;
 }
 
 /**
- * Окно «задайте новый пароль», которое показывается по ссылке из письма.
+ * The «set a new password» window, shown by the link from the letter.
  *
- * Живёт отдельно от окна аккаунта и открывается само: учитель приходит сюда по ссылке из
- * почты, а не через интерфейс, и требовать от него сначала найти нужную кнопку было бы
- * издевательством. После успеха сессия уже выдана сервером, поэтому окно просто
- * закрывается — человек оказывается внутри своего аккаунта.
+ * It lives apart from the account window and opens by itself: the teacher arrives here by
+ * the link from their mail rather than through the interface, and demanding that they first
+ * find the right button would be a mockery. After success the session has already been
+ * issued by the server, so the window simply closes — the person finds themselves inside
+ * their account.
  */
 export function PasswordResetModal({ token, onClose }: { token: string; onClose: () => void }): ReactNode {
   const [password, setPassword] = useState('');
@@ -664,17 +639,17 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
   };
 
   return (
-    <Modal title="Задайте пароль" onClose={onClose}>
+    <Modal title={tr("Задайте пароль")} onClose={onClose}>
       {done ? (
         <div className="account">
-          <p className="modal__lead">Пароль сохранён, и вы уже вошли. Прежние сессии на других устройствах закрыты.</p>
+          <p className="modal__lead">{tr("Пароль сохранён, и вы уже вошли. Прежние сессии на других устройствах закрыты.")}</p>
           <div className="confirm__actions">
-            <Button variant="primary" onClick={onClose}>Продолжить</Button>
+            <Button variant="primary" onClick={onClose}>{tr("Продолжить")}</Button>
           </div>
         </div>
       ) : (
         <div className="account">
-          <p className="modal__lead">Придумайте пароль. Длина важнее сложности: несколько слов подряд надёжнее короткого набора знаков.</p>
+          <p className="modal__lead">{tr("Придумайте пароль. Длина важнее сложности: несколько слов подряд надёжнее короткого набора знаков.")}</p>
           <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
           <form
             className="account__form"
@@ -684,7 +659,7 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
             }}
           >
             <label className="field">
-              <span className="field__label">Пароль</span>
+              <span className="field__label">{tr("Пароль")}</span>
               <input
                 className="text-input"
                 type="password"
@@ -695,8 +670,8 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
               />
             </label>
             <div className="confirm__actions">
-              <Button type="submit" variant="primary" disabled={busy}>Сохранить и войти</Button>
-              <Button variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
+              <Button type="submit" variant="primary" disabled={busy}>{tr("Сохранить и войти")}</Button>
+              <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Отмена")}</Button>
             </div>
           </form>
         </div>
@@ -709,7 +684,7 @@ export function AccountModal(props: {
   auth: AuthState;
   catalog?: CatalogBackend | null;
   onPublications?: () => void;
-  /** Чем закончился возврат от провайдера; показывается на экране входа. */
+  /** How the return from the provider ended; shown on the sign-in screen. */
   notice?: string | null;
   cloudStatus: CloudStatus;
   online: boolean;
@@ -720,7 +695,7 @@ export function AccountModal(props: {
   retryRejectedOperation: ((id: number) => Promise<void>) | null;
 }): ReactNode {
   return (
-    <Modal title={props.auth.status === 'signed-in' ? 'Аккаунт' : 'Вход в аккаунт'} onClose={props.onClose} wide={props.auth.status === 'signed-in'}>
+    <Modal title={props.auth.status === 'signed-in' ? tr("Аккаунт") : tr("Вход в аккаунт")} onClose={props.onClose} wide={props.auth.status === 'signed-in'}>
       <AccountPanel {...props} />
     </Modal>
   );

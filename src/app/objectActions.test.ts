@@ -39,17 +39,17 @@ function context(
   return { state, faces: facesOf(state), hit, projectionBase };
 }
 
-/** Вершины грани в мировых координатах — их несёт с собой попадание луча. */
+/** The face vertices in world coordinates — carried along by a ray hit. */
 function cornersOf(state: AppState, ids: readonly string[]): [number, number, number][] {
   const resolved = resolveScene(state.scene);
   return ids.map((id) => {
     const position = resolved.byId.get(id)?.position;
-    if (!position) throw new Error('вершина грани не вычислилась');
+    if (!position) throw new Error('the face vertex was not computed');
     return vApprox(position);
   });
 }
 
-/** Попадание в середину первой грани куба. */
+/** A hit on the middle of the cube's first face. */
 function faceHit(state: AppState): ScenePickHit {
   const face = facesOf(state)[0];
   const ids = faceRefsForDisplay(state.scene, face.ids);
@@ -386,7 +386,7 @@ describe('actions over a face', () => {
       .toEqual(['face-center', 'face-incircle', 'face-circumcircle', 'face-spot', 'view-from-here', 'section-parallel-plane', 'foot-plane', 'reflect-plane', 'task-distance-point-plane']);
   });
 
-  it('an existing circle turns «построить» into «убрать»', () => {
+  it('an existing circle turns “construct” into “remove”', () => {
     const state = cube();
     const selection = firstFace(state);
     const build = actionOf(objectActions(context(state), selection), 'face-incircle');
@@ -486,7 +486,7 @@ describe('actions over a round solid', () => {
       .toBe('Сделать шар жирным');
   });
 
-  it('a drawn axis turns «провести» into «убрать»', () => {
+  it('a drawn axis turns “draw” into “remove”', () => {
     const state = solid('cone');
     const selection = bodySelection(state);
     const draw = actionOf(objectActions(context(state), selection), 'body-axis');
@@ -692,7 +692,7 @@ describe('the background menu', () => {
 });
 
 describe('the order of menu entries', () => {
-  it('destructive entries come last, «Свойства…» last among the ordinary ones', () => {
+  it('destructive entries come last, “Properties...” last among the ordinary ones', () => {
     const state = cube();
     const actions = objectMenuActions(context(state), vertex(state, 'A'));
     expect(labels(actions)).toEqual([
@@ -728,7 +728,7 @@ describe('the order of menu entries', () => {
   });
 });
 
-describe('«Поставить точку здесь»', () => {
+describe('“Place a point here”', () => {
   it('appears only where the click point is known, and stands last among the ordinary entries', () => {
     const state = cube();
     const selection = firstFace(state);
@@ -790,7 +790,7 @@ describe('«Поставить точку здесь»', () => {
   });
 });
 
-describe('«В условие» — поля задачи из меню', () => {
+describe('“Into the statement” — the problem fields from the menu', () => {
   /** The statement entries of this object's menu, by field key. */
   function offered(state: AppState, selection: SceneObjectSelection): string[] {
     return ids(objectMenuActions(context(state), selection)).filter((id) => id.startsWith('statement-'));
@@ -981,7 +981,7 @@ describe('what the Delete key runs', () => {
  * same pair of store actions asked for at the object; the list stays, but stops being the
  * only door.
  */
-describe('«Смотреть на эту грань»', () => {
+describe('“View this face”', () => {
   /** The face in the one traversal it is named by everywhere. */
   const faceIdsOf = (state: AppState): string[] =>
     faceRefsForDisplay(state.scene, facesOf(state)[0].ids);
@@ -1061,10 +1061,10 @@ describe('«Смотреть на эту грань»', () => {
  * leaves no undo step, so it is a `turn` effect that names the face; it exists only while
  * the scene is on screen, and only for a face.
  */
-describe('«Сделать эту грань передней»', () => {
+describe('“Make this the front face”', () => {
   const shown = (state: AppState): ObjectActionContext => ({ ...context(state), sceneShown: true });
 
-  it('stands right after «Смотреть на эту грань» in a face\'s list and before «Свойства…» in its menu', () => {
+  it('stands right after “View this face” in a face\'s list and before “Properties...” in its menu', () => {
     const state = cube();
     const without = ids(objectActions(context(state), firstFace(state)));
     const list = ids(objectActions(shown(state), firstFace(state)));
@@ -1180,7 +1180,7 @@ describe('the grouping of an object list', () => {
         .toEqual(Array.from({ length: group.length }, (_, i) => group[0] + i));
       // Nothing about this object alone stands after the group but a removal.
       for (const action of actions.slice(group[group.length - 1] + 1)) {
-        expect(action.danger, `${action.id} после группы`).toBe(true);
+        expect(action.danger, `${action.id} after the group`).toBe(true);
       }
       // And the removals really are last.
       const danger = actions.findIndex((action) => action.danger);

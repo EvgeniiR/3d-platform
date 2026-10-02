@@ -1,5 +1,5 @@
 /**
- * The camera's flight to the viewpoint of a solution step («Взглянуть …»).
+ * The camera's flight to the viewpoint of a solution step (“View …”, "Look at …").
  *
  * The rules live apart from `viewport.ts`, like `frame.ts` beside them: they are arithmetic
  * over a camera offset and a direction, and a test sweeps them over a grid of both without

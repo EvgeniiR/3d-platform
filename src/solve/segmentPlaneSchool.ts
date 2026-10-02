@@ -1,9 +1,10 @@
+import { tr } from '../i18n/messages';
 /**
- * «В каком отношении плоскость делит отрезок» and «длина до точки пересечения» in the
+ * “In what ratio the plane divides the segment” and “length to the intersection point” in the
  * geometric method (stage 7, D and E).
  *
  * The textbook argues it in a plane π — the plane of the segment, or a face it is projected onto
- * (§7 пр. 5, §8 пр. 4): the trace of the cutting plane α on π is drawn, and the ratio is found
+ * (§7, example 5, §8, example 4): the trace of the cutting plane α on π is drawn, and the ratio is found
  * there by similarity.
  * - The trace is the trace method's own (`tracesOnPlane`): its steps are printed as they are, not
  *   walked a second time.
@@ -12,10 +13,10 @@
  *
  * Every way of arguing is a route (`routes.ts`), and the cheapest is the default:
  * - `plane`: a face or diagonal section that holds the segment, once per way the trace method
- *   reaches it (§7 пр. 5 draws through ABC₁D₁ to a point beyond B, then argues in the base);
+ *   reaches it (§7, example 5 draws through ABC₁D₁ to a point beyond B, then argues in the base);
  * - `projection` (§8, M2): the segment and α projected onto a face along a line parallel to α —
- *   α becomes its trace, and the ratio on the segment is the ratio on its image (§8 пр. 4, §9 пр. 4);
- * - `parallel-plane` (§10 пр. 1): the plane through the premise line parallel to α.
+ *   α becomes its trace, and the ratio on the segment is the ratio on its image (§8, example 4, §9, example 4);
+ * - `parallel-plane` (§10, example 1): the plane through the premise line parallel to α.
  * Coordinates only pick the carriers and certify (D-069): the printed ratio is compared with the
  * exact meeting of the segment and the plane, and a disagreement is a refusal.
  */
@@ -43,13 +44,13 @@ const inPlaneOf = (carrier: CarrierRef, at: V3): boolean => {
   return radIsZero(vDot(vSub(at, a), vCross(vSub(b, a), vSub(c, a))));
 };
 
-/** A refusal of the trace method, without its own «Выберите …» tail: this method writes its own. */
+/** A refusal of the trace method, without its own “Choose …” tail: this method writes its own. */
 const reasonOf = (text: string): string => text.replace(/\s*Выберите[^.]*\.\s*$/, '');
 
 const fit = (note: string): string => (note.length <= NOTE_BUDGET ? note : note.slice(0, NOTE_BUDGET - 1).replace(/[\s,;:—]+\S*$/, '') + '…');
 
-/** «грани ABCD» or «диагональном сечении BDD₁B₁», after «в». */
-const inCarrier = (carrier: CarrierRef): string => (carrier.kind === 'section' ? `диагональном сечении ${carrierName(carrier)}` : `грани ${carrierName(carrier)}`);
+/** The Russian prepositional-case phrase after «в» (“in”): «грани ABCD» or «диагональном сечении BDD₁B₁». */
+const inCarrier = (carrier: CarrierRef): string => (carrier.kind === 'section' ? tr("диагональном сечении {{0}}", [carrierName(carrier)]) : tr("грани {{0}}", [carrierName(carrier)]));
 
 /**
  * The school solution of the ratio or the length, or a `SchoolProofError` naming what the
@@ -65,10 +66,10 @@ export function solveSegmentPlaneSchool(kind: SegmentPlaneKind, proof: SchoolPro
   const label = `${displayName(a.name)}${displayName(b.name)}`;
   const meeting = segmentMeetsPlane(a.position, b.position, field.plane);
   if (!meeting.ok || meeting.where !== 'inside') {
-    return refuse(`Геометрический метод выводит точку пересечения только внутри отрезка ${label}: плоскость проходит через его конец или пересекает его продолжение.`);
+    return refuse(tr("Геометрический метод выводит точку пересечения только внутри отрезка {{0}}: плоскость проходит через его конец или пересекает его продолжение.", [label]));
   }
   const exactRatio = divisionRatio(meeting.t);
-  if (!scene || !exactRatio?.exact) return refuse('Отношение, в котором плоскость делит отрезок, не удаётся записать точно.');
+  if (!scene || !exactRatio?.exact) return refuse(tr("Отношение, в котором плоскость делит отрезок, не удаётся записать точно."));
 
   // The planes of the figure that hold the whole segment: faces first, then the diagonal sections.
   // A point of the scene standing on a vertex (an unrelated one, the same place under another name) does not rename a corner of the plane.
@@ -104,7 +105,7 @@ export function solveSegmentPlaneSchool(kind: SegmentPlaneKind, proof: SchoolPro
       if (typeof argued === 'string') { failures.push(argued); continue; }
       const { carrier, derivation, meetingPoint } = argued;
       // The exact geometry has the last word (D-069).
-      if (!radEq(derivation.value, exactRatio.exact)) throw new SchoolProofError('Школьный вывод отношения не подтвердился в точной модели.');
+      if (!radEq(derivation.value, exactRatio.exact)) throw new SchoolProofError(tr("Школьный вывод отношения не подтвердился в точной модели."));
       const steps: SolutionStep[] = [...trace.steps];
       const shape: StepKind[] = [...trace.shape];
       // A section the trace did not draw in has to be introduced before the argument goes on in it.
@@ -137,8 +138,8 @@ export function solveSegmentPlaneSchool(kind: SegmentPlaneKind, proof: SchoolPro
   // The parallel projection (§8) onto a face, whether or not the segment lies in a plane of the figure.
   options.push(...projectionRoutes({ kind, proof, input: traceInput, field, a, b, meeting: { at: meeting.point, name: letter }, exact: exactRatio.exact, planes: figurePlanes, context }));
   if (options.length === 0) {
-    if (planes.length === 0) return refuse(`Отрезок ${label} не лежит ни в грани, ни в диагональном сечении фигуры, а параллельное проектирование на грань не дало вывода отношения.`);
-    return refuse(`Геометрический метод не нашёл в плоскости грани или диагонального сечения, где лежит отрезок ${label}, вывода отношения, не дало его и параллельное проектирование на грань: ${reasonOf(failures[0] ?? 'след секущей плоскости не строится.')}`);
+    if (planes.length === 0) return refuse(tr("Отрезок {{0}} не лежит ни в грани, ни в диагональном сечении фигуры, а параллельное проектирование на грань не дало вывода отношения.", [label]));
+    return refuse(tr("Геометрический метод не нашёл в плоскости грани или диагонального сечения, где лежит отрезок {{0}}, вывода отношения, не дало его и параллельное проектирование на грань: {{1}}", [label, reasonOf(failures[0] ?? tr("след секущей плоскости не строится."))]));
   }
   const distinct = distinctArguments(options);
   // One route and no choice to honour: the solution carries no route field, as before routes existed.
@@ -252,9 +253,9 @@ function sectionStep(carrier: CarrierRef, why: string | null, a: Pt, b: Pt): Sol
   const tex = carrier.points.map(texPoint).join('');
   return {
     id: `segment-plane-section-${plainName(name)}`,
-    title: `Диагональное сечение ${name}`,
+    title: tr("Диагональное сечение {{0}}", [name]),
     lines: [`${texPoint(a)},\\ ${texPoint(b)}\\in(${tex})`],
-    note: fit(`${why ?? `${name} — диагональное сечение фигуры.`} Отрезок ${displayName(a.name)}${displayName(b.name)} лежит в этой плоскости: оба его конца — её точки.`),
+    note: fit(tr("{{0}} Отрезок {{1}}{{2}} лежит в этой плоскости: оба его конца — её точки.", [why ?? tr("{{0}} — диагональное сечение фигуры.", [name]), displayName(a.name), displayName(b.name)])),
     cues: [{ kind: 'polygon', points: carrier.points.map((p) => p.position), color: 'aux' }, segmentCue(a, b, 'b')],
     view: carrierView(carrier),
   };
@@ -283,7 +284,7 @@ function closing(
   const plane: SolutionStep['cues'][number] = { kind: 'polygon', points: carrier.points.map((p) => p.position), color: 'aux' };
   const moved = transfer && {
     tex: `\\dfrac{${first}}{${second}}=\\dfrac{${texPoint(transfer.from)}${texPoint(transfer.image)}}{${texPoint(transfer.image)}${texPoint(transfer.to)}}`,
-    words: `При проектировании ${point} переходит в ${displayName(transfer.image.name)} — точку следа α в ${where} на отрезке ${displayName(transfer.from.name)}${displayName(transfer.to.name)}, а отношение отрезков одной прямой сохраняется`,
+    words: tr("При проектировании {{0}} переходит в {{1}} — точку следа α в {{2}} на отрезке {{3}}{{4}}, а отношение отрезков одной прямой сохраняется", [point, displayName(transfer.image.name), where, displayName(transfer.from.name), displayName(transfer.to.name)]),
     cues: [segmentCue(transfer.from, transfer.to, 'aux'), { kind: 'point', at: transfer.image.position, label: displayName(transfer.image.name), color: 'aux' } as SolutionStep['cues'][number]],
   };
   if (kind === 'segment-plane-ratio') {
@@ -294,11 +295,11 @@ function closing(
       steps: [{
         ...base,
         id: 'segment-plane-ratio',
-        title: `Отношение ${display(start, point)} : ${display(point, end)}`,
+        title: tr("Отношение {{0}} : {{1}}", [display(start, point), display(point, end)]),
         lines: moved
           ? [`${texPoint(meetingPoint)}=\\alpha\\cap ${whole}`, ...chain, `${moved.tex}=${tex}`]
           : [`${texPoint(meetingPoint)}=\\alpha\\cap ${whole}`, ...(chain.length > 0 ? chain : [`\\dfrac{${first}}{${second}}=${tex}`])],
-        note: fit(moved ? `${moved.words}: ${start}${point} : ${point}${end} = ${displayName(transfer!.from.name)}${displayName(transfer!.image.name)} : ${displayName(transfer!.image.name)}${displayName(transfer!.to.name)}.` : `${point} — точка пересечения следа α в ${where} с отрезком ${start}${end}; отношение найдено подобием.`),
+        note: fit(moved ? `${moved.words}: ${start}${point} : ${point}${end} = ${displayName(transfer!.from.name)}${displayName(transfer!.image.name)} : ${displayName(transfer!.image.name)}${displayName(transfer!.to.name)}.` : tr("{{0}} — точка пересечения следа α в {{1}} с отрезком {{2}}{{3}}; отношение найдено подобием.", [point, where, start, end])),
         cues: [plane, ...(moved?.cues ?? []), ...cues],
       }],
       answerTex: ratioAnswerTex(first, second, exact),
@@ -318,15 +319,15 @@ function closing(
     steps: [...length.steps, {
       ...base,
       id: 'segment-plane-length',
-      title: `Длина ${display(start, point)}`,
+      title: tr("Длина {{0}}", [display(start, point)]),
       lines: [
         ...(moved ? [`${moved.tex}=${radToTex(value)}`] : []),
         ratio !== null && ratio.n > 0n ? `${first}:${second}=${ratio.n}:${ratio.d},\\quad ${first}=\\dfrac{${ratio.n}}{${ratio.n + ratio.d}}\\,${whole}` : `${first}=${shareTex}\\,${whole}`,
         `${first}=${productSubstitutionTex([exactShare, total])}=${distance.tex}`,
       ],
       note: fit(moved
-        ? `${moved.words}; ${start}${end} известно, поэтому ${start}${point} — его часть.`
-        : `${point} — точка пересечения следа α в ${where} с отрезком ${start}${end}: ${start}${point} : ${point}${end} найдено подобием, а ${start}${end} известно, поэтому ${start}${point} — его часть.`),
+        ? tr("{{0}}; {{1}}{{2}} известно, поэтому {{3}}{{4}} — его часть.", [moved.words, start, end, start, point])
+        : tr("{{0}} — точка пересечения следа α в {{1}} с отрезком {{2}}{{3}}: {{4}}{{5}} : {{6}}{{7}} найдено подобием, а {{8}}{{9}} известно, поэтому {{10}}{{11}} — его часть.", [point, where, start, end, start, point, point, end, start, end, start, point])),
       cues: [plane, ...(moved?.cues ?? []), ...cues],
     }],
     answerTex: `${first} = ${lengthAnswer(distance)}`,
@@ -468,20 +469,39 @@ function projectionRoute(task: ProjectionInput, candidate: ProjectionCandidate, 
   if (typeof argued === 'string') return null;
   const { derivation, meetingPoint: projected } = argued;
   // Parallel projection keeps the ratio; the exact geometry still has the last word (D-069).
-  if (!radEq(derivation.value, task.exact)) throw new SchoolProofError('Школьный вывод отношения не подтвердился в точной модели.');
+  if (!radEq(derivation.value, task.exact)) throw new SchoolProofError(tr("Школьный вывод отношения не подтвердился в точной модели."));
 
   const faceName = carrierName(face);
   const lineName = `${displayName(direction.line[0].name)}${displayName(direction.line[1].name)}`;
   const setup: SolutionStep = {
     id: `segment-plane-projection-${plainName(faceName)}`,
-    title: `Проектируем на грань ${faceName} вдоль ${lineName}`,
+    title: tr("Проектируем на грань {{0}} вдоль {{1}}", [faceName, lineName]),
     lines: [...(task.field.form === 'points' ? [] : [`\\alpha=${task.field.name.tex}`]), direction.tex, `${texPoint(direction.line[0])}${texPoint(direction.line[1])}\\not\\parallel(${face.points.map(texPoint).join('')})`],
-    note: fit(`Направление ${lineName} параллельно плоскости α и не параллельно грани ${faceName}, поэтому α проектируется на грань в прямую — свой след, а отношение отрезков одной прямой при проектировании сохраняется.`),
+    note: fit(tr("Направление {{0}} параллельно плоскости α и не параллельно грани {{1}}, поэтому α проектируется на грань в прямую — свой след, а отношение отрезков одной прямой при проектировании сохраняется.", [lineName, faceName])),
     cues: [{ kind: 'polygon', points: face.points.map((p) => p.position), color: 'aux' }, segmentCue(direction.line[0], direction.line[1], 'a'), segmentCue(a, b, 'b')],
     view: carrierView(face),
   };
-  const steps: SolutionStep[] = [setup, ...images.map((image) => image.step), ...candidate.before, ...trace.steps, ...derivation.steps];
-  const shape: StepKind[] = ['projection', ...images.flatMap((image) => image.shape), ...candidate.shape, ...trace.shape, ...derivation.shape];
+  // The planar argument may use this intersection as a triangle vertex immediately.
+  // Define it before the lemmas, independently of the closing transfer back to the solid.
+  // A projected meeting may be a given vertex or a point the trace already built.
+  // Redeclaring it would make that earlier trace depend on its own intersection.
+  const introducesPoint = !known.some((point) => point.id === projected.id);
+  const intersection: SolutionStep = {
+    id: 'segment-plane-projected-intersection',
+    title: tr("Пересечение проекции отрезка со следом — {{0}}", [displayName(projected.name)]),
+    ...(introducesPoint ? { defines: displayName(projected.name) } : {}),
+    lines: [`${texPoint(projected)}=${texPoint(from)}${texPoint(to)}\\cap ${trace.line.map(texPoint).join('')}`],
+    note: introducesPoint
+      ? tr("Обозначим {{0}} точку пересечения прямой {{1}}{{2}} со следом плоскости α на грани {{3}}. В этой точке встречаются прямые, на которых будем сравнивать отрезки.", [displayName(projected.name), displayName(from.name), displayName(to.name), faceName])
+      : tr("Точка {{0}} принадлежит и прямой {{1}}{{2}}, и следу плоскости α на грани {{3}}, поэтому является их точкой пересечения.", [displayName(projected.name), displayName(from.name), displayName(to.name), faceName]),
+    cues: [{ kind: 'polygon', points: face.points.map((point) => point.position), color: 'aux' }, segmentCue(from, to, 'a'), segmentCue(trace.line[0], trace.line[1], 'b'), { kind: 'point', at: projected.position, label: displayName(projected.name), color: 'result' }],
+    view: carrierView(face),
+    dependsOn: [...images.map((image) => image.step.id), ...candidate.before.map((step) => step.id), ...trace.steps.map((step) => step.id)],
+  };
+  const argument = derivation.steps.map((step) => ({ ...step, dependsOn: [...(step.dependsOn ?? []), intersection.id] }));
+  const steps: SolutionStep[] = [setup, ...images.map((image) => image.step), ...candidate.before, ...trace.steps, intersection, ...argument];
+  // Naming an intersection of already drawn lines adds no construction or theorem.
+  const shape: StepKind[] = ['projection', ...images.flatMap((image) => image.shape), ...candidate.shape, ...trace.shape, 'listing', ...derivation.shape];
   const meetingPoint = sceneOrNew(context.allPoints, task.meeting.at, task.meeting.name);
   const tail = closing(kind, proof, face, meetingPoint, a, b, derivation.value, derivation.closing, { from, image: projected, to });
   steps.push(...tail.steps);
@@ -526,9 +546,9 @@ function imageTraces(task: ProjectionInput, face: CarrierRef, direction: Directi
       ok: true, carrier: face, line: [p.point, q.point], points: [], shape: ['trace'], route: { kind: 'traces', sections: [] }, label: '',
       steps: [{
         id: `segment-plane-projection-trace-${plainName(faceName)}`,
-        title: `След на грани ${faceName}`,
+        title: tr("След на грани {{0}}", [faceName]),
         lines: [`${whyIn(p)},\\ ${whyIn(q)}`, `\\alpha\\cap${faceTex}=${texPoint(p.point)}${texPoint(q.point)}`],
-        note: fit(`${displayName(p.point.name)} и ${displayName(q.point.name)} — точки α в плоскости грани ${faceName} (проекция точки α лежит в α: прямая проектирования параллельна α), поэтому прямая ${displayName(p.point.name)}${displayName(q.point.name)} — след α на этой грани.`),
+        note: fit(tr("{{0}} и {{1}} — точки α в плоскости грани {{2}} (проекция точки α лежит в α: прямая проектирования параллельна α), поэтому прямая {{3}}{{4}} — след α на этой грани.", [displayName(p.point.name), displayName(q.point.name), faceName, displayName(p.point.name), displayName(q.point.name)])),
         cues: [carrierCue, segmentCue(p.point, q.point, 'result')],
         view: carrierView(face),
       }],
@@ -550,8 +570,8 @@ function imageTraces(task: ProjectionInput, face: CarrierRef, direction: Directi
       ? `${faceTex}\\cap(${refs.map(texPoint).join('')})=${texPoint(u)}${texPoint(v)},\\ \\alpha\\parallel(${refs.map(texPoint).join('')})`
       : `${texPoint(u)}${texPoint(v)}\\subset${faceTex},\\ ${texPoint(u)}${texPoint(v)}\\parallel\\alpha`;
     const words = task.field.parallelTo
-      ? `α ∥ (${refs.map((r) => displayName(r.name)).join('')}), а эта плоскость пересекает грань по ${displayName(u.name)}${displayName(v.name)}, поэтому след α на грани параллелен ${displayName(u.name)}${displayName(v.name)}`
-      : `α ∥ ${displayName(u.name)}${displayName(v.name)}, а эта прямая лежит в грани, поэтому след α на грани ей параллелен`;
+      ? tr("α ∥ ({{0}}), а эта плоскость пересекает грань по {{1}}{{2}}, поэтому след α на грани параллелен {{3}}{{4}}", [refs.map((r) => displayName(r.name)).join(''), displayName(u.name), displayName(v.name), displayName(u.name), displayName(v.name)])
+      : tr("α ∥ {{0}}{{1}}, а эта прямая лежит в грани, поэтому след α на грани ей параллелен", [displayName(u.name), displayName(v.name)]);
     for (let i = 0; i < corners.length; i += 1) {
       const [c, e] = [corners[i], corners[(i + 1) % corners.length]];
       const cut = crossLines(start.point.position, along, c.position, vSub(e.position, c.position));
@@ -563,9 +583,9 @@ function imageTraces(task: ProjectionInput, face: CarrierRef, direction: Directi
         points: [{ point: cutPoint, how: { kind: 'parallel', through: start.point, along: [u, v], on: [c, e], carrier: face } }],
         steps: [{
           id: `segment-plane-projection-trace-${plainName(faceName)}`,
-          title: `След на грани ${faceName} параллелен ${displayName(u.name)}${displayName(v.name)}`,
+          title: tr("След на грани {{0}} параллелен {{1}}{{2}}", [faceName, displayName(u.name), displayName(v.name)]),
           lines: [whyIn(start), reason, `\\alpha\\cap${faceTex}=${texPoint(start.point)}${texPoint(cutPoint)}\\parallel ${texPoint(u)}${texPoint(v)}`, `${texPoint(cutPoint)}\\in ${texPoint(c)}${texPoint(e)}`],
-          note: fit(`${displayName(start.point.name)} — точка α в плоскости грани ${faceName}. ${words}; проводим его через ${displayName(start.point.name)} до прямой ${displayName(c.name)}${displayName(e.name)} — точка ${cutName}.`),
+          note: fit(tr("{{0}} — точка α в плоскости грани {{1}}. {{2}}; проводим его через {{3}} до прямой {{4}}{{5}} — точка {{6}}.", [displayName(start.point.name), faceName, words, displayName(start.point.name), displayName(c.name), displayName(e.name), cutName])),
           cues: [carrierCue, segmentCue(start.point, cutPoint, 'result'), { kind: 'point', at: cut.at, label: cutName, color: 'result' }],
           view: carrierView(face),
         }],
@@ -592,9 +612,9 @@ function projectEnd(task: ProjectionInput, face: CarrierRef, direction: Directio
       shape: ['given'],
       step: {
         id: `segment-plane-projection-image-${plainName(end.name)}`,
-        title: `Проекция точки ${displayName(end.name)} — она сама`,
+        title: tr("Проекция точки {{0}} — она сама", [displayName(end.name)]),
         lines: [`${texPoint(end)}\\in(${face.points.map(texPoint).join('')})`],
-        note: `${displayName(end.name)} лежит в грани ${faceName}, поэтому при проектировании на неё остаётся на месте.`,
+        note: tr("{{0}} лежит в грани {{1}}, поэтому при проектировании на неё остаётся на месте.", [displayName(end.name), faceName]),
         cues: [faceCue, { kind: 'point', at: end.position, label: displayName(end.name), color: 'a' }],
         view: carrierView(face),
       },
@@ -620,9 +640,9 @@ function projectEnd(task: ProjectionInput, face: CarrierRef, direction: Directio
       shape: ['trace'],
       step: {
         id: `segment-plane-projection-image-${plainName(end.name)}`,
-        title: `Проекция точки ${displayName(end.name)} — точка ${displayName(there.name)}`,
+        title: tr("Проекция точки {{0}} — точка {{1}}", [displayName(end.name), displayName(there.name)]),
         lines: [`${texPoint(end)}${texPoint(there)}\\parallel ${texPoint(p)}${texPoint(q)},\\ ${texPoint(there)}\\in(${face.points.map(texPoint).join('')})`],
-        note: `Прямая ${displayName(end.name)}${displayName(there.name)} и есть направление проектирования, а ${displayName(there.name)} лежит в грани ${faceName}.`,
+        note: tr("Прямая {{0}}{{1}} и есть направление проектирования, а {{2}} лежит в грани {{3}}.", [displayName(end.name), displayName(there.name), displayName(there.name), faceName]),
         cues: [faceCue, segmentCue(end, there, 'a')],
         view: carrierView(face),
       },
@@ -661,14 +681,14 @@ function projectEnd(task: ProjectionInput, face: CarrierRef, direction: Directio
     const parallelLine = reason === ''
       ? `${texPoint(end)}${texPoint(point)}\\parallel ${texPoint(p)}${texPoint(q)}`
       : `${texPoint(end)}${texPoint(point)}\\parallel ${texPoint(along[0])}${texPoint(along[1])}\\parallel ${texPoint(p)}${texPoint(q)}`;
-    const note = `Через ${displayName(end.name)} в плоскости ${sigma.kind === 'section' ? 'сечения' : 'грани'} ${sigmaName} проводим прямую, параллельную ${lineName}${reason === '' ? '' : `: ${alongName} ∥ ${lineName} — ${reason}`}. Она пересекает прямую ${displayName(on[0].name)}${displayName(on[1].name)}, общую с гранью ${faceName}, в точке ${name}${copy ? `. ${copy.words}` : ''}.`;
+    const note = tr("Через {{0}} в плоскости {{1}} {{2}} проводим прямую, параллельную {{3}}{{4}}. Она пересекает прямую {{5}}{{6}}, общую с гранью {{7}}, в точке {{8}}{{9}}.", [displayName(end.name), sigma.kind === 'section' ? tr("сечения") : tr("грани"), sigmaName, lineName, reason === '' ? '' : `: ${alongName} ∥ ${lineName} — ${reason}`, displayName(on[0].name), displayName(on[1].name), faceName, name, copy ? `. ${copy.words}` : '']);
     return {
       point,
       known: { point, how: { kind: 'parallel', through: end, along, on, carrier: sigma } },
       shape: outside ? ['trace', 'outside-point'] : ['trace'],
       step: {
         id: `segment-plane-projection-image-${plainName(end.name)}`,
-        title: `Проекция точки ${displayName(end.name)} — точка ${name}`,
+        title: tr("Проекция точки {{0}} — точка {{1}}", [displayName(end.name), name]),
         lines: [parallelLine, `${texPoint(point)}=${texPoint(end)}${texPoint(point)}\\cap ${texPoint(on[0])}${texPoint(on[1])}`],
         note: fit(note),
         cues: [
@@ -753,14 +773,14 @@ function similarImage(task: ProjectionInput, face: CarrierRef, direction: Direct
             `${t(y)}${t(point)}=${t(r)}${t(q)}\\cdot\\dfrac{${t(end)}${t(y)}}{${t(p)}${t(r)}}=${muTex === '1' ? '' : `${muTex}\\,`}${t(y)}${t(z)}`,
           ];
           const sigmaName = carrierName(sigma);
-          const note = `Грани ${sigmaName} и ${carrierName(other)} параллельны, поэтому прямая через ${nm(end)}, параллельная ${nm(p)}${nm(q)}, лежит в грани ${sigmaName} и пересекает прямую ${nm(y)}${nm(z)} в точке ${name}. Стороны треугольников ${nm(end)}${nm(y)}${name} и ${nm(p)}${nm(r)}${nm(q)} попарно параллельны, углы с сонаправленными сторонами равны — треугольники подобны${copy ? `. ${copy.words}` : ''}.`;
+          const note = tr("Грани {{0}} и {{1}} параллельны, поэтому прямая через {{2}}, параллельная {{3}}{{4}}, лежит в грани {{5}} и пересекает прямую {{6}}{{7}} в точке {{8}}. Стороны треугольников {{9}}{{10}}{{11}} и {{12}}{{13}}{{14}} попарно параллельны, углы с сонаправленными сторонами равны — треугольники подобны{{15}}.", [sigmaName, carrierName(other), nm(end), nm(p), nm(q), sigmaName, nm(y), nm(z), name, nm(end), nm(y), name, nm(p), nm(r), nm(q), copy ? `. ${copy.words}` : '']);
           return {
             point,
             known: { point, how: { kind: 'given', on: [y, z], share } },
             shape: insideFace(face, at) ? ['trace', 'lemma'] : ['trace', 'lemma', 'outside-point'],
             step: {
               id: `segment-plane-projection-image-${plainName(end.name)}`,
-              title: `Проекция точки ${nm(end)} — точка ${name}`,
+              title: tr("Проекция точки {{0}} — точка {{1}}", [nm(end), name]),
               lines,
               note: fit(note),
               cues: [
@@ -797,7 +817,7 @@ function parallelReason(task: ProjectionInput, first: [Pt, Pt], second: [Pt, Pt]
     if (!carrier.parallelogram || carrier.points.length !== 4) continue;
     const [p0, p1, p2, p3] = carrier.points;
     for (const [x, y] of [[[p0, p1], [p3, p2]], [[p1, p2], [p0, p3]]] as [[Pt, Pt], [Pt, Pt]][]) {
-      if ((same(x, first) && same(y, second)) || (same(x, second) && same(y, first))) return `противоположные стороны параллелограмма ${carrierName(carrier)} (${carrier.parallelogram})`;
+      if ((same(x, first) && same(y, second)) || (same(x, second) && same(y, first))) return tr("противоположные стороны параллелограмма {{0}} ({{1}})", [carrierName(carrier), carrier.parallelogram]);
     }
   }
   return null;
@@ -818,7 +838,7 @@ function insideFace(face: CarrierRef, at: V3): boolean {
  */
 function attachedCopy(task: ProjectionInput, at: V3, name: string): { words: string; cues: Cue[] } | null {
   const figure = task.context.figure;
-  const solid = figure && ({ cube: 'такой же куб', box: 'такой же параллелепипед', parallelepiped: 'такой же параллелепипед', prism: 'такую же призму' } as Partial<Record<string, string>>)[figure.templateId];
+  const solid = figure && ({ cube: tr("такой же куб"), box: tr("такой же параллелепипед"), parallelepiped: tr("такой же параллелепипед"), prism: tr("такую же призму") } as Partial<Record<string, string>>)[figure.templateId];
   if (!solid) return null;
   const faces = task.input.faces ?? [];
   const edges = faces.flatMap((face) => face.map((corner, i): [V3, V3] => [corner, face[(i + 1) % face.length]]));
@@ -826,7 +846,7 @@ function attachedCopy(task: ProjectionInput, at: V3, name: string): { words: str
     const shift = vSub(w, u);
     if (!task.context.proof.vertices.some((v) => vEq(vAdd(v.position, shift), at))) continue;
     return {
-      words: `Пристроим ${solid}: ${name} — его вершина`,
+      words: tr("Пристроим {{0}}: {{1}} — его вершина", [solid, name]),
       cues: edges.map(([x, y]): Cue => ({ kind: 'segment', from: vAdd(x, shift), to: vAdd(y, shift), color: 'aux', dashed: true })),
     };
   }
@@ -888,43 +908,43 @@ function parallelPlaneRoutes(task: ProjectionInput, carriers: readonly CarrierRe
           const argued = argue(context, trace, a, b, task.meeting);
           if (typeof argued === 'string') continue;
           const { derivation } = argued;
-          if (!radEq(derivation.value, task.exact)) throw new SchoolProofError('Школьный вывод отношения не подтвердился в точной модели.');
+          if (!radEq(derivation.value, task.exact)) throw new SchoolProofError(tr("Школьный вывод отношения не подтвердился в точной модели."));
           const sigmaName = carrierName(sigma);
           const piName = carrierName(pi);
           const piTex = `(${pi.points.map(t).join('')})`;
           const sigmaTex = `(${sigma.points.map(t).join('')})`;
           const qName = nm(q);
-          const where = pi.kind === 'section' ? `диагональное сечение ${piName}` : `грань ${piName}`;
+          const where = pi.kind === 'section' ? tr("диагональное сечение {{0}}", [piName]) : tr("грань {{0}}", [piName]);
           const steps: SolutionStep[] = [
             {
               id: 'segment-plane-parallel-plane',
-              title: `Плоскость через ${lineName} параллельно ${definingName}`,
+              title: tr("Плоскость через {{0}} параллельно {{1}}", [lineName, definingName]),
               lines: [`\\alpha=${field.name.tex}`, `${t(u)}${t(v)}\\subset\\beta,\\ \\beta\\parallel ${t(p1)}${t(p2)}`, `\\beta\\parallel\\alpha`],
-              note: fit(`Прямые ${lineName} и ${definingName} скрещиваются, поэтому через ${lineName} проходит плоскость β, параллельная ${definingName}. Две пересекающиеся прямые β — ${lineName} и прямая через ${nm(u)}, параллельная ${definingName}, — параллельны α, поэтому β ∥ α.`),
+              note: fit(tr("Прямые {{0}} и {{1}} скрещиваются, поэтому через {{2}} проходит плоскость β, параллельная {{3}}. Две пересекающиеся прямые β — {{4}} и прямая через {{5}}, параллельная {{6}}, — параллельны α, поэтому β ∥ α.", [lineName, definingName, lineName, definingName, lineName, nm(u), definingName])),
               cues: [segmentCue(u, v, 'a'), segmentCue(p1, p2, 'b')],
               view: carrierView(sigma),
             },
             {
               id: `segment-plane-parallel-trace-${plainName(sigmaName)}`,
-              title: `След β на грани ${sigmaName} параллелен ${definingName}`,
+              title: tr("След β на грани {{0}} параллелен {{1}}", [sigmaName, definingName]),
               lines: [`${t(w)}\\in\\beta,\\ ${t(p1)}${t(p2)}\\subset${sigmaTex}`, `\\beta\\cap${sigmaTex}=${t(w)}${t(q)}\\parallel ${t(p1)}${t(p2)}`, `${t(q)}\\in ${t(c)}${t(e)}`],
-              note: fit(`β ∥ ${definingName}, а ${definingName} лежит в грани ${sigmaName}, поэтому β пересекает её по прямой, параллельной ${definingName}; проводим её через ${nm(w)} до прямой ${nm(c)}${nm(e)} — точка ${qName}.`),
+              note: fit(tr("β ∥ {{0}}, а {{1}} лежит в грани {{2}}, поэтому β пересекает её по прямой, параллельной {{3}}; проводим её через {{4}} до прямой {{5}}{{6}} — точка {{7}}.", [definingName, definingName, sigmaName, definingName, nm(w), nm(c), nm(e), qName])),
               cues: [{ kind: 'polygon', points: sigma.points.map((x) => x.position), color: 'aux' }, segmentCue(p1, p2, 'b'), segmentCue(w, q, 'a'), { kind: 'point', at: q.position, label: qName, color: 'a' }],
               view: carrierView(sigma),
             },
             {
               id: `segment-plane-parallel-trace-beta-${plainName(piName)}`,
-              title: `След β на ${pi.kind === 'section' ? 'диагональном сечении' : 'грани'} ${piName}`,
+              title: tr("След β на {{0}} {{1}}", [pi.kind === 'section' ? tr("диагональном сечении") : tr("грани"), piName]),
               lines: [`${t(g1)},\\ ${t(g2)}\\in\\beta`, `\\beta\\cap${piTex}=${t(g1)}${t(g2)}`],
-              note: fit(`${nm(g1)} и ${nm(g2)} лежат в β и в плоскости ${pi.kind === 'section' ? 'сечения' : 'грани'} ${piName}, поэтому прямая ${nm(g1)}${nm(g2)} — след β на ней.`),
+              note: fit(tr("{{0}} и {{1}} лежат в β и в плоскости {{2}} {{3}}, поэтому прямая {{4}}{{5}} — след β на ней.", [nm(g1), nm(g2), pi.kind === 'section' ? tr("сечения") : tr("грани"), piName, nm(g1), nm(g2)])),
               cues: [{ kind: 'polygon', points: pi.points.map((x) => x.position), color: 'aux' }, segmentCue(g1, g2, 'a')],
               view: carrierView(pi),
             },
             {
               id: `segment-plane-parallel-trace-alpha-${plainName(piName)}`,
-              title: `След α на ${pi.kind === 'section' ? 'диагональном сечении' : 'грани'} ${piName} параллелен ${nm(g1)}${nm(g2)}`,
+              title: tr("След α на {{0}} {{1}} параллелен {{2}}{{3}}", [pi.kind === 'section' ? tr("диагональном сечении") : tr("грани"), piName, nm(g1), nm(g2)]),
               lines: [`${t(start)}\\in\\alpha,\\ \\alpha\\parallel\\beta`, `\\alpha\\cap${piTex}=${t(start)}${t(meetingPoint)}\\parallel ${t(g1)}${t(g2)}`, `${t(meetingPoint)}\\in ${t(a)}${t(b)}`],
-              note: fit(`Параллельные плоскости α и β ${where} пересекает по параллельным прямым; проводим через ${nm(start)} прямую, параллельную ${nm(g1)}${nm(g2)}, до ${nm(a)}${nm(b)} — точка ${nm(meetingPoint)}.`),
+              note: fit(tr("Параллельные плоскости α и β {{0}} пересекает по параллельным прямым; проводим через {{1}} прямую, параллельную {{2}}{{3}}, до {{4}}{{5}} — точка {{6}}.", [where, nm(start), nm(g1), nm(g2), nm(a), nm(b), nm(meetingPoint)])),
               cues: [{ kind: 'polygon', points: pi.points.map((x) => x.position), color: 'aux' }, segmentCue(g1, g2, 'a'), segmentCue(start, meetingPoint, 'result')],
               view: carrierView(pi),
             },

@@ -1,19 +1,21 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 /**
- * Границы облачной записи: общий контракт клиента, сервера и базы данных.
+ * Limits of a cloud write: the shared contract of the client, the server and the database.
  *
- * Модуль не знает ни одного облачного провайдера. Проверки выполняются здесь до
- * сетевого вызова, чтобы пользователь получил внятную причину отказа вместо ошибки
- * транспорта, но клиентская проверка не является защитой: те же самые пределы обязаны
- * повторяться серверной валидацией запроса и ограничениями `CHECK` в схеме БД. Числа
- * живут в одном месте именно поэтому — иначе три копии предела разъезжаются молча.
+ * The module knows no cloud provider. The checks run here before the network call so that the
+ * user gets an intelligible reason for the refusal instead of a transport error, but the client
+ * check is not a protection: the very same limits must be repeated by the server's request
+ * validation and by the `CHECK` constraints in the DB schema. The numbers live in one place
+ * precisely for that reason — otherwise three copies of a limit drift apart silently.
  */
 
 import { isShareId } from './share';
 
 /**
- * Предел относится к UTF-8 JSON, а не к числу JavaScript-символов: считать надо байты
- * записи. Серверная проверка и `CHECK` в БД измеряют ту же величину (в UTF-8-базе это
- * `octet_length(payload)`).
+ * The limit applies to UTF-8 JSON, not to the number of JavaScript characters: what is counted
+ * is the bytes of the record. The server check and the DB `CHECK` measure the same quantity (in a
+ * UTF-8 database that is `octet_length(payload)`).
  */
 export const CLOUD_PAYLOAD_MAX_BYTES = 1024 * 1024;
 export const CLOUD_TITLE_MAX_BYTES = 2 * 1024;
@@ -32,9 +34,9 @@ export function checkedCloudPayload(value: unknown): string {
   const bytes = utf8ByteSize(payload);
   if (bytes > CLOUD_PAYLOAD_MAX_BYTES) {
     throw new Error(
-      `Документ занимает ${bytes.toLocaleString('ru-RU')} байт; облачный предел — `
-      + `${CLOUD_PAYLOAD_MAX_BYTES.toLocaleString('ru-RU')} байт. Работа сохранена локально: `
-      + 'уменьшите условие или число построений и повторите отправку.',
+      tr("Документ занимает {{0}} байт; облачный предел — ", [bytes.toLocaleString(appLocale())])
+      + tr("{{0}} байт. Работа сохранена локально: ", [CLOUD_PAYLOAD_MAX_BYTES.toLocaleString(appLocale())])
+      + tr("уменьшите условие или число построений и повторите отправку."),
     );
   }
   return payload;
@@ -42,15 +44,15 @@ export function checkedCloudPayload(value: unknown): string {
 
 export function checkedCloudTitle(title: string): string {
   if (utf8ByteSize(title) > CLOUD_TITLE_MAX_BYTES) {
-    throw new Error(`Название слишком длинное для облака: предел — ${CLOUD_TITLE_MAX_BYTES} байт UTF-8.`);
+    throw new Error(tr("Название слишком длинное для облака: предел — {{0}} байт UTF-8.", [CLOUD_TITLE_MAX_BYTES]));
   }
   return title;
 }
 
 /**
- * Ревизия — целое от 1 до `CLOUD_REVISION_MAX`: верхняя граница выбрана так, чтобы
- * число помещалось в 32-битный знаковый integer хранилища. То же условие повторяют
- * серверная проверка и `CHECK` на колонке `revision`.
+ * A revision is an integer from 1 to `CLOUD_REVISION_MAX`: the upper bound is chosen so that the
+ * number fits the storage's 32-bit signed integer. The server check and the `CHECK` on the
+ * `revision` column repeat the same condition.
  */
 export function isCloudRevision(value: unknown): value is number {
   return typeof value === 'number'
@@ -61,15 +63,15 @@ export function isCloudRevision(value: unknown): value is number {
 
 export function checkedCloudRevision(revision: unknown): number {
   if (!isCloudRevision(revision)) {
-    throw new Error(`Ревизия документа должна быть целым числом от 1 до ${CLOUD_REVISION_MAX}.`);
+    throw new Error(tr("Ревизия документа должна быть целым числом от 1 до {{0}}.", [CLOUD_REVISION_MAX]));
   }
   return revision;
 }
 
 /**
- * Отметка времени — строка не длиннее 64 байт UTF-8; формат даты здесь не разбирается.
- * Значение приходит с устройства и используется для сортировки и разрешения расхождений,
- * поэтому ограничивается только длина. Серверная проверка и `CHECK` в БД делают то же самое.
+ * A timestamp is a string no longer than 64 UTF-8 bytes; the date format is not parsed here.
+ * The value comes from the device and is used for sorting and resolving divergences, so only
+ * its length is limited. The server check and the DB `CHECK` do the same.
  */
 export function isCloudTimestamp(value: unknown): value is string {
   return typeof value === 'string' && utf8ByteSize(value) <= CLOUD_TIMESTAMP_MAX_BYTES;
@@ -77,20 +79,20 @@ export function isCloudTimestamp(value: unknown): value is string {
 
 export function checkedCloudTimestamp(value: unknown, field: 'createdAt' | 'updatedAt'): string {
   if (!isCloudTimestamp(value)) {
-    throw new Error(`${field} должен быть строкой не длиннее ${CLOUD_TIMESTAMP_MAX_BYTES} байт UTF-8.`);
+    throw new Error(tr("{{0}} должен быть строкой не длиннее {{1}} байт UTF-8.", [field, CLOUD_TIMESTAMP_MAX_BYTES]));
   }
   return value;
 }
 
-/** Идентификатор документа попадает в адрес записи, поэтому его формат ограничен. */
+/** A document id ends up in the record's address, so its format is restricted. */
 export function checkedCloudDocumentId(documentId: string): string {
   if (!DOCUMENT_ID.test(documentId)) {
-    throw new Error('Идентификатор документа нельзя использовать в облачном пути. Сохраните работу копией.');
+    throw new Error(tr("Идентификатор документа нельзя использовать в облачном пути. Сохраните работу копией."));
   }
   return documentId;
 }
 
 export function checkedCloudShareId(shareId: string): string {
-  if (!isShareId(shareId)) throw new Error('Идентификатор онлайн-ссылки имеет неверный формат.');
+  if (!isShareId(shareId)) throw new Error(tr("Идентификатор онлайн-ссылки имеет неверный формат."));
   return shareId;
 }

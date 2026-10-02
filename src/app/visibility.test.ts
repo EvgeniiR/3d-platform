@@ -33,8 +33,8 @@ function drawing(): { state: AppState; point: string; segment: string } {
 const hide = (id: string, kind: 'point' | 'segment' | 'circle' | 'section' | 'body'): Action =>
   ({ type: 'set-object-hidden', object: { kind, id }, hidden: true });
 
-describe('что можно скрыть', () => {
-  it('построение — да, вершина, ребро и грань многогранника — нет', () => {
+describe('what can be hidden', () => {
+  it('a construction can, a vertex, edge and face of a polyhedron cannot', () => {
     const { state, point, segment } = drawing();
     const face = facesOf(state)[0];
     const vertexId = state.scene.points.find((candidate) => candidate.name === 'A')?.id ?? '';
@@ -50,7 +50,7 @@ describe('что можно скрыть', () => {
     })).toBeNull();
   });
 
-  it('у вершины действия «Скрыть» не появляется вовсе', () => {
+  it('a vertex never gets the “Hide” action', () => {
     const state = createInitialState();
     const vertexId = state.scene.points.find((point) => point.name === 'A')?.id ?? '';
     expect(visibilityAction(state, { kind: 'point', id: vertexId })).toBeNull();
@@ -82,7 +82,7 @@ describe('что можно скрыть', () => {
   });
 });
 
-describe('сечение скрывается наравне с остальными построениями', () => {
+describe('a section is hidden on a par with other constructions', () => {
   /** A cube cut by the plane through A, B and C₁ — a genuine quadrilateral. */
   function cut(): { state: AppState; id: string } {
     const start = createInitialState();
@@ -117,8 +117,8 @@ describe('сечение скрывается наравне с остальны
   });
 });
 
-describe('скрытие никуда не распространяется', () => {
-  it('отрезок остаётся на чертеже, когда скрыт его конец', () => {
+describe('hiding does not propagate anywhere', () => {
+  it('a segment stays on the drawing when its end is hidden', () => {
     const { state, point, segment } = drawing();
     const after = run(state, hide(point, 'point'));
     const hidden = hiddenObjects(after);
@@ -126,12 +126,12 @@ describe('скрытие никуда не распространяется', ()
     expect(hidden.segments.has(segment)).toBe(false);
   });
 
-  it('подсказка называет то, что останется, когда на объект опираются', () => {
+  it('the hint names what will remain when something rests on the object', () => {
     const { state, point } = drawing();
     const entry = visibilityAction(state, { kind: 'point', id: point });
     expect(entry?.hint).toContain('остаётся на чертеже');
     expect(entry?.hint).toContain('отрезок');
-    // Одинокой точке объяснять нечего: на неё ничто не опирается.
+    // There is nothing to explain for a lone point: nothing rests on it.
     const alone = run(createInitialState(), {
       type: 'add-derived-point',
       def: { kind: 'coords', x: '9', y: '9', z: '9' },
@@ -140,7 +140,7 @@ describe('скрытие никуда не распространяется', ()
     expect(visibilityAction(alone, { kind: 'point', id: lonely })?.hint).toBeUndefined();
   });
 
-  it('тело остаётся на чертеже, когда скрыт его центр', () => {
+  it('a body stays on the drawing when its centre is hidden', () => {
     const start = run(createInitialState(), { type: 'set-template', id: 'sphere' });
     const body = start.scene.bodies[0];
     const centre = body.kind === 'sphere' ? body.center : '';
@@ -163,8 +163,8 @@ describe('скрытие никуда не распространяется', ()
   });
 });
 
-describe('условие задачи перевешивает уборку чертежа', () => {
-  it('точка, попавшая в поле задачи, рисуется, хотя помечена скрытой', () => {
+describe('the task statement outweighs tidying the drawing', () => {
+  it('a point that landed in a task field is drawn although it is marked hidden', () => {
     const { state, point } = drawing();
     const a = state.scene.points.find((candidate) => candidate.name === 'A')?.id ?? '';
     const hiddenFirst = run(state, hide(point, 'point'));
@@ -178,11 +178,11 @@ describe('условие задачи перевешивает уборку че
     );
     expect(Object.values(inTask.slots).flat()).toContain(point);
     expect(hiddenObjects(inTask).points.has(point)).toBe(false);
-    // И «Показать всё» больше нечего показывать: скрытого на чертеже не осталось.
+    // And “Show all hidden objects” has nothing left to show: nothing hidden remains on the drawing.
     expect(hasHiddenObjects(inTask)).toBe(false);
   });
 
-  it('скрыть такой объект нельзя, и действие объясняет почему', () => {
+  it('such an object cannot be hidden, and the action explains why', () => {
     const { state, point } = drawing();
     const a = state.scene.points.find((candidate) => candidate.name === 'A')?.id ?? '';
     const inTask = run(
@@ -240,8 +240,8 @@ describe('условие задачи перевешивает уборку че
   });
 });
 
-describe('скрытие живёт в документе', () => {
-  it('Ctrl+Z возвращает объект, а «Показать всё» возвращает все сразу', () => {
+describe('hiding lives in the document', () => {
+  it('Ctrl+Z brings an object back, while “Show all hidden objects” brings all back at once', () => {
     const { state, point, segment } = drawing();
     const hiddenBoth = run(state, hide(point, 'point'), hide(segment, 'segment'));
     expect(hasHiddenObjects(hiddenBoth)).toBe(true);
@@ -256,13 +256,13 @@ describe('скрытие живёт в документе', () => {
     expect(run(shown, { type: 'undo' }).scene).toEqual(hiddenBoth.scene);
   });
 
-  it('скрытие меняет чертёж, но не задачу: готовое решение остаётся', () => {
+  it('hiding changes the drawing but not the task: a ready solution stays', () => {
     const { state, point } = drawing();
     const solved = { ...state, solved: true, revealed: 2 };
     const after = run(solved, hide(point, 'point'));
     expect(after.solved).toBe(true);
     expect(after.revealed).toBe(2);
-    // Документ при этом изменился: автосохранение обязано это заметить.
+    // The document did change: autosave must notice it.
     expect(after.revision).toBe(solved.revision + 1);
   });
 
@@ -330,8 +330,8 @@ describe('скрытие живёт в документе', () => {
   });
 });
 
-describe('слова у скрытия одни на инспектор, меню и каталог', () => {
-  it('действие называет объект и переключается в обе стороны', () => {
+describe('the wording of hiding is the same for the inspector, the menu and the catalogue', () => {
+  it('the action names the object and toggles both ways', () => {
     const { state, point } = drawing();
     const selection: SceneObjectSelection = { kind: 'point', id: point };
     expect(visibilityAction(state, selection)?.label).toBe('Скрыть точку');
@@ -343,7 +343,7 @@ describe('слова у скрытия одни на инспектор, мен�
       .find((candidate) => candidate.id === point)?.hidden).toBeUndefined();
   });
 
-  it('у круглого тела действие зовётся его собственным словом', () => {
+  it('a round solid gets the action under its own word', () => {
     const state = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
     const body = state.scene.bodies[0];
     expect(visibilityAction(state, { kind: 'body', id: body.id })?.label).toBe('Скрыть цилиндр');

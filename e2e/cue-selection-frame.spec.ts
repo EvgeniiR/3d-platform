@@ -1,7 +1,7 @@
 import {mkdirSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import { chooseMethod, chooseCameraView,dragScene,nextFrames,useCoarsePointer,waitForScene} from './helpers';
+import { chooseMethod, chooseCameraView,dragScene,nextFrames,useCoarsePointer,waitForScene, expectOpenedTask } from './helpers';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
   const modal=page.getByRole('dialog',{name:'Библиотека',exact:true});
@@ -11,7 +11,7 @@ async function openTask(page:Page,title:string,figure:string){
   const replacement=page.getByRole('dialog',{name:'Открыть другую сцену?',exact:true});
   if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть сцену',exact:true}).click();
   await expect(modal).toBeHidden();
-  await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await expect(page.getByRole('button',{name:'Решить',exact:true})).toBeVisible();
 }
 
@@ -33,7 +33,7 @@ async function restingLabel(page:Page,name:string):Promise<[number,number]>{
     {timeout:20000,intervals:[120,120,250,250,500]},
   ).toBe(true);
   const at=/translate\((-?[\d.]+)px, *(-?[\d.]+)px\)\s*$/.exec(last);
-  if(!at)throw new Error(`не разобрано положение подписи: «${last}»`);
+  if(!at)throw new Error(`could not parse the label position: «${last}»`);
   return [Number(at[1]),Number(at[2])];
 }
 

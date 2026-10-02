@@ -1,24 +1,24 @@
-# Образ площадки: сервер и статика собираются вместе и едут одним артефактом.
+# The platform image: the server and the static files are built together and ship as one artifact.
 #
-# Почему одним. Клиент и сервер делят валидатор документа (`parseDocument`) и пределы
-# хранилища — это буквально одни модули из `src/`. Разъехавшиеся версии дали бы самый
-# неприятный класс отказов: сервер принимает документ, который у получателя не
-# открывается. Один образ делает такое расхождение невозможным по построению.
+# Why one. The client and the server share the document validator (`parseDocument`) and the
+# storage limits — they are literally the same modules from `src/`. Diverging versions would
+# produce the nastiest class of failure: the server accepts a document that the recipient
+# cannot open. A single image makes such a divergence impossible by construction.
 #
-# Контекст сборки — корень репозитория:
+# The build context is the repository root:
 #   docker build -f infra/Dockerfile -t mathplatform .
 
 FROM node:24-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-# --ignore-scripts: хук `prepare` генерирует CSS для KaTeX, а исходников в этом слое ещё
-# нет — они копируются ниже, чтобы правка кода не тянула переустановку зависимостей.
-# Генерацию всё равно выполняет первым шагом сам `npm run build`.
+# --ignore-scripts: the `prepare` hook generates the CSS for KaTeX, and the sources are not in
+# this layer yet — they are copied below so that a code edit does not trigger a reinstall of
+# the dependencies. `npm run build` itself runs the generation as its first step anyway.
 RUN npm ci --ignore-scripts
 
 COPY . .
-# Без этого флага интерфейс входа и облачный шеринг скрыты (`src/cloud/config.ts`).
+# Without this flag the sign-in interface and cloud sharing are hidden (`src/cloud/config.ts`).
 ENV VITE_CLOUD_ENABLED=true
 RUN npm run build && npm run build:server
 
@@ -48,7 +48,7 @@ FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
-# Только рабочие зависимости: сборочные в образе не нужны и увеличивают площадь атаки.
+# Runtime dependencies only: build ones are not needed in the image and enlarge the attack surface.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 

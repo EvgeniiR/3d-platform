@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, chooseScale, openMethodChoice, nextFrames, openFigureEditor, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, chooseScale, openMethodChoice, nextFrames, openFigureEditor, waitForScene, waitForStoredWork, expectOpenedTask } from './helpers';
 
 async function openTask(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -11,7 +11,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
 }
@@ -60,11 +60,11 @@ test('the chosen volume proof survives storage and reload while class progress r
   await chooseMethod(page, 'volume');
   await showSolution(page);
   await expect(page.locator('.steps')).not.toContainText('Смешанное произведение');
-  const title = await page.getByLabel('Название задачи', { exact: true }).inputValue();
+  const title = (await page.getByLabel('Название задачи', { exact: true }).getAttribute('placeholder')) ?? '';
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await expect(method(page)).toHaveValue('volume');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.step')).toHaveCount(0);
@@ -148,21 +148,24 @@ for (const title of ['Правильная четырёхугольная пир
 }
 
 /*
- * An octahedron is neither a prism nor a pyramid. The geometric method stays visible and
- * greyed out with the reason, and the coordinate one still answers (D-069).
+ * A regular octahedron is two equal square pyramids, so the geometric method answers its volume
+ * (src/solve/regularOctahedronSchool.ts) and agrees with the coordinate one.
  */
-test('an octahedron measurement explains why the geometric argument is unavailable', async ({ page }) => {
+test('an octahedron volume is available to the geometric argument and agrees with the coordinate one', async ({ page }) => {
   await openFigureEditor(page);
   await page.getByLabel('Заготовка фигуры').selectOption('octahedron');
   await page.getByLabel('Что найти').selectOption('solid-volume');
   await chooseMethod(page, 'coordinate');
-  await expect(method(page).locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');
-  await page.getByText('Сравнить методы', { exact: true }).click();
-  // «Метод объёмов» also names the geometric one in its own reason, so anchor the match.
-  await expect(page.locator('.solution-method__options li').filter({ hasText: /^Геометрический/ }))
-    .toContainText('не призма и не пирамида');
+  await expect(method(page).locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
   await showSolution(page);
-  await expect(page.locator('.answer__value')).toBeVisible();
+  const coordinate = await page.locator('.answer__value').textContent();
+  expect(coordinate).toBeTruthy();
+
+  await chooseMethod(page, 'synthetic');
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await showSolution(page);
+  await expect(page.locator('.step').first()).toContainText(/пирамид/);
+  expect(await page.locator('.answer__value').textContent()).toBe(coordinate);
 });
 
 for (const title of ['Цилиндр: объём по радиусу и высоте', 'Конус: площадь полной поверхности', 'Шар: объём по радиусу', 'Цилиндр: поперечное сечение']) {
@@ -174,7 +177,7 @@ for (const title of ['Цилиндр: объём по радиусу и высо
     await waitForStoredWork(page);
     await page.reload();
     await page.waitForSelector('.viewport canvas');
-    await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+    await expectOpenedTask(page, title);
     await nextFrames(page);
     await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
     await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();

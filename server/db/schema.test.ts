@@ -5,9 +5,9 @@ import { createTestDatabase, useTestDatabase } from '../testing/harness';
 import { migrate } from './migrate';
 
 /**
- * Проверка схемы на настоящем PostgreSQL (PGlite — тот же движок в WASM). Здесь важно не
- * то, что SQL написан, а то, что он действительно запрещает: ограничения, частичные
- * индексы и триггеры проверяются исполнением, а не чтением файла.
+ * Checking the schema on real PostgreSQL (PGlite — the same engine in WASM). What matters here
+ * is not that the SQL is written but that it really forbids: constraints, partial indexes and
+ * triggers are checked by execution, not by reading the file.
  */
 const database = useTestDatabase();
 
@@ -20,9 +20,9 @@ async function createUser(): Promise<string> {
 }
 
 /**
- * Публикация — две вставки: тело адресуется по `sha256` и живёт в `share_payloads`
- * (миграция `0002`), а `shares` на него ссылается. Одна и та же сцена, опубликованная
- * несколько раз, занимает место один раз.
+ * A publication is two inserts: the body is addressed by `sha256` and lives in
+ * `share_payloads` (migration `0002`), and `shares` refers to it. One and the same scene
+ * published several times takes the space once.
  */
 async function insertShare(
   ownerId: string,
@@ -64,8 +64,8 @@ async function insertDocument(userId: string, overrides: Record<string, unknown>
   ]);
 }
 
-describe('миграции', () => {
-  it('применяются один раз и повторный запуск ничего не делает', async () => {
+describe('migrations', () => {
+  it('are applied once and a repeated start does nothing', async () => {
     const applied = await database.db.query<{ version: string }>('select version from schema_migrations');
     expect(applied.rows.map((row) => row.version)).toEqual([
       '0001_initial.sql', '0002_share_payloads.sql', '0003_shares_outlive_accounts.sql',
@@ -76,11 +76,11 @@ describe('миграции', () => {
     expect(await migrate(database.db)).toEqual([]);
   });
 
-  it('на чистой базе применяют весь каталог по порядку', async () => {
+  it('apply the whole catalog in order on a clean database', async () => {
     const fresh = await createTestDatabase();
     try {
-      // Каталог уже применён внутри `createTestDatabase`, поэтому проверяем результат:
-      // схема есть, а повторный вызов не находит работы.
+      // The catalog has already been applied inside `createTestDatabase`, so the result is checked:
+      // the schema is there, and a repeated call finds no work.
       const tables = await fresh.query<{ tablename: string }>(
         "select tablename from pg_tables where schemaname = 'public' order by tablename",
       );
@@ -91,7 +91,7 @@ describe('миграции', () => {
     } finally {
       await fresh.close();
     }
-    // Отдельный экземпляр PostgreSQL в WASM стартует секунды — умолчания vitest мало.
+    // A separate PostgreSQL instance in WASM starts in seconds — the vitest default is too little.
   }, 30_000);
 });
 
@@ -126,13 +126,13 @@ describe('anonymous telemetry schema', () => {
 });
 
 /**
- * Расхождение драйверов, которое опаснее прочих: одна реализация `Database` работает в
- * тестах, другая в бою. `pg` по умолчанию отдаёт `int8` строкой, PGlite — числом, поэтому
- * обе реализации объявляют разбор `int8` явно (`db/pgDatabase.ts`, `testing/pgliteDatabase.ts`),
- * а не чинят его по месту у каждого читателя `seq`.
+ * A discrepancy of drivers more dangerous than the others: one implementation of `Database`
+ * works in tests, the other in production. `pg` returns `int8` as a string by default, PGlite
+ * as a number, so both implementations declare the `int8` parsing explicitly
+ * (`db/pgDatabase.ts`, `testing/pgliteDatabase.ts`) rather than fixing it at the spot in every reader of `seq`.
  */
-describe('разбор значений', () => {
-  it('отдаёт bigint числом, а не строкой', async () => {
+describe('value parsing', () => {
+  it('returns bigint as a number, not a string', async () => {
     const userId = await createUser();
     await insertDocument(userId);
     const row = await database.db.query<{ doc_seq: number; documents: number; bytes: number }>(
@@ -141,7 +141,7 @@ describe('разбор значений', () => {
       [userId],
     );
     const values = row.rows[0];
-    // `doc_seq` — `bigint` колонки, `count` и `sum` — `int8` выражения: все три одинаково.
+    // `doc_seq` is a `bigint` column, `count` and `sum` are `int8` expressions: all three the same way.
     expect([typeof values.doc_seq, typeof values.documents, typeof values.bytes])
       .toEqual(['number', 'number', 'number']);
     expect(values.documents).toBe(1);
@@ -149,12 +149,12 @@ describe('разбор значений', () => {
 });
 
 describe('documents', () => {
-  it('держит единственный живой draft на пользователя', async () => {
+  it('keeps a single live draft per user', async () => {
     const userId = await createUser();
     await insertDocument(userId, { kind: 'draft', documentId: 'draft_1' });
     await expect(insertDocument(userId, { kind: 'draft', documentId: 'draft_2' })).rejects.toThrow();
 
-    // Замена draft — удаление старой строки и вставка новой: у draft меняется documentId.
+    // Replacing the draft is deleting the old row and inserting a new one: the draft's documentId changes.
     await database.db.transaction(async (tx) => {
       await tx.query('delete from documents where user_id = $1 and kind = $2', [userId, 'draft']);
       await tx.query(`insert into documents (${DOCUMENT_COLUMNS}) values (${DOCUMENT_VALUES})`, [
@@ -166,7 +166,7 @@ describe('documents', () => {
     expect(drafts.rows).toEqual([{ document_id: 'draft_2' }]);
   });
 
-  it('не мешает двум пользователям иметь по своему draft', async () => {
+  it('does not prevent two users from each having their own draft', async () => {
     const first = await createUser();
     const second = await createUser();
     await insertDocument(first, { kind: 'draft', documentId: 'draft_1' });
@@ -175,7 +175,7 @@ describe('documents', () => {
     expect(drafts.rows).toEqual([{ n: 2 }]);
   });
 
-  it('требует payload у живой строки и запрещает его у tombstone', async () => {
+  it('requires a payload on a live row and forbids it on a tombstone', async () => {
     const userId = await createUser();
     await expect(insertDocument(userId, { payload: null })).rejects.toThrow(/payload_present_unless_deleted/);
 
@@ -192,21 +192,21 @@ describe('documents', () => {
     expect(tombstone.rows).toEqual([{ payload: null }]);
   });
 
-  it('меряет пределы в байтах UTF-8, а не в символах', async () => {
+  it('measures the limits in UTF-8 bytes, not in characters', async () => {
     const userId = await createUser();
-    // 1024 кириллических символа — ровно 2048 байт, предел названия.
+    // 1024 Cyrillic characters are exactly 2048 bytes, the title limit.
     await insertDocument(userId, { title: 'я'.repeat(1024) });
     await expect(insertDocument(userId, { documentId: 'scene_2', title: 'я'.repeat(1025) })).rejects.toThrow();
     await expect(insertDocument(userId, { documentId: 'scene_3', createdAt: 'я'.repeat(33) })).rejects.toThrow();
   });
 
-  it('отвергает ревизию вне диапазона', async () => {
+  it('rejects a revision out of range', async () => {
     const userId = await createUser();
     await expect(insertDocument(userId, { revision: 0 })).rejects.toThrow();
     await expect(insertDocument(userId, { revision: 2_147_483_648 })).rejects.toThrow();
   });
 
-  it('решает про documentId так же, как клиентская проверка', async () => {
+  it('decides about documentId the same way as the client check', async () => {
     const userId = await createUser();
     for (const candidate of ['a', 'A9_-', 'x'.repeat(128), 'x'.repeat(129), '', 'сцена', 'a b', 'a/b', 'a\nb']) {
       const accepted = await database.db
@@ -220,7 +220,7 @@ describe('documents', () => {
 });
 
 describe('shares', () => {
-  it('не допускает UPDATE опубликованного снимка', async () => {
+  it('does not allow an UPDATE of a published snapshot', async () => {
     const ownerId = await createUser();
     await insertShare(ownerId, 'kZ3rQ1pXbN7fH2sV');
     await expect(
@@ -228,7 +228,7 @@ describe('shares', () => {
     ).rejects.toThrow(/immutable/);
   });
 
-  it('решает про shareId так же, как клиентская проверка', async () => {
+  it('decides about shareId the same way as the client check', async () => {
     const ownerId = await createUser();
     for (const candidate of ['kZ3rQ1pXbN7fH2sV', 'kZ3rQ1pXbN7fH2s', 'kZ3rQ1pXbN7fH2sVx', 'a/bcdefghijklmno']) {
       const insert = insertShare(ownerId, candidate);
@@ -239,7 +239,7 @@ describe('shares', () => {
 });
 
 describe('users', () => {
-  it('уносит с аккаунтом библиотеку и сессии, но не опубликованные ссылки', async () => {
+  it('takes the library and sessions with the account, but not the published links', async () => {
     const userId = await createUser();
     await insertDocument(userId);
     await database.db.query(
@@ -256,23 +256,23 @@ describe('users', () => {
       + ' (select count(*) from shares)::int as shares,'
       + ' (select count(*) from share_payloads)::int as payloads',
     );
-    // Библиотека и сессии — личные данные учителя и уходят вместе с ним. Публикация не
-    // уходит: ссылка, отданная классу, не может перестать работать ни по какой причине,
-    // поэтому `owner_id` обнуляется (`on delete set null`, миграция `0003`). Место,
-    // занятое публикациями, не освобождается ничем — это названная цена неотзываемости.
+    // The library and sessions are the teacher's personal data and go with them. A publication
+    // does not go: a link handed to a class cannot stop working for any reason, so `owner_id`
+    // is nulled (`on delete set null`, migration `0003`). The space occupied by publications is
+    // not freed by anything — this is the named price of irrevocability.
     expect(left.rows).toEqual([{ documents: 0, sessions: 0, shares: 1, payloads: 1 }]);
 
     const orphan = await database.db.query('select owner_id, title from shares');
     expect(orphan.rows).toEqual([{ owner_id: null, title: 'Сечение куба' }]);
   });
 
-  it('не даёт обезличенному снимку ни воскреснуть под новым владельцем, ни измениться', async () => {
+  it('lets an anonymized snapshot neither be resurrected under a new owner nor change', async () => {
     const userId = await createUser();
     await insertShare(userId, 'kZ3rQ1pXbN7fH2sV');
     await database.db.query('delete from users where id = $1', [userId]);
 
-    // Обнуление владельца — единственный `UPDATE`, который пропускает триггер
-    // неизменяемости, и только в одну сторону. Присвоить чужой снимок нельзя.
+    // Nulling the owner is the only `UPDATE` that the immutability trigger lets through, and only
+    // in one direction. Assigning someone else's snapshot is impossible.
     const other = await createUser();
     await expect(
       database.db.query('update shares set owner_id = $1', [other]),

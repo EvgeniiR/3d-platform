@@ -19,7 +19,7 @@ import { resolveScene, sceneFromTemplate, shareText, withSection } from './scene
 import type { PointDef, Scene, SceneSection } from './types';
 
 /**
- * «Параллельный перенос» of a section, swept over the whole range rather than checked at
+ * “Translation” of a section, swept over the whole range rather than checked at
  * a stop somebody picked.
  *
  * A defect here lives in a continuum — the share the plane is moved by — so every figure is
@@ -46,9 +46,9 @@ interface Case {
 }
 
 const CASES: Case[] = [
-  { name: 'куб, плоскость BDA₁', scene: template('cube', { a: '4' }), plane: ['B', 'D', 'A1'] },
+  { name: 'cube, plane BDA₁', scene: template('cube', { a: '4' }), plane: ['B', 'D', 'A1'] },
   {
-    name: 'правильный тетраэдр, плоскость через середины AB, CD и точку AC 1 : 2',
+    name: 'regular tetrahedron, plane through the midpoints of AB, CD and the point on AC at 1 : 2',
     scene: [
       ['M', { kind: 'midpoint', a: 'A', b: 'B' }],
       ['N', { kind: 'midpoint', a: 'C', b: 'D' }],
@@ -57,7 +57,7 @@ const CASES: Case[] = [
     plane: ['M', 'N', 'K'],
   },
   {
-    name: 'правильная треугольная призма, плоскость MNC₁',
+    name: 'regular triangular prism, plane MNC₁',
     scene: withAux(
       withAux(template('prism', { n: '3', a: '2', h: '5' }), 'M', { kind: 'midpoint', a: 'A', b: 'A1' }),
       'N', { kind: 'ratio', a: 'B', b: 'B1', m: '1', n: '3' },
@@ -65,7 +65,7 @@ const CASES: Case[] = [
     plane: ['M', 'N', 'C1'],
   },
   {
-    name: 'правильная шестиугольная призма, плоскость MNC₁',
+    name: 'regular hexagonal prism, plane MNC₁',
     scene: withAux(
       withAux(template('prism', { n: '6', a: '2', h: '5' }), 'M', { kind: 'midpoint', a: 'A', b: 'A1' }),
       'N', { kind: 'ratio', a: 'B', b: 'B1', m: '1', n: '3' },
@@ -73,7 +73,7 @@ const CASES: Case[] = [
     plane: ['M', 'N', 'C1'],
   },
   {
-    name: 'правильная четырёхугольная пирамида, плоскость MNC',
+    name: 'regular quadrilateral pyramid, plane MNC',
     scene: withAux(
       withAux(template('pyramid', { n: '4', a: '4', h: '5' }), 'M', { kind: 'midpoint', a: 'S', b: 'A' }),
       'N', { kind: 'ratio', a: 'S', b: 'B', m: '1', n: '2' },
@@ -110,7 +110,7 @@ function walk({ scene, plane }: Case): Walk {
   });
   const corners = plane.map((id) => resolved.byId.get(id)?.position as V3);
   const through = planeFromPoints(corners[0], corners[1], corners[2]);
-  if (!through) throw new Error('плоскость не задана');
+  if (!through) throw new Error('the plane is not set');
   const sweep = targetSweep(through.normal, { kind: 'polyhedron', faces }, polyhedronVertices(resolved));
   if (typeof sweep === 'string') throw new Error(sweep);
   return {
@@ -135,7 +135,7 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
       expect(stops.length).toBeGreaterThanOrEqual(49);
       for (const [index, section] of at.entries()) {
         if (section.geometry === null) continue;
-        if (section.geometry.kind !== 'polygon') throw new Error('сечение многогранника — многоугольник');
+        if (section.geometry.kind !== 'polygon') throw new Error('the section of a polyhedron is a polygon');
         const level = radAdd(c0, radMul(radFromRat(stops[index]), width));
         for (const corner of section.geometry.polygon) {
           // Exact and readable: nothing on the drawing is a decimal passed off as a point.
@@ -174,7 +174,7 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
       const resolved = resolveScene(scene);
       const [today] = resolveSections(scene, resolved, computeFigure(scene, resolved).faces);
       const moved = at[zero];
-      if (today.geometry?.kind !== 'polygon' || moved.geometry?.kind !== 'polygon') throw new Error('нет многоугольника');
+      if (today.geometry?.kind !== 'polygon' || moved.geometry?.kind !== 'polygon') throw new Error('no polygon');
       expect(moved.geometry.polygon.length).toBe(today.geometry.polygon.length);
       for (const [index, corner] of moved.geometry.polygon.entries()) {
         expect(vEq(corner, today.geometry.polygon[index])).toBe(true);
@@ -190,12 +190,12 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
       const faces = computeFigure(scene, resolved).faces;
       const corners = base.plane.map((id) => resolved.byId.get(id)?.position as V3);
       const plane = planeFromPoints(corners[0], corners[1], corners[2]);
-      if (!plane) throw new Error('плоскость не задана');
+      if (!plane) throw new Error('the plane is not set');
       const sweep = targetSweep(plane.normal, { kind: 'polyhedron', faces }, polyhedronVertices(resolved));
       if (typeof sweep === 'string') throw new Error(sweep);
       for (const share of [range.min, range.max]) {
         const moved = shiftPlane(plane, share, sweep);
-        if (!moved) throw new Error('плоскость не перенеслась');
+        if (!moved) throw new Error('the plane was not shifted');
         const outcome = planeOutcome(scene, moved, { kind: 'polyhedron', faces });
         expect(outcome.ok).toBe(false);
         if (!outcome.ok) expect(outcome.reason).toMatch(CONTACT);
@@ -206,7 +206,7 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
   }
 
   it('turns the cube cut BDA₁ from a triangle into a hexagon and back', () => {
-    // «Какие многоугольники бывают сечениями куба»: the plane x + y + z = 4 of the cube
+    // «Which polygons occur as sections of a cube»: the plane x + y + z = 4 of the cube
     // with edge 4 walks from the vertex A to the vertex C₁ in 48 steps of 1/48 of the
     // diagonal's projection. A third of the way it is BDA₁ itself, two thirds CB₁D₁, and
     // between those two triangles every plane crosses all six faces.
@@ -239,7 +239,7 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
       const shifted = { ...moved, sections: [{ ...moved.sections[0], shift: '1/6' }] };
       const resolved = resolveScene(shifted);
       const [section] = resolveSections(shifted, resolved, computeFigure(shifted, resolved).faces);
-      if (section.geometry?.kind !== 'polygon') throw new Error('нет многоугольника');
+      if (section.geometry?.kind !== 'polygon') throw new Error('no polygon');
       return section.geometry.polygon;
     };
     const a = corners(small);

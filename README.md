@@ -1,7 +1,7 @@
 # Stereometry lesson workspace
 
-An interactive workspace for preparing and presenting stereometry lessons in Russian
-grades 10–11 and Unified State Exam classes. Every measurement is exact: rational values,
+An interactive workspace for preparing and presenting upper-secondary solid geometry
+lessons (grades 10–11), from foundational exercises to advanced exam preparation. Every measurement is exact: rational values,
 radicals, and symbolic `π` stay exact from construction through solution — no floating-point
 approximation, no plausible-looking wrong answer. A decimal appears only where it is
 explicitly marked as one.
@@ -13,8 +13,14 @@ the class.
 
 **[Open the live platform](https://mathplatform.app/stereometry/)**
 
-The product interface is in Russian. Repository documentation and source code are in
-English.
+The interface, built-in help, problem library, and solutions are available in Russian and
+English. The web version opens in Russian in all fifteen former Soviet republics, or when
+Russian is among the browser’s preferred languages; otherwise it opens in English. Use the
+language switch (**Русский** / **English**) in the top bar to remember your preference.
+Switching language reopens the saved lesson; temporary annotations and revealed solution
+steps reset. Your own names and problem statements stay as written. Offline, automatic
+selection uses the browser’s language preferences. Repository documentation and source code
+are in English.
 
 ![Opening a library task and revealing its exact step-by-step solution](docs/assets/readme-demo.gif)
 
@@ -28,7 +34,7 @@ English.
    objects they name.
 4. **Choose the target.** The solver reads structured task fields rather than trying to
    infer mathematics from prose.
-5. **Choose an explanation.** Select «Метод решения». Available methods provide a complete
+5. **Choose an explanation.** Select **Solution method**. Available methods provide a complete
    derivation for the current data; an unavailable method explains the missing support.
 6. **Present the solution.** Reveal the exact answer and the annotated derivation one
    step at a time. Worked formulas include substitutions so the class can check each
@@ -48,13 +54,13 @@ along the edge of a dihedral angle, face on to a triangle.
 - **One construction in three views.** The spatial scene, drawn in perspective or in the
   parallel projection textbooks use, net, and orthographic
   projection share the same mathematical objects and keep selection, constructions,
-  labels, and solution cues coherent. «Вынести на плоскость» stands the orthographic
+  labels, and solution cues coherent. **Show in a plane** stands the orthographic
   drawing on a step's own plane beside the figure, with the step's triangle or angle in
   true shape, lettered and marked.
-- **A separate page for schematic, textbook-style drawings.** The «Набросок» (Sketch)
+- **A separate page for schematic, textbook-style drawings.** The **Sketch**
   view is a flat, non-rotating page for the loose points, hidden-behind-a-plane lines, and
   angle marks a textbook uses to illustrate a problem. It can stand beside the 3D figure —
-  the same «фигура рядом» toggle the net and the projection already use — so a schematic
+  the same **figure alongside** toggle the net and the projection already use — so a schematic
   can be drawn while looking at the solid it describes. It is deliberately outside the
   exact model: no convex hull, no solver, no coordinate export — see
   [Deliberate limits](#deliberate-limits).
@@ -63,29 +69,29 @@ along the edge of a dihedral angle, face on to a triangle.
 - **Answers appear deliberately.** Computed measurements, solution steps, and the final
   answer remain hidden until the teacher reveals them. Task-specific conclusions, such as
   the shape of a section or a zero distance, appear inside the revealed steps; method
-  limitations remain visible before disclosure. Once the answer is shown, «Следить за
-  ответом» keeps it on the board and recomputes it exactly while the teacher moves a point
+  limitations remain visible before disclosure. Once the answer is shown, **Update answer as
+  you edit** keeps it on the board and recomputes it exactly while the teacher moves a point
   or types a dimension; any other change of the task hides it again.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
-  while view navigation, drawings, method selection, solution steps, and answer reveal remain available.
-  Entering presentation prepares a reopened lesson from its saved data; its answer and
-  steps remain hidden until requested. The construction drawer keeps a read-only object
-  catalogue available; measurements open only when the teacher asks for them. With «Шаг в
-  два касания» a step opens its question first — title and cues — and its computation on
-  the next press.
-- **Explain directly over the scene.** «Пометки» opens temporary pencil strokes, a translucent
-  marker and text over the live figure. Notes stay fixed to the screen while the teacher
-  returns to «К фигуре», changes the camera or builds another object. «Скрыть пометки» and
-  «Показать пометки» keep the same notes and history; «Очистить» is reversible. Notes are temporary:
-  they are not saved, exported, shared or restored after a reload or another task. For a
-  drawing that belongs to the lesson, use «Набросок».
-- **The drawing can be sized for the back row.** «Оформление ▾» → «Подписи» → «Размер»
-  offers «обычный», «крупнее» and «крупно», with readable labels from the default size.
+  while view navigation, drawings, method selection, solution steps, and answer reveal
+  remain available. Entering presentation prepares a reopened lesson from its saved data;
+  its answer and steps remain hidden until requested. The construction drawer keeps a
+  read-only object catalogue available; measurements open only when the teacher asks for
+  them. With **Reveal steps in two taps** a step opens its question first — title and cues —
+  and its computation on the next press.
+- **Explain directly over the scene.** **Annotations** opens temporary pencil strokes, a
+  translucent marker and text over the live figure. Notes stay fixed to the screen while the
+  teacher returns to **Back to figure**, changes the camera or builds another object. **Hide
+  annotations** and **Show annotations** keep the same notes and history; **Clear** is
+  reversible. Notes are temporary: they are not saved, exported, shared or restored after a
+  reload or another task. For a drawing that belongs to the lesson, use **Sketch**.
+- **The drawing can be sized for the back row.** **Appearance ▾** → **Labels** → **Size**
+  offers **normal**, **larger** and **large**, with readable labels from the default size.
   A step enlarges the whole readable drawing —
   vertex names, point markers, line widths and arrowheads — on the spatial scene, the net
   and the orthographic drawing alike. It is saved with the lesson and is never applied on
   its own, so the class sees the drawing the teacher prepared.
-- **A dark theme for work at the computer.** «Оформление ▾» → «Тема» switches the whole
+- **A dark theme for work at the computer.** **Appearance ▾** → **Theme** switches the whole
   interface and every drawing at once. The platform opens light, the theme that holds its
   contrast on a projector; the choice is remembered on this browser and is not part of the
   saved lesson.
@@ -95,7 +101,7 @@ along the edge of a dihedral angle, face on to a triangle.
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
 - **The first drawing comes with practical guidance.** Start from the welcome or open
-  «Справка» → «Первый чертёж» to practise constructions, build a section by the trace
+  **Help** → **First drawing** to practise constructions, build a section by the trace
   method, compare views, and solve a library task. Guidance highlights the next action
   on the real workspace. Practice preserves your ordinary lesson and undo history;
   it can be resumed during the same page session but disappears on reload.
@@ -122,13 +128,14 @@ along the edge of a dihedral angle, face on to a triangle.
   them, the height and the point the top vertex projects to;
 - manually entered closed convex polyhedra;
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
-- a polyhedron on chosen points — «многогранник с вершинами в центрах граней куба»: select a
-  point, press «Построить многогранник на точках…», point at the others and press «Готово»
-  (four at least; Ctrl/Cmd + click gathers them directly too). It is stored as its points and
-  redrawn from their coordinates, listed with the other constructions, and can be coloured,
-  thickened, hidden and deleted; points that span no body — one plane, a point inside — are
-  refused with the reason. It is not a second figure: it is never cut, unfolded or given
-  points on its surface, but its kind, volume and surface area can be found;
+- a polyhedron on chosen points — “polyhedron with vertices at the centres of the faces of a
+  cube”: select a point, press **Construct a polyhedron on selected points…**, point at the
+  others and press **Done** (four at least; Ctrl/Cmd + click gathers them directly too). It
+  is stored as its points and redrawn from their coordinates, listed with the other
+  constructions, and can be coloured, thickened, hidden and deleted; points that span no
+  body — one plane, a point inside — are refused with the reason. It is not a second figure:
+  it is never cut, unfolded or given points on its surface, but its kind, volume and surface
+  area can be found;
 - dependent points on segments, faces, circles, and round-solid surfaces;
 - face-circle tangency points, radii, diametrically opposite points, and exact
   intersections with a line named by pointing at it; click a circle to place a point or an
@@ -136,8 +143,9 @@ along the edge of a dihedral angle, face on to a triangle.
   point along its circle;
 - **a construction that needs a second object is offered on the first one.** Select a
   point, a line, a face or a circle and its properties list what can be built with another
-  object — «Построить точку пересечения с другой прямой…», «Построить сечение через эту
-  прямую и точку…», «Построить проекцию на плоскость грани…». Press it and the platform
+  object — **Construct the intersection point with another line…**, **Construct a section
+  through this line and a point…**, **Construct a projection onto the face plane**. Press it
+  and the platform
   asks for what is still missing: point at it on the figure, on the net or on the
   orthographic drawing, and the construction appears as one undoable step. What it built is
   then the chosen object — the new section, the new point — so its own actions are already
@@ -148,79 +156,81 @@ along the edge of a dihedral angle, face on to a triangle.
 - segments, vectors, perpendiculars, projections, symmetries, face circles, and exact
   plane sections;
 - a plane section as an object of the scene, not only as a step of a solution: select a
-  point, press «Построить сечение по трём точкам…» and name the other two on the drawing —
-  or choose the same three points by name in «+ Добавить объект» → «Сечение» — and the
-  polygon appears on the figure, on the orthographic drawing, and as chords across the
-  unfolded net. What is stored is the cutting plane, so the section is rebuilt whenever
+  point, press **Construct a section through three points…** and name the other two on the
+  drawing — or choose the same three points by name in **+ Add an object** → **Section** —
+  and the polygon appears on the figure, on the orthographic drawing, and as chords across
+  the unfolded net. What is stored is the cutting plane, so the section is rebuilt whenever
   the figure changes instead of freezing into a stale outline. A press anywhere inside the
   drawn polygon selects it — the cut is drawn over the face it crosses, so that is what the
   press names, while the face stays available outside the cut. It can be coloured,
-  thickened, hidden and deleted like any other construction, and its area is shown only
-  when you ask for it. A plane that misses the figure, or touches it at a single vertex or
-  along one edge, says so instead of drawing something plausible. The shading survives
-  «Заливка поверхностей» being switched off — a wireframe figure with a shaded section is
-  how a textbook draws it. «Параллельный перенос» in its properties moves the cutting plane
-  across the whole figure, with a slider or step by step, in presentation too — the cube's
-  cut BDA₁ becomes a hexagon and a triangle again in front of the class — and «Вернуть»
-  puts it back on its three points;
-- one press, «Построить вершины и стороны», gives that section its letters: every corner
+  thickened, hidden and deleted like any other construction, and its area is shown only when
+  you ask for it. A plane that misses the figure, or touches it at a single vertex or along
+  one edge, says so instead of drawing something plausible. The shading survives **Fill
+  surfaces** being switched off — a wireframe figure with a shaded section is how a textbook
+  draws it. **Translation** in its properties moves the cutting plane across the whole
+  figure, with a slider or step by step, in presentation too — the cube's cut BDA₁ becomes a
+  hexagon and a triangle again in front of the class — and **Reset** puts it back on its
+  three points;
+- one press, **Construct vertices and sides**, gives that section its letters: every corner
   becomes a named point — a vertex of the figure where it is one, and never a second point
   on top of it — and every side an ordinary segment, in a single undoable step. A side that
   runs along an edge of the figure is named rather than drawn twice, and once the sides
   exist the section stops drawing its own line over them. Those sides still belong to the
   section: they are drawn in its colour and thickness and follow it when either changes, and
-  a side you press on offers «Перейти к сечению MNK» to take you back to the whole. Change
-  the figure or move the plane and «Перестроить вершины и стороны» appears: it clears what
+  a side you press on offers **Go to section MNK** to take you back to the whole. Change
+  the figure or move the plane and **Rebuild vertices and sides** appears: it clears what
   the old shape left behind and builds the corners the new one has;
-- a round solid is cut by the same object: its inspector offers «Построить осевое сечение»
-  and «Построить поперечное сечение», and the «Сечение» form's «Что сечём» takes any solid
+- a round solid is cut by the same object: its inspector offers **Construct axial section**
+  and **Construct transverse section**, and the **Section** form's **Solid to cut** takes any solid
   for a plane named through three points. The cut of a cylinder or a cone across the axis is
   a circle, an axial one is a rectangle or a triangle, and every plane of a sphere is a
   circle; an oblique cut of a cylinder or a cone is an ellipse, a parabola or a hyperbola,
   and the platform says so instead of drawing a plausible curve. A circular cut is measured
-  by πr², carries «Построить центр» in place of vertices, and unrolls onto the net as a
+  by πr², carries **Construct center** in place of vertices, and unrolls onto the net as a
   straight line across a cylinder's sheet or an arc on a cone's;
-- a section can also be built through a line and a point — «через ребро AB и точку M» — or
-  through two parallel lines, started from either of them («Построить сечение через эту
-  прямую и точку…», «Построить сечение через эту точку и прямую…»); and from the task:
-  while «Сечение плоскостью» has its three points, «Построить сечение на чертеже» puts the
-  cut on the drawing, and a section's own «Найти площадь этого сечения» fills the task the
-  other way round. The two know each other afterwards: the section's properties name the
-  field that asks about it, and pointing at that field in the statement lights the cut on
-  the drawing. Building a section from a task uses that task's selected body;
+- a section can also be built through a line and a point — “through edge AB and point M” —
+  or through two parallel lines, started from either of them (**Construct a section through
+  this line and a point…**, **Construct a section through this point and a line…**); and
+  from the task: while **Plane section** has its three points, **Construct a section in the
+  drawing** puts the cut on the drawing, and a section's own **Find the area of this
+  section** fills the task the other way round. The two know each other afterwards: the
+  section's properties name the field that asks about it, and pointing at that field in the
+  statement lights the cut on the drawing. Building a section from a task uses that task's
+  selected body;
 - a section can also be given by parallelism: through a point parallel to a line or to two
   lines, through a line parallel to a skew line, or through a point parallel to a face or to
-  another section — «Построить сечение через эту точку параллельно прямой…» and its
+  another section — **Construct a section through this point parallel to a line…** and its
   neighbours on a point, a line, a face or a section. For two skew lines one press,
-  «Построить пару параллельных сечений…», builds both planes at once;
+  **Construct a pair of parallel sections through this line and a skew line…**, builds both
+  planes at once;
 - any line can be continued past both ends as a dashed straight line, and points can be
   placed on that continuation — the first move of the school trace method. The dashes are
   drawn, and take a press, both on the figure and on the orthographic drawing; the net
   develops a surface, which a continued line leaves, and does not draw them. A polyhedron's
   own edge is continued the same way, and can carry an arrow to be read as a vector: select
-  it and use «Продолжить прямую» or the «Вектор» switch in its properties. The edge stays
+  it and use **Extend the line** or the **Vector** switch in its properties. The edge stays
   the figure's edge — it is still not something that can be hidden or deleted — and its name
-  follows what is drawn: «ребро AB», «прямая AB», «вектор A → B». A point left standing
+  follows what is drawn: “edge AB”, “line AB”, “vector A → B”. A point left standing
   beyond the ends of a line that is no longer continued is said so in its properties,
   rather than quietly hanging on the drawing with nothing leading to it;
-- the point where two lines meet, built without aiming at it: select one line — an edge or
-  a drawn segment — press «Построить точку пересечения с другой прямой…» and point at the
-  second one. When they meet only beyond what is drawn, one press continues both lines and
-  builds the point, as a single undoable step («Продолжить прямые и построить точку
-  пересечения»). Lines that cannot meet say why instead of producing a plausible point,
-  and lines that meet where a point already stands — two edges at their shared vertex, say
-  — name that point instead of dropping a second one on it. A click near a crossing snaps
-  to it as before, and now does so on the figure's own edges and on their dashed
-  continuations too; a line taken off the drawing takes its crossings off with it;
+- the point where two lines meet, built without aiming at it: select one line — an edge or a
+  drawn segment — press **Construct the intersection point with another line…** and point at
+  the second one. When they meet only beyond what is drawn, one press continues both lines
+  and builds the point, as a single undoable step (**Extend lines and construct the
+  intersection point**). Lines that cannot meet say why instead of producing a plausible
+  point, and lines that meet where a point already stands — two edges at their shared
+  vertex, say — name that point instead of dropping a second one on it. A click near a
+  crossing snaps to it as before, and now does so on the figure's own edges and on their
+  dashed continuations too; a line taken off the drawing takes its crossings off with it;
 - a colour for a face of the figure: select it and pick from the same palette an edge or a
   segment uses. The colour shows on the figure, on the orthographic drawing and on the net,
-  so «вот эта грань» can be pointed at without a laser pointer. It is presentation, not a
-  construction — the face still comes from the hull — and it goes away with «Заливка
-  поверхностей», because an unfilled face has no surface left to colour (a section's own
+  so “this face” can be pointed at without a laser pointer. It is presentation, not a
+  construction — the face still comes from the hull — and it goes away with **Fill
+  surfaces**, because an unfilled face has no surface left to colour (a section's own
   shading stays, being the teacher's mark rather than a claim about opacity);
 - animated unfolding for polyhedra and cones, plus orthographic drawings and exact
   length labels;
-- a flat «Набросок» (Sketch) page for schematic, textbook-style illustrations: points,
+- a flat **Sketch** page for schematic, textbook-style illustrations: points,
   segments/rays/lines/vectors, circles and foreshortened ellipses, angle and equality
   marks, a freehand "cloud" for an unspecified plane, filled or hatched areas, free text,
   and a single accent colour to pick out what is being talked about, with select/drag/
@@ -245,10 +255,11 @@ along the edge of a dihedral angle, face on to a triangle.
 - plane equations;
 - triangle areas and tetrahedron volumes;
 - the kind of a convex polyhedron — the figure or one built on chosen points — the name
-  a school gives it («правильный октаэдр», «прямая треугольная призма»), argued from the exact
+  a school gives it (“regular octahedron”, “right triangular prism”), argued from the exact
   coordinates of its vertices;
-- the kind of a section polygon — «равнобедренная трапеция», «правильный шестиугольник» — argued from
-  the exact coordinates of its corners;
+- the kind of a section polygon — “isosceles trapezoid”, “regular hexagon” — argued from
+  exact coordinates, or a geometric proof for supported squares, rectangles, equilateral
+  triangles and regular hexagons;
 - plane sections and their areas, with point and edge contacts identified separately and assigned zero planar area;
 - construction tasks: a section, a pair of parallel sections through two skew lines, a line through
   a point parallel to a line, the projection of a point along a line — answered by the construction itself, which the teacher can then put on the drawing;
@@ -256,7 +267,7 @@ along the edge of a dihedral angle, face on to a triangle.
   built on chosen points — and of cylinders, cones, and spheres.
 
 The built-in task library provides original training tasks covering school geometry and
-computational components of Unified State Exam problems. Search and filters help choose a
+computational components of advanced exam-style problems. Search and filters help choose a
 figure, topic, learning level and supported solution method. Previewing a task leaves the
 working lesson intact and keeps the answer hidden.
 
@@ -265,7 +276,9 @@ regular prisms and pyramids and the regular tetrahedron and octahedron (general 
 solved by coordinates, and their sections also by the trace method; three similarity tasks on them
 also have a geometric explanation); the trace method builds a
 section face by face, continuing edges to the trace of the cutting plane, where the pure
-construction reaches every face; volume explanations compute an independent volume before
+construction reaches every face, then uses coordinates for area and polygon classification.
+A regular octahedron’s geometric volume proof decomposes it into two equal square pyramids;
+volume explanations for distances compute an independent volume before
 changing the base. The coordinate and vector method supports
 broader exact inputs, including the volume and surface area of arbitrary supported convex
 polyhedra. Round-body tasks use school formulas and derive dimensions from the supplied
@@ -293,7 +306,7 @@ system.
 - Some oblique sections of round solids lie outside the current exact domain.
 - Unsupported operations stop with an explanation instead of returning a plausible but
   mathematically false picture or answer.
-- The «Набросок» page is illustration, not mathematics. Its points sit at plain screen
+- The **Sketch** page is illustration, not mathematics. Its points sit at plain screen
   coordinates, not the exact rationals and radicals the rest of the model uses, and its
   objects never pass through a convex hull or algebra of any kind; they never enter a
   solver, never appear in the statement's "pick on the drawing," and are never exported
@@ -322,7 +335,7 @@ When cloud support is enabled, signing in adds synchronization across devices an
 links to immutable lesson snapshots. A shared lesson is a copy: recipients cannot modify
 the teacher's working document.
 
-An open hosted page checks for new builds and offers «Перезагрузить страницу» or «Позже».
+An open hosted page checks for new builds and offers **Reload the page** or **Later**.
 Reload becomes available once the current draft is saved on the device. Lesson content
 survives; temporary drawing notes and solution reveal progress reset. A postponed build
 stays quiet for that page session. Standalone files do not check for updates.
@@ -330,15 +343,15 @@ stays quiet for that page session. Standalone files do not check for updates.
 Use Save to name a scene the first time and update it on subsequent saves. Save a copy
 creates a separate scene. Autosave continues to protect the current draft.
 
-«Библиотека» brings together ready-made tasks, saved lessons, and your publications.
+**Library** brings together ready-made tasks, saved lessons, and your publications.
 
 - **Task book:** choose between ready-made exercises and teacher-published tasks, narrow
   them by task type, figure, solution method and level, read a preview, and then open an
   independent editable copy. Built-in tasks remain available offline. When an exercise has
-  a numeric dimension, its preview also offers «Другие числа»: it cycles through a fixed
+  a numeric dimension, its preview also offers **Different values**: it cycles through a fixed
   list of prepared variants with other numbers — same figure, same question, a checked
   answer for every method the task advertises — for a quick set of homework variants.
-  «Избранное» on a card
+  **Favorites** on a card
   or in its preview marks an exercise you teach from: marked tasks are starred, lead the
   list the next time it opens, and have a filter of their own beside the other filters.
   Without an account the marks stay on the device; signing in offers to carry them into the

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { getSolutionMethodSpec } from '../solve/methods';
 import { taskTarget, usesBodyFormulas } from '../solve/types';
 import type { SolutionMethod, TaskKind } from '../solve/types';
@@ -11,9 +12,9 @@ export type LibraryFigure =
   | 'tetrahedron' | 'general-tetrahedron' | 'octahedron' | 'coordinates' | 'round';
 export type LibraryCollection = NonNullable<LibraryTask['collection']>;
 export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
-  { id: 'foundation', label: 'Основы' },
-  { id: 'standard', label: 'Практика' },
-  { id: 'exam', label: 'Повышенный уровень' },
+  { id: 'foundation', label: tr("Основы") },
+  { id: 'standard', label: tr("Практика") },
+  { id: 'exam', label: tr("Повышенный уровень") },
 ];
 /**
  * The taskbook's collections, in the order the rail shows them. A task without a stored
@@ -21,28 +22,28 @@ export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
  * label — the label is chosen here, at display time).
  */
 export const LIBRARY_COLLECTIONS: { id: LibraryCollection; label: string; subtitle?: string; isNew?: boolean }[] = [
-  { id: 'core', label: 'Основной сборник' },
-  { id: 'supplement-1', label: 'Дополнение 1', subtitle: 'Параллельность в пространстве', isNew: true },
+  { id: 'core', label: tr("Основной сборник") },
+  { id: 'supplement-1', label: tr("Дополнение 1"), subtitle: tr("Параллельность в пространстве"), isNew: true },
 ];
 export const LIBRARY_METHODS: { id: LibraryMethodFilter; label: string }[] = [
   ...(['synthetic', 'traces', 'volume', 'coordinate'] as const).map((id) => ({ id, label: getSolutionMethodSpec(id).label })),
   { id: 'formula', label: getSolutionMethodSpec('coordinate', 'solid-volume', true).label },
 ];
 export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [
-  { id: 'cube', label: 'Куб' },
-  { id: 'box', label: 'Прямоугольный параллелепипед' },
-  { id: 'parallelepiped', label: 'Параллелепипед' },
-  { id: 'triangular-prism', label: 'Правильная треугольная призма' },
-  { id: 'polygonal-prism', label: 'Другие правильные призмы' },
-  { id: 'general-prism', label: 'Произвольная треугольная призма' },
-  { id: 'triangular-pyramid', label: 'Правильная треугольная пирамида' },
-  { id: 'polygonal-pyramid', label: 'Другие правильные пирамиды' },
-  { id: 'parallelogram-pyramid', label: 'Пирамида с параллелограммом в основании' },
-  { id: 'tetrahedron', label: 'Правильный тетраэдр' },
-  { id: 'general-tetrahedron', label: 'Произвольный тетраэдр' },
-  { id: 'octahedron', label: 'Октаэдр' },
-  { id: 'coordinates', label: 'Многогранник по координатам' },
-  { id: 'round', label: 'Круглые тела' },
+  { id: 'cube', label: tr("Куб") },
+  { id: 'box', label: tr("Прямоугольный параллелепипед") },
+  { id: 'parallelepiped', label: tr("Параллелепипед") },
+  { id: 'triangular-prism', label: tr("Правильная треугольная призма") },
+  { id: 'polygonal-prism', label: tr("Другие правильные призмы") },
+  { id: 'general-prism', label: tr("Произвольная треугольная призма") },
+  { id: 'triangular-pyramid', label: tr("Правильная треугольная пирамида") },
+  { id: 'polygonal-pyramid', label: tr("Другие правильные пирамиды") },
+  { id: 'parallelogram-pyramid', label: tr("Пирамида с параллелограммом в основании") },
+  { id: 'tetrahedron', label: tr("Правильный тетраэдр") },
+  { id: 'general-tetrahedron', label: tr("Произвольный тетраэдр") },
+  { id: 'octahedron', label: tr("Октаэдр") },
+  { id: 'coordinates', label: tr("Многогранник по координатам") },
+  { id: 'round', label: tr("Круглые тела") },
 ];
 /**
  * The filter family a task belongs to. Every template is listed on purpose: an id this

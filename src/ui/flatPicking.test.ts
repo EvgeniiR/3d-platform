@@ -64,7 +64,7 @@ describe('a press on a flat drawing names only what the waiting request can take
               if (!picked || wanted === null) continue;
               const operand = operandOf(picked.kind);
               // A point is the one object that takes the press whatever was asked for: it
-              // is visibly hit, and «нужна прямая» beside it is honest.
+              // is visibly hit, and “a line is required” beside it is honest.
               if (picked.kind === 'point') continue;
               expect(operand, `${reference.name} → ${picked.kind} при запросе ${wanted.join('+')}`)
                 .not.toBeNull();

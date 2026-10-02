@@ -1,5 +1,5 @@
 /**
- * «Другие числа»: deterministic dimension variants of a library task.
+ * “Different values”: deterministic dimension variants of a library task.
  *
  * A variant is the same figure template, the same points, extras and question — only the
  * template's own numeric parameters change. Nothing here is random: candidate values come
@@ -52,7 +52,7 @@ const CANDIDATE_VALUES: readonly string[] = [
   '4/3', '5/3', '7/3', '8/3', '10/3',
 ];
 
-/** «Вариант 2» … «Вариант 5»: enough for a homework sheet without an unreadable menu. */
+/** “Variant 2” … “Variant 5”: enough for a homework sheet without an unreadable menu. */
 const MAX_VARIANTS = 4;
 
 const cache = new Map<string, LibraryTask[]>();

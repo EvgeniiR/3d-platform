@@ -1,12 +1,13 @@
+import { decimalLabel } from '../i18n/numbers';
 /**
- * The «Набросок» page's coordinate grid: which step it is drawn at, and where its lines
+ * The “Sketch” page's coordinate grid: which step it is drawn at, and where its lines
  * fall in the frame currently on screen.
  *
  * It exists because the grid used to be a lie. The page painted a CSS background of
  * squares sized in *percentages of the element* — a decorative texture that neither
- * panned nor zoomed with the drawing — while «Привязка к сетке» rounded the placed point
+ * panned nor zoomed with the drawing — while “Snap to grid” rounded the placed point
  * to `COORD_STEP` of the sketch's own coordinates. The two had nothing to do with each
- * other, so a point promised to be «на сетке» landed visibly between the squares the
+ * other, so a point promised to be “on the grid” landed visibly between the squares the
  * teacher could see, and the toggle meant nothing they could check. The grid is now real
  * geometry drawn in the same coordinates as everything else on the page, and this module
  * is the single place that decides its step — the very number `resolveDrawSnap` rounds to
@@ -168,7 +169,7 @@ export function gridLines(frame: GridFrame, step: number): { verticals: GridLine
   };
 }
 
-/** The step as a teacher reads it: «0,5», «2» — a decimal comma, and no trailing zeros. */
+/** The grid step in the interface language, without trailing zeros. */
 export function gridStepLabel(step: number): string {
-  return String(Number(step.toFixed(4))).replace('.', ',');
+  return decimalLabel(String(Number(step.toFixed(4))));
 }

@@ -62,10 +62,36 @@ describe('round dimensions from authored coordinate givens', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it.each(['cylinder', 'cone', 'sphere'] as const)('states given %s dimensions directly across sizes and formulas', kind => {
+    for (const r of ['1', '2', '3/2']) for (const h of ['1', '5', '7/2']) {
+      const built = sceneFromTemplate(kind, { r, h });
+      if (!built.ok) throw new Error(built.error);
+      for (const task of ['solid-volume', 'solid-surface-area'] as const) {
+        const result = measure(built.scene, task);
+        const dimensions = result.steps.find(step => step.id === `solid-dimensions-${kind}`)!;
+        expect(dimensions.lines[0]).toMatch(/^r=[^^]+$/);
+        if (kind !== 'sphere') expect(dimensions.lines[1]).toMatch(/^h=[^^]+$/);
+        expect(result.steps.some(step => step.id.includes('coordinate-distance'))).toBe(false);
+        if (kind === 'cone' && task === 'solid-surface-area') {
+          expect(dimensions.lines[2]).toMatch(/^l\^2=r\^2\+h\^2=/);
+        }
+        if (task === 'solid-surface-area') {
+          const surface = result.steps.find(step => step.id === `solid-surface-${kind}`)!;
+          if (kind === 'sphere') {
+            expect(surface.title).toBe('Площадь сферы');
+            expect(surface.note).not.toMatch(/основан|боков/);
+            expect(surface.lines[0]).toBe('S=4\\pi r^2');
+          } else expect(surface.note).toContain('основания');
+        }
+      }
+    }
+  });
+
   it('keeps original radius and verified height concise and applies ordinary units and one scale', () => {
     const scene = template('cylinder');
     const native = measure(scene);
     expect(native.steps.map(step => step.id)).toEqual(['solid-dimensions-cylinder', 'solid-volume-cylinder']);
+    expect(native.steps[0].lines).toEqual(['r=2', 'h=5']);
     expect(native.steps[0].note).toContain('Радиус задан');
     expect(native.steps[0].note).toContain('Высота задана');
     const moved: Scene = { ...scene, points: scene.points.map(point => point.id === 'O1'

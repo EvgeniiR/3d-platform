@@ -1,15 +1,16 @@
+import { tr } from '../i18n/messages';
 /**
  * The planar ratio engine: a bounded school derivation of an affine ratio inside one plane —
  * a face, a diagonal section, a projection plane or a median plane.
  *
- * The question is the one a textbook answers with a «выносной чертёж»: in which ratio does a
+ * The question is the one a textbook answers with a “auxiliary drawing”: in which ratio does a
  * line of the plane cut a segment of it (`UK : KV`, K on the line), or what is the ratio of two
  * parallel segments. The answer is assembled from a closed list of lemmas (D-091), each one
  * step with its own face-on view (D-060):
  *
  * - L2 parallelogram: two pairs of parallel sides give equal opposite sides; and its converse,
  *   one pair of opposite sides equal and parallel makes the other pair parallel and equal;
- * - L3 Thales / «пирамида» (a midline when the ratio is 1 : 2) and L4 hourglass: two lines
+ * - L3 Thales / “pyramid” (a midline when the ratio is 1 : 2) and L4 hourglass: two lines
  *   through a point O cut by two parallels give similar triangles — by two angles when the
  *   parallel is known, or by two sides and the angle between them when `OA : OA′ = OB : OB′`
  *   is known, and then the parallel is what the similarity proves;
@@ -31,7 +32,7 @@
  * vertex, a point the statement divides a segment with, or a point a construction built on a
  * line — and it lies on a line only when that provenance says so: three points that happen to
  * be collinear in coordinates are not collinear for the argument. A parallel is a premise
- * (the caller's, with its reason), a construction («по построению»), the figure's definition
+ * (the caller's, with its reason), a construction (“by construction”), the figure's definition
  * (`parallelSegmentsReason`), or a carrier that is a parallelogram by definition. Lengths are
  * values in units of one parallel family — `BP = D₁C₁ = CD = 2·CM` — and units are equated
  * only by the figure's definition (equal parallel segments it states) or by a lemma.
@@ -60,14 +61,13 @@ export interface CarrierRef {
   points: Pt[];
   /**
    * Set when the carrier is a parallelogram by definition — a diagonal section of a prism —
-   * with the words that say why («BB₁ ∥ DD₁ и BB₁ = DD₁»). Its opposite sides are then
+   * with the words that say why (“BB₁ ∥ DD₁ and BB₁ = DD₁”). Its opposite sides are then
    * parallel and equal premises. A face of a template figure needs none: the figure's own
    * definition says that.
    */
   parallelogram?: string;
   /**
-   * A diagonal section of the figure's catalogue (`standardSections.ts`), the user term «диагональное
-   * сечение» wherever the trace method names it so too. Any other section is a plain «сечение».
+   * A diagonal section of the figure's catalogue (`standardSections.ts`), the user term “diagonal section” wherever the trace method names it so too. Any other section is a plain “section”.
    */
   diagonal?: true;
 }
@@ -115,7 +115,7 @@ export interface PlanarRatioInput {
   /** The bound on lemmas in one derivation; 4 unless a test asks otherwise. */
   maxLemmas?: number;
   /**
-   * Close a `parallel-segments` target the textbook's way (§8 пр. 5) when the last relation is
+   * Close a `parallel-segments` target the textbook's way (§8, example 5) when the last relation is
    * a sum along one line with the second segment as a part: the lengths are written as
    * multiples of x = first and y = second, and the sum is the linear equation solved for x : y.
    */
@@ -164,12 +164,12 @@ export type PlanarRatioResult =
 const MAX_LEMMAS = 4;
 /** At most this many derivations come back; they differ in the auxiliary line or continuation. */
 const MAX_DERIVATIONS = 3;
-const MISMATCH = 'Построение для отношения не совпало с точной геометрией.';
+const MISMATCH = tr("Построение для отношения не совпало с точной геометрией.");
 
 // ─────────────────────────────── the coefficient algebra ───────────────────────────────
 //
 // A length is `coef · unit`. Every operation on a coefficient goes through these few
-// functions. The unknown of §8 пр. 5 does not reach them: its equation `3x = y + x/2` is the
+// functions. The unknown of §8, example 5 does not reach them: its equation `3x = y + x/2` is the
 // sum L5 with the target's second segment as a part, and that sum is already a constant
 // relation (`CM = CT − MT`). The equation is how the closing writes it (`equationClosing`),
 // with every length a multiple of x = the first segment and y = the second.
@@ -812,8 +812,8 @@ export function carrierView(carrier: CarrierRef): StepView {
   const normal = carrierNormal(carrier)!, name = carrierName(carrier), corner = carrier.points[0].position;
   if (carrier.kind === 'face') return faceView(normal, name, corner);
   // «Диагональное сечение», as the trace method names it: a bare «сечение» is the cutting plane α.
-  const full = carrier.kind === 'section' ? `${carrier.diagonal ? 'диагональное сечение' : 'сечение'} ${name}` : `плоскость ${name}`;
-  return lookAcross(normal, `на плоскость ${name}`, corner, { full, short: name });
+  const full = carrier.kind === 'section' ? `${carrier.diagonal ? tr("диагональное сечение") : tr("сечение")} ${name}` : tr("плоскость {{0}}", [name]);
+  return lookAcross(normal, tr("на плоскость {{0}}", [name]), corner, { full, short: name });
 }
 
 /** A point of the carrier's plane lies inside its polygon or on its border. */
@@ -915,22 +915,22 @@ class Writer {
 
   whyWords(why: Why, first: Seg, second: Seg): string {
     const e = this.engine;
-    if (why.kind === 'construction') return 'по построению';
+    if (why.kind === 'construction') return tr("по построению");
     if (why.kind === 'premise') return why.text;
-    if (why.kind === 'carrier') return `${carrierName(why.carrier)} — параллелограмм`;
+    if (why.kind === 'carrier') return tr("{{0}} — параллелограмм", [carrierName(why.carrier)]);
     // The same pair of segments in the other order is the same claim: «DD₁ ∥ AA₁» after «AA₁ ∥ DD₁» says nothing new.
     const same = (segKey(why.first) === segKey(first) && segKey(why.second) === segKey(second))
       || (segKey(why.first) === segKey(second) && segKey(why.second) === segKey(first));
     return same ? why.text : `${e.segPlain(why.first)} ∥ ${e.segPlain(why.second)}: ${why.text}`;
   }
 
-  step(id: string): { step: SolutionStep; kind: StepKind } {
+  step(id: string): { step: SolutionStep; kind: StepKind; before?: SolutionStep } {
     const use = this.engine.uses.get(id)!;
     const config = use.config;
     return config.kind === 'similar' ? this.similarStep(use, config) : this.quadStep(use, config);
   }
 
-  private similarStep(use: Use, config: Similar): { step: SolutionStep; kind: StepKind } {
+  private similarStep(use: Use, config: Similar): { step: SolutionStep; kind: StepKind; before?: SolutionStep } {
     const e = this.engine;
     const flip = use.flipped === true, swap = use.firstPair === 1;
     let [a, b, a2, b2] = flip ? [config.a2, config.b2, config.a, config.b] : [config.a, config.b, config.a2, config.b2];
@@ -958,34 +958,46 @@ class Writer {
     const small = radSign(radSub(k, RAD_ONE)) < 0;
     const midline = !config.hourglass && (radEq(k, radDiv(RAD_ONE, radAdd(RAD_ONE, RAD_ONE))!) || radEq(k, radAdd(RAD_ONE, RAD_ONE)));
     const title = config.hourglass
-      ? `Песочные часы: треугольники ${tri1} и ${tri2}`
+      ? tr("Песочные часы: треугольники {{0}} и {{1}}", [tri1, tri2])
       : midline
-        ? `Средняя линия ${e.segPlain(small ? [a, b] : [a2, b2])} треугольника ${e.namePlain(small ? t2 : t1)}`
-        : `Подобие треугольников ${tri1} и ${tri2}`;
-    const angle = config.hourglass ? `вертикальные углы при ${e.namePlain([o])} равны` : `угол ${e.namePlain([o])} общий`;
+        ? tr("Средняя линия {{0}} треугольника {{1}}", [e.segPlain(small ? [a, b] : [a2, b2]), e.namePlain(small ? t2 : t1)])
+        : tr("Подобие треугольников {{0}} и {{1}}", [tri1, tri2]);
+    const angle = config.hourglass ? tr("вертикальные углы при {{0}} равны", [e.namePlain([o])]) : tr("угол {{0}} общий", [e.namePlain([o])]);
     let lines: string[];
     let note: string;
+    let arithmetic: string[];
     if (use.second) {
       // Two sides and the angle between them: the parallel is the conclusion, not a premise.
-      lines = [...premiseLines(use.premise!), ...premiseLines(use.second), ratioLine([0, 1]), similarTex, parallelTex];
+      arithmetic = [...premiseLines(use.premise!), ...premiseLines(use.second)];
+      lines = [ratioLine([0, 1]), similarTex, parallelTex];
       if (use.used.has(2)) lines.push(ratioLine([2]));
       const sidesPlain = `${e.segPlain(pairs[0][0])} : ${e.segPlain(pairs[0][1])} = ${e.segPlain(pairs[1][0])} : ${e.segPlain(pairs[1][1])}`;
-      note = `${sidesPlain}, а ${angle}, поэтому треугольники ${tri1} и ${tri2} подобны по двум сторонам и углу между ними; отсюда ${e.segPlain([a, b])} ∥ ${e.segPlain([a2, b2])}.`;
+      note = tr("{{0}}, а {{1}}, поэтому треугольники {{2}} и {{3}} подобны по двум сторонам и углу между ними; отсюда {{4}} ∥ {{5}}.", [sidesPlain, angle, tri1, tri2, e.segPlain([a, b]), e.segPlain([a2, b2])]);
     } else {
       const premise = use.premise!;
       const known = config.pairs.findIndex(([p, q]) => segKey(p) === segKey(premise.from) && segKey(q) === segKey(premise.to));
-      lines = [parallelTex, similarTex, ...premiseLines(premise), ratioLine([...use.used, known])];
-      const why = config.why ? this.whyWords(config.why, [a, b], [a2, b2]) : 'доказано выше';
+      arithmetic = premiseLines(premise);
+      lines = [parallelTex, similarTex, ratioLine([...use.used, known])];
+      const why = config.why ? this.whyWords(config.why, [a, b], [a2, b2]) : tr("доказано выше");
       const noteWith = (reason: string): string => (config.hourglass
-        ? `${e.segPlain([a, b])} ∥ ${e.segPlain([a2, b2])}${reason}, поэтому треугольники ${tri1} и ${tri2} подобны по двум углам, и ${e.segPlain(pairs[0][0])} : ${e.segPlain(pairs[0][1])} = ${e.segPlain([a, b])} : ${e.segPlain([a2, b2])}.`
-        : `Прямая ${e.segPlain(small ? [a, b] : [a2, b2])} параллельна стороне ${e.segPlain(small ? [a2, b2] : [a, b])}${reason}, поэтому отсекает от сторон угла ${e.namePlain([o])} пропорциональные отрезки${midline ? ' — вдвое меньшие: это средняя линия' : ''}.`);
+        ? tr("{{0}} ∥ {{1}}{{2}}, поэтому треугольники {{3}} и {{4}} подобны по двум углам, и {{5}} : {{6}} = {{7}} : {{8}}.", [e.segPlain([a, b]), e.segPlain([a2, b2]), reason, tri1, tri2, e.segPlain(pairs[0][0]), e.segPlain(pairs[0][1]), e.segPlain([a, b]), e.segPlain([a2, b2])])
+        : tr("Прямая {{0}} параллельна стороне {{1}}{{2}}, поэтому отсекает от сторон угла {{3}} пропорциональные отрезки{{4}}.", [e.segPlain(small ? [a, b] : [a2, b2]), e.segPlain(small ? [a2, b2] : [a, b]), reason, e.namePlain([o]), midline ? tr(" — вдвое меньшие: это средняя линия") : '']));
       note = fitNote(noteWith(` (${why})`), noteWith(''));
     }
     const cues: Cue[] = [
       ...sides(e, t1, 'a'), ...sides(e, t2, 'b'),
       { kind: 'point', at: e.pt(o).position, label: displayName(e.pt(o).name), color: 'result' },
     ];
-    return { kind: 'lemma', step: { id: `planar-${config.id}`, title, lines, note, cues, view: carrierView(config.carrier) } };
+    const view = carrierView(config.carrier);
+    const before: SolutionStep | undefined = arithmetic.length > 3 ? {
+      id: `planar-lengths-${config.id}`,
+      title: tr("Отрезки для подобия треугольников {{0}} и {{1}}", [tri1, tri2]),
+      lines: arithmetic,
+      note: tr("Выражаем длины нужных отрезков через уже известные равные отрезки и их части. На одной прямой складываем соседние отрезки или вычитаем часть из целого."),
+      cues: [{ kind: 'polygon', points: config.carrier.points.map((point) => point.position), color: 'aux' }, ...[use.premise!, ...(use.second ? [use.second] : [])].flatMap((path) => [path.from, path.to, ...path.hops.flatMap((hop) => [hop.edge.a, hop.edge.b])].map((seg) => segment(e, seg, 'a')))],
+      view,
+    } : undefined;
+    return { kind: 'lemma', before, step: { id: `planar-${config.id}`, title, lines: before ? lines : [...arithmetic, ...lines], note, cues, view, ...(before ? { dependsOn: [before.id] } : {}) } };
   }
 
   private quadStep(use: Use, config: Quad): { step: SolutionStep; kind: StepKind } {
@@ -1014,10 +1026,10 @@ class Writer {
       const lines = [...(premise.hops.length === 1 && premise.hops[0].edge.source.kind !== 'sum' ? [] : this.pathLines(premise)),
         `${parallelTex(sides2[known])},\\ ${given.tex}`, [parallelTex(sides2[other]), ...(found.tex ? [found.tex] : [])].join(',\\ ')];
       const [p, q] = sides2[other];
-      const conclusion = `${e.segPlain(p)} ∥ ${e.segPlain(q)}${found.plain ? ` и ${found.plain}` : ''}`;
-      const note = fitNote(`В четырёхугольнике ${name} стороны ${given.plain} и параллельны (${reason(known)}) — это параллелограмм, поэтому ${conclusion}.`,
-        `В четырёхугольнике ${name} две противоположные стороны равны и параллельны — это параллелограмм, поэтому ${conclusion}.`);
-      return { kind: 'lemma', step: { id, title: `Параллелограмм ${name}`, lines, note, cues, view } };
+      const conclusion = `${e.segPlain(p)} ∥ ${e.segPlain(q)}${found.plain ? tr(" и {{0}}", [found.plain]) : ''}`;
+      const note = fitNote(tr("В четырёхугольнике {{0}} стороны {{1}} и параллельны ({{2}}) — это параллелограмм, поэтому {{3}}.", [name, given.plain, reason(known), conclusion]),
+        tr("В четырёхугольнике {{0}} две противоположные стороны равны и параллельны — это параллелограмм, поэтому {{1}}.", [name, conclusion]));
+      return { kind: 'lemma', step: { id, title: tr("Параллелограмм {{0}}", [name]), lines, note, cues, view } };
     }
     // A carrier that is a parallelogram by definition is the quadrilateral itself: its own reason, said once.
     const own = config.whys.every((why) => why?.kind === 'carrier' && why.carrier.parallelogram && why.carrier.points.length === 4 && why.carrier.points.every((p) => config.corners.includes(p.id)));
@@ -1025,13 +1037,13 @@ class Writer {
     const sidesTex = `${parallelTex(sides2[0])},\\ ${parallelTex(sides2[1])}`;
     const shown = equal([...use.used].sort().map((index) => config.pairs[index]));
     if (config.kind === 'parallelogram') {
-      const note = fitNote(`Противоположные стороны ${name} попарно параллельны (${reasons}) — это параллелограмм, и ${shown.plain}.`, `Противоположные стороны ${name} попарно параллельны — это параллелограмм, и ${shown.plain}.`);
-      return { kind: 'lemma', step: { id, title: `Параллелограмм ${name}`, lines: [sidesTex, shown.tex], note, cues, view } };
+      const note = fitNote(tr("Противоположные стороны {{0}} попарно параллельны ({{1}}) — это параллелограмм, и {{2}}.", [name, reasons, shown.plain]), tr("Противоположные стороны {{0}} попарно параллельны — это параллелограмм, и {{1}}.", [name, shown.plain]));
+      return { kind: 'lemma', step: { id, title: tr("Параллелограмм {{0}}", [name]), lines: [sidesTex, shown.tex], note, cues, view } };
     }
     const o = config.o!;
     cues.push(segment(e, [c1, c3], 'b'), segment(e, [c2, c4], 'b'), { kind: 'point', at: e.pt(o).position, label: displayName(e.pt(o).name), color: 'result' });
-    const note = fitNote(`${name} — параллелограмм (${reasons}), а диагонали параллелограмма точкой пересечения делятся пополам.`, `${name} — параллелограмм, а диагонали параллелограмма точкой пересечения делятся пополам.`);
-    return { kind: 'lemma', step: { id, title: `Диагонали параллелограмма ${name}`, lines: [sidesTex, shown.tex], note, cues, view } };
+    const note = fitNote(tr("{{0}} — параллелограмм ({{1}}), а диагонали параллелограмма точкой пересечения делятся пополам.", [name, reasons]), tr("{{0}} — параллелограмм, а диагонали параллелограмма точкой пересечения делятся пополам.", [name]));
+    return { kind: 'lemma', step: { id, title: tr("Диагонали параллелограмма {{0}}", [name]), lines: [sidesTex, shown.tex], note, cues, view } };
   }
 }
 
@@ -1120,7 +1132,8 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
     }
   }
   for (const id of writer.order) {
-    const { step, kind } = writer.step(id);
+    const { step, kind, before } = writer.step(id);
+    if (before) { steps.push(before); shape.push('listing'); }
     steps.push(step);
     shape.push(kind);
   }
@@ -1213,11 +1226,11 @@ function continuationStep(engine: Engine, carrier: CarrierRef, point: Pt, how: E
   const nearest = [how.through[0], how.through[1]].reduce((best, candidate) => (radSign(radSub(vLenSq(vSub(candidate.position, point.position)), vLenSq(vSub(best.position, point.position)))) < 0 ? candidate : best));
   return {
     id: `planar-continuation-${line.join('-')}-${on.join('-')}`,
-    title: inside ? `Точка ${name} на прямой ${engine.segPlain(on)}` : `Точка ${name} на продолжении ${engine.segPlain(line)}`,
+    title: inside ? tr("Точка {{0}} на прямой {{1}}", [name, engine.segPlain(on)]) : tr("Точка {{0}} на продолжении {{1}}", [name, engine.segPlain(line)]),
     lines: [`${texPoint(point)}=${engine.segTex(line)}\\cap ${engine.segTex(on)}`],
     note: inside
-      ? `Прямая ${engine.segPlain(line)} пересекает прямую ${engine.segPlain(on)} в точке ${name}.`
-      : `Продолжим прямую ${engine.segPlain(line)} до пересечения с прямой ${engine.segPlain(on)} в точке ${name}.`,
+      ? tr("Прямая {{0}} пересекает прямую {{1}} в точке {{2}}.", [engine.segPlain(line), engine.segPlain(on), name])
+      : tr("Продолжим прямую {{0}} до пересечения с прямой {{1}} в точке {{2}}.", [engine.segPlain(line), engine.segPlain(on), name]),
     cues: [
       carrierCue(carrier),
       { kind: 'segment', from: nearest.position, to: point.position, color: 'result', dashed: true },
@@ -1238,12 +1251,12 @@ function auxLineStep(engine: Engine, writer: Writer, carrier: CarrierRef, points
     return { point, on: [on[0].id, on[1].id] as Seg };
   });
   const qPlain = engine.segPlain(q), alongPlain = engine.segPlain(along);
-  const cutsPlain = cuts.map(({ point, on }) => `с прямой ${engine.segPlain(on)} — в точке ${displayName(point.name)}`).join(', ');
+  const cutsPlain = cuts.map(({ point, on }) => tr("с прямой {{0}} — в точке {{1}}", [engine.segPlain(on), displayName(point.name)])).join(', ');
   return {
     id: `planar-aux-${through}-${along.join('-')}`,
-    title: `Вспомогательная прямая ${qPlain} ∥ ${alongPlain}`,
+    title: tr("Вспомогательная прямая {{0}} ∥ {{1}}", [qPlain, alongPlain]),
     lines: [[`${engine.segTex(q)}\\parallel ${engine.segTex(along)}`, ...cuts.map(({ point, on }) => `${texPoint(point)}\\in ${engine.segTex(on)}`)].join(',\\ ')],
-    note: fitNote(`Через ${displayName(how.through.name)} проводим прямую, параллельную ${alongPlain}: она пересекается ${cutsPlain}. Параллельные прямые дают пары подобных треугольников.`),
+    note: fitNote(tr("Через {{0}} проводим прямую, параллельную {{1}}: она пересекается {{2}}. Параллельные прямые дают пары подобных треугольников.", [displayName(how.through.name), alongPlain, cutsPlain])),
     cues: [
       carrierCue(carrier),
       ...points.map((point): Cue => ({ kind: 'segment', from: how.through.position, to: point.position, color: 'result', dashed: true })),
@@ -1259,9 +1272,9 @@ function auxLineStep(engine: Engine, writer: Writer, carrier: CarrierRef, points
 function missingFact(engine: Engine, first: Seg, second: Seg): string {
   const wanted = (pair: [Seg, Seg]) => (segKey(pair[0]) === segKey(first) && segKey(pair[1]) === segKey(second)) || (segKey(pair[0]) === segKey(second) && segKey(pair[1]) === segKey(first));
   const config = engine.similarConfigs().find((candidate) => candidate.pairs.some(wanted));
-  if (!config) return `нет пары параллельных прямых, которая дала бы подобные треугольники со сторонами ${engine.segPlain(first)} и ${engine.segPlain(second)}`;
+  if (!config) return tr("нет пары параллельных прямых, которая дала бы подобные треугольники со сторонами {{0}} и {{1}}", [engine.segPlain(first), engine.segPlain(second)]);
   const other = config.pairs.find((pair) => !wanted(pair))!;
-  return `неизвестно отношение ${engine.segPlain(other[0])} : ${engine.segPlain(other[1])}`;
+  return tr("неизвестно отношение {{0}} : {{1}}", [engine.segPlain(other[0]), engine.segPlain(other[1])]);
 }
 
 /**
@@ -1390,8 +1403,8 @@ export function planarRatio(input: PlanarRatioInput): PlanarRatioResult {
       ok: false,
       limited,
       error: limited
-        ? `Отношение ${names} не выводится подобием за ${max} шага в плоскости ${carrierName(input.carrier)}: ${base.missing}.`
-        : `Отношение ${names} не выводится подобием в плоскости ${carrierName(input.carrier)}: ${base.missing}.`,
+        ? tr("Отношение {{0}} не выводится подобием за {{1}} шага в плоскости {{2}}: {{3}}.", [names, max, carrierName(input.carrier), base.missing])
+        : tr("Отношение {{0}} не выводится подобием в плоскости {{1}}: {{2}}.", [names, carrierName(input.carrier), base.missing]),
     };
   }
   derivations.sort((a, b) => shapeCost(a.shape) - shapeCost(b.shape) || a.steps.length - b.steps.length);

@@ -7,12 +7,12 @@ import type { RouteCode } from '../solve/routes';
 import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 19 as const;
+export const DOCUMENT_VERSION = 20 as const;
 
 /**
- * На что смотрим в центральной колонке. Сколько панелей — отдельный вопрос, `withFigure`.
+ * What the central column shows. How many panels is a separate question, `withFigure`.
  *
- * `'sketch'` opens the flat, non-exact «Набросок» page (`Scene.sketch`). It honours
+ * `'sketch'` opens the flat, non-exact “Sketch” page (`Scene.sketch`). It honours
  * `withFigure` like the net and the projection do, with one difference of its own: it is
  * the view that also works in a document with no figure at all, and there the pairing is
  * not offered, because there would be nothing to put beside it (`pairAvailable` in
@@ -23,9 +23,9 @@ export type CenterView = 'figure' | 'net' | 'projection' | 'sketch';
 export type DocumentSource = 'new' | 'library' | 'import' | 'share' | 'user' | 'recovery';
 
 /**
- * How «Следующий шаг» opens a step of the solution.
+ * How “Next step” opens a step of the solution.
  *
- * `'full'` opens the whole step at once. `'question'` — «Шаг в два касания» — opens it in
+ * `'full'` opens the whole step at once. `'question'` — “Reveal steps in two taps” — opens it in
  * two presses: first its title and its cues on the drawing, so the class can say what to
  * compute, then its formulas and note.
  */
@@ -34,34 +34,47 @@ export type StepReveal = 'full' | 'question';
 /** The codes in the order the document accepts them. */
 export const STEP_REVEALS: readonly StepReveal[] = ['full', 'question'];
 
+export type StatementGenerator = { kind: 'scene' } | { kind: 'library'; taskId: string };
+
 export type StatementState =
   | {
       mode: 'plain';
-      /** Обычный авторский текст, который не синхронизируется со сценой. */
+      /** Ordinary authored text that is not synchronised with the scene. */
       text: string;
-      /** Менял ли учитель стартовый шаблон выбранного типа задачи. */
+      /** Whether the teacher changed the starting template of the chosen task type. */
       edited: boolean;
     }
   | {
       mode: 'scene';
-      /** Текст и предметные ссылки образуют одно редактируемое условие. */
+      /** Text and subject references form one editable statement. */
       nodes: StatementNode[];
-      /** Менял ли учитель стартовый шаблон выбранного типа задачи. */
+      /** The code that regenerates untouched product copy in the reader's language. */
+      generator?: StatementGenerator;
+      /** Whether the teacher changed the starting template of the chosen task type. */
       edited: boolean;
     };
+
+/** Generated copy persists as codes; authored copy persists exactly as entered. */
+export type StoredStatementState = StatementState | { mode: 'generated'; generator: StatementGenerator };
+
+export function storedStatement(statement: StatementState): StoredStatementState {
+  if (statement.mode === 'plain') return statement;
+  const { generator, ...authored } = statement;
+  return !statement.edited && generator ? { mode: 'generated', generator } : authored;
+}
 
 export type StatementReference =
   | { kind: 'figure' }
   | { kind: 'point'; pointId: string }
   | { kind: 'line'; a: string; b: string }
   | { kind: 'face'; refs: string[] }
-  /** Круглое тело сцены: цилиндр, конус или шар. */
+  /** A round body of the scene: a cylinder, a cone or a sphere. */
   | { kind: 'body'; bodyId: string }
   /** A polyhedron on chosen points: measured, never cut (D-001). */
   | { kind: 'polyhedron'; polyhedronId: string }
   /**
    * `clause` makes the reference stand for the whole sentence part of a `given: 'phrase'`
-   * choice («вершина A₁ проектируется в середину AB»), not for the option's accusative
+   * choice (“vertex A₁ is projected to the midpoint of AB”), not for the option's accusative
    * label alone; a reference saved without it keeps reading after its own words.
    */
   | { kind: 'parameter'; key: string; clause?: true }
@@ -93,18 +106,18 @@ export interface DocumentProvenance {
 }
 
 /**
- * Как учитель подготовил показ.
+ * How the teacher prepared the presentation.
  *
- * Сохраняется вместе с задачей, но задачей не является: отмена сюда не заходит,
- * решение от этого не устаревает. Граница проведена по намерению «продолжить урок»:
- * выбранный чертёж переживает ссылку и файл, а раскрытие ответа, наведение, открытые окна
- * и текущий жест — нет.
+ * It is saved together with the task but is not the task: undo does not reach here, and the
+ * solution does not go stale because of it. The boundary is drawn by the intent "continue the
+ * lesson": the chosen drawing survives a link and a file, while the reveal of the answer,
+ * hovering, open windows and the current gesture do not.
  */
 export interface PresentationState {
   centerView: CenterView;
-  /** Стоит ли объёмная фигура рядом с плоским чертежом. */
+  /** Whether the solid figure stands beside the flat drawing. */
   withFigure: boolean;
-  /** Относительно чего строится выносной чертёж; null — «первая грань фигуры». */
+  /** What the detached drawing is built relative to; null — "the first face of the figure". */
   projectionBase: ProjectionBase | null;
   flags: ViewportFlags;
   /**
@@ -116,7 +129,7 @@ export interface PresentationState {
    * to find. The switch stays, so a size can still be shown right where the line is.
    */
   sceneMeasures: boolean;
-  /** Подписи длин на плоских чертежах. */
+  /** Length labels on flat drawings. */
   netLengths: boolean;
   projectionLengths: boolean;
   projectionHeights: boolean;
@@ -157,12 +170,12 @@ export const DEFAULT_PRESENTATION: PresentationState = {
 };
 
 /**
- * Документ состоит из двух слоёв: математическая постановка и подготовка показа.
- * Камера, режим работы, раскрытие решения, наведение и открытые окна сюда не входят —
- * это состояние идущей работы, а не сохранённого урока.
+ * The document consists of two layers: the mathematical statement and the presentation setup.
+ * The camera, the working mode, the reveal of the solution, hovering and open windows are not
+ * part of it — they are the state of work in progress, not of a saved lesson.
  *
- * Формат языконезависим: коды вместо подписей (`scale.unit === 'cm'`,
- * `template.id === 'cube'`), пустое название вместо автоматического «Куб».
+ * The format is language-independent: codes instead of labels (`scale.unit === 'cm'`,
+ * `template.id === 'cube'`), an empty title instead of the automatic «Куб» (Cube).
  */
 export interface DocumentState {
   format: typeof DOCUMENT_FORMAT;
@@ -181,8 +194,8 @@ export interface DocumentState {
    */
   solutionRoute?: RouteCode;
   slots: Record<string, SlotValue>;
-  statement: StatementState;
-  /** Величина, в которой записаны все длины сцены. */
+  statement: StoredStatementState;
+  /** The quantity in which all the scene's lengths are written. */
   scale: MeasureScale;
   provenance: DocumentProvenance;
   figureEdited: boolean;
@@ -190,20 +203,20 @@ export interface DocumentState {
 }
 
 /**
- * Как сцена соотносится с облаком. Заполняется локальным слоем при чтении и в самом
- * документе не хранится — как и `incompatible`.
+ * How the scene relates to the cloud. Filled in by the local layer on read and not stored in
+ * the document itself — like `incompatible`.
  */
 export type SceneSyncState =
-  /** Облако не подключено: сцена живёт только в этом браузере. */
+  /** The cloud is not connected: the scene lives only in this browser. */
   | 'local'
-  /** Аккаунт есть, изменения ещё не отправлены. */
+  /** There is an account, the changes have not been sent yet. */
   | 'pending'
-  /** Отправлено в облако. */
+  /** Sent to the cloud. */
   | 'synced'
-  /** Отправить не удалось — будет повторено. */
+  /** Sending failed — it will be retried. */
   | 'failed';
 
-/** Одинаковая оболочка для IndexedDB, файла и облака. */
+/** One and the same envelope for IndexedDB, a file and the cloud. */
 export interface DocumentEnvelope {
   envelope: 'stereometry-envelope';
   version: 1;
@@ -212,16 +225,16 @@ export interface DocumentEnvelope {
   createdAt: string;
   updatedAt: string;
   source: DocumentSource;
-  /** Название, введённое человеком; пустое — значит показать `sceneDisplayTitle`. */
+  /** Authored title; an empty value is displayed through `documentDisplayTitle`. */
   title: string;
   payload: DocumentState;
   /**
-   * Содержимое записано в формате, который эта версия открыть не может. Проставляется
-   * при чтении и не хранится: такую запись нельзя открыть, но и терять её нельзя —
-   * она остаётся видимой и доступной для экспорта.
+   * The content is written in a format this version cannot open. Set on read and not stored:
+   * such a record cannot be opened, but it must not be lost either — it stays visible and
+   * available for export.
    */
   incompatible?: true;
-  /** Состояние синхронизации; проставляется локальным слоем при чтении. */
+  /** The synchronisation state; set by the local layer on read. */
   sync?: SceneSyncState;
 }
 
@@ -229,7 +242,7 @@ export function createDocumentId(): string {
   try {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   } catch {
-    // file:// и некоторые встроенные webview не дают randomUUID вне secure context.
+    // file:// and some embedded webviews do not provide randomUUID outside a secure context.
   }
   return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }

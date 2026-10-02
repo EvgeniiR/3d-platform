@@ -39,7 +39,7 @@ describe.each(THEMES)('text contrast — %s theme', (theme) => {
 
   it('what stands on a solid accent reads, at rest and under the pointer', () => {
     // A primary button, the chosen tool, the active segment. White on the dark theme's light
-    // accent was 2.7:1 — every «Решить» of the dark board.
+    // accent was 2.7:1 — every “Solve” of the dark board.
     expect(text(theme, '--on-accent', '--accent')).toBeGreaterThanOrEqual(4.5);
     expect(text(theme, '--on-accent', '--accent-hover')).toBeGreaterThanOrEqual(4.5);
   });

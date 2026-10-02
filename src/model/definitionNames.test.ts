@@ -1,9 +1,9 @@
 /**
  * A point's definition names a line the way the figure does.
  *
- * «Один объект — два имени» was closed for the lines themselves, and the sentence a point's
+ * “One object, two names” was closed for the lines themselves, and the sentence a point's
  * definition is written as was the row standing next to them: it read the order stored in the
- * definition, so «середина CA» stood one row away, in the very same list of «Все объекты»,
+ * definition, so “midpoint of CA” stood one row away, in the very same list of “All objects”,
  * from the segment that row above called AC. That is why the sweep over every ordered pair of
  * points lives beside the other surfaces rather than here — `surfaceNames` in
  * `src/app/segmentNames.test.ts` compares these sentences with the strip, the heading, the
@@ -27,7 +27,7 @@ import type { BodyRadius, PointDef, Scene } from './types';
 
 /**
  * A cube plus two constructed points whose names run against the order they were built in:
- * M is built first and K second, so «по порядку создания» and «по имени» disagree, and a
+ * M is built first and K second, so “by creation order” and “by name” disagree, and a
  * definition over the pair tells the two rules apart.
  */
 function figure(): Scene {
@@ -64,8 +64,7 @@ function pointPairs(scene: Scene): [string, string][] {
 
 describe('every definition names a line the same way', () => {
   /**
-   * The two basis edges a point on a face is measured along — «на грани ABCD: 1/3 по AB,
-   * 1/4 по AD» — are the one place a definition writes a line out of a traversal instead of
+   * The two basis edges a point on a face is measured along — “on face ABCD: 1/3 along AB, 1/4 along AD” — are the one place a definition writes a line out of a traversal instead of
    * out of a pair. They already agree, because the display traversal of a face starts at its
    * smallest name and both edges leaving it are therefore spelled the way the figure spells
    * them; this is what would say so if that ever stopped holding.
@@ -94,8 +93,8 @@ describe('every definition names a line the same way', () => {
 /**
  * A definition whose ends carry a direction still says where its point is.
  *
- * The line in a definition is written the way the figure names it — «на отрезке AC», never
- * «на отрезке CA» — because the row above it in the same catalogue calls that line AC. Two
+ * The line in a definition is written the way the figure names it — “on segment AC”, never
+ * “on segment CA” — because the row above it in the same catalogue calls that line AC. Two
  * definitions counted the direction of the pair instead of just naming it: a ratio is
  * measured from one end, and a point on a line is written as a vector equation along it. So
  * the sentence has to carry that end in words of its own, and here it is read back as
@@ -105,7 +104,7 @@ describe('every definition names a line the same way', () => {
 describe('a directed definition still says where its point is', () => {
   const at = (scene: Scene, id: string): number[] => {
     const position = resolveScene(scene).byId.get(id)?.position;
-    if (!position) throw new Error(`точка ${id} не вычислилась`);
+    if (!position) throw new Error(`point ${id} was not computed`);
     return [radToNumber(position.x), radToNumber(position.y), radToNumber(position.z)];
   };
 
@@ -118,7 +117,7 @@ describe('a directed definition still says where its point is', () => {
 
   const idOf = (scene: Scene, shown: string): string => {
     const point = scene.points.find((candidate) => pointName(scene, candidate.id) === shown);
-    if (!point) throw new Error(`в сцене нет точки ${shown}`);
+    if (!point) throw new Error(`the scene has no point ${shown}`);
     return point.id;
   };
 
@@ -359,7 +358,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
 });
 
 describe('a plane given by parallelism is spoken in its field style', () => {
-  it('names the construction inside every sentence that says «плоскостью»', () => {
+  it('names the construction inside every sentence that says “by the plane”', () => {
     const built = sceneFromTemplate('pyramid', { n: '3', a: '6', h: '4' });
     if (!built.ok) throw new Error(built.error);
     const idOf = (name: string) => built.scene.points.find((point) => point.name === name)?.id ?? name;

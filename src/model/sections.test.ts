@@ -38,7 +38,7 @@ function figureOf(scene: Scene) {
 
 /** The polygon branch, which every cut of the polyhedron has to be. */
 function polygonOf(geometry: SectionGeometry | null): SectionPolygonGeometry {
-  if (geometry?.kind !== 'polygon') throw new Error('сечение многогранника обязано быть многоугольником');
+  if (geometry?.kind !== 'polygon') throw new Error('the section of a polyhedron must be a polygon');
   return geometry;
 }
 
@@ -47,7 +47,7 @@ const against = (faces: readonly FigureFace[]): SectionTarget => ({ kind: 'polyh
 
 function positionOf(scene: Scene, id: string): V3 {
   const at = resolveScene(scene).byId.get(id)?.position;
-  if (!at) throw new Error(`точка ${id} не вычислена`);
+  if (!at) throw new Error(`point ${id} was not computed`);
   return at;
 }
 
@@ -89,11 +89,11 @@ function triples(ids: readonly string[], step: number): [string, string, string]
 
 describe('sections of the scene, over a sweep of cutting planes', () => {
   const figures: [string, Scene][] = [
-    ['куб', template('cube', { a: '4' })],
-    ['коробка', template('box', { a: '4', b: '3', c: '5' })],
-    ['правильная призма', template('prism', { n: '6', a: '2', h: '5' })],
-    ['правильная пирамида', template('pyramid', { n: '4', a: '4', h: '5' })],
-    ['тетраэдр', template('tetrahedron', { a: '4' })],
+    ['cube', template('cube', { a: '4' })],
+    ['box', template('box', { a: '4', b: '3', c: '5' })],
+    ['regular prism', template('prism', { n: '6', a: '2', h: '5' })],
+    ['regular pyramid', template('pyramid', { n: '4', a: '4', h: '5' })],
+    ['tetrahedron', template('tetrahedron', { a: '4' })],
   ];
 
   for (const [name, base] of figures) {
@@ -112,7 +112,7 @@ describe('sections of the scene, over a sweep of cutting planes', () => {
         const scene = withSection(withAnchors, plane);
         const [section] = resolveSections(scene, resolved, faces);
         if (section.geometry && section.geometry.kind !== 'polygon') {
-          throw new Error('сечение многогранника обязано быть многоугольником');
+          throw new Error('the section of a polyhedron must be a polygon');
         }
 
         const corners = plane.map((id) => resolved.byId.get(id)?.position as V3);
@@ -127,7 +127,7 @@ describe('sections of the scene, over a sweep of cutting planes', () => {
           continue;
         }
 
-        if (!oracle?.ok || oracle.section.kind !== 'polygon') throw new Error(`${plane}: оракул не дал многоугольника`);
+        if (!oracle?.ok || oracle.section.kind !== 'polygon') throw new Error(`${plane}: the oracle gave no polygon`);
         polygons += 1;
         // Same vertices in the same cyclic order — not merely the same set.
         expect(section.geometry.polygon.length).toBe(oracle.section.polygon.length);
@@ -335,17 +335,17 @@ describe('the polygon follows the figure, because only the plane is stored', () 
  */
 describe('round solids, over a sweep of cutting planes', () => {
   const bodies: [string, string, Record<string, string>][] = [
-    ['цилиндр', 'cylinder', { r: '3', h: '6' }],
-    ['конус', 'cone', { r: '3', h: '6' }],
-    ['шар', 'sphere', { r: '5' }],
+    ['cylinder', 'cylinder', { r: '3', h: '6' }],
+    ['cone', 'cone', { r: '3', h: '6' }],
+    ['sphere', 'sphere', { r: '5' }],
   ];
 
   /** Planes laid through three named points, covering every case the solver distinguishes. */
   const planes: [string, [string, string, string][]][] = [
-    ['перпендикулярно оси', [['p0', 'p1', 'p2'], ['q0', 'q1', 'q2'], ['s0', 's1', 's2']]],
-    ['осевая', [['a0', 'a1', 'a2'], ['b0', 'b1', 'b2']]],
-    ['наклонная', [['o0', 'o1', 'o2']]],
-    ['мимо тела', [['m0', 'm1', 'm2']]],
+    ['perpendicular to the axis', [['p0', 'p1', 'p2'], ['q0', 'q1', 'q2'], ['s0', 's1', 's2']]],
+    ['axial', [['a0', 'a1', 'a2'], ['b0', 'b1', 'b2']]],
+    ['oblique', [['o0', 'o1', 'o2']]],
+    ['missing the solid', [['m0', 'm1', 'm2']]],
   ];
 
   /** The anchors the planes above are named by, as ordinary points with coordinates. */
@@ -398,13 +398,13 @@ describe('round solids, over a sweep of cutting planes', () => {
           expect(section.geometry?.kind).toBe(oracle.section.kind);
 
           if (oracle.section.kind === 'circle') {
-            if (section.geometry?.kind !== 'circle') throw new Error('круг обязан быть кругом');
+            if (section.geometry?.kind !== 'circle') throw new Error('a disc must be a disc');
             expect(vEq(section.geometry.center, oracle.section.center)).toBe(true);
             expect(radToPlain(section.geometry.radiusSq)).toBe(radToPlain(oracle.section.radiusSq));
             return;
           }
 
-          if (section.geometry?.kind !== 'polygon') throw new Error('многоугольник обязан быть многоугольником');
+          if (section.geometry?.kind !== 'polygon') throw new Error('a polygon must be a polygon');
           const polygon = section.geometry.polygon;
           expect(polygon.length).toBe(oracle.section.polygon.length);
           for (const [at, corner] of polygon.entries()) {
@@ -441,8 +441,8 @@ describe('round solids, over a sweep of cutting planes', () => {
  */
 describe('sections given by parallelism, over a sweep', () => {
   const figures: [string, Scene][] = [
-    ['куб', template('cube', { a: '4' })],
-    ['правильная треугольная пирамида', template('pyramid', { n: '3', a: '6', h: '4' })],
+    ['cube', template('cube', { a: '4' })],
+    ['regular triangular pyramid', template('pyramid', { n: '3', a: '6', h: '4' })],
   ];
 
   /** Every `stride`-th item; deterministic, so a failure reproduces. */
@@ -468,7 +468,7 @@ describe('sections given by parallelism, over a sweep', () => {
       expect(section.error ?? section.contact?.text).toBeTruthy();
       return 'none';
     }
-    if (!oracle.ok || oracle.section.kind !== 'polygon') throw new Error(`${JSON.stringify(item.ref)}: оракул не дал многоугольника`);
+    if (!oracle.ok || oracle.section.kind !== 'polygon') throw new Error(`${JSON.stringify(item.ref)}: the oracle gave no polygon`);
     const polygon = polygonOf(section.geometry).polygon;
     expect(polygon.length).toBe(oracle.section.polygon.length);
     for (const [index, corner] of polygon.entries()) expect(vEq(corner, oracle.section.polygon[index])).toBe(true);
@@ -607,7 +607,7 @@ describe('a section given by parallelism', () => {
     const base = planeFromPoints(positionOf(scene, 'Q0'), positionOf(scene, 'Q1'), positionOf(scene, 'Q2')) as Plane;
     const oracle = solidSection(geometry as NonNullable<typeof geometry>, { point: positionOf(scene, 'P'), normal: base.normal });
     expect(oracle.ok).toBe(true);
-    if (!oracle.ok || oracle.section.kind !== 'circle' || section.geometry?.kind !== 'circle') throw new Error('круг обязан быть кругом');
+    if (!oracle.ok || oracle.section.kind !== 'circle' || section.geometry?.kind !== 'circle') throw new Error('a disc must be a disc');
     expect(radToPlain(section.geometry.radiusSq)).toBe(radToPlain(oracle.section.radiusSq));
     expect(vEq(section.geometry.center, oracle.section.center)).toBe(true);
   });

@@ -16,6 +16,7 @@ import { isEmail, normalizeEmail } from '../auth/email';
 import { consumeEmailToken, issueEmailToken } from '../auth/emailTokens';
 import { dummyPasswordHash, hashPassword, passwordProblem, verifyPassword } from '../auth/password';
 import { setPasswordLetter } from '../mail/letters';
+import { requestLocale } from '../requestLocale';
 import type { Letter } from '../mail/mailer';
 import {
   beginLogin,
@@ -43,36 +44,36 @@ import { ApiError, unauthenticated } from '../errors';
 import { passwordFormRateKey, sessionRateKey } from '../rateLimit';
 
 /**
- * Вход: пароль либо внешний провайдер (Google, Яндекс ID).
+ * Sign-in: a password or an external provider (Google, Yandex ID).
  *
- * Контракт: раздел «Аутентификация» в `docs/backend-api.md`. Здесь живёт только порядок
- * шагов; знание о конкретных провайдерах заперто в `auth/oauthProviders.ts`, работа с
- * cookie начатого входа — в `auth/loginState.ts`, аккаунт — в `auth/accounts.ts`.
+ * The contract: the "Authentication" section of `docs/backend-api.md`. Only the order of
+ * steps lives here; knowledge of the concrete providers is locked in `auth/oauthProviders.ts`,
+ * work with the cookies of a started sign-in is in `auth/loginState.ts`, the account is in `auth/accounts.ts`.
  *
- * Сквозное правило всего файла: **никакой промежуточный исход не создаёт сессию**.
- * Подделанный `state`, отказ в согласии, сбой обмена кода — всё это заканчивается
- * редиректом на страницу с пометкой исхода и снятием cookie начатого входа, и ни одна из
- * этих веток не оставляет за собой ни строки в базе.
+ * The cross-cutting rule of the whole file: **no intermediate outcome creates a session**.
+ * A forged `state`, a refusal of consent, a failure of the code exchange — all of these end
+ * with a redirect to a page marked with the outcome and with the cookies of the started
+ * sign-in cleared, and none of these branches leaves a single row in the database behind.
  */
-/** Маршруты под общим потолком: только те, где перебирают и где считается `scrypt`. */
+/** Routes under the common ceiling: only those where guessing happens and `scrypt` is computed. */
 const CEILING_PATHS = new Set(['/api/auth/send-link', '/api/auth/login', '/api/auth/reset']);
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
-  // Cookie помечаются `Secure`, если площадка работает по https. Локальная разработка идёт
-  // по http, и жёсткое `true` там просто выбросило бы cookie молча.
+  // Cookies are marked `Secure` if the platform runs over https. Local development goes over
+  // http, and a hard `true` there would simply make the cookie get dropped silently.
   const secureCookies = new URL(app.config.publicOrigin).protocol === 'https:';
 
-  // Пределы из таблицы «Лимиты и квоты» (ключи — в `server/rateLimit.ts`). Начало входа и
-  // возврат считаются по IP: сессии в этот момент ещё нет, а перебор `state` — это как раз
-  // попытка без сессии.
+  // Limits from the "Limits and quotas" table (keys are in `server/rateLimit.ts`). The start of sign-in and
+  // the return are counted by IP: there is no session at that moment yet, and guessing `state`
+  // is precisely an attempt without a session.
   const loginLimit = { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } };
   const sessionLimit = {
     config: { rateLimit: { max: 120, timeWindow: '1 minute', keyGenerator: sessionRateKey } },
   };
 
-  // Пределы для форм с паролем строже общих: здесь перебирают, а не работают. Считается по
-  // паре «адрес почты + сеть» (`passwordFormRateKey`), поэтому промахи одного учителя не
-  // закрывают вход всему кабинету, сидящему за общим NAT.
+  // Limits for the password forms are stricter than the general ones: guessing happens here,
+  // not work. Counted by the pair "email address + network" (`passwordFormRateKey`), so one
+  // teacher's misses do not lock out a whole classroom behind a shared NAT.
   const passwordLimit = {
     config: {
       rateLimit: { max: 10, timeWindow: '10 minutes', keyGenerator: passwordFormRateKey, hook: 'preHandler' as const },
@@ -80,24 +81,25 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   };
 
   /**
-   * Грубый потолок на всю область входа, поверх пределов отдельных маршрутов.
+   * A coarse ceiling over the whole sign-in area, on top of the limits of individual routes.
    *
-   * Считается по одному адресу запроса и нужен ровно там, где пер-аккаунтный предел по
-   * построению бессилен: подбор одного пароля по списку из тысячи чужих адресов даёт новый
-   * счётчик на каждый адрес. Он же прикрывает процессор — каждая попытка входа считает
-   * `scrypt` (десятки миллисекунд и 32 МиБ), в том числе для несуществующих адресов, так
-   * что без потолка один клиент без cookie занимает ядро и заставляет ждать всех.
+   * It is counted by one request address and is needed exactly where a per-account limit is
+   * powerless by construction: guessing one password against a list of a thousand other
+   * people's addresses gives a new counter for each address. It also protects the processor —
+   * every sign-in attempt computes `scrypt` (tens of milliseconds and 32 MiB), including for
+   * nonexistent addresses, so without a ceiling one client with no cookie occupies a core and
+   * makes everyone wait.
    *
-   * Значение выбрано так, чтобы кабинет за общим NAT его не встретил: шестьдесят обращений
-   * за десять минут — это десяток учителей, каждый с несколькими промахами.
+   * The value is chosen so that a classroom behind a shared NAT does not meet it: sixty requests
+   * in ten minutes is a dozen teachers, each with a few misses.
    *
-   * Считает только те три маршрута, где есть что перебирать и где тратится `scrypt`.
-   * Проверка входа и выход под него не попадают намеренно: `/me` клиент дёргает при каждом
-   * открытии страницы, и класс за общим NAT исчерпал бы такой счётчик за перемену — а
-   * `429` там означал бы для учителя «не удалось проверить вход» при живой сессии. У обоих
-   * есть свой предел по сессии, у возврата от провайдера — свой по адресу.
+   * It counts only those three routes where there is something to guess and where `scrypt` is
+   * spent. The sign-in check and sign-out deliberately fall outside it: the client calls `/me`
+   * on every page open, and a class behind a shared NAT would exhaust such a counter in a
+   * break — and a `429` there would mean "could not check the sign-in" to the teacher with a
+   * live session. Both have their own limit per session, the provider return has its own per address.
    *
-   * Стоит на `onRequest`, то есть до разбора тела: отказ не тратит ни байта на чтение.
+   * It stands on `onRequest`, that is before the body is parsed: a refusal spends not a byte on reading.
    */
   const ipCeiling = app.createRateLimit({
     max: 60,
@@ -105,60 +107,63 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     keyGenerator: (request) => `auth-ip:${request.ip}`,
   });
   app.addHook('onRequest', async (request) => {
-    // Сверяется подобранный маршрут, а не адрес из запроса. Роутер декодирует путь при
-    // подборе, а `request.url` остаётся сырым: `/api/auth/%6Cogin` доходит до обработчика
-    // `/login`, считает `scrypt` — и мимо набора строк проходит незамеченным. Замен на
-    // процентное кодирование бесконечно много, сравнивать текст адреса бессмысленно.
+    // The matched route is compared, not the address from the request. The router decodes the
+    // path when matching, while `request.url` stays raw: `/api/auth/%6Cogin` reaches the
+    // `/login` handler, computes `scrypt` — and slips past a set of strings unnoticed. There
+    // are infinitely many percent-encoding substitutions, comparing the address text is pointless.
     if (!CEILING_PATHS.has(request.routeOptions.url ?? '')) return;
     const verdict = await ipCeiling(request);
-    // Проверяется именно `isExceeded`: `isAllowed` у этой библиотеки отрицателен и когда
-    // предел далеко не выбран (в её собственных примерах условие тоже составное).
+    // Specifically `isExceeded` is checked: this library's `isAllowed` is negative even when the
+    // limit is far from used up (in its own examples the condition is compound too).
     if (!verdict.isAllowed && verdict.isExceeded) {
-      request.log.warn({ ip: request.ip }, 'превышен общий предел обращений к входу');
+      request.log.warn({ ip: request.ip }, 'overall limit on sign-in requests exceeded');
       throw new ApiError(429, 'rate-limited', 'Слишком много попыток входа. Попробуйте через несколько минут.');
     }
   });
 
   /**
-   * «Пришлите ссылку для входа» — одно действие и на заведение аккаунта, и на забытый
-   * пароль.
+   * "Send me a sign-in link" — one action both for creating an account and for a forgotten
+   * password.
    *
-   * Раздельных кнопок нет намеренно. На сервере эти случаи почти неразличимы: и там и там
-   * человек называет адрес и получает ссылку, по которой задаёт пароль. Заставлять его
-   * сначала решить, кто он здесь — новый или уже бывавший, — значит требовать ответа на
-   * вопрос, который площадке безразличен, и ошибаться в котором легко: учитель, забывший,
-   * что регистрировался год назад, нажал бы «завести аккаунт» и получил бы отказ.
+   * There are deliberately no separate buttons. On the server these cases are almost
+   * indistinguishable: in both a person names an address and receives a link by which they set
+   * a password. Making them first decide who they are here — new or already seen — means
+   * demanding an answer to a question the platform does not care about, and which is easy to
+   * get wrong: a teacher who forgot they registered a year ago would press "create an account"
+   * and get a refusal.
    *
-   * Ответ **одинаков** при любом состоянии адреса: `204` и молчание. Иначе форма
-   * превращается в способ узнать, есть ли у человека здесь аккаунт. Разница уходит в
-   * письмо, которое видит только владелец ящика: заведён аккаунт или восстанавливается.
+   * The response is **the same** for any state of the address: `204` and silence. Otherwise the
+   * form turns into a way to learn whether a person has an account here. The difference goes
+   * into the letter, which only the mailbox owner sees: an account is created or recovered.
    *
-   * Пароль здесь не принимается, и это главное решение всей подсистемы. Задай его тот, кто
-   * заполнил форму, — и переход настоящего владельца по ссылке **узаконивал** бы чужой
-   * пароль: сервер не отличает владельца адреса от указавшего чужой (D-065).
+   * A password is not accepted here, and this is the main decision of the whole subsystem. Were
+   * it set by whoever filled in the form, the real owner's following the link would
+   * **legitimize** someone else's password: the server does not tell the owner of an address
+   * from someone who named another's (D-065).
    */
   app.post<{ Body: { email?: unknown } }>('/send-link', passwordLimit, async (request, reply) => {
     const email = readEmail(request.body?.email);
     const account = await findByEmail(app.db, email);
 
-    // Неизвестный адрес — это заведение аккаунта; занятый, но неподтверждённый — не
-    // препятствие: прав на адрес у такой записи нет, и письмо просто уходит владельцу ящика.
+    // An unknown address is the creation of an account; a taken but unverified one is no
+    // obstacle: such a record has no rights to the address, and the letter simply goes to the mailbox owner.
     const userId = account?.id ?? await createPasswordAccount(app.db, email);
     if (userId !== null) {
       const token = await issueEmailToken(app.db, userId);
       const isNew = !account?.emailVerified;
-      await sendQuietly(app, setPasswordLetter(email, app.config.publicOrigin, token, isNew), request);
+      await sendQuietly(app, setPasswordLetter(email, app.config.publicOrigin, token, isNew, requestLocale(request)), request);
     }
     return reply.status(204).send();
   });
 
   /**
-   * Вход паролем.
+   * Password sign-in.
    *
-   * Все причины отказа сведены в один ответ: нет такого адреса, неверный пароль, пароль ещё
-   * не задан, адрес не подтверждён — снаружи это `401` с одним и тем же текстом. Различать
-   * их значит рассказывать подбирающему, по какому адресу продолжать. По той же причине
-   * сверка идёт даже тогда, когда сверять не с чем: иначе разницу выдало бы время ответа.
+   * All reasons for refusal are reduced to one response: no such address, a wrong password, a
+   * password not yet set, an unverified address — from outside it is a `401` with the same text.
+   * To tell them apart would tell the guesser which address to continue with. For the same
+   * reason the comparison runs even when there is nothing to compare with: otherwise the
+   * response time would give the difference away.
    */
   app.post<{ Body: { email?: unknown; password?: unknown } }>(
     '/login',
@@ -171,7 +176,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const stored = account?.passwordHash ?? await dummyPasswordHash();
       const matches = await verifyPassword(password, stored);
       if (!account || account.passwordHash === null || !matches || !account.emailVerified) {
-        request.log.info({ ip: request.ip }, 'вход паролем не удался');
+        request.log.info({ ip: request.ip }, 'password sign-in failed');
         throw new ApiError(401, 'bad-credentials', 'Неверный адрес или пароль.');
       }
 
@@ -181,19 +186,19 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   );
 
   /**
-   * Пароль по ссылке из письма — он же вход и подтверждение адреса.
+   * A password by the link from the letter — it is both sign-in and address confirmation.
    *
-   * Забирает адрес у того, кто владения не доказал: его пароль и привязанные записи
-   * провайдеров исчезают. Гасит **все** сессии аккаунта, а не только чужие: пароль
-   * восстанавливают как раз тогда, когда в аккаунт кто-то вошёл, и оставить его сессию
-   * живой значит не сделать ничего.
+   * It takes the address from whoever did not prove ownership: their password and linked
+   * provider records disappear. It kills **all** sessions of the account, not only the foreign
+   * ones: a password is recovered exactly when someone has got into the account, and leaving
+   * their session alive means doing nothing.
    */
   app.post<{ Body: { token?: unknown; password?: unknown } }>(
     '/reset',
     passwordLimit,
     async (request, reply) => {
       const token = typeof request.body?.token === 'string' ? request.body.token : '';
-      // Стойкость проверяется до гашения токена: неудачная попытка не сжигает ссылку.
+      // Strength is checked before the token is consumed: a failed attempt does not burn the link.
       const password = readPassword(request.body?.password);
 
       const userId = token ? await consumeEmailToken(app.db, token) : null;
@@ -201,15 +206,15 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         throw new ApiError(400, 'reset-token', 'Ссылка недействительна или устарела. Запросите её заново.');
       }
 
-      // Хеш считается до открытия транзакции: `scrypt` занимает десятки миллисекунд, и
-      // держать на них соединение с базой незачем.
+      // The hash is computed before the transaction is opened: `scrypt` takes tens of
+      // milliseconds, and there is no reason to hold a database connection for them.
       const passwordHash = await hashPassword(password);
 
-      // Захват адреса и новый пароль — одной транзакцией. Порознь обрыв между ними оставил
-      // бы аккаунт наполовину отобранным: адрес уже подтверждён, а привязка прежнего
-      // держателя цела, — и повторная попытка это не чинит, потому что захват срабатывает
-      // только на неподтверждённом аккаунте. Внутри порядок тоже важен: сначала забрать
-      // (это снимает прежний пароль), потом поставить новый, иначе он был бы стёрт следом.
+      // Taking the address and the new password — in one transaction. Separately, a break
+      // between them would leave the account half taken away: the address is already verified
+      // while the previous holder's links are intact — and a retry does not fix it, because
+      // the takeover works only on an unverified account. Inside, the order matters too: first
+      // take (that removes the previous password), then set the new one, otherwise it would be erased right after.
       await app.db.transaction(async (tx) => {
         await claimUnverifiedAccount(tx, userId);
         await setPassword(tx, userId, passwordHash);
@@ -222,13 +227,13 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
 
   /**
-   * Смена пароля изнутри сессии. Прежний пароль обязателен, если он есть: сессия могла
-   * остаться открытой на чужом компьютере, и без этой проверки её хватило бы, чтобы
-   * запереть настоящего владельца снаружи. У аккаунта, заведённого через провайдера,
-   * прежнего пароля нет — там это заведение первого.
+   * Changing the password from inside a session. The previous password is required if there is
+   * one: the session could have stayed open on someone else's computer, and without this check
+   * it would be enough to lock the real owner out. An account created through a provider has no
+   * previous password — there this is the setting of the first one.
    *
-   * Остальные сессии аккаунта закрываются: смену пароля обычно затевают именно потому, что
-   * доступом завладел кто-то ещё.
+   * The other sessions of the account are closed: a password change is usually started exactly
+   * because someone else has taken over access.
    */
   app.post<{ Body: { current?: unknown; next?: unknown } }>(
     '/password',
@@ -246,9 +251,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       }
 
       await setPassword(app.db, userId, await hashPassword(readPassword(request.body?.next)));
-      // Смысл смены пароля обычно в том, что доступ утёк. Оставить чужую сессию живой на
-      // все её тридцать суток значит не сделать ничего; своя переживает смену, потому что
-      // выдаётся заново сразу же.
+      // The point of changing a password is usually that access has leaked. Leaving a foreign
+      // session alive for all its thirty days means doing nothing; one's own survives the change
+      // because it is issued again right away.
       await destroyAllSessions(app.db, userId);
       await rotateSession(app.db, request, reply, userId, secureCookies);
       return reply.status(204).send();
@@ -256,12 +261,12 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   );
 
   /**
-   * Отвязать способ входа.
+   * Unlink a way to sign in.
    *
-   * Существует потому, что привязка иначе необратима: нажав «Через Google» не в том
-   * аккаунте, учитель навсегда переадресовал бы свою кнопку в чужую библиотеку и починить
-   * это из интерфейса было бы нечем. Последний способ входа отвязать нельзя — аккаунт без
-   * пароля и без привязок недостижим.
+   * It exists because otherwise linking is irreversible: by pressing «Через Google» in the wrong
+   * account, a teacher would forever redirect their button into someone else's library and
+   * there would be nothing to repair it with from the interface. The last way to sign in cannot
+   * be unlinked — an account without a password and without links is unreachable.
    */
   app.delete<{ Params: { provider: string } }>('/:provider', sessionLimit, async (request, reply) => {
     const userId = await requireSession(app.db, request);
@@ -280,7 +285,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return reply.status(204).send();
   });
 
-  // 302 к провайдеру; cookie `oauth_state` и `oauth_verifier` (PKCE) ставятся здесь.
+  // 302 to the provider; the cookies `oauth_state` and `oauth_verifier` (PKCE) are set here.
   app.get<{ Params: { provider: string }; Querystring: { next?: string } }>(
     '/:provider',
     loginLimit,
@@ -298,24 +303,24 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // Возврат от провайдера: сверка `state`, обмен кода на сервере, ротация сессии.
+  // The return from the provider: `state` check, code exchange on the server, session rotation.
   app.get<{ Params: { provider: string }; Querystring: Record<string, string | undefined> }>(
     '/:provider/callback',
     loginLimit,
     async (request, reply) => {
       const provider = resolveProvider(request, request.params.provider);
-      // Cookie начатого входа одноразовые: читаем их значения и тут же снимаем, чтобы ни
-      // одна ветка ниже не смогла случайно оставить их браузеру.
+      // The cookies of a started sign-in are one-time: their values are read and cleared at
+      // once, so that no branch below could accidentally leave them to the browser.
       const login = readLoginCookies(request);
       clearLoginCookies(reply);
 
       const state = request.query.state;
       if (!state || !login.state || !safeEqual(state, login.state)) {
-        // Это либо подделка, либо истёкшая cookie. Различить их нельзя, и обе одинаково
-        // не дают войти, но в журнал причина попадает целиком.
+        // This is either a forgery or an expired cookie. They cannot be told apart, and both
+        // equally prevent signing in, but the cause goes into the log in full.
         request.log.warn(
-          { provider: provider.name, ip: request.ip, reason: login.state ? 'state не совпал' : 'cookie state отсутствует' },
-          'вход отклонён на проверке state',
+          { provider: provider.name, ip: request.ip, reason: login.state ? 'state mismatch' : 'state cookie missing' },
+          'sign-in rejected at the state check',
         );
         if (wantsJson(request)) {
           throw new ApiError(400, 'oauth-state', 'Вход не был завершён. Начните вход заново.');
@@ -325,10 +330,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
       const error = request.query.error;
       if (error) {
-        // Отказ в согласии — это решение учителя, а не поломка: интерфейс по `cancelled`
-        // просто возвращается в обычное состояние.
+        // A refusal of consent is the teacher's decision, not a breakdown: on `cancelled` the
+        // interface simply returns to its ordinary state.
         if (error === 'access_denied') return redirectTo(reply, appPath('?auth=cancelled'));
-        request.log.warn({ provider: provider.name, error }, 'провайдер вернул ошибку вместо кода');
+        request.log.warn({ provider: provider.name, error }, 'provider returned an error instead of a code');
         return redirectTo(reply, appPath('?auth=failed'));
       }
 
@@ -336,7 +341,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       if (!code || !login.verifier) {
         request.log.warn(
           { provider: provider.name, hasCode: Boolean(code) },
-          'возврат от провайдера без кода или без PKCE-verifier',
+          'return from the provider without a code or without the PKCE verifier',
         );
         return redirectTo(reply, appPath('?auth=failed'));
       }
@@ -348,53 +353,53 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           codeVerifier: login.verifier,
           redirectUri: callbackUri(app.config.publicOrigin, provider.name),
         });
-        // Если запрос пришёл с действующей сессией, это добавление способа входа в свой
-        // аккаунт, а не вход: см. `findOrCreateOAuthUser`.
+        // If the request came with a valid session, this is adding a way to sign in to one's own
+        // account, not a sign-in: see `findOrCreateOAuthUser`.
         userId = await findOrCreateOAuthUser(app.db, provider.name, profile, await readSession(app.db, request));
       } catch (cause) {
-        // Сюда попадают и отказ провайдера в обмене (повторно использованный код —
-        // обычный случай), и неполный профиль, и сбой базы. Для учителя это один и тот же
-        // исход: войти не удалось, работа на месте, можно повторить.
-        request.log.error({ err: cause, provider: provider.name }, 'обмен кода на профиль не удался');
+        // This covers both the provider's refusal of the exchange (a reused code is the
+        // ordinary case), and an incomplete profile, and a database failure. For the teacher it
+        // is one and the same outcome: signing in failed, the work is in place, one can retry.
+        request.log.error({ err: cause, provider: provider.name }, 'code-to-profile exchange failed');
         return redirectTo(reply, appPath('?auth=failed'));
       }
 
-      // Ротация, а не выдача второй сессии: cookie, подсунутая жертве заранее, обязана
-      // перестать работать ровно в момент её входа.
+      // Rotation, not issuing a second session: a cookie planted on the victim in advance must
+      // stop working exactly at the moment of their sign-in.
       await rotateSession(app.db, request, reply, userId, secureCookies);
       return redirectTo(reply, login.next ?? appPath());
     },
   );
 
-  // Идемпотентен: без cookie или с недействительной — всё равно 204, никогда не 401.
-  // Происхождение проверено хуком приложения (`server/requestOrigin.ts`) до этого места.
+  // Idempotent: without a cookie or with an invalid one — still 204, never 401.
+  // The origin has been checked by the application hook (`server/requestOrigin.ts`) before this point.
   app.post('/logout', sessionLimit, async (request, reply) => {
     await destroySession(app.db, request, reply);
     return reply.status(204).send();
   });
 
-  // 200 в форме `AuthUser` либо 401 `unauthenticated` — ожидаемый ответ при старте.
+  // 200 in the form of `AuthUser` or 401 `unauthenticated` — an expected response at startup.
   app.get('/me', sessionLimit, async (request) => {
     const userId = await requireSession(app.db, request);
     const user = await readAccountUser(app.db, userId);
-    // Сессия пережила своего пользователя (аккаунт удалён) — для клиента это «не вошёл».
+    // The session outlived its user (the account was deleted) — for the client this means "not signed in".
     if (!user) throw unauthenticated();
     return user;
   });
 };
 
 /**
- * Провайдер по имени из адреса — либо отказ по контракту.
+ * The provider by the name from the address — or a refusal per the contract.
  *
- * Две причины отказа сведены в один ответ намеренно. «Такого провайдера не бывает» и
- * «этот провайдер на этой площадке не заведён» снаружи неразличимы и требуют от клиента
- * ровно одного и того же: способа входа здесь нет, повтор бессмысленен, надо выбрать
- * другой. Поэтому оба — `400 unknown-provider`, а не `500`: ненастроенный провайдер это
- * состояние развёртывания, а не сбой, и он не должен ни попадать в счётчик внутренних
- * ошибок, ни обещать учителю, что «попробуйте позже» поможет.
+ * Two reasons for refusal are deliberately reduced to one response. "There is no such
+ * provider" and "this provider is not set up on this platform" are indistinguishable from
+ * outside and demand exactly the same thing from the client: there is no way to sign in here,
+ * a retry is pointless, another must be chosen. So both are `400 unknown-provider`, not `500`:
+ * an unconfigured provider is a state of the deployment, not a failure, and it must neither
+ * land in the counter of internal errors nor promise the teacher that "try later" will help.
  *
- * Разница между причинами достаётся журналу: там названы недостающие переменные окружения.
- * В ответ они не попадают — имена переменных сервера не дело браузера.
+ * The difference between the reasons goes to the log: the missing environment variables are
+ * named there. They do not get into the response — the names of server variables are not the browser's business.
  */
 function resolveProvider(request: FastifyRequest, name: string): OAuthProvider {
   if (!isProviderName(name)) {
@@ -404,7 +409,7 @@ function resolveProvider(request: FastifyRequest, name: string): OAuthProvider {
   if (!provider) {
     request.log.warn(
       { provider: name, missing: missingEnvNames(name) },
-      'способ входа не настроен: в окружении нет переменных приложения провайдера',
+      'sign-in method not configured: the provider application variables are missing from the environment',
     );
     throw new ApiError(
       400,
@@ -416,8 +421,8 @@ function resolveProvider(request: FastifyRequest, name: string): OAuthProvider {
 }
 
 /**
- * Адрес из тела запроса. Отказ по форме адреса — единственная проверка, которую можно
- * сделать не отправляя письма; всё остальное решает дошедшее письмо.
+ * The address from the request body. A refusal on the form of the address is the only check
+ * that can be done without sending a letter; everything else is decided by the letter that arrived.
  */
 function readEmail(raw: unknown): string {
   const value = typeof raw === 'string' ? normalizeEmail(raw) : '';
@@ -428,9 +433,10 @@ function readEmail(raw: unknown): string {
 }
 
 /**
- * Пароль из тела запроса. При входе стойкость не проверяется намеренно: пределы длины
- * могли смениться с тех пор, как пароль завели, и отказывать человеку во входе из-за
- * нового правила нельзя — он не поймёт, что произошло, и не сможет ничего исправить.
+ * The password from the request body. At sign-in the strength is deliberately not checked:
+ * the length limits may have changed since the password was set, and refusing a person to sign
+ * in because of a new rule is not acceptable — they would not understand what happened and
+ * could not fix anything.
  */
 function readPassword(raw: unknown, options: { checkStrength?: boolean } = {}): string {
   const value = typeof raw === 'string' ? raw : '';
@@ -441,18 +447,18 @@ function readPassword(raw: unknown, options: { checkStrength?: boolean } = {}): 
 }
 
 /**
- * Отправляет письмо, не роняя запрос.
+ * Sends a letter without bringing the request down.
  *
- * Сбой почты не должен превращаться в `500` на форме регистрации: аккаунт уже заведён, и
- * рассказывать об этом отказом бессмысленно — повтор создаст ровно ту же ситуацию. В
- * журнал это попадает как ошибка, потому что для владельца площадки оно ею и является:
- * учитель ждёт письма, которого не будет.
+ * A mail failure must not turn into a `500` on the registration form: the account is already
+ * created, and reporting that by a refusal is pointless — a retry would create exactly the
+ * same situation. It goes to the log as an error, because for the platform's owner it is one:
+ * the teacher is waiting for a letter that will not come.
  */
 async function sendQuietly(app: FastifyInstance, letter: Letter, request: FastifyRequest): Promise<void> {
   try {
     await app.mailer.send(letter);
   } catch (cause) {
-    request.log.error({ err: cause, subject: letter.subject }, 'письмо не ушло, а человек его ждёт');
+    request.log.error({ err: cause, subject: letter.subject }, 'the letter was not sent and a person is waiting for it');
   }
 }
 
@@ -460,7 +466,7 @@ function callbackUri(publicOrigin: string, provider: ProviderName): string {
   return `${publicOrigin}/api/auth/${provider}/callback`;
 }
 
-/** Ветка для интеграционных тестов: браузер сюда не попадает, он ходит навигацией. */
+/** A branch for the integration tests: the browser does not get here, it goes by navigation. */
 function wantsJson(request: FastifyRequest): boolean {
   return String(request.headers.accept ?? '').includes('application/json');
 }
@@ -468,4 +474,3 @@ function wantsJson(request: FastifyRequest): boolean {
 function redirectTo(reply: FastifyReply, location: string): FastifyReply {
   return reply.redirect(location, 302);
 }
-

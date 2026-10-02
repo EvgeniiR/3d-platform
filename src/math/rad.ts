@@ -1,16 +1,16 @@
+import { tr } from '../i18n/messages';
 /**
- * Точные числа вида Σ cᵢ·√rᵢ (cᵢ — рациональные, rᵢ — целые, свободные от квадратов).
+ * Exact numbers of the form Σ cᵢ·√rᵢ (cᵢ rational, rᵢ integers free of square factors).
  *
- * Именно в этом множестве живут все величины координатно-векторного метода:
- * координаты вершин правильной шестиугольной призмы содержат √3, длины —
- * корни из рациональных чисел, косинусы углов — дроби с корнями.
- * Множество замкнуто относительно сложения и умножения, поэтому скалярные,
- * векторные и смешанные произведения считаются абсолютно точно.
+ * All quantities of the coordinate-vector method live in exactly this set:
+ * the vertex coordinates of a regular hexagonal prism contain √3, lengths are
+ * roots of rational numbers, cosines of angles are fractions with roots.
+ * The set is closed under addition and multiplication, so dot, cross and scalar
+ * triple products are computed with absolute precision.
  *
- * Ключевой факт, на котором держится сравнение с нулём: корни из различных
- * свободных от квадратов чисел линейно независимы над ℚ. Значит,
- * приведённая (нормализованная) сумма равна нулю тогда и только тогда,
- * когда в ней не осталось ни одного слагаемого.
+ * The key fact behind the comparison with zero: roots of distinct square-free
+ * numbers are linearly independent over ℚ. Hence a reduced (normalised) sum is
+ * zero if and only if no term is left in it.
  */
 
 import {
@@ -33,9 +33,9 @@ import {
 } from './rational';
 
 export interface RadTerm {
-  /** Подкоренное число: целое, положительное, свободное от квадратов. r = 1 — рациональное слагаемое. */
+  /** The radicand: an integer, positive, free of square factors. r = 1 is the rational term. */
   readonly r: bigint;
-  /** Коэффициент, никогда не нуль в нормализованном виде. */
+  /** The coefficient, never zero in normalised form. */
   readonly c: Rat;
 }
 
@@ -72,9 +72,9 @@ export function radFromInt(n: bigint | number): Rad {
 
 export const RAD_ONE: Rad = radFromInt(1);
 
-/** Точный √q для рационального q ≥ 0: √(n/d) = √(n·d)/d. */
+/** The exact √q for a rational q ≥ 0: √(n/d) = √(n·d)/d. */
 export function radSqrtRat(q: Rat): Rad {
-  if (ratSign(q) < 0) throw new Error('Квадратный корень из отрицательного числа');
+  if (ratSign(q) < 0) throw new Error(tr("Квадратный корень из отрицательного числа"));
   if (ratIsZero(q)) return RAD_ZERO;
   const { out, in: inner } = simplifySqrtInt(q.n * q.d);
   return normalize([{ r: inner, c: rat(out, q.d) }]);
@@ -84,7 +84,7 @@ export function radIsZero(a: Rad): boolean {
   return a.terms.length === 0;
 }
 
-/** Рациональное значение, если сумма не содержит иррациональных слагаемых. */
+/** The rational value if the sum has no irrational terms. */
 export function radAsRat(a: Rad): Rat | null {
   if (a.terms.length === 0) return RAT_ZERO;
   if (a.terms.length === 1 && a.terms[0].r === 1n) return a.terms[0].c;
@@ -136,7 +136,7 @@ export function radMulRat(a: Rad, q: Rat): Rad {
 }
 
 export function radPow(a: Rad, k: number): Rad {
-  if (!Number.isInteger(k) || k < 0) throw new Error('Поддерживается только целая неотрицательная степень');
+  if (!Number.isInteger(k) || k < 0) throw new Error(tr("Поддерживается только целая неотрицательная степень"));
   let result = RAD_ONE;
   for (let i = 0; i < k; i += 1) result = radMul(result, a);
   return result;
@@ -164,7 +164,7 @@ export function radSquare(a: Rad): Rad {
  * of dozens of terms nobody reads, and no school figure produces one.
  */
 export function radDiv(a: Rad, b: Rad): Rad | null {
-  if (radIsZero(b)) throw new Error('Деление на нуль');
+  if (radIsZero(b)) throw new Error(tr("Деление на нуль"));
   if (radIsZero(a)) return RAD_ZERO;
 
   if (b.terms.length === 1) {
@@ -313,7 +313,7 @@ function coprimeBase(values: readonly bigint[]): bigint[] | null {
   return base;
 }
 
-/** Приближённое значение с плавающей точкой (для 3D-сцены и для «≈» в ответе). */
+/** The floating-point approximation (for the 3D scene and for the «≈» in an answer). */
 export function radToNumber(a: Rad): number {
   let sum = 0;
   for (const t of a.terms) sum += ratToNumber(t.c) * Math.sqrt(Number(t.r));
@@ -343,7 +343,7 @@ export function radSign(a: Rad): -1 | 0 | 1 {
     }
     if (bigAbs(sum) > tolerance) return sum > 0n ? 1 : -1;
   }
-  throw new Error('Не удалось определить знак точного числа');
+  throw new Error(tr("Не удалось определить знак точного числа"));
 }
 
 export function radCmp(a: Rad, b: Rad): -1 | 0 | 1 {
@@ -363,12 +363,12 @@ export function radIsNegative(a: Rad): boolean {
 }
 
 /**
- * Точный квадратный корень.
+ * The exact square root.
  *
- * Работает для рационального подкоренного выражения, а также распутывает
- * вложенные корни вида √(p + q√r) = √x₁ ± √x₂ (это случай правильных призм
- * и пирамид, где длина ребра выходит именно такой). Если точно не получается —
- * возвращает null.
+ * Works for a rational radicand, and also unravels nested roots of the form
+ * √(p + q√r) = √x₁ ± √x₂ (this is the case of regular prisms and pyramids, where
+ * the edge length comes out exactly like that). Returns null if no exact value
+ * is found.
  */
 export function radSqrt(a: Rad): Rad | null {
   if (radIsZero(a)) return RAD_ZERO;
@@ -378,7 +378,7 @@ export function radSqrt(a: Rad): Rad | null {
   if (asRat !== null) return radSqrtRat(asRat);
 
   if (a.terms.length === 1) {
-    // √(c√r) — корень четвёртой степени, вне нашего множества.
+    // √(c√r) is a fourth root, outside our set.
     return null;
   }
 
@@ -405,7 +405,7 @@ export function radSqrt(a: Rad): Rad | null {
   return null;
 }
 
-/** Наибольшее подкоренное число в записи — используется при выборе формы ответа. */
+/** The largest radicand in the expression — used when choosing the form of an answer. */
 export function radMaxRadicand(a: Rad): bigint {
   return a.terms.reduce((max, t) => (t.r > max ? t.r : max), 1n);
 }

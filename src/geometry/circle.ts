@@ -17,11 +17,11 @@
 
 import { add, cross, EPS, scale, sub, unit, type Pt2, type Vec } from './vec';
 
-/** Два орта плоскости окружности. Какие именно — неважно: окружность симметрична. */
+/** Two unit vectors of the circle's plane. Which ones does not matter: a circle is symmetric. */
 export function circleFrame(normal: Vec): { u: Vec; w: Vec } | null {
   const n = unit(normal);
   if (!n) return null;
-  // Опорный вектор берётся заведомо не вдоль нормали, иначе произведение нулевое.
+  // The reference vector is deliberately taken not along the normal, otherwise the product is zero.
   const aside: Vec = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
   const u = unit(cross(n, aside));
   if (!u) return null;
@@ -29,9 +29,9 @@ export function circleFrame(normal: Vec): { u: Vec; w: Vec } | null {
 }
 
 /**
- * Замкнутая ломаная по окружности. Число звеньев постоянно: на экране окружность
- * занимает от силы несколько сотен пикселей, 96 звеньев от гладкой дуги не отличить,
- * а считать их от масштаба значило бы пересобирать линию на каждый поворот камеры.
+ * A closed polyline along a circle. The number of links is constant: on screen a circle
+ * takes at most a few hundred pixels, 96 links are indistinguishable from a smooth arc,
+ * and making their count depend on the scale would mean rebuilding the line at every camera turn.
  */
 export function circlePath(center: Vec, normal: Vec, radius: number, segments = 96): Vec[] {
   const frame = circleFrame(normal);
@@ -48,12 +48,12 @@ export function circlePath(center: Vec, normal: Vec, radius: number, segments = 
 }
 
 /**
- * Середина дуги между двумя точками окружности.
+ * The midpoint of the arc between two points of a circle.
  *
- * Пробовать середину хорды нельзя: она лежит внутри окружности, а значит — внутри
- * тела, на поверхности которого окружность нарисована, и любой её кусок оказался бы
- * «закрытым». Точка на самой окружности попадает на поверхность, где правило видимости
- * и различает ближнюю сторону от дальней.
+ * The midpoint of the chord must not be probed: it lies inside the circle, and therefore
+ * inside the solid on whose surface the circle is drawn, and any piece of it would turn out
+ * "hidden". A point on the circle itself lands on the surface, where the visibility rule
+ * does tell the near side from the far one.
  */
 export function arcMidpoint(center: Vec, radius: number, from: Vec, to: Vec): Vec {
   const chord: Vec = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2];
@@ -61,7 +61,7 @@ export function arcMidpoint(center: Vec, radius: number, from: Vec, to: Vec): Ve
   return outward ? add(center, scale(outward, radius)) : chord;
 }
 
-/** Ломаная как пары соседних точек — в таком виде её принимают толстые линии сцены. */
+/** A polyline as pairs of neighbouring points — the form in which the scene's thick lines accept it. */
 export function pathSpans(path: readonly Vec[]): [Vec, Vec][] {
   const spans: [Vec, Vec][] = [];
   for (let index = 0; index < path.length; index += 1) {
@@ -72,19 +72,19 @@ export function pathSpans(path: readonly Vec[]): [Vec, Vec][] {
 
 export interface Ellipse {
   center: Pt2;
-  /** Большая и малая полуоси. */
+  /** The semi-major and semi-minor axes. */
   rx: number;
   ry: number;
-  /** Поворот большой оси в радианах от оси x чертежа. */
+  /** Rotation of the major axis in radians from the drawing's x axis. */
   angle: number;
 }
 
 /**
- * Эллипс по двум сопряжённым полудиаметрам.
+ * An ellipse from two conjugate semi-diameters.
  *
- * Точка эллипса — c + f₁·cos t + f₂·sin t. Главные оси стоят там, где производная
- * квадрата радиуса обращается в нуль: t₀ = ½·arctg(2·f₁·f₂ / (|f₁|² − |f₂|²)),
- * а второй полуоси достаётся t₀ + 90°.
+ * A point of the ellipse is c + f₁·cos t + f₂·sin t. The principal axes stand where the
+ * derivative of the squared radius vanishes: t₀ = ½·arctan(2·f₁·f₂ / (|f₁|² − |f₂|²)),
+ * and the second semi-axis gets t₀ + 90°.
  */
 export function ellipseFromConjugate(center: Pt2, f1: Pt2, f2: Pt2): Ellipse | null {
   const at = (t: number): Pt2 => [
@@ -94,7 +94,7 @@ export function ellipseFromConjugate(center: Pt2, f1: Pt2, f2: Pt2): Ellipse | n
   const dotted = f1[0] * f2[0] + f1[1] * f2[1];
   const difference = (f1[0] * f1[0] + f1[1] * f1[1]) - (f2[0] * f2[0] + f2[1] * f2[1]);
   if (Math.abs(dotted) < EPS && Math.abs(difference) < EPS) {
-    // Проекция осталась окружностью: любая пара перпендикулярных радиусов и есть оси.
+    // The projection remained a circle: any pair of perpendicular radii is a pair of axes.
     const radius = Math.hypot(f1[0], f1[1]);
     return radius < EPS ? null : { center, rx: radius, ry: radius, angle: 0 };
   }
@@ -116,9 +116,9 @@ export function ellipseFromConjugate(center: Pt2, f1: Pt2, f2: Pt2): Ellipse | n
 }
 
 /**
- * Окружность, увиденная плоским чертежом. `flatten` — это то, как чертёж переводит
- * место в свои координаты; от него требуется лишь быть аффинным, а и параллельная
- * проекция, и раскладка развёртки такие.
+ * A circle seen by a flat drawing. `flatten` is how the drawing carries a place into its
+ * own coordinates; it is only required to be affine, and both the parallel projection and
+ * the net layout are.
  */
 export function projectedCircle(
   center: Vec,

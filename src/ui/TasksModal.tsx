@@ -1,10 +1,12 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { DocumentEnvelope, DocumentState, SceneSyncState } from '../app/document';
 import type { CatalogBackend, CatalogDetail, CatalogPublication, TaskbookTarget } from '../app/catalog';
 import { partitionByFavorite } from '../app/favorites';
 import type { FavoritesController } from '../app/useFavorites';
 import { downloadJson } from '../app/persist';
-import { sceneDisplayTitle } from '../model/scene';
+import { documentDisplayTitle } from '../app/displayTitle';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { variantsOf } from '../tasks/taskVariants';
 import { getTaskSpec, TASK_SPECS, type TaskKind } from '../solve/types';
@@ -18,7 +20,7 @@ import './schoolCatalog.css';
 import { Button } from './atoms';
 import { Modal } from './Modals';
 import { catalogDate, catalogError, CopyPublicationLink, PublicationDetails, TaskDiscussion } from './Catalog';
-import { documentStatement, filterSceneCollection, searchKey } from './taskCollection';
+import { documentStatement, filterSceneCollection, collectionSearchMatches } from './taskCollection';
 import { TaskFigurePreview } from './TaskFigurePreview';
 
 /** Rows revealed at once as the list scrolls. */
@@ -37,7 +39,7 @@ export interface TasksViewState {
   libraryFigure: LibraryFigure | '';
   libraryMethod: LibraryMethodFilter | '';
   libraryLevel: LibraryLevel | '';
-  /** Which collection the rail has open; `''` is «Все задачи», across every collection. */
+  /** Which collection the rail has open; `''` is “All problems”, across every collection. */
   libraryCollection: LibraryCollection | '';
   sort: 'newest' | 'title';
   selectedTask: string | null;
@@ -57,7 +59,7 @@ export interface TasksModalProps {
   /** Whether the board holds work (`isMeaningfulDocument`), which only the workspace can answer. */
   currentMeaningful: boolean;
   scenes: readonly DocumentEnvelope[]; recovery: readonly DocumentEnvelope[];
-  /** Черновики, которые площадка не смогла прочитать и отложила, чтобы не потерять. */
+  /** Drafts that the platform could not read and set aside so as not to lose them. */
   unreadable?: readonly DocumentEnvelope[];
   deviceDraft: DocumentEnvelope | null; deviceScenes: readonly DocumentEnvelope[];
   loading?: boolean; loadError?: string | null; onRetry?: () => void;
@@ -75,7 +77,7 @@ export interface TasksModalProps {
 }
 
 const syncLabels: Record<SceneSyncState, string> = {
-  local: 'Только на устройстве', pending: 'Сохранено на устройстве — ждёт сеть', synced: 'Сохранено в облаке', failed: 'Не удалось отправить',
+  local: tr("Только на устройстве"), pending: tr("Сохранено на устройстве — ждёт сеть"), synced: tr("Сохранено в облаке"), failed: tr("Не удалось отправить"),
 };
 
 /**
@@ -83,7 +85,7 @@ const syncLabels: Record<SceneSyncState, string> = {
  *
  * Choosing an exercise is what the taskbook exists for, so its list answers scrolling
  * instead of a button: a teacher scanning for the right problem keeps moving, and
- * «Показать ещё» stopped that movement once every screen. `reveal` changes whenever more
+ * “Show more” stopped that movement once every screen. `reveal` changes whenever more
  * rows are rendered, which re-arms the observer — a page too short to fill the column is
  * followed by the next one without waiting for another gesture.
  */
@@ -142,21 +144,21 @@ function CollectionsRail({ view, change, allCount, counts, present }: {
   present: readonly (typeof LIBRARY_COLLECTIONS)[number][];
 }): ReactNode {
   const builtinActive = (value: LibraryCollection | '') => view.source === 'builtin' && view.libraryCollection === value;
-  return <nav className="tasks-rail" aria-label="Разделы задачника">
+  return <nav className="tasks-rail" aria-label={tr("Разделы задачника")}>
     <div className="tasks-rail__group">
-      <h3 className="tasks-rail__heading">Готовые задачи</h3>
+      <h3 className="tasks-rail__heading">{tr("Готовые задачи")}</h3>
       <ul className="tasks-rail__list">
         <li>
           <button type="button" className="tasks-rail__item" aria-current={builtinActive('') ? 'true' : undefined}
             onClick={() => change({ source: 'builtin', libraryCollection: '', selectedTask: null })}>
-            <span className="tasks-rail__label">Все задачи</span>
+            <span className="tasks-rail__label">{tr("Все задачи")}</span>
             <span className="tasks-rail__count">{allCount}</span>
           </button>
         </li>
         {present.map((collection) => <li key={collection.id}>
           <button type="button" className="tasks-rail__item" aria-current={builtinActive(collection.id) ? 'true' : undefined}
             onClick={() => change({ source: 'builtin', libraryCollection: collection.id, selectedTask: null })}>
-            <span className="tasks-rail__label">{collection.label}{collection.isNew ? <span className="tasks-rail__badge">новое</span> : null}</span>
+            <span className="tasks-rail__label">{collection.label}{collection.isNew ? <span className="tasks-rail__badge">{tr("новое")}</span> : null}</span>
             <span className="tasks-rail__count">{counts.get(collection.id) ?? 0}</span>
           </button>
           {collection.subtitle ? <p className="tasks-rail__subtitle">{collection.subtitle}</p> : null}
@@ -164,7 +166,7 @@ function CollectionsRail({ view, change, allCount, counts, present }: {
       </ul>
     </div>
     <button type="button" className="tasks-rail__item tasks-rail__item--teachers" aria-current={view.source === 'community' ? 'true' : undefined}
-      onClick={() => change({ source: 'community', selectedTask: null })}>Задачи учителей</button>
+      onClick={() => change({ source: 'community', selectedTask: null })}>{tr("Задачи учителей")}</button>
   </nav>;
 }
 
@@ -177,26 +179,25 @@ function CollectionsRail({ view, change, allCount, counts, present }: {
 function FavoriteButton({ target, favorites }: { target: TaskbookTarget; favorites: FavoritesController }): ReactNode {
   const marked = favorites.isFavorite(target);
   return <Button active={marked} onClick={() => favorites.toggle(target)}>
-    <span className="tasks-mark" aria-hidden="true">{marked ? '★' : '☆'}</span>Избранное
-  </Button>;
+    <span className="tasks-mark" aria-hidden="true">{marked ? '★' : '☆'}</span>{tr("Избранное")}</Button>;
 }
 
 /**
- * Название собирается при показе: в записи лежат только коды и время (D-021). А у
- * черновика собственного названия нет никогда — учитель его не давал.
+ * The title is assembled at display time: the record holds only codes and a time (D-021). And
+ * a draft never has a title of its own — the teacher did not give it one.
  */
 export function unreadableDraftTitle(item: DocumentEnvelope): string {
-  return `Непрочитанный черновик от ${catalogDate(item.updatedAt)}`;
+  return tr("Непрочитанный черновик от {{0}}", [catalogDate(item.updatedAt)]);
 }
 
 /**
- * Название карточки. У непрочитанной записи `payload` — это чужие байты, а не документ,
- * поэтому спрашивать у неё сцену нельзя: `sceneDisplayTitle` читает `scene.title` сразу.
+ * The title of a card. For an unread record `payload` is someone else's bytes, not a
+ * document, so it cannot be asked for a scene: `sceneDisplayTitle` reads `scene.title` at once.
  */
 function cardTitle(item: DocumentEnvelope, kind: SceneCardKind): string {
   if (kind === 'unreadable') return unreadableDraftTitle(item);
-  if (item.incompatible) return item.title || 'Запись без названия';
-  return item.title || sceneDisplayTitle(item.payload.scene);
+  if (item.incompatible) return item.title || tr("Запись без названия");
+  return item.title || documentDisplayTitle(item.payload);
 }
 
 type SceneCardKind = 'saved' | 'recovery' | 'device' | 'draft' | 'unreadable';
@@ -209,20 +210,20 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
     <div className="scene-card__body">
       <strong>{cardTitle(item, kind)}</strong>
       {!item.incompatible ? <p className="tasks-excerpt">{documentStatement(item.payload)}</p> : null}
-      {/* У непрочитанного дата стоит прямо в названии — и в карточке, и в имени файла. */}
+      {/* For an unread one the date stands right in the title — both in the card and in the file name. */}
       {!unreadable ? <div className="tasks-card-meta"><span>{catalogDate(item.updatedAt, kind === 'recovery')}</span>{kind !== 'recovery' ? <span className={`sync-badge sync-badge--${device ? 'local' : item.sync ?? 'local'}`}>{syncLabels[device ? 'local' : item.sync ?? 'local']}</span> : null}</div> : null}
-      {unreadable ? <span>Записан версией площадки, которая новее этой. Открыть его здесь нельзя — выгрузите файлом.</span> : item.incompatible ? <span>Прежний формат — можно только выгрузить файлом</span> : null}
-      {kind === 'draft' ? <span>Не сохранена в задачи</span> : null}
+      {unreadable ? <span>{tr("Записан версией площадки, которая новее этой. Открыть его здесь нельзя — выгрузите файлом.")}</span> : item.incompatible ? <span>{tr("Прежний формат — можно только выгрузить файлом")}</span> : null}
+      {kind === 'draft' ? <span>{tr("Не сохранена в задачи")}</span> : null}
     </div>
     <div className="scene-card__actions">
-      {item.incompatible ? <Button variant={unreadable ? 'primary' : undefined} onClick={() => downloadJson(item.payload, unreadable ? unreadableDraftTitle(item) : item.title || 'scene')}>Выгрузить файл</Button> : device ? <Button variant="primary" onClick={() => props.onAddDevice(item)}>Добавить в аккаунт</Button> : <Button variant="primary" onClick={() => kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)}>{kind === 'recovery' ? 'Восстановить' : 'Открыть'}</Button>}
-      {!device ? <Button ariaExpanded={actions} onClick={() => setActions(!actions)}>Действия</Button> : null}
+      {item.incompatible ? <Button variant={unreadable ? 'primary' : undefined} onClick={() => downloadJson(item.payload, unreadable ? unreadableDraftTitle(item) : item.title || 'scene')}>{tr("Выгрузить файл")}</Button> : device ? <Button variant="primary" onClick={() => props.onAddDevice(item)}>{tr("Добавить в аккаунт")}</Button> : <Button variant="primary" onClick={() => kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)}>{kind === 'recovery' ? tr("Восстановить") : tr("Открыть")}</Button>}
+      {!device ? <Button ariaExpanded={actions} onClick={() => setActions(!actions)}>{tr("Действия")}</Button> : null}
     </div>
     {actions ? <div className="tasks-card-secondary">
-      {!item.incompatible ? <Button onClick={() => props.onCopy(item.payload)}>Сохранить копию</Button> : null}
-      {!unreadable ? <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>Скачать файл</Button> : null}
-      {kind === 'saved' ? <Button variant="danger" onClick={() => props.onDelete(item)}>Удалить</Button> : null}
-      {unreadable ? <Button variant="danger" onClick={() => props.onDiscardUnreadable?.(item)}>Удалить</Button> : null}
+      {!item.incompatible ? <Button onClick={() => props.onCopy(item.payload)}>{tr("Сохранить копию")}</Button> : null}
+      {!unreadable ? <Button onClick={() => downloadJson(item.payload, item.title || 'scene')}>{tr("Скачать файл")}</Button> : null}
+      {kind === 'saved' ? <Button variant="danger" onClick={() => props.onDelete(item)}>{tr("Удалить")}</Button> : null}
+      {unreadable ? <Button variant="danger" onClick={() => props.onDiscardUnreadable?.(item)}>{tr("Удалить")}</Button> : null}
     </div> : null}
   </li>;
 }
@@ -299,7 +300,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   // rows that would let a teacher find their way back to «Все задачи».
   const librarySearchMatches = useMemo(
     () => LIBRARY.filter((task) => matchesLibraryFilters(task, { kind: view.taskKind, figure: view.libraryFigure, method: view.libraryMethod, level: view.libraryLevel })
-      && (!searchKey(view.libraryQuery) || searchKey(`${task.title} ${libraryStatementText(task)} ${task.focus ?? ''}`).includes(searchKey(view.libraryQuery)))),
+      && collectionSearchMatches(`${tr(task.title)} ${libraryStatementText(task)} ${task.focus ? tr(task.focus) : ''}`, view.libraryQuery)),
     [view.taskKind, view.libraryQuery, view.libraryFigure, view.libraryMethod, view.libraryLevel],
   );
   const library = useMemo(
@@ -330,8 +331,8 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const builtinMarked = view.favoritesOnly ? 0 : builtinGroups.favorites.length;
   const builtinList = view.favoritesOnly ? builtinGroups.favorites : [...builtinGroups.favorites, ...builtinGroups.rest];
   const markedPublications = useMemo(() => order.entries.filter((entry) => entry.source === 'publication').length, [order]);
-  // Непрочитанные черновики делят с полкой витрину, но не хранилище: вытеснить их
-  // заменёнными работами нельзя, поэтому в списке они идут первыми.
+  // Unread drafts share the showcase with the shelf but not the storage: they cannot be
+  // displaced by replaced works, so they come first in the list.
   const ownItems = view.mine === 'recovery' ? [...unreadable, ...recovery] : view.mine === 'device' ? (deviceDraft ? [deviceDraft, ...deviceScenes] : deviceScenes) : scenes;
   const filteredOwn = useMemo(() => filterSceneCollection(ownItems, view.mineQuery, view.sort), [ownItems, view.mineQuery, view.sort]);
   const communityList = view.section === 'library' && view.source === 'community';
@@ -411,19 +412,18 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   );
   const more = <>
     <div ref={sentinel} className="tasks-sentinel" aria-hidden="true" />
-    {favoritesPaged ? (favoriteLoading ? <p className="tasks-more" role="status">Загружаем задачи…</p> : null)
-      : serverPaged ? (publicLoading ? <p className="tasks-more" role="status">Загружаем задачи…</p> : null)
-        : shown < localTotal ? <p className="tasks-more">Показано {shown} из {localTotal}</p> : null}
+    {favoritesPaged ? (favoriteLoading ? <p className="tasks-more" role="status">{tr("Загружаем задачи…")}</p> : null)
+      : serverPaged ? (publicLoading ? <p className="tasks-more" role="status">{tr("Загружаем задачи…")}</p> : null)
+        : shown < localTotal ? <p className="tasks-more">{tr("Показано ")}{shown}{tr(" из ")}{localTotal}</p> : null}
   </>;
-  const searchLabel = view.section === 'mine' ? 'Поиск по сохранённым сценам' : view.section === 'library' ? 'Поиск по задачнику' : 'Поиск по публикациям';
+  const searchLabel = view.section === 'mine' ? tr("Поиск по сохранённым сценам") : view.section === 'library' ? tr("Поиск по задачнику") : tr("Поиск по публикациям");
   const filtersUsed = view.section === 'library' && Boolean(view.taskKind || view.libraryFigure || view.libraryMethod || view.libraryLevel || view.favoritesOnly);
   const toolbar = <div className="tasks-toolbar">
     {view.section === 'library' ? <Button active={view.favoritesOnly} onClick={() => change({ favoritesOnly: !view.favoritesOnly, selectedTask: null })}>
-      <span className="tasks-mark" aria-hidden="true">{view.favoritesOnly ? '★' : '☆'}</span>Только избранные
-    </Button> : null}
-    <label className="tasks-search"><span className="sr-only">{searchLabel}</span><input className="text-input" aria-label={searchLabel} placeholder="Название, условие или автор…" value={query} onChange={(event) => change({ [queryField]: event.target.value, selectedTask: null })} /></label>
-    {query || filtersUsed ? <Button onClick={() => change({ [queryField]: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', favoritesOnly: false, selectedTask: null })}>Сбросить отбор</Button> : null}
-    {view.section === 'mine' ? <label className="tasks-sort"><span className="sr-only">Порядок сцен</span><select className="text-input" aria-label="Порядок сцен" value={view.sort} onChange={(event) => change({ sort: event.target.value as 'newest' | 'title' })}><option value="newest">Сначала новые</option><option value="title">По названию</option></select></label> : null}
+      <span className="tasks-mark" aria-hidden="true">{view.favoritesOnly ? '★' : '☆'}</span>{tr("Только избранные")}</Button> : null}
+    <label className="tasks-search"><span className="sr-only">{searchLabel}</span><input className="text-input" aria-label={searchLabel} placeholder={tr("Название, условие или автор…")} value={query} onChange={(event) => change({ [queryField]: event.target.value, selectedTask: null })} /></label>
+    {query || filtersUsed ? <Button onClick={() => change({ [queryField]: '', taskKind: '', libraryFigure: '', libraryMethod: '', libraryLevel: '', favoritesOnly: false, selectedTask: null })}>{tr("Сбросить отбор")}</Button> : null}
+    {view.section === 'mine' ? <label className="tasks-sort"><span className="sr-only">{tr("Порядок сцен")}</span><select className="text-input" aria-label={tr("Порядок сцен")} value={view.sort} onChange={(event) => change({ sort: event.target.value as 'newest' | 'title' })}><option value="newest">{tr("Сначала новые")}</option><option value="title">{tr("По названию")}</option></select></label> : null}
   </div>;
   const publicCards = (own: boolean, rows: readonly CatalogPublication[]) => <ul className="tasks-results">
     {rows.map((item) => {
@@ -431,22 +431,22 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       const marked = props.favorites.isFavorite(target);
       return <li className="tasks-publication-card" key={item.publicationId}>
         <button type="button" className={`tasks-result${marked ? ' is-favorite' : ''}`} aria-pressed={view.selectedTask === `publication:${item.publicationId}`} onClick={() => select(`publication:${item.publicationId}`)}>
-          <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">В избранном. </span></> : null}{getTaskSpec(item.taskKind).title} · Задача учителя</span><strong>{item.title}</strong><span className="tasks-excerpt">{item.description}</span>
-          <span className="tasks-card-meta">{item.authorName ?? 'Автор не указан'} · {catalogDate(item.publishedAt)} · Просмотры: {item.views.toLocaleString('ru-RU')}</span>
-          {item.status === 'withdrawn' ? <span className="tasks-status">Снята с публикации</span> : null}
+          <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">{tr("В избранном. ")}</span></> : null}{getTaskSpec(item.taskKind).title}{tr(" · Задача учителя")}</span><strong>{item.title}</strong><span className="tasks-excerpt">{item.description}</span>
+          <span className="tasks-card-meta">{item.authorName ?? tr("Автор не указан")} · {catalogDate(item.publishedAt)}{tr(" · Просмотры: ")}{item.views.toLocaleString(appLocale())}</span>
+          {item.status === 'withdrawn' ? <span className="tasks-status">{tr("Снята с публикации")}</span> : null}
         </button>
         {/* An author's own list is about publishing, not about what they teach from. */}
         <div className={own ? 'tasks-card-secondary' : 'tasks-card-secondary tasks-card-favorite'}>{own
-          ? <><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? 'Вернуть в задачник' : 'Убрать из задачника'}</Button></>
+          ? <><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? tr("Вернуть в задачник") : tr("Убрать из задачника")}</Button></>
           : <FavoriteButton target={target} favorites={props.favorites} />}</div>
       </li>;
     })}
   </ul>;
   /** An empty list has to teach the mark: nobody discovers a filter by finding nothing. */
   const favoritesEmpty = <div className="tasks-empty">
-    <h3>Избранных задач здесь нет</h3>
-    <p>Отметьте задачу кнопкой «Избранное» на карточке или в её описании — она встанет в начало списка и найдётся по этому отбору.</p>
-    <Button onClick={() => change({ favoritesOnly: false, selectedTask: null })}>Показать все задачи</Button>
+    <h3>{tr("Избранных задач здесь нет")}</h3>
+    <p>{tr("Отметьте задачу кнопкой «Избранное» на карточке или в её описании — она встанет в начало списка и найдётся по этому отбору.")}</p>
+    <Button onClick={() => change({ favoritesOnly: false, selectedTask: null })}>{tr("Показать все задачи")}</Button>
   </div>;
   // The marked publications are their own page from the server, so a card left far down
   // the shared list still leads it. The pages below drop what the group already shows.
@@ -454,30 +454,30 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     ? publications.filter((item) => !favoriteRows.some((row) => row.publicationId === item.publicationId))
     : publications;
   /** Teacher-published tasks: the shared taskbook and the author's own list read alike. */
-  const publicSection = <section aria-label={view.section === 'publications' ? 'Мои публикации' : 'Задачи учителей'}>
-    {!catalog ? <p className="catalog-callout">Задачи учителей и публикация доступны на сайте с подключённым задачником. Готовые задачи работают в этой сборке.</p>
-      : !online ? <p className="catalog-callout">Нет сети. Подключитесь, чтобы загрузить задачи учителей и свои публикации.</p>
-        : view.section === 'publications' && !signedIn ? <p className="catalog-callout">Войдите, чтобы опубликовать свою сцену и управлять её появлением в задачнике.</p>
-          : favoritesPaged && !signedIn ? <div className="catalog-callout"><p>Отмеченные задачи учителей хранятся в аккаунте. Войдите, чтобы увидеть их здесь: отметки, сделанные сейчас, останутся на устройстве, и их можно будет перенести.</p><Button onClick={onSignIn}>Войти в аккаунт</Button></div>
+  const publicSection = <section aria-label={view.section === 'publications' ? tr("Мои публикации") : tr("Задачи учителей")}>
+    {!catalog ? <p className="catalog-callout">{tr("Задачи учителей и публикация доступны на сайте с подключённым задачником. Готовые задачи работают в этой сборке.")}</p>
+      : !online ? <p className="catalog-callout">{tr("Нет сети. Подключитесь, чтобы загрузить задачи учителей и свои публикации.")}</p>
+        : view.section === 'publications' && !signedIn ? <p className="catalog-callout">{tr("Войдите, чтобы опубликовать свою сцену и управлять её появлением в задачнике.")}</p>
+          : favoritesPaged && !signedIn ? <div className="catalog-callout"><p>{tr("Отмеченные задачи учителей хранятся в аккаунте. Войдите, чтобы увидеть их здесь: отметки, сделанные сейчас, останутся на устройстве, и их можно будет перенести.")}</p><Button onClick={onSignIn}>{tr("Войти в аккаунт")}</Button></div>
             : favoritesPaged ? <>
-              {favoriteRows.length ? <p className="tasks-count" role="status">Избранных задач учителей: {favoriteRows.length}{favoriteCursor ? ' и далее' : ''}</p> : null}
+              {favoriteRows.length ? <p className="tasks-count" role="status">{tr("Избранных задач учителей: ")}{favoriteRows.length}{favoriteCursor ? tr(" и далее") : ''}</p> : null}
               {publicCards(false, favoriteRows)}
-              {favoriteLoading && !favoriteRows.length ? <p role="status">Загружаем задачи…</p>
+              {favoriteLoading && !favoriteRows.length ? <p role="status">{tr("Загружаем задачи…")}</p>
                 : !favoriteRows.length && !favoriteError && !favoriteLoading ? favoritesEmpty : null}
-              {favoriteError ? <div role="alert"><p>{favoriteError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить загрузку</Button></div> : null}
+              {favoriteError ? <div role="alert"><p>{favoriteError}</p><Button onClick={() => setRefresh(refresh + 1)}>{tr("Повторить загрузку")}</Button></div> : null}
               {more}
             </> : <>
               {favoriteRows.length ? <>
-                <h4 className="tasks-group">Избранное · {favoriteRows.length}{favoriteCursor ? ' и далее' : ''}</h4>
+                <h4 className="tasks-group">{tr("Избранное · ")}{favoriteRows.length}{favoriteCursor ? tr(" и далее") : ''}</h4>
                 {publicCards(false, favoriteRows)}
-                {restPublications.length ? <h4 className="tasks-group">Остальные задачи</h4> : null}
+                {restPublications.length ? <h4 className="tasks-group">{tr("Остальные задачи")}</h4> : null}
               </> : null}
-              {restPublications.length ? <p className="tasks-count" role="status">{view.section === 'publications' ? 'Ваших публикаций' : 'Задач учителей'}: {restPublications.length}{cursor ? ' и далее' : ''}</p> : null}
+              {restPublications.length ? <p className="tasks-count" role="status">{view.section === 'publications' ? tr("Ваших публикаций") : tr("Задач учителей")}: {restPublications.length}{cursor ? tr(" и далее") : ''}</p> : null}
               {publicCards(view.section === 'publications', restPublications)}
-              {publicLoading && !publications.length ? <p role="status">Загружаем задачи…</p> : !publications.length && !publicError && !publicLoading && !favoriteRows.length ? <p className="tasks-empty">{query ? 'По этому запросу публикаций нет.' : view.section === 'publications' ? 'Вы ещё не публиковали задачи. Начните с текущей сцены.' : 'Задач учителей пока нет. Можно стать первым автором.'}</p> : null}
-              {publicError ? <div role="alert"><p>{publicError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить загрузку</Button></div> : null}
+              {publicLoading && !publications.length ? <p role="status">{tr("Загружаем задачи…")}</p> : !publications.length && !publicError && !publicLoading && !favoriteRows.length ? <p className="tasks-empty">{query ? tr("По этому запросу публикаций нет.") : view.section === 'publications' ? tr("Вы ещё не публиковали задачи. Начните с текущей сцены.") : tr("Задач учителей пока нет. Можно стать первым автором.")}</p> : null}
+              {publicError ? <div role="alert"><p>{publicError}</p><Button onClick={() => setRefresh(refresh + 1)}>{tr("Повторить загрузку")}</Button></div> : null}
               {more}
-              {listingConfirm ? <div className="catalog-callout" role="alert"><strong>Убрать «{listingConfirm.title}» из задачника?</strong><p>Задача исчезнет из поиска, но уже выданная ссылка продолжит работать. Вы сможете вернуть её в список.</p><Button variant="danger" disabled={listingBusy} onClick={() => void listing(listingConfirm, false)}>Убрать из общего списка</Button><Button disabled={listingBusy} onClick={() => setListingConfirm(null)}>Отмена</Button></div> : null}
+              {listingConfirm ? <div className="catalog-callout" role="alert"><strong>{tr("Убрать «")}{listingConfirm.title}{tr("» из задачника?")}</strong><p>{tr("Задача исчезнет из поиска, но уже выданная ссылка продолжит работать. Вы сможете вернуть её в список.")}</p><Button variant="danger" disabled={listingBusy} onClick={() => void listing(listingConfirm, false)}>{tr("Убрать из общего списка")}</Button><Button disabled={listingBusy} onClick={() => setListingConfirm(null)}>{tr("Отмена")}</Button></div> : null}
             </>}
   </section>;
   const builtinCard = (task: LibraryTask) => {
@@ -485,8 +485,8 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     const marked = props.favorites.isFavorite(target);
     return <li key={task.id} className="tasks-publication-card">
       <button type="button" className={`tasks-result library-item${marked ? ' is-favorite' : ''}`} aria-pressed={view.selectedTask === `builtin:${task.id}`} onClick={() => select(`builtin:${task.id}`)}>
-        <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">В избранном. </span></> : null}{getTaskSpec(task.kind).title} · {libraryLevelLabel(task)}{libraryCollection(task) !== 'core' ? <span className="tasks-collection-chip">{libraryCollectionLabel(task)}</span> : null}</span>
-        <strong className="library-item__title">{task.title}</strong>
+        <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">{tr("В избранном. ")}</span></> : null}{getTaskSpec(task.kind).title} · {libraryLevelLabel(task)}{libraryCollection(task) !== 'core' ? <span className="tasks-collection-chip">{libraryCollectionLabel(task)}</span> : null}</span>
+        <strong className="library-item__title">{tr(task.title)}</strong>
         <span className="tasks-excerpt library-item__statement">{libraryStatementText(task)}</span>
         <span className="school-task-meta">{libraryMethods(task).map((method) => libraryMethodLabel(task, method)).join(' · ')}</span>
       </button>
@@ -494,38 +494,38 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     </li>;
   };
   const builtinRest = builtinList.slice(builtinMarked, shown);
-  const builtinSection = <section aria-label="Готовые задачи">
-    <p className="tasks-count" role="status">{view.favoritesOnly ? 'Избранных готовых задач' : 'Готовых задач'}: {builtinList.length}</p>
+  const builtinSection = <section aria-label={tr("Готовые задачи")}>
+    <p className="tasks-count" role="status">{view.favoritesOnly ? tr("Избранных готовых задач") : tr("Готовых задач")}: {builtinList.length}</p>
     {builtinList.length ? <>
       {builtinMarked ? <>
-        <h4 className="tasks-group">Избранное · {builtinMarked}</h4>
+        <h4 className="tasks-group">{tr("Избранное · ")}{builtinMarked}</h4>
         <ul className="tasks-results">{builtinList.slice(0, Math.min(shown, builtinMarked)).map(builtinCard)}</ul>
-        {builtinRest.length ? <h4 className="tasks-group">Остальные задачи</h4> : null}
+        {builtinRest.length ? <h4 className="tasks-group">{tr("Остальные задачи")}</h4> : null}
       </> : null}
       {builtinRest.length ? <ul className="tasks-results">{builtinRest.map(builtinCard)}</ul> : null}
       {more}
-    </> : view.favoritesOnly ? favoritesEmpty : <p className="tasks-empty">Готовых задач по этому запросу нет. Измените запрос или фильтры.</p>}
+    </> : view.favoritesOnly ? favoritesEmpty : <p className="tasks-empty">{tr("Готовых задач по этому запросу нет. Измените запрос или фильтры.")}</p>}
   </section>;
-  const detail = <aside className={`tasks-detail${builtin ? ' tasks-detail--school' : ''}`} aria-label="Просмотр задачи">
-    {view.selectedTask ? <Button onClick={() => change({ selectedTask: null })}>Назад к списку</Button> : null}
+  const detail = <aside className={`tasks-detail${builtin ? ' tasks-detail--school' : ''}`} aria-label={tr("Просмотр задачи")}>
+    {view.selectedTask ? <Button onClick={() => change({ selectedTask: null })}>{tr("Назад к списку")}</Button> : null}
     {builtin && previewed ? <>
       <article className="catalog-detail school-task-preview">
-        <div className="tasks-eyebrow">Готовая задача · {getTaskSpec(builtin.kind).title}</div>
-        <h3>{builtin.title}</h3>
+        <div className="tasks-eyebrow">{tr("Готовая задача · ")}{getTaskSpec(builtin.kind).title}</div>
+        <h3>{tr(builtin.title)}</h3>
         {/* The variant is not a catalogue entry of its own — favourites, votes, discussion
             and opening counts below keep referring to the original task (D-090); only the
             numbers in the statement change. */}
-        {variantIndex !== null ? <p className="school-task-variant" role="status">Вариант {variantIndex + 2} из {variants.length + 1}</p> : null}
+        {variantIndex !== null ? <p className="school-task-variant" role="status">{tr("Вариант ")}{variantIndex + 2}{tr(" из ")}{variants.length + 1}</p> : null}
         {/* The statement comes first — it is what a teacher reads first — and the picture
             follows it, smaller, for the figure it names. */}
         <p className="catalog-statement">{libraryStatementText(previewed)}</p>
         <TaskFigurePreview task={previewed} />
         <div className="school-task-details">
           <span className="school-task-level">{libraryLevelLabel(builtin)}</span>
-          {libraryCollection(builtin) !== 'core' ? <p>Сборник: {libraryCollectionLabel(builtin)}</p> : null}
-          {builtin.focus ? <p>{builtin.focus}</p> : null}
-          <p><strong>Способы решения:</strong> {libraryMethods(builtin).map((method) => libraryMethodLabel(builtin, method)).join(' · ')}.</p>
-          {view.libraryMethod ? <p>На доске будет выбран способ «{libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))}».</p> : null}
+          {libraryCollection(builtin) !== 'core' ? <p>{tr("Сборник: ")}{libraryCollectionLabel(builtin)}</p> : null}
+          {builtin.focus ? <p>{tr(builtin.focus)}</p> : null}
+          <p><strong>{tr("Способы решения:")}</strong> {libraryMethods(builtin).map((method) => libraryMethodLabel(builtin, method)).join(' · ')}.</p>
+          {view.libraryMethod ? <p>{tr("На доске будет выбран способ «")}{libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))}».</p> : null}
         </div>
         <TaskDiscussion key={`builtin:${builtin.id}`} target={{ source: 'builtin', id: builtin.id }} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} />
       </article>
@@ -533,64 +533,64 @@ export function TasksModal(props: TasksModalProps): ReactNode {
         {/* One row, not one column: a second full-width button ate the whole statement
             above it on a 700-pixel-tall screen. */}
         <div className="school-task-preview__row">
-          <Button variant="primary" onClick={() => props.onPickTask(view.libraryMethod && libraryMethods(previewed).includes(libraryMethodCode(view.libraryMethod)) ? { ...previewed, method: libraryMethodCode(view.libraryMethod) } : previewed)}>Открыть задачу</Button>
-          {variants.length > 0 ? <Button onClick={() => setVariantIndex((current) => current === null ? 0 : current + 1 >= variants.length ? null : current + 1)}>Другие числа</Button> : null}
+          <Button variant="primary" onClick={() => props.onPickTask(view.libraryMethod && libraryMethods(previewed).includes(libraryMethodCode(view.libraryMethod)) ? { ...previewed, method: libraryMethodCode(view.libraryMethod) } : previewed)}>{tr("Открыть задачу")}</Button>
+          {variants.length > 0 ? <Button onClick={() => setVariantIndex((current) => current === null ? 0 : current + 1 >= variants.length ? null : current + 1)}>{tr("Другие числа")}</Button> : null}
           <FavoriteButton target={{ source: 'builtin', id: builtin.id }} favorites={props.favorites} />
         </div>
-        <p className="hint">Откроется ваша независимая копия. Ответ можно раскрыть на доске.</p>
+        <p className="hint">{tr("Откроется ваша независимая копия. Ответ можно раскрыть на доске.")}</p>
       </div>
     </>
       : selectedPublication ? <PublicationDetails publication={selectedPublication} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} onOpen={() => props.onOpenPublication?.(selectedPublication)}
         favorite={<FavoriteButton target={{ source: 'publication', id: selectedPublication.publicationId }} favorites={props.favorites} />} />
-        : view.selectedTask?.startsWith('publication:') && !online ? <p className="catalog-callout">Нет сети. Подключитесь, чтобы загрузить эту задачу.</p> : previewLoading ? <p role="status">Загружаем задачу…</p> : previewError ? <div role="alert"><p>{previewError}</p><Button onClick={() => setRefresh(refresh + 1)}>Повторить</Button></div>
-          : <div className="tasks-preview-empty"><h3>Сначала познакомьтесь с задачей</h3><p>Выберите карточку, чтобы прочитать условие и обсуждение. «Открыть задачу» создаёт вашу независимую копию: сцена на доске останется на месте, а ответ — скрытым.</p></div>}
+        : view.selectedTask?.startsWith('publication:') && !online ? <p className="catalog-callout">{tr("Нет сети. Подключитесь, чтобы загрузить эту задачу.")}</p> : previewLoading ? <p role="status">{tr("Загружаем задачу…")}</p> : previewError ? <div role="alert"><p>{previewError}</p><Button onClick={() => setRefresh(refresh + 1)}>{tr("Повторить")}</Button></div>
+          : <div className="tasks-preview-empty"><h3>{tr("Сначала познакомьтесь с задачей")}</h3><p>{tr("Выберите карточку, чтобы прочитать условие и обсуждение. «Открыть задачу» создаёт вашу независимую копию: сцена на доске останется на месте, а ответ — скрытым.")}</p></div>}
   </aside>;
   const browser = (list: ReactNode) => <div className={`tasks-browser${view.selectedTask ? ' has-selection' : ''}`}>
     <div className="tasks-browser__list" ref={listRef}>{list}</div>{detail}
   </div>;
-  return <Modal title="Библиотека" onClose={props.onClose} wide>
+  return <Modal title={tr("Библиотека")} onClose={props.onClose} wide>
     <div className="tasks-workspace">
       {props.guidance}
-      <Tabs id={`${id}-main`} label="Раздел библиотеки" value={view.section} items={[{ value: 'library', label: 'Задачник' }, { value: 'mine', label: 'Сохранённые сцены' }, { value: 'publications', label: 'Мои публикации' }]} onChange={(section) => change({ section, selectedTask: null })} />
+      <Tabs id={`${id}-main`} label={tr("Раздел библиотеки")} value={view.section} items={[{ value: 'library', label: tr("Задачник") }, { value: 'mine', label: tr("Сохранённые сцены") }, { value: 'publications', label: tr("Мои публикации") }]} onChange={(section) => change({ section, selectedTask: null })} />
       <section role="tabpanel" id={`${id}-main-panel`} aria-labelledby={`${id}-main-${view.section}`}>
         {view.section === 'library' ? <div className="tasks-library">
           <CollectionsRail view={view} change={change} allCount={librarySearchMatches.length} counts={collectionCounts} present={presentCollections} />
           <div className="tasks-library__main">
             {toolbar}
             <div className="tasks-filters">
-              <select className="text-input tasks-kind" aria-label="Тип задачи" value={view.taskKind} onChange={(event) => change({ taskKind: event.target.value as TaskKind | '', selectedTask: null })}><option value="">Все типы задач</option>{TASK_SPECS.map((spec) => <option key={spec.kind} value={spec.kind}>{spec.title}</option>)}</select>
+              <select className="text-input tasks-kind" aria-label={tr("Тип задачи")} value={view.taskKind} onChange={(event) => change({ taskKind: event.target.value as TaskKind | '', selectedTask: null })}><option value="">{tr("Все типы задач")}</option>{TASK_SPECS.map((spec) => <option key={spec.kind} value={spec.kind}>{spec.title}</option>)}</select>
               {view.source === 'builtin' ? <>
-                <select className="text-input" aria-label="Фигура в задачнике" value={view.libraryFigure} onChange={(event) => change({ libraryFigure: event.target.value as LibraryFigure | '', selectedTask: null })}><option value="">Все фигуры</option>{LIBRARY_FIGURES.map((figure) => <option key={figure.id} value={figure.id}>{figure.label}</option>)}</select>
-                <select className="text-input" aria-label="Способ решения в задачнике" value={view.libraryMethod} onChange={(event) => change({ libraryMethod: event.target.value as LibraryMethodFilter | '', selectedTask: null })}><option value="">Все способы</option>{LIBRARY_METHODS.map((method) => <option key={method.id} value={method.id}>{method.label}</option>)}</select>
-                <select className="text-input" aria-label="Уровень в задачнике" value={view.libraryLevel} onChange={(event) => change({ libraryLevel: event.target.value as LibraryLevel | '', selectedTask: null })}><option value="">Все уровни</option>{LIBRARY_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select>
+                <select className="text-input" aria-label={tr("Фигура в задачнике")} value={view.libraryFigure} onChange={(event) => change({ libraryFigure: event.target.value as LibraryFigure | '', selectedTask: null })}><option value="">{tr("Все фигуры")}</option>{LIBRARY_FIGURES.map((figure) => <option key={figure.id} value={figure.id}>{figure.label}</option>)}</select>
+                <select className="text-input" aria-label={tr("Способ решения в задачнике")} value={view.libraryMethod} onChange={(event) => change({ libraryMethod: event.target.value as LibraryMethodFilter | '', selectedTask: null })}><option value="">{tr("Все способы")}</option>{LIBRARY_METHODS.map((method) => <option key={method.id} value={method.id}>{method.label}</option>)}</select>
+                <select className="text-input" aria-label={tr("Уровень в задачнике")} value={view.libraryLevel} onChange={(event) => change({ libraryLevel: event.target.value as LibraryLevel | '', selectedTask: null })}><option value="">{tr("Все уровни")}</option>{LIBRARY_LEVELS.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}</select>
               </> : null}
             </div>
             {props.favorites.deviceOffer.length ? <div className="catalog-callout tasks-transfer">
-              <strong>Перенести избранное с этого устройства?</strong>
-              <p>До входа в аккаунт здесь отмечено задач: {props.favorites.deviceOffer.length}. Отметки останутся на устройстве; в аккаунте они появятся только после переноса.</p>
-              <Button variant="primary" onClick={props.favorites.transferDevice}>Перенести в аккаунт</Button>
-              <Button onClick={props.favorites.dismissDeviceOffer}>Не переносить</Button>
+              <strong>{tr("Перенести избранное с этого устройства?")}</strong>
+              <p>{tr("До входа в аккаунт здесь отмечено задач: ")}{props.favorites.deviceOffer.length}{tr(". Отметки останутся на устройстве; в аккаунте они появятся только после переноса.")}</p>
+              <Button variant="primary" onClick={props.favorites.transferDevice}>{tr("Перенести в аккаунт")}</Button>
+              <Button onClick={props.favorites.dismissDeviceOffer}>{tr("Не переносить")}</Button>
             </div> : null}
             {props.favorites.error ? <p className="field-error" role="alert">{props.favorites.error}</p> : null}
             {browser(view.source === 'builtin' ? builtinSection : publicSection)}
           </div>
         </div> : view.section === 'publications' ? <>
-          <div className="tasks-publications-heading"><p>Ваши задачи в общем задачнике. Ссылки, созданные через «Поделиться сценой», хранятся отдельно в аккаунте.</p>{signedIn ? <Button variant="primary" disabled={!catalog || !online} onClick={() => props.onPublish?.(current)}>Опубликовать текущую сцену</Button> : <Button disabled={!catalog} onClick={onSignIn}>Войти для публикации</Button>}</div>
+          <div className="tasks-publications-heading"><p>{tr("Ваши задачи в общем задачнике. Ссылки, созданные через «Поделиться сценой», хранятся отдельно в аккаунте.")}</p>{signedIn ? <Button variant="primary" disabled={!catalog || !online} onClick={() => props.onPublish?.(current)}>{tr("Опубликовать текущую сцену")}</Button> : <Button disabled={!catalog} onClick={onSignIn}>{tr("Войти для публикации")}</Button>}</div>
           {toolbar}
           {browser(publicSection)}
         </> : <>
-          <section className="current-work tasks-current" aria-label="Текущая работа"><div><span className="tasks-eyebrow">Сейчас на доске · {props.currentNamed ? 'Открытая сцена' : 'Черновик'}</span><strong>{sceneDisplayTitle(current.scene)}</strong><span>{props.currentStatus}</span></div><div className="scene-card__actions"><Button onClick={props.onClose}>Продолжить работу</Button><Button variant="primary" onClick={props.onSaveCurrent}>Сохранить</Button><Button onClick={() => props.onCopy(current)}>Сохранить копию</Button></div></section>
-          <Tabs id={`${id}-mine`} label="Моя работа" value={view.mine} items={[{ value: 'saved', label: `Сохранённые · ${scenes.length}` }, { value: 'recovery', label: `Восстановление · ${recovery.length + unreadable.length}` }, ...(deviceDraft || deviceScenes.length > 0 ? [{ value: 'device' as const, label: `На устройстве · ${deviceScenes.length + (deviceDraft ? 1 : 0)}` }] : [])]} onChange={(mine) => change({ mine })} />
+          <section className="current-work tasks-current" aria-label={tr("Текущая работа")}><div><span className="tasks-eyebrow">{tr("Сейчас на доске · ")}{props.currentNamed ? tr("Открытая сцена") : tr("Черновик")}</span><strong>{documentDisplayTitle(current)}</strong><span>{props.currentStatus}</span></div><div className="scene-card__actions"><Button onClick={props.onClose}>{tr("Продолжить работу")}</Button><Button variant="primary" onClick={props.onSaveCurrent}>{tr("Сохранить")}</Button><Button onClick={() => props.onCopy(current)}>{tr("Сохранить копию")}</Button></div></section>
+          <Tabs id={`${id}-mine`} label={tr("Моя работа")} value={view.mine} items={[{ value: 'saved', label: tr("Сохранённые · {{0}}", [scenes.length]) }, { value: 'recovery', label: tr("Восстановление · {{0}}", [recovery.length + unreadable.length]) }, ...(deviceDraft || deviceScenes.length > 0 ? [{ value: 'device' as const, label: tr("На устройстве · {{0}}", [deviceScenes.length + (deviceDraft ? 1 : 0)]) }] : [])]} onChange={(mine) => change({ mine })} />
           {toolbar}
           <div className={`scenes-section${view.mine === 'device' ? ' device-library' : ''}`} role="tabpanel" id={`${id}-mine-panel`} aria-labelledby={`${id}-mine-${view.mine}`} ref={listRef}>
-            {view.mine === 'recovery' ? <p className="catalog-callout">Здесь последние пять работ, которые вы заменили другой задачей. Каждая работа занимает одно место — сохраняется её последнее состояние. Восстановление сохранит текущую работу в этом же разделе.{unreadable.length > 0 ? ' Здесь же лежат черновики, которые площадка не смогла открыть: их можно только выгрузить файлом.' : ''}</p> : view.mine === 'device' ? <p className="catalog-callout">Эти задачи остались на устройстве. Добавьте нужные в аккаунт; исходники сохранятся здесь.</p> : <p className="tasks-count" role="status">Сохранённых сцен: {filteredOwn.length}{props.loading ? ' и далее' : ''}</p>}
-            {props.loading ? <p role="status">Загружаем все сохранённые сцены для поиска…</p> : null}
-            {props.loadError ? <div role="alert"><p>{props.loadError}</p><Button onClick={props.onRetry}>Повторить загрузку</Button></div> : null}
-            {filteredOwn.length ? <><ul className="scene-cards">{filteredOwn.slice(0, shown).map((item, index) => <SceneCard key={`${view.mine}:${item.documentId}:${item.updatedAt}:${index}`} item={item} kind={view.mine === 'device' ? item === deviceDraft ? 'draft' : 'device' : view.mine === 'recovery' && unreadable.includes(item) ? 'unreadable' : view.mine} props={props} />)}</ul>{more}</> : !props.loading && !props.loadError ? <div className="tasks-empty"><h3>{query ? 'По этому запросу ничего не найдено' : view.mine === 'recovery' ? 'Заменённых работ пока нет' : 'Сохраните сцену для следующего урока'}</h3><p>{query ? 'Попробуйте другие слова или сбросьте поиск.' : view.mine === 'recovery' ? 'Когда вы откроете другую задачу, предыдущая работа появится здесь.' : 'Нажмите «Сохранить», чтобы вернуться к этой сцене на следующем уроке, или начните с готовой задачи из задачника.'}</p>{view.mine === 'saved' && !query ? <Button onClick={() => change({ section: 'library' })}>Открыть задачник</Button> : null}</div> : null}
+            {view.mine === 'recovery' ? <p className="catalog-callout">{tr("Здесь последние пять работ, которые вы заменили другой задачей. Каждая работа занимает одно место — сохраняется её последнее состояние. Восстановление сохранит текущую работу в этом же разделе.")}{unreadable.length > 0 ? tr(" Здесь же лежат черновики, которые площадка не смогла открыть: их можно только выгрузить файлом.") : ''}</p> : view.mine === 'device' ? <p className="catalog-callout">{tr("Эти задачи остались на устройстве. Добавьте нужные в аккаунт; исходники сохранятся здесь.")}</p> : <p className="tasks-count" role="status">{tr("Сохранённых сцен: ")}{filteredOwn.length}{props.loading ? tr(" и далее") : ''}</p>}
+            {props.loading ? <p role="status">{tr("Загружаем все сохранённые сцены для поиска…")}</p> : null}
+            {props.loadError ? <div role="alert"><p>{props.loadError}</p><Button onClick={props.onRetry}>{tr("Повторить загрузку")}</Button></div> : null}
+            {filteredOwn.length ? <><ul className="scene-cards">{filteredOwn.slice(0, shown).map((item, index) => <SceneCard key={`${view.mine}:${item.documentId}:${item.updatedAt}:${index}`} item={item} kind={view.mine === 'device' ? item === deviceDraft ? 'draft' : 'device' : view.mine === 'recovery' && unreadable.includes(item) ? 'unreadable' : view.mine} props={props} />)}</ul>{more}</> : !props.loading && !props.loadError ? <div className="tasks-empty"><h3>{query ? tr("По этому запросу ничего не найдено") : view.mine === 'recovery' ? tr("Заменённых работ пока нет") : tr("Сохраните сцену для следующего урока")}</h3><p>{query ? tr("Попробуйте другие слова или сбросьте поиск.") : view.mine === 'recovery' ? tr("Когда вы откроете другую задачу, предыдущая работа появится здесь.") : tr("Нажмите «Сохранить», чтобы вернуться к этой сцене на следующем уроке, или начните с готовой задачи из задачника.")}</p>{view.mine === 'saved' && !query ? <Button onClick={() => change({ section: 'library' })}>{tr("Открыть задачник")}</Button> : null}</div> : null}
           </div>
         </>}
       </section>
-      <footer className="tasks-footer"><div><Button onClick={props.onImport}>Открыть файл</Button><Button onClick={props.onExport}>Скачать архив</Button></div><span>Файлы и готовые задачи доступны без аккаунта.</span></footer>
+      <footer className="tasks-footer"><div><Button onClick={props.onImport}>{tr("Открыть файл")}</Button><Button onClick={props.onExport}>{tr("Скачать архив")}</Button></div><span>{tr("Файлы и готовые задачи доступны без аккаунта.")}</span></footer>
     </div>
   </Modal>;
 }

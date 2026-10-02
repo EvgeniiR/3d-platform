@@ -1,4 +1,5 @@
-/** Возвращает выбранную величину в уже вычисленное безразмерное решение. */
+import { tr } from '../i18n/messages';
+/** Puts the chosen quantity into an already computed dimensionless solution. */
 
 import {
   dimensionalEquationTex,
@@ -41,13 +42,13 @@ export function coordinateSymbols(scale?: MeasureScale | null): CoordinateSymbol
 }
 
 /**
- * Решатели работают с безразмерными коэффициентами. Здесь это соглашение становится
- * явным для ученика, а итог получает правильную степень величины.
+ * The solvers work with dimensionless coefficients. Here that convention is made explicit
+ * for the student, and the result gets the correct power of the quantity.
  *
- * Разница между масштабом и единицей измерения — только в нормировке. Для `a` числа
- * в решении получены делением на неизвестное, и этот переход показывается шагом.
- * Для «см» делить не на что: числа с самого начала настоящие, поэтому добавляется
- * ровно подпись у ответа, без шагов-пустышек.
+ * The difference between a scale and a unit of measurement is only in the normalisation. For
+ * `a` the numbers in the solution were obtained by dividing by the unknown, and this transition
+ * is shown as a step. For “cm” there is nothing to divide by: the numbers are real from the
+ * start, so exactly a label is added to the answer, with no filler steps.
  */
 export function applyMeasureScale(
   solution: Solution,
@@ -58,7 +59,7 @@ export function applyMeasureScale(
   const power = RESULT_DIMENSION[kind] ?? 0;
 
   if (!needsNormalization(scale)) {
-    // Уравнение плоскости — не длина: подписывать его единицей нечем и незачем.
+    // A plane equation is not a length: there is nothing to label it with a unit and no reason to.
     if (power === 0) return solution;
     return { ...solution, answerTex: dimensionalEquationTex(solution.answerTex, power, scale) };
   }
@@ -66,19 +67,19 @@ export function applyMeasureScale(
   const symbol = scale.kind === 'symbol' ? scale.symbol : 'a';
   const normalization: SolutionStep = {
     id: 'scale-normalization',
-    title: 'Нормировка масштаба',
+    title: tr("Нормировка масштаба"),
     lines: [solution.method && solution.method !== 'coordinate'
       ? `${symbol}>0,\\qquad \\ell_0=\\dfrac{\\ell}{${symbol}}`
       : `${symbol}>0,\\qquad X=\\dfrac{x}{${symbol}},\\quad Y=\\dfrac{y}{${symbol}},\\quad Z=\\dfrac{z}{${symbol}}`,
     ],
     note: solution.method && solution.method !== 'coordinate'
-      ? `Все промежуточные длины ниже записаны в единицах ${symbol}: работаем с коэффициентами при общем положительном масштабе. В конце возвращаем нужную степень масштаба.`
-      : `Все координаты и промежуточные длины ниже записаны в единицах ${symbol}. Геометрия считается по их точным безразмерным коэффициентам.`,
+      ? tr("Все промежуточные длины ниже записаны в единицах {{0}}: работаем с коэффициентами при общем положительном масштабе. В конце возвращаем нужную степень масштаба.", [symbol])
+      : tr("Все координаты и промежуточные длины ниже записаны в единицах {{0}}. Геометрия считается по их точным безразмерным коэффициентам.", [symbol]),
     /*
-     * Нормировка говорит о координатах, которые перечисляет первый шаг решения, — его
-     * чертёж и берётся. Итоговый набор сюда не годится: шагом номер один он показал бы
-     * классу ответ. Своих точек этот слой не знает и знать не должен: размерность —
-     * надстройка над готовым решением.
+     * The normalisation speaks about the coordinates the solution's first step lists, so its
+     * drawing is taken. The final set does not fit here: as step number one it would show the
+     * class the answer. This layer does not know the points of its own and must not:
+     * dimensionality is a superstructure over a finished solution.
      */
     cues: solution.steps[0]?.cues ?? [],
   };
@@ -101,16 +102,16 @@ export function applyMeasureScale(
   const name = /[_{}\\]/.test(bare) ? `{${bare}}` : bare;
   const restore: SolutionStep = {
     id: 'scale-restore',
-    title: 'Возвращаем масштаб',
+    title: tr("Возвращаем масштаб"),
     lines: [
       `${name}=${name}_0\\,${scaleLabelTex(scale, power)}`,
       answerTex,
     ],
     note: power === 1
-      ? 'Все линейные размеры растут вместе с масштабом.'
+      ? tr("Все линейные размеры растут вместе с масштабом.")
       : power === 2
-        ? 'Площадь растёт как квадрат линейного масштаба.'
-        : 'Объём растёт как куб линейного масштаба.',
+        ? tr("Площадь растёт как квадрат линейного масштаба.")
+        : tr("Объём растёт как куб линейного масштаба."),
     cues: solution.cues,
   };
 

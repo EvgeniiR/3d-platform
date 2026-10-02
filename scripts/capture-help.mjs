@@ -1,6 +1,6 @@
 /** Regenerate the built-in guide's real UI crops through visible controls. */
 import { chromium, expect } from '@playwright/test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,10 +9,17 @@ const captureMode = process.env.HELP_CAPTURE ?? 'guide';
 const baseURL = process.env.HELP_BASE_URL ?? 'http://127.0.0.1:5173';
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM
   ?? (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined);
-const output = resolve('src/ui/help/assets');
+const locale = process.env.HELP_LOCALE ?? 'ru';
+if (!['ru', 'en'].includes(locale)) throw new Error('HELP_LOCALE must be ru or en');
+const translations = JSON.parse(readFileSync('src/i18n/en.json', 'utf8'));
+const t = (source, values = []) => (locale === 'en' ? translations[source] || source : source)
+  .replace(/\{\{(\d+)\}\}/g, (_, index) => String(values[Number(index)] ?? ''));
+const output = resolve('src/ui/help/assets', locale === 'en' ? 'en' : '.');
+mkdirSync(output, { recursive: true });
 const temporary = mkdtempSync(join(tmpdir(), 'stereometry-help-'));
 const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
-const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1.5 });
+const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1.5, locale: locale === 'en' ? 'en-GB' : 'ru-RU' });
+page.setDefaultTimeout(30000);
 const frames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function capture(name, clip) {
   await frames();
@@ -44,23 +51,23 @@ async function captureReferences() {
   await page.goto(baseURL);
   await page.waitForSelector('.viewport canvas');
   await expect(page.locator('.viewport-labels .scene-label__name')).toHaveCount(8);
-  const dismiss = page.getByRole('button', { name: 'Не показывать снова', exact: true });
+  const dismiss = page.getByRole('button', { name: t('Пропустить'), exact: true });
   if (await dismiss.isVisible()) await dismiss.click();
-  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
-  await page.getByLabel('Длина ребра', { exact: true }).fill('4');
-  const template = await page.getByLabel('Шаблон многогранника').boundingBox();
-  const unit = await page.getByText('Единица длины:', { exact: false }).boundingBox();
+  await page.getByRole('button', { name: t('Изменить'), exact: true }).click();
+  await page.getByLabel(t('Длина ребра'), { exact: true }).fill('4');
+  const template = await page.getByLabel(t('Заготовка фигуры')).boundingBox();
+  const unit = await page.getByText(t('Единица длины: «'), { exact: false }).boundingBox();
   if (!template || !unit) throw new Error('The refreshed cube editor is not visible');
   await capture('figure', { x: 14, y: template.y - 22, width: 344, height: unit.y + unit.height + 10 - (template.y - 22) });
-  await page.getByRole('button', { name: /К обзору/ }).click();
+  await page.getByRole('button', { name: new RegExp(t('К обзору')) }).click();
 
   if (captureMode !== 'controls') {
   // The comparison shows one cube, with axes/grid suppressed through the real preset.
-  await page.getByRole('button', { name: 'Оформление', exact: false }).click();
-  await page.getByRole('button', { name: 'Чистый чертёж', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Оси', exact: true })).not.toBeChecked();
+  await page.getByRole('button', { name: t('Оформление'), exact: false }).click();
+  await page.getByRole('button', { name: t('Чистый чертёж'), exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: t('Оси'), exact: true })).not.toBeChecked();
   await expect(page.locator('[data-axis-label="x"]')).toBeHidden();
-  await page.getByRole('button', { name: 'Оформление', exact: false }).click();
+  await page.getByRole('button', { name: t('Оформление'), exact: false }).click();
   await page.mouse.move(20, 70);
   await frames();
   const scene = await page.locator('.viewport').boundingBox();
@@ -68,19 +75,19 @@ async function captureReferences() {
   await capture('view-figure', { x: scene.x + 130, y: scene.y + 95, width: scene.width - 230, height: scene.height - 155 });
   if (captureMode === 'view') return;
 
-  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await page.getByTitle('Показывать объёмную фигуру рядом с плоским чертежом', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'фигура рядом', exact: true })).not.toBeChecked();
+  await page.getByRole('button', { name: t('Развёртка'), exact: true }).click();
+  await page.getByTitle(t('Показывать объёмную фигуру рядом с плоским чертежом'), { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: t('фигура рядом'), exact: true })).not.toBeChecked();
   await expect(page.getByTestId('net-face')).toHaveCount(6);
-  await page.getByRole('button', { name: 'Отдалить развёртку', exact: true }).click();
+  await page.getByRole('button', { name: t('Отдалить развёртку'), exact: true }).click();
   await page.mouse.move(20, 70);
   await cropElements('view-net', page.locator('[data-testid="net-face"], [data-testid="net-name"], [data-testid="net-length"]'), 30);
-  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  await page.getByRole('button', { name: t('Проекция'), exact: true }).click();
   await expect(page.getByTestId('projection-face').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Отдалить чертёж', exact: true }).click();
+  await page.getByRole('button', { name: t('Отдалить чертёж'), exact: true }).click();
   await cropElements('view-projection', page.locator('[data-testid="projection-face"], [data-testid="projection-name"], [data-testid="projection-length"]'), 34);
 
-  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
+  await page.getByRole('button', { name: t('Набросок'), exact: true }).click();
   const sketch = page.getByTestId('sketch');
   await expect(sketch).toBeVisible();
   const box = await sketch.boundingBox();
@@ -91,7 +98,7 @@ async function captureReferences() {
   ];
   const positions = vertices.map(([, x, y]) => ({ x: box.x + box.width * x, y: box.y + box.height * y }));
   const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
-  await page.locator('.toolrail').getByRole('button', { name: 'Карандаш', exact: false }).click();
+  await page.locator('.toolrail').getByRole('button', { name: t('Карандаш'), exact: false }).click();
   // A genuine schematic is drawn with the pencil, without inventing an exact cube model.
   // Rear edges are manually dashed; slight hand motion keeps its grammar visibly schematic.
   for (const [index, [from, to]] of edges.entries()) {
@@ -111,35 +118,35 @@ async function captureReferences() {
       await page.mouse.up();
     }
   }
-  await page.locator('.toolrail').getByRole('button', { name: 'Обзор', exact: false }).click();
+  await page.locator('.toolrail').getByRole('button', { name: t('Обзор'), exact: false }).click();
   await page.mouse.move(20, 70);
-  await page.getByRole('button', { name: 'Отдалить набросок', exact: true }).click();
+  await page.getByRole('button', { name: t('Отдалить набросок'), exact: true }).click();
   await cropElements('view-sketch', page.getByTestId('sketch-stroke'), 30);
 
   }
   // Return to the real cube and construct the same midpoint as the guide.
-  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
+  await page.getByRole('button', { name: t('Фигура'), exact: true }).click();
   await page.waitForSelector('.viewport canvas');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать', exact: false }).click();
+  await page.locator('.toolrail').getByRole('button', { name: t('Выбрать'), exact: false }).click();
   await page.mouse.click(855, 830);
-  await page.getByRole('button', { name: 'Добавить середину', exact: true }).click();
-  await page.getByLabel('Что найти', { exact: true }).selectOption({ label: 'Расстояние от точки до прямой' });
-  await page.getByRole('button', { name: 'Показать поля', exact: true }).click();
-  const point = page.getByLabel('Добавить точку: Точка', { exact: true });
+  await page.getByRole('button', { name: t('Добавить середину'), exact: true }).click();
+  await page.getByLabel(t('Что найти'), { exact: true }).selectOption({ label: t('Расстояние от точки до прямой') });
+  await page.getByRole('button', { name: t('Показать поля'), exact: true }).click();
+  const point = page.getByLabel(t('Добавить точку: {{0}}', [t('Точка')]), { exact: true });
   await page.locator('.slot').last().scrollIntoViewIfNeeded();
   await point.focus();
   await cropElements('task-picker', page.locator('.slot'), 10);
   await point.selectOption('M');
-  await page.getByLabel('Добавить точку: Прямая', { exact: true }).selectOption('C');
-  await page.getByLabel('Добавить точку: Прямая', { exact: true }).selectOption('C1');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  const save = page.getByRole('dialog', { name: 'Сохранить сцену', exact: true });
-  await save.getByRole('textbox', { name: 'Название сцены', exact: true }).fill('Куб — расстояние от середины ребра до прямой');
+  await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C');
+  await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C1');
+  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
+  await page.getByRole('button', { name: t('Сохранить'), exact: true }).click();
+  const save = page.getByRole('dialog', { name: t('Сохранить сцену'), exact: true });
+  await save.getByRole('textbox', { name: t('Название сцены'), exact: true }).fill(locale === 'en' ? 'Cube: distance from an edge midpoint to a line' : 'Куб — расстояние от середины ребра до прямой');
   await cropElements('save', save, 0);
-  await save.getByRole('button', { name: 'Отмена', exact: true }).click();
-  await page.getByRole('button', { name: 'Поделиться', exact: true }).click();
-  const share = page.getByRole('dialog', { name: 'Поделиться сценой', exact: true });
+  await save.getByRole('button', { name: t('Отмена'), exact: true }).click();
+  await page.getByRole('button', { name: t('Поделиться'), exact: true }).click();
+  const share = page.getByRole('dialog', { name: t('Поделиться сценой'), exact: true });
   await cropElements('transfer', share.locator('.confirm__actions'), 14);
   console.log('Reference control captures complete.');
 }
@@ -150,38 +157,41 @@ try {
   await page.goto(baseURL);
   await page.waitForSelector('.viewport canvas');
   await expect(page.locator('.viewport-labels .scene-label__name')).toHaveCount(8);
-  const dismiss = page.getByRole('button', { name: 'Не показывать снова', exact: true });
+  const dismiss = page.getByRole('button', { name: t('Пропустить'), exact: true });
   if (await dismiss.isVisible()) await dismiss.click();
-  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await page.getByRole('button', { name: t('Изменить'), exact: true }).click();
   // Capture just the picker and edge field, excluding the contextual help link above.
-  const template = await page.getByLabel('Шаблон многогранника').boundingBox();
-  const size = await page.getByLabel('Длина ребра', { exact: true }).boundingBox();
+  const template = await page.getByLabel(t('Заготовка фигуры')).boundingBox();
+  const size = await page.getByLabel(t('Длина ребра'), { exact: true }).boundingBox();
   if (!template || !size) throw new Error('The cube editor is not visible');
   await capture('figure', { x: 14, y: template.y - 22, width: 344, height: size.y + size.height + 54 - (template.y - 22) });
-  await page.getByRole('button', { name: /К обзору/ }).click();
+  await page.getByRole('button', { name: new RegExp(t('К обзору')) }).click();
   await frames();
   // AB is the front lower edge in the default cube's isometric view.
   await page.mouse.click(855, 830);
-  await page.getByRole('button', { name: 'Добавить середину', exact: true }).waitFor();
-  await capture('midpoint', { x: 14, y: 135, width: 344, height: 255 });
-  await page.getByRole('button', { name: 'Добавить середину', exact: true }).click();
+  await page.getByRole('button', { name: t('Добавить середину'), exact: true }).waitFor();
+  const midpointAction = await page.getByRole('button', { name: t('Добавить середину'), exact: true }).boundingBox();
+  if (!midpointAction) throw new Error('The midpoint action is not visible');
+  await capture('midpoint', { x: 14, y: 135, width: 344, height: midpointAction.y + midpointAction.height + 4 - 135 });
+  await page.getByRole('button', { name: t('Добавить середину'), exact: true }).click();
   await capture('midpoint-result', { x: 650, y: 570, width: 630, height: 390 });
-  await page.getByLabel('Что найти', { exact: true }).selectOption({ label: 'Расстояние от точки до прямой' });
-  await page.getByRole('button', { name: 'Показать поля', exact: true }).click();
-  await page.getByLabel('Добавить точку: Точка', { exact: true }).selectOption('M');
-  await page.getByLabel('Добавить точку: Прямая', { exact: true }).selectOption('C');
-  await page.getByLabel('Добавить точку: Прямая', { exact: true }).selectOption('C1');
-  await page.getByRole('button', { name: 'Решить', exact: true }).scrollIntoViewIfNeeded();
-  await capture('task', { x: 1480, y: 813, width: 426, height: 255 });
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await page.getByLabel(t('Что найти'), { exact: true }).selectOption({ label: t('Расстояние от точки до прямой') });
+  await page.getByRole('button', { name: t('Показать поля'), exact: true }).click();
+  await page.getByLabel(t('Добавить точку: {{0}}', [t('Точка')]), { exact: true }).selectOption('M');
+  await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C');
+  await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C1');
+  await page.getByRole('button', { name: t('Решить'), exact: true }).scrollIntoViewIfNeeded();
+  await page.locator('.slot').first().scrollIntoViewIfNeeded();
+  await cropElements('task', page.locator('.slot'), 10);
+  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
   await capture('solution', { x: 1480, y: 393, width: 426, height: 190 });
-  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
-  await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
-  await capture('result', { x: 650, y: 250, width: 690, height: 690 });
+  await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
+  await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
+  await page.getByRole('button', { name: t('Режим показа'), exact: true }).click();
+  await capture('result', { x: 650, y: 230, width: 690, height: 740 });
   await page.setViewportSize({ width: 800, height: 900 });
-  const task = await page.getByRole('button', { name: 'Задача и решение', exact: true }).boundingBox();
-  const exit = await page.getByRole('button', { name: 'Завершить показ', exact: true }).boundingBox();
+  const task = await page.getByRole('button', { name: t('Задача и решение'), exact: true }).boundingBox();
+  const exit = await page.getByRole('button', { name: t('Завершить показ'), exact: true }).boundingBox();
   if (!task || !exit) throw new Error('Presentation controls are not visible');
   await capture('presentation', { x: task.x - 3, y: 8, width: exit.x + exit.width - task.x + 6, height: 50 });
   }

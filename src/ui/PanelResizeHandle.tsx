@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   PANEL_STEP,
@@ -12,7 +13,7 @@ import {
 } from '../app/panelWidth';
 
 /**
- * The width of the «Задача и решение» panel as the workspace needs it: the width to draw in
+ * The width of the “Problem and solution” panel as the workspace needs it: the width to draw in
  * this window and mode, its limits, and how the handle changes it. The remembered choice is
  * kept per mode (`app/panelWidth.ts`), and the limits are applied where it is read, so a
  * window that shrinks and grows back returns the panel to the width the teacher chose.
@@ -108,7 +109,7 @@ export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
       className={`panel-resize${dragging ? ' panel-resize--dragging' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Ширина панели «Задача и решение»"
+      aria-label={tr("Ширина панели «Задача и решение»")}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}

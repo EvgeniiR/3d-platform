@@ -33,7 +33,7 @@ async function askLineAndPlane(page: Page, line: readonly string[], plane: reado
   await openTaskFields(page);
 }
 
-test('the proofs are their own group of «Что найти», five kinds', async ({ page }) => {
+test('the proofs are their own group of “What to find”, five kinds', async ({ page }) => {
   const group = page.getByLabel('Что найти').locator('optgroup[label="Доказательства"]');
   await expect(group.locator('option')).toHaveText([
     'Доказать: прямые параллельны',

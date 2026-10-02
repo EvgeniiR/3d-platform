@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, nextFrames, openMethodChoice, waitForScene } from './helpers';
+import { chooseMethod, nextFrames, openMethodChoice, waitForScene, expectOpenedTask } from './helpers';
 import { createInitialState, reducer, toDocumentState, type Action, type AppState } from '../src/app/store';
 
 /*
@@ -15,10 +15,10 @@ async function openTask(page: Page, title: string): Promise<void> {
   await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
   await library.getByRole('button', { name: 'Все задачи' }).click();
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  // By the exact title: «…: диагональное сечение» is also the start of «…: диагональное сечение BB₁D».
+  // By the exact title: “…: diagonal section” is also the start of “…: diagonal section BB₁D”.
   await library.locator('.library-item').filter({ has: page.getByText(title, { exact: true }) }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
 }

@@ -1,5 +1,6 @@
+import { tr } from '../i18n/messages';
 /**
- * «В каком отношении точка делит отрезок» in the geometric method, for a point that is the
+ * “In what ratio the point divides the segment” in the geometric method, for a point that is the
  * meeting of two lines of one plane (F1): the altitudes of a tetrahedron's faces, the
  * diagonals of a section.
  *
@@ -7,7 +8,7 @@
  * point a construction built — the meeting has no length the figure's definition gives. The
  * textbook answers it in a plane: the two lines lie in one face, one diagonal section
  * (`standardSections.ts`) or, in a tetrahedron, the plane through an edge and the midpoint of
- * the opposite edge («сечение через ребро AB и середину L ребра CD»), and the ratio is an
+ * the opposite edge (“section through edge AB and the midpoint L of edge CD”), and the ratio is an
  * hourglass there (`planarRatio.ts`, which owns the lemmas and what may be taken as known).
  *
  * This file only reads the task's points into that engine's terms: a vertex, a point the task
@@ -119,7 +120,7 @@ export function meetingPlanes(proof: SchoolProof, input: SolveInput, points: rea
   const centres = made.filter((p) => p.def.kind === 'face-center');
   const edges = centres.length > 0 ? commonEdges(centres, at) : midpointEdges(made, at);
   if (centres.length > 0 && edges.length === 0) {
-    throw new SchoolProofError('Центры граней не лежат на медианах к середине одного общего ребра, а других доказательств того, что они лежат в одной плоскости, метод не знает.');
+    throw new SchoolProofError(tr("Центры граней не лежат на медианах к середине одного общего ребра, а других доказательств того, что они лежат в одной плоскости, метод не знает."));
   }
   // Every point of the scene, not only those the proof reads: a new letter must not repeat one the drawing shows.
   const taken = [...proof.points, ...(input.allPoints ?? []), ...extras.values(), ...reserved];
@@ -156,14 +157,14 @@ export function meetingPlanes(proof: SchoolProof, input: SolveInput, points: rea
  */
 export function meetingRatio(proof: SchoolProof, input: SolveInput, first: [Pt, Pt], second: [Pt, Pt]): MeetingRatio {
   const scene = input.scene;
-  if (!scene) refuse('Геометрический метод не нашёл плоскость, в которой лежат точки отрезков: сцена не передана.');
+  if (!scene) refuse(tr("Геометрический метод не нашёл плоскость, в которой лежат точки отрезков: сцена не передана."));
   const shared = first.find((p) => second.some((other) => plainSame(p, other)));
   const from = first.find((p) => shared && !plainSame(p, shared));
   const to = second.find((p) => shared && !plainSame(p, shared));
   if (!shared || !from || !to || plainSame(from, to)) {
-    refuse(`Отрезки ${label(first)} и ${label(second)} не имеют общего конца, между которым и концами лежит точка деления: отношение в плоскости геометрический метод выводит только для частей одного отрезка.`);
+    refuse(tr("Отрезки {{0}} и {{1}} не имеют общего конца, между которым и концами лежит точка деления: отношение в плоскости геометрический метод выводит только для частей одного отрезка.", [label(first), label(second)]));
   }
-  if (madePoints(scene, [from, shared, to], []).length === 0) refuse(`Точки отрезков ${label(first)} и ${label(second)} — вершины фигуры, и в плоскости их отношение не выводится.`);
+  if (madePoints(scene, [from, shared, to], []).length === 0) refuse(tr("Точки отрезков {{0}} и {{1}} — вершины фигуры, и в плоскости их отношение не выводится.", [label(first), label(second)]));
   let planes: MeetingPlane[] = [];
   try { planes = meetingPlanes(proof, input, [from, shared, to]); } catch (error) {
     if (!(error instanceof SchoolProofError)) throw error;
@@ -185,14 +186,14 @@ export function meetingRatio(proof: SchoolProof, input: SolveInput, first: [Pt, 
     const closing = closingStep(proof, plane.carrier, derivation.closing, [derivation.steps.at(-1)?.lines.at(-1) ?? ''], [from, shared, to], cues);
     return { steps: combineSteps(opening, derivation.steps, closing ? [closing] : []), value: derivation.value, cues };
   }
-  refuse(`Геометрический метод не нашёл плоскость грани, диагонального сечения или сечения через ребро и середину противоположного ребра, в которой лежали бы все точки построения и из которой выводится отношение ${label([from, shared])} : ${label([shared, to])}.`);
+  refuse(tr("Геометрический метод не нашёл плоскость грани, диагонального сечения или сечения через ребро и середину противоположного ребра, в которой лежали бы все точки построения и из которой выводится отношение {{0}} : {{1}}.", [label([from, shared]), label([shared, to])]));
 }
 
 /** `from K : K to = value` in the exact model, or the refusal of a derivation that disagrees with it (D-069). */
 export function certifyDivision(from: Pt, point: Pt, to: Pt, value: Rad): void {
   const a = vLenSq(vSub(point.position, from.position));
   const b = vLenSq(vSub(to.position, point.position));
-  if (!radEq(a, radMul(radMul(value, value), b))) throw new SchoolProofError('Школьный вывод отношения не подтвердился в точной модели.');
+  if (!radEq(a, radMul(radMul(value, value), b))) throw new SchoolProofError(tr("Школьный вывод отношения не подтвердился в точной модели."));
 }
 
 /**
@@ -206,7 +207,7 @@ export function closingStep(proof: SchoolProof, carrier: CarrierRef, closing: re
   const stated = (line: string): boolean => (line.includes(`${head}=`) && line.endsWith(`=${tail.at(-1)}`)) || (tail.at(-1) === '1' && line.split(',\\ ').includes(equal));
   if (closing.length <= 1 && said.some(stated)) return null;
   return {
-    ...proof.step(`Отношение ${label([from, point])} : ${label([point, to])}`, [...closing], fit(`Отношение частей отрезка найдено из подобия треугольников в плоскости ${carrierName(carrier)}.`),
+    ...proof.step(tr("Отношение {{0}} : {{1}}", [label([from, point]), label([point, to])]), [...closing], fit(tr("Отношение частей отрезка найдено из подобия треугольников в плоскости {{0}}.", [carrierName(carrier)])),
       // The parts lie on one line; the carrier's outline is the figure the face-on view stands on.
       [{ kind: 'polygon', points: carrier.points.map((p) => p.position), color: 'aux' }, ...cues], {}),
     id,
@@ -261,7 +262,7 @@ function parallelogramOf(points: readonly Pt[], faces: readonly (readonly V3[])[
     if (isEdge(a, b) && isEdge(c, d) && vIsZero(vCross(vSub(b.position, a.position), vSub(d.position, c.position)))) {
       const one = label([a, b]);
       const other = label([c, d]);
-      return { parallelogram: `${one} ∥ ${other} и ${one} = ${other}` };
+      return { parallelogram: tr("{{0}} ∥ {{1}} и {{2}} = {{3}}", [one, other, one, other]) };
     }
   }
   return {};
@@ -320,14 +321,13 @@ function middleStep(proof: SchoolProof, plane: Plane, middle: Middle, made: read
     ...medians.map(({ centre, apex }) => `${texPoint(centre)}\\in ${[apex, middle.point].map(texPoint).join('')},\\quad ${[apex, centre].map(texPoint).join('')}:${[centre, middle.point].map(texPoint).join('')}=2:1`),
   ];
   const noteCentres = medians.length > 1
-    ? ` Центры граней лежат на медианах ${medians.map(({ apex }) => label([apex, middle.point])).join(' и ')}, делящихся в отношении 2 : 1 от вершины.`
-    : medians.length === 1 ? ` Центр ${displayName(medians[0].centre.name)} грани лежит на её медиане ${label([medians[0].apex, middle.point])} и делит её в отношении 2 : 1 от вершины.` : '';
+    ? tr(" Центры граней лежат на медианах {{0}}, делящихся в отношении 2 : 1 от вершины.", [medians.map(({ apex }) => label([apex, middle.point])).join(tr(" и "))])
+    : medians.length === 1 ? tr(" Центр {{0}} грани лежит на её медиане {{1}} и делит её в отношении 2 : 1 от вершины.", [displayName(medians[0].centre.name), label([medians[0].apex, middle.point])]) : '';
   return {
-    ...proof.step(median ? `Сечение через ребро ${edge} и середину ${name} ребра ${opposite}` : `Середина ${name} ребра ${opposite}`, lines,
-      fit(`${name} — середина ребра ${opposite}.${median ? ` Плоскость ${label(plane.carrier.points)} проходит через ребро ${edge} и точку ${name}.` : ''}${noteCentres}`),
+    ...proof.step(median ? tr("Сечение через ребро {{0}} и середину {{1}} ребра {{2}}", [edge, name, opposite]) : tr("Середина {{0}} ребра {{1}}", [name, opposite]), lines,
+      fit(tr("{{0}} — середина ребра {{1}}.{{2}}{{3}}", [name, opposite, median ? tr(" Плоскость {{0}} проходит через ребро {{1}} и точку {{2}}.", [label(plane.carrier.points), edge, name]) : '', noteCentres])),
       [{ kind: 'polygon', points: plane.carrier.points.map((p) => p.position), color: 'aux' }, { kind: 'point', at: middle.point.position, label: name, color: 'aux' }],
       middle.existing ? {} : { defines: middle.point }),
-    id: 'meeting-ratio-plane',
     view: carrierView(plane.carrier),
   };
 }

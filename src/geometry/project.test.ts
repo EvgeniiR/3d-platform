@@ -16,10 +16,10 @@ import {
 } from './project';
 import type { Pt2, Vec } from './vec';
 
-/** Фигура заготовки в том виде, в каком её видит чертёж: числа, а не точные значения. */
+/** A template's figure as the drawing sees it: numbers, not exact values. */
 function templateFigure(id: string, params: Record<string, string> = {}): ProjectionInput {
   const template = getTemplate(id);
-  if (!template) throw new Error(`Нет заготовки ${id}`);
+  if (!template) throw new Error(`No template ${id}`);
   const built = sceneFromTemplate(id, { ...defaultParams(template), ...params });
   if (!built.ok) throw new Error(built.error);
 
@@ -54,15 +54,15 @@ function templateFigure(id: string, params: Record<string, string> = {}): Projec
 
 function idOf(input: ProjectionInput, name: string): string {
   const point = input.points.find((candidate) => candidate.name === name);
-  if (!point) throw new Error(`Нет вершины ${name}`);
+  if (!point) throw new Error(`No vertex ${name}`);
   return point.id;
 }
 
-/** Грань по именам её вершин — порядок не важен. */
+/** A face by the names of its vertices — the order does not matter. */
 function faceOf(input: ProjectionInput, names: string[]): string[] {
   const wanted = names.map((name) => idOf(input, name)).sort().join('|');
   const face = input.faces.find((candidate) => [...candidate.ids].sort().join('|') === wanted);
-  if (!face) throw new Error(`Нет грани ${names.join('')}`);
+  if (!face) throw new Error(`No face ${names.join('')}`);
   return [...face.ids];
 }
 
@@ -70,7 +70,7 @@ function distance2(a: Pt2, b: Pt2): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-/** Площадь со знаком: по нему видно, в какую сторону обходится контур. */
+/** The signed area: it shows in which direction the contour is traversed. */
 function signedArea(polygon: readonly Pt2[]): number {
   let sum = 0;
   for (let i = 0; i < polygon.length; i += 1) {
@@ -81,7 +81,7 @@ function signedArea(polygon: readonly Pt2[]): number {
   return sum / 2;
 }
 
-/** Нормаль по записанному порядку вершин — до всякого разворота наружу. */
+/** The normal by the recorded vertex order — before any turning outward. */
 function storedNormal(corners: readonly Vec[]): Vec {
   const [o, a, b] = corners;
   const u: Vec = [a[0] - o[0], a[1] - o[1], a[2] - o[2]];
@@ -92,15 +92,15 @@ function storedNormal(corners: readonly Vec[]): Vec {
 function flatOf(projection: ReturnType<typeof project>, input: ProjectionInput, name: string): Pt2 {
   const id = idOf(input, name);
   const point = projection.points.find((candidate) => candidate.id === id);
-  if (!point) throw new Error(`Точка ${name} не попала на чертёж`);
+  if (!point) throw new Error(`Point ${name} did not land on the drawing`);
   return point.at;
 }
 
-describe('выносной чертёж относительно грани', () => {
+describe('detached drawing relative to a face', () => {
   const cube = templateFigure('cube');
   const bottom = faceOf(cube, ['A', 'B', 'C', 'D']);
 
-  it('грань видна в истинную величину', () => {
+  it('the face is seen in true size', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
     expect(projection.warning).toBeNull();
 
@@ -108,19 +108,19 @@ describe('выносной чертёж относительно грани', ()
     expect(face.trueShape).toBe(true);
     expect(face.front).toBe(true);
 
-    // Куб со стороной 4: квадрат остаётся квадратом со стороной 4.
+    // A cube with side 4: a square stays a square with side 4.
     for (let i = 0; i < face.at.length; i += 1) {
       expect(distance2(face.at[i], face.at[(i + 1) % face.at.length])).toBeCloseTo(4, 9);
     }
     expect(Math.abs(signedArea(face.at))).toBeCloseTo(16, 9);
   });
 
-  it('чертёж не зеркальный', () => {
+  it('the drawing is not mirrored', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
 
-    // Обход контура выглядит против часовой стрелки ровно тогда, когда записанная
-    // нормаль грани смотрит на зрителя. Зеркальный чертёж перевернул бы этот знак
-    // у всех граней сразу — и остался бы правдоподобным на вид.
+    // The contour traversal looks counter-clockwise exactly when the recorded face normal
+    // looks at the viewer. A mirrored drawing would flip this sign for all faces at once —
+    // and would still look plausible.
     for (const face of projection.faces) {
       const normal = storedNormal(face.corners);
       const facing =
@@ -130,16 +130,16 @@ describe('выносной чертёж относительно грани', ()
     }
   });
 
-  it('рёбра вдоль взгляда пропадают, а задняя грань не остаётся пунктиром под передней', () => {
+  it('edges along the line of sight vanish, and the back face does not remain dashed under the front one', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
 
-    // Из двенадцати рёбер четыре боковых сошлись в точки, а четыре верхних легли
-    // ровно на нижние — на чертеже остаётся квадрат из четырёх сплошных линий.
+    // Of the twelve edges, four lateral ones converged into points, and the four upper ones lay
+    // exactly on the lower ones — a square of four solid lines remains on the drawing.
     expect(projection.edges).toHaveLength(4);
     expect(projection.edges.every((edge) => !edge.hidden)).toBe(true);
   });
 
-  it('проведённый отрезок режется по силуэту тем же правилом, что в 3D-сцене', () => {
+  it('a drawn segment is cut along the silhouette by the same rule as in the 3D scene', () => {
     const drawn: ProjectionInput = {
       ...cube,
       segments: [
@@ -163,28 +163,28 @@ describe('выносной чертёж относительно грани', ()
     expect(pieces.filter((edge) => edge.terminal)).toHaveLength(1);
   });
 
-  it('вид сбоку ставит вертикальное ребро вертикально', () => {
+  it('a side view makes a vertical edge vertical', () => {
     const prism = templateFigure('prism', { n: '6', a: '2', h: '5' });
     const side = faceOf(prism, ['A', 'B', 'B1', 'A1']);
     const projection = project(prism, { kind: 'face', ids: side });
     expect(projection.warning).toBeNull();
 
-    // Верх чертежа — мировая вертикаль, поэтому боковое ребро идёт ровно вверх
-    // на всю свою длину, как его и рисуют в учебнике.
+    // The top of the drawing is the world vertical, so a lateral edge goes straight up
+    // for its whole length, as it is drawn in a textbook.
     const a = flatOf(projection, prism, 'A');
     const a1 = flatOf(projection, prism, 'A1');
     expect(a1[0] - a[0]).toBeCloseTo(0, 9);
     expect(a1[1] - a[1]).toBeCloseTo(5, 9);
   });
 
-  it('у пирамиды вершина падает в центр основания, а боковые рёбра — в пунктир', () => {
+  it('for a pyramid the apex falls at the centre of the base, and the lateral edges become dashed', () => {
     const pyramid = templateFigure('pyramid', { n: '4', a: '2', h: '4' });
     const base = faceOf(pyramid, ['A', 'B', 'C', 'D']);
     const projection = project(pyramid, { kind: 'face', ids: base });
     expect(projection.warning).toBeNull();
 
-    // Основание видно в истинную величину, а вершина — ровно в его центре:
-    // тот самый чертёж, с которого начинают задачу про высоту пирамиды.
+    // The base is seen in true size, and the apex exactly at its centre:
+    // the very drawing a problem about the pyramid's height starts with.
     const corners = ['A', 'B', 'C', 'D'].map((name) => flatOf(projection, pyramid, name));
     const middle: Pt2 = [
       corners.reduce((sum, at) => sum + at[0], 0) / 4,
@@ -192,7 +192,7 @@ describe('выносной чертёж относительно грани', ()
     ];
     expect(distance2(flatOf(projection, pyramid, 'S'), middle)).toBeCloseTo(0, 9);
 
-    // Боковые рёбра закрыты телом: обе их грани отвёрнуты от зрителя.
+    // The lateral edges are hidden by the solid: both of their faces are turned away from the viewer.
     const apex = idOf(pyramid, 'S');
     const lateral = projection.edges.filter((edge) => edge.aId === apex || edge.bId === apex);
     expect(lateral).toHaveLength(4);
@@ -201,14 +201,14 @@ describe('выносной чертёж относительно грани', ()
   });
 });
 
-describe('выносной чертёж относительно вершины', () => {
+describe('detached drawing relative to a vertex', () => {
   const cube = templateFigure('cube');
 
-  it('взгляд из A вдоль диагонали куба даёт правильный шестиугольник', () => {
+  it('a view from A along a cube diagonal gives a regular hexagon', () => {
     const projection = project(cube, { kind: 'vertex', id: idOf(cube, 'A') });
     expect(projection.warning).toBeNull();
 
-    // Ближняя и дальняя вершины диагонали закрывают друг друга — обе в центре.
+    // The near and far vertices of the diagonal hide each other — both are at the centre.
     expect(distance2(flatOf(projection, cube, 'A'), [0, 0])).toBeCloseTo(0, 9);
     expect(distance2(flatOf(projection, cube, 'C1'), [0, 0])).toBeCloseTo(0, 9);
 
@@ -216,7 +216,7 @@ describe('выносной чертёж относительно вершины'
     const radius = outer.map((at) => distance2(at, [0, 0]));
     for (const value of radius) expect(value).toBeCloseTo(radius[0], 9);
 
-    // Шесть вершин через 60° — это и есть правильный шестиугольник.
+    // Six vertices at 60° intervals — that is a regular hexagon.
     const angles = outer
       .map((at) => (Math.atan2(at[1], at[0]) * 180) / Math.PI)
       .map((degrees) => (degrees + 360) % 360)
@@ -226,24 +226,24 @@ describe('выносной чертёж относительно вершины'
     }
   });
 
-  it('три ребра дальней вершины закрыты телом', () => {
+  it('the three edges of the far vertex are hidden by the solid', () => {
     const projection = project(cube, { kind: 'vertex', id: idOf(cube, 'A') });
     expect(projection.edges).toHaveLength(12);
 
     const hidden = projection.edges.filter((edge) => edge.hidden);
     expect(hidden).toHaveLength(3);
 
-    // Закрыты ровно рёбра дальней вершины: все они выходят из центра чертежа.
+    // Exactly the edges of the far vertex are hidden: all of them leave the centre of the drawing.
     const c1 = idOf(cube, 'C1');
     expect(hidden.every((edge) => edge.aId === c1 || edge.bId === c1)).toBe(true);
   });
 });
 
-describe('чертёж и пространство', () => {
+describe('drawing and space', () => {
   const cube = templateFigure('cube');
   const bottom = faceOf(cube, ['A', 'B', 'C', 'D']);
 
-  it('перевод туда и обратно ничего не теряет', () => {
+  it('a round trip loses nothing', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
     for (const at of [[0, 0], [1.5, -2.25], [-3, 4]] as Pt2[]) {
       const back = spaceToFlat(projection, flatToSpace(projection, at));
@@ -251,7 +251,7 @@ describe('чертёж и пространство', () => {
     }
   });
 
-  it('щелчок попадает в ближнюю грань, а не в дальнюю', () => {
+  it('a click lands in the near face, not the far one', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
     const middle: Pt2 = [
       (projection.bounds.min[0] + projection.bounds.max[0]) / 2,
@@ -261,40 +261,40 @@ describe('чертёж и пространство', () => {
     const hit = hitAt(projection, middle);
     expect(hit).not.toBeNull();
     expect([...(hit as { ids: string[] }).ids].sort()).toEqual([...bottom].sort());
-    // Основание лежит в плоскости чертежа: попадание не ушло на верхнюю грань.
+    // The base lies in the drawing plane: the hit did not go to the top face.
     expect((hit as { at: Vec }).at[2]).toBeCloseTo(0, 9);
   });
 
-  it('мимо фигуры щелчок ничего не задевает', () => {
+  it('a click past the figure touches nothing', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
     expect(hitAt(projection, [100, 100])).toBeNull();
   });
 });
 
-describe('выбор базы', () => {
+describe('choice of the basis', () => {
   const cube = templateFigure('cube');
 
-  it('по умолчанию берётся основание фигуры', () => {
+  it('the figure base is taken by default', () => {
     const base = defaultBase(cube);
     expect(base).not.toBeNull();
     expect(baseExists(cube, base as NonNullable<typeof base>)).toBe(true);
-    // Нижняя грань куба, а не случайная боковая: с основания начинают разбор.
+    // The lower face of a cube, not a random lateral one: analysis starts from the base.
     expect(base?.kind).toBe('face');
     expect([...(base as { kind: 'face'; ids: readonly string[] }).ids].sort()).toEqual(
       [...faceOf(cube, ['A', 'B', 'C', 'D'])].sort(),
     );
   });
 
-  it('исчезнувшая база опознаётся, а не рушит чертёж', () => {
-    expect(baseExists(cube, { kind: 'vertex', id: 'нет-такой' })).toBe(false);
-    expect(baseExists(cube, { kind: 'face', ids: ['нет', 'такой'] })).toBe(false);
+  it('a vanished basis is recognized and does not crash the drawing', () => {
+    expect(baseExists(cube, { kind: 'vertex', id: 'no-such' })).toBe(false);
+    expect(baseExists(cube, { kind: 'face', ids: ['no', 'such'] })).toBe(false);
 
-    const projection = project(cube, { kind: 'vertex', id: 'нет-такой' });
+    const projection = project(cube, { kind: 'vertex', id: 'no-such' });
     expect(projection.warning).not.toBeNull();
     expect(projection.edges).toHaveLength(0);
   });
 
-  it('без граней чертёж честно говорит, что рисовать нечего', () => {
+  it('without faces the drawing honestly says there is nothing to draw', () => {
     const projection = project({ points: [], segments: [], faces: [], circles: [], sections: [], bodies: [] }, { kind: 'vertex', id: 'x' });
     expect(projection.warning).toBe('Чертёж появится, когда у фигуры будут грани');
   });
@@ -344,7 +344,7 @@ describe('a continued line on the orthographic drawing', () => {
     const b = idOf(input, to);
     const at = (id: string): Vec => {
       const point = input.points.find((candidate) => candidate.id === id);
-      if (!point) throw new Error(`Нет точки ${id}`);
+      if (!point) throw new Error(`No point ${id}`);
       return point.xyz;
     };
     return {
@@ -383,7 +383,7 @@ describe('a continued line on the orthographic drawing', () => {
     const drawn = withLine(cube, 'A', 'C1', true);
     const spaceOf = (name: string): Vec => {
       const point = drawn.points.find((candidate) => candidate.id === idOf(drawn, name));
-      if (!point) throw new Error(`Нет вершины ${name}`);
+      if (!point) throw new Error(`No vertex ${name}`);
       return point.xyz;
     };
     const a = spaceOf('A');
@@ -397,10 +397,10 @@ describe('a continued line on the orthographic drawing', () => {
       const projection = project(withTrace, base);
       const continuation = projection.continuations.find((item) => item.sourceId === 'drawn');
       if (!projection.edges.some((edge) => edge.sourceId === 'drawn')) continue;
-      if (!continuation) throw new Error('Продолжение не попало на чертёж');
+      if (!continuation) throw new Error('The continuation did not land on the drawing');
       const flatA = flatOf(projection, withTrace, 'A');
       const trace = projection.points.find((point) => point.id === 'trace');
-      if (!trace) throw new Error('Точка следа не попала на чертёж');
+      if (!trace) throw new Error('The trace point did not land on the drawing');
       expect(distance2(continuation.after[1], flatA)).toBeGreaterThanOrEqual(distance2(trace.at, flatA) - 1e-9);
     }
   });
@@ -417,7 +417,7 @@ describe('a continued line on the orthographic drawing', () => {
         expect(continuation).toBeUndefined();
         continue;
       }
-      if (!continuation) throw new Error('Продолжение не попало на чертёж');
+      if (!continuation) throw new Error('The continuation did not land on the drawing');
 
       const a = flatOf(projection, drawn, 'A');
       const b = flatOf(projection, drawn, 'C1');
@@ -495,7 +495,7 @@ describe('lines that coincide on the drawing', () => {
   });
 
   it('still drops the back edge that lies under a front one', () => {
-    // Четыре верхних ребра ложатся ровно на нижние: остаётся квадрат, как и раньше.
+    // The four upper edges lie exactly on the lower ones: a square remains, as before.
     const projection = project(cube, { kind: 'face', ids: bottom });
     expect(projection.edges).toHaveLength(4);
     expect(projection.edges.every((edge) => !edge.hidden)).toBe(true);

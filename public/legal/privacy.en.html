@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy policy — Solid geometry</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --text: #1c1f24;
+        --muted: #5b6470;
+        --bg: #fbfaf7;
+        --link: #1a56db;
+        --rule: #e2e2e0;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      }
+      main {
+        max-width: 40em;
+        margin: 0 auto;
+        padding: 2.5em 1.25em 4em;
+      }
+      h1 {
+        font-size: 1.5em;
+        margin-bottom: 0.2em;
+      }
+      .updated {
+        color: var(--muted);
+        font-size: 0.9em;
+        margin-top: 0;
+        margin-bottom: 2em;
+      }
+      h2 {
+        font-size: 1.05em;
+        margin-top: 2em;
+        border-top: 1px solid var(--rule);
+        padding-top: 1.2em;
+      }
+      a {
+        color: var(--link);
+      }
+      p {
+        margin: 0.7em 0;
+      }
+      .back {
+        display: inline-block;
+        margin-top: 2.5em;
+        font-size: 0.95em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy policy</h1>
+      <p class="updated">Updated 2 October 2026</p>
+      <h2>Who processes the data</h2>
+      <p>The “Solid geometry” platform (<a href="https://mathplatform.app/">mathplatform.app</a>) is developed and administered by Evgenii Romashkan, an individual. For questions about this policy or requests concerning personal data, contact <a href="mailto:evgromr1@gmail.com">evgromr1@gmail.com</a>.</p>
+      <h2>About the platform</h2>
+      <p>The application works offline by default: the standalone page opens with a double click, without an internet connection or an account. This policy concerns only the optional online features: sign-in, synchronization between devices, sharing scenes by link, the public problem library, and the country lookup used to choose the initial interface language.</p>
+      <h2>Data we process</h2>
+      <p>Your email address is used for sign-in, account recovery, and linking the available sign-in methods.</p>
+      <p>Your password is not stored: only its irreversible hash (scrypt) is stored.</p>
+      <p>If you sign in through Google or Yandex ID, we receive your account identifier from that provider and the email address it has verified. The platform does not request your name, avatar, or other profile information from the provider.</p>
+      <p>A public display name or nickname is stored if you enter one in your profile. It appears with your published problems and comments; changing the name updates these attributions. Your email address is not disclosed in them.</p>
+      <p>A sign-in session uses a random token. Only its hash is stored in the database; the token itself is kept in an HttpOnly cookie and is sent to the server only as part of requests.</p>
+      <p>We store content that teachers create: drawings, constructions, problem statements, and solutions. The platform does not request or store data about students. It is a lesson preparation tool, not a class management system.</p>
+      <p>Materials shared by link are visible without sign-in to anyone with that link. Sharing a version this way is permanent and cannot be revoked; see the terms of use for details.</p>
+      <p>Publishing to the public problem library is a separate action that makes a problem searchable. Its author can remove it from the public listing and restore it; its existing address continues to work. Using “Share” alone does not add a scene to the problem library. Public comments are stored with the author’s name. Ratings are associated with an account so each person has one vote per problem, which they can change.</p>
+      <p>To count views, the browser creates a random marker for each publication and day. The server stores its hash in short-lived records and maintains the total count. Repeated openings in the same browser on the same day do not add views. These markers are not used for advertising or identifying visitors.</p>
+      <p>Server logs may briefly contain a request’s IP address, solely for rate limiting and protection against password guessing. These addresses are not used for profiling or advertising and are not shared.</p>
+      <p>In the web version, the platform counts daily totals of four actions (opening the application, making the first edit to a problem or sketch, preparing a solution, and creating a link), along with unique visitors. On the first opening, the browser creates a random marker and keeps it locally. The server immediately converts it to an irreversible hash and stores that hash with the date, country, and region for no more than 90 days. The server determines the country and region from the request’s IP address using its own database, without contacting third-party services. The IP address itself is not stored in these statistics; neither city nor coordinates are determined. The server does not store the original marker. Cookies, accounts, problems, drawings, action times, and free-form text are not included in these statistics. The offline version sends none of this information.</p>
+      <p>To select the initial interface language in the web version, the application may request the country determined from the connection’s IP address using the same server-side database. This request returns only a country code, does not create a visitor record, and does not set cookies. No external location service is contacted. Your manual language choice is remembered in your browser and overrides automatic selection.</p>
+      <h2>Where data is stored</h2>
+      <p>The database and backups are hosted on a server in the Russian Federation (Yandex Cloud, ru-central1 region). Backups are encrypted. Data is not transferred outside Russia.</p>
+      <h2>Who has access</h2>
+      <p>Only the platform owner, acting as server administrator, has access to the data. Data is not sold or shared with third parties. Google and Yandex receive only what is needed to sign in through them, if you choose that method, under their respective policies.</p>
+      <h2>Cookies</h2>
+      <p>One necessary session cookie is used to sign in to the cloud library. The platform uses no advertising, analytics, or tracking cookies and no third-party analytics.</p>
+      <h2>Retention and deletion</h2>
+      <p>Account data is retained while the account exists. Account deletion is not yet available in the interface. To delete your data, write to the address above and the request will be handled manually. Materials permanently shared by link are excluded from deletion: a class that received a lesson link must retain access to it.</p>
+      <h2>Your rights</h2>
+      <p>Under Russian Federal Law No. 152-FZ “On Personal Data”, you may request access to, correction of, or deletion of your data by writing to the address above.</p>
+      <h2>Changes to this policy</h2>
+      <p>The date of the latest update appears at the top of this page. If the policy changes, the updated text will appear here.</p>
+      <p><a href="/privacy" lang="ru">Русский</a> · <a href="/terms/en">Terms of use</a></p>
+      <a class="back" href="/stereometry/?lang=en">← Return to the platform</a>
+    </main>
+  </body>
+</html>

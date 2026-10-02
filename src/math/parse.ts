@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * Parse numeric coordinate and dimension expressions without floating-point arithmetic.
  * Supported input includes fractions, decimal commas, square roots, integer powers,
@@ -110,18 +111,18 @@ function tokenize(input: string): Token[] {
       i += 1;
       continue;
     }
-    throw new ExprError(`Не поддерживается символ «${ch}»`);
+    throw new ExprError(tr("Не поддерживается символ «{{0}}»", [ch]));
   }
   return tokens;
 }
 
 const FUNCTIONS = new Set(['sqrt', 'корень', 'cos', 'sin', 'tg', 'tan', 'ctg', 'cot', 'abs']);
 
-/** Точный cos для углов, кратных 15°. */
+/** The exact cos for angles that are multiples of 15°. */
 export function cosDeg(deg: Rat): Rad {
   const fifteenths = ratDiv(deg, rat(15n));
   if (!ratIsInt(fifteenths)) {
-    throw new ExprError('Здесь поддерживаются углы, кратные 15°: например, 15, 30 или 45.');
+    throw new ExprError(tr("Здесь поддерживаются углы, кратные 15°: например, 15, 30 или 45."));
   }
   let k = fifteenths.n % 24n;
   if (k < 0n) k += 24n;
@@ -156,10 +157,10 @@ function applyFunction(name: string, arg: Rad): Rad {
   switch (name) {
     case 'sqrt':
     case 'корень': {
-      if (radSign(arg) < 0) throw new ExprError('Квадратный корень из отрицательного числа не определён в действительных числах');
+      if (radSign(arg) < 0) throw new ExprError(tr("Квадратный корень из отрицательного числа не определён в действительных числах"));
       const root = radSqrt(arg);
       if (root === null) {
-        throw new ExprError('Площадка не умеет вычислять такой корень. Проверьте или упростите выражение.');
+        throw new ExprError(tr("Площадка не умеет вычислять такой корень. Проверьте или упростите выражение."));
       }
       return root;
     }
@@ -171,24 +172,24 @@ function applyFunction(name: string, arg: Rad): Rad {
     case 'tan':
     case 'ctg':
     case 'cot': {
-      const deg = radAsRatStrict(arg, 'В скобках укажите угол в градусах, кратный 15: например, cos(30).');
+      const deg = radAsRatStrict(arg, tr("В скобках укажите угол в градусах, кратный 15: например, cos(30)."));
       const cos = cosDeg(deg);
       const sin = sinDeg(deg);
       if (name === 'cos') return cos;
       if (name === 'sin') return sin;
       if (name === 'tg' || name === 'tan') {
-        if (radIsZero(cos)) throw new ExprError('Тангенс не определён для этого угла');
+        if (radIsZero(cos)) throw new ExprError(tr("Тангенс не определён для этого угла"));
         const q = radDiv(sin, cos);
-        if (q === null) throw new ExprError('Площадка не умеет вычислять тангенс для этого угла.');
+        if (q === null) throw new ExprError(tr("Площадка не умеет вычислять тангенс для этого угла."));
         return q;
       }
-      if (radIsZero(sin)) throw new ExprError('Котангенс не определён для этого угла');
+      if (radIsZero(sin)) throw new ExprError(tr("Котангенс не определён для этого угла"));
       const q = radDiv(cos, sin);
-      if (q === null) throw new ExprError('Площадка не умеет вычислять котангенс для этого угла.');
+      if (q === null) throw new ExprError(tr("Площадка не умеет вычислять котангенс для этого угла."));
       return q;
     }
     default:
-      throw new ExprError(`Неизвестная функция «${name}»`);
+      throw new ExprError(tr("Неизвестная функция «{{0}}»", [name]));
   }
 }
 
@@ -206,7 +207,7 @@ class Parser {
   parse(): Rad {
     const value = this.parseExpr();
     if (this.pos < this.tokens.length) {
-      throw new ExprError(`Лишний символ «${this.tokens[this.pos].text}»`);
+      throw new ExprError(tr("Лишний символ «{{0}}»", [this.tokens[this.pos].text]));
     }
     return value;
   }
@@ -237,13 +238,13 @@ class Parser {
         const right = this.parseUnary();
         if (t.text === '*') left = radMul(left, right);
         else {
-          if (radIsZero(right)) throw new ExprError('Деление на нуль');
+          if (radIsZero(right)) throw new ExprError(tr("Деление на нуль"));
           const q = radDiv(left, right);
-          if (q === null) throw new ExprError('Площадка не умеет вычислять такое частное. Попробуйте упростить выражение.');
+          if (q === null) throw new ExprError(tr("Площадка не умеет вычислять такое частное. Попробуйте упростить выражение."));
           left = q;
         }
       } else if (this.startsAtom(t)) {
-        // Неявное умножение: 2√3, 3(1+2), 2cos(60)
+        // Implicit multiplication: 2√3, 3(1+2), 2cos(60)
         const right = this.parseUnary();
         left = radMul(left, right);
       } else break;
@@ -275,12 +276,12 @@ class Parser {
     if (t?.kind === 'op' && t.text === '^') {
       this.pos += 1;
       const exponent = this.parseUnary();
-      const asRat = radAsRatStrict(exponent, 'Показатель степени должен быть целым числом');
-      if (!ratIsInt(asRat)) throw new ExprError('Показатель степени должен быть целым числом');
+      const asRat = radAsRatStrict(exponent, tr("Показатель степени должен быть целым числом"));
+      if (!ratIsInt(asRat)) throw new ExprError(tr("Показатель степени должен быть целым числом"));
       const k = Number(asRat.n);
       if (k < 0) {
         const q = radDiv(RAD_ONE, radPow(base, -k));
-        if (q === null) throw new ExprError('Площадка не умеет вычислять такую степень. Попробуйте упростить выражение.');
+        if (q === null) throw new ExprError(tr("Площадка не умеет вычислять такую степень. Попробуйте упростить выражение."));
         return q;
       }
       return radPow(base, k);
@@ -294,7 +295,7 @@ class Parser {
 
   private parseAtom(): Rad {
     const t = this.peek();
-    if (!t) throw new ExprError('Допишите выражение.');
+    if (!t) throw new ExprError(tr("Допишите выражение."));
 
     if (t.kind === 'number') {
       this.pos += 1;
@@ -305,7 +306,7 @@ class Parser {
       this.pos += 1;
       const inner = this.parseExpr();
       const closing = this.peek();
-      if (closing?.kind !== 'rparen') throw new ExprError('Не хватает закрывающей скобки');
+      if (closing?.kind !== 'rparen') throw new ExprError(tr("Не хватает закрывающей скобки"));
       this.pos += 1;
       return inner;
     }
@@ -320,7 +321,7 @@ class Parser {
       const name = t.text;
       if (!FUNCTIONS.has(name)) {
         throw new ExprError(
-          `Неизвестное обозначение «${t.text}». Используйте числа и действия; из функций доступны sqrt(), abs(), sin(), cos(), tg(), ctg()`,
+          tr("Неизвестное обозначение «{{0}}». Используйте числа и действия; из функций доступны sqrt(), abs(), sin(), cos(), tg(), ctg()", [t.text]),
         );
       }
       this.pos += 1;
@@ -329,25 +330,25 @@ class Parser {
         this.pos += 1;
         const arg = this.parseExpr();
         const closing = this.peek();
-        if (closing?.kind !== 'rparen') throw new ExprError('Не хватает закрывающей скобки');
+        if (closing?.kind !== 'rparen') throw new ExprError(tr("Не хватает закрывающей скобки"));
         this.pos += 1;
         return applyFunction(name, arg);
       }
-      // Допускаем запись без скобок: √3 уже разобран выше, здесь — sqrt 3, cos 30
+      // Writing without parentheses is allowed: √3 is already parsed above, here it is sqrt 3, cos 30
       const arg = this.parsePower();
       return applyFunction(name, arg);
     }
 
-    throw new ExprError(`Неожиданный символ «${t.text}»`);
+    throw new ExprError(tr("Неожиданный символ «{{0}}»", [t.text]));
   }
 }
 
-/** Разбор строки в точное число. Бросает ExprError с понятным текстом. */
+/** Parsing a string into an exact number. Throws ExprError with a clear text. */
 export function parseExact(text: string): Rad {
   const trimmed = text.trim();
-  if (trimmed === '') throw new ExprError('Введите число или выражение.');
+  if (trimmed === '') throw new ExprError(tr("Введите число или выражение."));
   const tokens = tokenize(trimmed);
-  if (tokens.length === 0) throw new ExprError('Введите число или выражение.');
+  if (tokens.length === 0) throw new ExprError(tr("Введите число или выражение."));
   return new Parser(tokens).parse();
 }
 
@@ -357,22 +358,22 @@ export function tryParseExact(text: string): ParseResult {
   try {
     return { ok: true, value: parseExact(text) };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Ошибка разбора' };
+    return { ok: false, error: error instanceof Error ? error.message : tr("Ошибка разбора") };
   }
 }
 
 /**
- * Языконезависимая запись того же выражения — для хранения в документе.
+ * A language-independent form of the same expression — for storing in the document.
  *
- * Ввод намеренно широк: русский учитель пишет «2,5» и «корень(3)», английский —
- * «2.5» и «sqrt(3)», и оба правильны. Но в сохранённом файле одно и то же число
- * не должно иметь десяток написаний, а «корень(3)» в документе нечитаемо для того,
- * кто русского не знает. Поэтому на границе документа запись приводится к общей:
- * ASCII-разделители и латинские имена функций.
+ * The input is deliberately wide: a Russian teacher writes «2,5» and “sqrt(3)”, an English one
+ * «2.5» and «sqrt(3)», and both are right. But in the saved file one and the same number
+ * must not have a dozen spellings, and “sqrt(3)” in a document is unreadable for
+ * someone who does not know Russian. So at the document boundary the notation is reduced to a common one:
+ * ASCII separators and Latin function names.
  *
- * Знак √ и юникодные степени остаются: это математическая нотация, а не язык.
- * Строка, которая не разбирается, возвращается как есть — чинить её не здесь,
- * а в проверке документа, где об этом можно сказать пользователю.
+ * The √ sign and Unicode powers stay: that is mathematical notation, not language.
+ * A string that does not parse is returned as is — fixing it is not done here,
+ * but in the document validation, where the user can be told about it.
  */
 export function canonicalExpression(text: string): string {
   const trimmed = text.trim();
@@ -385,8 +386,8 @@ export function canonicalExpression(text: string): string {
     if (DIVIDE_CHARS.includes(ch)) { out += '/'; continue; }
     if (ch === '[') { out += '('; continue; }
     if (ch === ']') { out += ')'; continue; }
-    // Запятая — разделитель дробной части только между цифрами; в остальных местах
-    // она и так ошибка, и портить её молча незачем.
+    // A comma is a decimal separator only between digits; elsewhere
+    // it is an error anyway, and there is no point in silently spoiling it.
     if (ch === ',' && /[0-9]/.test(trimmed[i - 1] ?? '') && /[0-9]/.test(trimmed[i + 1] ?? '')) {
       out += '.';
       continue;

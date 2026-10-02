@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * Routes of a school solution (stage 7, owner's decision): a route is a valid argument of one
  * method that differs from another in its auxiliary constructions — the carrier plane (a face
@@ -16,7 +17,7 @@ export type RouteCode =
   /**
    * A face or a diagonal section, as point ids in the naming order. `via` names the diagonal
    * sections the trace is drawn through before it reaches that plane, each by its point ids,
-   * when they are other planes than the carrier itself: §7 пр. 5 argues in the base ABCD after a
+   * when they are other planes than the carrier itself: §7, example 5 argues in the base ABCD after a
    * trace in ABC₁D₁, which puts a point beyond B. Absent means the trace needs no other section.
    * A point the construction adds (that point beyond B) has no id and needs none: the
    * construction fixes it.
@@ -161,15 +162,15 @@ export function chooseRoute(options: readonly RouteOption[], requested?: RouteCo
 
 /** Label helpers for the producers; `names` are the current display names of the points, in order. */
 export const routeLabels = {
-  face: (name: string) => `через грань ${name}`,
-  section: (name: string) => `через диагональное сечение ${name}`,
+  face: (name: string) => tr("через грань {{0}}", [name]),
+  section: (name: string) => tr("через диагональное сечение {{0}}", [name]),
   /** A carrier reached by a trace through other diagonal sections: «через грань ABCD и диагональное сечение ABC₁D₁». */
-  via: (carrier: string, sections: readonly string[]) => `${carrier} и ${sections.length === 1 ? 'диагональное сечение' : 'диагональные сечения'} ${sections.join(' и ')}`,
-  projection: (plane: string, line: string) => `параллельным проектированием на грань ${plane} вдоль ${line}`,
-  parallelPlane: (line: string) => `через плоскость, параллельную данной, через ${line}`,
-  tracesFaces: () => 'следами по граням',
-  tracesSection: (name: string) => `следами через диагональное сечение ${name}`,
+  via: (carrier: string, sections: readonly string[]) => tr("{{0}} и {{1}} {{2}}", [carrier, sections.length === 1 ? tr("диагональное сечение") : tr("диагональные сечения"), sections.join(tr(" и "))]),
+  projection: (plane: string, line: string) => tr("параллельным проектированием на грань {{0}} вдоль {{1}}", [plane, line]),
+  parallelPlane: (line: string) => tr("через плоскость, параллельную данной, через {{0}}", [line]),
+  tracesFaces: () => tr("следами по граням"),
+  tracesSection: (name: string) => tr("следами через диагональное сечение {{0}}", [name]),
   tracesSections: (names: readonly string[]) => (names.length === 1
-    ? `следами через диагональное сечение ${names[0]}`
-    : `следами через диагональные сечения ${names.join(' и ')}`),
+    ? tr("следами через диагональное сечение {{0}}", [names[0]])
+    : tr("следами через диагональные сечения {{0}}", [names.join(tr(" и "))])),
 };

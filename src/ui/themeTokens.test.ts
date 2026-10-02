@@ -8,7 +8,7 @@ import { DARK_OVERRIDES, isThemeBlock, LIGHT_TOKENS, RULES, STYLESHEETS } from '
  * Every colour a component shows is a token of the two themes.
  *
  * The dark theme first shipped with a dozen components still painting the light theme's
- * literal colours — a white «Пометки» button with light text, statement tokens at 1.07:1 —
+ * literal colours — a white “Annotations” button with light text, statement tokens at 1.07:1 —
  * because a colour written straight into a rule is invisible to the contrast checks, which
  * read the token sets. So a component rule may name colours only through `var(--…)`, and the
  * numbers live in `:root` and `:root[data-theme='dark']`, where both sets are checked.

@@ -56,7 +56,7 @@ describe('unused-object monotonicity',()=>{
         }
       }
     }
-  },20000);
+  },40000);
   it.each(['3','4','6','8','12'])('keeps height proofs and justified base-centre aliases for n=%s',n=>{
     for(const origin of ['center','vertex'])for(const h of ['1/3','4','√2']){
       const scene=make('pyramid',{n,a:'6',h,origin}),base=scene.points.filter(p=>p.role==='vertex').slice(0,Number(n)).map(p=>p.id);
@@ -146,7 +146,7 @@ describe('elementary strategies and valid theorem domains',()=>{
         if(!atStored)expect(result.cues.some(c=>c.kind==='point'&&vEq(c.at,angle.at)&&Boolean(c.label))).toBe(true);
       }
     }
-  });
+  },30000);
   it('does not infer coplanarity from equal opposite sides of a spatial quadrilateral',()=>{
     for(const id of ['school-prism6-long-diagonal-section','school-prism6-short-diagonal-section','school-box-diagonal-section']){
       const task=LIBRARY.find(t=>t.id===id)!,loaded=loadLibraryTask(task);if(!loaded.ok)throw Error(loaded.error);

@@ -12,8 +12,8 @@ import {
   statementWithoutFigureReference,
 } from './statement';
 
-describe('условие документа', () => {
-  it('новая задача получает редактируемый шаблон с полями решателя', () => {
+describe('document statement', () => {
+  it('a new task gets an editable template with the solver fields', () => {
     const state = createInitialState();
     expect(state.statement.mode).toBe('scene');
     if (state.statement.mode !== 'scene') return;
@@ -24,7 +24,7 @@ describe('условие документа', () => {
     expect(statementText(state)).toContain('объект не выбран');
   });
 
-  it('задачник загружает точную авторскую формулировку как явные узлы', () => {
+  it('the taskbook loads the exact authored wording as explicit nodes', () => {
     const task = LIBRARY[0];
     const state = reducer(createInitialState(), { type: 'load-library-task', task });
     expect(statementText(state)).toBe(libraryStatementText(task));
@@ -32,11 +32,11 @@ describe('условие документа', () => {
     expect(statementParts(state).some((part) => part.kind === 'reference')).toBe(true);
   });
 
-  it('«Объём тела» называет измеряемое тело полем задачи, и слова идут за выбором', () => {
+  it('“Solid volume” names the measured body as a task field, and the words follow the choice', () => {
     const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
     const text = statementText(state);
-    // Размеры заготовки — отдельным предложением, само тело — полем: имя фигуры не
-    // повторяется дважды, и вопрос начинается с прописной буквы.
+    // The blank's dimensions are a separate sentence, the body itself is a field: the figure's name is not
+    // repeated twice, and the question starts with a capital letter.
     expect(text).toBe('Дана фигура с параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.');
     expect(text).not.toContain('круглого тела');
     expect(text).not.toMatch(/\s\./);
@@ -46,25 +46,25 @@ describe('условие документа', () => {
       .toBe('Дана фигура с параметрами длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.');
   });
 
-  it('на сцене с многогранником и круглым телом условие следует за выбранным телом', () => {
+  it('on a scene with a polyhedron and a round body the statement follows the chosen body', () => {
     let state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
     state = reducer(state, { type: 'add-body', body: { kind: 'sphere', center: 'A', radius: { kind: 'expr', value: '1' } } });
     expect(statementText(state)).toContain('Найдите объём тела: ABCDA₁B₁C₁D₁');
     const body = state.scene.bodies[0];
     state = reducer(state, { type: 'set-slot-target', key: 'body', value: body.id });
-    // Текст не остаётся при многограннике, когда решается шар.
+    // The text does not stay with the polyhedron when a sphere is being solved.
     const switched = statementText(state);
     expect(switched).not.toContain('ABCDA₁B₁C₁D₁.');
     expect(switched).toContain('шар');
   });
 
-  it('на пустой сцене условие не называет несуществующую фигуру', () => {
+  it('on an empty scene the statement does not name a nonexistent figure', () => {
     const empty = reducer(createInitialState(), { type: 'set-template', id: 'empty' });
     const state = reducer(empty, { type: 'set-task-kind', kind: 'solid-volume' });
     expect(statementText(state)).toBe('Найдите объём тела.');
   });
 
-  it('на сцене из одного круглого тела то же поле называет само тело', () => {
+  it('on a scene with a single round body the same field names the body itself', () => {
     const empty = reducer(createInitialState(), { type: 'set-template', id: 'cone' });
     const state = reducer(empty, { type: 'set-task-kind', kind: 'solid-volume' });
     const text = statementText(state);
@@ -73,7 +73,7 @@ describe('условие документа', () => {
     expect(text).not.toContain('многогранника');
   });
 
-  it('обычный текст принадлежит учителю и не меняется вместе с фигурой', () => {
+  it('plain text belongs to the teacher and does not change with the figure', () => {
     const initial = reducer(createInitialState(), { type: 'set-statement-mode', mode: 'plain' });
     const written = reducer(initial, { type: 'set-plain-statement', text: 'Моё условие' });
     const changed = reducer(written, { type: 'set-scale', scale: SYMBOL_SCALE });
@@ -81,7 +81,7 @@ describe('условие документа', () => {
     expect(changed.statement).toMatchObject({ mode: 'plain', edited: true });
   });
 
-  it('ссылка обновляет имя и показывает удалённую точку ошибкой', () => {
+  it('a reference updates the name and shows a deleted point as an error', () => {
     const initial = createInitialState();
     const point = initial.scene.points[0];
     const linked = reducer(initial, {
@@ -104,7 +104,7 @@ describe('условие документа', () => {
     });
   });
 
-  it('поле условия читает данные решателя, а смена типа создаёт новый шаблон', () => {
+  it('the statement field reads the solver data, and changing the type creates a new template', () => {
     const initial = createInitialState();
     const [first, second] = initial.scene.points;
     const filled = reducer(reducer(initial, { type: 'slot-add-point', key: 'l1', id: first.id }), {
@@ -119,7 +119,7 @@ describe('условие документа', () => {
     expect(statementText(changed)).toContain('расстояние от точки');
   });
 
-  it('преобразует ссылки в обычный текст одним отменяемым действием', () => {
+  it('converts references to plain text in one undoable action', () => {
     const initial = createInitialState();
     const flattened = reducer(initial, { type: 'set-statement-mode', mode: 'plain' });
     expect(flattened.statement).toMatchObject({ mode: 'plain', edited: true });
@@ -130,7 +130,7 @@ describe('условие документа', () => {
     expect(statementParts(restored).some((part) => part.kind === 'reference')).toBe(true);
   });
 
-  it('правка формулировки не инвалидирует решение, а правка данных инвалидирует', () => {
+  it('editing the wording does not invalidate the solution, while editing the data does', () => {
     const initial = createInitialState();
     const [a, b, c] = initial.scene.points;
     let state = reducer(initial, { type: 'slot-add-point', key: 'l1', id: a.id });
@@ -154,26 +154,26 @@ describe('условие документа', () => {
   });
 });
 
-describe('условие сцены с круглым телом', () => {
-  it('называет тело один раз и не разрывается списком параметров', () => {
+describe('statement of a scene with a round body', () => {
+  it('names the body once and is not broken up by a parameter list', () => {
     const start = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
     const state = reducer(start, { type: 'set-task-kind', kind: 'solid-volume' });
     const text = statementText(state);
 
-    // Размеры уже названы в самом теле: «Дан шар с центром O и радиусом 3, найдите…».
+    // The dimensions are already named in the body itself: “Given a sphere with centre O and radius 3, find…”.
     expect(text).toMatch(/^Дан шар/);
     expect(text).not.toContain('Радиус = ');
     expect(text).not.toMatch(/,\s*[А-ЯA-Z][а-яa-z]+ = /);
     expect(text).toContain(', найдите его объём');
-    // И единственное тело сцены уже подставлено в поле задачи.
+    // And the scene's only body is already substituted into the task field.
     expect(text).not.toContain('тело не выбрано');
   });
 });
 
-describe('условие сцены без фигуры', () => {
-  it('фигура убрана в сцене без правок — условие начинается с вопроса, а не с «Для фигуры»', () => {
+describe('statement of a scene without a figure', () => {
+  it('the figure is removed in an unedited scene — the statement starts with the question, not with “For the figure”', () => {
     // Default statement is untouched (edited: false), so removing the figure regenerates
-    // it from scratch instead of leaving a hole where «Для фигуры» used to be.
+    // it from scratch instead of leaving a hole where “For the figure” used to be.
     const emptied = reducer(createInitialState(), { type: 'set-template', id: 'empty' });
     expect(emptied.statement).toMatchObject({ mode: 'scene', edited: false });
     const text = statementText(emptied);
@@ -181,7 +181,7 @@ describe('условие сцены без фигуры', () => {
     expect(text.startsWith('Найдите')).toBe(true);
   });
 
-  it('фигура убрана из документа, чьё условие правил учитель — ссылка на фигуру уходит вместе с ней', () => {
+  it('the figure is removed from a document whose statement the teacher edited — the figure reference goes away with it', () => {
     const initial = createInitialState();
     const withFigureMention = reducer(initial, {
       type: 'set-scene-statement',
@@ -196,14 +196,14 @@ describe('условие сцены без фигуры', () => {
 
     const emptied = reducer(withFigureMention, { type: 'set-template', id: 'empty' });
     // The teacher's own wording is kept — only the reference that can now only ever
-    // resolve to «фигура не задана» is removed, not the whole hand-written sentence.
+    // resolve to “figure is undefined” is removed, not the whole hand-written sentence.
     expect(emptied.statement).toMatchObject({ mode: 'scene', edited: true });
     expect(statementReferencesFigure(emptied.statement)).toBe(false);
     expect(statementParts(emptied).some((part) => part.kind === 'reference' && part.broken)).toBe(false);
     expect(statementText(emptied)).toBe('В фигуре  найдите что-нибудь.');
   });
 
-  it('рядом со ссылкой на фигуру уцелевшая ссылка на удалённую точку остаётся сломанной — эта потеря принадлежит точке, а не фигуре', () => {
+  it('next to a figure reference the surviving reference to a deleted point stays broken — that loss belongs to the point, not the figure', () => {
     const initial = createInitialState();
     const point = initial.scene.points[0];
     const withBothMentions = reducer(initial, {
@@ -218,8 +218,8 @@ describe('условие сцены без фигуры', () => {
     });
 
     const emptied = reducer(withBothMentions, { type: 'set-template', id: 'empty' });
-    // The figure reference is removed proactively (it can only ever say «фигура не
-    // задана» from here on), but the point reference is left exactly as it was — that
+    // The figure reference is removed proactively (it can only ever say “the figure is not
+    // set” from here on), but the point reference is left exactly as it was — that
     // loss belongs to the point the teacher built and `set-template('empty')` deleted,
     // not to removing the figure, and stays broken for the warning and the statement
     // editor's own repair path to catch.
@@ -229,7 +229,7 @@ describe('условие сцены без фигуры', () => {
     expect(references[0]).toMatchObject({ valid: false, text: 'удалённая точка' });
   });
 
-  it('statementWithoutFigureReference не трогает условие, которое не называет фигуру саму по себе', () => {
+  it('statementWithoutFigureReference leaves alone a statement that does not name the figure by itself', () => {
     const initial = createInitialState();
     const point = initial.scene.points[0];
     const withPointMention = reducer(initial, {
@@ -243,14 +243,14 @@ describe('условие сцены без фигуры', () => {
 
 /**
  * A given used to reach the statement as a bare number even under a labelled
- * scale — «сторона основания равна 6» beside an answer in `см`. Swept over every
+ * scale — “the base side is 6” beside an answer in `cm`. Swept over every
  * template and scale kind instead of the one template (the cube) the defect was
  * reported against, so a future template cannot reintroduce it unnoticed.
  */
-describe('параметр фигуры несёт подпись величины', () => {
+describe('a figure parameter carries the quantity label', () => {
   const scales = [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')];
 
-  it('expr-параметры несут подпись `dimensionalPlain`, choice-параметры показывают подпись варианта', () => {
+  it('expr parameters carry the `dimensionalPlain` label, choice parameters show the label of the option', () => {
     for (const template of TEMPLATES) {
       const values = defaultParams(template);
       for (const scale of scales) {
@@ -276,7 +276,7 @@ describe('параметр фигуры несёт подпись величин
   });
 });
 
-describe('заданные переключатели в условии', () => {
+describe('toggles set in the statement', () => {
   function textFor(id: string, params: Record<string, string>): string {
     let state = reducer(createInitialState(), { type: 'set-template', id });
     for (const [key, value] of Object.entries(params)) state = reducer(state, { type: 'set-template-param', key, value });

@@ -1,6 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {test,expect} from './fixtures';
-import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork} from './helpers';
+import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork, expectOpenedTask } from './helpers';
 
 const evidence='walkthrough/2026-09-13-school-kernel4';
 for(const profile of ['desktop','touch-board'] as const){
@@ -19,7 +19,7 @@ for(const profile of ['desktop','touch-board'] as const){
       await library.getByRole('button',{name:'Открыть задачу',exact:true}).click();
       // The method the task carries lands with the task, and overwrites one chosen earlier
       // (see e2e/school-angles.spec.ts): wait for the name before answering the panel.
-      await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(/расстояние до диагонали боковой грани/);
+      await expectOpenedTask(page, /расстояние до диагонали боковой грани/);
       await chooseMethod(page, 'synthetic');
       await page.getByRole('button',{name:'Решить',exact:true}).click();
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();

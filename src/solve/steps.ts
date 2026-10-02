@@ -1,21 +1,21 @@
 /**
- * Согласование раскрытых шагов после пересчёта решения.
+ * Reconciling the revealed steps after a solution is recomputed.
  *
- * Учитель раскрывает шаги по одному перед классом. Пересчёт — например, включение
- * единицы длины `a` — не должен сворачивать то, что уже показано: набор шагов при этом
- * меняется всего на нормировку масштаба в начале и возврат масштаба в конце.
- * Поэтому шаги сопоставляются по устойчивым id, а не по порядковым номерам.
+ * A teacher reveals the steps one at a time in front of the class. A recomputation — for
+ * example, switching on the length unit `a` — must not collapse what is already shown: the
+ * set of steps changes only by the scale normalisation at the start and the scale return at
+ * the end. So steps are matched by their stable ids, not by their ordinal numbers.
  */
 
 /**
  * How far the last revealed step is open: `'question'` shows its title and its cues on the
  * drawing and keeps its formulas closed, `'full'` shows everything. Every earlier step is
- * always open in full; see «Шаг в два касания» in `AppState.stepReveal`.
+ * always open in full; see “Reveal steps in two taps” in `AppState.stepReveal`.
  */
 export type RevealStage = 'question' | 'full';
 
 export interface StepProgress {
-  /** Сколько шагов раскрыто — счётчик от начала списка. */
+  /** How many steps are revealed — a counter from the start of the list. */
   revealed: number;
   activeStepId: string | null;
   /** The stage of the last revealed step; meaningless while nothing is revealed. */
@@ -24,12 +24,12 @@ export interface StepProgress {
 
 export interface Reconciled extends StepProgress {
   /**
-   * Учитель потерял своё место в решении: исчез подсвеченный шаг или не осталось
-   * ни одного из показанных. Об этом нужно сказать вслух.
+   * The teacher has lost their place in the solution: the highlighted step is gone or none of
+   * the shown ones remain. This has to be said out loud.
    *
-   * Само по себе исчезновение отдельного шага сообщением не сопровождается: выключая
-   * единицу длины, учитель именно этого и добивается, а список шагов у него перед
-   * глазами. Сообщение на каждый такой случай было бы шумом, а не помощью.
+   * The disappearance of a single step is not accompanied by a message on its own: switching
+   * off the length unit is exactly what the teacher is after, and the list of steps is in
+   * front of them. A message for every such case would be noise, not help.
    */
   dropped: boolean;
 }
@@ -42,8 +42,8 @@ export function reconcileProgress(
   const shown = previousIds.slice(0, Math.max(0, progress.revealed));
   const positions = shown.map((id) => nextIds.indexOf(id)).filter((index) => index >= 0);
 
-  // Раскрытый шаг не закрывается обратно: счётчик тянется до самого дальнего из тех,
-  // что уже видели. Вставленный в начало шаг нормировки при этом просто сдвигает счёт.
+  // A revealed step is not closed again: the counter stretches to the farthest of those already
+  // seen. A normalisation step inserted at the start merely shifts the count.
   const revealed = positions.length > 0 ? Math.max(...positions) + 1 : 0;
 
   const activeStepId =

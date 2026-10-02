@@ -10,12 +10,12 @@ import { SESSION_TTL_MS } from '../auth/session';
 import { TEST_CONFIG, createTestApp, useTestDatabase } from '../testing/harness';
 
 /**
- * Публикации по контракту (`docs/backend-api.md`, раздел «Публикации»).
+ * Publications per the contract (`docs/backend-api.md`, section "Publications").
  *
- * Проверяется не только счастливый путь: снимок неотзываем, поэтому цена ошибки здесь
- * несимметрична. Лишний отказ — неприятность, а вот запись не того содержимого, чужой
- * снимок в списке или переписанная публикация — это уже сломанная ссылка, отданная классу,
- * и починить её нечем.
+ * Not only the happy path is checked: a snapshot is irrevocable, so the price of a mistake is
+ * asymmetric here. An extra refusal is an inconvenience, but writing the wrong content,
+ * someone else's snapshot in a list or a rewritten publication is already a broken link
+ * handed to a class, and there is nothing to fix it with.
  */
 const database = useTestDatabase();
 
@@ -32,8 +32,8 @@ async function createUser(): Promise<string> {
 }
 
 /**
- * Заводит сессию прямо в базе: вход через провайдера — чужая область, а публикациям от
- * него нужен ровно факт «эта cookie принадлежит этому пользователю».
+ * Creates a session directly in the database: sign-in through a provider is another area, and
+ * publications need from it exactly the fact "this cookie belongs to this user".
  */
 async function signIn(userId: string, token: string): Promise<string> {
   await database.db.query(
@@ -67,7 +67,7 @@ function shareBody(payload: DocumentState, overrides: Record<string, unknown> = 
 
 interface PublishOptions {
   readonly token?: string;
-  /** `false` — запрос без заголовков происхождения, каким его пришлёт чужая страница. */
+  /** `false` — a request without origin headers, as a foreign page would send it. */
   readonly sameOrigin?: boolean;
 }
 
@@ -93,7 +93,7 @@ function countShares(): Promise<{ shares: number; payloads: number }> {
 }
 
 describe('POST /api/shares', () => {
-  it('публикует снимок и отдаёт его адрес', async () => {
+  it('publishes a snapshot and returns its address', async () => {
     const { app, userId } = await signedInApp('token-1');
     const response = await publish(app, shareBody(document()), { token: 'token-1' });
 
@@ -102,7 +102,7 @@ describe('POST /api/shares', () => {
     expect(stored.rows).toEqual([{ owner_id: userId, title: 'Сечение куба', created_at: CREATED_AT }]);
   });
 
-  it('не принимает публикацию без входа', async () => {
+  it('does not accept a publication without sign-in', async () => {
     const app = await createTestApp(database.db);
     const response = await publish(app, shareBody(document()));
 
@@ -111,7 +111,7 @@ describe('POST /api/shares', () => {
     expect(await countShares()).toEqual({ shares: 0, payloads: 0 });
   });
 
-  it('отвергает запрос со стороннего сайта до всякой записи', async () => {
+  it('rejects a request from a foreign site before any write', async () => {
     const { app } = await signedInApp('token-1');
     const response = await publish(app, shareBody(document()), { token: 'token-1', sameOrigin: false });
 
@@ -120,9 +120,9 @@ describe('POST /api/shares', () => {
     expect(await countShares()).toEqual({ shares: 0, payloads: 0 });
   });
 
-  it('считает точный повтор того же владельца успехом, а не коллизией', async () => {
-    // Потерянный ответ — обычный ход событий, а запись неизменяема: «уже записано ровно
-    // это» и «записал сейчас» неразличимы по последствиям.
+  it('counts an exact repeat by the same owner as success, not a collision', async () => {
+    // A lost response is the ordinary course of events, and the record is immutable: "already
+    // written exactly this" and "wrote it just now" are indistinguishable in their consequences.
     const { app } = await signedInApp('token-1');
     const body = shareBody(document());
 
@@ -134,7 +134,7 @@ describe('POST /api/shares', () => {
     expect(await countShares()).toEqual({ shares: 1, payloads: 1 });
   });
 
-  it('отвергает тот же адрес с другим содержимым и оставляет снимок прежним', async () => {
+  it('rejects the same address with different content and leaves the snapshot as it was', async () => {
     const { app } = await signedInApp('token-1');
     const published = document();
     await publish(app, shareBody(published), { token: 'token-1' });
@@ -143,13 +143,13 @@ describe('POST /api/shares', () => {
 
     expect(response.statusCode).toBe(409);
     expect(response.json().error.code).toBe('share-exists');
-    // Тела `current` у этого 409 нет: чужой снимок наружу не отдаётся ни в каком виде.
+    // This 409 has no `current` body: someone else's snapshot is not given out in any form.
     expect(response.json().current).toBeUndefined();
     const stored = await database.db.query('select title from shares');
     expect(stored.rows).toEqual([{ title: 'Сечение куба' }]);
   });
 
-  it('не даёт занять чужой адрес и не показывает чужое содержимое', async () => {
+  it('does not let someone else\'s address be taken and does not show someone else\'s content', async () => {
     const first = await signedInApp('token-1');
     await publish(first.app, shareBody(document()), { token: 'token-1' });
 
@@ -162,10 +162,10 @@ describe('POST /api/shares', () => {
     expect(stored.rows).toEqual([{ owner_id: first.userId, title: 'Сечение куба' }]);
   });
 
-  it('назначает владельца по сессии и не берёт его из тела запроса', async () => {
-    // В правилах Firestore владелец приезжал полем документа и сверялся с uid запроса;
-    // здесь поля владельца в контракте нет вовсе, и присланное не должно значить ничего —
-    // иначе публикацию можно было бы записать на чужое имя.
+  it('assigns the owner by the session and does not take it from the request body', async () => {
+    // In the Firestore rules the owner arrived as a document field and was compared with the
+    // request's uid; here there is no owner field in the contract at all, and what is sent must
+    // mean nothing — otherwise a publication could be written in someone else's name.
     const stranger = await signedInApp('token-2');
     const mine = await signedInApp('token-1');
 
@@ -186,7 +186,7 @@ describe('POST /api/shares', () => {
     expect(strangerList.json()).toEqual({ shares: [] });
   });
 
-  it('отвергает идентификатор ссылки неверного формата', async () => {
+  it('rejects a link identifier of the wrong format', async () => {
     const { app } = await signedInApp('token-1');
     const response = await publish(app, shareBody(document(), { shareId: 'слишком-короткий' }), { token: 'token-1' });
 
@@ -194,7 +194,7 @@ describe('POST /api/shares', () => {
     expect(response.json().error.code).toBe('invalid-share-id');
   });
 
-  it('отвергает непонятную работу и называет места ошибок', async () => {
+  it('rejects an unintelligible work and names the places of the errors', async () => {
     const { app } = await signedInApp('token-1');
     const response = await publish(app, shareBody({ format: 'что-то своё' } as unknown as DocumentState), {
       token: 'token-1',
@@ -206,7 +206,7 @@ describe('POST /api/shares', () => {
     expect(await countShares()).toEqual({ shares: 0, payloads: 0 });
   });
 
-  it('отвергает запись публикации незнакомого формата', async () => {
+  it('rejects a publication record of an unknown format', async () => {
     const { app } = await signedInApp('token-1');
     const response = await publish(app, shareBody(document(), { version: 2 }), { token: 'token-1' });
 
@@ -214,12 +214,12 @@ describe('POST /api/shares', () => {
     expect(response.json().error.code).toBe('invalid-document');
   });
 
-  it('отвергает работу сверх облачного предела', async () => {
+  it('rejects a work above the cloud limit', async () => {
     const { app } = await signedInApp('token-1');
-    // Размер считается от константы, а не от числа: предел меняется, и тест, знающий его
-    // наизусть, после следующего подъёма молча превратился бы в проверку счастливого пути.
-    // Кириллица — два байта на символ, поэтому половина предела в символах и есть предел в
-    // байтах; лишний символ уводит за него, оставаясь далеко от предела тела запроса.
+    // The size is computed from the constant, not from a number: the limit changes, and a test
+    // that knows it by heart would silently turn into a check of the happy path after the next
+    // raise. Cyrillic is two bytes per character, so half the limit in characters is the limit
+    // in bytes; one extra character goes over it while staying far from the request body limit.
     const huge = document({
       statement: { mode: 'plain', text: 'я'.repeat(CLOUD_PAYLOAD_MAX_BYTES / 2 + 1), edited: true },
     });
@@ -230,9 +230,9 @@ describe('POST /api/shares', () => {
     expect(await countShares()).toEqual({ shares: 0, payloads: 0 });
   });
 
-  it('отвергает название сверх облачного предела', async () => {
+  it('rejects a title above the cloud limit', async () => {
     const { app } = await signedInApp('token-1');
-    // Половина предела в двухбайтовых символах — ровно предел; на символ больше — за ним.
+    // Half the limit in two-byte characters is exactly the limit; one character more is over it.
     const title = 'я'.repeat(CLOUD_TITLE_MAX_BYTES / 2 + 1);
     const response = await publish(app, shareBody(document(), { title }), { token: 'token-1' });
 
@@ -240,20 +240,20 @@ describe('POST /api/shares', () => {
     expect(response.json().error.code).toBe('title-too-large');
   });
 
-  it('не позволяет изменить уже опубликованный снимок даже в обход маршрута', async () => {
+  it('does not allow changing an already published snapshot even bypassing the route', async () => {
     const { app } = await signedInApp('token-1');
     await publish(app, shareBody(document()), { token: 'token-1' });
 
-    // Неизменяемость держит база, а не договорённость «мы не пишем UPDATE»: маршрута,
-    // который бы это сделал, нет вовсе, но запрет обязан пережить и его появление.
+    // Immutability is held by the database, not by the agreement "we do not write UPDATE": there
+    // is no route that would do it at all, but the ban must survive its appearance too.
     await expect(
       database.db.query('update shares set title = $1 where share_id = $2', ['Подменённое', SHARE_ID]),
     ).rejects.toThrow(/immutable/);
   });
 
-  it('ограничивает публикации по времени, а не по числу', async () => {
-    // Квоты на публикации нет намеренно: она была бы стеной, которую учитель никогда не
-    // разберёт. Рост сдерживает rate limit — он отпускает сам.
+  it('limits publications by time, not by number', async () => {
+    // There is deliberately no quota on publications: it would be a wall that the teacher can
+    // never take down. Growth is restrained by the rate limit — it releases by itself.
     const { app } = await signedInApp('token-1');
     const responses = [];
     for (let index = 0; index < 11; index += 1) {
@@ -270,7 +270,7 @@ describe('POST /api/shares', () => {
 });
 
 describe('GET /api/shares/:shareId', () => {
-  it('отдаёт снимок кому угодно без входа', async () => {
+  it('gives a snapshot to anyone without sign-in', async () => {
     const { app } = await signedInApp('token-1');
     const published = document();
     await publish(app, shareBody(published), { token: 'token-1' });
@@ -284,7 +284,7 @@ describe('GET /api/shares/:shareId', () => {
     expect(record?.shareId).toBe(SHARE_ID);
     expect(record?.title).toBe('Сечение куба');
     expect(record?.createdAt).toBe(CREATED_AT);
-    // Ответ ложится в `ShareFetchOutcome.ready` — это часть контракта, а не деталь клиента.
+    // The response goes into `ShareFetchOutcome.ready` — this is part of the contract, not a client detail.
     const outcome: ShareFetchOutcome = { kind: 'ready', record: record! };
     expect(stateFromShareFetch(SHARE_ID, outcome)).toEqual({
       kind: 'ready',
@@ -293,7 +293,7 @@ describe('GET /api/shares/:shareId', () => {
     });
   });
 
-  it('отвечает 404 на несуществующий снимок — единственную причину его отсутствия', async () => {
+  it('answers 404 for a nonexistent snapshot — the only reason for its absence', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: `/api/shares/${OTHER_SHARE_ID}` });
 
@@ -305,11 +305,11 @@ describe('GET /api/shares/:shareId', () => {
     });
   });
 
-  it('не знает отзыва: снимок переживает любую попытку его убрать', async () => {
-    // Наследник кейса «владелец удаляет свою публикацию» из правил Firestore: отзыва
-    // больше нет (D-026), поэтому проверяется не код отказа, а то, что ссылка продолжает
-    // открываться. Ссылка, отданная классу, не может перестать работать ни по какой
-    // причине — в том числе по желанию автора.
+  it('knows no revocation: a snapshot survives any attempt to remove it', async () => {
+    // The successor of the case "the owner deletes their publication" from the Firestore rules:
+    // there is no revocation any more (D-026), so what is checked is not a refusal code but that
+    // the link keeps opening. A link handed to a class cannot stop working for any reason —
+    // including the author's wish.
     const { app } = await signedInApp('token-1');
     await publish(app, shareBody(document()), { token: 'token-1' });
 
@@ -330,7 +330,7 @@ describe('GET /api/shares/:shareId', () => {
     expect(stillThere.json().title).toBe('Сечение куба');
   });
 
-  it('отвергает повреждённый адрес ссылки', async () => {
+  it('rejects a corrupted link address', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({ method: 'GET', url: '/api/shares/не-адрес' });
 
@@ -340,7 +340,7 @@ describe('GET /api/shares/:shareId', () => {
 });
 
 describe('GET /api/shares', () => {
-  it('перечисляет только свои снимки и не отдаёт их содержимое', async () => {
+  it('lists only one\'s own snapshots and does not give out their content', async () => {
     const mine = await signedInApp('token-1');
     await publish(mine.app, shareBody(document()), { token: 'token-1' });
     await publish(mine.app, shareBody(document(), { shareId: OTHER_SHARE_ID, title: 'Пирамида', createdAt: '2026-08-11T10:44:00.000Z' }), { token: 'token-1' });
@@ -353,7 +353,7 @@ describe('GET /api/shares', () => {
     const response = await mine.app.inject({ method: 'GET', url: '/api/shares', cookies: { session: 'token-1' } });
 
     expect(response.statusCode).toBe(200);
-    // Порядок задаёт сервер: `created_at desc`. Содержимое в список не входит вовсе.
+    // The order is set by the server: `created_at desc`. The content is not in the list at all.
     expect(response.json()).toEqual({
       shares: [
         { shareId: OTHER_SHARE_ID, title: 'Пирамида', createdAt: '2026-08-11T10:44:00.000Z' },
@@ -364,22 +364,22 @@ describe('GET /api/shares', () => {
     expect(response.body).not.toContain('stereometry-document');
   });
 
-  it('не перечисляет снимки анонимному запросу', async () => {
+  it('does not list snapshots to an anonymous request', async () => {
     const { app } = await signedInApp('token-1');
     await publish(app, shareBody(document()), { token: 'token-1' });
 
-    // Случайный `shareId` защищает снимок ровно до тех пор, пока коллекцию нельзя
-    // перечислить, поэтому список без входа не существует даже пустым.
+    // A random `shareId` protects a snapshot only as long as the collection cannot be
+    // enumerated, so a list without sign-in does not exist even empty.
     const response = await app.inject({ method: 'GET', url: '/api/shares' });
 
     expect(response.statusCode).toBe(401);
     expect(response.json().error.code).toBe('unauthenticated');
   });
 
-  it('не даёт запросить чужой список параметром адреса', async () => {
-    // В Firestore список был фильтром запроса, и правило обязано было проверять сам фильтр
-    // («rules are not filters»). Здесь фильтр один и он не выбирается клиентом: владелец
-    // берётся из сессии, а любой параметр адреса на выборку не влияет.
+  it('does not let someone else\'s list be requested by an address parameter', async () => {
+    // In Firestore the list was a query filter, and the rule had to check the filter itself
+    // («rules are not filters»). Here there is one filter and it is not chosen by the client:
+    // the owner is taken from the session, and any address parameter does not affect the selection.
     const stranger = await signedInApp('token-2');
     await publish(stranger.app, shareBody(document(), { title: 'Чужая' }), { token: 'token-2' });
 
@@ -395,7 +395,7 @@ describe('GET /api/shares', () => {
     }
   });
 
-  it('отдаёт пустой список, а не отказ, когда публикаций нет', async () => {
+  it('returns an empty list, not a refusal, when there are no publications', async () => {
     const { app } = await signedInApp('token-1');
     const response = await app.inject({ method: 'GET', url: '/api/shares', cookies: { session: 'token-1' } });
 
@@ -403,10 +403,10 @@ describe('GET /api/shares', () => {
   });
 });
 
-describe('удаление аккаунта', () => {
-  it('оставляет ссылку рабочей и не отдаёт её ни в чей список', async () => {
-    // «Ссылка не перестанет работать ни по какой причине» — уход учителя с площадки тоже
-    // причина. Владелец обнуляется (`on delete set null`, миграция `0003`), снимок остаётся.
+describe('account deletion', () => {
+  it('leaves the link working and does not give it to anyone\'s list', async () => {
+    // "The link will not stop working for any reason" — the teacher leaving the platform is a
+    // reason too. The owner is nulled (`on delete set null`, migration `0003`), the snapshot stays.
     const owner = await signedInApp('token-1');
     await publish(owner.app, shareBody(document()), { token: 'token-1' });
     await database.db.query('delete from users where id = $1', [owner.userId]);
@@ -416,13 +416,13 @@ describe('удаление аккаунта', () => {
     expect(byLink.statusCode).toBe(200);
     expect(byLink.json().title).toBe('Сечение куба');
 
-    // Ни в чьём списке обезличенного снимка нет — в том числе у нового владельца площадки.
+    // An anonymized snapshot is in nobody's list — including the new owner of the platform.
     const stranger = await signedInApp('token-2');
     const listed = await stranger.app.inject({ method: 'GET', url: '/api/shares', cookies: { session: 'token-2' } });
     expect(listed.json()).toEqual({ shares: [] });
   });
 
-  it('не отдаёт освободившийся адрес другому учителю', async () => {
+  it('does not give a freed address to another teacher', async () => {
     const owner = await signedInApp('token-1');
     await publish(owner.app, shareBody(document()), { token: 'token-1' });
     await database.db.query('delete from users where id = $1', [owner.userId]);
@@ -430,8 +430,8 @@ describe('удаление аккаунта', () => {
     const stranger = await signedInApp('token-2');
     const response = await publish(stranger.app, shareBody(document(), { title: 'Моя работа' }), { token: 'token-2' });
 
-    // Адрес занят навсегда: занявший его снимок продолжает открываться по ссылке, и
-    // подменять его содержимое нельзя ровно так же, как у живого аккаунта.
+    // The address is taken for good: the snapshot that took it keeps opening by link, and its
+    // content cannot be replaced, exactly as with a live account.
     expect(response.statusCode).toBe(409);
     expect(response.json().error.code).toBe('share-exists');
     const stored = await database.db.query('select owner_id, title from shares');
@@ -439,9 +439,9 @@ describe('удаление аккаунта', () => {
   });
 });
 
-describe('дедупликация содержимого', () => {
-  it('хранит одно тело на две публикации одной и той же сцены', async () => {
-    // Типовой сценарий: опубликовал, заметил опечатку в адресе, опубликовал заново.
+describe('content deduplication', () => {
+  it('stores one body for two publications of the same scene', async () => {
+    // A typical scenario: published, noticed a typo in the address, published again.
     const { app } = await signedInApp('token-1');
     const published = document();
 
@@ -451,7 +451,7 @@ describe('дедупликация содержимого', () => {
     expect(await countShares()).toEqual({ shares: 2, payloads: 1 });
   });
 
-  it('не склеивает разные работы', async () => {
+  it('does not merge different works', async () => {
     const { app } = await signedInApp('token-1');
     const first = document();
     const second = document({ scene: { ...first.scene, title: 'Пирамида' } });
@@ -462,7 +462,7 @@ describe('дедупликация содержимого', () => {
     expect(await countShares()).toEqual({ shares: 2, payloads: 2 });
   });
 
-  it('отдаёт каждому снимку ровно его собственное содержимое', async () => {
+  it('gives each snapshot exactly its own content', async () => {
     const { app } = await signedInApp('token-1');
     const first = document();
     const second = document({ scene: { ...first.scene, title: 'Пирамида' } });

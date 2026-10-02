@@ -1,7 +1,7 @@
 /**
  * Exact volume and total surface area of a polyhedron, from the faces of its hull.
  *
- * One computation with two readers: the «Фигура» card writes the numbers down
+ * One computation with two readers: the “Figure” card writes the numbers down
  * (`measures.ts`), and the solver builds its displayed argument from the very same
  * decomposition (`solvers.ts`). A second implementation on either side would be free to
  * drift, and the panel would then contradict the solution shown to the class.

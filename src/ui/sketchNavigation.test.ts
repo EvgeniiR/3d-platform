@@ -101,7 +101,7 @@ function zoomedRepeatedly(
 }
 
 describe('how far the sketch may be zoomed', () => {
-  it('always contains what «вписать» shows, for any drawing on any canvas', () => {
+  it('always contains what “fit” shows, for any drawing on any canvas', () => {
     for (const stage of CANVASES) {
       for (const { of, bounds } of DRAWINGS) {
         const fit = sketchFitFrame(bounds, stage);
@@ -143,7 +143,7 @@ describe('how far the sketch may be zoomed', () => {
     }
   });
 
-  it('never lets the drawing shrink past 1.6× of what «вписать» shows', () => {
+  it('never lets the drawing shrink past 1.6× of what “fit” shows', () => {
     for (const stage of CANVASES) {
       for (const { of, bounds } of DRAWINGS) {
         const fit = sketchFitFrame(bounds, stage);

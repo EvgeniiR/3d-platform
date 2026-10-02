@@ -31,33 +31,33 @@ declare module 'fastify' {
 export interface AppOptions {
   readonly db: Database;
   readonly config: ServerConfig;
-  /** Подменяется в тестах: письма собираются в память, а не уходят наружу. */
+  /** Replaced in tests: letters are collected in memory instead of going out. */
   readonly mailer?: Mailer;
   /** Country and region of a telemetry request; without it visitors are counted with no location. */
   readonly locate?: Locator;
-  /** Переопределение журнала; тесты передают `false` либо собственный поток. */
+  /** Logger override; tests pass `false` or their own stream. */
   readonly logger?: FastifyServerOptions['logger'];
 }
 
 /**
- * Фабрика приложения. Ничего не слушает и ничего не создаёт сама: и база, и конфигурация
- * приходят снаружи. Благодаря этому интеграционный тест поднимает то же самое приложение
- * поверх PGlite и обращается к нему через `app.inject()`, без свободного порта и без
- * ожидания сокета.
+ * The application factory. It listens on nothing and creates nothing itself: both the database
+ * and the configuration come from outside. Thanks to this, an integration test brings up the
+ * very same application on top of PGlite and talks to it through `app.inject()`, with no free
+ * port and no waiting for a socket.
  *
- * Маршруты разложены по четырём файлам-плагинам и зарегистрированы здесь с префиксами:
- * реализация любой из четырёх областей не требует правок в этом файле.
+ * The routes are split across four plugin files and registered here with prefixes:
+ * implementing any of the four areas requires no edits to this file.
  *
- * Здесь же живёт всё сквозное, что не принадлежит ни одной области: единая форма ошибки,
- * проверка происхождения изменяющих запросов и регистрация ограничителя частоты. Правило,
- * размноженное по обработчикам, рано или поздно оказывается забытым в одном из них, поэтому
- * его место — хук приложения.
+ * Everything cross-cutting that belongs to no single area also lives here: the single error
+ * shape, the origin check of mutating requests and the registration of the rate limiter. A
+ * rule duplicated across handlers is sooner or later forgotten in one of them, so its place
+ * is an application hook.
  */
 export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: options.logger ?? { level: options.config.logLevel },
-    // Перед сервером стоит Caddy на том же хосте, поэтому адрес клиента приходит
-    // заголовком; без этого rate limit по IP считал бы весь мир одним посетителем.
+    // Caddy stands in front of the server on the same host, so the client address arrives in a
+    // header; without this the per-IP rate limit would count the whole world as one visitor.
     trustProxy: true,
     bodyLimit: REQUEST_BODY_MAX_BYTES,
   });
@@ -69,24 +69,30 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   registerErrorHandling(app);
 
-  // Проверка происхождения — раньше всего остального: запрос со стороннего сайта не должен
-  // ни попасть в счётчик пределов, ни дойти до разбора собственных двух мегабайт тела.
+  // The origin check comes before everything else: a request from a foreign site must neither
+  // reach the limit counters nor get as far as parsing its own two megabytes of body.
   registerOriginCheck(app);
 
   await app.register(cookie);
 
-  // Скользящий срок сессии должен доезжать и до браузера, иначе cookie истечёт у учителя,
-  // который работает каждый день (`server/auth/session.ts`).
+  // The sliding session lifetime must reach the browser too, otherwise the cookie would expire
+  // for a teacher who works every day (`server/auth/session.ts`).
   registerSessionRefresh(app, new URL(options.config.publicOrigin).protocol === 'https:');
-  // `global: false`: пределы в контракте заданы по группам маршрутов, а не одним числом
-  // на весь сервер. Маршрут включает свой предел через `config.rateLimit`.
+  // `global: false`: the limits in the contract are set per group of routes, not by one number
+  // for the whole server. A route enables its own limit through `config.rateLimit`.
   await app.register(rateLimit, { global: false });
 
-  // Проверка живости для внешнего пингера. Обращение к базе здесь обязательно: сервер,
-  // потерявший базу, отвечает на запросы, но пользы от него нет, и пинг обязан это видеть.
+  // Liveness check for an external pinger. Touching the database here is mandatory: a server
+  // that has lost its database still answers requests but is of no use, and the ping must see it.
   app.get('/api/health', async () => {
     await app.db.query('select 1');
     return { status: 'ok' };
+  });
+
+  // The same local MMDB as telemetry, with no account, visitor token, or retained address.
+  app.get('/api/locale', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return { country: app.locate(request.ip)?.country ?? null };
   });
 
   await app.register(authRoutes, { prefix: '/api/auth' });

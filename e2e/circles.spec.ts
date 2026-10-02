@@ -2,12 +2,12 @@ import { expect, test } from './fixtures';
 import { copyShareLink, openCircleForm, openObjectCatalog, pointDefs, SHOWN_NAME_PATTERN, waitForScene } from './helpers';
 
 /**
- * Окружность грани на всех трёх чертежах.
+ * A face's circle on all three drawings.
  *
- * Модульные тесты закрывают саму окружность — существование, центр и радиус. Здесь
- * проверяется то, чего они не видят: что построенная окружность дошла до развёртки и
- * до выносного чертежа, что там она стала эллипсом и что её видимость взялась от
- * грани, на которой она лежит.
+ * Unit tests cover the circle itself — existence, centre and radius. Here is
+ * checked what they do not see: that the built circle reached the net and
+ * the detached drawing, that it became an ellipse there, and that its visibility came from
+ * the face it lies on.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-/** Построить окружность выбранного вида на первой подходящей грани. */
+/** Build a circle of the chosen kind on the first suitable face. */
 async function buildCircle(page: import('@playwright/test').Page, kind: string): Promise<void> {
   await openCircleForm(page);
   await page.getByLabel('Вид окружности').selectOption(kind);
@@ -23,35 +23,35 @@ async function buildCircle(page: import('@playwright/test').Page, kind: string):
   await page.getByRole('button', { name: 'Построить окружность' }).click();
 }
 
-test('вписанная окружность строится вместе со своим центром одним шагом', async ({ page }) => {
+test('an inscribed circle is built together with its centre in one step', async ({ page }) => {
   await buildCircle(page, 'face-incircle');
 
-  // Построенное живёт в каталоге объектов, а форма создания — отдельным маршрутом.
+  // What was built lives in the object catalogue, and the creation form is a separate route.
   await openObjectCatalog(page);
   await expect(page.getByTestId('circle-def')).toHaveText([new RegExp(`вписанная окружность грани ${SHOWN_NAME_PATTERN}`)]);
   await expect(pointDefs(page)).toHaveText([new RegExp(`^центр вписанной окружности грани ${SHOWN_NAME_PATTERN}$`)]);
 
-  // Один шаг истории на обе вещи: отмена убирает и окружность, и её центр.
+  // One history step for both things: undo removes both the circle and its centre.
   await page.getByRole('button', { name: 'Отменить' }).click();
   await expect(page.getByTestId('circle-def')).toHaveCount(0);
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
-test('окружность грани попадает на развёртку', async ({ page }) => {
+test("a face's circle appears on the net", async ({ page }) => {
   await buildCircle(page, 'face-incircle');
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
   const circle = page.getByTestId('net-circle');
   await expect(circle).toHaveCount(1);
-  // Развёртка грани — движение, поэтому радиус остаётся тем же: у куба с ребром 4 это 2.
+  // A face's net is a motion, so the radius stays the same: for a cube with edge 4 it is 2.
   expect(Number(await circle.getAttribute('r'))).toBeCloseTo(2, 6);
 });
 
-test('на выносном чертеже окружность становится эллипсом и берёт видимость у грани', async ({ page }) => {
+test('on the detached drawing the circle becomes an ellipse and takes its visibility from the face', async ({ page }) => {
   await buildCircle(page, 'face-incircle');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
 
-  // Чертёж строится по той же грани, поэтому окружность видна в истинную величину.
+  // The drawing is built on the same face, so the circle is seen in true size.
   const shown = page.getByTestId('projection-circle');
   await expect(shown).toHaveCount(1);
   const rx = Number(await shown.getAttribute('rx'));
@@ -59,7 +59,7 @@ test('на выносном чертеже окружность становит
   expect(rx).toBeCloseTo(2, 6);
   expect(ry).toBeCloseTo(2, 6);
 
-  // Окружность противоположной грани закрыта телом и приходит пунктиром.
+  // The circle of the opposite face is covered by the solid and arrives dashed.
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
   const facePicker = page.getByLabel('Грань для окружности');
   const opposite = await facePicker.locator('option:not([value=""])').last().getAttribute('value');
@@ -70,7 +70,7 @@ test('на выносном чертеже окружность становит
   await expect(page.getByTestId('projection-circle-hidden')).toHaveCount(1);
 });
 
-test('окружность переживает ссылку и открывается у получателя', async ({ page }) => {
+test('a circle survives a link and opens for the recipient', async ({ page }) => {
   await buildCircle(page, 'face-circumcircle');
   await openObjectCatalog(page);
   const before = await page.getByTestId('circle-def').allTextContents();

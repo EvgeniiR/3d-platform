@@ -1,33 +1,34 @@
+import { tr } from '../i18n/messages';
 /**
- * Выносной чертёж: ортогональная проекция фигуры на выбранную плоскость.
+ * Detached drawing: the orthogonal projection of a figure onto a chosen plane.
  *
- * Развёртка отвечает на вопрос «что лежит на поверхности», а выносной чертёж —
- * на другой, тот самый, которым решают половину задач: «как фигура выглядит, если
- * посмотреть вдоль нужного направления». База выбирается тремя способами:
+ * The net answers the question "what lies on the surface", while the detached drawing
+ * answers the other one, the one that half of all problems are solved by: "how does the
+ * figure look if we look along the needed direction". The basis is chosen in three ways:
  *
- * - **грань** — взгляд перпендикулярно ей, снаружи. Грань видна в истинную величину,
- *   остальная фигура падает на её плоскость. Это «вид на грань», «спроецируем на
- *   плоскость основания»;
- * - **вершина** — взгляд из вершины в центр фигуры. У куба взгляд из A вдоль
- *   диагонали AC₁ даёт правильный шестиугольник, и шестиугольное сечение перестаёт
- *   быть загадкой;
- * - **круглое тело** — ни грани, ни вершины у него нет, поэтому база своя: поперёк оси
- *   (цилиндр встаёт прямоугольником, конус треугольником — так их и рисуют) и вдоль оси;
- * - **направление** — взгляд вдоль направления, которое назвал шаг решения («Вынести на
- *   плоскость»): плоскость его фигуры встаёт поперёк взгляда, и фигура видна в истинную
- *   величину. Такая база не хранится в документе — её держит идущий урок.
+ * - **face** — looking perpendicular to it, from outside. The face is seen in true size,
+ *   and the rest of the figure falls onto its plane. This is the "view onto a face", "let us
+ *   project onto the base plane";
+ * - **vertex** — looking from the vertex toward the centre of the figure. For a cube, looking
+ *   from A along the diagonal AC₁ gives a regular hexagon, and a hexagonal section stops
+ *   being a mystery;
+ * - **round solid** — it has neither faces nor vertices, so it has a basis of its own: across
+ *   the axis (a cylinder stands up as a rectangle, a cone as a triangle — this is how they
+ *   are drawn) and along the axis;
+ * - **direction** — looking along a direction named by a solution step (“Show in a plane”): the plane of its figure stands across the line of sight, and the figure is
+ *   seen in true size. Such a basis is not stored in the document — the running lesson holds it.
  *
- * Проекция — не движение: длины и углы она сохраняет только у того, что параллельно
- * плоскости чертежа. Поэтому модуль отвечает лишь за раскладку, а решает, что можно
- * подписать, точная сторона — `src/model/projection.ts`.
+ * A projection is not a motion: it preserves lengths and angles only of what is parallel to
+ * the drawing plane. So the module is responsible only for the layout, and what may be
+ * labelled is decided by the exact side — `src/model/projection.ts`.
  *
- * Считается в обычных числах: орты плоскости — это нормаль, делённая на свою длину,
- * а такой корень из множества Σcᵢ√rᵢ в общем случае не выражается. Точным остаётся
- * то, что на чертеже написано, и то, что с него попадает в модель: щелчок переводится
- * обратно в пространство (`hitAt`) и разбирается тем же `faceClickToPlacement`,
- * что и щелчок по 3D-сцене.
+ * It is computed in ordinary numbers: the unit vectors of the plane are a normal divided by
+ * its own length, and such a root is in general not expressible in the set Σcᵢ√rᵢ. What
+ * stays exact is what is written on the drawing and what gets from it into the model: a
+ * click is carried back into space (`hitAt`) and handled by the same `faceClickToPlacement`
+ * as a click on the 3D scene.
  *
- * Модуль намеренно не знает ни про three.js, ни про React — только числа.
+ * The module deliberately knows nothing about three.js or React — only numbers.
  */
 
 import { vApprox, type V3 } from '../math/vec3';
@@ -53,12 +54,12 @@ import {
 } from './vec';
 
 /**
- * Относительно чего строится чертёж.
+ * What the drawing is built relative to.
  *
- * У многогранника база — грань (взгляд перпендикулярно ей снаружи) или вершина (взгляд
- * из неё в центр). У круглого тела нет ни того, ни другого, а два вида, которыми его
- * чертят, — вдоль оси и поперёк неё: цилиндр поперёк даёт прямоугольник, вдоль — круг,
- * конус поперёк — треугольник. У шара оба вида одинаковы, и предлагается один.
+ * For a polyhedron the basis is a face (looking perpendicular to it from outside) or a vertex
+ * (looking from it toward the centre). A round solid has neither, and the two views it is
+ * drawn by are along the axis and across it: a cylinder across gives a rectangle, along —
+ * a circle, a cone across — a triangle. For a sphere both views are the same, and one is offered.
  */
 export type ProjectionBase =
   | { kind: 'face'; ids: readonly string[] }
@@ -88,7 +89,7 @@ export interface DirectionBase {
 /** Everything a drawing can be built relative to: a saved base or a step's own plane. */
 export type DrawingBase = ProjectionBase | DirectionBase;
 
-/** Фигура, как её видит чертёж. Совпадает по форме с `RenderFigure` — лишних сборок нет. */
+/** The figure as the drawing sees it. It has the same shape as `RenderFigure` — no extra assembly. */
 export interface ProjectionInput {
   points: readonly { id: string; name: string; role: 'vertex' | 'aux'; xyz: Vec }[];
   segments: readonly {
@@ -113,7 +114,7 @@ export interface ProjectionInput {
     id: string;
     corners: readonly Vec[];
     sides: readonly { a: Vec; b: Vec }[];
-    /** Круглое сечение: окружность на поверхности своего тела (`RenderSection.circle`). */
+    /** A circular section: a circle on the surface of its solid (`RenderSection.circle`). */
     circle?: { solid: Solid; center: Vec; normal: Vec; radius: number };
   }[];
   bodies: readonly { id: string; solid: Solid }[];
@@ -124,25 +125,25 @@ export interface ProjectedPoint {
   name: string;
   role: 'vertex' | 'aux';
   at: Pt2;
-  /** Насколько точка ушла от плоскости чертежа вдоль взгляда; 0 — лежит в ней. */
+  /** How far the point went from the drawing plane along the line of sight; 0 — it lies in it. */
   depth: number;
 }
 
 export interface ProjectedEdge {
-  /** Уникальный идентификатор именно этого видимого или скрытого куска. */
+  /** The unique identifier of exactly this visible or hidden piece. */
   id: string;
-  /** Исходный отрезок модели: по нему берутся цвет, толщина и стрелка. */
+  /** The source segment of the model: colour, thickness and arrow are taken from it. */
   sourceId: string;
   aId: string;
   bId: string;
   kind: 'edge' | 'drawn';
   a: Pt2;
   b: Pt2;
-  /** Ребро закрыто телом — рисуется пунктиром, как на техническом чертеже. */
+  /** The edge is hidden by the solid — drawn dashed, as in a technical drawing. */
   hidden: boolean;
-  /** Этот кусок заканчивается в конце исходного отрезка и несёт голову стрелки. */
+  /** This piece ends at the end of the source segment and carries the arrowhead. */
   terminal: boolean;
-  /** Единственная позиция размерной подписи для всех кусков исходного отрезка. */
+  /** The only position of the dimension label for all pieces of the source segment. */
   labelAt: Pt2 | null;
 }
 
@@ -150,7 +151,7 @@ export interface ProjectedEdge {
  * The dashed continuation of a continued line, past both of its ends.
  *
  * A parallel projection of the continued line *is* the continuation of the projected
- * line — the picture stays exact, and the drawing that a teacher calls «прямая AC» shows
+ * line — the picture stays exact, and the drawing that a teacher calls “line AC” shows
  * a line rather than a segment. Without it a point built on the continuation — the first
  * move of the school trace method — stood on this drawing alone, with nothing reaching it.
  *
@@ -163,8 +164,8 @@ export interface ProjectedEdge {
  * visibility, and drawing over it would double the ink.
  */
 export interface ProjectedContinuation {
-  /** Линия, из которой оно растёт: по ней берутся цвет и толщина. Другого ключа у него
-   *  нет и не нужно — продолжение у линии одно. */
+  /** The line it grows from: colour and thickness are taken from it. It has no other key
+   *  and needs none — a line has one continuation. */
   sourceId: string;
   aId: string;
   bId: string;
@@ -180,23 +181,23 @@ export interface ProjectedContinuation {
 
 export interface ProjectedFace {
   ids: readonly string[];
-  /** Вершины грани на чертеже. */
+  /** The vertices of the face on the drawing. */
   at: Pt2[];
-  /** Они же в пространстве — по ним щелчок возвращается в модель. */
+  /** The same in space — a click returns to the model by them. */
   corners: readonly Vec[];
-  /** Единичная наружная нормаль; null у вырожденной грани. */
+  /** The unit outward normal; null for a degenerate face. */
   normal: Vec | null;
-  /** Грань обращена к зрителю. */
+  /** The face is turned toward the viewer. */
   front: boolean;
-  /** Грань параллельна плоскости чертежа, поэтому видна в истинную величину. */
+  /** The face is parallel to the drawing plane, so it is seen in true size. */
   trueShape: boolean;
-  /** Цвет закраски, если учитель её задал; иначе обычная заливка грани. */
+  /** The fill colour, if the teacher set one; otherwise the face's ordinary fill. */
   color?: number;
 }
 
 /**
- * Окружность на чертеже — эллипс: параллельная проекция круга есть эллипс точно, а не
- * приблизительно. Видимость достаётся ей от грани целиком, как и в 3D-сцене.
+ * A circle on the drawing is an ellipse: the parallel projection of a circle is an ellipse
+ * exactly, not approximately. It gets its visibility from the face as a whole, as in the 3D scene.
  */
 export interface ProjectedCircle {
   id: string;
@@ -205,37 +206,37 @@ export interface ProjectedCircle {
 }
 
 /**
- * Сечение на чертеже: замкнутый многоугольник, спроецированный как всё остальное.
+ * A section on the drawing: a closed polygon projected like everything else.
  *
- * Контур приходит кусками по той же причине, что и произвольный отрезок: сечение лежит
- * внутри тела, и его дальняя половина закрыта — общее правило видимости режет её теми
- * же границами, что и в 3D-сцене (D-005).
+ * The contour comes in pieces for the same reason as an arbitrary segment: the section lies
+ * inside the solid, and its far half is hidden — the general visibility rule cuts it by the
+ * same boundaries as in the 3D scene (D-005).
  */
 export interface ProjectedSection {
   id: string;
-  /** Вершины по обходу — по ним рисуется полупрозрачная заливка. */
+  /** The vertices in traversal order — the translucent fill is drawn from them. */
   at: Pt2[];
-  /** Куски сторон: видимые сплошные, закрытые штриховые. */
+  /** Pieces of the sides: visible ones solid, hidden ones dashed. */
   sides: { a: Pt2; b: Pt2; hidden: boolean }[];
   /**
-   * Куски окружности круглого сечения — как у очерка тела, и по той же причине.
+   * Pieces of the circle of a circular section — as for the solid's outline, and for the same reason.
    *
-   * Эллипс целиком здесь не нужен: половина окружности закрыта телом, и разделить её
-   * можно только по кускам. Заливка при этом берётся из `at` — той же ломаной.
+   * The whole ellipse is not needed here: half of the circle is hidden by the solid, and it can
+   * be divided only into pieces. The fill is taken from `at` — the same polyline.
    */
   arcs: { at: Pt2[]; hidden: boolean }[];
 }
 
 /**
- * Круглое тело на чертеже: очерк, зависящий от взгляда, и куски окружностей оснований.
- * Дальняя половина основания закрыта самим телом, поэтому окружность приходит кусками,
- * а не целой фигурой.
+ * A round solid on the drawing: an outline that depends on the view, and pieces of the base
+ * circles. The far half of a base is hidden by the solid itself, so a circle comes in pieces,
+ * not as a whole figure.
  */
 export interface ProjectedBody {
   id: string;
-  /** Образующие силуэта — они и есть край тела, поэтому видимы всегда. */
+  /** The silhouette generatrices — they are the edge of the solid, so they are always visible. */
   segments: [Pt2, Pt2][];
-  /** Куски окружностей: оснований и, у шара, самого силуэта. */
+  /** Pieces of circles: of the bases and, for a sphere, of the silhouette itself. */
   arcs: { at: Pt2[]; hidden: boolean }[];
   /** Semantic dimensions that survive this view as visible construction lines. */
   measures: { kind: 'radius' | 'height'; a: Pt2; b: Pt2 }[];
@@ -243,11 +244,11 @@ export interface ProjectedBody {
 
 export interface Projection {
   base: DrawingBase;
-  /** Внутренняя точка выпуклого тела, общая для нормалей и заслонения. */
+  /** An interior point of the convex solid, shared by the normals and the occlusion. */
   centre: Vec;
-  /** Начало и орты плоскости чертежа. */
+  /** The origin and unit vectors of the drawing plane. */
   frame: Frame;
-  /** Единичное направление взгляда — «от зрителя в фигуру». */
+  /** The unit viewing direction — "from the viewer into the figure". */
   view: Vec;
   points: ProjectedPoint[];
   edges: ProjectedEdge[];
@@ -257,22 +258,22 @@ export interface Projection {
   circles: ProjectedCircle[];
   sections: ProjectedSection[];
   bodies: ProjectedBody[];
-  /** Тела как их видит правило видимости: их же спрашивают о заслонении. */
+  /** The solids as the visibility rule sees them: they are asked about occlusion as well. */
   solids: Solid[];
-  /** Номер базовой грани в `faces`, если чертёж строится относительно грани. */
+  /** The index of the base face in `faces`, if the drawing is built relative to a face. */
   baseFace: number | null;
   bounds: { min: Pt2; max: Pt2 };
   warning: string | null;
 }
 
 /**
- * Насколько взгляд должен отклоняться от вертикали, чтобы верх чертежа брался
- * по мировому Z. Ровно нуля мало: у почти горизонтального взгляда проекция
- * вертикали вырождается, и чертёж заваливался бы набок от крошечной погрешности.
+ * How far the view must deviate from the vertical for the top of the drawing to be taken
+ * from the world Z. Exactly zero is too little: for an almost horizontal view the projection
+ * of the vertical degenerates, and the drawing would tip over on a tiny error.
  */
 const UPRIGHT_MIN = 1e-6;
 
-/** Вектор, заведомо не коллинеарный оси: с ним взгляд поперёк неё всегда определён. */
+/** A vector deliberately not collinear with the axis: with it a view across the axis is always defined. */
 function pickAside(axis: Vec): Vec {
   return Math.abs(axis[2]) < 0.9 ? WORLD_Z : WORLD_X;
 }
@@ -281,14 +282,14 @@ const WORLD_Z: Vec = [0, 0, 1];
 const WORLD_X: Vec = [1, 0, 0];
 const WORLD_Y: Vec = [0, 1, 0];
 
-/** Ключ отрезка по месту на чертеже — им ловятся рёбра, легшие одно на другое. */
+/** The key of a segment by its place on the drawing — it catches edges that lie on one another. */
 function placeKey(a: Pt2, b: Pt2): string {
   const one = `${Math.round(a[0] * 1e6)}|${Math.round(a[1] * 1e6)}`;
   const two = `${Math.round(b[0] * 1e6)}|${Math.round(b[1] * 1e6)}`;
   return one < two ? `${one}#${two}` : `${two}#${one}`;
 }
 
-/** Центр фигуры: по вершинам, а если их нет — по всем точкам либо по граням. */
+/** The centre of the figure: by the vertices, and if there are none, by all points or by the faces. */
 export function figureCenter(input: ProjectionInput): Vec {
   const vertices = input.points.filter((point) => point.role === 'vertex');
   if (vertices.length > 0) return centroid(vertices.map((point) => point.xyz));
@@ -297,15 +298,15 @@ export function figureCenter(input: ProjectionInput): Vec {
 }
 
 /**
- * Орты плоскости чертежа.
+ * The unit vectors of the drawing plane.
  *
- * Верх чертежа — мировая вертикаль: тогда боковая грань встаёт так, как её рисуют
- * в учебнике, а вертикальные рёбра идут вертикально. Когда смотрят сверху или снизу,
- * вертикали на чертеже нет вовсе — тогда горизонталь задаёт подсказка (первое ребро
- * базовой грани), чтобы чертёж не прыгал от случайного выбора.
+ * The top of the drawing is the world vertical: then a lateral face stands the way it is drawn
+ * in a textbook, and the vertical edges run vertically. When looking from above or below
+ * there is no vertical on the drawing at all — then the horizontal is set by a hint (the first
+ * edge of the base face), so the drawing does not jump because of a random choice.
  *
- * Главное здесь — не зеркальность. Тройка (ex, ey, −view) правая, то есть при взгляде
- * вдоль `view` ex смотрит вправо, а ey вверх. Зеркальный чертёж был бы просто неверным.
+ * The main thing here is not being mirrored. The triple (ex, ey, −view) is right-handed, that
+ * is, when looking along `view`, ex points right and ey up. A mirrored drawing would simply be wrong.
  */
 function frameOf(origin: Vec, view: Vec, hint: Vec | null): Frame {
   return { origin, ...drawingAxes(view, hint) };
@@ -344,7 +345,7 @@ type Setup =
   | { ok: true; view: Vec; origin: Vec; hint: Vec | null; baseFace: number | null }
   | { ok: false; warning: string };
 
-/** Ось тела и её начало; у шара оси нет, и взгляд на него выбирается произвольно. */
+/** The body's axis and its origin; a sphere has no axis, and the view onto it is chosen arbitrarily. */
 function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
   if (solid.kind === 'sphere') return { origin: solid.center, direction: [0, 0, 1] };
   const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
@@ -352,49 +353,49 @@ function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
   return direction ? { origin: solid.base, direction } : null;
 }
 
-/** Направление взгляда и начало отсчёта по выбранной базе. */
+/** The viewing direction and the origin of reckoning by the chosen basis. */
 function setupOf(input: ProjectionInput, base: DrawingBase, center: Vec): Setup {
   if (base.kind === 'direction') {
     const view = unit(vApprox(base.direction));
-    if (!view) return { ok: false, warning: 'Направление взгляда не определено' };
+    if (!view) return { ok: false, warning: tr("Направление взгляда не определено") };
     const up = base.up ? unit(vApprox(base.up)) : null;
     return { ok: true, view, origin: vApprox(base.through), hint: rightFor(view, up), baseFace: null };
   }
   if (base.kind === 'body-axis' || base.kind === 'body-side') {
     const body = input.bodies.find((item) => item.id === base.id);
-    if (!body) return { ok: false, warning: 'Тело для чертежа не найдено' };
+    if (!body) return { ok: false, warning: tr("Тело для чертежа не найдено") };
     const axis = bodyAxisOf(body.solid);
-    if (!axis) return { ok: false, warning: 'У тела нет высоты — смотреть не на что' };
+    if (!axis) return { ok: false, warning: tr("У тела нет высоты — смотреть не на что") };
     if (base.kind === 'body-axis') {
-      // Взгляд вдоль оси: тело видно основанием, как «вид сверху».
+      // Looking along the axis: the solid is seen by its base, like a "top view".
       return { ok: true, view: scale(axis.direction, -1), origin: axis.origin, hint: null, baseFace: null };
     }
-    // Поперёк оси: направление взгляда любое перпендикулярное ей, а вертикалью чертежа
-    // становится сама ось — так цилиндр встаёт прямоугольником, как в учебнике.
+    // Across the axis: the viewing direction is any one perpendicular to it, and the drawing's
+    // vertical becomes the axis itself — so a cylinder stands up as a rectangle, as in a textbook.
     const across = unit(reject(pickAside(axis.direction), axis.direction));
-    if (!across) return { ok: false, warning: 'Направление взгляда на тело не определено' };
+    if (!across) return { ok: false, warning: tr("Направление взгляда на тело не определено") };
     return { ok: true, view: across, origin: axis.origin, hint: null, baseFace: null };
   }
 
   if (base.kind === 'vertex') {
     const vertex = input.points.find((point) => point.id === base.id);
-    if (!vertex) return { ok: false, warning: 'Вершина для чертежа не найдена' };
+    if (!vertex) return { ok: false, warning: tr("Вершина для чертежа не найдена") };
     const view = unit(sub(center, vertex.xyz));
     if (!view) {
-      return { ok: false, warning: 'Вершина стоит в центре фигуры — смотреть из неё некуда' };
+      return { ok: false, warning: tr("Вершина стоит в центре фигуры — смотреть из неё некуда") };
     }
     return { ok: true, view, origin: vertex.xyz, hint: null, baseFace: null };
   }
 
   const wanted = [...base.ids].sort().join('|');
   const index = input.faces.findIndex((face) => [...face.ids].sort().join('|') === wanted);
-  if (index < 0) return { ok: false, warning: 'Грань для чертежа не найдена' };
+  if (index < 0) return { ok: false, warning: tr("Грань для чертежа не найдена") };
 
   const face = input.faces[index];
   const normal = outwardNormal(face.corners, center);
-  if (!normal) return { ok: false, warning: 'Грань вырождена: у неё нет плоскости' };
+  if (!normal) return { ok: false, warning: tr("Грань вырождена: у неё нет плоскости") };
 
-  // Смотрим на грань снаружи, значит взгляд идёт против её наружной нормали.
+  // We look at the face from outside, so the line of sight goes against its outward normal.
   return {
     ok: true,
     view: scale(normal, -1),
@@ -405,10 +406,10 @@ function setupOf(input: ProjectionInput, base: DrawingBase, center: Vec): Setup 
 }
 
 /**
- * Чертёж относительно выбранной базы.
+ * The drawing relative to a chosen basis.
  *
- * Вырождения не бросаются исключением, а возвращаются в `warning`: фигуру правят
- * на ходу, и панель должна сказать, что не так, а не исчезнуть.
+ * Degeneracies are not thrown as an exception but returned in `warning`: the figure is edited
+ * on the fly, and the panel must say what is wrong rather than vanish.
  */
 export function project(input: ProjectionInput, base: DrawingBase): Projection {
   const blank: Projection = {
@@ -428,10 +429,10 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     bounds: { min: [0, 0], max: [0, 0] },
     warning: null,
   };
-  // Граней может не быть вовсе: сцена с одним цилиндром — это не пустая фигура, и её
-  // чертёж строится по телу. Пустой она становится, когда нет и тел.
+  // There may be no faces at all: a scene with one cylinder is not an empty figure, and its
+  // drawing is built from the solid. It becomes empty when there are no solids either.
   if (input.faces.length === 0 && input.bodies.length === 0) {
-    return { ...blank, warning: 'Чертёж появится, когда у фигуры будут грани' };
+    return { ...blank, warning: tr("Чертёж появится, когда у фигуры будут грани") };
   }
 
   const center = figureCenter(input);
@@ -453,8 +454,8 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     depth: dot(sub(point.xyz, frame.origin), view),
   }));
 
-  // Обращённость к зрителю считает общее правило: по нему же штрихуются рёбра
-  // в 3D-сцене, и разойтись два чертежа не могут.
+  // Facing the viewer is computed by the shared rule: the edges in the 3D scene are dashed
+  // by it too, so the two drawings cannot diverge.
   const solids = input.bodies.map((body) => body.solid);
   const front = frontFaces(input.faces, center, { kind: 'parallel', direction: view });
   const faces: ProjectedFace[] = input.faces.map((face, index) => {
@@ -541,8 +542,8 @@ export function bodyHitAt(projection: Projection, spot: Pt2): { id: string; at: 
 }
 
 /**
- * Окружности граней на чертеже. Грань, обращённая к зрителю, показывает свою окружность
- * целиком: у выпуклого тела всё, что лежит в её плоскости, либо видно, либо закрыто.
+ * Circles of faces on the drawing. A face turned toward the viewer shows its circle
+ * entirely: for a convex solid everything lying in its plane is either visible or hidden.
  */
 function projectCircles(
   input: ProjectionInput,
@@ -561,11 +562,11 @@ function projectCircles(
 }
 
 /**
- * Сечения на чертеже.
+ * Sections on the drawing.
  *
- * Многоугольник проецируется как всё остальное, а каждая его сторона спрашивает общее
- * правило видимости — то самое, которым режется проведённый отрезок. Второго правила
- * для сечения не заводится.
+ * The polygon is projected like everything else, and each of its sides asks the shared
+ * visibility rule — the very one that cuts a drawn segment. No second rule is introduced
+ * for a section.
  */
 function projectSections(
   input: ProjectionInput,
@@ -578,9 +579,9 @@ function projectSections(
   const occluders = { faces: input.faces, centre, solids };
   return input.sections.map((section) => {
     if (section.circle) {
-      // Окружность лежит ровно на поверхности своего тела, поэтому «внутри тела» для её
-      // точек ложно и общее правило оставило бы её всю сплошной. Спрашивается то же, что
-      // у очерка основания: своя поверхность, потом чужие тела, потом грани.
+      // The circle lies exactly on the surface of its solid, so "inside the solid" is false for
+      // its points and the shared rule would leave all of it solid. We ask the same as for the
+      // outline of a base: its own surface first, then the other solids, then the faces.
       const own = section.circle;
       const path = circlePath(own.center, own.normal, own.radius, CIRCLE_STEPS);
       const arcs: { at: Pt2[]; hidden: boolean }[] = [];
@@ -619,14 +620,14 @@ function projectSections(
 }
 
 /**
- * Круглые тела на чертеже.
+ * Round solids on the drawing.
  *
- * Очерк тела — это его край, поэтому образующие силуэта видны всегда. Окружности же
- * закрыты наполовину самим телом: дальняя половина основания цилиндра уходит за него.
- * Разделить их аналитически нечем — граница проходит там, где окружность касается
- * силуэта, — поэтому окружность идёт ломаной, и каждый её кусок спрашивает у общего
- * правила видимости, видно ли его. Это та же численная классификация, которой уже
- * пользуется произвольный отрезок, и другого правила здесь не заводится.
+ * The outline of a solid is its edge, so the silhouette generatrices are always visible. The
+ * circles, however, are half hidden by the solid itself: the far half of a cylinder's base goes
+ * behind it. There is nothing to divide them analytically — the boundary passes where the circle
+ * touches the silhouette — so the circle goes as a polyline, and each piece of it asks the
+ * shared visibility rule whether it is visible. This is the same numerical classification that
+ * an arbitrary segment already uses, and no other rule is introduced here.
  */
 function projectBodies(
   input: ProjectionInput,
@@ -697,10 +698,10 @@ function projectBodies(
   });
 }
 
-/** Звеньев в окружности тела: достаточно, чтобы граница видимости не была видна на глаз. */
+/** Links in a solid's circle: enough that the visibility boundary is not visible to the eye. */
 const CIRCLE_STEPS = 120;
 
-/** Спроецированный кусок произвольной пространственной линии. */
+/** A projected piece of an arbitrary spatial line. */
 export interface ProjectedVisibilitySpan {
   a: Pt2;
   b: Pt2;
@@ -708,9 +709,9 @@ export interface ProjectedVisibilitySpan {
 }
 
 /**
- * Общее преобразование для построений, которые не входят в список отрезков фигуры:
- * например, сторон найденного сечения. Оно использует ровно ту же камеру и те же
- * полупространства, что уже использовала сама выносная проекция.
+ * A general transformation for constructions that are not in the figure's list of segments:
+ * for example, the sides of a found section. It uses exactly the same camera and the same
+ * half-spaces that the detached projection itself already used.
  */
 export function projectVisibilitySpans(
   projection: Projection,
@@ -730,11 +731,11 @@ export function projectVisibilitySpans(
 }
 
 /**
- * Рёбра на чертеже.
+ * Edges on the drawing.
  *
- * Для рёбер тела достаточно обращённости соседних граней. Произвольный проведённый
- * отрезок, как и в 3D-сцене, режется в точных местах смены видимости и каждый его
- * кусок проверяется общим правилом из `visible.ts`.
+ * For the solid's edges the facing of the adjacent faces is enough. An arbitrary drawn
+ * segment, as in the 3D scene, is cut at the exact places where visibility changes, and each
+ * piece of it is checked by the shared rule from `visible.ts`.
  */
 function projectEdges(
   input: ProjectionInput,
@@ -750,7 +751,7 @@ function projectEdges(
     faces.map((face) => face.front),
   );
 
-  // Ребро вдоль взгляда сходится в точку: у вида на грань куба это четыре боковых.
+  // An edge along the line of sight converges to a point: for a view onto a face of a cube these are the four lateral ones.
   const tiny = span * 1e-9;
   const drawn: ProjectedEdge[] = [];
   for (const segment of input.segments) {
@@ -792,8 +793,8 @@ function projectEdges(
     }
   }
 
-  // Заднее ребро куба ложится ровно на переднее. Побеждает видимое: пунктир из-под
-  // сплошной линии виден не был бы, а чертёж от него стал бы мохнатым.
+  // The back edge of a cube lies exactly on the front one. The visible one wins: a dash from under
+  // a solid line would not be seen, and the drawing would become shaggy from it.
   //
   // Whose line stays there is a second question, and it has a different answer: a line
   // the teacher drew is never the one that goes. Looking at a cube along its base, the
@@ -828,7 +829,7 @@ function projectEdges(
   });
 }
 
-/** Кто остаётся из совпавших линий: сперва видимые, среди равных — проведённые. */
+/** Which of the coinciding lines remain: visible ones first, among equals — the drawn ones. */
 function rank(edge: ProjectedEdge): number {
   return (edge.hidden ? 2 : 0) + (edge.kind === 'drawn' ? 0 : 1);
 }
@@ -887,19 +888,19 @@ function projectContinuations(
   return result;
 }
 
-/** Точка пространства → точка чертежа. */
+/** A point of space → a point of the drawing. */
 export function spaceToFlat(projection: Projection, at: Vec): Pt2 {
   const leg = sub(at, projection.frame.origin);
   return [dot(leg, projection.frame.ex), dot(leg, projection.frame.ey)];
 }
 
-/** Точка чертежа → точка плоскости чертежа в пространстве. */
+/** A point of the drawing → a point of the drawing plane in space. */
 export function flatToSpace(projection: Projection, at: Pt2): Vec {
   const { origin, ex, ey } = projection.frame;
   return add(origin, add(scale(ex, at[0]), scale(ey, at[1])));
 }
 
-/** Лежит ли точка внутри грани — считается в собственной плоскости грани. */
+/** Whether a point lies inside a face — computed in the face's own plane. */
 function insideFace(face: ProjectedFace, at: Vec): boolean {
   const normal = face.normal;
   if (!normal || face.corners.length < 3) return false;
@@ -914,12 +915,12 @@ function insideFace(face: ProjectedFace, at: Vec): boolean {
 }
 
 /**
- * Куда попадает щелчок по чертежу.
+ * Where a click on the drawing lands.
  *
- * Точка чертежа — это целый луч в пространстве, поэтому «куда именно» решается так же,
- * как в 3D-сцене: луч пускается вдоль взгляда и берётся ближняя к зрителю грань из
- * обращённых к нему. Дальше грань и точка уходят в общий разбор щелчка по грани,
- * и привязка к вершинам, серединам и четвертям достаётся даром.
+ * A point of the drawing is a whole ray in space, so "where exactly" is decided as in the 3D
+ * scene: the ray is cast along the line of sight and the face nearest to the viewer among
+ * those turned to it is taken. Then the face and the point go into the shared handling of a
+ * click on a face, and snapping to vertices, midpoints and quarters comes for free.
  */
 export function hitAt(projection: Projection, at: Pt2): { ids: string[]; at: Vec } | null {
   const from = flatToSpace(projection, at);
@@ -943,12 +944,12 @@ export function hitAt(projection: Projection, at: Pt2): { ids: string[]; at: Vec
 }
 
 /**
- * База по умолчанию — основание фигуры: самая нижняя грань. С неё начинают разбор
- * почти любой задачи, и она же чаще всего нужна в истинную величину.
+ * The default basis is the base of the figure: the lowest face. The analysis of almost any
+ * problem starts from it, and it is also the one most often needed in true size.
  */
 export function defaultBase(input: ProjectionInput): ProjectionBase | null {
-  // Нет граней, но есть тело — чертим его, и вид поперёк оси: так цилиндр встаёт
-  // прямоугольником, а конус треугольником, то есть так, как их и рисуют.
+  // No faces but there is a solid — we draw it, in the view across the axis: so a cylinder stands
+  // up as a rectangle and a cone as a triangle, that is, the way they are drawn.
   if (input.faces.length === 0) {
     const body = input.bodies[0];
     return body ? { kind: 'body-side', id: body.id } : null;
@@ -969,8 +970,8 @@ export function defaultBase(input: ProjectionInput): ProjectionBase | null {
 }
 
 /**
- * Одно ли это основание. Грань узнаётся по набору вершин, а не по порядку обхода:
- * ABCD и BCDA — одна грань, и чертёж по ним получается один.
+ * Whether this is the same base. A face is recognized by its set of vertices, not by the
+ * traversal order: ABCD and BCDA are one face, and the drawing from them comes out the same.
  */
 export function sameProjectionBase(left: ProjectionBase, right: ProjectionBase): boolean {
   if (left.kind === 'face' || right.kind === 'face') {
@@ -980,7 +981,7 @@ export function sameProjectionBase(left: ProjectionBase, right: ProjectionBase):
   return left.kind === right.kind && left.id === right.id;
 }
 
-/** Есть ли ещё в фигуре то, относительно чего построен чертёж. */
+/** Whether the figure still has what the drawing is built relative to. */
 export function baseExists(input: ProjectionInput, base: ProjectionBase): boolean {
   if (base.kind === 'vertex') return input.points.some((point) => point.id === base.id);
   if (base.kind === 'body-axis' || base.kind === 'body-side') {

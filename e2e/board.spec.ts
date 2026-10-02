@@ -21,9 +21,9 @@ import {
 } from './helpers';
 
 /**
- * Площадкой пользуются с интерактивной доски и без клавиатуры, поэтому здесь
- * проверяется именно это: координаты видно без наведения, точку можно взять пальцем,
- * а отмена доступна кнопкой на экране.
+ * The platform is used from an interactive board and without a keyboard, so exactly that
+ * is checked here: coordinates are visible without hovering, a point can be grabbed by a finger,
+ * and undo is available as an on-screen button.
  */
 
 test.use({ hasTouch: true });
@@ -39,7 +39,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the left column starts as a compact overview', async ({ page }) => {
-  // «Назад» подписано местом, куда возвращает, поэтому берётся позицией в шапке.
+  // “Back” is labelled by the place it returns to, so it is taken by its position in the header.
   await page.locator('.column--left .context-panel__head .btn').first().click();
   const overview = page.locator('.column--left .figure-overview');
   await expect(page.locator('.column--left [data-figure-route]').first())
@@ -60,20 +60,20 @@ test('the left column starts as a compact overview', async ({ page }) => {
   await expect(overview.getByRole('combobox', { name: 'Единица длины' })).toBeVisible();
 });
 
-test('переключатель показывает координаты у каждой точки', async ({ page }) => {
+test('the toggle shows the coordinates at every point', async ({ page }) => {
   const shown = page.locator('.viewport-labels .scene-label__coords:not([hidden])');
   await expect(shown).toHaveCount(0);
 
   await (await displaySwitch(page, 'координаты')).click();
   await expect(shown).toHaveCount(8);
-  // Записаны точно, как в таблице: скобки, точка с запятой, дроби вместо приближений.
+  // Written exactly as in the table: parentheses, semicolon, fractions instead of approximations.
   await expect(shown.first()).toHaveText(/^\(-?[\d/√−]+; -?[\d/√−]+; -?[\d/√−]+\)$/);
 
   await (await displaySwitch(page, 'координаты')).click();
   await expect(shown).toHaveCount(0);
 });
 
-test('наведение показывает координаты в углу сцены', async ({ page }) => {
+test('hovering shows the coordinates in the corner of the scene', async ({ page }) => {
   const readout = page.getByTestId('point-readout');
   await expect(readout).toBeHidden();
 
@@ -84,13 +84,13 @@ test('наведение показывает координаты в углу �
   await expect(readout).toContainText('(0; 0; 0)');
 });
 
-test('точку можно взять пальцем, а координаты видно и после отпускания', async ({ page }) => {
+test('a point can be grabbed with a finger, and the coordinates stay visible after release', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   await page.getByRole('button', { name: 'вверх и вниз' }).click();
 
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   const before = await vertexInputs(page).evaluateAll((nodes) =>
     nodes.map((node) => (node as HTMLInputElement).value),
   );
@@ -101,21 +101,21 @@ test('точку можно взять пальцем, а координаты �
     nodes.map((node) => (node as HTMLInputElement).value),
   );
   expect(after).not.toEqual(before);
-  // У пальца нет наведения, поэтому показ координат остаётся после того, как точку отпустили.
+  // A finger has no hover, so the coordinates stay shown after the point is released.
   await expect(page.getByTestId('point-readout')).toContainText('A');
 });
 
-test('палец берёт вершину, промахнувшись мимо неё на полтора десятка пикселей', async ({ page }) => {
+test('a finger picks up a vertex even when it misses it by a dozen and a half pixels', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   const before = await vertexInputs(page).evaluateAll((nodes) =>
     nodes.map((node) => (node as HTMLInputElement).value),
   );
 
-  // Мимо вершины на 18 px: раньше зона попадания была около 14 px по экрану,
-  // и такой промах поворачивал сцену вместо переноса точки.
+  // Missing the vertex by 18 px: the hit zone used to be about 14 px on screen,
+  // and such a miss rotated the scene instead of moving the point.
   await dragByFinger(
     page,
     { x: box.x + box.width * spot[0] + 18, y: box.y + box.height * spot[1] },
@@ -130,13 +130,13 @@ test('палец берёт вершину, промахнувшись мимо 
   expect(after).not.toEqual(before);
 });
 
-test('снос пальцем за край канваса не даёт разрывного скачка', async ({ page }) => {
+test('a finger dragged past the canvas edge does not cause an abrupt jump', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
 
-  // Пятьдесят равных шагов вправо, далеко за край канваса: то же, что и мышью.
+  // Fifty equal steps to the right, far past the canvas edge: the same as with a mouse.
   await touchDrag(
     page,
     { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] },
@@ -148,30 +148,30 @@ test('снос пальцем за край канваса не даёт раз�
   const after = await vertexInputs(page).evaluateAll((nodes) =>
     nodes.map((node) => Number((node as HTMLInputElement).value)).filter((value) => Number.isFinite(value)),
   );
-  // Куб занимает четыре единицы: точка ушла, но осталась в разумных пределах.
+  // The cube takes four units: the point went away but stayed within reasonable limits.
   expect(Math.max(...after.map(Math.abs))).toBeLessThan(40);
 
-  // И весь снос по-прежнему отменяется одним нажатием.
+  // And the whole drag is still undone by one press.
   await page.getByRole('button', { name: 'Отменить' }).click();
   await expect(page.getByRole('button', { name: 'Отменить' })).toBeDisabled();
 });
 
-test('тап пальцем по грани ставит точку, хотя палец и дрожит', async ({ page }) => {
+test('a finger tap on a face places a point even though the finger trembles', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openObjectCatalog(page);
 
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   const from = { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 };
 
-  // Восемь пикселей — обычное дрожание пальца на доске. С мышиным порогом такой тап
-  // уходил в поворот камеры и не делал ничего.
+  // Eight pixels is ordinary finger jitter on a board. With a mouse threshold such a tap
+  // went into a camera rotation and did nothing.
   await touchTap(page, from, 6, 5);
 
   await expect(page.getByTestId('point-def')).toHaveCount(1);
 });
 
-test('отменить и вернуть можно кнопками на экране', async ({ page }) => {
+test('undo and redo work with on-screen buttons', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const undo = page.getByRole('button', { name: 'Отменить' });
   const redo = page.getByRole('button', { name: 'Вернуть' });
@@ -183,7 +183,7 @@ test('отменить и вернуть можно кнопками на экр
   );
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   await dragByFinger(page, { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] }, 70, 40);
 
   await expect(undo).toBeEnabled();
@@ -200,30 +200,30 @@ test('отменить и вернуть можно кнопками на экр
 });
 
 /**
- * Состояние, в котором площадка встречает учителя. Проверяется целиком, а не по частям:
- * именно здесь жили две находки из ручного разбора — включённое ожидание данных задачи и
- * недостроенный многогранник, поданный как авария. Ни один тест на отдельную функцию их
- * не видел, потому что каждый начинался с «сначала выберите тип задачи».
+ * The state in which the platform meets a teacher. Checked as a whole, not piecewise:
+ * exactly here lived two findings of the manual review — a switched-on wait for task data and
+ * an unfinished polyhedron presented as a failure. No test of an individual function
+ * saw them, because each one began with "first choose a task type".
  */
-test('первое открытие и перезагрузка дают нейтральное рабочее место', async ({ page }) => {
-  for (const stage of ['первое открытие', 'перезагрузка'] as const) {
-    // Открытие с нуля, а не поверх состояния, оставленного общим beforeEach.
-    if (stage === 'первое открытие') await page.goto('/');
+test('the first visit and a reload both give a neutral workspace', async ({ page }) => {
+  for (const stage of ['first visit', 'reload'] as const) {
+    // Opening from scratch, not over the state left by the shared beforeEach.
+    if (stage === 'first visit') await page.goto('/');
     else await page.reload();
     await waitForScene(page);
-    // Инструмент — «Выбрать»: щелчок по чертежу разглядывает объект, а не строит.
+    // The tool is “Select”: a click on the drawing inspects an object, and does not build.
     await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }), stage)
       .toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Пометки', exact: true }), stage).toBeVisible();
     await expect(page.locator('.scene-ink'), stage).toHaveCount(0);
-    // Никто ничего не ждёт от учителя: ни выбора данных задачи, ни исправления фигуры.
+    // Nobody awaits anything from the teacher: neither a pick of task data nor a repair of the figure.
     await expect(page.locator('.capture-bar'), stage).toHaveCount(0);
     await expect(page.locator('.center-status'), stage).not.toContainText('Ошибка');
     await expect(page.locator('.center-status'), stage).not.toContainText('Вершин');
-    // Левая колонка — обзор, а не редактор и не список.
+    // The left column is an overview, not an editor and not a list.
     await expect(page.locator('.column--left [data-figure-route]').first(), stage)
       .toHaveAttribute('data-figure-route', 'overview');
-    // И решение не показано до того, как его попросят.
+    // And the solution is not shown before it is asked for.
     await expect(page.locator('.answer__value'), stage).toHaveCount(0);
     await expect(page.getByLabel('Метод решения', { exact: true }), stage).toHaveValue('coordinate');
     await expect(page.locator('.step'), stage).toHaveCount(0);
@@ -232,20 +232,20 @@ test('первое открытие и перезагрузка дают ней�
 });
 
 /**
- * Меню объекта у интерактивной доски.
+ * The object menu at an interactive board.
  *
- * Правой кнопки здесь нет, поэтому то же меню открывает долгое нажатие. Полсекунды не
- * отмеряются паузой: утверждение о меню повторяет себя само, пока палец держат, и
- * ждёт ровно столько, сколько на этой машине нужно.
+ * There is no right button here, so a long press opens the same menu. Half a second is not
+ * measured by a pause: the assertion about the menu repeats itself while the finger is held, and
+ * waits exactly as long as this machine needs.
  */
 
-/** Где на холсте стоит вершина: сцена отвечает сама, в режиме переноса. */
+/** Where a vertex stands on the canvas: the scene answers by itself, in the move mode. */
 async function vertexAt(page: Page, name: string): Promise<{ x: number; y: number }> {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const spot = await findPointSpot(page, name);
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
+  if (!box) throw new Error('The scene canvas is not drawn');
   return { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] };
 }
 
@@ -303,7 +303,7 @@ test('an action over several objects is started and finished by finger alone', a
 
 const objectMenu = (page: Page) => page.getByRole('menu', { name: 'Действия с объектом' });
 
-test('долгое нажатие на вершине открывает меню с её именем', async ({ page }) => {
+test('a long press on a vertex opens a menu with its name', async ({ page }) => {
   await useCoarsePointer(page);
   const at = await vertexAt(page, 'A');
 
@@ -313,12 +313,12 @@ test('долгое нажатие на вершине открывает мен�
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
   await finger.up();
 
-  // То же касание не стало ещё и тапом: меню осталось, а не закрылось следом.
+  // The same touch did not also become a tap: the menu stayed rather than closing after it.
   await expect(menu).toBeVisible();
-  // И меню знает об объекте то же, что правый щелчок: инспектор открыт на нём же.
+  // And the menu knows about the object the same as a right click: the inspector is open on it.
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'point');
 
-  // Пункты рассчитаны на палец: при грубом указателе цель не ниже 48 px.
+  // The items are sized for a finger: with a coarse pointer the target is no lower than 48 px.
   const heights = await menu.getByRole('menuitem').evaluateAll((nodes) =>
     nodes.map((node) => node.getBoundingClientRect().height),
   );
@@ -326,35 +326,35 @@ test('долгое нажатие на вершине открывает мен�
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(48);
 });
 
-test('сдвинутый палец поворачивает сцену и меню не открывает', async ({ page }) => {
+test('a moved finger rotates the scene and does not open the menu', async ({ page }) => {
   const at = await vertexAt(page, 'A');
   const label = () => page
     .locator('.viewport-labels .scene-label')
     .filter({ has: page.locator('.scene-label__name', { hasText: /^A$/ }) });
   const before = await label().boundingBox();
-  if (!before) throw new Error('Не найдена подпись точки A');
+  if (!before) throw new Error('The label of point A was not found');
 
   const finger = await touchFinger(page);
   await finger.down(at);
   await finger.moveTo({ x: at.x + 70, y: at.y + 20 });
-  // Палец всё ещё на стекле. Удержание пережидается кадрами сцены, а не отмеренной
-  // паузой: сорок пять кадров дольше полусекунды на любой машине, а на медленной —
-  // дольше во столько же раз, во сколько она медленнее.
+  // The finger is still on the glass. The hold is waited out in scene frames, not by a measured
+  // pause: forty-five frames take longer than half a second on any machine, and on a slow one
+  // longer by as many times as it is slower.
   await nextFrames(page, 45);
   await expect(objectMenu(page)).toHaveCount(0);
   await finger.up();
 
-  // Сцена повернулась: подпись вершины уехала вместе с камерой.
+  // The scene rotated: the vertex label moved together with the camera.
   const after = await label().boundingBox();
-  if (!after) throw new Error('Не найдена подпись точки A');
+  if (!after) throw new Error('The label of point A was not found');
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(20);
   await expect(objectMenu(page)).toHaveCount(0);
 });
 
-test('пункт меню, выбранный касанием, срабатывает', async ({ page }) => {
+test('a menu item chosen by touch takes effect', async ({ page }) => {
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('Канвас сцены не отрисован');
-  // Левая грань, в стороне от вершин, середин рёбер и проекций дальних рёбер.
+  if (!box) throw new Error('The scene canvas is not drawn');
+  // The left face, away from the vertices, the edge midpoints and the projections of far edges.
   const at = { x: box.x + box.width * SPOT.faceFree[0], y: box.y + box.height * SPOT.faceFree[1] };
 
   const finger = await touchFinger(page);
@@ -367,7 +367,7 @@ test('пункт меню, выбранный касанием, срабатыв
   await place.tap();
   await expect(menu).toHaveCount(0);
 
-  // Инструмент не сменился, а точка появилась ровно одна.
+  // The tool did not change, and exactly one point appeared.
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }))
     .toHaveAttribute('aria-pressed', 'true');
   await openObjectCatalog(page);
@@ -388,12 +388,15 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
-  await expect(page.getByLabel('Название задачи')).not.toHaveValue('');
-  const title = await page.getByLabel('Название задачи').inputValue();
+  await expect(page.getByLabel('Название задачи')).toHaveValue('');
+  await expect(page.getByLabel('Название задачи')).not.toHaveAttribute('placeholder', '');
+  const title = await page.getByLabel('Название задачи').getAttribute('placeholder');
+  if (!title) throw new Error('A built-in problem has a generated display title');
   await expect.poll(() => page.locator('.save-status').innerText()).not.toContain('сохраняем');
   await page.reload();
   await waitForScene(page);
-  await expect(page.getByLabel('Название задачи')).toHaveValue(title);
+  await expect(page.getByLabel('Название задачи')).toHaveValue('');
+  await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', title);
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -496,10 +499,10 @@ test('the classroom board switches prepared methods with visible controls and re
   await library.getByRole('button', { name: 'Все задачи' }).tap();
   await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Куб: расстояние от A до плоскости BDC₁');
+  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Куб: расстояние от A до плоскости BDC₁');
   await chooseMethod(page, 'volume');
   await page.getByRole('button', { name: 'Решить', exact: true }).tap();
-  // Solved, the choice is one line; the list stands behind «Сменить».
+  // Solved, the choice is one line; the list stands behind “Change”.
   await expect(page.locator('.method-line')).toContainText('Метод объёмов');
   await expect(page.getByLabel('Метод решения', { exact: true })).toHaveCount(0);
   await waitForStoredWork(page);

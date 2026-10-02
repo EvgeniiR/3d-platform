@@ -1,29 +1,26 @@
 /**
- * Отправка писем.
+ * Sending letters.
  *
- * Писем у площадки ровно три вида, все служебные: подтверждение адреса, сброс пароля и
- * ответ на попытку зарегистрировать уже занятый адрес. Рассылок нет и не будет, поэтому
- * здесь нет ни очереди, ни отписок, ни шаблонизатора — интерфейс из одного метода.
+ * The platform has exactly three kinds of letters, all service ones: address confirmation,
+ * password reset and the reply to an attempt to register an already taken address. There are
+ * no mailings and will not be, so there is no queue, no unsubscribe and no templating engine
+ * here — an interface of a single method.
  *
- * **Письма только текстовые.** HTML-версия потребовала бы вёрстки под десяток почтовых
- * клиентов и ухудшила бы доставляемость: письмо из двух абзацев и ссылки не выигрывает от
- * разметки ничего, а фильтры относятся к нему заметно лучше.
+ * **Letters are text only.** An HTML version would require layout for a dozen mail clients
+ * and would worsen deliverability: a letter of two paragraphs and a link gains nothing from
+ * markup, while filters treat it noticeably better.
  *
- * **Ненастроенная почта — это журнал, а не отказ.** В разработке и в тестах SMTP не нужен,
- * а ссылка из письма нужна: она пишется в журнал, откуда её видно. На боевой машине это
- * состояние недопустимо, и `server/index.ts` предупреждает о нём при старте.
+ * **Unconfigured mail is a log, not a refusal.** In development and in tests SMTP is not
+ * needed, but the link from the letter is: it is written to the log, where it can be seen. On
+ * a production machine this state is not acceptable, and `server/index.ts` warns about it at startup.
  */
 
 import { createTransport, type Transporter } from 'nodemailer';
 
 import type { MailConfig } from '../config';
 
-/**
- * Имя отправителя в поле «От кого». Живёт в коде, а не в окружении: это решение о бренде,
- * а не про инфраструктуру одной машины, и MAIL_FROM отвечает только за адрес, с которого
- * реально уходит письмо и на который настроен DKIM.
- */
-const MAIL_SENDER_NAME = 'MathPlatform · Стереометрия';
+/** The shared brand works in either language; MAIL_FROM sets the DKIM-authorized address. */
+const MAIL_SENDER_NAME = 'MathPlatform';
 
 export interface Letter {
   readonly to: string;
@@ -45,8 +42,8 @@ export function createMailer(config: MailConfig | null, logger: Logger): Mailer 
 }
 
 /**
- * Транспорт создаётся один на процесс: nodemailer держит пул соединений, и новый транспорт
- * на каждое письмо означал бы новое TLS-рукопожатие ради двух килобайт текста.
+ * One transport is created per process: nodemailer keeps a connection pool, and a new transport
+ * for every letter would mean a new TLS handshake for the sake of two kilobytes of text.
  */
 function smtpMailer(config: MailConfig, logger: Logger): Mailer {
   let transport: Transporter | null = null;
@@ -55,8 +52,8 @@ function smtpMailer(config: MailConfig, logger: Logger): Mailer {
       transport ??= createTransport({
         host: config.host,
         port: config.port,
-        // 465 — TLS с первого байта, 587 — STARTTLS. Различие обязано следовать из порта:
-        // явный флаг здесь однажды разойдётся с портом, и письма перестанут уходить.
+        // 465 is TLS from the first byte, 587 is STARTTLS. The difference must follow from the
+        // port: an explicit flag here would one day diverge from the port, and letters would stop going out.
         secure: config.port === 465,
         auth: { user: config.user, pass: config.password },
       });
@@ -68,9 +65,9 @@ function smtpMailer(config: MailConfig, logger: Logger): Mailer {
           text: letter.text,
         });
       } catch (cause) {
-        // Адресат в журнал не попадает: письмо не ушло, но чей это адрес — знать журналу
-        // незачем. Вызывающий решает, что сказать человеку.
-        logger.error({ err: cause, subject: letter.subject }, 'письмо не отправлено');
+        // The addressee does not go into the log: the letter was not sent, but whose address it
+        // was the log has no need to know. The caller decides what to tell the person.
+        logger.error({ err: cause, subject: letter.subject }, 'letter not sent');
         throw cause;
       }
     },
@@ -80,7 +77,7 @@ function smtpMailer(config: MailConfig, logger: Logger): Mailer {
 function journalMailer(logger: Logger): Mailer {
   return {
     async send(letter) {
-      logger.info({ to: letter.to, subject: letter.subject, text: letter.text }, 'почта не настроена: письмо в журнал');
+      logger.info({ to: letter.to, subject: letter.subject, text: letter.text }, 'mail not configured: letter written to the log');
     },
   };
 }

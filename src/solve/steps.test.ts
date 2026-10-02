@@ -4,7 +4,7 @@ import { reconcileProgress } from './steps';
 const base = ['coords', 'direction-vectors', 'dot-product', 'lengths', 'cos-angle'];
 
 describe('reconcileProgress', () => {
-  it('тот же набор шагов ничего не меняет', () => {
+  it('leaves everything unchanged for the same set of steps', () => {
     expect(reconcileProgress(base, base, { revealed: 3, activeStepId: 'dot-product', stage: 'full' })).toEqual({
       revealed: 3,
       activeStepId: 'dot-product',
@@ -13,7 +13,7 @@ describe('reconcileProgress', () => {
     });
   });
 
-  it('вставленный в начало шаг масштаба сдвигает счётчик, а не сворачивает показанное', () => {
+  it('shifts the counter for a scale step inserted at the start instead of collapsing what is shown', () => {
     const next = ['scale-normalization', ...base];
     expect(reconcileProgress(base, next, { revealed: 2, activeStepId: 'direction-vectors', stage: 'full' })).toEqual({
       revealed: 3,
@@ -23,7 +23,7 @@ describe('reconcileProgress', () => {
     });
   });
 
-  it('добавленный в конец шаг счётчик не трогает', () => {
+  it('leaves the counter alone for a step added at the end', () => {
     const next = [...base, 'scale-restore'];
     expect(reconcileProgress(base, next, { revealed: 2, activeStepId: null, stage: 'full' })).toEqual({
       revealed: 2,
@@ -33,7 +33,7 @@ describe('reconcileProgress', () => {
     });
   });
 
-  it('обратный переход — выключение масштаба — тоже сохраняет показанное', () => {
+  it('keeps what is shown on the reverse transition too, when the scale is switched off', () => {
     const previous = ['scale-normalization', ...base];
     expect(reconcileProgress(previous, base, { revealed: 3, activeStepId: 'direction-vectors', stage: 'full' })).toEqual({
       revealed: 2,
@@ -43,18 +43,18 @@ describe('reconcileProgress', () => {
     });
   });
 
-  it('исчезнувший активный шаг снимает подсветку и требует объяснения', () => {
+  it('clears the highlight and requires an explanation when the active step disappears', () => {
     const next = base.filter((id) => id !== 'dot-product');
     const result = reconcileProgress(base, next, { revealed: 4, activeStepId: 'dot-product', stage: 'full' });
     expect(result.activeStepId).toBeNull();
     expect(result.dropped).toBe(true);
-    // Остальные показанные шаги остаются раскрытыми.
+    // The other shown steps stay revealed.
     expect(result.revealed).toBe(3);
   });
 
-  it('исчезнувший шаг без подсветки сообщением не сопровождается', () => {
-    // Список шагов у учителя перед глазами, и он сам этого добивался: сообщение
-    // на каждую такую правку было бы шумом.
+  it('gives no message when a step without a highlight disappears', () => {
+    // The list of steps is in front of the teacher, who asked for this change themselves: a
+    // message for every such edit would be noise.
     const next = base.filter((id) => id !== 'dot-product');
     expect(reconcileProgress(base, next, { revealed: 4, activeStepId: null, stage: 'full' })).toEqual({
       revealed: 3,
@@ -64,7 +64,7 @@ describe('reconcileProgress', () => {
     });
   });
 
-  it('другая ветка решения сворачивает всё и говорит об этом', () => {
+  it('collapses everything and says so for another branch of the solution', () => {
     const result = reconcileProgress(base, ['section-polygon', 'section-area'], {
       revealed: 3,
       activeStepId: 'lengths',
@@ -73,7 +73,7 @@ describe('reconcileProgress', () => {
     expect(result).toEqual({ revealed: 0, activeStepId: null, stage: 'full', dropped: true });
   });
 
-  it('нераскрытое решение остаётся нераскрытым', () => {
+  it('keeps an unrevealed solution unrevealed', () => {
     expect(reconcileProgress(base, base, { revealed: 0, activeStepId: null, stage: 'full' })).toEqual({
       revealed: 0,
       activeStepId: null,

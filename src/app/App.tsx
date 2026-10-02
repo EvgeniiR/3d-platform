@@ -1,4 +1,6 @@
-/** Сборка площадки: три колонки, общее состояние, автосохранение. */
+import { changeLocale, type AppLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
+/** Assembly of the platform: three columns, shared state, autosave. */
 
 import { createPortal } from 'react-dom';
 import { practiceAllows, practiceListChoice, practicePickAllowed, practiceStep, practiceTargetKey, practiceWait, PRACTICE_CLEAN, PRACTICE_SOLVE, PRACTICE_STEPS, PRACTICE_TASKBOOK } from './practice';
@@ -157,7 +159,7 @@ import { SiteUpdateNotice } from '../ui/SiteUpdateNotice';
 import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
 import { LONG_LINK_LIMIT } from './share';
-import { sceneDisplayTitle } from '../model/scene';
+import { documentDisplayTitle } from './displayTitle';
 import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
 import type { StatementReference } from './document';
 import {
@@ -214,12 +216,12 @@ import { createTaskComputationCache } from './taskComputation';
 import { finishExactDragActions, type PendingExactDrag } from './exactDragFrame';
 
 /**
- * Стоит ли ровно эта запись в очереди отправки.
+ * Whether exactly this record is in the send queue.
  *
- * `documentDurability` называет `queued` и запись, ждущую отправки, и запись, которую
- * облако не подтверждало и уже не подтвердит: после расхождения местная правка остаётся
- * на устройстве, подтверждённой для строки становится облачная ветка, а очередь пуста.
- * Верхняя строка обязана различать эти два состояния, поэтому спрашивает очередь прямо.
+ * `documentDurability` reports `queued` both for a record waiting to be sent and for one that
+ * the cloud has not confirmed and no longer will: after a divergence the local edit stays on the
+ * device, the cloud branch becomes the confirmed one for the row, and the queue is empty.
+ * The top status line must tell these two states apart, so it asks the queue directly.
  */
 async function isQueuedRevision(
   repository: SceneRepository,
@@ -230,8 +232,8 @@ async function isQueuedRevision(
   const wanted = kind === 'draft' ? 'put-draft' : 'put';
   const operations = await repository.pendingOperations(Number.MAX_SAFE_INTEGER);
   return operations.some((operation) => {
-    // Удаление не несёт ревизии, поэтому отсеивается раньше сравнения вида операции:
-    // после сужения по `wanted` его в союзе уже нет.
+    // A deletion carries no revision, so it is filtered out before the operation kind is
+    // compared: after narrowing by `wanted` it is no longer in the union.
     if (operation.operation === 'delete') return false;
     return operation.operation === wanted
       && operation.documentId === documentId
@@ -240,8 +242,8 @@ async function isQueuedRevision(
 }
 
 /**
- * Координаты, записанные не рациональным числом: √3, (1+√5)/2 и подобные.
- * Их перетаскивание затирает, поэтому о них предупреждаем отдельно.
+ * Coordinates written as something other than a rational number: √3, (1+√5)/2 and the like.
+ * Dragging overwrites them, so they are warned about separately.
  */
 function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
   return (['x', 'y', 'z'] as const)
@@ -258,7 +260,7 @@ function exactAxes(def: Extract<PointDef, { kind: 'coords' }>): string[] {
  */
 const STEP_PLANE_KEY = 'step:';
 
-/** База выносного чертежа в строке для списка выбора и обратно. */
+/** The base of the offset drawing as a string for the choice list and back. */
 function parseBaseKey(value: string): ProjectionBase | null {
   if (value.startsWith('v:')) return { kind: 'vertex', id: value.slice(2) };
   if (value.startsWith('f:')) return { kind: 'face', ids: value.slice(2).split(',') };
@@ -339,7 +341,7 @@ function solidProjectionLabels(body: BodyGeometry, scale: MeasureScale): { radiu
   };
 }
 
-/** Та же развёртка, сдвинутая по листу вправо. */
+/** The same net, shifted to the right along the sheet. */
 function shiftNet(net: SolidNet, dx: number): SolidNet {
   const move = (at: readonly [number, number]): [number, number] => [at[0] + dx, at[1]];
   return {
@@ -352,21 +354,21 @@ function shiftNet(net: SolidNet, dx: number): SolidNet {
 }
 
 /**
- * Короткая подпись призрака: что появится по щелчку. Название грани не пишем —
- * она и так под курсором, а длинная подпись перекрывала бы чертёж.
+ * A short caption of the ghost: what will appear on click. The name of the face is not written —
+ * it is already under the cursor, and a long caption would cover the drawing.
  */
 function previewLabel(scene: Scene, edges: ReadonlySet<string>, spot: FaceSpot): string {
   if (spot.kind === 'existing') return pointName(scene, spot.id);
   const def = spot.def;
   if (def.kind === 'on-face') {
     const { along, across } = faceEdges(scene, def.refs);
-    return `${def.u} по ${along}, ${def.v} по ${across}`;
+    return tr("{{0}} по {{1}}, {{2}} по {{3}}", [def.u, along, def.v, across]);
   }
   // The ghost says the same sentence the catalogue row will say a click later, minus the
   // word «на ребре»: the line under the cursor named as the figure names it, and the end the
   // ratio is counted from spelled out, because the name no longer carries that end.
   if (def.kind === 'ratio') {
-    return `${lineNameForDisplay(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
+    return tr("{{0}}, {{1}} : {{2}} от {{3}}", [lineNameForDisplay(scene, def.a, def.b), def.m, def.n, pointName(scene, def.a)]);
   }
   return describeDefinition(scene, edges, def);
 }
@@ -406,24 +408,25 @@ function sceneStatus(
 }
 
 function nextPointPrompt(label: string, chosenIds: readonly string[], total: number, nameOf: (id: string) => string): string {
-  const ordinal = ['первую', 'вторую', 'третью'][chosenIds.length] ?? 'следующую';
+  const ordinal = [tr("первую"), tr("вторую"), tr("третью")][chosenIds.length] ?? tr("следующую");
   const chosen = chosenIds.map(nameOf);
   return chosen.length === 0
-    ? `${label} — выберите ${ordinal} точку`
-    : `${label} — уже выбрано: ${chosen.join(', ')}; укажите ${ordinal} точку из ${total}`;
+    ? tr("{{0}} — выберите {{1}} точку", [label, ordinal])
+    : tr("{{0}} — уже выбрано: {{1}}; укажите {{2}} точку из {{3}}", [label, chosen.join(', '), ordinal, total]);
 }
 
 /*
- * Как площадка называет себя.
+ * What the platform calls itself.
  *
- * Прежде это был «Координатно-векторный метод»: метод — ядро решателя, но не всё, что
- * здесь делают. Сечения, развёртка и выносной чертёж живут своей геометрией, а урок
- * начинается с чертежа задолго до координат. Поэтому название говорит о работе —
- * чертёж и решение, — а метод остаётся тем, чем и был: способом получить ответ.
+ * It used to be “Coordinate-vector method” (the coordinate-vector method): the method is the
+ * core of the solver, but not all that is done here. Sections, the net and the offset drawing
+ * live by their own geometry, and a lesson starts from the drawing long before coordinates. So
+ * the name speaks of the work — drawing and solution — while the method remains what it was:
+ * a way to get the answer.
  */
-const APP_NAME = 'Стереометрия: чертёж и решение';
+const APP_NAME = tr("Стереометрия: чертёж и решение");
 /** Who the platform is for. Only the page's accessible `h1` carries it (see `AppBrand`). */
-const APP_TAGLINE = 'профильная математика, 10–11 класс';
+const APP_TAGLINE = tr("профильная математика, 10–11 класс");
 
 /**
  * The platform's name in the overview of the left column.
@@ -439,7 +442,8 @@ function AppBrand(): ReactNode {
   return <div className="app-brand">{APP_NAME}</div>;
 }
 
-/** Тот же порог, что и в стилях: ниже него сцена получает ширину, а панели — створки. */
+/** The same threshold as in the styles: below it the scene gets the width and the panels
+ * become flaps. */
 function isCompactShell(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 1400px)').matches;
 }
@@ -452,9 +456,9 @@ function focusOpenerOfClosedColumn(column: HTMLElement | null, opener: HTMLEleme
 }
 
 /**
- * Moves focus from the stub a wide column has just replaced to the column's own «Скрыть».
+ * Moves focus from the stub a wide column has just replaced to the column's own “Hide”.
  * The stub is `display: none` once the column stands, and focus left on it would drop to
- * the page; pressing «Скрыть» brings the stub back and focus with it, so the two ends meet.
+ * the page; pressing “Hide” brings the stub back and focus with it, so the two ends meet.
  */
 function focusCollapseOfOpenedColumn(column: HTMLElement | null, stub: HTMLElement | null): void {
   if (!column || !stub || document.activeElement !== stub) return;
@@ -462,9 +466,9 @@ function focusCollapseOfOpenedColumn(column: HTMLElement | null, stub: HTMLEleme
 }
 
 /**
- * Значки вкладок центра. Подписи они не заменяют, а поддерживают: у доски всплывающих
- * подсказок нет, зато класс с задних парт различает фигуру, развёртку и выносной вид
- * по силуэту раньше, чем прочитает слово. Линия по currentColor — как в рельсе.
+ * Icons of the centre tabs. They do not replace the captions but support them: a board has no
+ * tooltips, yet a class in the back rows tells the figure, the net and the offset view apart by
+ * silhouette before reading the word. A line by currentColor — as in the rail.
  */
 const CENTER_VIEW_ICONS: Record<CenterView, ReactNode> = {
   figure: (
@@ -481,17 +485,17 @@ const CENTER_VIEW_ICONS: Record<CenterView, ReactNode> = {
   ),
   projection: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
-      {/* Сам выносной чертёж: контур грани и невидимые рёбра пунктиром — так
-          проекция и выглядит на экране. Стрелка «взгляда» читалась бы как
-          «скачать» или «внешняя ссылка». */}
+      {/* The offset drawing itself: the contour of a face and the invisible edges dashed — that
+          is how a projection looks on screen. A «look» arrow would read as «download» or
+          «external link». */}
       <path d="M4 5h16v14H4z" />
       <path d="M4 19L20 5" strokeDasharray="2.6 2.6" />
     </svg>
   ),
   sketch: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
-      {/* Условный чертёж от руки: точки, линия между ними и облако плоскости —
-          силуэт, который не спутаешь с гранёной фигурой соседних вкладок. */}
+      {/* A schematic hand drawing: points, a line between them and a cloud of a plane — a
+          silhouette that cannot be confused with the faceted figure of the neighboring tabs. */}
       <path d="M5 18c-1.6-.3-2-2.2-.6-3 -.5-1.7 1.3-3.1 2.9-2.2 1-1.5 3.4-1.1 3.9.6 1.8-.1 2.7 2 1.5 3.2.9 1.3-.3 3.1-1.9 2.8-.7 1.3-2.6 1.5-3.5.3-1.5.7-3.1-.4-2.3-1.7z" />
       <circle cx="18" cy="6" r="1.15" fill="currentColor" stroke="none" />
       <path d="M15.5 9.5L17.3 7" strokeDasharray="1.8 1.8" />
@@ -502,16 +506,16 @@ const CENTER_VIEW_ICONS: Record<CenterView, ReactNode> = {
 /**
  * Camera views for the tab strip: the word on the button and what it does.
  *
- * Views along one axis stand together: «сверху» and «снизу» are the same `Oz` seen from its
+ * Views along one axis stand together: “top” and “downward” are the same `Oz` seen from its
  * two sides, and on a round body the view from below answers what the view from above
  * cannot — what happens on the lower base.
  */
 const STANDARD_VIEWS = [
-  { value: 'iso', label: 'изометрия', title: 'Изометрия' },
-  { value: 'top', label: 'сверху', title: 'Вид сверху, вдоль Oz' },
-  { value: 'bottom', label: 'снизу', title: 'Вид снизу, вдоль Oz' },
-  { value: 'front', label: 'спереди', title: 'Вид спереди, вдоль Oy' },
-  { value: 'side', label: 'сбоку', title: 'Вид сбоку, вдоль Ox' },
+  { value: 'iso', label: tr("изометрия"), title: tr("Изометрия") },
+  { value: 'top', label: tr("сверху"), title: tr("Вид сверху, вдоль Oz") },
+  { value: 'bottom', label: tr("снизу"), title: tr("Вид снизу, вдоль Oz") },
+  { value: 'front', label: tr("спереди"), title: tr("Вид спереди, вдоль Oy") },
+  { value: 'side', label: tr("сбоку"), title: tr("Вид сбоку, вдоль Ox") },
 ] as const;
 
 const DISPLAY_PRESETS: {
@@ -522,53 +526,53 @@ const DISPLAY_PRESETS: {
 }[] = [
   {
     id: 'default',
-    label: 'По умолчанию',
-    title: 'Исходный вид: подписи, грани, невидимые линии, оси и сетка',
+    label: tr("По умолчанию"),
+    title: tr("Исходный вид: подписи, грани, невидимые линии, оси и сетка"),
     flags: { labels: true, coords: false, dashed: true, faces: true, axes: true, grid: true },
   },
   {
     id: 'clean',
-    label: 'Чистый чертёж',
-    title: 'Фигура с подписями и невидимыми линиями, без координатной сетки',
+    label: tr("Чистый чертёж"),
+    title: tr("Фигура с подписями и невидимыми линиями, без координатной сетки"),
     flags: { labels: true, coords: false, dashed: true, faces: true, axes: false, grid: false },
   },
   {
     id: 'coordinates',
-    label: 'Координатный',
-    title: 'Показать координаты точек, оси и сетку',
+    label: tr("Координатный"),
+    title: tr("Показать координаты точек, оси и сетку"),
     flags: { labels: true, coords: true, dashed: true, faces: true, axes: true, grid: true },
   },
   {
     id: 'wireframe',
-    label: 'Каркас',
-    title: 'Снять заливку поверхностей и координатную сетку; останутся линии, точки и очерки тел',
+    label: tr("Каркас"),
+    title: tr("Снять заливку поверхностей и координатную сетку; останутся линии, точки и очерки тел"),
     flags: { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false },
   },
 ];
 
 /**
- * Ступени размера чертежа, подписанные для учителя. Коды живут в `scene/view.ts` и
- * попадают в документ; слова выбираются здесь, при показе, — файл остаётся
- * языконезависимым.
+ * The sizes of the drawing, labelled for the teacher. The codes live in `scene/view.ts` and go
+ * into the document; the words are chosen here, at display time — so the file stays
+ * language-independent.
  */
 const LABEL_SCALE_LABELS: Record<LabelScale, string> = {
-  normal: 'обычный',
-  large: 'крупнее',
-  huge: 'крупно',
+  normal: tr("обычный"),
+  large: tr("крупнее"),
+  huge: tr("крупно"),
 };
 
-const LABEL_SCALE_TITLE = 'Размер подписей, точек и линий на всех чертежах: крупнее — чтобы чертёж читался с последних парт';
+const LABEL_SCALE_TITLE = tr("Размер подписей, точек и линий на всех чертежах: крупнее — чтобы чертёж читался с последних парт");
 
 /**
- * Тема — предпочтение устройства, а не урока (`theme.ts`), поэтому у неё нет кода в
- * документе рядом с `LABEL_SCALE_LABELS`: слова и значения живут в одном месте здесь.
+ * The theme is a preference of the device, not of the lesson (`theme.ts`), so it has no code in
+ * the document next to `LABEL_SCALE_LABELS`: the words and the values live in one place here.
  */
 const THEME_OPTIONS: { value: Theme; label: string; title: string }[] = [
-  { value: 'light', label: 'Светлая', title: 'Светлый интерфейс и чертёж' },
+  { value: 'light', label: tr("Светлая"), title: tr("Светлый интерфейс и чертёж") },
   {
     value: 'dark',
-    label: 'Тёмная',
-    title: 'Тёмный интерфейс и чертёж — меньше бликов на проекторе и интерактивной доске',
+    label: tr("Тёмная"),
+    title: tr("Тёмный интерфейс и чертёж — меньше бликов на проекторе и интерактивной доске"),
   },
 ];
 
@@ -576,8 +580,8 @@ type SaveRequest = {
   document: DocumentState;
   sourceDocumentId: string;
   /**
-   * Ревизия на экране в тот момент, когда сохранение взяло свою версию. У копии своя
-   * нумерация с единицы, поэтому спросить об этом сам сохраняемый документ нельзя.
+   * The revision on screen at the moment the save took its version. A copy has its own
+   * numbering from one, so the saved document itself cannot be asked about this.
    */
   sourceRevision: number;
   copy: boolean;
@@ -588,7 +592,7 @@ type SaveRequest = {
 type PendingDocument = {
   document: DocumentState;
   named: boolean;
-  /** Чем вызвана замена: этим же словом диалог называет действие учителю. */
+  /** What caused the replacement: the dialog names the action to the teacher with this same word. */
   kind: ReplaceDocumentKind;
   incomingTitle?: string;
   currentTitle?: string;
@@ -612,13 +616,13 @@ async function listAllScenes(repository: SceneRepository | null): Promise<Docume
 export function App(): ReactNode {
   const auth = useAuth();
   if (auth.status === 'loading') {
-    return <div className="app"><p role="status">Открываем ваши задачи…</p></div>;
+    return <div className="app"><p role="status">{tr("Открываем ваши задачи…")}</p></div>;
   }
   const scope = auth.status === 'signed-in' && auth.user
     ? accountPersistenceScope(auth.user.uid)
     : 'device';
-  // Remount по ключу синхронно переключает всю документную сессию вместе с Auth:
-  // reducer прежнего аккаунта не остаётся на экране, пока грузится новый кэш.
+  // A remount by key switches the whole document session together with Auth synchronously:
+  // the reducer of the previous account does not stay on screen while the new cache loads.
   return <WorkspaceSessions key={scope} auth={auth} scope={scope} />;
 }
 
@@ -629,10 +633,10 @@ interface AdoptedDocument { document: DocumentState; replacing: boolean }
 
 /** Detached portal hosts retain work and pending persistence without a second active UI. */
 function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
-  // Личное предпочтение устройства, а не одного урока (`theme.ts`), поэтому оно стоит
-  // здесь, выше обеих одновременно смонтированных `ScopedApp` — обычной и тренировочной, —
-  // а не внутри одной из них: `PALETTE`, которую оно красит, общая на двоих, и рассинхрон
-  // между их локальными состояниями перекрашивал бы то одну сцену, то другую по очереди.
+  // A personal preference of the device, not of a single lesson (`theme.ts`), so it stands
+  // here, above both simultaneously mounted `ScopedApp`s — the ordinary and the practice one —
+  // and not inside one of them: the `PALETTE` it paints is shared by both, and a desync
+  // between their local states would repaint now one scene, now the other, in turn.
   const [theme, setThemeState] = useState<Theme>(() => {
     const initial = readStoredTheme();
     applyTheme(initial);
@@ -672,7 +676,7 @@ function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: Persistenc
         /**
          * The finished example becomes the teacher's work. On a clean board it simply takes
          * the board. Over work of their own it goes through the platform's own question, so
-         * the previous lesson lands in «Восстановление» like any other replacement — and the
+         * the previous lesson lands in “Recovery” like any other replacement — and the
          * practice is kept until that question is answered: a teacher who steps back from the
          * dialog must still have the exercise they chose.
          */
@@ -724,8 +728,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const deviceRepository = useMemo(() => scope === 'device' ? null : createSceneRepository('device'), [scope]);
   const [taskbookReturn] = useState(() => auth.status === 'signed-in' ? consumeTaskbookReturn() : null);
   const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(() => taskbookReturn ? { kind: 'scenes' } : null);
-  // Что о себе рассказывает сцена: раскрытие и замерший перенос. Строка состояния
-  // одна на оба чертежа и живёт снаружи сцены, поэтому знать об этом должна она.
+  // What the scene reports about itself: expansion and a frozen transfer. The status line
+  // is one for both drawings and lives outside the scene, so it is the one that must know.
   const [sceneReport, setSceneReport] = useState<SceneReport>({
     unfolded: false,
     folded: false,
@@ -738,7 +742,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     taskbook: persistenceModal?.kind === 'scenes',
     folded: sceneReport.folded,
   });
-  // The closing chapter answers in «Задача и решение», so the column comes back for it and
+  // The closing chapter answers in “Problem and solution”, so the column comes back for it and
   // the card steps down into the row above the workspace, where a narrow screen keeps it.
   // It goes again once the lesson is over: the completion card is long, and in the row it
   // would have to give up the saving note and the two reference routes.
@@ -820,7 +824,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (adopted.replacing) { requestDocument(adopted.document); return; }
     setSceneNotes(EMPTY_INK_SESSION);
     dispatch({ type: 'apply-document', document: adopted.document });
-    dispatch({ type: 'set-message', message: 'Задача из знакомства стала вашей рабочей сценой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.' });
+    dispatch({ type: 'set-message', message: tr("Задача из знакомства стала вашей рабочей сценой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.") });
     setNamedRevision(null);
     // An adopted document carries its own revision, and a freshly opened exercise starts
     // from the first one — the same number this workspace is already showing. The draft is
@@ -828,21 +832,21 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setDraftToken((token) => token + 1);
   }, [adopted]);
   /**
-   * Счётчик поводов переписать черновик, у которых нет своей ревизии.
+   * A counter of reasons to rewrite the draft that have no revision of their own.
    *
-   * Черновик пишет одно место — автосохранение ниже, — и пишет оно то, что на экране
-   * сейчас. Сохранение задачи под именем не пишет черновик само: иначе оно записывало бы
-   * версию, взятую до своих ожиданий, поверх того, что учитель набрал за это время.
+   * The draft is written by one place — the autosave below — and it writes what is on screen
+   * right now. Saving a task under a name does not write the draft itself: otherwise it would
+   * write a version taken before its waits, over what the teacher typed in the meantime.
    */
   const [draftToken, setDraftToken] = useState(0);
   /**
-   * Сколько записей уже закончилось.
+   * How many writes have already finished.
    *
-   * Про сохранность строка состояния спрашивает хранилище, и спросить надо заново после
-   * каждой записи. Одного `saveStatus` для этого мало: он и до записи, и после неё
-   * бывает одним и тем же значением, а повторно поставленное значение React считает
-   * отсутствием изменения — вопрос не задаётся, и на экране остаётся прежний ответ
-   * «не знаю», то есть «Сохраняем на устройстве…» над уже записанной работой.
+   * The status line asks the storage about durability, and has to ask again after every write.
+   * `saveStatus` alone is not enough for that: it holds the same value both before and after a
+   * write, and React treats a value set again as no change — the question is not asked, and the
+   * screen keeps the former answer «don't know», that is “Saving on this device…” (saving on
+   * the device…) above work that has already been written.
    */
   const [storedToken, setStoredToken] = useState(0);
   // An older in-flight write can report 'saved'; reload needs the current draft's identity.
@@ -860,8 +864,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const libraryRequest = useRef(0);
   useEffect(() => () => { libraryRequest.current++; }, []);
   const [pendingDocument, setPendingDocument] = useState<PendingDocument | null>(null);
-  // На компактном рабочем месте колонки — взаимоисключающие створки поверх сцены.
-  // Открытыми им стартовать незачем: первым учитель должен увидеть чертёж.
+  // On a compact workspace the columns are mutually exclusive flaps over the scene.
+  // There is no reason for them to start open: the teacher should see the drawing first.
   const [compactShell, setCompactShell] = useState(isCompactShell);
   const [leftOpen, setLeftOpen] = useState(() => !isCompactShell());
   const [rightOpen, setRightOpen] = useState(() => !isCompactShell());
@@ -873,11 +877,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    */
   const [drawerOpenedByPress, setDrawerOpenedByPress] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
-  // «Разбор», the presentation's third layout. Which layout the class is looking at is the
+  // “Walkthrough”, the presentation's third layout. Which layout the class is looking at is the
   // lesson's moment, not its content: nothing of it is saved, and it ends with the
   // presentation (see `razborShown` for the one condition that makes it real).
   const [razborOpen, setRazborOpen] = useState(false);
   // Temporary live notes belong to this workspace, above the conditionally mounted scene.
+  const [pendingLanguage, setPendingLanguage] = useState<AppLocale | null>(null);
   const [sceneNotes, setSceneNotes] = useState<InkSession>(EMPTY_INK_SESSION);
   const sceneNotesController = useRef<NotesController | null>(null);
   const sceneNotesLive = useRef(sceneNotes);
@@ -910,7 +915,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [sceneHoverPointId, setSceneHoverPointId] = useState<string | null>(null);
   const [selectedObjects, setSelectedObjects] = useState<SceneObjectSelections>([]);
   // A solved task answers the strip: an object picked before the press is no longer what the
-  // teacher is working with, and «Выбрано ребро …» under a finished solution read as stale.
+  // teacher is working with, and “Edge … is selected” under a finished solution read as stale.
   useEffect(() => {
     if (state.solved) setSelectedObjects((current) => (current.length === 0 ? current : []));
   }, [state.solved]);
@@ -926,7 +931,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    * themselves are the ordinary selection and not a second copy of it (D-082).
    */
   const [collectingActionId, setCollectingActionId] = useState<string | null>(null);
-  // Наведение в списке объектов: не выбор, а вопрос «который это на чертеже».
+  // Hover in the object list: not a choice but the question «which one is this on the drawing».
   const [hoveredObject, setHoveredObject] = useState<SceneObjectSelection | null>(null);
   /**
    * What the fixed lesson is waiting for right now.
@@ -945,7 +950,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const lessonTarget = practiceTargetKey(lessonWait);
   useEffect(() => { setPracticeHint(null); }, [lessonTarget]);
   /**
-   * Selection on the «Набросок» page — its own state, deliberately apart from
+   * Selection on the “Sketch” page — its own state, deliberately apart from
    * `selectedObjects`: see the doc comment on `SketchSelection` for why the two must
    * never merge into one type.
    */
@@ -1029,7 +1034,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
   const [contextMenu, setContextMenu] = useState<{
     selection: SceneObjectSelection | null;
-    /** Место щелчка: без него пункты «здесь» не существуют. */
+    /** The click location: without it the «here» items do not exist. */
     hit: ScenePickHit | null;
     source: 'scene' | 'net' | 'projection';
     fitView?: () => void;
@@ -1047,18 +1052,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const presentationPreviousMode = useRef(state.mode);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // Снимок hash читается до любых async-операций с IndexedDB: локальное восстановление
-  // не должно успеть затереть намерение открыть входящую ссылку.
+  // The hash snapshot is read before any async IndexedDB operations: local recovery must not
+  // get the chance to overwrite the intent to open an incoming link.
   const incomingShare = useRef(practice ? null : readShare(location.hash));
-  // Читается один раз при запуске, как и входящая ссылка публикации: адрес после этого
-  // меняется нами же, и повторное чтение подставило бы уже стёртый токен.
+  // Read once at startup, like the incoming publication link: afterwards the address is
+  // changed by us, and a repeated read would pick up an already erased token.
   const [resetToken, setResetToken] = useState<string | null>(() => practice ? null : readResetToken(location.hash));
-  // Чем закончился возврат от провайдера. Читается один раз и тут же стирается из адреса:
-  // метка описывает состоявшийся переход, а не страницу, и в закладке ей делать нечего.
+  // How the return from the provider ended. Read once and erased from the address at once: the
+  // mark describes a transition that took place, not a page, and has no place in a bookmark.
   const [authOutcome, setAuthOutcome] = useState<string | null>(() => practice ? null : readAuthOutcome(location.search));
 
-  // Неудачный вход обязан быть виден: сам по себе возврат от провайдера выглядит как
-  // «ничего не произошло», и учитель нажимает ту же кнопку снова с тем же исходом.
+  // A failed sign-in must be visible: the return from the provider by itself looks like
+  // «nothing happened», and the teacher presses the same button again with the same outcome.
   useEffect(() => {
     if (!authOutcome) return;
     setPersistenceModal({ kind: 'account' });
@@ -1073,8 +1078,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   /**
    * The menu is measured before it is painted and placed beside its anchor, inside the
    * window (`placeMenu`). Counting entries would not do: «Убрать диаметрально
-   * противоположную (M)» wraps onto two lines, and near the bottom edge the menu would fall
-   * off screen by exactly that line.
+   * противоположную (M)» («Remove the diametrically opposite one (M)») wraps onto two lines, and
+   * near the bottom edge the menu would fall off screen by exactly that line.
    */
   useLayoutEffect(() => {
     if (!contextMenu) {
@@ -1096,9 +1101,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const focusFrame = requestAnimationFrame(() => {
       contextMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus();
     });
-    // Escape закрывает меню тоже, но не здесь: он — одна лестница выхода, и меню
-    // стоит на её первой ступеньке. Отдельный слушатель прошёл бы ступеньку насквозь
-    // и заодно сбросил бы инструмент.
+    // Escape closes the menu too, but not here: it is one ladder of exit, and the menu stands
+    // on its first rung. A separate listener would go through the rung and at the same time
+    // reset the tool.
     const close = () => setContextMenu(null);
     window.addEventListener('pointerdown', close);
     return () => {
@@ -1111,7 +1116,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const query = window.matchMedia('(max-width: 1400px)');
     const onChange = (event: MediaQueryListEvent) => {
       setCompactShell(event.matches);
-      // При сужении обе широкие колонки не должны внезапно накрыть чертёж.
+      // On narrowing, the two wide columns must not suddenly cover the drawing.
       if (event.matches) {
         setLeftOpen(false);
         setRightOpen(false);
@@ -1145,17 +1150,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setRecovery(recent);
     setUnreadableDrafts(unread);
     setDeviceScenes(localDeviceScenes);
-    // Сохранение именованной сцены обновляет и черновик того же документа, поэтому
-    // «На этом устройстве» показывало одну работу двумя неотличимыми карточками — с двумя
-    // кнопками «Добавить в аккаунт», то есть предлагало перенести её дважды и получить
-    // «Название (2)». Отдельной строкой черновик остаётся только когда несёт то, чего в
-    // именованной сцене ещё нет: правку поверх сохранённой или работу без имени вовсе.
+    // Saving a named scene also updates the draft of the same document, so
+    // «На этом устройстве» («On this device») showed one work as two indistinguishable cards —
+    // with two «Добавить в аккаунт» (Add to the account) buttons, i.e. it offered to move it
+    // twice and get «Название (2)» (Title (2)). A draft stays as a separate row only when it
+    // carries what the named scene does not have yet: an edit over a saved one, or work with no
+    // name at all.
     const coveredByNamed = localDeviceDraft !== null
       && localDeviceScenes.some((item) => item.documentId === localDeviceDraft.documentId
         && item.revision >= localDeviceDraft.revision);
     setDeviceDraft(coveredByNamed ? null : localDeviceDraft);
     } catch (error) {
-      if (request === libraryRequest.current) setLibraryError(error instanceof Error ? error.message : 'Не удалось прочитать ваши задачи.');
+      if (request === libraryRequest.current) setLibraryError(error instanceof Error ? error.message : tr("Не удалось прочитать ваши задачи."));
     } finally {
       if (request === libraryRequest.current) setLibraryLoading(false);
     }
@@ -1174,8 +1180,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setPublicationPreview({ id, loading: true });
     if (!catalog || !cloud.online || !isPublicationId(id)) {
       setPublicationPreview({ id, loading: false, error: !catalog
-        ? 'Общий задачник доступен в веб-версии площадки. В этой сборке можно открыть встроенные задачи или файл.'
-        : !isPublicationId(id) ? 'Адрес публикации повреждён.' : 'Нет сети. Подключитесь и повторите попытку.' });
+        ? tr("Общий задачник доступен в веб-версии площадки. В этой сборке можно открыть встроенные задачи или файл.")
+        : !isPublicationId(id) ? tr("Адрес публикации повреждён.") : tr("Нет сети. Подключитесь и повторите попытку.") });
       return;
     }
     try {
@@ -1183,7 +1189,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       if (request === publicationRequest.current) setPublicationPreview({ id, detail, loading: false });
     } catch (error) {
       if (request === publicationRequest.current) setPublicationPreview({ id, loading: false,
-        error: error instanceof Error ? error.message : 'Не удалось открыть публикацию.' });
+        error: error instanceof Error ? error.message : tr("Не удалось открыть публикацию.") });
     }
   }, [catalog, cloud.online]);
 
@@ -1213,8 +1219,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     [repository],
   );
   /**
-   * «Отправить заново» ставит в очередь текущую местную копию — и сразу запускает обмен:
-   * учитель нажал кнопку ради отправки, а не ради записи в очередь.
+   * «Отправить заново» (Send again) puts the current local copy into the queue — and starts a
+   * sync at once: the teacher pressed the button in order to send, not to write to the queue.
    */
   const retryRejectedOperation = useCallback(async (id: number): Promise<void> => {
     await repository.retryRejectedOperation(id);
@@ -1222,9 +1228,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     cloud.refresh();
   }, [cloud.refresh, refreshLibrary, repository]);
 
-  // Верхняя строка спрашивает repository о конкретной записи открытой ревизии.
-  // Глобальный CloudStatus сюда не подмешивается: чужая сцена в очереди не меняет
-  // судьбу текущей задачи.
+  // The top line asks the repository about a specific record of the open revision.
+  // The global CloudStatus is not mixed in here: someone else's scene in the queue does not
+  // change the fate of the current task.
   useEffect(() => {
     let active = true;
     if (saveStatus !== 'saved') {
@@ -1251,16 +1257,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     return () => { active = false; };
   }, [cloud.status, namedRevision, repository, saveStatus, state.documentId, state.revision, storedToken]);
 
-  // Локальный черновик имеет приоритет над hash. Hash остаётся immutable import snapshot.
+  // A local draft has priority over the hash. The hash remains an immutable import snapshot.
   useEffect(() => {
     let active = true;
     // An unavailable draft store must not hide guidance on an otherwise fresh board.
     let eligibleForWelcome = true;
     void (async () => {
       try {
-        // Для account-namespace сначала принимаем облачный кэш и лишь затем выбираем
-        // документ. Auth уже гидратирован снаружи, поэтому device или чужой uid не могут
-        // выиграть эту стартовую гонку.
+        // For an account namespace the cloud cache is accepted first and only then is the
+        // document chosen. Auth has already been hydrated outside, so a device or someone
+        // else's uid cannot win this startup race.
         if (cloud.sync) await cloud.sync.run({ replaceRemoteDraft: true });
         if (!active) return;
         const draft = await repository.getDraft();
@@ -1279,10 +1285,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         const cleanStart = cleanStartPending.current;
         cleanStartPending.current = false;
         if (draft?.incompatible) {
-          // Черновик, который разборщик не принял, уже отложен под собственным ключом при
-          // чтении: строка `current` сейчас уйдёт под автосохранение чистого документа.
-          // Полоса показывает именно эту запись, чтобы файл забирался без похода в
-          // библиотеку.
+          // A draft that the parser did not accept has already been set aside under its own key
+          // at read time: the `current` row is about to go to the autosave of a clean document.
+          // The strip shows exactly this record, so that the file can be taken without a trip
+          // to the library.
           setIncompatibleDraft(draft);
         } else if (draft && cleanStart) {
           // The clean board is the one already on screen. Work on the stored draft leaves
@@ -1325,14 +1331,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [cloud.sync, refreshLibrary, repository]);
 
   /**
-   * Пришла ссылка.
+   * A link has arrived.
    *
-   * Получатель всегда получает **независимую копию**: новый documentId и происхождение
-   * «share». Иначе его сцена оказалась бы тем же документом, что и у автора, и при
-   * сохранении спорила бы с ней за одно место в хранилище.
+   * The recipient always gets an **independent copy**: a new documentId and the provenance
+   * «share». Otherwise their scene would be the same document as the author's and on saving
+   * would compete with it for one place in the storage.
    *
-   * Открытые окна закрываются: сейчас будет предложено заменить работу, и оставленный
-   * поверх «Поделиться» перекрыл бы этот вопрос.
+   * Open windows are closed: the user is about to be asked to replace their work, and a
+   * «Поделиться» (Share) window left on top would cover that question.
    */
   const fetchShare = cloud.fetchShare;
   const openSharedById = useCallback(async (shareId: string) => {
@@ -1359,8 +1365,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (shared?.kind === 'id') void openSharedById(shared.shareId);
   }, [hydrated, openSharedById]);
 
-  // Переход на ссылку в уже открытой вкладке меняет только hash и не перезагружает SPA.
-  // Такой снимок обрабатываем тем же подтверждаемым импортом, что и входящий URL при старте.
+  // Following a link in an already open tab changes only the hash and does not reload the SPA.
+  // Such a snapshot is handled by the same confirmed import as the incoming URL at startup.
   useEffect(() => {
     if (practice) return;
     const onHashChange = () => {
@@ -1498,23 +1504,24 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       : null),
     [geometry.faces, resolved, selectedObject, state.scale, state.sceneMeasures],
   );
-  // Рёбра многогранника: и подписи, и построения спрашивают об одном и том же наборе.
+  // Polyhedron edges: both the labels and the constructions ask about the same set.
   const topologyEdges = useMemo(() => topologyEdgeKeys(geometry.faces), [geometry.faces]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
   const circles = useMemo(() => resolveCircles(state.scene, resolved), [state.scene, resolved]);
   const bodies = useMemo(() => resolveBodies(state.scene, resolved), [state.scene, resolved]);
   /**
-   * Сечения сцены: хранится плоскость, многоугольник считается заново по текущим граням
-   * (D-092). Поэтому пересчёт висит на фигуре, а не только на сцене: сдвинули вершину —
-   * и сечение пошло по другим рёбрам, не изменившись при этом в документе.
+   * The scene's sections: the plane is stored, the polygon is recomputed from the current faces
+   * (D-092). So the recomputation hangs on the figure, not only on the scene: move a vertex —
+   * and the section runs along other edges without changing in the document.
    */
-  /** Многогранники на точках: грани от текущих координат, ошибка — в самом объекте (D-030). */
+  /** Polyhedra on points: faces from the current coordinates, the error is in the object itself
+   * (D-030). */
   const polyhedra = useMemo(() => resolvePolyhedra(state.scene, resolved), [state.scene, resolved]);
   const sections = useMemo(
     () => resolveSections(state.scene, resolved, geometry.faces),
     [state.scene, resolved, geometry.faces],
   );
-  /** Тела для задачи: подпись из условия, геометрия — для решателя сечения. */
+  /** Bodies for the task: the caption from the statement, the geometry for the section solver. */
   const solveBodies = useMemo(
     () => bodies.flatMap((body) => (body.geometry
       ? [{
@@ -1529,9 +1536,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const solvePolyhedra = useMemo(() => polyhedronSolveInputs(state.scene, polyhedra), [state.scene, polyhedra]);
   const sectionBlocked = capabilityError(geometry.analysis, 'sections');
   /**
-   * Что сечёт задача сейчас. Запрет на сечение принадлежит многограннику, и к телу он
-   * отношения не имеет: у сцены с одним цилиндром многогранника нет вовсе, а цилиндр
-   * при этом секётся прекрасно.
+   * What the task cuts now. A ban on a section belongs to the polyhedron and has nothing to do
+   * with a body: a scene with a single cylinder has no polyhedron at all, and the cylinder is
+   * cut perfectly well.
    */
   const sectionTarget = slotIds(state.slots.target)[0] ?? FIGURE_TARGET;
 
@@ -1545,10 +1552,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const workStored = hydrated && saveStatus === 'saved' && storedDraftKey === `${openWorkKey}:${draftToken}`
     && incomingShareState.kind !== 'ready';
 
-  // Авточерновик не обновляет именованную сцену.
+  // The auto-draft does not update a named scene.
   useEffect(() => {
-    // Готовая входящая ссылка решается первой. Иначе таймер чистой стартовой сцены,
-    // поставленный в тот же commit, мог перезаписать только что принятую копию.
+    // A ready incoming link is settled first. Otherwise the timer of a clean starting scene,
+    // set in the same commit, could overwrite the copy that has just been accepted.
     if (practice || !hydrated || saveStatus === 'unavailable' || incomingShareState.kind === 'ready') return undefined;
     setSaveStatus('saving');
     const timer = setTimeout(() => {
@@ -1580,7 +1587,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   useLayoutEffect(() => {
     if (practice || !hydrated) return undefined;
     return publishShownWork({
-      file: () => ({ document: toDocumentState(state), title: sceneDisplayTitle(state.scene) }),
+      file: () => ({ document: toDocumentState(state), title: documentDisplayTitle(state) }),
       stored: workStored,
     });
   });
@@ -1599,9 +1606,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [state.message]);
 
   /**
-   * Что сейчас не рисуется. Один ответ на все три чертежа и на попадание луча: скрытый
-   * объект уходит с чертежа целиком — вместе с подписью, ореолом наведения и меткой, —
-   * и потому перестаёт быть активной областью. Правила скрытия живут в `visibility.ts`.
+   * What is not drawn now. One answer for all three drawings and for the ray hit: a hidden
+   * object leaves the drawing entirely — with its label, hover halo and mark — and so stops
+   * being an active area. The hiding rules live in `visibility.ts`.
    */
   const hidden = useMemo(() => hiddenObjects(state), [state]);
 
@@ -1611,8 +1618,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const at = (id: string) => positionById.get(id) as [number, number, number];
     const faceIdsForPoint = circleFaceAttachments(state.scene, new Map(geometry.points.map((point) => [point.id, point.position])));
 
-    // Единственное место, где имя цвета превращается в число: и сцена, и оба плоских
-    // чертежа получают готовое оформление и о палитре не знают.
+    // The only place where a colour name turns into a number: the scene and both flat
+    // drawings get the ready styling and know nothing about the palette.
     const topologyEdges = faceBoundaryEdges(geometry.faces);
     const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
     const faceColors = new Map(state.scene.faceStyles.map((style) => [style.key, style.color]));
@@ -1634,16 +1641,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         arrow: s.arrow,
       }));
 
-    // Топологические рёбра всегда производятся из единственного проверенного набора граней.
+    // Topological edges are always produced from the single verified set of faces.
     if (geometry.analysis.capabilities.faces) {
       const styles = new Map(state.scene.edgeStyles.map((style) => [style.key, style]));
       for (const [a, b] of topologyEdges) {
         const key = canonicalEdgeKey(a, b);
         const style = styles.get(key);
-        // Продолжение и стрелка — такое же оформление ребра, как цвет и толщина: сама
-        // линия по-прежнему приходит из граней оболочки (D-030). Стрелка рисуется у
-        // конца `b`, а хранится концом, на котором стоит, — ключ отсортирован по id и
-        // направления не знает, поэтому здесь концы ставятся в порядке стрелки.
+        // The continuation and the arrow are the same kind of edge styling as colour and
+        // thickness: the line itself still comes from the faces of the shell (D-030). The arrow
+        // is drawn at the `b` end but stored by the end it stands on — the key is sorted by id
+        // and knows nothing of direction, so here the ends are put in the order of the arrow.
         const arrowTo = style?.arrowTo === a || style?.arrowTo === b ? style.arrowTo : undefined;
         const [from, to] = arrowTo === a ? [b, a] : [a, b];
         segments.push({
@@ -1695,7 +1702,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         role: p.role,
         xyz: at(p.id),
         faceIds: faceIdsForPoint(p.id),
-        // Подпись, а не выкладка: нечитаемая точная дробь уступает место приближению.
+        // A caption, not a derivation: an unreadable exact fraction gives way to an approximation.
         coords: pointCoordinateLabel(p.position, state.scale),
       })),
       segments,
@@ -1710,9 +1717,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         };
       }),
       /**
-       * Сечения: многоугольник считается заново по текущей фигуре (D-092), а сюда
-       * приходит уже посчитанным. Сечение без геометрии многоугольником не рисуется:
-       * нулевая площадь не сечение (D-069). A plane that only touches the figure has its
+       * Sections: the polygon is recomputed from the current figure (D-092) and arrives here
+       * already computed. A section without geometry is not drawn as a polygon: a zero area is
+       * not a section (D-069). A plane that only touches the figure has its
        * touched vertex or edge marked instead (`contactCues`); one that misses it draws
        * nothing, and the reason stands in the catalogue and the inspector.
        */
@@ -1720,11 +1727,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         if (!section.geometry || hidden.sections.has(section.id)) return [];
         const color = segmentColor('drawn', section.color);
         /*
-         * Круглое сечение уходит на чертёж центром, нормалью и радиусом — как окружность
-         * грани. Ломаную строит рисование, а не эта сборка: во всех трёх чертежах она
-         * своя, а объект один. Своя копия тела едет вместе с ним: окружность лежит на
-         * поверхности этого тела, и закрывает её половину само тело — даже когда тело
-         * снято с чертежа, а сечение оставлено (скрытие не распространяется, D-055).
+         * A circular section goes to the drawing as a centre, a normal and a radius — like the
+         * circle of a face. The polyline is built by the drawing code, not by this assembly: in
+         * each of the three drawings it is its own, while the object is one. The body's own copy
+         * travels with it: the circle lies on the surface of that body, and the body itself
+         * covers half of it — even when the body is taken off the drawing and the section is
+         * left (hiding does not propagate, D-055).
          */
         if (section.geometry.kind === 'circle') {
           const radius = Math.sqrt(Math.max(0, radToNumber(section.geometry.radiusSq)));
@@ -1792,9 +1800,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // figure every other recolouring already goes through.
   }, [bodies, circles, polyhedra, sections, geometry, hidden, state.scene, state.scale, theme]);
 
-  // Развёртка: считается от граней фигуры и только при их изменении. Изометрия граней
-  // математически точна, но экранная раскладка численная: нормали и двугранные углы
-  // не всегда выражаются в Σcᵢ√rᵢ. Определение поставленной точки остаётся точным.
+  // The net: computed from the faces of the figure and only when they change. The isometry of
+  // the faces is mathematically exact, but the on-screen layout is numerical: normals and
+  // dihedral angles are not always expressible in Σcᵢ√rᵢ. The definition of a placed point
+  // stays exact.
   const unfolding = useMemo(() => {
     const built = unfoldFigure(
         geometry.faces.map((face) => ({
@@ -1802,9 +1811,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           corners: face.positions.map((position) => vApprox(position) as Vec),
         })),
       );
-    // Сцена без многогранника, но с круглым телом — не «недоступная операция»:
-    // разворачивать нечего только тогда, когда нет и тел.
-    // Предупреждение «нет граней» здесь неуместно: разворачивается тело, а не они.
+    // A scene without a polyhedron but with a round body is not an «unavailable operation»:
+    // there is nothing to unfold only when there are no bodies either.
+    // A «no faces» warning is out of place here: it is the body that is unfolded, not faces.
     if (geometry.faces.length === 0 && state.scene.bodies.length > 0) {
       return { ...built, warning: null };
     }
@@ -1813,9 +1822,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [geometry.faces, geometry.analysis, state.scene.bodies]);
 
   /**
-   * Развёртки круглых тел. Они кладутся справа от развёртки многогранника: лист один,
-   * и «развернуть цилиндр, вписанный в призму» — это две выкройки рядом, а не выбор
-   * между ними.
+   * Nets of round bodies. They are laid to the right of the polyhedron's net: the sheet is one,
+   * and «unfold a cylinder inscribed in a prism» is two patterns side by side, not a choice
+   * between them.
    */
   const solidNetSheet = useMemo(() => {
     const nets: {
@@ -1829,7 +1838,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const warnings: string[] = [];
     let right = geometry.faces.length > 0 ? unfolding.bounds.max[0] : null;
     for (const body of bodies) {
-      // Скрытое тело не даёт ни выкройки, ни жалобы на неё: его на чертеже нет.
+      // A hidden body gives neither a pattern nor a complaint about it: it is not on the drawing.
       if (!body.geometry || hidden.bodies.has(body.id)) continue;
       const solid = netSolidOf(body.geometry);
       const outcome = unfoldSolid(solid);
@@ -1967,7 +1976,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     return { key, unfolding, polyhedron, cones };
   }, [figure, netBodyPoints, solidNetSheet.nets, state.scene.bodies, unfolding]);
 
-  /** Вершины грани по их идентификаторам — этого ждёт действие `pick-face`. */
+  /** The vertices of a face by their identifiers — which is what the `pick-face` action expects. */
   const cornersOf = useCallback(
     (ids: readonly string[]): [number, number, number][] | null => {
       const corners: [number, number, number][] = [];
@@ -2000,7 +2009,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   );
 
 
-  // Что можно двигать мышью: карта готовых ограничений для сцены.
+  // What can be moved with the mouse: a map of ready constraints for the scene.
   const draggable = useMemo<ReadonlyMap<string, DragConstraint>>(() => {
     const map = new Map<string, DragConstraint>();
     if (state.mode !== 'move') return map;
@@ -2035,19 +2044,20 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     return map;
   }, [state.mode, state.scene, resolved]);
 
-  // Точки пересечения, к которым притягивается щелчок. Считаются точно и потому только
-  // там, где по фигуре щёлкают: в режиме переноса и в выборе объектов они не нужны.
-  // Убранная с чертежа линия в них не участвует — тот же `hidden`, что решает, что
-  // рисуется и во что попадает луч: невидимое не бывает активной областью.
+  // Intersection points to which a click snaps. They are computed exactly and therefore only
+  // where the figure is clicked: in the transfer mode and in object selection they are not
+  // needed. A line removed from the drawing takes no part in them — the same `hidden` that
+  // decides what is drawn and what the ray hits: the invisible is never an active area.
   const crossings = useMemo<ReadonlyMap<string, SegmentCrossing[]>>(() => {
     if (state.mode !== 'points' && state.mode !== 'draw') return new Map();
     return collectCrossings(state.scene, resolved, geometry.faces, hidden.segments);
   }, [state.mode, state.scene, resolved, geometry.faces, hidden.segments]);
 
   /**
-   * Кандидаты по линии, о которой идёт речь: ключ — каноническая пара концов, а не
-   * идентификатор отрезка. Ребро приходит из граней оболочки и своего отрезка не имеет,
-   * но пересечения с ним нужны точно так же — по нему и по его пунктирному продолжению.
+   * Candidates by the line in question: the key is the canonical pair of ends, not the
+   * segment's identifier. An edge comes from the faces of the shell and has no segment of its
+   * own, but intersections with it are needed just the same — on it and on its dashed
+   * continuation.
    */
   const crossingsOn = useCallback(
     (ids: readonly string[]): readonly SegmentCrossing[] | undefined =>
@@ -2055,7 +2065,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     [crossings],
   );
 
-  /** Отрезок сцены по паре концов — нужен и щелчку, и подсветке. */
+  /** A scene segment by its pair of ends — needed by both the click and the highlight. */
   const segmentBetween = useCallback(
     (ids: readonly string[]) =>
       state.scene.segments.find(
@@ -2064,9 +2074,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     [state.scene.segments],
   );
 
-  // Где окажется точка при щелчке по грани. Отвечаем сразу, не через состояние:
-  // подсветка идёт за курсором, и гонять на каждое движение мыши перерисовку страницы
-  // незачем. Место считает та же функция, что и сам щелчок, — разойтись они не могут.
+  // Where the point will land when a face is clicked. Answered at once, not through state:
+  // the highlight follows the cursor, and redrawing the page on every mouse move is
+  // pointless. The place is computed by the same function as the click itself — they cannot diverge.
   const previewFace = useCallback(
     (ids: string[], hit: FacePickHit): FacePreview | null => {
       const displayIds = faceRefsForDisplay(state.scene, ids);
@@ -2107,7 +2117,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
   const previewCircle = useCallback((id: string, at: Vec): FacePreview | null => {
     const placement = circlePlacement(state.scene, id, at, { snap: state.faceSnap }, hidden.points);
-    return placement ? { at: vApprox(placement.position), label: 'точка на окружности' } : null;
+    return placement ? { at: vApprox(placement.position), label: tr("точка на окружности") } : null;
   }, [state.scene, state.faceSnap, hidden.points]);
 
   const previewBody = useCallback(
@@ -2127,8 +2137,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     [bodies, hidden.points, state.faceSnap, state.scale, state.scene],
   );
 
-  // Кадры перетаскивания приходят чаще, чем нужно перерисовывать: копим последний и
-  // отдаём его один раз за кадр.
+  // Drag frames arrive more often than they need redrawing: the latest is accumulated and
+  // handed over once per frame.
   const pendingDrag = useRef<PendingExactDrag | null>(null);
   const dragFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(dragFrame.current), []);
@@ -2144,8 +2154,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     });
   }, []);
 
-  // Жест оборван. Накопленный кадр обязан умереть вместе с ним: иначе он приедет
-  // уже после отмены и вернёт точку туда, откуда её только что забрали.
+  // The gesture is aborted. The accumulated frame must die with it: otherwise it would arrive
+  // after the cancellation and return the point to where it has just been taken from.
   const handleDragCancel = useCallback(() => {
     pendingDrag.current = null;
     if (dragFrame.current) {
@@ -2168,7 +2178,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     for (const action of actions) dispatch(action);
   }, []);
 
-  // Про затирание точных координат предупреждаем один раз за сеанс: дальше человек знает.
+  // The overwriting of exact coordinates is warned about once per session: after that the person knows.
   const warnedAboutExact = useRef(false);
   const handleDragStart = (id: string) => {
     dispatch({ type: 'drag-start', id });
@@ -2179,7 +2189,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     warnedAboutExact.current = true;
     dispatch({
       type: 'set-message',
-      message: `Координаты точки ${displayName(point.name)} были точными (${exact.join(', ')}) — перетаскивание заменит их числами сетки`,
+      message: tr("Координаты точки {{0}} были точными ({{1}}) — перетаскивание заменит их числами сетки", [displayName(point.name), exact.join(', ')]),
     });
   };
 
@@ -2237,9 +2247,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }
   }, [presentationMode, state.solved, state.dragging, state.solutionMethod, methodOptions]);
 
-  // «Перенести точку» stays on a presentation's rail only while the answer is followed.
-  // When the exploration ends — switched off, or ended by a change of the question — the
-  // tool leaves the rail, and the mode it left behind goes with it.
+  // «Перенести точку» (Move the point) stays on a presentation's rail only while the answer is
+  // followed. When the exploration ends — switched off, or ended by a change of the question —
+  // the tool leaves the rail, and the mode it left behind goes with it.
   useEffect(() => {
     if (presentationMode && !state.dragging && !presentationKeeps(state.mode, state.exploring)) {
       dispatch({ type: 'set-mode', mode: 'select' });
@@ -2261,8 +2271,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [solution, state.activeStepId, state.revealed]);
 
   /**
-   * Выносной чертёж. База переживает правку фигуры, пока в ней есть то, относительно
-   * чего чертёж построен; исчезла — берём первую грань, чтобы панель не опустела.
+   * The offset drawing. The base survives an edit of the figure while it still has what the
+   * drawing was built relative to; if it is gone — the first face is taken, so that the panel
+   * does not go empty.
    */
   const projectionBase = useMemo<ProjectionBase | null>(() => {
     const chosen = state.projectionBase;
@@ -2294,15 +2305,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
   const projection = useMemo(() => {
     const built = project(figure, drawingBase ?? { kind: 'face', ids: [] });
-    // То же, что и у развёртки: у сцены с одним круглым телом причина другая, и
-    // `project` называет её сам.
+    // Same as for the net: for a scene with a single round body the reason is different, and
+    // `project` names it itself.
     if (geometry.faces.length === 0 && figure.bodies.length > 0) return built;
     const blocked = capabilityError(geometry.analysis, 'projection');
     return blocked ? { ...built, warning: blocked } : built;
   }, [figure, drawingBase, geometry.analysis, geometry.faces.length]);
 
-  // Что на чертеже можно подписать, решает точная арифметика: проекция сокращает
-  // длины и углы, и подписать сокращённое настоящим значением значило бы соврать.
+  // What can be labelled on the drawing is decided by exact arithmetic: a projection shortens
+  // lengths and angles, and labelling the shortened one with the true value would be a lie.
   const projectionText = useMemo(() => {
     const labels = drawingBase ? projectionLabels(geometry, drawingBase) : null;
     if (!labels || !hasLabel(state.scale)) return labels;
@@ -2322,23 +2333,23 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       // choosing any other entry — the saved one included — returns to the lesson's bases.
       // It is named by the plane's short name, so the entry fits the list whole.
       ...(stepPlane && state.stepPlaneId
-        ? [{ value: `${STEP_PLANE_KEY}${state.stepPlaneId}`, label: stepPlaneLabel(stepPlane.number, stepPlane.view.plane), group: 'Решение' }]
+        ? [{ value: `${STEP_PLANE_KEY}${state.stepPlaneId}`, label: stepPlaneLabel(stepPlane.number, stepPlane.view.plane), group: tr("Решение") }]
         : []),
-      // Грань зовётся в списке тем же именем, что в инспекторе, в каталоге и в заголовке
-      // меню: обход у неё один на всю площадку, иначе «Грань ABCD» пришлось бы искать
-      // в списке под именем «DCBA».
+      // A face is called in the list by the same name as in the inspector, in the catalogue and
+      // in the menu title: its vertex order is one for the whole platform, otherwise «Грань ABCD»
+      // («Face ABCD») would have to be looked for in the list under the name «DCBA».
       ...figure.faces.map((face) => {
         const refs = faceRefsForDisplay(state.scene, face.ids);
-        return { value: `f:${refs.join(',')}`, label: refs.map(nameOf).join(''), group: 'Грани' };
+        return { value: `f:${refs.join(',')}`, label: refs.map(nameOf).join(''), group: tr("Грани") };
       }),
       ...figure.points
         .filter((point) => point.role === 'vertex')
-        .map((point) => ({ value: `v:${point.id}`, label: displayName(point.name), group: 'Вершины' })),
+        .map((point) => ({ value: `v:${point.id}`, label: displayName(point.name), group: tr("Вершины") })),
       ...solveBodies.flatMap((body) => body.kind === 'sphere'
-        ? [{ value: `bs:${body.id}`, label: `${body.label}: вид шара`, group: 'Круглые тела' }]
+        ? [{ value: `bs:${body.id}`, label: tr("{{0}}: вид шара", [body.label]), group: tr("Круглые тела") }]
         : [
-            { value: `bs:${body.id}`, label: `${body.label}: поперёк оси`, group: 'Круглые тела' },
-            { value: `ba:${body.id}`, label: `${body.label}: вдоль оси`, group: 'Круглые тела' },
+            { value: `bs:${body.id}`, label: tr("{{0}}: поперёк оси", [body.label]), group: tr("Круглые тела") },
+            { value: `ba:${body.id}`, label: tr("{{0}}: вдоль оси", [body.label]), group: tr("Круглые тела") },
           ]),
     ];
   }, [figure, resolved, solveBodies, state.scene, state.stepPlaneId, stepPlane]);
@@ -2350,9 +2361,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const standingBase: ProjectionBase | null = stepPlane ? null : projectionBase;
 
   /**
-   * Какую строку списка считать выбранной. Основание приходит и из документа, и из меню
-   * грани, и обход вершин в нём может быть любым — грань от этого не меняется. Поэтому
-   * строка ищется по самому основанию, а не по совпадению ключей. A step's plane is its
+   * Which list row counts as chosen. The base comes both from the document and from the face
+   * menu, and the vertex order in it may be anything — the face does not change from that. So
+   * the row is looked up by the base itself, not by a match of keys. A step's plane is its
    * own entry.
    */
   const baseKey = useMemo(() => {
@@ -2366,8 +2377,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [baseOptions, projectionBase, state.stepPlaneId, stepPlane]);
 
   /**
-   * Решение пересчитали — переносим раскрытые шаги на новый список по их именам.
-   * Иначе включение единицы длины сворачивало бы всё, что учитель уже показал классу.
+   * The solution has been recomputed — the revealed steps are carried over to the new list by
+   * their names. Otherwise switching the length unit on would collapse everything the teacher
+   * has already shown the class.
    *
    * While the answer is followed, a position the solver refuses leaves no steps at all,
    * and the reveal waits in the store until a position it accepts again. The list to carry
@@ -2388,9 +2400,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     });
     dispatch({ type: 'sync-step-progress', revealed: next.revealed, activeStepId: next.activeStepId, stage: next.stage });
     if (next.dropped) {
-      dispatch({ type: 'set-message', message: 'Решение пересчитано: часть шагов изменилась' });
+      dispatch({ type: 'set-message', message: tr("Решение пересчитано: часть шагов изменилась") });
     }
-    // Реагируем на смену самого решения; прогресс читается на этот момент.
+    // We react to a change of the solution itself; progress is read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [solution]);
 
@@ -2402,7 +2414,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     [geometry.faces, state, statementReference],
   );
 
-  /** Тап или наведение на переменную показывают тот же объект непосредственно на фигуре. */
+  /** A tap or hover on a variable shows the same object directly on the figure. */
   const statementCues = useMemo<Cue[]>(() => {
     if (!statementReferenceResolved?.valid || !statementReference) return [];
     const bodyId = statementReference.kind === 'body'
@@ -2494,11 +2506,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   }, [geometry.faces, state.scene.bodies, state.slots, statementReference, statementReferenceResolved]);
 
   /**
-   * Объект под курсором в списке — на чертеже.
+   * The object under the cursor in the list — on the drawing.
    *
-   * Той же дорогой, что и ссылка из условия: подсказкой цвета `focus`, а не вторым
-   * видом выделения. Строка списка называет объект словом, а вопрос «который это»
-   * решается только показом.
+   * By the same road as a reference from the statement: with the `focus` colour hint, and not
+   * a second kind of highlight. A list row names the object with a word, and the question
+   * «which one is this» is settled only by showing it.
    */
   const hoverCues = useMemo<Cue[]>(() => {
     if (!hoveredObject) return [];
@@ -2577,12 +2589,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   );
 
   /**
-   * Лучи проецирования показываются в сцене, а не на чертеже: при ортогональной
-   * проекции луч идёт вдоль взгляда и на плоском чертеже сходится в точку. Зато
-   * в сцене видно главное — где стоит плоскость чертежа и куда падает фигура.
+   * The projection rays are shown in the scene, not on the drawing: under an orthogonal
+   * projection the ray goes along the line of sight and on a flat drawing converges to a
+   * point. Whereas in the scene the main thing is visible — where the drawing plane stands and
+   * where the figure falls.
    */
   const projectionCues = useMemo<Cue[]>(() => {
-    // Подсказки идут в сцену — считать их, когда сцены рядом с чертежом нет, незачем.
+    // The hints go to the scene — computing them when there is no scene beside the drawing is pointless.
     // This introduction compares views before teaching projection planes and rays.
     const shown = !practice && state.centerView === 'projection' && state.withFigure;
     const plane = shown && drawingBase ? projectionPlaneOf(geometry, drawingBase) : null;
@@ -2602,30 +2615,32 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     return marks;
   }, [geometry, projection, drawingBase, state.centerView, state.withFigure, Boolean(practice)]);
 
-  /** Плоскость чертежа и лучи идут в сцену вместе с подсветкой шага решения. */
+  /** The drawing plane and the rays go to the scene together with the highlight of a solution step. */
   const sceneCues = useMemo<readonly Cue[]>(
     () => [...cues, ...contactCues, ...projectionCues, ...statementCues, ...hoverCues],
     [contactCues, cues, hoverCues, projectionCues, statementCues],
   );
 
-  /** Какой плоский чертёж на экране и стоит ли рядом с ним сцена — два разных вопроса. */
+  /** Which flat drawing is on screen and whether a scene stands beside it are two different
+   * questions. */
   const flatPanel = state.centerView === 'figure' ? null : state.centerView;
   /**
-   * Может ли этот чертёж вообще стоять рядом со сценой.
+   * Whether this drawing can stand beside the scene at all.
    *
-   * У развёртки и проекции ответ всегда «да»: они и есть виды на фигуру, и без неё им
-   * нечего показывать самим. Набросок — единственный чертёж, который живёт и в документе
-   * без единой вершины (это его основной сценарий), и там ставить рядом нечего: пустой
-   * трёхмерный станок отобрал бы половину холста, ничего не показав. Поэтому у наброска
-   * пара предлагается ровно тогда, когда фигура в документе есть.
+   * For the net and the projection the answer is always «yes»: they are views of the figure,
+   * and without it they have nothing to show by themselves. The sketch is the only drawing that
+   * lives in a document without a single vertex (that is its main scenario), and there is
+   * nothing to put beside it: an empty three-dimensional stand would take half of the canvas
+   * and show nothing. So for a sketch the pair is offered exactly when the document has a
+   * figure.
    *
-   * Раньше набросок не вставал рядом с фигурой никогда, и это было сказано как принцип:
-   * пара условного чертежа с точным будто бы и есть та путаница, которую страница обязана
-   * исключать. Путаница — в том, чтобы принять схему за посчитанное, и от неё защищает
-   * другое: своя палитра, свой рукописный язык, своя колонка свойств и запрет наброску
-   * доходить до решателя. Две отдельные панели рядом ничего из этого не отменяют, зато
-   * дают то, ради чего страница и задумывалась, — размечать уже построенную фигуру, глядя
-   * на неё, а не по памяти.
+   * Earlier a sketch never stood beside a figure, and this was said as a principle: a pair of a
+   * schematic drawing with an exact one is supposedly the very confusion the page must rule out.
+   * The confusion lies in taking a diagram for something computed, and that is guarded against
+   * by other things: its own palette, its own handwritten language, its own properties column
+   * and the ban on a sketch reaching the solver. Two separate panels side by side cancel none
+   * of that, while they give what the page was conceived for — marking up an already built
+   * figure while looking at it, not from memory.
    */
   const pairAvailable = state.centerView !== 'sketch' || !isSceneEmpty(state.scene);
   const withFigure = state.centerView === 'figure' || (state.withFigure && pairAvailable);
@@ -2637,9 +2652,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       ? projection.faces.length > 0 || projection.bodies.length > 0
       : flatPanel === 'sketch';
   const flatUnavailableMessage = flatPanel === 'net'
-    ? solidNetSheet.warnings[0] ?? unfolding.warning ?? 'Для этой фигуры развёртка недоступна'
+    ? solidNetSheet.warnings[0] ?? unfolding.warning ?? tr("Для этой фигуры развёртка недоступна")
     : flatPanel === 'projection'
-      ? projection.warning ?? 'Для этой фигуры выносной чертёж недоступен'
+      ? projection.warning ?? tr("Для этой фигуры выносной чертёж недоступен")
       : null;
   // An unavailable companion must not reserve half of the central stage: the useful
   // 3D scene remains full-size and the refusal is shown as an explicit overlay.
@@ -2650,11 +2665,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    * dependency — it drags itself, in its own flat coordinates — so it is never disabled.
    */
   const moveDisabled = (flatPanel === 'net' || flatPanel === 'projection') && !withFigure;
-  /** Обе панели показаны одновременно — есть кому передавать колонку и рельс инструментов. */
+  /** Both panels are shown at once — there is someone to hand the column and the tool rail to. */
   const sketchPaired = state.centerView === 'sketch' && layout === 'both';
   /**
-   * Чья это колонка и чей рельс, пока «Набросок» и фигура стоят парой. Вне пары или вне
-   * «Наброска» вопрос не стоит — обе части экрана просто идут за открытой вкладкой.
+   * Whose column and whose rail it is while «Набросок» (Sketch) and the figure stand as a pair.
+   * Outside the pair, or outside «Набросок», the question does not arise — both parts of the
+   * screen simply follow the open tab.
    */
   const focusView: CenterView = sketchPaired ? state.sketchFocus : state.centerView;
 
@@ -2758,21 +2774,20 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const nameOf = (id: string) => displayName(points.find((p) => p.id === id)?.name ?? '?');
 
   /**
-   * Разбор фигуры стоит в полосе выше подсказки режима.
+   * The analysis of the figure stands in the strip above the mode hint.
    *
-   * Предупреждение о вершине рождается ровно в тот момент, когда её двигают, и
-   * относится к тому, что происходит на чертеже прямо сейчас; подсказка режима
-   * повторяется постоянно и никуда не денется. Раньше такое предупреждение жило
-   * только в левой панели ниже таблицы координат — то есть за сгибом, и учитель
-   * узнавал о нём, лишь пролистав панель.
+   * A warning about a vertex is born at exactly the moment it is dragged and concerns what is
+   * happening on the drawing right now; the mode hint repeats constantly and is not going
+   * anywhere. Earlier such a warning lived only in the left panel below the coordinate table —
+   * that is, below the fold, and the teacher learned of it only by scrolling the panel.
    */
   const figureWarning = geometry.analysis.issues.find((issue) => issue.severity === 'warning') ?? null;
   const figureBroken = resolved.errors.length > 0 || geometry.analysis.status === 'invalid';
   /**
-   * Вершин пока меньше четырёх — это не поломка, а недостроенный многогранник.
-   * Ни тревожного тона, ни кнопки «Вернуть как было» такое не заслуживает: она предлагала
-   * отменить единственный сделанный шаг, а на заготовке круглого тела — где вершин нет
-   * вовсе и первая добавленная неизбежно одна — выглядела как отказ работать.
+   * There are fewer than four vertices so far — this is not a breakage but an unfinished
+   * polyhedron. It deserves neither an alarming tone nor the «Вернуть как было» (Restore) button:
+   * that offered to undo the one step made, and on a round-body blank — where there are no
+   * vertices at all and the first one added is inevitably alone — it looked like a refusal to work.
    */
   const figureIncomplete = figureWarning?.code === 'insufficient-vertices';
 
@@ -2835,9 +2850,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (rightOpen) focusCollapseOfOpenedColumn(rightColumnRef.current, rightStubRef.current);
     else focusOpenerOfClosedColumn(rightColumnRef.current, taskPanelOverlay ? rightToggleRef.current : rightStubRef.current);
   }, [rightOpen, taskPanelOverlay]);
-  const taskPanelEntry = taskPanelOverlay ? 'Задача и решение' : 'Задача';
+  const taskPanelEntry = taskPanelOverlay ? tr("Задача и решение") : tr("Задача");
   const taskPanelHint = (action: string): string => rightOpen
-    ? `${action} ${taskPanelOverlay ? 'в панели «Задача и решение»' : 'в правой колонке'}`
+    ? `${action} ${taskPanelOverlay ? tr("в панели «Задача и решение»") : tr("в правой колонке")}`
     : `«${taskPanelEntry}» → ${action}`;
   // The steps and the answer are in the panel; once it is open the strip does not send the
   // teacher there again.
@@ -2845,9 +2860,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   // With the drawer closed the strip drives the steps itself (`StepRemote`), so it neither
   // sends the teacher to the panel nor leaves the answer there: the answer it reveals is
   // written in the strip, the one place a closed drawer leaves for it.
-  // «Разбор» needs a solution to read; without one (a followed answer the solver refuses
+  // “Walkthrough” needs a solution to read; without one (a followed answer the solver refuses
   // for a moment) the workspace falls back to the ordinary presentation and comes back
-  // to «Разбор» when the solution does.
+  // to “Walkthrough” when the solution does.
   const razborShown = presentationMode && razborOpen && !practice && solution !== null;
   const stepRemoteShown = presentationMode && !rightOpen && solution !== null && !razborShown;
   // The step caption stands over the figure's bottom edge, so the automatic frame reserves
@@ -2858,70 +2873,69 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const captionKey = captionIndex >= 0 && captionIndex < state.revealed ? captionIndex : '';
   const solvedStatus: ReactNode = stepRemoteShown && solution
     ? (state.hideAnswer
-      ? 'Задача решена'
+      ? tr("Задача решена")
       : (
-        <span data-testid="strip-answer">
-          Ответ: {solution.answerText !== undefined ? `${solution.answerText} ` : null}
+        <span data-testid="strip-answer">{tr("Ответ: ")}{solution.answerText !== undefined ? `${solution.answerText} ` : null}
           <Formula tex={solution.answerTex} />
         </span>
       ))
-    : rightOpen || razborShown ? 'Задача решена' : `Задача решена — ${taskPanelHint('шаги и ответ')}`;
+    : rightOpen || razborShown ? tr("Задача решена") : tr("Задача решена — {{0}}", [taskPanelHint(tr("шаги и ответ"))]);
   const presentationStatus: ReactNode = selectedMethodUnavailable
-    ? sceneStatus('Метод решения', taskPanelHint('Выберите доступный метод'), 'warning')
+    ? sceneStatus(tr("Метод решения"), taskPanelHint(tr("Выберите доступный метод")), 'warning')
     : solution
       ? sceneStatus(null, solvedStatus)
       : sceneStatus(
-        'Показ',
+        tr("Показ"),
         state.centerView === 'figure'
-          ? `Тащите чертёж, чтобы повернуть; ${taskPanelHint('условие и решение')}`
-          : taskPanelHint('условие и решение'),
+          ? tr("Тащите чертёж, чтобы повернуть; {{0}}", [taskPanelHint(tr("условие и решение"))])
+          : taskPanelHint(tr("условие и решение")),
         'action',
       );
 
   const status: ReactNode = (() => {
     if (resolved.errors.length > 0) {
       return sceneStatus(
-        'Ошибка',
-        <>Координаты точки {displayName(resolved.errors[0].name)}: {resolved.errors[0].message}</>,
+        tr("Ошибка"),
+        <>{tr("Координаты точки ")}{displayName(resolved.errors[0].name)}: {resolved.errors[0].message}</>,
         'error',
       );
     }
     if (geometry.analysis.status === 'invalid') {
-      return sceneStatus('Ошибка', geometry.analysis.issues[0]?.message, 'error');
+      return sceneStatus(tr("Ошибка"), geometry.analysis.issues[0]?.message, 'error');
     }
     // The current scene remains usable while a template value is being corrected, but
     // its exact refusal must stay visible even when the figure editor is closed. Actual
     // errors in the scene above still take precedence because they describe what is on
     // the drawing now.
     if (state.templateError) {
-      return sceneStatus('Ошибка', state.templateError, 'error');
+      return sceneStatus(tr("Ошибка"), state.templateError, 'error');
     }
     if (sceneNotes.editing) {
-      return sceneStatus('Пометки', 'Пишите поверх фигуры; нажмите «К фигуре», чтобы вернуться к инструментам сцены', 'action');
+      return sceneStatus(tr("Пометки"), tr("Пишите поверх фигуры; нажмите «К фигуре», чтобы вернуться к инструментам сцены"), 'action');
     }
     if (statementPickActive) {
-      return sceneStatus('Условие', 'Выберите на чертеже точку, линию, грань или круглое тело для вставки', 'action');
+      return sceneStatus(tr("Условие"), tr("Выберите на чертеже точку, линию, грань или круглое тело для вставки"), 'action');
     }
     if (bodyTargetPickActive) {
-      return sceneStatus('Тело', 'Выберите круглое тело на любом видимом чертеже', 'action');
+      return sceneStatus(tr("Тело"), tr("Выберите круглое тело на любом видимом чертеже"), 'action');
     }
     if (collecting) {
-      return sceneStatus(collecting.request.title, `${collecting.request.prompt} на любом видимом чертеже`, 'action');
+      return sceneStatus(collecting.request.title, tr("{{0}} на любом видимом чертеже", [collecting.request.prompt]), 'action');
     }
     if (figureWarning) {
-      return sceneStatus('Фигура', figureWarning.message, figureIncomplete ? 'action' : 'warning');
+      return sceneStatus(tr("Фигура"), figureWarning.message, figureIncomplete ? 'action' : 'warning');
     }
-    // Наброску не подходят подсказки точной модели («щёлкните по грани», перенос без
-    // фигуры рядом): у него свой словарь инструментов, и переключатели типа задачи здесь
-    // не действуют вовсе. Пока фокус переключён на «Построение», рельс и колонка уже
-    // фигуры — полоса обязана пойти за ними же, а не за вкладкой.
+    // The hints of the exact model («click a face», a transfer without a figure beside it) do
+    // not suit a sketch: it has its own vocabulary of tools, and the task-type switches have no
+    // effect here at all. While focus is switched to «Построение» (Construction), the rail and
+    // the column are narrower than the figure — the strip must follow them, not the tab.
     if (focusView === 'sketch') {
       if (sketchRelationPick) {
         return sceneStatus(
-          sketchRelationPick.kind === 'occlusion' ? 'Линия за плоскостью' : 'Перпендикуляр к плоскости',
+          sketchRelationPick.kind === 'occlusion' ? tr("Линия за плоскостью") : tr("Перпендикуляр к плоскости"),
           sketchRelationPick.kind === 'occlusion'
-            ? 'Щёлкайте плоскости на холсте; выбранные контуры подсвечены. Затем нажмите «Готово»'
-            : 'Щёлкните нужную плоскость на холсте и нажмите «Готово»',
+            ? tr("Щёлкайте плоскости на холсте; выбранные контуры подсвечены. Затем нажмите «Готово»")
+            : tr("Щёлкните нужную плоскость на холсте и нажмите «Готово»"),
           'action',
         );
       }
@@ -2932,90 +2946,90 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         // presentation the tool it would send them back to is not in the rail at all, so
         // there the sentence would end in a search for a missing button.
         if (!presentationMode && state.pendingSketchLineStart) {
-          return sceneStatus(null, 'Тащите лист мышью или пальцем; начатая ломаная ждёт — вернитесь к «Линии», чтобы продолжить', 'action');
+          return sceneStatus(null, tr("Тащите лист мышью или пальцем; начатая ломаная ждёт — вернитесь к «Линии», чтобы продолжить"), 'action');
         }
         if (!presentationMode && state.pendingSketchAnglePointIds.length > 0) {
-          return sceneStatus(null, 'Тащите лист мышью или пальцем; начатая пометка угла ждёт — вернитесь к «Пометке угла», чтобы продолжить', 'action');
+          return sceneStatus(null, tr("Тащите лист мышью или пальцем; начатая пометка угла ждёт — вернитесь к «Пометке угла», чтобы продолжить"), 'action');
         }
-        return sceneStatus('Обзор', 'Тащите лист мышью или пальцем — чертёж при этом не меняется', 'action');
+        return sceneStatus(tr("Обзор"), tr("Тащите лист мышью или пальцем — чертёж при этом не меняется"), 'action');
       }
-      // Со включённой «фигурой рядом» на экране два чертежа, и общий для них инструмент
-      // делает на каждом своё: щелчок по холсту наброска ставит точку наброска, щелчок по
-      // грани — точку фигуры. Подсказка обязана называть оба, иначе она описывает половину
-      // экрана и умалчивает о том, что учитель увидит, ткнув не туда.
+      // With «фигура рядом» (figure alongside) on, there are two drawings on screen, and the tool
+      // shared by them does its own thing on each: a click on the sketch canvas places a sketch
+      // point, a click on a face places a figure point. The hint must name both, otherwise it
+      // describes half of the screen and is silent about what the teacher will see by poking the
+      // wrong place.
       const alsoFigure = withFigure;
       if (state.mode === 'points') {
         return sceneStatus(
-          'Точка',
+          tr("Точка"),
           alsoFigure
-            ? 'Щелчок по холсту наброска ставит точку наброска, по грани фигуры — точку фигуры'
-            : 'Щёлкните по холсту, чтобы поставить точку наброска',
+            ? tr("Щелчок по холсту наброска ставит точку наброска, по грани фигуры — точку фигуры")
+            : tr("Щёлкните по холсту, чтобы поставить точку наброска"),
           'action',
         );
       }
       if (state.mode === 'draw') {
         return state.pendingSketchLineStart ? (
-          sceneStatus(null, 'Укажите следующую точку; «Завершить ломаную» или Escape остановит построение', 'action')
+          sceneStatus(null, tr("Укажите следующую точку; «Завершить ломаную» или Escape остановит построение"), 'action')
         ) : (
-          sceneStatus('Линия', 'Щёлкните начальную точку, затем ведите ломаную следующими щелчками')
+          sceneStatus(tr("Линия"), tr("Щёлкните начальную точку, затем ведите ломаную следующими щелчками"))
         );
       }
       if (state.mode === 'blob') {
-        return sceneStatus('Облако', 'Протяните от угла до угла — облако плоскости впишется в этот прямоугольник', 'action');
+        return sceneStatus(tr("Облако"), tr("Протяните от угла до угла — облако плоскости впишется в этот прямоугольник"), 'action');
       }
-      if (state.mode === 'label') return sceneStatus('Надпись', 'Щёлкните по холсту, чтобы поставить надпись', 'action');
+      if (state.mode === 'label') return sceneStatus(tr("Надпись"), tr("Щёлкните по холсту, чтобы поставить надпись"), 'action');
       if (state.mode === 'pencil') {
-        return sceneStatus('Карандаш', 'Ведите мышью или пальцем — штрих останется таким, как нарисован', 'action');
+        return sceneStatus(tr("Карандаш"), tr("Ведите мышью или пальцем — штрих останется таким, как нарисован"), 'action');
       }
       if (state.mode === 'circle') {
-        return sceneStatus('Окружность', 'Протяните от центра — получится эллипс, а вблизи круга ровная окружность', 'action');
+        return sceneStatus(tr("Окружность"), tr("Протяните от центра — получится эллипс, а вблизи круга ровная окружность"), 'action');
       }
       if (state.mode === 'angle') {
         const picked = state.pendingSketchAnglePointIds.length;
-        if (picked === 0) return sceneStatus('Угол', 'Щёлкните по точке наброска — она станет вершиной угла', 'action');
+        if (picked === 0) return sceneStatus(tr("Угол"), tr("Щёлкните по точке наброска — она станет вершиной угла"), 'action');
         return sceneStatus(
           null,
-          picked === 1 ? 'Вершина отмечена — щёлкните точку на одной стороне' : 'Теперь точку на второй стороне',
+          picked === 1 ? tr("Вершина отмечена — щёлкните точку на одной стороне") : tr("Теперь точку на второй стороне"),
           'action',
         );
       }
-      if (sketchSelections.length > 1) return sceneStatus('Группа', `Выбрано объектов: ${sketchSelections.length}; тяните любой из них, чтобы двигать вместе`, 'action');
-      if (sketchSelection) return sceneStatus('Набросок', 'Быстрые пометки — под чертежом, все свойства — в колонке слева', 'action');
-      // В режиме показа рельс пуст намеренно: строить во время урока нечем. Совет
-      // «выберите инструмент» указывал бы классу на кнопки, которых на экране нет —
-      // но и молчать не стоит: у полосы есть что сказать про сам показ.
+      if (sketchSelections.length > 1) return sceneStatus(tr("Группа"), tr("Выбрано объектов: {{0}}; тяните любой из них, чтобы двигать вместе", [sketchSelections.length]), 'action');
+      if (sketchSelection) return sceneStatus(tr("Набросок"), tr("Быстрые пометки — под чертежом, все свойства — в колонке слева"), 'action');
+      // In presentation mode the rail is empty on purpose: there is nothing to build with during
+      // a lesson. The advice «choose a tool» would point the class to buttons that are not on
+      // the screen — but keeping silent is not right either: the strip has something to say
+      // about the presentation itself.
       if (presentationMode) return presentationStatus;
-      return sceneStatus(null, 'Выберите инструмент в рельсе слева от чертежа');
+      return sceneStatus(null, tr("Выберите инструмент в рельсе слева от чертежа"));
     }
-    // Ниже — только подсказки авторской работы: они называют инструменты, колонки и
-    // кнопки, которых в показе нет. Ошибки и предупреждения о фигуре остались выше:
-    // сломанный чертёж — новость и посреди урока.
+    // Below are only the hints for authoring work: they name tools, columns and buttons that
+    // do not exist in a presentation. The errors and warnings about the figure were left above:
+    // a broken drawing is news in the middle of a lesson too.
     if (presentationMode) return presentationStatus;
     if (state.mode === 'points') {
       return sceneStatus(
-        'Точка',
+        tr("Точка"),
         <>
           {state.flags.faces
-            ? 'Щёлкните по грани, линии, окружности или круглому телу'
-            : 'Каркас: ставьте точки на линиях, окружностях и очерках тел'}
-          {state.faceSnap ? '' : ' · привязка выключена'}
+            ? tr("Щёлкните по грани, линии, окружности или круглому телу")
+            : tr("Каркас: ставьте точки на линиях, окружностях и очерках тел")}
+          {state.faceSnap ? '' : tr(" · привязка выключена")}
         </>,
       );
     }
     if (state.mode === 'move' && !withFigure) {
       return sceneStatus(
-        'Перенос',
-        'Недоступно без фигуры рядом — включите «фигура рядом» или переключитесь на «Фигура»',
+        tr("Перенос"),
+        tr("Недоступно без фигуры рядом — включите «фигура рядом» или переключитесь на «Фигура»"),
         'warning',
       );
     }
     if (state.mode === 'move') {
       return sceneStatus(
-        'Перенос',
-        <>
-          Перетащите точку в кружке
-          {state.dragAxis === 'vertical' ? ' вверх или вниз' : ' по горизонтали'}
-          {state.faceSnap ? '' : ' · привязка выключена'}
+        tr("Перенос"),
+        <>{tr("Перетащите точку в кружке")}{state.dragAxis === 'vertical' ? tr(" вверх или вниз") : tr(" по горизонтали")}
+          {state.faceSnap ? '' : tr(" · привязка выключена")}
         </>,
       );
     }
@@ -3023,15 +3037,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       return state.pendingSegmentStart ? (
         sceneStatus(
           null,
-          <>Отрезок начат в {nameOf(state.pendingSegmentStart)} — укажите второй конец щелчком или координатами</>,
+          <>{tr("Отрезок начат в ")}{nameOf(state.pendingSegmentStart)}{tr(" — укажите второй конец щелчком или координатами")}</>,
           'action',
         )
       ) : (
         sceneStatus(
-          'Отрезок',
+          tr("Отрезок"),
           state.flags.faces
-            ? 'Щёлкните по двум точкам, линиям или грани'
-            : 'Каркас: выбирайте точки, линии и очерки тел; залитых поверхностей нет',
+            ? tr("Щёлкните по двум точкам, линиям или грани")
+            : tr("Каркас: выбирайте точки, линии и очерки тел; залитых поверхностей нет"),
         )
       );
     }
@@ -3039,7 +3053,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       const chosen = state.slots[state.activeSlot ?? ''];
       if (!slotFilled(activeSlotSpec, chosen)) {
         return sceneStatus(
-          'Выбор',
+          tr("Выбор"),
           nextPointPrompt(activeSlotSpec.label, slotIds(chosen), activeSlotSpec.count, nameOf),
           'action',
         );
@@ -3049,39 +3063,39 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       const contextual = selectionContextStatus(
         { state, faces: geometry.faces, projectionBase: standingBase },
         selectedObjects,
-        { open: leftOpen, entry: 'Построение' },
+        { open: leftOpen, entry: tr("Построение") },
       );
       if (contextual) return sceneStatus(contextual.mode, contextual.message, 'action');
     }
     if (allSlotsFilled) {
       if (selectedMethodUnavailable) {
-        return sceneStatus(null, taskPanelHint('Выберите доступный метод'), 'warning');
+        return sceneStatus(null, taskPanelHint(tr("Выберите доступный метод")), 'warning');
       }
-      // Задача уже решена — звать нажать «Решить» нечестно, в том числе на экране урока.
+      // The task is already solved — calling to press «Решить» is dishonest, on the lesson screen too.
       // A stale answer does not come through here: the edit that made it stale cleared
       // `solved` with it, so the strip falls to the «нажмите „Решить"» line below and the
       // right column adds «Задача изменилась — решите заново» beside the button it names.
       if (solution) {
         return sceneStatus(null, solvedStatus);
       }
-      return sceneStatus(null, taskPanelHint('«Решить»'));
+      return sceneStatus(null, taskPanelHint(tr("«Решить»")));
     }
-    return sceneStatus(null, !taskPanelOverlay && leftOpen && rightOpen ? 'Выберите, что хотите построить или найти — фигуру слева или задачу справа' : 'Выберите задачу или построение');
+    return sceneStatus(null, !taskPanelOverlay && leftOpen && rightOpen ? tr("Выберите, что хотите построить или найти — фигуру слева или задачу справа") : tr("Выберите задачу или построение"));
   })();
 
   const captureRequest: { title: string; message: string; progress?: string } | null = (() => {
     if (statementPickActive) {
-      return { title: 'Вставка в условие', message: 'Выберите точку, линию, грань или тело на любом чертеже' };
+      return { title: tr("Вставка в условие"), message: tr("Выберите точку, линию, грань или тело на любом чертеже") };
     }
     if (bodyTargetPickActive) {
-      return { title: activeSlotSpec?.label ?? 'Тело', message: 'Выберите круглое тело на любом чертеже' };
+      return { title: activeSlotSpec?.label ?? tr("Тело"), message: tr("Выберите круглое тело на любом чертеже") };
     }
     if (collecting) {
       return {
         title: collecting.request.title,
-        message: `${collecting.request.prompt} на фигуре, развёртке или проекции`,
+        message: tr("{{0}} на фигуре, развёртке или проекции", [collecting.request.prompt]),
         progress: collecting.request.atLeast === undefined
-          ? `${selectedObjects.length} из ${collecting.request.total}`
+          ? tr("{{0}} из {{1}}", [selectedObjects.length, collecting.request.total])
           : pointsProgress(selectedObjects.length, collecting.request.atLeast),
       };
     }
@@ -3090,23 +3104,24 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (slotFilled(activeSlotSpec, held)) return null;
     const chosen = slotIds(held);
     /**
-     * Точек в сцене может не хватать физически: у свежего цилиндра их две — центры
-     * оснований, — а секущей плоскости нужно три. Молчаливое «0 из 3» в этом положении
-     * предлагает искать несуществующее, поэтому подсказка говорит, где взять точки.
+     * There may physically be too few points in the scene: a fresh cylinder has two — the
+     * centres of the bases — while a cutting plane needs three. A silent «0 of 3» in that
+     * position suggests looking for something that does not exist, so the hint says where to
+     * get the points.
      */
     const short = state.scene.points.length < activeSlotSpec.count && state.scene.bodies.length > 0;
     const onlyBody = state.scene.bodies.length === 1 ? state.scene.bodies[0] : null;
     const bodyPointHint = onlyBody?.kind === 'sphere'
-      ? 'Добавьте верхнюю и нижнюю точки в инспекторе шара, затем поставьте ещё одну точку на поверхности.'
+      ? tr("Добавьте верхнюю и нижнюю точки в инспекторе шара, затем поставьте ещё одну точку на поверхности.")
       : state.taskKind === 'section' && onlyBody
-        ? 'Откройте инспектор тела и нажмите «Построить поперечное сечение» либо «Построить осевое сечение», а затем «Найти площадь этого сечения».'
-        : 'Поставьте недостающие точки на поверхности круглого тела.';
+        ? tr("Откройте инспектор тела и нажмите «Построить поперечное сечение» либо «Построить осевое сечение», а затем «Найти площадь этого сечения».")
+        : tr("Поставьте недостающие точки на поверхности круглого тела.");
     return {
       title: activeSlotSpec.label,
       message: short
         ? bodyPointHint
         : nextPointPrompt(activeSlotSpec.label, chosen, activeSlotSpec.count, nameOf),
-      progress: `${chosen.length} из ${activeSlotSpec.count}`,
+      progress: tr("{{0}} из {{1}}", [chosen.length, activeSlotSpec.count]),
     };
   })();
 
@@ -3120,14 +3135,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setReplacementBusy(true);
     try {
       if (preserveCurrent) {
-        // Meaningful работа сначала доводится до draft, затем атомарно уходит в recovery.
+        // Meaningful work is first brought up to a draft, then atomically goes to recovery.
         await Promise.all([
           repository.saveDraft(toDocumentState(state)),
           repository.saveDraftHistory(toDraftHistoryRecord(state)),
         ]);
         await repository.replaceDraft(document);
       } else {
-        // Чистый стартовый autosave не является работой и не засоряет recovery.
+        // A clean starting autosave is not work and does not clutter recovery.
         await repository.saveDraft(document);
       }
       await repository.saveDraftHistory(emptyDraftHistoryRecord(document));
@@ -3148,7 +3163,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       setSaveStatus('unavailable');
       dispatch({
         type: 'set-message',
-        message: error instanceof Error ? error.message : 'Не удалось заменить текущую работу',
+        message: error instanceof Error ? error.message : tr("Не удалось заменить текущую работу"),
       });
       return false;
     } finally {
@@ -3178,7 +3193,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       if (catalog) void recordAcceptedPublication(catalog, publication.publicationId);
     } else {
       setPublicationPreview({ id: publication.publicationId, detail: publication, loading: false,
-        error: 'Не удалось сохранить копию на устройстве. Повторите открытие; публикация уже загружена.' });
+        error: tr("Не удалось сохранить копию на устройстве. Повторите открытие; публикация уже загружена.") });
     }
   };
 
@@ -3228,7 +3243,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   useEffect(() => {
     if (!hydrated || incomingShareState.kind !== 'ready' || acceptingShare.current) return;
     const current = toDocumentState(state);
-    const incomingTitle = incomingShareState.title || sceneDisplayTitle(incomingShareState.document.scene);
+    // Publication metadata names the sender's link; the incoming lesson uses the recipient's language.
+    const incomingTitle = documentDisplayTitle(incomingShareState.document);
     if (isMeaningfulDocument(current, state.pristineRevision)) {
       acceptingShare.current = true;
       setPersistenceModal(null);
@@ -3237,7 +3253,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         named: false,
         kind: 'share',
         incomingTitle,
-        currentTitle: sceneDisplayTitle(current.scene),
+        currentTitle: documentDisplayTitle(current),
       });
       return;
     }
@@ -3248,10 +3264,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const openFile = async (file: File) => {
     try {
       const imported = await readDocumentFile(file);
-      // Замечания не мешают открыть файл, но и молчать о них нельзя: это ровно те места,
-      // где написанное руками разошлось с тем, что площадка умеет.
+      // The remarks do not prevent opening the file, but they cannot be kept silent either: they
+      // are exactly the places where what was written by hand diverged from what the platform can do.
       if (imported.warnings.length > 0) {
-        dispatch({ type: 'set-message', message: `Файл открыт с замечаниями — ${describeIssues(imported.warnings)}` });
+        dispatch({ type: 'set-message', message: tr("Файл открыт с замечаниями — {{0}}", [describeIssues(imported.warnings)]) });
       }
       if (imported.kind === 'document') {
         setPersistenceModal(null);
@@ -3264,8 +3280,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         let document = conflict
           ? copyDocument(item.payload, 'import')
           : { ...item.payload, provenance: { ...item.payload.provenance, source: 'import' as const } };
-        const desiredTitle = cleanSceneTitle(document.scene.title) || 'Без названия';
-        const uniqueTitle = await repository.suggestUniqueSceneTitle(desiredTitle);
+        const desiredTitle = cleanSceneTitle(document.scene.title);
+        const uniqueTitle = desiredTitle ? await repository.suggestUniqueSceneTitle(desiredTitle) : '';
         if (uniqueTitle !== desiredTitle || desiredTitle !== document.scene.title) {
           renamed += 1;
           document = {
@@ -3274,7 +3290,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             scene: { ...document.scene, title: uniqueTitle },
           };
         }
-        await repository.saveScene(document, null);
+        await repository.saveScene(document, null, undefined, { preserveGeneratedTitle: true });
       }
       await refreshLibrary();
       if (imported.archive.draft) {
@@ -3283,17 +3299,17 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }
       dispatch({
         type: 'set-message',
-        message: `Импортировано сцен: ${imported.archive.scenes.length}${renamed > 0 ? `; переименовано: ${renamed}` : ''}`,
+        message: tr("Импортировано сцен: {{0}}{{1}}", [imported.archive.scenes.length, renamed > 0 ? tr("; переименовано: {{0}}", [renamed]) : '']),
       });
     } catch (error) {
       const message = error instanceof DocumentImportError
-        ? `Файл не открыт. ${describeIssues(error.issues)}`
-        : error instanceof Error ? error.message : 'Не удалось импортировать файл';
+        ? tr("Файл не открыт. {{0}}", [describeIssues(error.issues)])
+        : error instanceof Error ? error.message : tr("Не удалось импортировать файл");
       dispatch({ type: 'set-message', message });
     }
   };
 
-  /** Выбранный пользователем тип определяет действие; callback ничего не подменяет. */
+  /** The type chosen by the user determines the action; the callback substitutes nothing. */
   const createShareLink = async (kind: ShareKind): Promise<ShareOutcome> => {
     const document = toDocumentState(state);
     if (kind === 'embedded') {
@@ -3304,10 +3320,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       return { ok: true, link: { kind: 'embedded', url } };
     }
     if (!cloud.publishShare || !cloud.online) {
-      return { ok: false, kind: 'error', message: 'Онлайн-публикация сейчас недоступна. Проверьте вход и сеть.' };
+      return { ok: false, kind: 'error', message: tr("Онлайн-публикация сейчас недоступна. Проверьте вход и сеть.") };
     }
     try {
-      const record = shareAttempt.current ??= shareRecord(document, sceneDisplayTitle(document.scene));
+      const record = shareAttempt.current ??= shareRecord(document, documentDisplayTitle(document));
       await cloud.publishShare(record);
       reportTelemetry('share-created');
       return { ok: true, link: { kind: 'id', url: shareUrlById(record.shareId) } };
@@ -3317,8 +3333,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         ok: false,
         kind: 'error',
         message: error instanceof Error
-          ? `Не удалось опубликовать снимок: ${error.message}`
-          : 'Не удалось опубликовать снимок',
+          ? tr("Не удалось опубликовать снимок: {{0}}", [error.message])
+          : tr("Не удалось опубликовать снимок"),
       };
     }
   };
@@ -3332,9 +3348,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       const savingDocument = copy
         ? copyDocument(document, 'user')
         : { ...document, provenance: { ...document.provenance, source: 'user' as const } };
-      // Пустое название — не название, а «пока не введено»: диалогу предлагаем то же,
-      // что человек видит в заголовке, иначе он получит «Без названия».
-      const suggested = sceneDisplayTitle(savingDocument.scene);
+      // An empty title is not a title but «not entered yet»: the dialog is offered the same
+      // thing the person sees in the heading, otherwise they would get «Без названия» (Untitled).
+      const suggested = documentDisplayTitle(savingDocument);
       const initialTitle = copy
         ? await repository.suggestUniqueSceneTitle(suggested, undefined, true)
         : cleanSceneTitle(suggested);
@@ -3350,7 +3366,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         },
       });
     } catch (error) {
-      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось открыть сохранение' });
+      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : tr("Не удалось открыть сохранение") });
     }
   };
 
@@ -3366,7 +3382,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   ) => {
     const workspaceAtStart = liveWorkspace.current;
     const cleanedTitle = cleanSceneTitle(title);
-    if (!cleanedTitle) return { kind: 'error' as const, message: 'Введите название сцены' };
+    if (!cleanedTitle) return { kind: 'error' as const, message: tr("Введите название сцены") };
     const titleChanged = cleanedTitle !== request.document.scene.title;
     const document: DocumentState = {
       ...request.document,
@@ -3408,20 +3424,20 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       dispatch({
         type: 'set-message',
         message: revisionConflictCopy
-          ? 'Обнаружен конфликт изменений — сохранена отдельная копия'
-          : request.copy ? 'Копия сохранена' : 'Сцена сохранена',
+          ? tr("Обнаружен конфликт изменений — сохранена отдельная копия")
+          : request.copy ? tr("Копия сохранена") : tr("Сцена сохранена"),
       });
       return { kind: 'saved' as const };
     } catch (error) {
       if (error instanceof SceneTitleConflictError) return { kind: 'conflict' as const, scene: error.scene };
       return {
         kind: 'error' as const,
-        message: error instanceof Error ? error.message : 'Не удалось сохранить сцену',
+        message: error instanceof Error ? error.message : tr("Не удалось сохранить сцену"),
       };
     }
   };
 
-  /** Основное сохранение: первый раз просит имя, открытая именованная задача обновляется сразу. */
+  /** The main save: asks for a name the first time, an open named task is updated at once. */
   const saveCurrent = async (): Promise<void> => {
     const document = toDocumentState(state);
     if (namedRevision === null || !cleanSceneTitle(document.scene.title)) {
@@ -3439,8 +3455,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     const result = await saveFromDialog(request, request.initialTitle);
     if (liveWorkspace.current.documentId !== request.sourceDocumentId || liveWorkspace.current.persistenceModal !== null) return;
     if (result.kind === 'conflict') {
-      // Обычное обновление остаётся одношаговым; вопрос появляется только при попытке
-      // занять имя другой задачи, потому что молча удалить её нельзя.
+      // An ordinary update stays one-step; the question appears only on an attempt to take
+      // the name of another task, because it cannot be silently deleted.
       setPersistenceModal({ kind: 'save', request });
     } else if (result.kind === 'error') {
       dispatch({ type: 'set-message', message: result.message });
@@ -3467,12 +3483,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
   const addDeviceToAccount = async (source: DocumentEnvelope): Promise<void> => {
     try {
-      const saved = await copyEnvelopeToAccount(source, repository, sceneDisplayTitle(source.payload.scene));
+      const saved = await copyEnvelopeToAccount(source, repository);
       await refreshLibrary();
       cloud.refresh();
-      dispatch({ type: 'set-message', message: `Задача «${saved.title}» добавлена в аккаунт; оригинал остался на устройстве` });
+      dispatch({ type: 'set-message', message: tr("Задача «{{0}}» добавлена в аккаунт; оригинал остался на устройстве", [saved.title]) });
     } catch (error) {
-      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось добавить задачу в аккаунт' });
+      dispatch({ type: 'set-message', message: error instanceof Error ? error.message : tr("Не удалось добавить задачу в аккаунт") });
     }
   };
 
@@ -3486,12 +3502,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     } while (cursor);
     const draft = await repository.getDraft();
     const archive: DocumentArchive = { format: 'stereometry-archive', version: 1, exportedAt: new Date().toISOString(), draft, scenes: all };
-    downloadJson(archive, 'сцены');
+    downloadJson(archive, tr("сцены"));
   };
 
   /**
-   * «Новая задача» — заготовка остаётся, всё построенное на ней уходит. Спрашиваем,
-   * только если есть что терять: на чистой сцене нажатие проходит молча.
+   * «Новая задача» (New task) — the blank stays, everything built on it goes. We ask only if
+   * there is something to lose: on a clean scene the press passes silently.
    */
   const startNewTask = (): void => {
     const fresh = reducer(state, { type: 'reset-figure' });
@@ -3596,7 +3612,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const nameCollectedObject = (selection: SceneObjectSelection): boolean => {
     if (!collecting) return false;
     if (selectedObjects.some((candidate) => sameSelection(candidate, selection))) {
-      dispatch({ type: 'set-message', message: 'Этот объект уже назван — укажите другой' });
+      dispatch({ type: 'set-message', message: tr("Этот объект уже назван — укажите другой") });
       return false;
     }
     if (!acceptsOperand(collecting.request, selection)) {
@@ -3620,7 +3636,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    */
   const runReadyAction = (ready: ObjectAction): void => {
     if (ready.disabled) {
-      dispatch({ type: 'set-message', message: ready.hint ?? 'Это построение здесь невозможно' });
+      dispatch({ type: 'set-message', message: ready.hint ?? tr("Это построение здесь невозможно") });
       return;
     }
     if (ready.effect.kind === 'select') {
@@ -3643,7 +3659,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (!collecting || collecting.request.atLeast === undefined) return;
     if (selectedObjects.length < collecting.request.atLeast || collecting.action.effect.kind === 'collect') return;
     if (collecting.action.disabled) {
-      dispatch({ type: 'set-message', message: collecting.action.hint ?? 'Это построение здесь невозможно' });
+      dispatch({ type: 'set-message', message: collecting.action.hint ?? tr("Это построение здесь невозможно") });
       return;
     }
     setCollectingActionId(null);
@@ -3651,7 +3667,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   };
   const clearSelectionOnMiss = (): void => {
     if (collecting) {
-      dispatch({ type: 'set-message', message: `Объект не выбран. ${collecting.request.prompt}` });
+      dispatch({ type: 'set-message', message: tr("Объект не выбран. {{0}}", [collecting.request.prompt]) });
       return;
     }
     selectObject(null);
@@ -3761,26 +3777,28 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }
   };
   /**
-   * Escape — одна лестница выхода, ступенька за нажатие.
+   * Escape is one ladder of exit, one rung per press.
    *
-   * Сначала закрывается открытое меню объекта, потом отменяется начатое: выбор ссылки
-   * для условия, потом недоведённый отрезок.
-   * Когда отменять нечего, нажатие возвращает рабочее место в исходное положение —
-   * инструмент «Выбрать», снятое выделение и обзор в левой колонке. Прежде Escape умел
-   * только первую половину, и выйти из режима построения без мыши было нельзя.
+   * First an open object menu is closed, then what has been started is cancelled: the choice of
+   * a reference for the statement, then an unfinished segment.
+   * When there is nothing to cancel, the press returns the workspace to its initial position —
+   * the «Выбрать» (Select) tool, the selection cleared and the overview in the left column.
+   * Earlier Escape could do only the first half, and it was impossible to leave construction
+   * mode without a mouse.
    *
-   * Ожидание данных задачи — тоже ступенька: слот включается явным действием (выбор типа
-   * задачи или щелчок по слоту), и Escape делает то же, что видимая кнопка «Остановить
-   * выбор». Перенос точки Escape отменяет внутри сцены: жест живёт там, и знать о нём
-   * наружу незачем — важно лишь не перескочить через него.
+   * Waiting for task data is also a rung: the slot is switched on by an explicit action (the
+   * choice of a task type or a click on the slot), and Escape does the same as the visible
+   * «Остановить выбор» (Stop choosing) button. A point transfer is cancelled by Escape inside
+   * the scene: the gesture lives there, and there is no need to know about it outside — what
+   * matters is only not to jump over it.
    */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!activeRef.current) return;
       if (sceneNotes.editing) return;
       if (event.key !== 'Escape') return;
-      // Открытое меню — верхний слой, и уходит первым. Клавиши возвращаются чертежу:
-      // иначе следующее нажатие уходит в никуда, а меню открывалось без мыши.
+      // An open menu is the top layer and goes first. The keys go back to the drawing:
+      // otherwise the next press goes nowhere, and the menu was opened without a mouse.
       if (contextMenu) {
         setContextMenu(null);
         if (contextMenu.source === 'scene') sceneController.current?.focusCanvas();
@@ -3811,15 +3829,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         dispatch({ type: 'cancel-sketch-angle' });
         return;
       }
-      // Идущий перенос точки — тоже ступенька, и отменяет его сама сцена: жест живёт
-      // там. Здесь важно не перескочить через него к выходу из режима.
+      // A point transfer in progress is also a rung, and the scene itself cancels it: the
+      // gesture lives there. What matters here is not to jump over it to leaving the mode.
       if (sceneReport.dragging || state.dragging) return;
       if (state.activeSlot !== null) {
         dispatch({ type: 'set-active-slot', key: null });
         return;
       }
-      // В поле ввода Escape принадлежит полю: менять инструмент под руками у того,
-      // кто набирает координату, площадка не станет.
+      // In an input field Escape belongs to the field: the platform will not change the tool
+      // under the hands of someone typing a coordinate.
       if (isTyping(event.target)) return;
       if (sketchSelections.length > 0) {
         setSketchSelections([]);
@@ -3944,9 +3962,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       );
       if (tool >= 0) {
         const mode = toolOrder[tool];
-        // Presentation disables the building tools but not looking around: «Выбрать» and
-        // «Обзор» create nothing, and the rail keeps exactly those two there — with
-        // «Перенести точку» while the answer is followed — and the keys have to agree with it.
+        // Presentation disables the building tools but not looking around: “Select” and
+        // “Pan” create nothing, and the rail keeps exactly those two there — with
+        // “Move point” while the answer is followed — and the keys have to agree with it.
         if (presentationMode && !presentationKeeps(mode, state.exploring)) return;
         if (mode === 'move' && moveDisabled) return;
         event.preventDefault();
@@ -3967,10 +3985,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     if (practice) return;
     presentationPreviousMode.current = state.mode;
     dispatch({ type: 'set-mode', mode: 'select' });
-    // Ожидание данных задачи — такой же захват экрана, как вставка ссылки в условие, и
-    // уходит вместе с ней. Оставленное включённым, оно ждёт щелчка, которого в показе не
-    // будет: выбор объектов здесь очищается, а строка состояния звала бы класс указать
-    // точку или круглое тело на чертеже, где щелчок не выбирает ничего.
+    // Waiting for task data is the same screen capture as pasting a reference into the
+    // statement, and goes away with it. Left on, it waits for a click that will not come in a
+    // presentation: the object selection is cleared here, while the status line would call on
+    // the class to point at a point or a round body on a drawing where a click selects nothing.
     dispatch({ type: 'set-active-slot', key: null });
     setPresentationMode(true);
     setSelectedObjects([]);
@@ -4022,20 +4040,20 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     dispatch({ type: 'set-flags', flags });
   };
   if (!hydrated) {
-    return <div className="app"><p role="status">Открываем ваши задачи…</p></div>;
+    return <div className="app"><p role="status">{tr("Открываем ваши задачи…")}</p></div>;
   }
-  // Две независимые вещи: что сохранено и докуда доехало. Решение — в чистой функции.
+  // Two independent things: what is saved and how far it has got. The decision is in a pure function.
   const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision, documentId: state.documentId, revision: state.revision, namedRevision });
   const onlineShareAvailable = canPublishOnline(cloud.publishShare !== null, cloud.online);
   const onlineShareUnavailableReason = onlineShareAvailable
     ? null
     : !cloud.available
-      ? 'в этой сборке нет облака; нужна веб-версия с входом в аккаунт'
+      ? tr("в этой сборке нет облака; нужна веб-версия с входом в аккаунт")
       : auth.status !== 'signed-in'
-        ? 'войдите в аккаунт'
+        ? tr("войдите в аккаунт")
         : !cloud.online
-          ? 'нет сети'
-          : 'публикация снимков сейчас недоступна';
+          ? tr("нет сети")
+          : tr("публикация снимков сейчас недоступна");
   const shareStatus = incomingShareState.kind === 'idle' || incomingShareState.kind === 'ready'
     ? null
     : incomingShareState;
@@ -4046,7 +4064,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     && !meaningfulWork();
   const startPractice = () => {
     dismissWelcome(); setHelpOpen(false); setPersistenceModal(null);
-    onStartPractice?.(sceneDisplayTitle(state.scene), meaningfulWork());
+    onStartPractice?.(documentDisplayTitle(state), meaningfulWork());
   };
   const helpWelcome = showHelpWelcome ? <HelpWelcome onOpen={startPractice}
     onDismiss={() => { dismissWelcome(); requestAnimationFrame(() => helpReturnRef.current?.focus()); }} /> : null;
@@ -4058,7 +4076,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           ref={contextMenuRef}
           className="scene-context-menu"
           role="menu"
-          aria-label="Действия с объектом"
+          aria-label={tr("Действия с объектом")}
           aria-describedby="scene-context-menu-title"
           style={{ left: menuPlacement?.left ?? contextMenu.x, top: menuPlacement?.top ?? contextMenu.y }}
           onPointerDown={(event) => event.stopPropagation()}
@@ -4082,7 +4100,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               not look alike. The name is the one the inspector and the catalogue use. */}
           <p className="scene-context-menu__title" id="scene-context-menu-title">
             {contextMenu.selection
-              ? describeSelection(state.scene, geometry.faces, contextMenu.selection) ?? 'Объект'
+              ? describeSelection(state.scene, geometry.faces, contextMenu.selection) ?? tr("Объект")
               : sceneMenuTitle(contextMenu.source)}
           </p>
           {(contextMenu.selection
@@ -4125,11 +4143,24 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           ))}
         </div>
       ) : null}
+      {pendingLanguage ? (
+        <ConfirmModal
+          title={tr('Сменить язык интерфейса?')}
+          undoable={false}
+          consequence={tr('Задача откроется на выбранном языке. Временные пометки и открытые шаги решения сбросятся.')}
+          confirmLabel={tr('Сменить язык')}
+          onConfirm={() => {
+            if (workStored || (hydrated && !meaningfulWork())) changeLocale(pendingLanguage);
+            setPendingLanguage(null);
+          }}
+          onClose={() => setPendingLanguage(null)}
+        />
+      ) : null}
       {actionConfirm ? (
         <ConfirmModal
           title={actionConfirm.confirm?.title ?? ''}
           consequence={actionConfirm.confirm?.consequence ?? ''}
-          confirmLabel={actionConfirm.confirm?.confirmLabel ?? 'Удалить'}
+          confirmLabel={actionConfirm.confirm?.confirmLabel ?? tr("Удалить")}
           onConfirm={() => runObjectAction(
             actionConfirm.effect,
             dispatch,
@@ -4167,7 +4198,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             } else if (pendingDocument.kind === 'share') {
               void acceptIncomingShare(
                 pendingDocument.document,
-                pendingDocument.incomingTitle ?? sceneDisplayTitle(pendingDocument.document.scene),
+                pendingDocument.incomingTitle ?? documentDisplayTitle(pendingDocument.document),
                 true,
               );
             }
@@ -4194,7 +4225,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               await refreshLibrary();
               cloud.refresh();
             }).catch((error: unknown) => {
-              dispatch({ type: 'set-message', message: error instanceof Error ? error.message : 'Не удалось удалить сцену' });
+              dispatch({ type: 'set-message', message: error instanceof Error ? error.message : tr("Не удалось удалить сцену") });
             });
           }}
           onClose={() => setPersistenceModal({ kind: 'scenes' })}
@@ -4212,7 +4243,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       ) : null}
       {persistenceModal?.kind === 'export' ? (
         <ExportModal
-          onCurrent={() => downloadJson(toDocumentState(state), sceneDisplayTitle(state.scene))}
+          onCurrent={() => downloadJson(toDocumentState(state), documentDisplayTitle(state))}
           onAll={() => void exportArchive()}
           onClose={() => setPersistenceModal(null)}
         />
@@ -4229,13 +4260,13 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           onOpen={() => requestPublication(publicationPreview.detail!)} onClose={closePublicationPreview}
         />
       ) : (
-        <Modal title="Задача из задачника" onClose={closePublicationPreview}>
-          <p role={publicationPreview.error ? 'alert' : 'status'}>{publicationPreview.error ?? 'Загружаем публикацию…'}</p>
-          {!publicationPreview.loading && catalog ? <Button onClick={() => void openPublicationPreview(publicationPreview.id)}>Повторить</Button> : null}
+        <Modal title={tr("Задача из задачника")} onClose={closePublicationPreview}>
+          <p role={publicationPreview.error ? 'alert' : 'status'}>{publicationPreview.error ?? tr("Загружаем публикацию…")}</p>
+          {!publicationPreview.loading && catalog ? <Button onClick={() => void openPublicationPreview(publicationPreview.id)}>{tr("Повторить")}</Button> : null}
         </Modal>
       ) : null}
-      {replacementBusy ? <Modal title="Открываем сцену" onClose={() => undefined} dismissible={false}>
-        <p role="status">Сохраняем текущую работу и открываем выбранную сцену…</p>
+      {replacementBusy ? <Modal title={tr("Открываем сцену")} onClose={() => undefined} dismissible={false}>
+        <p role="status">{tr("Сохраняем текущую работу и открываем выбранную сцену…")}</p>
       </Modal> : null}
       {persistenceModal?.kind === 'publish' && catalog ? (
         <PublishCatalogModal document={persistenceModal.document} catalog={catalog}
@@ -4244,22 +4275,22 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       ) : null}
       {persistenceModal?.kind === 'share' ? (
         <ShareModal
-          title={sceneDisplayTitle(state.scene)}
+          title={documentDisplayTitle(state)}
           onlineAvailable={onlineShareAvailable}
           onlineUnavailableReason={onlineShareUnavailableReason}
           onCreate={createShareLink}
-          onExport={() => downloadJson(toDocumentState(state), sceneDisplayTitle(state.scene))}
+          onExport={() => downloadJson(toDocumentState(state), documentDisplayTitle(state))}
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
-      {/* Ссылка из письма о восстановлении: окно открывается само, без единого нажатия. */}
+      {/* The link from the recovery email: the window opens by itself, with no press at all. */}
       {resetToken ? (
         <PasswordResetModal
           token={resetToken}
           onClose={() => {
             setResetToken(null);
-            // Токен уходит из адреса: он одноразовый, и оставлять его в истории браузера
-            // и в закладках незачем.
+            // The token leaves the address: it is one-time, and there is no need to leave it
+            // in the browser history and in bookmarks.
             history.replaceState(null, '', `${location.pathname}${location.search}`);
           }}
         />
@@ -4288,14 +4319,14 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         {/* The lesson ends in the collection, and the button it teaches is the button the
             teacher will look for afterwards: same icon, same size, same first place in the
             bar. The window opens on the taskbook, ready to be browsed. */}
-        <Button practiceTarget="library" onClick={() => { setTasksView(initialTasksView(false)); setPersistenceModal({ kind: 'scenes' }); }}><Icon kind="library" />Библиотека</Button>
-        <div className="practice-topbar__identity"><strong>Учебный пример</strong><span>Хранится до перезагрузки страницы</span></div>
-        <Button buttonRef={helpReturnRef} onClick={() => setHelpOpen(true)}>Справка</Button>
-        <Button onClick={practice.onReturn}>Вернуться к работе</Button>
+        <Button practiceTarget="library" onClick={() => { setTasksView(initialTasksView(false)); setPersistenceModal({ kind: 'scenes' }); }}><Icon kind="library" />{tr("Библиотека")}</Button>
+        <div className="practice-topbar__identity"><strong>{tr("Учебный пример")}</strong><span>{tr("Хранится до перезагрузки страницы")}</span></div>
+        <Button buttonRef={helpReturnRef} onClick={() => setHelpOpen(true)}>{tr("Справка")}</Button>
+        <Button onClick={practice.onReturn}>{tr("Вернуться к работе")}</Button>
       </header> : <Topbar
         appTitle={`${APP_NAME} — ${APP_TAGLINE}`}
         title={state.scene.title}
-        placeholder={sceneDisplayTitle(state.scene)}
+        placeholder={documentDisplayTitle(state)}
         documentId={state.documentId}
         revision={state.revision}
         stage={saveStatus}
@@ -4310,13 +4341,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         onPresentation={enterPresentation} onHelp={() => setHelpOpen(true)} helpReturnRef={helpReturnRef}
         onAccount={() => setPersistenceModal({ kind: 'account' })}
         onExport={() => setPersistenceModal({ kind: 'export' })} onRetry={cloud.refresh}
+        languageEnabled={workStored || (hydrated && !meaningfulWork())}
+        onLanguageChange={locale => {
+          // Reloading is destructive only when the teacher has temporary annotations.
+          if ([sceneNotes.history.present, ...sceneNotes.history.past, ...sceneNotes.history.future].some(items => items.length)) setPendingLanguage(locale);
+          else changeLocale(locale);
+        }}
       />}
-      {practice?.originalUnavailable ? <div className="practice-storage" role="status">Ваша обычная работа не сохранена: хранилище недоступно. Перезагрузка может удалить изменения. Вернитесь к работе и экспортируйте файл через «Поделиться».</div> : null}
+      {practice?.originalUnavailable ? <div className="practice-storage" role="status">{tr("Ваша обычная работа не сохранена: хранилище недоступно. Перезагрузка может удалить изменения. Вернитесь к работе и экспортируйте файл через «Поделиться».")}</div> : null}
       </div>
       {publicationSource?.documentId === state.documentId ? (
-        <div className="catalog-source" role="status">
-          Открыта копия задачи «{publicationSource.detail.title}». Автор: {publicationSource.detail.authorName ?? 'не указан'}.
-          <Button variant="ghost" onClick={() => void openPublicationPreview(publicationSource.detail.publicationId)}>Публикация и обсуждение</Button>
+        <div className="catalog-source" role="status">{tr("Открыта копия задачи «")}{publicationSource.detail.title}{tr("». Автор: ")}{publicationSource.detail.authorName ?? tr("не указан")}.
+          <Button variant="ghost" onClick={() => void openPublicationPreview(publicationSource.detail.publicationId)}>{tr("Публикация и обсуждение")}</Button>
         </div>
       ) : null}
 
@@ -4332,28 +4368,22 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       ) : null}
       {incompatibleDraft ? (
         <div className="storage-warning storage-warning--actions" role="status" aria-live="polite">
-          <span className="storage-warning__text">
-            Черновик записан более новой версией площадки и здесь не открывается. Он отложен — заберите
-            его файлом. Позже он ждёт в «Библиотеке» → «Восстановление».
-          </span>
+          <span className="storage-warning__text">{tr("Черновик записан более новой версией площадки и здесь не открывается. Он отложен — заберите его файлом. Позже он ждёт в «Библиотеке» → «Восстановление».")}</span>
           <span className="storage-warning__actions">
-            <Button onClick={() => downloadJson(incompatibleDraft.payload, unreadableDraftTitle(incompatibleDraft))}>Выгрузить файл</Button>
-            <Button variant="ghost" onClick={() => setIncompatibleDraft(null)}>Скрыть</Button>
+            <Button onClick={() => downloadJson(incompatibleDraft.payload, unreadableDraftTitle(incompatibleDraft))}>{tr("Выгрузить файл")}</Button>
+            <Button variant="ghost" onClick={() => setIncompatibleDraft(null)}>{tr("Скрыть")}</Button>
           </span>
         </div>
       ) : null}
       {cleanStartBoard === state.documentId ? (
         <div className="storage-warning storage-warning--actions storage-warning--note" role="status" aria-live="polite">
-          <span className="storage-warning__text">
-            Доска открыта чистой. Прежняя работа сохранена в «Библиотека» → «Сохранённые сцены» →
-            «Восстановление», оттуда её можно открыть.
-          </span>
+          <span className="storage-warning__text">{tr("Доска открыта чистой. Прежняя работа сохранена в «Библиотека» → «Сохранённые сцены» → «Восстановление», оттуда её можно открыть.")}</span>
           <span className="storage-warning__actions">
             <Button onClick={() => {
               setTasksView({ ...initialTasksView(true), mine: 'recovery' });
               setPersistenceModal({ kind: 'scenes' });
-            }}>Открыть «Восстановление»</Button>
-            <Button variant="ghost" onClick={() => setCleanStartBoard(null)}>Скрыть</Button>
+            }}>{tr("Открыть «Восстановление»")}</Button>
+            <Button variant="ghost" onClick={() => setCleanStartBoard(null)}>{tr("Скрыть")}</Button>
           </span>
         </div>
       ) : null}
@@ -4362,9 +4392,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         storageUnavailable={saveStatus === 'unavailable'}
       /> : null}
       {quotaWarning ? (
-        <div className="storage-warning" role="status" aria-live="polite">
-          Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.
-        </div>
+        <div className="storage-warning" role="status" aria-live="polite">{tr("Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.")}</div>
       ) : null}
 
       <main
@@ -4379,10 +4407,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         ].join(' ')}
         style={taskPanelWidth.style}
       >
-        {/* На узком экране колонки становятся выдвижными, и открывает их эта лента.
-            На широком её нет: там колонки стоят рядом, а сворачивает их «‹». */}
+        {/* On a narrow screen the columns become slide-out ones, and this strip opens them.
+            On a wide one it is absent: there the columns stand side by side, and «‹» collapses them. */}
         <div className="workspace__tabs">
-          <span className="workspace__tabs-label">Панели</span>
+          <span className="workspace__tabs-label">{tr("Панели")}</span>
           <Button
             buttonRef={leftToggleRef}
             active={leftOpen}
@@ -4390,9 +4418,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             onClick={toggleLeftPanel}
             ariaExpanded={leftOpen}
             ariaControls="column-figure"
-          >
-            Построение
-          </Button>
+          >{tr("Построение")}</Button>
           {!practice ? <Button
             buttonRef={rightToggleRef}
             active={rightOpen}
@@ -4400,20 +4426,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             onClick={toggleRightPanel}
             ariaExpanded={rightOpen}
             ariaControls="column-task"
-          >
-            Задача и решение
-          </Button> : null}
+          >{tr("Задача и решение")}</Button> : null}
           {presentationMode && !practice ? <Button
             active={razborShown}
             disabled={Boolean(sketchRelationPick) || solution === null}
             onClick={toggleRazbor}
-            title={solution === null ? 'Сначала решите задачу' : 'Чертёж слева, текущий шаг справа крупно'}
-          >
-            Разбор
-          </Button> : null}
+            title={solution === null ? tr("Сначала решите задачу") : tr("Чертёж слева, текущий шаг справа крупно")}
+          >{tr("Разбор")}</Button> : null}
           {presentationMode ? (
             <span className="workspace__presentation-exit">
-              <Button onClick={leavePresentation}>Завершить показ</Button>
+              <Button onClick={leavePresentation}>{tr("Завершить показ")}</Button>
             </span>
           ) : null}
         </div>
@@ -4427,26 +4449,26 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               <Segmented
                 value={state.sketchFocus}
                 onChange={(focus) => dispatch({ type: 'set-sketch-focus', focus })}
-                ariaLabel="Какую панель показывать слева"
+                ariaLabel={tr("Какую панель показывать слева")}
                 options={[
-                  // Выключен во время выбора плоскости для линии: та кнопка «Готово» и
-                  // список щелчков живут в инспекторе наброска, и уводить колонку от
-                  // фигуры середина этого выбора оставила бы его без интерфейса.
-                  { value: 'sketch', label: 'Набросок', disabled: Boolean(sketchRelationPick) },
-                  { value: 'figure', label: 'Построение', disabled: Boolean(sketchRelationPick) },
+                  // Disabled while a plane is being chosen for a line: that «Готово» (Done) button and
+                  // the list of clicks live in the sketch inspector, and taking the column away from
+                  // the figure in the middle of this choice would leave it without an interface.
+                  { value: 'sketch', label: tr("Набросок"), disabled: Boolean(sketchRelationPick) },
+                  { value: 'figure', label: tr("Построение"), disabled: Boolean(sketchRelationPick) },
                 ]}
               />
             ) : (
-              <span>{focusView === 'sketch' ? 'Набросок' : 'Построение'}</span>
+              <span>{focusView === 'sketch' ? tr("Набросок") : tr("Построение")}</span>
             )}
             <button
               type="button"
               className="column__collapse hit-target"
               onClick={() => { setDrawerOpenedByPress(false); setLeftOpen(false); }}
-              aria-label={focusView === 'sketch' ? 'Скрыть колонку «Набросок»' : 'Скрыть колонку «Построение»'}
+              aria-label={focusView === 'sketch' ? tr("Скрыть колонку «Набросок»") : tr("Скрыть колонку «Построение»")}
             >
               <span aria-hidden="true">‹</span>
-              <span className="column__collapse-label">Скрыть</span>
+              <span className="column__collapse-label">{tr("Скрыть")}</span>
             </button>
           </div>
           <div className="column__scroll">
@@ -4504,65 +4526,64 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           type="button"
           className="column-stub column-stub--left hit-target"
           onClick={() => { setDrawerOpenedByPress(false); setLeftOpen(true); }}
-          title={focusView === 'sketch' ? 'Показать колонку «Набросок»' : 'Показать колонку «Построение»'}
+          title={focusView === 'sketch' ? tr("Показать колонку «Набросок»") : tr("Показать колонку «Построение»")}
         >
-          {focusView === 'sketch' ? 'Набросок' : 'Построение'} ›
+          {focusView === 'sketch' ? tr("Набросок") : tr("Построение")} ›
         </button>
 
         <section className="column column--center">
           {/*
-            Одна полоса на два вопроса о показе: что за чертёж перед нами и с какой
-            стороны на него смотреть. Оба относятся к центру целиком, поэтому стоят
-            вместе, а не расползаются по колонке и по верхней панели.
+            One strip for two questions about the presentation: which drawing is in front of us and
+            from which side to look at it. Both concern the centre as a whole, so they stand
+            together instead of being scattered over the column and the top panel.
           */}
-          {/* Выбранная вкладка сливается с тем, что нарисовано прямо под ней, а под
-              полосой стоит либо объёмная сцена, либо белый плоский чертёж — отсюда
-              и модификатор. Первой в центре всегда идёт сцена, если она вообще
-              на экране, поэтому условие — ровно `withFigure`. */}
+          {/* The selected tab merges with what is drawn right under it, and under the strip
+              there is either a volumetric scene or a white flat drawing — hence the modifier.
+              The scene always comes first in the centre, if it is on screen at all, so the
+              condition is exactly `withFigure`. */}
           <div className={`center-tabs${withFigure ? ' center-tabs--over-scene' : ''}`}>
             <div className="center-tabs__views">
               <Segmented
                 value={state.centerView}
                 onChange={(view) => dispatch({ type: 'set-center-view', view })}
-                ariaLabel="Какой чертёж показывать"
+                ariaLabel={tr("Какой чертёж показывать")}
                 options={[
                   {
                     value: 'figure',
-                    label: 'Фигура',
-                    title: 'Только объёмный чертёж',
+                    label: tr("Фигура"),
+                    title: tr("Только объёмный чертёж"),
                     icon: CENTER_VIEW_ICONS.figure,
                   },
                   {
                     value: 'net',
-                    label: 'Развёртка',
-                    title: 'Плоская развёртка многогранника',
+                    label: tr("Развёртка"),
+                    title: tr("Плоская развёртка многогранника"),
                     icon: CENTER_VIEW_ICONS.net,
                   },
                   {
                     value: 'projection',
-                    label: 'Проекция',
-                    title: 'Выносной чертёж: вид на выбранную грань или из выбранной вершины',
+                    label: tr("Проекция"),
+                    title: tr("Выносной чертёж: вид на выбранную грань или из выбранной вершины"),
                     icon: CENTER_VIEW_ICONS.projection,
                   },
                   {
                     value: 'sketch',
-                    label: 'Набросок',
-                    title: 'Условный чертёж по образцу учебника — не точная геометрия',
+                    label: tr("Набросок"),
+                    title: tr("Условный чертёж по образцу учебника — не точная геометрия"),
                     icon: CENTER_VIEW_ICONS.sketch,
                   },
                 ]}
               />
             </div>
 
-            {/* Рядом с самой фигурой ставить нечего — при ней переключателя нет. У наброска
-                он есть, но только когда фигура в документе действительно есть: см.
-                `pairAvailable` выше. */}
+            {/* There is nothing to put beside the figure itself — it has no switch. A sketch has
+                one, but only when the document really has a figure: see `pairAvailable` above. */}
             {state.centerView === 'figure' || !pairAvailable ? null : (
               <Switch
                 checked={state.withFigure}
                 onChange={(value) => dispatch({ type: 'set-with-figure', value })}
-                label="фигура рядом"
-                title="Показывать объёмную фигуру рядом с плоским чертежом"
+                label={tr("фигура рядом")}
+                title={tr("Показывать объёмную фигуру рядом с плоским чертежом")}
               />
             )}
 
@@ -4571,7 +4592,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 words boxed together at the right edge already read as one group, and the
                 aria-label names it for a screen reader. */}
             {withFigure ? (
-              <div className="center-tabs__camera" role="group" aria-label="Вид камеры">
+              <div className="center-tabs__camera" role="group" aria-label={tr("Вид камеры")}>
                 <div className="center-tabs__camera-buttons">
                   {STANDARD_VIEWS.map((view) => (
                     <Button
@@ -4592,14 +4613,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     size="sm"
                     variant="ghost"
                     onClick={() => sceneController.current?.fitView()}
-                    title="Показать фигуру целиком"
-                  >
-                    вписать
-                  </Button>
+                    title={tr("Показать фигуру целиком")}
+                  >{tr("вписать")}</Button>
                 </div>
                 <select
                   className="center-tabs__camera-select"
-                  aria-label="Вид камеры"
+                  aria-label={tr("Вид камеры")}
                   value=""
                   onChange={(event) => {
                     const command = event.currentTarget.value;
@@ -4610,19 +4629,19 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     }
                   }}
                 >
-                  <option value="" disabled>Вид камеры…</option>
+                  <option value="" disabled>{tr("Вид камеры…")}</option>
                   {STANDARD_VIEWS.map((view) => (
                     <option key={view.value} value={view.value}>{view.label}</option>
                   ))}
-                  <option value="fit">вписать</option>
+                  <option value="fit">{tr("вписать")}</option>
                 </select>
               </div>
             ) : null}
           </div>
 
           <div className="center-body">
-            {/* Инструмент один на оба чертежа: на развёртке точки ставят теми же
-                режимами, что и на фигуре. */}
+            {/* The tool is one for both drawings: on the net points are placed by the same modes
+                as on the figure. */}
             <ToolRail
               view={focusView}
               mode={state.mode}
@@ -4645,8 +4664,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               shows the step in full. */}
           {stepRemoteShown && solution && !sceneNotes.editing ? <StepCaption state={state} solution={solution} /> : null}
           <div className={`center-views center-views--${layout}`}>
-            {/* Виден только когда центру не хватает ширины на два чертежа сразу. */}
-            <p className="center-views__note">Фигура рядом не помещается — она вернётся на широком экране.</p>
+            {/* Visible only when the centre lacks the width for two drawings at once. */}
+            <p className="center-views__note">{tr("Фигура рядом не помещается — она вернётся на широком экране.")}</p>
             {withFigure ? (
               <ScenePanel
                   active={active}
@@ -4775,7 +4794,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     const geometry = bodies.find((body) => body.id === id)?.geometry;
                     const def = geometry ? bodyClickToPointDef(id, geometry, hit.at, undefined, { snap: state.faceSnap }) : null;
                     if (def) dispatch({ type: 'pick-body-surface', def, at: hit.at });
-                    else dispatch({ type: 'set-message', message: 'Точку на этой поверхности нельзя задать точно' });
+                    else dispatch({ type: 'set-message', message: tr("Точку на этой поверхности нельзя задать точно") });
                   }
                 }}
                 /*
@@ -4964,10 +4983,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             </div>
 
               {/*
-                Единственная полоса, которой досталось постоянное место под чертежом:
-                она отвечает на вопрос «что от меня сейчас хотят» и меняется поминутно.
-                Высота у неё фиксированная — иначе длинное предупреждение, пришедшее
-                посреди перетаскивания, сдвинуло бы холст, и точка уехала бы из-под пальца.
+                The only strip that has been given a permanent place under the drawing: it answers
+                the question «what is wanted from me now» and changes by the minute.
+                Its height is fixed — otherwise a long warning that arrives in the middle of a
+                drag would shift the canvas, and the point would slip from under the finger.
               */}
               <div className="center-status">
                 {captureRequest && !practice ? (
@@ -4979,9 +4998,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     {captureRequest.progress ? <span className="capture-bar__progress">{captureRequest.progress}</span> : null}
                     {collectingActionId && collecting?.request.atLeast !== undefined
                       && selectedObjects.length >= collecting.request.atLeast ? (
-                      <Button size="sm" variant="primary" onClick={finishCollecting}>
-                        Готово
-                      </Button>
+                      <Button size="sm" variant="primary" onClick={finishCollecting}>{tr("Готово")}</Button>
                     ) : null}
                     <Button
                       size="sm"
@@ -4994,12 +5011,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                           dispatch({ type: 'set-active-slot', key: null });
                         }
                       }}
-                    >
-                      Остановить выбор
-                    </Button>
+                    >{tr("Остановить выбор")}</Button>
                   </span>
                 ) : (
-                <span className="center-status__text" tabIndex={0} aria-label="Подсказка для чертежа">
+                <span className="center-status__text" tabIndex={0} aria-label={tr("Подсказка для чертежа")}>
                 {removalNotice ? (
                   <span
                     data-testid="removal-notice"
@@ -5007,21 +5022,21 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     aria-live="polite"
                     aria-atomic="true"
                   >
-                    {sceneStatus(removalNotice.label ?? 'Удалено', removalNotice.text, 'action')}
-                    <span className="sr-only">Доступно действие «Отменить».</span>
+                    {sceneStatus(removalNotice.label ?? tr("Удалено"), removalNotice.text, 'action')}
+                    <span className="sr-only">{tr("Доступно действие «Отменить».")}</span>
                   </span>
                 ) : sceneReport.unfolded ? (
-                  sceneStatus('Развёртка', 'Точки не ставятся; любой режим работы сложит фигуру обратно', 'action')
+                  sceneStatus(tr("Развёртка"), tr("Точки не ставятся; любой режим работы сложит фигуру обратно"), 'action')
                 ) : sceneReport.freeze === 'discontinuous' ? (
                   <span data-testid="drag-status">
-                    {sceneStatus('Перенос', 'Приостановлен: ведите медленнее или поверните сцену', 'warning')}
+                    {sceneStatus(tr("Перенос"), tr("Приостановлен: ведите медленнее или поверните сцену"), 'warning')}
                   </span>
                 ) : sceneReport.freeze === 'grazing' ? (
                   <span data-testid="drag-status">
-                    {sceneStatus('Перенос', 'Поверните сцену или смените направление: луч скользит вдоль поверхности', 'warning')}
+                    {sceneStatus(tr("Перенос"), tr("Поверните сцену или смените направление: луч скользит вдоль поверхности"), 'warning')}
                   </span>
                 ) : (
-                  practice ? sceneStatus('Знакомство', 'Учебный чертёж', 'action') : status
+                  practice ? sceneStatus(tr("Знакомство"), tr("Учебный чертёж"), 'action') : status
                 )}
                 </span>
                 )}
@@ -5046,10 +5061,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     <Button
                       size="sm"
                       onClick={() => dispatch({ type: 'undo' })}
-                      title="Отменить последнее изменение (Ctrl+Z)"
-                    >
-                      Отменить
-                    </Button>
+                      title={tr("Отменить последнее изменение (Ctrl+Z)")}
+                    >{tr("Отменить")}</Button>
                   </span>
                 ) : !presentationMode
                   && (figureBroken || (figureWarning && !figureIncomplete))
@@ -5058,10 +5071,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     <Button
                       size="sm"
                       onClick={() => dispatch({ type: 'undo' })}
-                      title="Отменить последнее изменение (Ctrl+Z)"
-                    >
-                      Вернуть как было
-                    </Button>
+                      title={tr("Отменить последнее изменение (Ctrl+Z)")}
+                    >{tr("Вернуть как было")}</Button>
                   </span>
                 ) : null}
 
@@ -5069,17 +5080,17 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                   <StepRemote state={state} solution={solution} dispatch={dispatch} />
                 ) : null}
 
-                {/* Что рисовать на чертеже, настраивают раз в урок. Постоянной полосы
-                    это не заслуживает — кнопка со списком стоит здесь же, в подсказке.
-                    Без объёмной фигуры на экране («фигура рядом» выключена) часть флагов
-                    не имеет к чему относиться — их скрываем, а не показываем всплывающими
-                    впустую: подписи, координаты и пунктир плоские чертежи используют
-                    независимо от того, стоит ли рядом сцена. */}
-                <Popover label="Оформление ▾" title="Оформление чертежа" wide closeRequested={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}>
+                {/* What to draw on the drawing is set once per lesson. A permanent strip is not
+                    deserved — the button with the list stands right here, in the hint.
+                    Without a volumetric figure on screen («фигура рядом» is off) some of the flags
+                    have nothing to refer to — they are hidden rather than shown as popups
+                    in vain: labels, coordinates and dashes are used by flat drawings
+                    regardless of whether a scene stands beside them. */}
+                <Popover label={tr("Оформление ▾")} title={tr("Оформление чертежа")} wide closeRequested={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}>
                   <div className="display-settings">
                     {withFigure ? (
                       <div className="display-settings__group">
-                        <span className="display-settings__title">Быстрый вид</span>
+                        <span className="display-settings__title">{tr("Быстрый вид")}</span>
                         <div className="display-settings__presets">
                           {DISPLAY_PRESETS.map((preset) => {
                             const active = Object.entries(preset.flags).every(
@@ -5103,18 +5114,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                     ) : null}
 
                     <div className="display-settings__group">
-                      <span className="display-settings__title">Подписи</span>
+                      <span className="display-settings__title">{tr("Подписи")}</span>
                       <Switch
                         checked={state.flags.labels}
                         onChange={(value) => dispatch({ type: 'set-flag', key: 'labels', value })}
-                        label="Названия вершин"
+                        label={tr("Названия вершин")}
                       />
                       <Switch
                         checked={state.flags.coords}
                         onChange={(value) => dispatch({ type: 'set-flag', key: 'coords', value })}
-                        label="Координаты"
+                        label={tr("Координаты")}
                         disabled={!state.flags.labels}
-                        title="Показывать координаты рядом с каждой точкой"
+                        title={tr("Показывать координаты рядом с каждой точкой")}
                       />
                       {/* A size is written at the line being spoken about, not only in the
                           column on the left: the back row does not read the column. The word
@@ -5125,23 +5136,23 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                         <Switch
                           checked={state.sceneMeasures}
                           onChange={(value) => dispatch({ type: 'set-scene-measures', value })}
-                          label="Длины и площади"
+                          label={tr("Длины и площади")}
                           disabled={!state.flags.labels}
-                          title="Подписывать длину выбранного отрезка и площадь выбранной грани прямо в сцене. Обычно это и есть ответ задачи, поэтому по умолчанию подписи выключены"
+                          title={tr("Подписывать длину выбранного отрезка и площадь выбранной грани прямо в сцене. Обычно это и есть ответ задачи, поэтому по умолчанию подписи выключены")}
                         />
                       ) : null}
 
-                      {/* Причина одна — «не видно с последней парты», — поэтому и ступень
-                          одна: она увеличивает не только буквы, но и точки, линии и
-                          стрелки, и действует на все три чертежа сразу. Настройка живёт
-                          здесь, а не включается сама при входе в показ: класс должен
-                          увидеть тот чертёж, который учитель готовил. Этот список
-                          открывается и во время показа — там, где проблему и замечают. */}
-                      <span className="display-settings__title">Размер</span>
+                      {/* There is one reason — «not visible from the back desk» — hence one
+                          step: it enlarges not only the letters but also the points, lines and
+                          arrows, and acts on all three drawings at once. The setting lives
+                          here and does not switch itself on when entering the presentation: the
+                          class must see the drawing the teacher prepared. This list is also
+                          opened during the presentation — where the problem is noticed. */}
+                      <span className="display-settings__title">{tr("Размер")}</span>
                       <Segmented
                         value={state.labelScale}
                         onChange={(scale) => dispatch({ type: 'set-label-scale', scale })}
-                        ariaLabel="Размер чертежа"
+                        ariaLabel={tr("Размер чертежа")}
                         options={LABEL_SCALES.map((value) => ({
                           value,
                           label: LABEL_SCALE_LABELS[value],
@@ -5152,61 +5163,56 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
                     {withFigure ? (
                       <div className="display-settings__group">
-                        <span className="display-settings__title">Изображение фигуры</span>
+                        <span className="display-settings__title">{tr("Изображение фигуры")}</span>
                         <Switch
                           checked={state.projection === 'parallel'}
                           onChange={(value) =>
                             dispatch({ type: 'set-projection', projection: value ? 'parallel' : 'perspective' })}
-                          label="Параллельная проекция"
-                          title="Как в учебнике: параллельные прямые изображаются параллельными, середины отрезков — серединами. Выключено — перспектива, как видит глаз"
+                          label={tr("Параллельная проекция")}
+                          title={tr("Как в учебнике: параллельные прямые изображаются параллельными, середины отрезков — серединами. Выключено — перспектива, как видит глаз")}
                         />
-                        <p className="hint hint--tight">
-                          Параллельные рёбра остаются параллельными, как на рисунке в учебнике.
-                        </p>
+                        <p className="hint hint--tight">{tr("Параллельные рёбра остаются параллельными, как на рисунке в учебнике.")}</p>
                       </div>
                     ) : null}
 
                     <div className="display-settings__group">
-                      <span className="display-settings__title">Геометрия</span>
+                      <span className="display-settings__title">{tr("Геометрия")}</span>
                       <Switch
                         checked={state.flags.dashed}
                         onChange={(value) => dispatch({ type: 'set-flag', key: 'dashed', value })}
-                        label="Невидимые — пунктиром"
+                        label={tr("Невидимые — пунктиром")}
                         disabled={!geometry.analysis.capabilities.visibility}
                         title={
                           geometry.analysis.capabilities.visibility
-                            ? 'Невидимые рёбра и отрезки — штриховой линией, как на чертеже'
-                            : 'Пунктир доступен только для проверенной выпуклой фигуры'
+                            ? tr("Невидимые рёбра и отрезки — штриховой линией, как на чертеже")
+                            : tr("Пунктир доступен только для проверенной выпуклой фигуры")
                         }
                       />
-                      {/* Заливка есть у грани и у круглого тела, и означает она одно —
-                          что тело непрозрачно. Поэтому переключатель один и показан
-                          всегда: он действует и в сцене, и на выносном чертеже, даже
-                          когда многогранника в задаче нет вовсе. */}
+                      {/* A fill belongs to a face and to a round body, and means one thing —
+                          that the body is opaque. So the switch is one and is always shown:
+                          it acts both in the scene and on the offset drawing, even when
+                          the task has no polyhedron at all. */}
                       <Switch
                         checked={state.flags.faces}
                         onChange={(value) => dispatch({ type: 'set-flag', key: 'faces', value })}
-                        label="Заливка поверхностей"
-                        title="Заливать грани и круглые тела: залитая поверхность непрозрачна и принимает щелчок"
+                        label={tr("Заливка поверхностей")}
+                        title={tr("Заливать грани и круглые тела: залитая поверхность непрозрачна и принимает щелчок")}
                       />
-                      <p className="hint hint--tight">
-                        Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается
-                        очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.
-                      </p>
+                      <p className="hint hint--tight">{tr("Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.")}</p>
                     </div>
 
                     {withFigure ? (
                       <div className="display-settings__group">
-                        <span className="display-settings__title">Координатная система</span>
+                        <span className="display-settings__title">{tr("Координатная система")}</span>
                         <Switch
                           checked={state.flags.axes}
                           onChange={(value) => dispatch({ type: 'set-flag', key: 'axes', value })}
-                          label="Оси"
+                          label={tr("Оси")}
                         />
                         <Switch
                           checked={state.flags.grid}
                           onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })}
-                          label="Сетка"
+                          label={tr("Сетка")}
                         />
                       </div>
                     ) : null}
@@ -5216,28 +5222,26 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                         button to the lesson screen: «Следующий шаг» simply takes two presses
                         per step, and says which one comes next. */}
                     <div className="display-settings__group">
-                      <span className="display-settings__title">Решение</span>
+                      <span className="display-settings__title">{tr("Решение")}</span>
                       <Switch
                         checked={state.stepReveal === 'question'}
                         onChange={(value) => dispatch({ type: 'set-step-reveal', value: value ? 'question' : 'full' })}
-                        label="Шаг в два касания"
+                        label={tr("Шаг в два касания")}
                       />
-                      <p className="hint hint--tight">
-                        Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.
-                      </p>
+                      <p className="hint hint--tight">{tr("Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.")}</p>
                     </div>
 
-                    {/* Тема — предпочтение устройства и учителя, а не урока (`theme.ts`): она
-                        не входит в документ и не готовится заранее, как всё выше в этом меню.
-                        Стоит последней, а не первой, чтобы не менять, какая кнопка меню
-                        получает фокус при входе с клавиатуры («keyboard activation focuses the
-                        first enabled, visible control» — `docs/architecture.md`, «Layout»). */}
+                    {/* The theme is a preference of the device and the teacher, not of the lesson
+                        (`theme.ts`): it is not part of the document and is not prepared in advance,
+                        like everything above in this menu. It stands last, not first, so as not to
+                        change which menu button gets focus on keyboard entry («keyboard activation
+                        focuses the first enabled, visible control» — `docs/architecture.md`, «Layout»). */}
                     <div className="display-settings__group">
-                      <span className="display-settings__title">Тема</span>
+                      <span className="display-settings__title">{tr("Тема")}</span>
                       <Segmented
                         value={theme}
                         onChange={onThemeChange}
-                        ariaLabel="Тема оформления"
+                        ariaLabel={tr("Тема оформления")}
                         options={THEME_OPTIONS}
                       />
                     </div>
@@ -5251,15 +5255,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           revealFigure={(open) => { if (open) setLeftOpen(true); else setFigureRoute('overview'); if (compactShell) { if (!lessonTaskColumn) setRightOpen(false); if (!open) setLeftOpen(false); } }}
           revealTask={(open) => { if (!open) return; setRightOpen(true); if (compactShell) setLeftOpen(false); }}
           onHelp={(topic) => { if (topic) helpSession.selectTopic(topic); setHelpOpen(true); }} /> : null}
-        {!practice || lessonTaskColumn ? <aside ref={rightColumnRef} className={`column column--right${practice ? '' : ' column--tabbed'}`} id="column-task" aria-label="Задача и решение" inert={!rightOpen}>
+        {!practice || lessonTaskColumn ? <aside ref={rightColumnRef} className={`column column--right${practice ? '' : ' column--tabbed'}`} id="column-task" aria-label={tr("Задача и решение")} inert={!rightOpen}>
             <div className="column__head">
-              <span>Задача и решение</span>
+              <span>{tr("Задача и решение")}</span>
               <button type="button" className="column__collapse hit-target" onClick={() => {
                 setRightOpen(false);
                 setStatementPickActive(false);
                 setPickedStatementReference(null);
-              }} aria-label="Скрыть колонку «Задача и решение»">
-                <span className="column__collapse-label">Скрыть</span>
+              }} aria-label={tr("Скрыть колонку «Задача и решение»")}>
+                <span className="column__collapse-label">{tr("Скрыть")}</span>
                 <span aria-hidden="true">›</span>
               </button>
             </div>
@@ -5309,10 +5313,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           type="button"
           className="column-stub column-stub--right hit-target"
           onClick={() => { setDrawerOpenedByPress(false); setRightOpen(true); }}
-          title="Показать колонку «Задача»"
-        >
-          ‹ Задача
-        </button>
+          title={tr("Показать колонку «Задача»")}
+        >{tr("‹ Задача")}</button>
         {razborShown && solution ? (
           <StepReview
             state={state}

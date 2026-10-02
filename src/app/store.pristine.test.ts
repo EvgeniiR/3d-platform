@@ -119,7 +119,7 @@ describe('meaningful work on a fresh board', () => {
     expect(meaningful(moving)).toBe(false);
   });
 
-  it('«Новая задача» and an opened fresh document start pristine again', () => {
+  it('“New problem” and an opened fresh document start pristine again', () => {
     const start = createInitialState();
     const worked = run(start, { type: 'rename-point', id: start.scene.points[0].id, name: 'X' }, LOOKS[0]);
     expect(meaningful(worked)).toBe(true);

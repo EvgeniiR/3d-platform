@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { radEq, radFromInt, radIsZero } from '../math/rad';
 import { vAdd, vCentroid, vEq, vLenSq, vScale, vSub, vTriple, type V3 } from '../math/vec3';
 
@@ -50,19 +51,19 @@ function spansThreeDimensions(points: readonly V3[]): boolean {
 
 /** Recognize only classes whose phrase “polyhedron centre” is unambiguous. */
 export function recognizePolyhedronCenter(points: readonly V3[]): PolyhedronCenterSupport {
-  if (points.length < 4) return { supported: false, reason: 'Сначала постройте замкнутый многогранник.' };
+  if (points.length < 4) return { supported: false, reason: tr("Сначала постройте замкнутый многогранник.") };
   if (!spansThreeDimensions(points)) {
-    return { supported: false, reason: 'Центр многогранника доступен только для объёмной замкнутой фигуры.' };
+    return { supported: false, reason: tr("Центр многогранника доступен только для объёмной замкнутой фигуры.") };
   }
   const position = vCentroid(points);
   if (centrallySymmetric(points, position)) {
-    return { supported: true, definition: 'center-of-symmetry', position, label: 'центр симметрии многогранника' };
+    return { supported: true, definition: 'center-of-symmetry', position, label: tr("центр симметрии многогранника") };
   }
   if (regularTetrahedron(points)) {
-    return { supported: true, definition: 'regular-tetrahedron-center', position, label: 'общий центр правильного тетраэдра' };
+    return { supported: true, definition: 'regular-tetrahedron-center', position, label: tr("общий центр правильного тетраэдра") };
   }
   return {
     supported: false,
-    reason: 'У этой фигуры нет единственного центра. Можно построить конкретный центр грани или центроид вершин.',
+    reason: tr("У этой фигуры нет единственного центра. Можно построить конкретный центр грани или центроид вершин."),
   };
 }

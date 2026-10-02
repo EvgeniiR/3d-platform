@@ -2,7 +2,7 @@
 
 The cloud is an **optional online layer** on top of an app that is offline by default, not
 its foundation. The built `dist/app.html` opens with a double click over `file://`, with no
-server and no internet: it has no sign-in interface, «Онлайн» (Online) in sharing is
+server and no internet: it has no sign-in interface, “Online” in sharing is
 disabled, and no request to `/api` is ever made. The cloud is turned on by one explicit
 build flag, `VITE_CLOUD_ENABLED=true` (`src/cloud/config.ts`), not by the presence of a key
 in the environment.
@@ -89,7 +89,7 @@ Cloud Console, `oauth.yandex.ru`), outside this repository, and produces the
 `OAUTH_<PROVIDER>_CLIENT_ID`/`_CLIENT_SECRET` pair for the server's environment. Both
 consoles require a privacy policy and terms-of-service link before a provider's app can be
 used by everyone rather than a hand-picked test list; the pages live at `/privacy` and
-`/terms` on the production domain, built from static files in `public/legal/` and routed by
+`/terms` on the production domain (English: `/privacy/en` and `/terms/en`), built from static files in `public/legal/` and routed by
 `infra/Caddyfile` — plain HTML, outside the offline single-file app build, because they are
 documents about the platform as a whole rather than about the geometry tool. The sign-in
 form links to both (`src/ui/Account.tsx`).
@@ -121,9 +121,10 @@ action: name the address and receive a link (`POST /api/auth/send-link`). A pass
 never accepted in the form itself, or the owner following the link would legitimize a
 password set by whoever entered someone else's address.
 
-**There is one email** — «задайте пароль» (Set a password), with a different subject line
-for a new account and for recovery, both carrying the fixed brand prefix `MathPlatform ·
-Стереометрия:` so the message is recognizable in an inbox (`server/mail/mailer.ts`,
+**There is one email** — “Set your password”, with a different subject line
+for a new account and for recovery. The sender name is the shared `MathPlatform` brand;
+the subject uses `MathPlatform · Solid geometry:` or `MathPlatform · Стереометрия:` in the
+request language, so the message is recognizable in an inbox (`server/mail/mailer.ts`,
 `server/mail/letters.ts`). One-time links live in `email_tokens`, which stores only
 the token's `sha256`: the email with the working link sits in the mailbox, and a database
 dump must not yield a second one just like it. The link is valid for an hour.
@@ -213,7 +214,7 @@ for the same reason: deleting an already-deleted scene returns `200`.
 `403`, `413` — removed). Otherwise, one impossible operation would jam the queue forever:
 nothing after it would ever be sent. A removed operation does not vanish without a trace —
 the local copy stays intact, and a record of the failure goes into the `rejected` store
-(`src/app/repository.ts`) and into the teacher-visible «не отправлено» (not sent) list, with
+(`src/app/repository.ts`) and into the teacher-visible “Not uploaded to cloud” list, with
 the scene's name and the reason. The list has a retry action: a teacher who hit a quota and
 then freed up space would otherwise never send that scene — it has not changed since, and no
 new operation would ever arise for it.
@@ -233,7 +234,7 @@ response (`deleted[]`), not something inferred from a row's absence in a list.
 This is not decoration but a condition for the incremental exchange. Without a cursor, the
 list would pull **every** scene with a full payload on every exchange, and an exchange
 happens after every save: for a teacher with a hundred scenes that is tens of megabytes on
-every press of «сохранить» (save). With a cursor this becomes `where seq > $1`, but then a
+every press of “Save”. With a cursor this becomes `where seq > $1`, but then a
 scene's absence from the response means nothing — deletion has to arrive as a record.
 
 The client saves the cursor **only after the entire response has been applied**: on a
@@ -292,7 +293,7 @@ the address: seeing what has been published is needed, and there is nothing to d
 
 Sharing a scene and publishing it to the taskbook are separate operations. Existing
 `shares`, `#i` addresses, and private cloud scenes do not become public catalog entries.
-Catalog publication is an explicit action in «Задачи», with its own `publicationId` and
+Catalog publication is an explicit action in “Teachers’ problems”, with its own `publicationId` and
 `#p` address. `src/app/catalog.ts` supplies the shared types; `src/cloud/httpCatalog.ts`
 implements the direct HTTP boundary independently from `CloudBackend` and its outbox.
 Offline failures never queue a future public publication or interfere with scene saving.
@@ -471,6 +472,10 @@ server records only the country code and the source's English name of the first-
 region; the dashboard maps Russian region spellings to one Russian name. Without the
 setting, or when the file is missing or unreadable, the server starts, logs a warning, and
 stores visitors with an unknown place. No request ever leaves the machine for geolocation.
+The anonymous `GET /api/locale` route shares this in-memory locator to choose the initial
+interface language. It returns only the country code, bypasses account/session creation,
+sets no cookie, and does not write telemetry. Its contract and fallback behavior are in
+[backend-api.md](backend-api.md#anonymous-language-bootstrap).
 
 The endpoint is best effort: the client sends each event once per loaded page and UTC day
 and ignores a network failure. The offline build makes no request, and neither does an
@@ -534,7 +539,8 @@ to wait for all of it.
 | `server/config.ts` | server environment, checked once at startup |
 | `server/requestOrigin.ts` | `403 forbidden-origin` for mutating requests |
 | `server/rateLimit.ts` | counter keys and group limits |
-| `server/errors.ts` | one error body shape for every code ≥ 400 |
+| `server/errors.ts` | one error body shape for every code ≥ 400, localized per request |
+| `server/requestLocale.ts` | supported `Accept-Language` selection for errors and password emails |
 | `server/auth/oauthProviders.ts` | two providers behind a narrow interface; addresses and profiles |
 | `server/auth/providerEnv.ts` | application secrets; an unconfigured provider does not fail startup |
 | `server/auth/loginState.ts` | the `state`/PKCE/`next` cookie and a safe return path |
@@ -614,7 +620,7 @@ build.
 
 **The ordinary browser run** (`npm exec playwright test`) builds the page without the cloud
 and checks, among other things, the offline safeguard: `dist/app.html` opens over `file://`,
-there is no sign-in interface, and «Онлайн» (Online) in sharing is disabled.
+there is no sign-in interface, and “Online” in sharing is disabled.
 
 The general testing rules are in `AGENTS.md` and the
 [automated testing rules](testing/automation.md).

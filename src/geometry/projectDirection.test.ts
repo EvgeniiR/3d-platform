@@ -1,6 +1,5 @@
 /**
- * The orthographic drawing built along a solution step's own direction («Вынести на
- * плоскость»), checked over every step of the library that promises a plane in true shape.
+ * The orthographic drawing built along a solution step's own direction (“Show in a plane”), checked over every step of the library that promises a plane in true shape.
  */
 import { describe, expect, it } from 'vitest';
 import { vApprox, type V3 } from '../math/vec3';

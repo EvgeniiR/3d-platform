@@ -31,7 +31,7 @@ test('visible control labels are their accessible names', async ({ page }) => {
   expect(mismatches).toEqual([]);
 });
 
-test('живые объекты стартового шаблона следуют за параметрами фигуры', async ({ page }) => {
+test("the live objects of the starting template follow the figure's parameters", async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Объект условия, параметр: 4' })).toBeVisible();
   await page.getByLabel('Длина ребра', { exact: true }).fill('5');
   await expect(page.getByRole('button', { name: 'Объект условия, параметр: 5' })).toBeVisible();
@@ -51,7 +51,7 @@ test('живые объекты стартового шаблона следую
   expect(undersized).toEqual([]);
 });
 
-test('учитель вставляет точку в цельный текст, а переименование и reload обновляют токен', async ({ page }) => {
+test('a teacher inserts a point into continuous text, and a rename and a reload update the token', async ({ page }) => {
   const editor = page.getByRole('textbox', { name: 'Условие, связанное с фигурой' });
   await editor.fill('Дана точка .');
   await editor.evaluate((element) => {
@@ -72,9 +72,9 @@ test('учитель вставляет точку в цельный текст,
 
   await page.getByRole('textbox', { name: 'Имя вершины A', exact: true }).fill('P');
   await expect(page.getByRole('button', { name: 'Объект условия, точка: P', exact: true })).toHaveText('P');
-  // Перезагрузка прочитает черновик, поэтому переименование должно быть в нём. Строка
-  // состояния для этого не годится: она говорит о версии, которая уже записана, и
-  // правку, до записи не дошедшую, застаёт словами «Только на устройстве».
+  // The reload will read the draft, so the rename must be in it. The status
+  // row will not do for this: it speaks of the version already written, and an
+  // edit that has not reached the write it catches with the words “Only on the device”.
   await waitForSavedDraft(page, '"name":"P"');
   await waitForStoredWork(page);
 
@@ -88,7 +88,7 @@ test('учитель вставляет точку в цельный текст,
   await expect(page.getByText('В условии есть недоступные объекты')).toBeVisible();
 });
 
-test('поиск предлагает только настоящие грани сцены', async ({ page }) => {
+test('search offers only genuine faces of the scene', async ({ page }) => {
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByLabel('Поиск объекта для условия').fill('Грань');
   const group = page.locator('.statement-picker__group').filter({ has: page.getByRole('heading', { name: 'Грани' }) });
@@ -97,7 +97,7 @@ test('поиск предлагает только настоящие грани
   expect(labels.some((label) => label.includes('ABCA₁'))).toBe(false);
 });
 
-test('смена режима и отредактированного типа задачи подтверждается и отменяется', async ({ page }) => {
+test('changing the mode and the edited task type is confirmed and cancelled', async ({ page }) => {
   await page.getByRole('button', { name: 'Обычный текст', exact: true }).click();
   const flattenDialog = page.getByRole('dialog', { name: 'Сделать условие обычным текстом?' });
   await expect(flattenDialog).toBeVisible();
@@ -122,7 +122,7 @@ test('смена режима и отредактированного типа �
   await expect(page.locator('.solution-method__options')).toContainText('Метод объёмов');
 });
 
-test('объект можно вставить непосредственным выбором на фигуре', async ({ page }) => {
+test('an object can be inserted by picking it directly on the figure', async ({ page }) => {
   const editor = page.getByRole('textbox', { name: 'Условие, связанное с фигурой' });
   await editor.click();
   await page.getByRole('button', { name: 'Вставить объект' }).click();
@@ -133,7 +133,7 @@ test('объект можно вставить непосредственным 
   await expect(page.locator('.statement-token--face')).toBeVisible();
 });
 
-test('решение стартует закрытым и становится устаревшим после изменения данных', async ({ page }) => {
+test('the solution starts closed and becomes stale after the data change', async ({ page }) => {
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
@@ -160,7 +160,7 @@ test('решение стартует закрытым и становится �
   await expect(page.locator('.solution__question')).toHaveCount(0);
 });
 
-test('многострочный текст, plain-text paste и кириллица переживают reload', async ({ page }) => {
+test('multiline text, plain-text paste and Cyrillic survive a reload', async ({ page }) => {
   const editor = page.getByRole('textbox', { name: 'Условие, связанное с фигурой' });
   await editor.click();
   await page.keyboard.press('Control+A');
@@ -202,7 +202,7 @@ test('многострочный текст, plain-text paste и кирилли�
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe(expected);
 });
 
-test('picker управляется клавиатурой и не оставляет скрытый выбор на сцене', async ({ page }) => {
+test('the picker is driven by the keyboard and leaves no hidden pick on the scene', async ({ page }) => {
   const editor = page.getByRole('textbox', { name: 'Условие, связанное с фигурой' });
   await editor.click();
   await editor.press('@');
@@ -238,7 +238,7 @@ test('picker управляется клавиатурой и не оставл�
   await expect(editor).toBeFocused();
 });
 
-test('готовые данные деактивируются и очищаются только явно', async ({ page }) => {
+test('prepared data is deactivated and cleared only explicitly', async ({ page }) => {
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
@@ -260,10 +260,10 @@ test('готовые данные деактивируются и очищают
 });
 
 /**
- * Условие и данные задачи — два вида одного состояния: плейсхолдер в тексте это то же
- * поле, что строка в «Данных задачи», и работает он теми же действиями.
+ * The statement and the task data are two views of one state: a placeholder in the text is the same
+ * field as a row in “Problem data”, and it works through the same actions.
  */
-test('плейсхолдер условия включает выбор на чертеже и предлагает только подходящее', async ({ page }) => {
+test('a statement placeholder switches picking on the drawing on and offers only what fits', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const vertexA = await findPointSpot(page, 'A');
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
@@ -271,27 +271,27 @@ test('плейсхолдер условия включает выбор на ч�
   const slot = page.locator('.slot').filter({ has: page.getByText('Первая прямая', { exact: true }) });
   await page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first().click();
 
-  // Чертёж ждёт объект сразу — отдельной кнопки для этого нажимать не нужно.
+  // The drawing awaits an object at once — there is no separate button to press for it.
   await expect(page.locator('.capture-bar')).toContainText('Первая прямая');
   const list = page.getByRole('listbox', { name: 'Объекты для поля «Первая прямая»' });
   await expect(list).toBeVisible();
   const groups = await list.locator('.statement-picker__group h4').allTextContents();
   expect(groups).toEqual(['Точки', 'Прямые']);
 
-  // Щелчок по чертежу и выбор из списка наполняют одно и то же поле.
+  // A click on the drawing and a choice from the list fill one and the same field.
   await clickScene(page, vertexA);
   await expect(slot.locator('.slot__count')).toHaveText('1/2');
   await expect(page.locator('.statement-token--taskField').first()).toBeVisible();
 
-  // Список остаётся открытым, пока поле не заполнено, и подставляет объект в то же поле.
+  // The list stays open until the field is filled, and puts the object into the same field.
   await list.getByRole('option', { name: 'Точка B', exact: true }).click();
   await expect(slot.locator('.slot__count')).toHaveText('2/2');
   await expect(list).toHaveCount(0);
-  // Поле осталось полем: список подставил объект в данные, а не подменил плейсхолдер.
+  // The field stayed a field: the list put the object into the data, and did not replace the placeholder.
   await expect(page.locator('.statement-token--taskField')).toHaveCount(2);
 });
 
-test('крестик плейсхолдера сначала стирает выбранное и только у пустого поля убирает упоминание', async ({ page }) => {
+test("a placeholder's cross first erases the selection and removes the mention only from an empty field", async ({ page }) => {
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
@@ -299,7 +299,7 @@ test('крестик плейсхолдера сначала стирает вы
   const slot = page.locator('.slot').filter({ has: page.getByText('Первая прямая', { exact: true }) });
   await expect(slot.locator('.slot__count')).toHaveText('2/2');
 
-  // Крестик у места поля в тексте условия — не у строки данных: правило у них одно.
+  // The cross at the field's place in the statement text — not at the data row: they follow one rule.
   const editor = page.locator('.statement-editor');
   await editor.getByRole('button', { name: 'Очистить поле «Первая прямая»' }).click();
   await expect(slot.locator('.slot__count')).toHaveText('0/2');
@@ -319,7 +319,7 @@ test('крестик плейсхолдера сначала стирает вы
 /**
  * D-061. A linked statement that names every task field is itself the surface of those
  * fields: same places, same click, same cross. So the block of task data stays folded —
- * and «Решить» fits on the screen.
+ * and “Solve” fits on the screen.
  */
 test('task data stays folded while the statement names every field', async ({ page }) => {
   // The statement block mentions the task data too, so the block is taken by its own
@@ -329,7 +329,7 @@ test('task data stays folded while the statement names every field', async ({ pa
   await expect(page.locator('.slot').first()).toBeHidden();
   // The main action of the product is visible without scrolling the right column.
   await expect(page.getByRole('button', { name: 'Решить' })).toBeInViewport({ ratio: 1 });
-  // «Очистить данные» acts on rows that are not on screen, so it arrives with them.
+  // “Clear the data” acts on rows that are not on screen, so it arrives with them.
   await expect(data.getByRole('button', { name: 'Очистить данные' })).toHaveCount(0);
 
   const open = data.getByRole('button', { name: 'Показать поля' });
@@ -375,7 +375,7 @@ test('the data block never folds where it is the only surface', async ({ page })
   await expect(data.getByRole('button', { name: 'Очистить данные' })).toBeVisible();
 });
 
-test('ссылки выбираются из развёртки и проекции', async ({ page }) => {
+test('references are picked from the net and the projection', async ({ page }) => {
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await page.getByRole('button', { name: 'Вставить объект' }).click();
   await page.getByRole('button', { name: 'Выбрать на фигуре' }).click();
@@ -435,7 +435,7 @@ test('statement selection suspends a sketch line through Escape, Undo and comple
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
   const sketch = page.getByTestId('sketch');
   const stage = await sketch.boundingBox();
-  if (!stage) throw new Error('Набросок не отрисован');
+  if (!stage) throw new Error('The sketch is not drawn');
   const first = { x: stage.x + stage.width * 0.35, y: stage.y + stage.height * 0.45 };
   const second = { x: stage.x + stage.width * 0.65, y: stage.y + stage.height * 0.45 };
   const draw = page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' });
@@ -515,9 +515,9 @@ test('statement selection suspends a sketch line through Escape, Undo and comple
  * One click on one edge, one name.
  *
  * The ends of a line reach the reducer in the order the ray met them, and the statement
- * used to spell that order out: the object menu over the very same edge said «Ребро AB»
+ * used to spell that order out: the object menu over the very same edge said “Edge AB”
  * while the token in the sentence read «BA». The check goes through the drawing rather
- * than through the lists of «Данные задачи», because that is where the two orders part.
+ * than through the lists of “Problem data”, because that is where the two orders part.
  */
 test('a line is called the same by the object menu and by the statement', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
@@ -537,7 +537,7 @@ test('a line is called the same by the object menu and by the statement', async 
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 
-  // The reported gesture: the placeholder of «Первая прямая», then the edge on the drawing.
+  // The reported gesture: the placeholder of “First line”, then the edge on the drawing.
   await page.locator('.statement-token--taskField').first().getByRole('button').first().click();
   await page.keyboard.press('Escape');
   await clickScene(page, spot);

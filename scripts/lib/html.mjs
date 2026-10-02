@@ -1,23 +1,23 @@
 /**
- * Разбор собранной страницы. Сборка кладёт всё в один index.html, и обоим
- * постобработчикам — упаковщику и генератору артефакта — нужно доставать
- * из него одни и те же куски.
+ * Parsing the built page. The build puts everything into one index.html, and both
+ * post-processors — the packer and the artifact generator — need to extract the same
+ * pieces from it.
  */
 
 /**
- * Находит единственный тег: открывающий ищется регулярным выражением,
- * закрывающий — по строке. Возвращает и содержимое, и границы,
- * чтобы блок можно было не только прочитать, но и вырезать.
+ * Finds the single tag: the opening one is found by a regular expression, the closing one
+ * by a string. It returns both the content and the boundaries, so that the block can be not
+ * only read but also cut out.
  *
  * @returns {{ inner: string, start: number, end: number }}
- *   start — начало открывающего тега, end — конец закрывающего.
+ *   start — the start of the opening tag, end — the end of the closing one.
  */
 export function tagBlock(source, openPattern, close) {
   const match = openPattern.exec(source);
-  if (!match) throw new Error(`В сборке не найден тег ${openPattern}`);
+  if (!match) throw new Error(`The tag ${openPattern} was not found in the build`);
   const innerStart = match.index + match[0].length;
   const innerEnd = source.indexOf(close, innerStart);
-  if (innerEnd === -1) throw new Error(`В сборке не найден ${close}`);
+  if (innerEnd === -1) throw new Error(`${close} was not found in the build`);
   return { inner: source.slice(innerStart, innerEnd), start: match.index, end: innerEnd + close.length };
 }
 
@@ -26,14 +26,14 @@ export function tagContent(source, openPattern, close) {
 }
 
 /**
- * Страница обязана быть самодостаточной: ни одной загрузки со стороны.
- * Иначе она не откроется без интернета и не пройдёт политику безопасности хостинга.
+ * The page must be self-contained: not a single load from outside.
+ * Otherwise it will not open without the internet and will not pass the hosting's security policy.
  */
 export function assertSelfContained(page) {
   const external = [...page.matchAll(/(?:src|href)\s*=\s*["'](?!data:|#)([^"']+)["']/g)].map((m) => m[1]);
   if (external.length > 0) {
-    throw new Error(`Остались внешние ресурсы: ${external.slice(0, 5).join(', ')}`);
+    throw new Error(`External resources remain: ${external.slice(0, 5).join(', ')}`);
   }
 }
 
-export const kb = (bytes) => `${Math.round(bytes / 1024)} КБ`;
+export const kb = (bytes) => `${Math.round(bytes / 1024)} KB`;

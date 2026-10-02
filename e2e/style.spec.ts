@@ -3,9 +3,9 @@ import { expect, test } from './fixtures';
 import { clickScene, closeDisplayMenu, copyShareLink, displaySwitch, openObjectCatalog, openFigureEditor, pointDefs, SPOT, waitForScene, openTaskFields } from './helpers';
 
 /**
- * Оформление линий. Проверяется на развёртке: в SVG цвет и толщина видны прямо
- * в разметке, а в WebGL-сцене их из браузерного теста не разобрать — за неё
- * отвечают модульные тесты правила видимости.
+ * Line styling. Checked on the net: in SVG the colour and weight are visible right
+ * in the markup, while in the WebGL scene they cannot be read from a browser test — the visibility-rule
+ * unit tests answer for it.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -14,9 +14,9 @@ test.beforeEach(async ({ page }) => {
   await openFigureEditor(page);
 });
 
-test('глобальное предупреждение остаётся поверх открытого окна', async ({ page }) => {
-  // Проверяем настоящее quota-warning из repository-контракта. URL с повреждённой
-  // ссылкой теперь закономерно открывает отдельный fail-closed link flow, а не этот banner.
+test('a global warning stays on top of an open window', async ({ page }) => {
+  // We check the genuine quota-warning from the repository contract. A URL with a corrupted
+  // link now rightly opens a separate fail-closed link flow, not this banner.
   await page.addInitScript(() => {
     Object.defineProperty(navigator.storage, 'estimate', {
       configurable: true,
@@ -40,24 +40,24 @@ test('глобальное предупреждение остаётся пов�
 });
 
 /**
- * Где кончается нарисованная линия — два её конца, как их записал SVG.
+ * Where a drawn line ends — its two ends as SVG recorded them.
  *
- * Пара упорядочена по самим координатам, а не по тому, какой конец записан первым:
- * стрелка ставится у конца `b`, и линия, ставшая вектором, вполне может прийти на чертёж
- * концами в другом порядке. Вопрос здесь не об этом, а о том, дотянулась ли линия до
- * вершины.
+ * The pair is ordered by the coordinates themselves, not by which end was recorded first:
+ * the arrowhead is put at end `b`, and a line that became a vector may well reach the drawing with
+ * its ends in another order. The question here is not that, but whether the line reached
+ * the vertex.
  */
 async function lineEnds(line: Locator): Promise<string[]> {
   const at = await Promise.all(['x1', 'y1', 'x2', 'y2'].map((name) => line.getAttribute(name)));
   return [`${at[0]},${at[1]}`, `${at[2]},${at[3]}`].sort();
 }
 
-/** Кнопка возврата подписана местом, куда ведёт, поэтому берётся позицией в шапке. */
+/** The back button is labelled by the place it leads to, so it is taken by its position in the header. */
 function backFromInspector(page: Page) {
   return page.locator('.column--left .context-panel__head .btn').first();
 }
 
-/** Проводит диагональ грани и открывает её единый инспектор из каталога объектов. */
+/** Draws a face diagonal and opens its unified inspector from the object catalogue. */
 async function drawAndOpenStyle(page: Page): Promise<void> {
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, SPOT.faceFree);
@@ -65,35 +65,35 @@ async function drawAndOpenStyle(page: Page): Promise<void> {
   await expect(page.getByTestId('segment-inspector')).toHaveCount(0);
 
   await openObjectCatalog(page);
-  // Последняя строка в группе «Линии» — только что проведённый отрезок.
+  // The last row in the «Линии» group is the segment just drawn.
   await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').last().click();
   await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
 }
 
-test('единый инспектор управляет геометрией, вектором и удалением', async ({ page }) => {
+test('the unified inspector manages geometry, the vector and deletion', async ({ page }) => {
   await drawAndOpenStyle(page);
   const inspector = page.getByTestId('segment-inspector');
-  // Имя объекта живёт в шапке маршрута колонки: у инспектора своей шапки больше нет.
-  // Существительное в имени следует объекту, а не тому, в каком порядке его создали:
-  // сейчас это обычное построение, и названо оно отрезком.
+  // The object's name lives in the column route's header: the inspector has no header of its own any more.
+  // The noun in the name follows the object, not the order in which it was created:
+  // right now it is an ordinary construction, and it is named a segment.
   const name = page.locator('.context-panel__head strong');
   await expect(name).toHaveText(/^Отрезок /);
 
-  // Все элементы управления пригодны для мыши, касания и интерактивной доски.
+  // All controls are fit for mouse, touch and the interactive board.
   for (const button of await inspector.getByRole('button').all()) {
     const box = await button.boundingBox();
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(40);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
   }
 
-  // Продолжение — действие, а не оформление: одно нажатие с видимым результатом,
-  // и подпись говорит, что сделает следующее. Так же оно доступно и под правой кнопкой.
+  // Extension is an action, not styling: one press with a visible result,
+  // and the label says what the next one will do. It is just as available under the right button.
   await inspector.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(inspector.getByRole('button', { name: 'Убрать продолжение' })).toHaveAttribute('aria-pressed', 'true');
-  // Продолженная за концы линия — прямая, и в шапке она названа прямой.
+  // A line extended past its ends is a straight line, and the header names it a straight line.
   await expect(name).toHaveText(/^Прямая /);
 
-  // Происхождение линии не является редактируемым оформлением.
+  // A line's origin is not editable styling.
   await expect(inspector.getByRole('button', { name: 'Ребро', exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('button', { name: 'Построение', exact: true })).toHaveCount(0);
 
@@ -101,16 +101,16 @@ test('единый инспектор управляет геометрией, �
   const reverse = inspector.getByRole('button', { name: /^Обратить вектор:/ });
   await arrow.click();
   await expect(inspector.getByRole('button', { name: 'Продолжить прямую' })).toHaveAttribute('aria-pressed', 'false');
-  // Стрелка снимает продолжение и меняет само слово: это уже вектор.
+  // The arrow removes the extension and changes the word itself: this is already a vector.
   await expect(name).toHaveText(/^Вектор /);
 
   /*
-   * Обращение переставляет концы там, где живёт направление, — у стрелки, — и вместе с
-   * ними имя. Неориентированные слова «отрезок» и «прямая» имя держат: линия через A и C
-   * называется AC, с какого конца её ни начни. Слово «вектор» ориентированное, и вектор
-   * из C в A — это CA: назвать его канонически значило бы утверждать о нём неправду.
-   * Буквы берутся со страницы, а не пишутся здесь, чтобы проверялось согласие
-   * переключателя, обращения и шапки, а не то, как в этот раз назвали куб.
+   * Reversal swaps the ends where the direction lives — at an arrow — and with
+   * them the name. The unoriented words «отрезок» and «прямая» keep the name: a line through A and C
+   * is called AC whichever end one starts from. The word «вектор» is oriented, and a vector
+   * from C to A is CA: to name it canonically would be to assert something untrue about it.
+   * The letters are taken from the page and not written here, so that what is checked is the agreement of
+   * the toggle, the reversal and the header, and not what the cube happened to be named this time.
    */
   const [from, to] = ((await arrow.textContent()) ?? '')
     .replace('Вектор ', '').split('→').map((end) => end.trim());
@@ -119,28 +119,28 @@ test('единый инспектор управляет геометрией, �
   await reverse.click();
   await expect(arrow).toHaveText(`Вектор ${to} → ${from}`);
   await expect(reverse).toHaveText(`Обратить вектор: ${from} → ${to}`);
-  // Обращённая стрелка — другой вектор, и назван он по-другому.
+  // A reversed arrow is a different vector, and it is named differently.
   await expect(name).toHaveText(`Вектор ${to}${from}`);
 
-  // Продолженная прямая снова снимает вектор: у прямой нет конечной стрелки.
+  // An extended straight line removes the vector again: a straight line has no end arrow.
   await inspector.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(name).toHaveText(/^Прямая /);
 
   await backFromInspector(page).click();
-  // Приметы линии видны в строке каталога, а созданные для неё точки — своей группой.
+  // The line's marks are visible in the catalogue row, and the points created for it — as their own group.
   await expect(page.getByTestId('segment-row').filter({ hasText: 'прямая' })).toHaveCount(1);
   await expect(pointDefs(page)).toHaveCount(2);
 
   await page.getByTestId('segment-row').filter({ hasText: 'прямая' }).click();
-  // Удаляют то, что выбрано, и подпись называет это тем же словом, что и строка списка.
+  // What is selected gets deleted, and the label calls it by the same word as the list row.
   await inspector.getByRole('button', { name: 'Удалить прямую' }).click();
-  // Выделение исчезает вместе с объектом и возвращает колонку туда, откуда пришли.
+  // The selection disappears together with the object and returns the column to where it came from.
   await expect(inspector).toHaveCount(0);
   await expect(page.locator('[data-catalog-group="drawn"]')).toHaveCount(0);
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
-test('«убрать построенные» удаляет отрезки вместе с созданными для них точками', async ({ page }) => {
+test('“remove the constructed ones” deletes segments together with the points created for them', async ({ page }) => {
   await drawAndOpenStyle(page);
   await backFromInspector(page).click();
   await expect(pointDefs(page)).toHaveCount(2);
@@ -165,7 +165,7 @@ async function drawnWidth(line: import('@playwright/test').Locator): Promise<num
   });
 }
 
-test('цвет и жирность отрезка доходят до развёртки', async ({ page }) => {
+test("a segment's colour and weight reach the net", async ({ page }) => {
   await drawAndOpenStyle(page);
   await page.getByRole('button', { name: /^Цвет красный/ }).click();
   await page.getByRole('button', { name: 'Сделать отрезок жирным' }).click();
@@ -186,7 +186,7 @@ test('цвет и жирность отрезка доходят до развё
   expect(await drawnWidth(drawn)).toBeCloseTo(4.5, 5);
 });
 
-test('вектор рисует стрелку на конце', async ({ page }) => {
+test('a vector draws an arrowhead at its end', async ({ page }) => {
   await drawAndOpenStyle(page);
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('flat-arrow')).toHaveCount(0);
@@ -199,14 +199,14 @@ test('вектор рисует стрелку на конце', async ({ page }
 });
 
 /**
- * Стрелка на ребре не укорачивает ребро.
+ * An arrow on an edge does not shorten the edge.
  *
- * У проведённого вектора линия не доходит до конца, освобождая место острию. У ребра
- * конец — это вершина, где сходятся другие рёбра, и та же уступка оставила бы в каркасе
- * дыру: ребро рисуется целиком, а остриё ставится прямо в вершину. Проверяется на
- * выносном чертеже — там концы линии записаны в разметке, а не в пикселях.
+ * On a drawn vector the line stops short of the end, freeing room for the tip. For an edge the
+ * end is a vertex where other edges meet, and the same concession would leave a hole
+ * in the wireframe: the edge is drawn whole, and the tip is put right at the vertex. Checked on
+ * the detached drawing — there the line's ends are recorded in the markup, not in pixels.
  */
-test('вектор по ребру рисуется во всю длину и не разрывает каркас', async ({ page }) => {
+test('a vector along an edge is drawn at full length and does not break the wireframe', async ({ page }) => {
   await openObjectCatalog(page);
   const edges = page.locator('[data-catalog-group="edges"]');
   await edges.locator('.catalog-group__toggle').click();
@@ -214,8 +214,8 @@ test('вектор по ребру рисуется во всю длину и н
   await expect(page.locator('.context-panel__head strong')).toHaveText('Ребро AA₁');
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  // Взгляд из вершины: вдоль диагонали куба ни одно ребро не видно с ребра,
-  // и выбранное AA₁ имеет на чертеже собственную длину.
+  // A view from a vertex: along the cube diagonal no edge is seen end-on,
+  // and the selected AA₁ has a length of its own on the drawing.
   await page.getByLabel('Относительно чего строить чертёж').selectOption({ label: 'A' });
 
   const drawn = page.locator('[data-testid="projection-edge"][data-selected="true"]');
@@ -224,15 +224,15 @@ test('вектор по ребру рисуется во всю длину и н
   const before = await lineEnds(drawn.locator('line'));
 
   await page.getByRole('button', { name: /^Вектор .+ → .+$/ }).click();
-  // Стрелка появилась, а концы линии не сдвинулись ни на единицу чертежа.
+  // The arrow appeared, and the line's ends did not move by a single drawing unit.
   await expect(drawn.getByTestId('flat-arrow')).toHaveCount(1);
   expect(await lineEnds(drawn.locator('line'))).toEqual(before);
-  // Ребро названо тем, чем стало, и обратить вектор можно тем же действием, что у линии.
+  // The edge is named what it became, and the vector can be reversed by the same action as for a line.
   await expect(page.locator('.context-panel__head strong')).toHaveText(/^Вектор /);
   await expect(page.getByRole('button', { name: /^Обратить вектор:/ })).toBeVisible();
 });
 
-test('оформление одинаково на развёртке и на выносном чертеже', async ({ page }) => {
+test('styling is the same on the net and on the detached drawing', async ({ page }) => {
   await drawAndOpenStyle(page);
   await page.getByRole('button', { name: /^Цвет зелёный/ }).click();
 
@@ -240,13 +240,13 @@ test('оформление одинаково на развёртке и на в
   await expect(page.locator('.net-drawn').first()).toHaveAttribute('stroke', '#059669');
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  // Смотрим из вершины: при взгляде на основание боковая грань видна с ребра,
-  // и лежащий на ней отрезок вырождается в точку — показывать было бы нечего.
+  // Look from a vertex: viewing the base, a lateral face is seen end-on,
+  // and a segment lying on it degenerates into a point — there would be nothing to show.
   await page.getByLabel('Относительно чего строить чертёж').selectOption({ label: 'A' });
   await expect(page.locator('.proj-drawn').first()).toHaveAttribute('stroke', '#059669');
 });
 
-test('оформление переживает ссылку на задачу', async ({ page }) => {
+test('styling survives a link to the task', async ({ page }) => {
   await drawAndOpenStyle(page);
   await page.getByRole('button', { name: /^Цвет синий/ }).click();
   await page.getByRole('button', { name: 'Сделать отрезок жирным' }).click();
@@ -268,14 +268,14 @@ test('оформление переживает ссылку на задачу',
   expect(await drawnWidth(line)).toBeCloseTo(4.5, 5);
 });
 
-test('«пунктир» включён сразу и по-прежнему выключается', async ({ page }) => {
+test('“dashed” is on at once and still switches off', async ({ page }) => {
   const toggle = await displaySwitch(page, 'пунктир');
   await expect(toggle).toHaveCount(1);
   await expect(toggle.locator('input')).toBeChecked();
 
   await toggle.click();
   await expect(toggle.locator('input')).not.toBeChecked();
-  // Сцена пережила переключение: пересчёт видимости идёт в том же кадре.
+  // The scene survived the toggle: the visibility recalculation goes in the same frame.
   await expect(page.locator('.viewport canvas')).toBeVisible();
 
   await toggle.click();
@@ -309,7 +309,7 @@ test('appearance presets switch a coherent set of drawing flags', async ({ page 
   await expect(menu.getByRole('button', { name: 'Каркас', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('начало координат не дублирует имя вершины', async ({ page }) => {
+test('the origin does not duplicate a vertex name', async ({ page }) => {
   const origin = page.locator('[data-axis-label="O"]');
   const pointA = page.locator('[data-point-label]').filter({ hasText: /^A$/ }).first();
   await expect(pointA).toBeVisible();
@@ -317,7 +317,7 @@ test('начало координат не дублирует имя верши�
 });
 
 test('secondary text remains readable at classroom distance', async ({ page }) => {
-  // Заполним условие, чтобы на экране оказались и счётчик шага, и статус решения.
+  // Fill in the statement so that both the step counter and the solution status are on screen.
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -343,13 +343,13 @@ test('secondary text remains readable at classroom distance', async ({ page }) =
 
   expect(measured.length).toBeGreaterThan(0);
   for (const item of measured) {
-    // #5b6b80 — вторичный токен: 5,4:1 на панели, WCAG AA для обычного текста.
+    // #5b6b80 is the secondary token: 5.4:1 on the panel, WCAG AA for ordinary text.
     expect(item.color, item.text).toBe('rgb(91, 107, 128)');
     expect(item.size, item.text).toBeGreaterThanOrEqual(12.5);
   }
 });
 
-test('выключенная кнопка отличается цветом, а не одной прозрачностью', async ({ page }) => {
+test('a disabled button differs by colour, not by transparency alone', async ({ page }) => {
   const undo = page.getByRole('button', { name: 'Отменить', exact: true });
   await expect(undo).toBeDisabled();
 
@@ -362,15 +362,15 @@ test('выключенная кнопка отличается цветом, а 
 });
 
 /**
- * Закраска грани.
+ * Face painting.
  *
- * Проверяется на плоских чертежах по той же причине, что и оформление линий: в SVG цвет
- * стоит прямо в разметке. Выключатель «Заливка поверхностей» проверяется здесь же —
- * у грани он закраску снимает, и это противоположно правилу для сечения, поэтому
- * разницу нужно видеть глазами теста, а не только в комментарии.
+ * Checked on the flat drawings for the same reason as line styling: in SVG the colour
+ * stands right in the markup. The «Заливка поверхностей» toggle is checked here too —
+ * for a face it removes the painting, and that is opposite to the rule for a section, so
+ * the difference must be seen through the test's eyes, not only in a comment.
  */
-test('закраска грани доходит до развёртки и до выносного чертежа', async ({ page }) => {
-  /** Открыть каталог и выбрать первую грань: группа «Грани» свёрнута по умолчанию. */
+test("a face's fill reaches the net and the detached drawing", async ({ page }) => {
+  /** Open the catalogue and pick the first face: the «Грани» group is collapsed by default. */
   const selectFirstFace = async (): Promise<void> => {
     await openObjectCatalog(page);
     const faces = page.locator('[data-catalog-group="faces"]');
@@ -394,12 +394,12 @@ test('закраска грани доходит до развёртки и до
   await expect(projPainted).toHaveCount(1);
   await expect(projPainted).toHaveAttribute('fill', '#e11d48');
 
-  // Снятая заливка убирает грань с чертежа, а с ней и её цвет: красить нечего.
+  // A removed fill takes the face off the drawing, and its colour with it: there is nothing to paint.
   await (await displaySwitch(page, 'Заливка поверхностей')).click();
   await closeDisplayMenu(page);
   await expect(page.getByTestId('projection-face')).toHaveCount(0);
 
-  // «Обычный» возвращает грани общую заливку, а не второй цвет.
+  // «Обычный» returns the faces the shared fill, not a second colour.
   await (await displaySwitch(page, 'Заливка поверхностей')).click();
   await closeDisplayMenu(page);
   await page.locator('.center-tabs').getByRole('button', { name: 'Фигура', exact: true }).click();

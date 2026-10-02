@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * What can be done to the object the teacher has in front of them.
  *
@@ -11,14 +12,13 @@
  * measurements, the name and coordinate fields, definition cards, navigation to a related
  * object, and the colour palette. A palette is a choice among many, a setting over one
  * object rather than a step, and a row of swatches does not fit a menu. Thickness is the
- * opposite: one press, one visible result, and at a lesson it is not оформление but a
- * gesture — «вот это ребро». So thickness is an action of every object that has one — an
+ * opposite: one press, one visible result, and at a lesson it is not styling but a
+ * gesture — “this edge here”. So thickness is an action of every object that has one — an
  * edge, a segment, a circle, a round solid — and colour is an action of none of them.
  *
  * Two more things this list does not hold: switching the tool, which says nothing about
  * the object under the pointer, and anything the click point is unknown for. The place
- * that was clicked comes with the context, and the entries that need it — «Поставить
- * точку здесь» — exist only in the menu, where a place exists.
+ * that was clicked comes with the context, and the entries that need it — “Place a point here” — exist only in the menu, where a place exists.
  *
  * Removal is described here too, confirmation included, so the question of what else
  * disappears with it is asked in the same words wherever the deletion was started from.
@@ -119,7 +119,7 @@ export interface OperandRequest {
   title: string;
   /** How many objects the whole action takes, the one it started from included. */
   total: number;
-  /** The request bar's own line: «Укажите вторую прямую». */
+  /** The request bar's own line: “Select the second line”. */
   prompt: string;
   /** The answer to a click on an object this step cannot take. */
   refusal: string;
@@ -127,7 +127,7 @@ export interface OperandRequest {
   accepts: readonly OperandKind[];
   /**
    * An open-ended request: `total` is then the most it takes, and the action can be finished
-   * as soon as this many are named. The request bar shows «Готово» from that moment; the
+   * as soon as this many are named. The request bar shows “Done” from that moment; the
    * actions that take an exact number leave it out (D-093).
    */
   atLeast?: number;
@@ -179,7 +179,7 @@ export interface ObjectAction {
   several?: true;
   /**
    * The action is already complete for these objects and would still take more: the
-   * request the workspace keeps open until «Готово» — the polyhedron on chosen points, which
+   * request the workspace keeps open until “Done” — the polyhedron on chosen points, which
    * has no fixed number of them. The button itself runs the construction.
    */
   more?: OperandRequest;
@@ -205,14 +205,13 @@ export interface ObjectActionContext {
   faces: readonly FigureFace[];
   /**
    * Where the pointer landed, when that is known. The inspector has no click point and
-   * passes nothing — the entries that act «здесь» then do not exist at all, and the menu
+   * passes nothing — the entries that act “here” then do not exist at all, and the menu
    * of the same object shows one more line than the inspector does.
    */
   hit?: ScenePickHit | null;
   /**
    * What the orthographic drawing currently stands on — the base the workspace resolved,
-   * not the raw stored choice: a stored `null` still draws some face, and «Смотреть на
-   * эту грань» has to disappear at that face too.
+   * not the raw stored choice: a stored `null` still draws some face, and “View this face” has to disappear at that face too.
    */
   projectionBase?: ProjectionBase | null;
   /**
@@ -240,7 +239,7 @@ const dispatch = (...actions: Action[]): ObjectActionEffect => ({ kind: 'dispatc
 const command = (name: WorkspaceCommand): ObjectActionEffect => ({ kind: 'command', command: name });
 
 export interface SelectionDescription {
-  /** A lower-case mathematical noun phrase, ready to follow «Выбран». */
+  /** A lower-case mathematical noun phrase, ready to follow “Selected”. */
   label: string;
   gender: 'masculine' | 'feminine' | 'neuter';
 }
@@ -256,7 +255,7 @@ export function selectionDescription(
       const point = scene.points.find((candidate) => candidate.id === selection.id);
       if (!point) return null;
       return {
-        label: `${point.role === 'vertex' ? 'вершина' : 'точка'} ${displayName(point.name)}`,
+        label: `${point.role === 'vertex' ? tr("вершина") : tr("точка")} ${displayName(point.name)}`,
         gender: 'feminine',
       };
     }
@@ -292,7 +291,7 @@ export function selectionDescription(
     case 'face': {
       const face = findFace(faces, selection.ids);
       if (!face) return null;
-      return { label: `грань ${faceName(scene, face.ids)}`, gender: 'feminine' };
+      return { label: tr("грань {{0}}", [faceName(scene, face.ids)]), gender: 'feminine' };
     }
     case 'circle': {
       const circle = scene.circles.find((candidate) => candidate.id === selection.id);
@@ -409,7 +408,7 @@ function dependents(scene: Scene, ref: HideableRef): string | null {
   if (ref.kind === 'point') return describeRemoval(scene, withoutPoint(scene, ref.id), ref.id);
   if (ref.kind === 'circle') return describeRemoval(scene, withoutCircle(scene, ref.id), ref.id);
   // Nothing leans on a section yet — it names no points of its own until part 2 — so the
-  // question «что исчезнет вместе с ним» has no answer to give.
+  // question «что исчезнет вместе с ним» ("what disappears with it") has no answer to give.
   if (ref.kind === 'section' || ref.kind === 'polyhedron') return null;
   if (ref.kind === 'body') {
     return describeRemoval(scene, withoutBody(scene, ref.id), ref.id);
@@ -421,7 +420,7 @@ function dependents(scene: Scene, ref: HideableRef): string | null {
 function hideableNoun(scene: Scene, ref: HideableRef): string {
   switch (ref.kind) {
     case 'point':
-      return 'точку';
+      return tr("точку");
     case 'segment': {
       // «Скрыть вектор» and «Скрыть прямую»: the entry takes away this very object and
       // has to call it what the heading above it calls it.
@@ -429,15 +428,15 @@ function hideableNoun(scene: Scene, ref: HideableRef): string {
       return (segment ? lineNoun(segment) : MISSING_LINE_NOUN).it;
     }
     case 'circle':
-      return 'окружность';
+      return tr("окружность");
     case 'polyhedron':
-      return 'многогранник';
+      return tr("многогранник");
     case 'section':
-      return 'сечение';
+      return tr("сечение");
     case 'body': {
       const body = scene.bodies.find((candidate) => candidate.id === ref.id);
       // Inanimate masculine: «скрыть цилиндр» is the nominative word unchanged.
-      return body ? bodyWord(body.kind) : 'тело';
+      return body ? bodyWord(body.kind) : tr("тело");
     }
   }
 }
@@ -470,17 +469,17 @@ export function visibilityAction(
   const kept = hidden ? null : dependents(scene, ref);
   return {
     id: 'hidden',
-    label: hidden ? `Показать ${noun}` : `Скрыть ${noun}`,
+    label: hidden ? tr("Показать {{0}}", [noun]) : tr("Скрыть {{0}}", [noun]),
     effect: dispatch({ type: 'set-object-hidden', object: ref, hidden: !hidden }),
     active: hidden,
     disabled: named && !hidden,
     hint: named
       ? hidden
-        ? 'Объект назван в условии задачи и потому нарисован, хотя и помечен скрытым.'
-        : 'Объект назван в условии задачи: чертёж обязан его показывать.'
+        ? tr("Объект назван в условии задачи и потому нарисован, хотя и помечен скрытым.")
+        : tr("Объект назван в условии задачи: чертёж обязан его показывать.")
       : kept === null
         ? undefined
-        : `Скрывается только этот объект: ${kept} остаётся на чертеже.`,
+        : tr("Скрывается только этот объект: {{0}} остаётся на чертеже.", [kept]),
     menu: true,
   };
 }
@@ -514,14 +513,14 @@ function viewFromObjectAction(
   if (shown && current && sameProjectionBase(current, base)) return null;
   return {
     id: 'view-from-here',
-    label: base.kind === 'face' ? 'Смотреть на эту грань' : 'Смотреть из этой вершины',
+    label: base.kind === 'face' ? tr("Смотреть на эту грань") : tr("Смотреть из этой вершины"),
     effect: dispatch(
       { type: 'set-center-view', view: 'projection' },
       { type: 'set-projection-base', base },
     ),
     hint: base.kind === 'face'
-      ? 'Выносной чертёж в истинную величину: взгляд перпендикулярно этой грани.'
-      : 'Выносной чертёж: взгляд из этой вершины в центр фигуры.',
+      ? tr("Выносной чертёж в истинную величину: взгляд перпендикулярно этой грани.")
+      : tr("Выносной чертёж: взгляд из этой вершины в центр фигуры."),
     menu: true,
   };
 }
@@ -539,9 +538,9 @@ function turnToFaceAction(
   if (!face) return null;
   return {
     id: 'turn-front',
-    label: 'Сделать эту грань передней',
+    label: tr("Сделать эту грань передней"),
     effect: { kind: 'turn', face: faceRefsForDisplay(context.state.scene, face.ids) },
-    hint: 'Повернуть фигуру, как её рисуют в учебнике: эта грань спереди, верхняя и боковая тоже видны.',
+    hint: tr("Повернуть фигуру, как её рисуют в учебнике: эта грань спереди, верхняя и боковая тоже видны."),
     menu: true,
   };
 }
@@ -601,7 +600,7 @@ function placeOn(hit: ScenePickHit | null, selection: SceneObjectSelection): Sce
 function placeHereAction(hit: ScenePickHit): ObjectAction {
   return {
     id: 'place-point-here',
-    label: 'Поставить точку здесь',
+    label: tr("Поставить точку здесь"),
     effect: dispatch({ type: 'place-point-at', hit }),
     menu: true,
   };
@@ -627,7 +626,7 @@ function thicknessAction(
 ): ObjectAction {
   return {
     id: 'bold',
-    label: bold ? `Обычная толщина ${noun.of}` : `Сделать ${noun.one} ${noun.bold}`,
+    label: bold ? tr("Обычная толщина {{0}}", [noun.of]) : tr("Сделать {{0}} {{1}}", [noun.one, noun.bold]),
     effect: dispatch(toggle),
     active: Boolean(bold),
     menu: true,
@@ -641,16 +640,16 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
   const actions: ObjectAction[] = [
     {
       id: 'start-segment',
-      label: 'Начать отрезок отсюда',
+      label: tr("Начать отрезок отсюда"),
       effect: dispatch({ type: 'begin-segment-from-point', id }),
       menu: true,
-      nextStep: 'начать отрезок отсюда',
+      nextStep: tr("начать отрезок отсюда"),
     },
   ];
   if (isDraggable(point.def)) {
     actions.push({
       id: 'move-point',
-      label: 'Перенести точку',
+      label: tr("Перенести точку"),
       effect: dispatch({ type: 'set-mode', mode: 'move' }),
       // The menu never offers to switch to the tool already in use: the entry would do nothing.
       menu: state.mode !== 'move',
@@ -675,8 +674,8 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
     actions.push({
       id: 'antipode',
       label: antipode
-        ? `Убрать диаметрально противоположную (${displayName(antipode.name)})`
-        : 'Добавить диаметрально противоположную',
+        ? tr("Убрать диаметрально противоположную ({{0}})", [displayName(antipode.name)])
+        : tr("Добавить диаметрально противоположную"),
       effect: dispatch(antipode
         ? { type: 'remove-point', id: antipode.id }
         : { type: 'add-derived-point', def: antipodeDef }),
@@ -684,18 +683,18 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
       menu: true,
       repeatable: antipode ? undefined : {
         kind: 'antipode',
-        label: 'диаметрально противоположную точку',
+        label: tr("диаметрально противоположную точку"),
       },
-      nextStep: antipode ? undefined : 'построить диаметрально противоположную точку',
+      nextStep: antipode ? undefined : tr("построить диаметрально противоположную точку"),
     });
   }
 
   for (const circle of scene.circles) {
     if (!pointBelongsToCircle(scene, circle.id, id)) continue;
     const label = describeCircle(scene, circle);
-    actions.push(circleConstructionAction(scene, circle.id, 'radius', `Провести радиус: ${label}`, id));
+    actions.push(circleConstructionAction(scene, circle.id, 'radius', tr("Провести радиус: {{0}}", [label]), id));
     actions.push(circleConstructionAction(scene, circle.id, 'antipode',
-      `Построить диаметрально противоположную точку: ${label}`, id));
+      tr("Построить диаметрально противоположную точку: {{0}}", [label]), id));
   }
 
   /**
@@ -707,16 +706,16 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
   const vertex = point.role === 'vertex';
   actions.push({
     id: 'remove-point',
-    label: `Удалить ${vertex ? 'вершину' : 'точку'}`,
+    label: tr("Удалить {{0}}", [vertex ? tr("вершину") : tr("точку")]),
     effect: dispatch({ type: 'remove-point', id }),
     danger: true,
     menu: true,
     confirm: lost || vertex
       ? {
-          title: `Удалить ${vertex ? 'вершину' : 'точку'} ${displayName(point.name)}?`,
+          title: tr("Удалить {{0}} {{1}}?", [vertex ? tr("вершину") : tr("точку"), displayName(point.name)]),
           consequence: lost
-            ? `Вместе с ней исчезнет: ${lost}.`
-            : 'Многогранник перестроится по оставшимся вершинам.',
+            ? tr("Вместе с ней исчезнет: {{0}}.", [lost])
+            : tr("Многогранник перестроится по оставшимся вершинам."),
         }
       : undefined,
   });
@@ -734,7 +733,7 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
  * the entry says the spot is taken instead of deleting it.
  *
  * The continuation is an action and not a setting for the reason this module's own header
- * gives thickness: at a lesson «продолжить AB до пересечения» is not оформление but a
+ * gives thickness: at a lesson «продолжить AB до пересечения» is not styling but a
  * gesture — one press with a visible result — and it is the first move of the school trace
  * method. It used to be two big radio buttons in the segment inspector and nothing at all
  * on an edge; a second command model for one thing is what D-072 forbids.
@@ -761,29 +760,29 @@ function lineActions(
   const actions: ObjectAction[] = [
     {
       id: 'midpoint',
-      label: midpoint ? `Убрать середину (${displayName(midpoint.name)})` : 'Добавить середину',
+      label: midpoint ? tr("Убрать середину ({{0}})", [displayName(midpoint.name)]) : tr("Добавить середину"),
       effect: dispatch(midpoint
         ? { type: 'remove-point', id: midpoint.id }
         : { type: 'add-derived-point', def }),
       active: Boolean(midpoint),
       disabled: Boolean(occupant),
-      hint: occupant ? `Здесь уже стоит точка ${displayName(occupant.name)}.` : undefined,
+      hint: occupant ? tr("Здесь уже стоит точка {{0}}.", [displayName(occupant.name)]) : undefined,
       menu: true,
-      repeatable: midpoint || occupant ? undefined : { kind: 'midpoint', label: 'середину' },
-      nextStep: midpoint ? undefined : 'построить середину',
+      repeatable: midpoint || occupant ? undefined : { kind: 'midpoint', label: tr("середину") },
+      nextStep: midpoint ? undefined : tr("построить середину"),
     },
   ];
   if (line.arrow) {
     actions.push({
       id: 'reverse-segment',
-      label: `Обратить вектор: ${pointName(scene, line.b)} → ${pointName(scene, line.a)}`,
+      label: tr("Обратить вектор: {{0}} → {{1}}", [pointName(scene, line.b), pointName(scene, line.a)]),
       effect: dispatch(commands.reverse),
       menu: true,
     });
   }
   actions.push({
     id: 'extend',
-    label: line.extend ? 'Убрать продолжение' : 'Продолжить прямую',
+    label: line.extend ? tr("Убрать продолжение") : tr("Продолжить прямую"),
     effect: dispatch(commands.toggleExtend),
     active: Boolean(line.extend),
     // The explanation the removed «Геометрия» fieldset carried, plus the one thing the
@@ -792,12 +791,12 @@ function lineActions(
     hint: line.extend
       ? undefined
       : line.arrow
-        ? 'Пунктиром за оба конца; по продолжению можно ставить точки. Стрелка при этом снимется: вектор за свой конец не идёт.'
-        : 'Пунктиром за оба конца; по продолжению можно ставить точки.',
+        ? tr("Пунктиром за оба конца; по продолжению можно ставить точки. Стрелка при этом снимется: вектор за свой конец не идёт.")
+        : tr("Пунктиром за оба конца; по продолжению можно ставить точки."),
     menu: true,
     // «продолжить его за концы» — the pronoun agrees with whatever the object is called
     // right now, the same way «Скрыть прямую» does.
-    nextStep: line.extend ? undefined : `продолжить ${noun.pronoun} за концы`,
+    nextStep: line.extend ? undefined : tr("продолжить {{0}} за концы", [noun.pronoun]),
   });
   actions.push(thicknessAction({ one: noun.it, of: noun.of, bold: noun.boldWith }, commands.bold, commands.toggleBold));
   if (place) actions.push(placeHereAction(place));
@@ -871,7 +870,7 @@ function segmentActions(
   if (owner) {
     actions.push({
       id: 'section-of-side',
-      label: `Перейти к ${describeSection(scene, owner, 'dative')}`,
+      label: tr("Перейти к {{0}}", [describeSection(scene, owner, 'dative')]),
       effect: { kind: 'select', selection: { kind: 'section', id: owner.id } },
       menu: true,
     });
@@ -880,7 +879,7 @@ function segmentActions(
   if (segment.kind === 'drawn') {
     actions.push({
       id: 'remove-segment',
-      label: `Удалить ${noun.it}`,
+      label: tr("Удалить {{0}}", [noun.it]),
       effect: dispatch({ type: 'remove-segment', id }),
       danger: true,
       menu: true,
@@ -915,7 +914,7 @@ function faceActions(
   const centerOccupant = centerDef && !centerPoint ? findPointAt(scene, centerDef) : null;
   const actions: ObjectAction[] = [{
     id: 'face-center',
-    label: centerPoint ? `Убрать центр грани (${displayName(centerPoint.name)})` : 'Добавить центр грани',
+    label: centerPoint ? tr("Убрать центр грани ({{0}})", [displayName(centerPoint.name)]) : tr("Добавить центр грани"),
     effect: dispatch(centerPoint
       ? { type: 'remove-point', id: centerPoint.id }
       : centerDef
@@ -925,25 +924,25 @@ function faceActions(
     disabled: centerDef === null || Boolean(centerOccupant),
     // What defines this centre — in the same word the solution will use for it.
     hint: centerOccupant
-      ? `Здесь уже стоит точка ${displayName(centerOccupant.name)}.`
+      ? tr("Здесь уже стоит точка {{0}}.", [displayName(centerOccupant.name)])
       : center.supported ? center.label : center.reason,
     menu: true,
     repeatable: centerPoint || centerDef === null || centerOccupant
       ? undefined
-      : { kind: 'face-center', label: 'центр грани' },
-    nextStep: centerPoint || centerDef === null ? undefined : 'построить центр',
+      : { kind: 'face-center', label: tr("центр грани") },
+    nextStep: centerPoint || centerDef === null ? undefined : tr("построить центр"),
   }];
 
   for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
     const inscribed = kind === 'face-incircle';
     const support = faceSupport(inscribed ? 'face-incenter' : 'face-circumcenter', displayPositions);
     const existing = scene.circles.find((circle) => circle.id === circleId(kind, displayIds));
-    const word = inscribed ? 'вписанную окружность' : 'описанную окружность';
+    const word = inscribed ? tr("вписанную окружность") : tr("описанную окружность");
     actions.push({
       id: kind,
       label: existing
-        ? `Убрать ${word}`
-        : `Построить ${word}`,
+        ? tr("Убрать {{0}}", [word])
+        : tr("Построить {{0}}", [word]),
       effect: dispatch(existing
         ? { type: 'remove-circle', id: existing.id }
         : { type: 'add-face-circle', kind, refs: [...displayIds] }),
@@ -956,11 +955,11 @@ function faceActions(
         ? undefined
         : {
             kind,
-            label: inscribed ? 'вписанную окружность' : 'описанную окружность',
+            label: inscribed ? tr("вписанную окружность") : tr("описанную окружность"),
           },
       nextStep: existing || !support.supported
         ? undefined
-        : `построить ${inscribed ? 'вписанную' : 'описанную'} окружность`,
+        : tr("построить {{0}} окружность", [inscribed ? tr("вписанную") : tr("описанную")]),
     });
   }
 
@@ -978,7 +977,7 @@ function faceActions(
   const edges = faceEdges(scene, displayIds);
   actions.push({
     id: 'face-spot',
-    label: spotPoint ? `Убрать точку на грани (${displayName(spotPoint.name)})` : 'Добавить точку на грани',
+    label: spotPoint ? tr("Убрать точку на грани ({{0}})", [displayName(spotPoint.name)]) : tr("Добавить точку на грани"),
     effect: dispatch(spotPoint
       ? { type: 'remove-point', id: spotPoint.id }
       : spotDef
@@ -987,17 +986,17 @@ function faceActions(
     active: Boolean(spotPoint),
     disabled: spotDef === null || Boolean(spotOccupant),
     hint: spotOccupant
-      ? `Здесь уже стоит точка ${displayName(spotOccupant.name)}.`
+      ? tr("Здесь уже стоит точка {{0}}.", [displayName(spotOccupant.name)])
       : spot
-        ? `Свободная точка грани: ${spot.u} по ${edges.along} и ${spot.v} по ${edges.across}. Доли правятся в её инспекторе, а саму точку можно перенести.`
-        : 'Точку этой грани кнопкой не поставить — укажите место щелчком.',
+        ? tr("Свободная точка грани: {{0}} по {{1}} и {{2}} по {{3}}. Доли правятся в её инспекторе, а саму точку можно перенести.", [spot.u, edges.along, spot.v, edges.across])
+        : tr("Точку этой грани кнопкой не поставить — укажите место щелчком."),
     // The menu says «здесь» instead: it knows the place that was clicked, and this
     // entry does not — it picks a free spot of the face on its own.
     menu: false,
     repeatable: spotPoint || spotDef === null || spotOccupant
       ? undefined
-      : { kind: 'face-point', label: 'точку на грани' },
-    nextStep: spotPoint || spotDef === null ? undefined : 'построить точку на грани',
+      : { kind: 'face-point', label: tr("точку на грани") },
+    nextStep: spotPoint || spotDef === null ? undefined : tr("построить точку на грани"),
   });
 
   if (place) actions.push(placeHereAction(place));
@@ -1015,29 +1014,29 @@ function circleConstructionAction(
     label,
     effect: dispatch({ type: 'construct-circle', id, construction, pointId }),
     disabled: !outcome.ok || complete,
-    hint: !outcome.ok ? outcome.reason : complete ? 'Уже построено.' : undefined,
+    hint: !outcome.ok ? outcome.reason : complete ? tr("Уже построено.") : undefined,
     menu: true,
   };
 }
 
 function circleRemovalConfirmation(scene: Scene, id: string): ActionConfirmation | undefined {
   const lost = describeRemoval(scene, withoutCircle(scene, id), id);
-  return lost ? { title: 'Удалить окружность?', consequence: `Вместе с ней исчезнет: ${lost}.` } : undefined;
+  return lost ? { title: tr("Удалить окружность?"), consequence: tr("Вместе с ней исчезнет: {{0}}.", [lost]) } : undefined;
 }
 
 /**
  * Everything that can be done to a section.
  *
- * The leading action is «Построить вершины и стороны»: the object draws the cut, and a
+ * The leading action is “Construct vertices and sides”: the object draws the cut, and a
  * lesson needs letters that can be said out loud. What would be built, what deliberately
  * is not, and why it cannot be, is decided by `planSectionParts` — the same function that
  * words the button, so there is no second command model here (D-072).
  *
- * **A circular cut leads with «Построить центр» instead**, because a circle has no corners
+ * **A circular cut leads with “Construct center” instead**, because a circle has no corners
  * and a press that offered to build them would be a lie about the object. Its centre is
  * what a class does draw, and `planSectionCenter` words that button the same way.
  *
- * «Найти площадь этого сечения» is the bridge into the task, and it asks the very
+ * “Find the area of this section” is the bridge into the task, and it asks the very
  * question every other fast route into a task asks before replacing prepared work.
  */
 function sectionActions(context: ObjectActionContext, id: string): ObjectAction[] {
@@ -1058,41 +1057,41 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
   const actions: ObjectAction[] = contact ? [] : centre === null ? [
     {
       id: 'section-parts',
-      label: plan.ok ? plan.label : 'Построить вершины и стороны',
+      label: plan.ok ? plan.label : tr("Построить вершины и стороны"),
       effect: dispatch({ type: 'add-section-parts', id }),
       disabled: !plan.ok || plan.done,
       hint: !plan.ok
         ? plan.reason
         : plan.alongEdges.length > 0
-          ? `${plan.alongEdges.length === 1 ? 'Сторона' : 'Стороны'} ${plan.alongEdges.join(', ')} ${plan.alongEdges.length === 1 ? 'идёт' : 'идут'} по ребру многогранника: отдельной линией ${plan.alongEdges.length === 1 ? 'она не проводится' : 'они не проводятся'}.`
+          ? tr("{{0}} {{1}} {{2}} по ребру многогранника: отдельной линией {{3}}.", [plan.alongEdges.length === 1 ? tr("Сторона") : tr("Стороны"), plan.alongEdges.join(', '), plan.alongEdges.length === 1 ? tr("идёт") : tr("идут"), plan.alongEdges.length === 1 ? tr("она не проводится") : tr("они не проводятся")])
           : undefined,
       primary: plan.ok && !plan.done,
       menu: true,
-      nextStep: plan.ok && !plan.done ? 'построить вершины и стороны сечения' : undefined,
+      nextStep: plan.ok && !plan.done ? tr("построить вершины и стороны сечения") : undefined,
     },
   ] : [
     {
       id: 'section-center',
-      label: centre.ok ? centre.label : 'Построить центр',
+      label: centre.ok ? centre.label : tr("Построить центр"),
       effect: dispatch({ type: 'add-section-center', id }),
       disabled: !centre.ok || centre.done,
       hint: centre.ok ? undefined : centre.reason,
       primary: centre.ok && !centre.done,
       menu: true,
-      nextStep: centre.ok && !centre.done ? 'построить центр сечения' : undefined,
+      nextStep: centre.ok && !centre.done ? tr("построить центр сечения") : undefined,
     },
   ];
 
   if (stale && centre === null) {
     actions.push({
       id: 'rebuild-section-parts',
-      label: 'Перестроить вершины и стороны',
+      label: tr("Перестроить вершины и стороны"),
       effect: dispatch({ type: 'rebuild-section-parts', id }),
       // Two causes, one press: the figure changed under the plane, or the plane was moved
       // across the figure. The hint names the one that happened.
       hint: parts?.moved
-        ? 'Плоскость перенесена: построенные вершины и стороны остались на прежнем месте.'
-        : 'Фигура изменилась: часть построенных вершин больше не лежит на своих рёбрах.',
+        ? tr("Плоскость перенесена: построенные вершины и стороны остались на прежнем месте.")
+        : tr("Фигура изменилась: часть построенных вершин больше не лежит на своих рёбрах."),
       menu: true,
     });
   }
@@ -1102,13 +1101,13 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
 
   actions.push(
     thicknessAction(
-      { one: 'сечение', of: 'сечения', bold: 'жирным' },
+      { one: tr("сечение"), of: tr("сечения"), bold: tr("жирным") },
       section.bold,
       { type: 'toggle-section-bold', id },
     ),
     {
       id: 'section-area-task',
-      label: 'Найти площадь этого сечения',
+      label: tr("Найти площадь этого сечения"),
       effect: dispatch({ type: 'set-task-from-section', id }),
       confirm: shifted ? undefined : taskReplacementConfirmation(context.state, 'section') ?? undefined,
       disabled: shifted || undefined,
@@ -1122,7 +1121,7 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
   if (centre === null) {
     actions.push({
       id: 'remove-section-parts',
-      label: 'Убрать вершины и стороны',
+      label: tr("Убрать вершины и стороны"),
       /*
        * What the press would take is `own`, not `built`.
        *
@@ -1134,9 +1133,9 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
       disabled: parts === null || parts.own === 0,
       // A disabled entry says why, like every other one in this list.
       hint: parts === null
-        ? 'У этого сечения нет многоугольника.'
+        ? tr("У этого сечения нет многоугольника.")
         : parts.own === 0
-          ? 'Вершины и стороны этого сечения ещё не построены.'
+          ? tr("Вершины и стороны этого сечения ещё не построены.")
           : undefined,
       danger: true,
       menu: true,
@@ -1145,7 +1144,7 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
   actions.push(
     {
       id: 'remove-section',
-      label: 'Удалить сечение',
+      label: tr("Удалить сечение"),
       effect: dispatch({ type: 'remove-section', id }),
       danger: true,
       menu: true,
@@ -1166,18 +1165,18 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
   const resolved = resolveScene(scene);
   const corners = circle.refs.map((ref) => resolved.byId.get(ref)?.position);
   const frame = corners.every((point): point is V3 => Boolean(point))
-    ? circlePointFrame(circle, corners) : 'Опорные точки окружности недоступны';
+    ? circlePointFrame(circle, corners) : tr("Опорные точки окружности недоступны");
 
   return [
     {
       id: 'circle-centre',
-      label: centrePoint ? `Убрать центр (${displayName(centrePoint.name)})` : 'Добавить центр окружности',
+      label: centrePoint ? tr("Убрать центр ({{0}})", [displayName(centrePoint.name)]) : tr("Добавить центр окружности"),
       effect: dispatch(centrePoint
         ? { type: 'remove-point', id: centrePoint.id }
         : { type: 'ensure-circle-center', id }),
       confirm: centrePoint && describeRemoval(scene, withoutPoint(scene, centrePoint.id), centrePoint.id)
-        ? { title: `Удалить центр ${displayName(centrePoint.name)}?`,
-          consequence: `Вместе с ним исчезнет: ${describeRemoval(scene, withoutPoint(scene, centrePoint.id), centrePoint.id)}.` }
+        ? { title: tr("Удалить центр {{0}}?", [displayName(centrePoint.name)]),
+          consequence: tr("Вместе с ним исчезнет: {{0}}.", [describeRemoval(scene, withoutPoint(scene, centrePoint.id), centrePoint.id)]) }
         : undefined,
       active: Boolean(centrePoint),
       disabled: !centered.ok,
@@ -1185,32 +1184,32 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
       menu: true,
       repeatable: centrePoint || !centered.ok
         ? undefined
-        : { kind: 'circle-center', label: 'центр окружности' },
-      nextStep: centrePoint ? undefined : 'построить центр окружности',
+        : { kind: 'circle-center', label: tr("центр окружности") },
+      nextStep: centrePoint ? undefined : tr("построить центр окружности"),
     },
     ...(circle.kind === 'face-incircle'
-      ? [circleConstructionAction(scene, id, 'contacts', 'Построить точки касания')]
+      ? [circleConstructionAction(scene, id, 'contacts', tr("Построить точки касания"))]
       : []),
     circleConstructionAction(scene, id, 'radii', circle.kind === 'face-incircle'
-      ? 'Провести радиусы к точкам касания' : 'Провести радиусы к вершинам'),
+      ? tr("Провести радиусы к точкам касания") : tr("Провести радиусы к вершинам")),
     {
       id: 'circle-point',
-      label: 'Поставить точку на окружности',
+      label: tr("Поставить точку на окружности"),
       disabled: typeof frame === 'string' || circle.hidden === true,
-      hint: typeof frame === 'string' ? frame : circle.hidden ? 'Сначала покажите окружность.' : undefined,
+      hint: typeof frame === 'string' ? frame : circle.hidden ? tr("Сначала покажите окружность.") : undefined,
       effect: dispatch({ type: 'set-mode', mode: 'points' },
-        { type: 'set-message', message: 'Нажмите на окружность, чтобы поставить точку на ней.' }),
+        { type: 'set-message', message: tr("Нажмите на окружность, чтобы поставить точку на ней.") }),
       menu: true,
     },
     ...(place ? [placeHereAction(place)] : []),
     thicknessAction(
-      { one: 'окружность', of: 'окружности', bold: 'жирной' },
+      { one: tr("окружность"), of: tr("окружности"), bold: tr("жирной") },
       circle.bold,
       { type: 'toggle-circle-bold', id },
     ),
     {
       id: 'remove-circle',
-      label: 'Удалить окружность',
+      label: tr("Удалить окружность"),
       effect: dispatch({ type: 'remove-circle', id }),
       confirm: circleRemovalConfirmation(scene, id),
       danger: true,
@@ -1235,17 +1234,17 @@ function polyhedronActions(context: ObjectActionContext, id: string): ObjectActi
     menu: true,
   });
   return [
-    ask('polyhedron-kind-task', 'Определить вид этого многогранника', 'polyhedron-kind'),
-    ask('polyhedron-volume-task', 'Найти объём этого многогранника', 'solid-volume'),
-    ask('polyhedron-surface-task', 'Найти площадь поверхности этого многогранника', 'solid-surface-area'),
+    ask('polyhedron-kind-task', tr("Определить вид этого многогранника"), 'polyhedron-kind'),
+    ask('polyhedron-volume-task', tr("Найти объём этого многогранника"), 'solid-volume'),
+    ask('polyhedron-surface-task', tr("Найти площадь поверхности этого многогранника"), 'solid-surface-area'),
     thicknessAction(
-      { one: 'многогранник', of: 'многогранника', bold: 'жирным' },
+      { one: tr("многогранник"), of: tr("многогранника"), bold: tr("жирным") },
       polyhedron.bold,
       { type: 'toggle-polyhedron-bold', id },
     ),
     {
       id: 'remove-polyhedron',
-      label: 'Удалить многогранник',
+      label: tr("Удалить многогранник"),
       effect: dispatch({ type: 'remove-polyhedron', id }),
       danger: true,
       menu: true,
@@ -1275,30 +1274,30 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
     actions.push({
       id: 'body-axis',
       label: axisSegment
-        ? 'Убрать ось'
-        : `Провести ось ${pointName(scene, axisEnds[0])}${pointName(scene, axisEnds[1])}`,
+        ? tr("Убрать ось")
+        : tr("Провести ось {{0}}{{1}}", [pointName(scene, axisEnds[0]), pointName(scene, axisEnds[1])]),
       effect: dispatch(axisSegment
         ? { type: 'remove-segment', id: axisSegment.id }
         : { type: 'add-segment', a: axisEnds[0], b: axisEnds[1] }),
       active: Boolean(axisSegment),
       menu: true,
-      repeatable: axisSegment ? undefined : { kind: 'body-axis', label: 'ось тела' },
-      nextStep: axisSegment ? undefined : 'провести ось',
+      repeatable: axisSegment ? undefined : { kind: 'body-axis', label: tr("ось тела") },
+      nextStep: axisSegment ? undefined : tr("провести ось"),
     });
   }
 
   /*
-   * Осевое сечение — объект сцены, а не набор линий (D-092).
+   * An axial section is a scene object, not a set of lines (D-092).
    *
-   * Поэтому «убрать» его — это обычное удаление сечения, и второй команды для этого нет.
-   * У шара записи нет вовсе: выделенной плоскости через ось у него не существует (D-083),
-   * и объяснять нечего там, где вопрос не задаётся.
+   * So "removing" it is the ordinary deletion of a section, and there is no second command for
+   * it. A sphere has no entry at all: it has no distinguished plane through the axis (D-083),
+   * and there is nothing to explain where the question is not asked.
    */
   if (body.kind !== 'sphere') {
     const axial = axialSectionOf(scene, id);
     actions.push({
       id: 'axial-section',
-      label: axial ? 'Убрать осевое сечение' : 'Построить осевое сечение',
+      label: axial ? tr("Убрать осевое сечение") : tr("Построить осевое сечение"),
       effect: axial
         ? dispatch({ type: 'remove-section', id: axial.id })
         : dispatch({ type: 'add-axial-section', bodyId: id }),
@@ -1306,25 +1305,26 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
       danger: Boolean(axial),
       hint: axial
         ? undefined
-        : 'Плоскость через ось: её вершины и стороны строит сам объект сечения.',
+        : tr("Плоскость через ось: её вершины и стороны строит сам объект сечения."),
       menu: true,
-      repeatable: axial ? undefined : { kind: 'axial-section', label: 'осевое сечение' },
-      nextStep: axial ? undefined : 'построить осевое сечение',
+      repeatable: axial ? undefined : { kind: 'axial-section', label: tr("осевое сечение") },
+      nextStep: axial ? undefined : tr("построить осевое сечение"),
     });
   }
 
   /*
-   * Поперечное сечение — тоже объект, и убирается оно тем же «Удалить сечение».
+   * A cross-section is an object too, and it is removed by the same «Удалить сечение» (Delete
+   * the section).
    *
-   * Раньше это нажатие сразу заменяло постановку задачи и потому спрашивало разрешения.
-   * Теперь оно ничего не заменяет: строится объект, а в задачу его переводит собственное
-   * «Найти площадь этого сечения» — с тем же подтверждением, что и у многогранника.
+   * This press used to replace the task statement at once and therefore asked for permission.
+   * Now it replaces nothing: an object is built, and it is translated into the task by its own
+   * «Найти площадь этого сечения» — with the same confirmation as for a polyhedron.
    */
   if (body.kind !== 'sphere') {
     const transverse = transverseSectionOf(scene, id);
     actions.push({
       id: 'transverse-section',
-      label: transverse ? 'Убрать поперечное сечение' : 'Построить поперечное сечение',
+      label: transverse ? tr("Убрать поперечное сечение") : tr("Построить поперечное сечение"),
       effect: transverse
         ? dispatch({ type: 'remove-section', id: transverse.id })
         : dispatch({ type: 'add-transverse-section', bodyId: id }),
@@ -1332,10 +1332,10 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
       danger: Boolean(transverse),
       hint: transverse
         ? undefined
-        : 'Плоскость перпендикулярно оси, посередине тела: сечение — круг.',
+        : tr("Плоскость перпендикулярно оси, посередине тела: сечение — круг."),
       menu: true,
-      repeatable: transverse ? undefined : { kind: 'transverse-section', label: 'поперечное сечение' },
-      nextStep: transverse ? undefined : 'построить поперечное сечение',
+      repeatable: transverse ? undefined : { kind: 'transverse-section', label: tr("поперечное сечение") },
+      nextStep: transverse ? undefined : tr("построить поперечное сечение"),
     });
   }
 
@@ -1344,21 +1344,21 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
     const occupant = point ? null : findPointAt(scene, def);
     actions.push({
       id: key,
-      label: point ? `Убрать ${label} (${displayName(point.name)})` : `Добавить ${label}`,
+      label: point ? tr("Убрать {{0}} ({{1}})", [label, displayName(point.name)]) : tr("Добавить {{0}}", [label]),
       effect: dispatch(point
         ? { type: 'remove-point', id: point.id }
         : { type: 'add-derived-point', def }),
       active: Boolean(point),
       disabled: Boolean(occupant),
-      hint: occupant ? `Здесь уже стоит точка ${displayName(occupant.name)}.` : undefined,
+      hint: occupant ? tr("Здесь уже стоит точка {{0}}.", [displayName(occupant.name)]) : undefined,
       menu: false,
       repeatable: point || occupant ? undefined : { kind: repeatKind, label },
-      nextStep: point ? undefined : `построить ${label}`,
+      nextStep: point ? undefined : tr("построить {{0}}", [label]),
     });
   }
 
   actions.push(thicknessAction(
-    { one: bodyWord(body.kind), of: bodyWordOf(body.kind), bold: 'жирным' },
+    { one: bodyWord(body.kind), of: bodyWordOf(body.kind), bold: tr("жирным") },
     body.bold,
     { type: 'toggle-body-bold', id },
   ));
@@ -1368,12 +1368,12 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
   const lost = describeRemoval(scene, after, id);
   actions.push({
     id: 'remove-body',
-    label: 'Удалить тело',
+    label: tr("Удалить тело"),
     effect: dispatch({ type: 'remove-body', id }),
     danger: true,
     menu: true,
     confirm: lost
-      ? { title: `Удалить ${bodyWord(body.kind)}?`, consequence: `Вместе с ним исчезнет: ${lost}.` }
+      ? { title: tr("Удалить {{0}}?", [bodyWord(body.kind)]), consequence: tr("Вместе с ним исчезнет: {{0}}.", [lost]) }
       : undefined,
   });
   return actions;
@@ -1393,15 +1393,15 @@ function characteristicPoints(body: SceneBody): {
 }[] {
   return body.kind === 'sphere'
     ? [
-      { key: 'north', repeatKind: 'sphere-north', label: 'верхнюю точку', def: { kind: 'sphere-angle', bodyId: body.id, latitude: '90', longitude: '0' } },
-      { key: 'south', repeatKind: 'sphere-south', label: 'нижнюю точку', def: { kind: 'sphere-angle', bodyId: body.id, latitude: '-90', longitude: '0' } },
+      { key: 'north', repeatKind: 'sphere-north', label: tr("верхнюю точку"), def: { kind: 'sphere-angle', bodyId: body.id, latitude: '90', longitude: '0' } },
+      { key: 'south', repeatKind: 'sphere-south', label: tr("нижнюю точку"), def: { kind: 'sphere-angle', bodyId: body.id, latitude: '-90', longitude: '0' } },
       // Longitude zero makes the angular origin visible, just as the zero-angle rim
       // point does for a cylinder or cone.
-      { key: 'equator', repeatKind: 'sphere-equator', label: 'точку экватора', def: { kind: 'sphere-angle', bodyId: body.id, latitude: '0', longitude: '0' } },
+      { key: 'equator', repeatKind: 'sphere-equator', label: tr("точку экватора"), def: { kind: 'sphere-angle', bodyId: body.id, latitude: '0', longitude: '0' } },
     ]
     : [
-      { key: 'rim', repeatKind: 'body-rim', label: 'точку на окружности основания', def: { kind: 'rim-angle', bodyId: body.id, cap: 'base', angle: '0' } },
-      { key: 'rim-opposite', repeatKind: 'body-rim-opposite', label: 'противоположную точку основания', def: { kind: 'rim-angle', bodyId: body.id, cap: 'base', angle: '180' } },
+      { key: 'rim', repeatKind: 'body-rim', label: tr("точку на окружности основания"), def: { kind: 'rim-angle', bodyId: body.id, cap: 'base', angle: '0' } },
+      { key: 'rim-opposite', repeatKind: 'body-rim-opposite', label: tr("противоположную точку основания"), def: { kind: 'rim-angle', bodyId: body.id, cap: 'base', angle: '180' } },
     ];
 }
 
@@ -1442,12 +1442,12 @@ function statementActions(state: AppState, selection: SceneObjectSelection): Obj
     // A field of points shows how much of it is already gathered; a field of a solid has
     // nothing to count — it holds one body or none.
     const counter = slot.target ? '' : ` (${slotIds(state.slots[slot.key]).length}/${slot.count})`;
-    const waiting = slot.key === state.activeSlot ? ' — ждёт объект' : '';
+    const waiting = slot.key === state.activeSlot ? tr(" — ждёт объект") : '';
     const fill = fillSlotActions(slot, reference);
     if (!fill) return [];
     return [{
       id: `statement-${slot.key}`,
-      label: `В условие: ${slot.label}${counter}${waiting}`,
+      label: tr("В условие: {{0}}{{1}}{{2}}", [slot.label, counter, waiting]),
       effect: dispatch(...fill),
       hint: slot.hint,
       menu: true,
@@ -1503,7 +1503,7 @@ export function objectMenuActions(
   ];
   const properties: ObjectAction = {
     id: 'properties',
-    label: 'Свойства…',
+    label: tr("Свойства…"),
     effect: command('properties'),
   };
   return [
@@ -1532,7 +1532,7 @@ function repeatAction(
   return {
     ...current,
     id: `repeat-${remembered}`,
-    label: `Повторить: ${current.repeatable.label}`,
+    label: tr("Повторить: {{0}}", [current.repeatable.label]),
     menu: true,
     separatorAfter: true,
   };
@@ -1554,19 +1554,20 @@ export interface SceneMenuContext {
  * The menu of the empty background. There is no object here, so the entries speak about
  * the drawing itself: take the last step back, show the whole figure, stand on the
  * isometric view, lay it out flat. They do not duplicate the rail for duplication's sake —
- * this is what a hand reaches for without leaving the drawing. Оформление does not move
+ * this is what a hand reaches for without leaving the drawing. Styling does not move
  * here: it is a row of switches, not an action.
  */
 export function sceneMenuActions(context: SceneMenuContext): ObjectAction[] {
   const { state, source, presentation, foldAvailable, folded } = context;
   /**
-   * Возврат скрытого. Пункт появляется только тогда, когда есть что возвращать, и стоит
-   * на каждом чертеже: скрыть объект можно из меню любого из трёх, и вернуть его надо
-   * уметь оттуда же — скрытый объект правой кнопкой уже не поймать.
+   * Restoring what is hidden. The entry appears only when there is something to restore, and
+   * stands on every drawing: an object can be hidden from the menu of any of the three, and
+   * it must be possible to restore it from the same place — a hidden object can no longer be
+   * caught with a right click.
    */
   const showAll: ObjectAction[] = presentation || !hasHiddenObjects(state) ? [] : [{
     id: 'show-all',
-    label: 'Показать всё скрытое',
+    label: tr("Показать всё скрытое"),
     effect: dispatch({ type: 'show-all-objects' }),
     menu: true,
   }];
@@ -1574,7 +1575,7 @@ export function sceneMenuActions(context: SceneMenuContext): ObjectAction[] {
     return [
       {
         id: 'fit-flat',
-        label: source === 'net' ? 'Вписать развёртку' : 'Вписать чертёж',
+        label: source === 'net' ? tr("Вписать развёртку") : tr("Вписать чертёж"),
         effect: command('fit-flat'),
         menu: true,
       },
@@ -1585,22 +1586,22 @@ export function sceneMenuActions(context: SceneMenuContext): ObjectAction[] {
   if (!presentation) {
     actions.push({
       id: 'undo',
-      label: 'Отменить последнее',
+      label: tr("Отменить последнее"),
       effect: dispatch({ type: 'undo' }),
       disabled: !canUndo(state),
-      hint: canUndo(state) ? undefined : 'Отменять пока нечего.',
+      hint: canUndo(state) ? undefined : tr("Отменять пока нечего."),
       menu: true,
     });
   }
   actions.push(...showAll);
   actions.push(
-    { id: 'fit-view', label: 'Вписать фигуру', effect: command('fit-view'), menu: true },
-    { id: 'iso-view', label: 'Изометрия', effect: command('iso-view'), menu: true },
+    { id: 'fit-view', label: tr("Вписать фигуру"), effect: command('fit-view'), menu: true },
+    { id: 'iso-view', label: tr("Изометрия"), effect: command('iso-view'), menu: true },
   );
   if (foldAvailable) {
     actions.push({
       id: 'toggle-fold',
-      label: folded ? 'Сложить' : 'Разложить',
+      label: folded ? tr("Сложить") : tr("Разложить"),
       effect: command('toggle-fold'),
       active: folded,
       menu: true,
@@ -1611,5 +1612,5 @@ export function sceneMenuActions(context: SceneMenuContext): ObjectAction[] {
 
 /** The heading of the background menu: the drawing names itself. */
 export function sceneMenuTitle(source: 'scene' | 'net' | 'projection'): string {
-  return source === 'net' ? 'Развёртка' : source === 'projection' ? 'Выносной чертёж' : 'Сцена';
+  return source === 'net' ? tr("Развёртка") : source === 'projection' ? tr("Выносной чертёж") : tr("Сцена");
 }

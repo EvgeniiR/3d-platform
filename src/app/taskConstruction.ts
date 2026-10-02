@@ -1,8 +1,9 @@
+import { tr } from '../i18n/messages';
 /**
  * What the press of a construction task puts on the drawing (D-072).
  *
  * The task answers with the construction itself, and building it on the drawing is the
- * explicit authoring press «Построить … на чертеже» in «Данные задачи»: the panel asks this
+ * explicit authoring press “Construct … in the drawing” in “Problem data”: the panel asks this
  * module whether the press is available and what to write under it, and the reducer asks the
  * very same function what to build, so the two cannot disagree. Nothing is built by revealing
  * the answer. The section tasks keep `planSectionFromTask`; every other construction task is
@@ -39,7 +40,7 @@ export function planTaskConstruction(
     const second = slotIds(slots.l2);
     if (first.length !== 2 || second.length !== 2) return null;
     return {
-      label: 'Построить сечения на чертеже',
+      label: tr("Построить сечения на чертеже"),
       plan: planParallelSectionPair(scene, resolved, faces, [[first[0], first[1]], [second[0], second[1]]]),
     };
   }
@@ -48,7 +49,7 @@ export function planTaskConstruction(
     const line = slotIds(slots.line);
     if (point === undefined || line.length !== 2) return null;
     return {
-      label: 'Построить прямую на чертеже',
+      label: tr("Построить прямую на чертеже"),
       plan: planParallelLine(scene, resolved, faces, point, [line[0], line[1]]),
     };
   }
@@ -58,7 +59,7 @@ export function planTaskConstruction(
     const plane = slotPlaneRef(slots.plane);
     if (point === undefined || direction.length !== 2 || !plane || typeof readPlaneRef(plane, { exactlyThree: plane.form === undefined }) === 'string') return null;
     return {
-      label: 'Построить проекцию на чертеже',
+      label: tr("Построить проекцию на чертеже"),
       plan: planProjection(scene, resolved, faces, { kind: 'point', id: point }, [direction[0], direction[1]], { kind: 'plane', refs: plane.refs, form: plane.form }),
     };
   }
@@ -75,7 +76,7 @@ export function taskConstructionHint(scene: Scene, built: TaskConstruction): str
   if (!plan.done) return null;
   if ('sections' in plan) {
     const names = plan.sections.map((section) => describeSection(scene, { plane: [...section.ref.refs], form: section.ref.form }));
-    return `Уже на чертеже: ${names[0]} и ${names[1]}`;
+    return tr("Уже на чертеже: {{0}} и {{1}}", [names[0], names[1]]);
   }
-  return `Уже на чертеже: ${plan.message}`;
+  return tr("Уже на чертеже: {{0}}", [plan.message]);
 }

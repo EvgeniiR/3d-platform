@@ -1,5 +1,5 @@
 /**
- * §8 пр. 5 in the geometric method: the ratio of two parallel segments on lines a construction
+ * §8, example 5 in the geometric method: the ratio of two parallel segments on lines a construction
  * built, by parallel projection onto the face of one of them. The textbook example and exercise
  * 8.2 by name, then a sweep over the figure and every share the statement fixes, each answer
  * compared with the coordinate method's.
@@ -32,7 +32,7 @@ function expectReadable(solution: Solution): void {
   }
 }
 
-describe('§8 пр. 5: PQ ∥ CM, P on the median AK, Q on the median BL', () => {
+describe('§8, example 5: PQ ∥ CM, P on the median AK, Q on the median BL', () => {
   const solution = solved(task('supplement1-tetrahedron-pq-parallel-cm'));
 
   it('projects along BL onto ABC and closes with the textbook equation', () => {
@@ -64,7 +64,7 @@ describe('§8 пр. 5: PQ ∥ CM, P on the median AK, Q on the median BL', () =>
     const [option] = options;
     expect(option.label).toBe('параллельным проектированием на грань ABC вдоль BL');
     // Set-up; D → E: trace, Thales, beyond the face; K → F: trace, beyond the face; PQ → GB: trace and
-    // parallelogram; T beyond the face; «пирамида»; midline; the equation.
+    // parallelogram; T beyond the face; “pyramid”; midline; the equation.
     expect(option.shape).toEqual(['projection', 'trace', 'lemma', 'outside-point', 'trace', 'outside-point', 'trace', 'lemma', 'outside-point', 'lemma', 'lemma', 'linear-equation']);
     expect(option.cost).toBe(routeCost(option.shape));
     expect(option.cost).toBe(15);
@@ -124,7 +124,7 @@ describe('the sweep over figures and shares', () => {
   }
 
   for (const figure of figures) {
-    it(`PQ ∥ CM (§8 пр. 5), ${figure.label}: M on AB, L on CD, K on BD`, () => {
+    it(`PQ ∥ CM (§8, example 5), ${figure.label}: M on AB, L on CD, K on BD`, () => {
       const base = task('supplement1-tetrahedron-pq-parallel-cm');
       for (const m of ['1/3', '1/2', '2/3']) for (const l of ['1/2', '1/3']) for (const k of ['1/2', '2/3']) {
         check(base, figure.apex, figure.template, [point('K', 'B', figure.apex, k), point('L', 'C', figure.apex, l), point('M', 'A', 'B', m), ...base.extras!.slice(3)]);

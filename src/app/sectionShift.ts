@@ -1,5 +1,6 @@
+import { tr } from '../i18n/messages';
 /**
- * «Параллельный перенос» of a plane section: where the slider stops, where a step goes,
+ * “Translation” of a plane section: where the slider stops, where a step goes,
  * and what the inspector says about the moved plane.
  *
  * The section stores its plane as three points and a rational share of the body's extent
@@ -108,7 +109,7 @@ export type SectionShiftPlan =
       offered: false;
       /** Why the plane cannot be moved — said in one line where it is not already said. */
       reason: string;
-      /** The plane stands moved all the same: «Вернуть» must stay reachable. */
+      /** The plane stands moved all the same: “Reset” must stay reachable. */
       shifted: boolean;
     }
   | {
@@ -136,11 +137,11 @@ export function planSectionShift(
 ): SectionShiftPlan {
   const share = planeShare(section.shift);
   const shifted = share === null || !ratIsZero(share);
-  if (share === null) return { offered: false, reason: 'Перенос плоскости записан неверно', shifted };
+  if (share === null) return { offered: false, reason: tr("Перенос плоскости записан неверно"), shifted };
   const range = sectionShiftRange(scene, resolved, faces, section);
   if (typeof range === 'string') return { offered: false, reason: range, shifted };
   const stops = shiftStops(range);
-  if (stops.length === 0) return { offered: false, reason: 'Плоскость не удаётся перенести по шагам', shifted };
+  if (stops.length === 0) return { offered: false, reason: tr("Плоскость не удаётся перенести по шагам"), shifted };
   return {
     offered: true,
     shifted,
@@ -156,7 +157,7 @@ export function planSectionShift(
 
 /**
  * May the plane stand at this share? The reducer's question, answered by the range the
- * slider is drawn from: 0 always — «Вернуть» must work whatever became of the figure —
+ * slider is drawn from: 0 always — “Reset” must work whatever became of the figure —
  * and any other share only where the plane can be moved at all.
  */
 export function shiftAllowed(

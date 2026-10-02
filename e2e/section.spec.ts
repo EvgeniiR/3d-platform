@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 import { canvas, clickScene, findPointSpot, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 
-/** The drawing tabs above the centre column; «Фигура» also names a filter in the catalogue. */
+/** The drawing tabs above the centre column; “Figure” also names a filter in the catalogue. */
 const view = (page: import('@playwright/test').Page, name: string) =>
   page.locator('.center-tabs').getByRole('button', { name, exact: true });
 
@@ -31,25 +31,25 @@ async function buildSection(page: import('@playwright/test').Page): Promise<void
   await page.getByRole('button', { name: 'Построить сечение' }).click();
 }
 
-test('сечение строится формой, попадает на чертёж, скрывается и переживает перезагрузку', async ({ page }) => {
+test('a section is built by the form, lands on the drawing, hides and survives a reload', async ({ page }) => {
   await buildSection(page);
 
-  // Объект появился в каталоге под своим произносимым именем.
+  // The object appeared in the catalogue under its pronounceable name.
   await openObjectCatalog(page);
   await expect(page.getByTestId('section-def')).toHaveText(['сечение ABC₁']);
 
-  // И на выносном чертеже: многоугольник с заливкой и сторонами.
+  // And on the detached drawing: a polygon with a fill and sides.
   await view(page, 'Проекция').click();
   await expect(page.getByTestId('projection-section')).toHaveCount(1);
   await expect(page.locator('[data-testid="projection-section"] .proj-section-fill')).toHaveCount(1);
-  // Четырёхугольник ABC₁D₁: стороны AB и C₁D₁ идут по рёбрам куба, и сечение их не
-  // рисует — две совпавшие линии читались бы как одна необъяснимо жирная. Остаются две
-  // диагонали граней, каждая своим куском видимости; лежащая внутри тела — штриховой.
+  // Quadrilateral ABC₁D₁: sides AB and C₁D₁ run along cube edges, and the section does not
+  // draw them — two coinciding lines would read as one inexplicably bold one. Two face
+  // diagonals remain, each with its own piece of visibility; the one inside the solid is dashed.
   const sides = page.locator('[data-testid="projection-section"] .proj-drawn, [data-testid="projection-section"] .proj-hidden');
   expect(await sides.count()).toBeGreaterThanOrEqual(2);
   expect(await page.getByTestId('projection-section-hidden').count()).toBeGreaterThan(0);
 
-  // «Скрыть» убирает его с чертежа целиком, оставляя строку в каталоге.
+  // “Hide” removes it from the drawing entirely, leaving the row in the catalogue.
   await view(page, 'Фигура').click();
   await openObjectCatalog(page);
   const row = page.locator('.object-row-line', { has: page.getByTestId('section-row') });
@@ -58,7 +58,7 @@ test('сечение строится формой, попадает на чер
   await view(page, 'Проекция').click();
   await expect(page.getByTestId('projection-section')).toHaveCount(0);
 
-  // Возвращаем на чертёж и перезагружаем: сечение хранится в документе.
+  // Bring it back onto the drawing and reload: the section is stored in the document.
   await view(page, 'Фигура').click();
   await openObjectCatalog(page);
   await row.getByTestId('visibility-toggle').click();
@@ -73,10 +73,10 @@ test('сечение строится формой, попадает на чер
   await expect(page.getByTestId('projection-section')).toHaveCount(1);
 });
 
-test('форма объясняет отказ до нажатия, а не строит объект с причиной', async ({ page }) => {
+test('the form explains a refusal before pressing, rather than building an object with a reason', async ({ page }) => {
   await openFigureRoute(page, 'add');
   await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
-  // Пока названы не три точки, строить нечего — и кнопка об этом говорит сама.
+  // While three points are not named, there is nothing to build — and the button says so itself.
   await page.getByLabel('1-я точка секущей плоскости').selectOption('A');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('B');
   await expect(page.getByRole('button', { name: 'Построить сечение' })).toBeDisabled();
@@ -85,7 +85,7 @@ test('форма объясняет отказ до нажатия, а не ст
   await expect(page.getByRole('button', { name: 'Построить сечение' })).toBeEnabled();
   await page.getByRole('button', { name: 'Построить сечение' }).click();
 
-  // Повторный выбор той же плоскости — тот же объект, а не второй такой же (D-039).
+  // Choosing the same plane again — the same object, not a second identical one (D-039).
   await page.getByLabel('1-я точка секущей плоскости').selectOption('C1');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('B');
   await page.getByLabel('3-я точка секущей плоскости').selectOption('A');
@@ -96,8 +96,8 @@ test('форма объясняет отказ до нажатия, а не ст
 /**
  * The middle of the drawn edge AB — the one canvas click these tests need.
  *
- * Measured first, in «Двигать точки», because the hover probe behind `findPointSpot`
- * recognises a vertex by the grab cursor; the tool goes back to «Выбрать» straight after,
+ * Measured first, in “Move points”, because the hover probe behind `findPointSpot`
+ * recognises a vertex by the grab cursor; the tool goes back to “Select” straight after,
  * and the spot does not move.
  */
 async function edgeAB(page: import('@playwright/test').Page): Promise<[number, number]> {
@@ -130,9 +130,9 @@ async function sectionThroughEdgeAB(
   await clickScene(page, spot);
 }
 
-test('пара «ребро и точка» строит сечение, а его вершины и стороны — одним нажатием', async ({ page }) => {
+test('an «edge and point» pair builds a section, and its vertices and sides with one press', async ({ page }) => {
   const spot = await edgeAB(page);
-  // Точка вне ребра AB: середина CC₁, построенная формой, без прицеливания в чертёж.
+  // A point off edge AB: the midpoint of CC₁, built by the form, without aiming at the drawing.
   await openFigureRoute(page, 'add');
   await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
   await page.getByLabel('Способ задания точки').selectOption('midpoint');
@@ -149,7 +149,7 @@ test('пара «ребро и точка» строит сечение, а ег
    * built — not the edge and the point that were named for it (D-093).
    *
    * It used to stay on that pair, whose recomputed list answered the finished press
-   * «Такое сечение уже построено»: the words of a refusal at the moment of success, with
+   * “This section has already been constructed”: the words of a refusal at the moment of success, with
    * the object's own leading action nowhere on screen.
    */
   await expect(page.locator('.capture-bar')).toHaveCount(0);
@@ -159,24 +159,24 @@ test('пара «ребро и точка» строит сечение, а ег
   await expect(inspector.locator('.context-panel__head strong')).toHaveText('Сечение ABM');
   await expect(page.locator('.center-status')).toContainText('Сечение ABM построено');
 
-  // Объект появился под тем же именем, каким его назвала кнопка.
+  // The object appeared under the same name that the button called it.
   await openObjectCatalog(page);
   await expect(page.getByTestId('section-def')).toHaveText(['сечение ABM']);
   await page.getByTestId('section-row').click();
   await expect(inspector).toHaveAttribute('data-inspects', 'section');
 
-  // Ведущее действие даёт буквы, которые можно назвать вслух, и одним шагом отмены.
+  // The leading action gives letters that can be named aloud, and with one undo step.
   await inspector.getByRole('button', { name: 'Построить вершины и стороны', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Вершины и стороны уже построены' })).toBeDisabled();
   await page.getByRole('button', { name: 'К списку объектов' }).click();
-  // Сторона AB идёт по ребру многогранника и второй линией не проводится (D-030), так
-  // что проведённых сторон у сечения на одну меньше, чем вершин.
+  // Side AB runs along a polyhedron edge and is not drawn as a second line (D-030), so
+  // the section has one fewer drawn sides than vertices.
   await expect(page.getByTestId('segment-row')).toHaveCount(3);
   await page.getByLabel('История изменений').getByRole('button', { name: 'Отменить' }).click();
   await expect(page.getByTestId('segment-row')).toHaveCount(0);
 });
 
-test('пара отказывает словами, когда точка лежит на самой прямой', async ({ page }) => {
+test('a pair refuses in words when the point lies on the line itself', async ({ page }) => {
   const spot = await edgeAB(page);
   await sectionThroughEdgeAB(page, spot, async () => {
     const vertices = page.locator('[data-catalog-group="vertices"]');

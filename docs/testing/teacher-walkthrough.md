@@ -11,8 +11,9 @@ required screenshot with a human eye.
 
 ## Review perspective
 
-Act as a Russian secondary-school mathematics teacher preparing and presenting a
-stereometry lesson. Use the product's visible controls and terminology. Do not inspect the
+Act as a secondary-school mathematics teacher preparing and presenting a solid-geometry
+lesson in the selected interface language. Record that language in the report. Use the
+product's visible controls and terminology. Do not inspect the
 implementation until the user journey and its observations have been recorded; knowing how
 the feature was intended to work must not influence the first review.
 
@@ -59,7 +60,7 @@ for a release walkthrough or a broad redesign.
 | Net, projection, labels, or camera framing | 2, 3, 4, 5 |
 | Statement or task workflow | 1, 4, 5 |
 | Proof, construction, or polyhedron-on-points tasks | 8 |
-| Method block, route choice, school solutions, step remote, «Разбор» | 9 |
+| Method block, route choice, school solutions, step remote, “Walkthrough” | 9 |
 | Persistence, history, import, or sharing | 5 |
 | Validation, deletion, or recovery | 6 |
 | Release or broad redesign | 1–9 |
@@ -252,8 +253,8 @@ form, named the way a teacher says it, and solvable.
 1. On a triangular pyramid, build the section through two points parallel to an edge: start
    from a point, name the second point and the line on the drawing (textbook §7, example 2).
 2. On a quadrilateral pyramid, build the section through a point parallel to two lines
-   (§9, exercise 2c), once from the drawing and once from the «Сечение» form with «Как
-   задана плоскость». Build one through a point parallel to a face from the form.
+   (§9, exercise 2c), once from the drawing and once from the “Section” form with “How is
+   the plane defined?”. Build one through a point parallel to a face from the form.
 3. On a tetrahedron ABCD, mark the midpoints N of BD and M of BC, draw the medians AN and DM
    of the adjacent faces ABD and BCD (skew lines; §10, example 1), select both and build the
    pair of parallel sections through them in one press; undo removes both at once. On a cube
@@ -261,34 +262,34 @@ form, named the way a teacher says it, and solvable.
    edges of a tetrahedron do not suit this step: the pair of planes through them only touches
    the figure, and the refusal in words is the correct outcome — check it once beside the
    step.
-4. In the inspector of a parallel section, press «Найти площадь этого сечения» and solve.
+4. In the inspector of a parallel section, press “Find the area of this section” and solve.
 5. Repeat step 1 on the classroom board profile without the keyboard.
 
-Look for: the names («сечение через K и L ∥ SC») in the list, the inspector and the task
-chip; the inspector column at 1366×768 — the new actions must not push «Построить вершины и
-стороны» off the first screen of the inspector; every target at least 40 px; a plane that
+Look for: the names (“section through K and L ∥ SC”) in the list, the inspector and the task
+chip; the inspector column at 1366×768 — the new actions must not push “Construct vertices and
+sides” off the first screen of the inspector; every target at least 40 px; a plane that
 misses the figure or only touches it refused in words before the press.
 
-Core screenshots: the «Сечение» form in each mode; the inspector of a parallel section; the
+Core screenshots: the “Section” form in each mode; the inspector of a parallel section; the
 request in the status strip during a three-object action (under the drawing, over no vertex, 40 px buttons).
 
-### 8. Solve proof, construction, and polyhedron tasks from «Дополнение 1»
+### 8. Solve proof, construction, and polyhedron tasks from “Supplement 1”
 
 Goal: judge whether a task of each new kind reads, solves and reveals the way a teacher
 expects, by every method it offers, from the task book to the answer.
 
-1. From «Дополнение 1» open a proof (a line and a plane, or three segments meeting in one
-   point), a construction («Построить … на чертеже») and a polyhedron on chosen points
+1. From “Supplement 1” open a proof (a line and a plane, or three segments meeting in one
+   point), a construction (“Construct … in the drawing”) and a polyhedron on chosen points
    (its kind, then its volume).
 2. Solve each by every method the task offers; compare the certificate under the words.
-3. Reveal the steps and the answer of each; open «Построить … на чертеже» for the
+3. Reveal the steps and the answer of each; open “Construct … in the drawing” for the
    construction and check that the sections and traces appear on the figure.
 4. On the polyhedron task, look at its edges inside the cube and at the words naming its kind.
 5. Repeat one task of each kind on the classroom board profile without the keyboard.
 
 Look for: the words above the formula (the verdict, the ratios, the kind) at 1366×768 and
-1920×1080, and that they do not repeat the statement's claim as a given; the «Построить …
-на чертеже» press and the trace steps; the polyhedron's edges drawn inside the figure; the
+1920×1080, and that they do not repeat the statement's claim as a given; the “Construct …
+in the drawing” press and the trace steps; the polyhedron's edges drawn inside the figure; the
 whole flow from the task book to the revealed answer without the keyboard.
 
 Core screenshots: the answer of a proof with its words; a construction on the drawing; the
@@ -299,20 +300,20 @@ polyhedron on chosen points with its answer.
 Goal: judge the one-line method block, the choice of route and the presentation of a
 step-by-step school solution, by mouse and then on the classroom board.
 
-1. Open «Параллелепипед: диагональ BD₁ и плоскость A₁DC₁» (§8 пр. 4) from «Дополнение 1»
-   and solve it. The method line names the method and the route; «Сменить ▾» opens the method
-   list and the «Ход решения» list beside it.
+1. Open “Parallelepiped: diagonal BD₁ and plane A₁DC₁” (§8, example 4) from “Supplement 1”
+   and solve it. The method line names the method and the route; “Change ▾” opens the method
+   list and the “Solution route” list beside it.
 2. Go through every route: three diagonal sections and three parallel projections. Reveal all
-   steps of each and read the drawing against the words: the «песочные часы» triangles, the
-   dashed «пристроим такой же параллелепипед» copy, which must lie wholly inside the frame.
+   steps of each and read the drawing against the words: the “hourglass” triangles, the
+   dashed “let us attach the same parallelepiped” copy, which must lie wholly inside the frame.
 3. Open a task with an equation (a segment between two medians parallel to CM) and read the
    step that sets the unknown.
 4. Enter presentation. Drive the steps from the strip's remote with the drawer closed; the
    caption over the drawing must not hide a vertex the step speaks about.
-5. Open «Разбор»: the step is large on the right, the drawing keeps the left; step back, hide
+5. Open “Walkthrough”: the step is large on the right, the drawing keeps the left; step back, hide
    the answer, leave by the tab.
-6. Turn a face to the front with «Сделать эту грань передней» and switch on the parallel
-   projection from «Оформление».
+6. Turn a face to the front with “Make this the front face” and switch on the parallel
+   projection from “Appearance”.
 7. Repeat steps 4–5 on the classroom board profile with touch only, then switch to the dark
    theme and look at one step and one context menu.
 
@@ -320,7 +321,7 @@ Look for: the first view of a prism or tetrahedron (no face seen edge-on); the f
 every dashed construction inside; both drawers never standing over the drawing at 1366; the
 caption clear of vertices at 1366 and 1920 (the automatic frame reserves a band for it).
 
-Core screenshots: a projection route at its «пристроим такой же» step; «Разбор» on the board.
+Core screenshots: a projection route at its “attach the same” step; “Walkthrough” on the board.
 
 ## Optional wide-desktop check
 

@@ -1,9 +1,8 @@
 /**
  * How far past its ends a continued line has to run.
  *
- * Two demands meet here. The first is the one «Продолжить прямую» was made for: the line
- * must leave the figure, because the place a teacher continues it to — «продолжим AB до
- * пересечения» — lies outside. That demand each drawing states in its own scale, and it
+ * Two demands meet here. The first is the one “Extend the line” was made for: the line
+ * must leave the figure, because the place a teacher continues it to — “let us extend AB until they meet” — lies outside. That demand each drawing states in its own scale, and it
  * knows nothing about what stands on the line.
  *
  * The second is this module's. A point may be built *on* the continuation: the trace of a

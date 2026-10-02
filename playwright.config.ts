@@ -31,8 +31,8 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM || (process.env.CI ? unde
 const previewPort = process.env.E2E_PORT || '4173';
 const buildDir = process.env.E2E_BUILD_DIR || 'dist';
 const outputDir = process.env.E2E_OUTPUT_DIR || 'test-results';
-// Явный IPv4 loopback работает и в изолированном окружении; `localhost`
-// мог разрешиться в ::1 и заставлял каждый прогон запрашивать эскалацию.
+// The explicit IPv4 loopback works in an isolated environment too; `localhost` could resolve
+// to ::1 and made every run ask for an escalation.
 const baseURL = `http://127.0.0.1:${previewPort}`;
 
 /*
@@ -50,17 +50,17 @@ const loaded = !!process.env.CI || browsersAtOnce > 1;
 noteDrawing(browsersAtOnce);
 
 /**
- * Браузерные проверки того, что нельзя проверить модулем: попадание луча по грани,
- * отрисовка сцены и полный круг «построил — сохранил — открыл по ссылке».
+ * Browser checks of what a module cannot check: a ray hitting a face, the drawing of the
+ * scene and the full circle "built — saved — opened by link".
  *
- * Скриншоты и трассы сохраняются только при падении: на зелёном прогоне вывод —
- * несколько строк, и разбирать картинки не приходится.
+ * Screenshots and traces are kept only on failure: a green run's output is a few lines, and
+ * there are no pictures to sift through.
  */
 export default defineConfig({
   testDir: 'e2e',
-  // Cloud UI проверяется отдельной сборкой `playwright.cloud.config.ts`.
-  // В обычной offline-сборке облака намеренно нет, поэтому этот spec
-  // не должен случайно превращать полный штатный regression в ложное падение.
+  // The cloud UI is checked by a separate build, `playwright.cloud.config.ts`.
+  // The ordinary offline build deliberately has no cloud, so this spec must not accidentally
+  // turn the full standard regression run into a false failure.
   testIgnore: ['cloud.spec.ts', 'tasks.spec.ts'],
   // Checks that the card named below is the one actually drawing — see `verifyDrawing`.
   globalSetup: './playwright.drawing.ts',
@@ -97,9 +97,10 @@ export default defineConfig({
   outputDir,
   use: {
     baseURL,
+    locale: 'ru-RU',
     screenshot: 'only-on-failure',
-    // Трасса пишется на повторной попытке: у падения в CI повтор есть всегда, а на
-    // первой попытке она удваивала выгружаемый архив — и он переставал скачиваться.
+    // The trace is written on a retry: a failure in CI always has a retry, while on the first
+    // attempt it doubled the uploaded archive — and it stopped being downloadable.
     trace: 'on-first-retry',
   },
   projects: [
@@ -107,59 +108,60 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        // Рабочее место учителя за ПК: центру хватает ширины на фигуру и плоский
-        // чертёж рядом. Поведение на узких экранах проверяет e2e/layout.spec.ts,
-        // который сам задаёт нужный размер окна.
+        // A teacher's PC workplace: the centre has enough width for the figure and a flat
+        // drawing beside it. Behaviour on narrow screens is checked by e2e/layout.spec.ts,
+        // which sets the window size it needs itself.
         viewport: { width: 1680, height: 1000 },
         launchOptions: { executablePath, args: glArgs },
       },
     },
     {
       /*
-       * Интерактивная доска и планшет: грубый указатель, касание и узкий кадр —
-       * ровно та комбинация, в которой ломались цели, жесты и раскладка.
+       * An interactive whiteboard and a tablet: a coarse pointer, touch and a narrow frame —
+       * exactly the combination in which targets, gestures and layout used to break.
        *
-       * hasTouch сам по себе не делает `(pointer: coarse)` совпадающим, поэтому
-       * медиа эмулируется через CDP в `useCoarsePointer` (см. e2e/helpers.ts).
-       * isMobile для этого не годится: он меняет layout viewport и искажает
-       * проверки раскладки.
+       * hasTouch alone does not make `(pointer: coarse)` match, so the media query is
+       * emulated through CDP in `useCoarsePointer` (see e2e/helpers.ts).
+       * isMobile is unsuitable for this: it changes the layout viewport and distorts the
+       * layout checks.
        */
       name: 'board',
       // Anchored at the file name: `parallel-projection.spec.ts` is not `projection.spec.ts`.
       testMatch: /(^|[\\/])(board|targets|layout|net|projection|front-face|section-picking|sketch|drag|scene-ink)\.spec\.ts$/,
-      // У доски нет hover; мышиные preview/drag проверки остаются в desktop,
-      // а здесь проверяются coarse-pointer и touch сценарии.
+      // A whiteboard has no hover; mouse preview/drag checks stay in desktop, while here the
+      // coarse-pointer and touch scenarios are checked.
       grepInvert: /@mouse/,
       use: {
         ...devices['Desktop Chrome'],
-        // Окно то же, что и у десктопного проекта: разница между ними — только
-        // касание и грубый указатель, и падение здесь означает именно это, а не
-        // сместившуюся геометрию сцены. Узкие раскладки задаёт сам layout.spec.ts.
+        // The window is the same as the desktop project's: the only difference between them is
+        // touch and a coarse pointer, and a failure here means exactly that, not shifted scene
+        // geometry. Narrow layouts are set by layout.spec.ts itself.
         viewport: { width: 1680, height: 1000 },
         hasTouch: true,
         launchOptions: { executablePath, args: glArgs },
       },
     },
   ],
-  // Проверяется собранный бандл, а не dev-сервер: встраивание всего в один файл
-  // само по себе способно что-нибудь сломать, и ловить это надо здесь.
+  // The built bundle is checked, not the dev server: inlining everything into one file can
+  // itself break something, and that has to be caught here.
   webServer: {
     /*
-     * Сборка для проверок делается с выключенным облаком — независимо от того, лежит ли
-     * у разработчика .env.local. Иначе один и тот же прогон означал бы разное на разных
-     * машинах: с флагом появляется вход и строка синхронизации, без него — нет.
-     * Здесь проверяется поведение по умолчанию: самодостаточная офлайновая площадка.
-     * Облачный слой проверяется модульно, поддельным бэкендом (src/app/cloud.test.ts).
+     * The build for the checks is made with the cloud switched off — regardless of whether
+     * the developer has an .env.local. Otherwise the same run would mean different things on
+     * different machines: with the flag, sign-in and the synchronization line appear; without
+     * it, they do not.
+     * What is checked here is the default behaviour: a self-contained offline platform.
+     * The cloud layer is checked at module level, with a fake backend (src/app/cloud.test.ts).
      */
     command:
       `VITE_CLOUD_ENABLED= E2E_BUILD_DIR=${buildDir} npm run build` +
       ` && npm run preview -- --host 127.0.0.1 --port ${previewPort} --strictPort --outDir ${buildDir}`,
     url: baseURL,
-    // Нельзя переиспользовать preview, собранный с `.env.local`: тогда offline-suite
-    // незаметно начинает проверять другой продуктовый режим. По той же причине это
-    // остаётся `false` и для параллельных прогонов: свой порт у каждого свой, а чужой
-    // сервер раздаёт чужую сборку. `--strictPort` не даёт vite молча уехать на
-    // соседний порт, оставив suite смотреть непонятно на что.
+    // A preview built with `.env.local` must not be reused: the offline suite would then
+    // quietly start checking a different product mode. For the same reason it stays `false`
+    // for parallel runs too: each has its own port, and a foreign server serves a foreign
+    // build. `--strictPort` stops vite from silently moving to a neighbouring port and leaving
+    // the suite looking at who knows what.
     reuseExistingServer: false,
     timeout: 180_000,
   },

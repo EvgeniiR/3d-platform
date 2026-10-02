@@ -8,11 +8,12 @@ import { parseShareSubmission, sha256 } from './shareRecord';
 import { publishShare, readShareSnapshot } from './store';
 
 /**
- * Содержимое публикаций, адресованное по хешу (миграция `0002`).
+ * The content of publications, addressed by hash (migration `0002`).
  *
- * Проверяется то, что нельзя увидеть через маршрут: согласование числа в `CHECK` с
- * пределом клиента, совпадение серверного и базового `sha256` (на нём держится перенос
- * существующих снимков в миграции) и запрет удалить тело, на которое ещё ссылается ссылка.
+ * What is checked is what cannot be seen through a route: the agreement of the number in the
+ * `CHECK` with the client's limit, the match of the server's and the database's `sha256` (the
+ * transfer of existing snapshots in the migration rests on it) and the ban on deleting a body
+ * that a link still refers to.
  */
 const database = useTestDatabase();
 
@@ -33,7 +34,7 @@ async function createUser(): Promise<string> {
   return inserted.rows[0].id;
 }
 
-/** Один и тот же документ на все публикации: у нового каждый раз свой `documentId`. */
+/** One and the same document for all publications: a new one gets its own `documentId` each time. */
 const DOCUMENT = toDocumentState(createInitialState());
 
 function submission(shareId = 'kZ3rQ1pXbN7fH2sV') {
@@ -48,9 +49,9 @@ function submission(shareId = 'kZ3rQ1pXbN7fH2sV') {
 }
 
 describe('0002_share_payloads.sql', () => {
-  it('меряет тело тем же пределом, что и первая миграция', () => {
-    // Тело переехало в другую таблицу, но это то же самое тело: разошедшиеся `CHECK`
-    // означали бы, что снимок, записанный вчера, сегодня не проходит в хранилище.
+  it('measures the body by the same limit as the first migration', () => {
+    // The body moved to another table, but it is the same body: diverging `CHECK`s would mean
+    // that a snapshot written yesterday does not pass into the storage today.
     const [reference] = payloadLimits(initial);
     for (const limit of payloadLimits(migration)) {
       expect(limit).toBe(reference);
@@ -58,9 +59,9 @@ describe('0002_share_payloads.sql', () => {
     }
   });
 
-  it('считает адрес содержимого так же, как база', async () => {
-    // На этом совпадении держится перенос существующих снимков внутри миграции: там хеш
-    // считает `sha256(convert_to(payload, 'UTF8'))`, а дальше его считает сервер.
+  it('computes the content address the same way as the database', async () => {
+    // The transfer of existing snapshots inside the migration rests on this match: there the
+    // hash is computed by `sha256(convert_to(payload, 'UTF8'))`, and later the server computes it.
     const share = submission();
     const inDatabase = await database.db.query<{ same: boolean }>(
       "select sha256(convert_to($1::text, 'UTF8')) = $2 as same",
@@ -70,13 +71,13 @@ describe('0002_share_payloads.sql', () => {
     expect(share.payloadHash).toEqual(sha256(share.payload));
   });
 
-  it('не даёт удалить тело, на которое ещё ссылается ссылка', async () => {
+  it('does not allow deleting a body that a link still refers to', async () => {
     const ownerId = await createUser();
     const share = submission();
     expect(await publishShare(database.db, ownerId, share)).toBe('created');
 
-    // Обещание «ссылка не перестанет работать» держится схемой, а не только отсутствием
-    // эндпоинта удаления: уборка осиротевших тел не сможет задеть живую публикацию.
+    // The promise "the link will not stop working" is held by the schema, not only by the
+    // absence of a delete endpoint: the cleanup of orphaned bodies cannot touch a live publication.
     await expect(
       database.db.query('delete from share_payloads where payload_hash = $1', [share.payloadHash]),
     ).rejects.toThrow();
@@ -85,7 +86,7 @@ describe('0002_share_payloads.sql', () => {
     expect(stored?.payload).toBe(share.payload);
   });
 
-  it('делит одно тело между снимками и переживает удаление аккаунта целиком', async () => {
+  it('shares one body between snapshots and survives the deletion of the whole account', async () => {
     const ownerId = await createUser();
     const first = submission();
     await publishShare(database.db, ownerId, first);
@@ -97,9 +98,9 @@ describe('0002_share_payloads.sql', () => {
     expect(shared.rows).toEqual([{ payloads: 1 }]);
 
     await database.db.query('delete from users where id = $1', [ownerId]);
-    // Ни снимки, ни тело не уходят вместе с аккаунтом: ссылка, отданная классу, не может
-    // перестать работать ни по какой причине (миграция `0003`). Место, занятое
-    // публикациями, не освобождается ничем — это названная цена неотзываемости.
+    // Neither the snapshots nor the body go away with the account: a link handed to a class
+    // cannot stop working for any reason (migration `0003`). The space occupied by
+    // publications is not freed by anything — this is the named price of irrevocability.
     const left = await database.db.query(
       'select (select count(*) from shares)::int as shares,'
       + ' (select count(*) from shares where owner_id is null)::int as orphans,'

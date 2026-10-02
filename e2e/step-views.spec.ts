@@ -6,10 +6,10 @@ import { chooseMethod, drawerSettled, nextFrames, pointLabelAnchors, setParallel
  * A solution step names where it is best read from, and the active step's card carries two
  * presses — only the active one, so a long solution is not doubled by them:
  *
- * «Взглянуть …» flies the camera round until the step's line is seen end-on — the edge of a
+ * “View …” flies the camera round until the step's line is seen end-on — the edge of a
  * dihedral angle becomes one point, its faces two rays;
  *
- * «Вынести на плоскость …» puts the orthographic drawing beside the figure, standing on the
+ * “Show in a plane” puts the orthographic drawing beside the figure, standing on the
  * step's own plane, with the step's angle, vectors and letters drawn on it.
  *
  * The flight and the step's plane belong to the running lesson: after a reload the drawing
@@ -19,7 +19,7 @@ import { chooseMethod, drawerSettled, nextFrames, pointLabelAnchors, setParallel
 const CUBE = 'Куб: двугранный угол при ребре AB';
 const LOOK = 'Взглянуть вдоль ребра AB';
 const FLATTEN = 'Вынести на плоскость ∠ при AB';
-/** How the base list names the plane of the step: «шаг 4 · ∠ при AB». */
+/** How the base list names the plane of the step: “step 4 · ∠ at AB”. */
 const STEP_PLANE = /^шаг \d+ · /;
 
 async function openTask(page: Page, title: string): Promise<void> {
@@ -30,7 +30,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
 }
@@ -84,7 +84,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const parallel of [false, true]) {
-test(`«Взглянуть вдоль ребра AB» makes the edge a point, «Вынести на плоскость» draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({ page }) => {
+test(`“View along edge AB” makes the edge a point, “Show in a plane” draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({ page }) => {
   await openTask(page, CUBE);
   // The task opens with its school method; this check reads the coordinate method's own drawing.
   await chooseMethod(page, 'coordinate');
@@ -134,7 +134,7 @@ test(`«Взглянуть вдоль ребра AB» makes the edge a point, «
   // on the saved base again, and nothing is revealed.
   await waitForStoredWork(page);
   await page.reload();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(CUBE);
+  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE);
   const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
   if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
   await expect(page.getByTestId('projection')).toBeVisible();

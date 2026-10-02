@@ -7,14 +7,14 @@ import { useTestDatabase } from '../testing/harness';
 import { collectTombstones, TOMBSTONE_HORIZON_DAYS } from './tombstones';
 
 /**
- * Сборщик tombstone проверяется вместе с инкрементальным списком, потому что это одна
- * вещь: смысл сборки не в освобождённом месте, а в том, что устройство со слишком старым
- * курсором обязано узнать о невозможности догнать изменения по частям. Проверять удаление
- * строк отдельно от `full: true` значило бы проверять половину механизма.
+ * The tombstone collector is checked together with the incremental list, because they are one
+ * thing: the point of collecting is not the freed space but that a device with a too old
+ * cursor must learn that it is impossible to catch up on the changes piece by piece. Checking
+ * the deletion of rows apart from `full: true` would mean checking half the mechanism.
  *
- * Записи заводятся настоящими `writeDocument`/`deleteScene`: связь «`seq` растёт в том же
- * порядке, что и `deleted_at`» держит горизонт, и подделанные строки её бы не проверили.
- * Возраст tombstone — единственное, что тест подменяет напрямую: ждать 90 суток нельзя.
+ * The records are created by the real `writeDocument`/`deleteScene`: the relation "`seq`
+ * grows in the same order as `deleted_at`" holds the horizon, and forged rows would not check it.
+ * The tombstone's age is the only thing the test substitutes directly: one cannot wait 90 days.
  */
 
 const database = useTestDatabase();
@@ -35,7 +35,7 @@ function record(documentId: string, revision = 1): DocumentRecord {
     updatedAt: `2026-01-01T00:0${revision}:00.000Z`,
     source: 'test',
     title: documentId,
-    // Содержимое сборщику безразлично: он смотрит только на `deleted_at`.
+    // The content is indifferent to the collector: it looks only at `deleted_at`.
     payload: JSON.stringify({ documentId, revision }),
   };
 }
@@ -53,7 +53,7 @@ function removeScene(userId: string, documentId: string, seq: number): Promise<{
   return deleteScene(database.db, { userId, documentId, seq });
 }
 
-/** Состарить tombstone: единственный способ проверить горизонт, не прожив 90 суток. */
+/** Age a tombstone: the only way to check the horizon without living through 90 days. */
 async function backdate(userId: string, documentId: string, days: number): Promise<void> {
   await database.db.query(
     `update documents set deleted_at = now() - ($3::int * interval '1 day')
@@ -79,8 +79,8 @@ async function documentIds(userId: string): Promise<string[]> {
 }
 
 /**
- * Библиотека, на которой проверяется горизонт: две живые сцены и одно удаление между ними.
- * `seq` удаления — 3, поэтому курсор 3 и старше про удаление уже знает, а курсор 2 — нет.
+ * The library on which the horizon is checked: two live scenes and one deletion between them.
+ * The deletion's `seq` is 3, so a cursor of 3 and older already knows about the deletion, while a cursor of 2 does not.
  */
 async function libraryWithDeletion(): Promise<{ userId: string; deletionSeq: number }> {
   const userId = await createUser();
@@ -91,35 +91,35 @@ async function libraryWithDeletion(): Promise<{ userId: string; deletionSeq: num
   return { userId, deletionSeq: deletion.seq };
 }
 
-describe('сборщик tombstone', () => {
-  it('собирает tombstone старше горизонта и запоминает, до какого seq их больше нет', async () => {
+describe('tombstone collector', () => {
+  it('collects tombstones older than the horizon and remembers up to which seq they are gone', async () => {
     const { userId, deletionSeq } = await libraryWithDeletion();
     await backdate(userId, 'scene_1', TOMBSTONE_HORIZON_DAYS + 1);
 
     const collection = await collectTombstones(database.db);
 
     expect(collection).toEqual({ collected: 1, batches: 1, truncated: false });
-    // Строки больше нет вовсе: место освобождено, а не помечено ещё одним признаком.
+    // The row is gone entirely: the space is freed, not marked with one more flag.
     expect(await documentIds(userId)).toEqual(['scene_2', 'scene_3']);
     expect(await horizonOf(userId)).toBe(deletionSeq);
   });
 
-  it('не трогает tombstone моложе горизонта и живые сцены', async () => {
+  it('does not touch tombstones younger than the horizon and live scenes', async () => {
     const { userId } = await libraryWithDeletion();
-    // Ровно на границе: сутками моложе горизонта tombstone ещё нужен курсорам.
+    // Right at the boundary: a tombstone a day younger than the horizon is still needed by cursors.
     await backdate(userId, 'scene_1', TOMBSTONE_HORIZON_DAYS - 1);
 
     expect(await collectTombstones(database.db)).toEqual({ collected: 0, batches: 0, truncated: false });
     expect(await documentIds(userId)).toEqual(['scene_2', 'scene_1', 'scene_3']);
     expect(await horizonOf(userId)).toBe(0);
 
-    // Свежее удаление, которому нет и минуты, — тем более.
+    // A fresh deletion that is not a minute old — all the more so.
     await removeScene(userId, 'scene_2', 2);
     expect((await collectTombstones(database.db)).collected).toBe(0);
     expect(await horizonOf(userId)).toBe(0);
   });
 
-  it('не собирает живой draft, у которого удаления не бывает', async () => {
+  it('does not collect a live draft, which is never deleted', async () => {
     const userId = await createUser();
     await writeDocument(database.db, {
       userId,
@@ -132,7 +132,7 @@ describe('сборщик tombstone', () => {
     expect(await documentIds(userId)).toEqual(['draft_1']);
   });
 
-  it('идёт партиями, а не одной командой, и останавливается сам на пределе партий', async () => {
+  it('goes in batches, not in one command, and stops by itself at the batch limit', async () => {
     const userId = await createUser();
     for (let index = 1; index <= 5; index += 1) {
       const written = await writeScene(userId, `scene_${index}`, 'create');
@@ -140,7 +140,7 @@ describe('сборщик tombstone', () => {
       await backdate(userId, `scene_${index}`, TOMBSTONE_HORIZON_DAYS + index);
     }
 
-    // Предел партий за прогон: остаток остаётся базе, а прогон завершается.
+    // The batch limit per run: the remainder is left to the database, and the run finishes.
     const limited = await collectTombstones(database.db, { batchRows: 2, maxBatches: 1 });
     expect(limited).toEqual({ collected: 2, batches: 1, truncated: true });
 
@@ -149,11 +149,11 @@ describe('сборщик tombstone', () => {
     expect(await documentIds(userId)).toEqual([]);
   });
 
-  it('не двигает горизонт пользователя, у которого ничего не собирали', async () => {
+  it('does not move the horizon of a user for whom nothing was collected', async () => {
     const first = await libraryWithDeletion();
     await backdate(first.userId, 'scene_1', TOMBSTONE_HORIZON_DAYS + 1);
 
-    // У второго учителя удаление свежее: его курсоры обязаны остаться рабочими.
+    // For the second teacher the deletion is fresh: their cursors must stay usable.
     const second = await createUser();
     await writeScene(second, 'scene_a', 'create');
     await writeScene(second, 'scene_b', 'create');
@@ -163,33 +163,33 @@ describe('сборщик tombstone', () => {
 
     expect(await horizonOf(first.userId)).toBe(first.deletionSeq);
     expect(await horizonOf(second)).toBe(0);
-    // Горизонт — величина пользователя: у второго тот же `seq` продолжает работать.
+    // The horizon is a per-user value: for the second the same `seq` keeps working.
     const changes = await listScenes(database.db, second, 1);
     expect(changes.full).toBe(false);
     expect(changes.deleted).toEqual([{ seq: deletion.seq, documentId: 'scene_a' }]);
   });
 });
 
-describe('инкрементальный список после сборки', () => {
-  it('оставляет курсор новее горизонта инкрементальным', async () => {
+describe('incremental list after the collection', () => {
+  it('keeps a cursor newer than the horizon incremental', async () => {
     const { userId, deletionSeq } = await libraryWithDeletion();
     await backdate(userId, 'scene_1', TOMBSTONE_HORIZON_DAYS + 1);
     await collectTombstones(database.db);
 
-    // Курсор ровно на удалении: устройство его уже приняло, собранный tombstone ему не нужен.
+    // The cursor exactly at the deletion: the device has already accepted it, the collected tombstone is not needed.
     const changes = await listScenes(database.db, userId, deletionSeq);
     expect(changes.full).toBe(false);
     expect(changes.deleted).toEqual([]);
     expect(changes.changes.map((item) => item.documentId)).toEqual(['scene_3']);
   });
 
-  it('отдаёт курсору старше горизонта полный список', async () => {
+  it('gives a cursor older than the horizon the full list', async () => {
     const { userId, deletionSeq } = await libraryWithDeletion();
     await backdate(userId, 'scene_1', TOMBSTONE_HORIZON_DAYS + 1);
     await collectTombstones(database.db);
 
-    // Это то самое устройство, ради которого горизонт и заводился: об удалении `scene_1`
-    // ему уже никто не расскажет, и единственный честный ответ — полный список.
+    // This is the very device for the sake of which the horizon was introduced: nobody will
+    // tell it about the deletion of `scene_1` any more, and the only honest answer is the full list.
     const changes = await listScenes(database.db, userId, deletionSeq - 1);
     expect(changes.full).toBe(true);
     expect(changes.deleted).toEqual([]);
@@ -197,14 +197,14 @@ describe('инкрементальный список после сборки', 
     expect(changes.seq).toBe(4);
   });
 
-  it('отдаёт полный список, даже если горизонт сдвинулся посреди запроса', async () => {
+  it('gives the full list even if the horizon moved in the middle of a request', async () => {
     const { userId, deletionSeq } = await libraryWithDeletion();
     await backdate(userId, 'scene_1', TOMBSTONE_HORIZON_DAYS + 1);
 
-    // Сборщик работает параллельно запросам. Здесь он вклинивается ровно в опасное место:
-    // после чтения курсора и горизонта, но до выборки строк. Без повторной проверки
-    // горизонта ответ был бы `full: false` без единого упоминания удаления — и устройство
-    // навсегда осталось бы со сценой, удалённой на другом устройстве.
+    // The collector works in parallel with requests. Here it wedges in exactly at the
+    // dangerous place: after reading the cursor and the horizon but before selecting the rows.
+    // Without re-checking the horizon the answer would be `full: false` without a single
+    // mention of the deletion — and the device would be left forever with a scene deleted on another device.
     let collected = false;
     const racing = hookedDatabase(database.db, async (sql) => {
       if (collected || !sql.includes('tombstones_collected_seq')) return;
@@ -219,7 +219,7 @@ describe('инкрементальный список после сборки', 
   });
 });
 
-/** База, которая после каждого запроса даёт тесту вмешаться, — так воспроизводится гонка. */
+/** A database that lets the test intervene after every query — this is how the race is reproduced. */
 function hookedDatabase(db: Database, afterQuery: (sql: string) => Promise<void>): Database {
   return {
     async query<Row extends object>(sql: string, params?: readonly unknown[]): Promise<QueryResult<Row>> {

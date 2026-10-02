@@ -33,7 +33,7 @@ const words = (outcome: ReturnType<typeof solve>): string => {
   return outcome.solution.answerText ?? '';
 };
 
-describe('«Построить прямую через точку параллельно прямой»', () => {
+describe('“Construct a line through a point parallel to a line”', () => {
   const pyramid = figure('pyramid', { n: '4', a: '6', h: '6' }, [{ name: 'K', a: 'S', b: 'B', m: '1', n: '2' }]);
 
   it('names the far end and where it stands, for a point on a lateral edge', () => {
@@ -45,7 +45,7 @@ describe('«Построить прямую через точку паралле
     for (const step of outcome.solution.steps) expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
   });
 
-  it('answers «ребро» when the line is an edge, and refuses a point on the line in the press\'s words', () => {
+  it('answers “edge” when the line is an edge, and refuses a point on the line in the press\'s words', () => {
     const edge = figure('cube', { a: '4' }, []);
     expect(words(solve('construct-parallel-line', edge.input({ point: [edge.pick('A')], line: [edge.pick('D'), edge.pick('C')] })))).toBe('Искомая прямая — ребро AB');
     const on = solve('construct-parallel-line', edge.input({ point: [edge.pick('A')], line: [edge.pick('A'), edge.pick('B')] }));
@@ -60,7 +60,7 @@ describe('«Построить прямую через точку паралле
   });
 });
 
-describe('«Построить проекцию точки вдоль прямой»', () => {
+describe('“Construct the projection of a point in a line’s direction”', () => {
   const cube = figure('cube', { a: '4' }, [{ name: 'O', a: 'A', b: 'C1' }]);
 
   it('names the image and the face it stands in', () => {

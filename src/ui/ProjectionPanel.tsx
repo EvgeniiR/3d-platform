@@ -1,14 +1,15 @@
+import { tr } from '../i18n/messages';
 /**
- * Выносной чертёж — плоская проекция фигуры рядом со сценой.
+ * The detached drawing — a flat projection of the figure next to the scene.
  *
- * Рисуется в SVG по тем же соображениям, что и развёртка (`NetPanel.tsx`): линии
- * и подписи остаются чёткими при любом увеличении, второй контекст WebGL не отъедает
- * памяти на школьном ноутбуке, а проверять такой чертёж можно по элементам.
+ * It is drawn in SVG for the same reasons as the net (`NetPanel.tsx`): lines and labels stay
+ * crisp at any zoom, a second WebGL context does not eat memory on a school laptop, and such a
+ * drawing can be checked element by element.
  *
- * Своей математики панель не заводит. Раскладку считает `geometry/project.ts`,
- * что можно подписать — `model/projection.ts`, а щелчок уходит в то же действие
- * `pick-face`, что и щелчок по сцене и по развёртке: точка чертежа переводится
- * в пространство лучом вдоль взгляда, и дальше её разбирает общий код.
+ * The panel introduces no mathematics of its own. The layout is computed by `geometry/project.ts`,
+ * what can be labelled by `model/projection.ts`, and a click goes to the same `pick-face` action
+ * as a click on the scene and on the net: the drawing's point is carried into space by a ray
+ * along the viewing direction, and the shared code takes it from there.
  */
 
 import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from 'react';
@@ -51,7 +52,7 @@ export type { ProjectionOverlay };
 export interface ProjectionPanelProps {
   projection: Projection;
   figure: RenderFigure;
-  /** Ключ выбранной базы и все варианты — гранями и вершинами. */
+  /** The key of the selected base and all the options — faces and vertices. */
   baseKey: string;
   baseOptions: { value: string; label: string; group?: string }[];
   /**
@@ -61,7 +62,7 @@ export interface ProjectionPanelProps {
   taughtBase?: string;
   onBaseChange: (value: string) => void;
   labels: ProjectionLabels | null;
-  /** Оформление отрезков — то же, что в сцене и на развёртке. */
+  /** The styling of segments — the same as in the scene and on the net. */
   styles: ReadonlyMap<string, FlatStyle>;
   bodyLabels: ReadonlyMap<string, { radius: string; height?: string }>;
   overlay: readonly ProjectionOverlay[];
@@ -94,19 +95,19 @@ export interface ProjectionPanelProps {
   showLabels: boolean;
   showLengths: boolean;
   showHeights: boolean;
-  /** Размер чертежа — тот же, что у сцены и развёртки; см. `NetPanelProps.labelScale`. */
+  /** The drawing's size — the same as for the scene and the net; see `NetPanelProps.labelScale`. */
   labelScale: LabelScale;
-  /** Показывать закрытые телом линии пунктиром. */
+  /** Show the lines hidden by the body dashed. */
   dashed: boolean;
   /**
-   * Заливать поверхности. Тот же переключатель, что и в сцене: заливка утверждает
-   * непрозрачность, а без неё грань и поверхность тела перестают быть областью щелчка
-   * (D-005, D-073). Очерк остаётся и на чертеже, и выбирать тело им можно по-прежнему.
+   * Fill the surfaces. The same switch as in the scene: the fill asserts opacity, and without it
+   * a face and a body's surface stop being a click area (D-005, D-073). The outline stays on the
+   * drawing too, and the body can still be selected through it.
    */
   filled: boolean;
   /**
-   * Длина линии в краткой записи — «4», «4√2»: та же, что на развёртке, и тем же
-   * `segmentLength`. null — у линии, выродившейся в точку.
+   * The length of a line in the short notation — «4», «4√2»: the same as on the net, and by the
+   * same `segmentLength`. null — for a line degenerated into a point.
    */
   lengthOf: (a: string, b: string) => string | null;
   onLengthsChange: (value: boolean) => void;
@@ -121,7 +122,7 @@ export interface ProjectionPanelProps {
   onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
 }
 
-/** Ось Y в SVG растёт вниз, в математике — вверх. Меняем знак в одном месте. */
+/** The Y axis in SVG grows downwards, in mathematics upwards. The sign is flipped in one place. */
 function toSvg(at: Pt2): Pt2 {
   return [at[0], -at[1]];
 }
@@ -135,11 +136,11 @@ function norm2(at: Pt2): Pt2 {
   return size < 1e-12 ? [0, 0] : [at[0] / size, at[1] / size];
 }
 
-/** Уголок прямого угла и подпись табличного — только там, где чертёж их не соврал. */
+/** The right-angle corner and the caption of a tabular angle — only where the drawing has not lied about them. */
 interface Corner {
   id: string;
   at: Pt2;
-  /** Единичные направления к соседям по грани. */
+  /** Unit directions to the neighbours along the face. */
   arms: [Pt2, Pt2];
   right: boolean;
   text: string | null;
@@ -157,9 +158,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const drag = useRef<GestureSession<ViewBox> | null>(null);
 
   /**
-   * Чертёж в его собственных координатах — запасной кадр на случай, когда холста ещё
-   * нет и мерить нечего. Посадку по холсту считает `useFlatView`: она отводит место
-   * под плавающие кнопки, а доля от размера чертежа о них не знает.
+   * The drawing in its own coordinates — a fallback frame for when there is no canvas yet and
+   * nothing to measure. The fit to the canvas is computed by `useFlatView`: it leaves room for
+   * the floating buttons, while a share of the drawing's size knows nothing about them.
    */
   const content = useMemo<ViewBox | null>(() => {
     if (projection.faces.length === 0 && projection.bodies.length === 0) return null;
@@ -167,35 +168,36 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     const w = Math.max(max[0] - min[0], 1e-6);
     const h = Math.max(max[1] - min[1], 1e-6);
     const pad = Math.max(w, h) * 0.14;
-    // Верх кадра — это максимальный y чертежа, потому что ось перевёрнута.
+    // The top of the frame is the drawing's maximal y, because the axis is flipped.
     return { x: min[0] - pad, y: -max[1] - pad, w: w + pad * 2, h: h + pad * 2 };
   }, [projection]);
 
-  // Сменили базу или фигуру — показываем чертёж целиком: кадр от прежнего к нему
-  // не относится.
+  // The base or the figure changed — show the whole drawing: the frame of the previous one does
+  // not apply to it.
   const view = useFlatView(svgRef, content);
   const { box, setBox, fit } = view;
 
   /**
-   * Единица оформления — размер всего чертежа. У развёртки подписи меряются гранью,
-   * потому что граней там много и они лежат по всему листу; здесь же чертёж один,
-   * и подписи, привязанные к ребру, у мелкой фигуры вырастали бы на весь экран.
+   * The unit of styling is the size of the whole drawing. On the net the labels are measured by
+   * a face, because there are many faces and they lie all over the sheet; here the drawing is
+   * one, and labels tied to an edge would grow to fill the screen on a small figure.
    */
   const unit = useMemo(() => {
     const { min, max } = projection.bounds;
     return Math.max(max[0] - min[0], max[1] - min[1], 1e-6);
   }, [projection]);
 
-  // Ступень размера идёт в величины, из которых выведено всё читаемое: подпись, ореол,
-  // точка, стрелка и отметка. The smallest text — at 0.66 of the font — never draws under a
+  // The size step goes into the quantities from which everything readable is derived: the label,
+  // the halo, the point, the arrow and the mark. The smallest text — at 0.66 of the font — never draws under a
   // readable size on screen, and the fit is redone when that raises the font.
   const step = labelScaleFactor(props.labelScale);
   const font = useReadableFont(svgRef, view, unit * 0.042 * step, 0.66);
 
   /**
-   * Точки, попавшие на чертеже в одно место. Проекция склеивает их неизбежно —
-   * у вида на грань куба верхняя вершина ложится ровно на нижнюю. Чертёжник в таком
-   * случае пишет «A(A₁)»: сперва ближняя к зрителю, за ней в скобках закрытая ею.
+   * Points that landed in one place on the drawing. The projection merges them inevitably —
+   * in a view onto a face of a cube the upper vertex lies exactly on the lower one. A draughtsman
+   * in such a case writes «A(A₁)»: first the one nearer the viewer, then in brackets the one it
+   * hides.
    */
   const marks = useMemo(() => {
     const groups = new Map<string, ProjectedPoint[]>();
@@ -222,7 +224,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         at: ordered[0].at,
         role: ordered[0].role,
         name: behind.length > 0 ? `${ordered[0].name}(${behind.join(', ')})` : ordered[0].name,
-        /** Ближняя точка лежит в плоскости чертежа — значит кружок закрашен. */
+        /** The nearer point lies in the plane of the drawing — so the circle is filled. */
         inPlane: (labels?.heightOf(ordered[0].id) ?? null) === null,
         height: heights.length > 0 ? heights.join(' / ') : null,
       };
@@ -230,9 +232,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   }, [labels, projection]);
 
   /**
-   * Углы, которые чертёж показывает честно: у граней, лежащих к нам лицом и
-   * параллельных плоскости чертежа. Отвёрнутая параллельная грань дала бы те же
-   * отметки вторым слоем, поэтому берём только обращённые к зрителю.
+   * The angles the drawing shows honestly: on faces that face us and are parallel to the plane
+   * of the drawing. A turned-away parallel face would give the same marks as a second layer, so
+   * we take only those turned towards the viewer.
    */
   const corners = useMemo<Corner[]>(() => {
     if (!labels) return [];
@@ -330,9 +332,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   };
 
   /**
-   * Ближайшая сторона сечения под указателем.
+   * The nearest side of the section under the pointer.
    *
-   * Контур — тонкая цель, как линия, и целятся именно в него.
+   * The contour is a thin target, like a line, and it is the contour that is aimed at.
    */
   const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
     const svg = svgRef.current;
@@ -341,8 +343,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     const radius = pickRadiusPx(event.pointerType);
     let nearest: { id: string; distance: number } | null = null;
     for (const section of projection.sections) {
-      // Стороны многоугольника и куски окружности — одно и то же для попадания: ломаная
-      // из двух точек. Круглое сечение обязано браться щелчком наравне с прочими (D-073).
+      // The sides of the polygon and the pieces of the circle are the same for hitting: a
+      // polyline of two points. A round section must be pickable by a click like any other (D-073).
       const strokes = [
         ...section.sides.map((side) => [side.a, side.b] as const),
         ...section.arcs.flatMap((arc) => arc.at.slice(1).map((at, index) => [arc.at[index], at] as const)),
@@ -466,7 +468,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
     if (reference?.kind === 'point') {
       const mark = marks.find((item) => item.pointId === reference.pointId);
-      setPreview(mark ? { at: mark.at, label: 'существующая точка' } : null);
+      setPreview(mark ? { at: mark.at, label: tr("существующая точка") } : null);
       return;
     }
     if (line && (!circle || line.distance <= circle.distance + 0.01)) {
@@ -479,17 +481,17 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       setPreview(shown ? { at: spaceToFlat(projection, shown.at), label: shown.label } : null);
       return;
     }
-    // Заливки нет — нет и области, в которую ставится точка: призрак ей неоткуда взяться.
+    // No fill — no area in which a point is placed: the ghost has nowhere to come from.
     const spot = props.filled ? at(event) : null;
     const target = spot ? hitAt(projection, spot) : null;
     if (!target) {
       const body = spot ? bodyHitAt(projection, spot) : null;
-      setPreview(body ? { at: spaceToFlat(projection, body.at), label: 'точка на поверхности тела' } : null);
+      setPreview(body ? { at: spaceToFlat(projection, body.at), label: tr("точка на поверхности тела") } : null);
       return;
     }
     const shown = props.onPreviewFace(target.ids, target.at);
-    // Подсветку возвращает та же функция, что и щелчок, но в координатах пространства.
-    // Переводим обратно на чертёж, иначе кружок уехал бы от курсора.
+    // The highlight is returned by the same function as the click, but in the coordinates of
+    // space. We translate it back onto the drawing, otherwise the circle would drift off the cursor.
     setPreview(shown ? { at: spaceToFlat(projection, shown.at), label: shown.label } : null);
   };
 
@@ -572,33 +574,31 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   });
 
   /*
-   * Всё управление чертежом стоит поверх холста теми же группами, что и у сцены:
-   * база и масштаб — сверху, подписи — снизу. Название чертежа не повторяем, его
-   * называет вкладка над колонкой.
+   * All the controls of the drawing stand over the canvas in the same groups as in the scene:
+   * the base and the scale at the top, the labels at the bottom. We do not repeat the drawing's
+   * name; the tab above the column names it.
    */
   const overlays = (
     <>
       <div className="canvas-overlay canvas-overlay--top">
         <div className="overlay-group">
-          <span className="overlay-label">относительно</span>
+          <span className="overlay-label">{tr("относительно")}</span>
           <Select
             value={props.baseKey}
             onChange={props.onBaseChange}
             options={props.baseOptions}
-            ariaLabel="Относительно чего строить чертёж"
+            ariaLabel={tr("Относительно чего строить чертёж")}
             taught={props.taughtBase}
           />
         </div>
         <div className="overlay-group">
-          <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel="Приблизить чертёж" title="Приблизить">
+          <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel={tr("Приблизить чертёж")} title={tr("Приблизить")}>
             +
           </Button>
-          <Button size="sm" onClick={() => zoom(1.25)} ariaLabel="Отдалить чертёж" title="Отдалить">
+          <Button size="sm" onClick={() => zoom(1.25)} ariaLabel={tr("Отдалить чертёж")} title={tr("Отдалить")}>
             −
           </Button>
-          <Button size="sm" onClick={fit} title="Показать чертёж целиком">
-            вписать
-          </Button>
+          <Button size="sm" onClick={fit} title={tr("Показать чертёж целиком")}>{tr("вписать")}</Button>
         </div>
       </div>
 
@@ -608,41 +608,41 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           <Switch
             checked={props.showLengths}
             onChange={props.onLengthsChange}
-            label="длины"
-            title="Подписывать длины тех линий, которые чертёж не сократил"
+            label={tr("длины")}
+            title={tr("Подписывать длины тех линий, которые чертёж не сократил")}
           />
           <Switch
             checked={props.showHeights}
             onChange={props.onHeightsChange}
-            label="высоты"
-            title="Подписывать расстояния от точек до плоскости чертежа"
+            label={tr("высоты")}
+            title={tr("Подписывать расстояния от точек до плоскости чертежа")}
           />
         </div>
       </div>
     </>
   );
 
-  // Пусто, когда рисовать нечего вовсе. У сцены с одним круглым телом граней нет,
-  // но чертёж есть — его очерк, — и прятать его за сообщением было бы неправдой.
+  // Empty when there is nothing to draw at all. A scene with a single round body has no faces,
+  // but the drawing exists — its outline — and hiding it behind a message would be untrue.
   if (projection.faces.length === 0 && projection.bodies.length === 0) {
     return (
       <div className="proj-panel">
         <p className="proj-empty">
-          {projection.warning ?? 'Чертёж появится, когда у фигуры будут грани'}
+          {projection.warning ?? tr("Чертёж появится, когда у фигуры будут грани")}
         </p>
-        {/* База остаётся доступной и на пустом чертеже: сменив её, из этого
-            состояния и выходят. */}
+        {/* The base stays available on an empty drawing too: after changing it, one leaves this
+            state. */}
         <div className="flat-stage">{overlays}</div>
       </div>
     );
   }
 
-  // Ступень размера идёт в две величины, из которых выведено всё читаемое: подпись
-  // с ореолом и размер отметки угла.
-  /** Ореол подписи: в единицах чертежа, иначе он перекрыл бы сам чертёж. */
+  // The size step goes into two quantities from which everything readable is derived: the label
+  // with its halo and the size of the angle mark.
+  /** The label halo: in drawing units, otherwise it would overlap the drawing itself. */
   const halo = font * 0.22;
   const mark = unit * 0.03 * step;
-  /** Толщина линий задана в стилях, в экранных пикселях: ступень идёт туда множителем. */
+  /** The line thickness is set in the styles, in screen pixels: the size step enters there as a multiplier. */
   const lineStyle = { '--flat-line': String(step) } as CSSProperties;
 
   return (
@@ -657,8 +657,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
         preserveAspectRatio="xMidYMid meet"
         role="graphics-document"
-        aria-roledescription="интерактивный чертёж"
-        aria-label="Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева."
+        aria-roledescription={tr("интерактивный чертёж")}
+        aria-label={tr("Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева.")}
         data-testid="projection"
         onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
         onContextMenu={(event) => {
@@ -676,8 +676,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           );
         }}
       >
-        {/* Обращённые к нам грани дают тело: без заливки чертёж читается как каркас,
-            и это тот же переключатель, что снимает заливку в сцене. */}
+        {/* The faces turned towards us give the body: without the fill the drawing reads as a
+            wireframe, and this is the same switch that removes the fill in the scene. */}
         <g>
           {(props.filled ? projection.faces : []).map((face, index) =>
             face.front ? (
@@ -695,7 +695,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           )}
         </g>
 
-        {/* Круглое тело: образующие силуэта и куски окружностей оснований. */}
+        {/* A round body: the silhouette generators and the pieces of the base circles. */}
         <g>
           {projection.bodies.map((body) => {
             const style = props.styles.get(body.id);
@@ -760,9 +760,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           })}
         </g>
 
-        {/* Сечение: полупрозрачная заливка и контур, режущийся общим правилом видимости.
-            Выключатель «Заливка поверхностей» его не снимает — он про непрозрачность
-            тела, а сечение это пометка учителя (D-092). */}
+        {/* The section: a semi-transparent fill and a contour cut by the common visibility rule.
+            The «Заливка поверхностей» (Fill surfaces) switch does not remove it — it is about the
+            body's opacity, and the section is the teacher's mark (D-092). */}
         <g>
           {projection.sections.map((section) => {
             const style = props.styles.get(section.id);
@@ -809,8 +809,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                     />
                   );
                 })}
-                {/* Круглое сечение: его дальняя половина закрыта телом, поэтому кусками,
-                    ровно как окружность основания у очерка тела. */}
+                {/* A round section: its far half is hidden by the body, hence in pieces,
+                    exactly like the base circle of the body's outline. */}
                 {section.arcs.map((arc, index) => {
                   const hidden = arc.hidden && props.dashed;
                   return (
@@ -830,13 +830,13 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           })}
         </g>
 
-        {/* Проекция окружности — эллипс; его оси уже нашла раскладка чертежа. */}
+        {/* The projection of a circle is an ellipse; its axes have already been found by the drawing layout. */}
         <g>
           {projection.circles.map((circle) => {
             const style = props.styles.get(circle.id);
             const hidden = circle.hidden && props.dashed;
             const center = toSvg(circle.ellipse.center);
-            // Ось Y перевёрнута, поэтому вместе с ней переворачивается и наклон.
+            // The Y axis is flipped, so the tilt is flipped along with it.
             const degrees = (-circle.ellipse.angle * 180) / Math.PI;
             const attributes = {
               className: `${hidden ? 'proj-hidden' : 'proj-drawn'}${flatBoldClass(style?.bold)}`,
@@ -1049,8 +1049,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         {props.showLengths && labels ? (
           <g>
             {projection.edges.map((edge) => {
-              // Подписываем только то, что чертёж не сократил: у наклонной линии
-              // настоящая длина здесь была бы враньём.
+              // We label only what the drawing has not shortened: for an inclined line the
+              // real length here would be a lie.
               if (!labels.undistorted(edge.aId, edge.bId)) return null;
               const text = props.lengthOf(edge.aId, edge.bId);
               if (!text || !edge.labelAt) return null;
@@ -1104,7 +1104,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 data-selected={selectedObjects.some((selection) => selection.kind === 'point'
                   && selection.id === mark.pointId)}
               >
-                {/* Лежит в плоскости чертежа — кружок закрашен; спроецирована — обведён. */}
+                {/* Lies in the plane of the drawing — the circle is filled; projected — outlined. */}
                 <circle
                   data-point-id={mark.pointId}
                   cx={spot[0]}

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * Round solids of the scene, resolved from their definitions.
  *
@@ -5,7 +6,7 @@
  * beside the polyhedron rather than inside it (D-001 as amended). What they share with
  * everything else in the scene is how they are stored: by meaning. The axis is a pair of
  * points, the radius is a definition and not a number, and moving a vertex moves the
- * solid that was built on it — «конус, вписанный в пирамиду» stays inscribed when the
+ * solid that was built on it — “cone inscribed in a pyramid” stays inscribed when the
  * pyramid is resized.
  *
  * The radius is returned squared, for the same reason as in `faceCircles`: r² stays
@@ -31,7 +32,7 @@ export interface ResolvedBody {
   kind: SceneBody['kind'];
   color: SceneBody['color'];
   bold: boolean;
-  /** Геометрия тела либо null, если определение не даёт тела. */
+  /** The geometry of the body, or null if the definition does not give a body. */
   geometry: BodyGeometry | null;
   error: string | null;
 }
@@ -43,7 +44,7 @@ export function resolveBodyGeometry(
 ): BodyGeometry | string {
   const radiusSq = resolveRadius(body.radius, at);
   if (typeof radiusSq === 'string') return radiusSq;
-  if (radSign(radiusSq) <= 0) return 'Радиус должен быть положительным';
+  if (radSign(radiusSq) <= 0) return tr("Радиус должен быть положительным");
 
   if (body.kind === 'sphere') {
     const center = at(body.center);
@@ -56,8 +57,8 @@ export function resolveBodyGeometry(
   if (typeof other === 'string') return other;
   if (vEq(bottom, other)) {
     return body.kind === 'cylinder'
-      ? 'Основания цилиндра стоят в одной точке: высоты нет'
-      : 'Вершина конуса совпала с центром основания: высоты нет';
+      ? tr("Основания цилиндра стоят в одной точке: высоты нет")
+      : tr("Вершина конуса совпала с центром основания: высоты нет");
   }
   return body.kind === 'cylinder'
     ? { kind: 'cylinder', base: bottom, top: other, radiusSq }
@@ -87,8 +88,8 @@ export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBo
 
     const at = (id: string): V3 | string => {
       const point = resolved.byId.get(id);
-      if (!point) return `Точка ${id} не найдена`;
-      if (!point.position) return `Точка ${displayName(point.name)} не вычислена`;
+      if (!point) return tr("Точка {{0}} не найдена", [id]);
+      if (!point.position) return tr("Точка {{0}} не вычислена", [displayName(point.name)]);
       return point.position;
     };
 
@@ -97,16 +98,16 @@ export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBo
   });
 }
 
-/** Квадрат радиуса по его определению, либо причина словами. */
+/** The squared radius from its definition, or the reason in words. */
 function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string): Rad | string {
   switch (radius.kind) {
     case 'expr': {
       try {
         const value = parseExact(radius.value);
-        if (radSign(value) <= 0) return 'Радиус должен быть положительным';
+        if (radSign(value) <= 0) return tr("Радиус должен быть положительным");
         return radMul(value, value);
       } catch (error) {
-        return error instanceof ExprError ? `Радиус: ${error.message}` : 'Радиус не вычисляется';
+        return error instanceof ExprError ? tr("Радиус: {{0}}", [error.message]) : tr("Радиус не вычисляется");
       }
     }
     case 'to-point': {
@@ -124,12 +125,12 @@ function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string): Rad
         positions.push(point);
       }
       const outcome = radius.kind === 'face-incircle' ? faceIncircle(positions) : faceCircumcircle(positions);
-      return outcome.ok ? outcome.circle.radiusSq : `Радиус не определён: ${outcome.reason}`;
+      return outcome.ok ? outcome.circle.radiusSq : tr("Радиус не определён: {{0}}", [outcome.reason]);
     }
   }
 }
 
-/** Точки, на которых держится тело: исчезла любая — исчезло и оно. */
+/** The points the body rests on: if any of them disappears, so does the body. */
 export function bodyRefs(body: SceneBody): string[] {
   const radius = radiusRefs(body.radius);
   if (body.kind === 'sphere') return [body.center, ...radius];
@@ -139,8 +140,8 @@ export function bodyRefs(body: SceneBody): string[] {
 }
 
 /**
- * То же тело, но с переименованными ссылками. Нужно там, где точки получают
- * идентификаторы позже самого тела: заготовка называет их именами.
+ * The same body but with renamed references. Needed where points receive their identifiers
+ * later than the body itself: a template names them by names.
  */
 export function mapBodyRefs<T extends NewBody | SceneBody>(body: T, map: (ref: string) => string): T {
   const radius = mapRadiusRefs(body.radius, map);

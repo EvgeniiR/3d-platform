@@ -1,38 +1,39 @@
+import { tr } from '../i18n/messages';
 /**
  * What a line on the drawing is called: the noun for what it is, and the letters that
  * follow it.
  *
  * The rule is two-part, and the second part is the one that carries mathematics.
  *
- * The noun follows the object. A plain drawn line is «отрезок» and a plain topology edge
- * is «ребро»; either of them continued past both ends is «прямая»; either of them
- * carrying an arrow is «вектор». The drawing already said all four — the dashes past the
- * ends, the arrowhead at the far end — while the vocabulary said «отрезок» or «ребро» to
- * all of them, so the inspector could offer «Обратить вектор» over a heading that called
+ * The noun follows the object. A plain drawn line is “segment” and a plain topology edge
+ * is “edge”; either of them continued past both ends is “line”; either of them
+ * carrying an arrow is “vector”. The drawing already said all four — the dashes past the
+ * ends, the arrowhead at the far end — while the vocabulary said “segment” or “edge” to
+ * all of them, so the inspector could offer “Reverse vector” over a heading that called
  * the same object a segment.
  *
  * An edge is here for the same reason a segment is, and for no stronger one: what the two
  * share is a *presentation*, and continuing an edge does not make it a construction
- * (D-030). «Ребро» is the plain word; the moment the line runs past its vertices or takes
+ * (D-030). “Edge” is the plain word; the moment the line runs past its vertices or takes
  * an arrow, the word for what is on the drawing is the same word a drawn line would get,
  * because what is on the drawing is the same thing.
  *
- * The letters follow the noun. «отрезок» and «прямая» are undirected words and take the
+ * The letters follow the noun. “segment” and “line” are undirected words and take the
  * undirected name (`lineNameForDisplay`): the line through A and C is AC however the pencil
- * went. «вектор» is a directed word and may not: a vector drawn from C to A *is* CA, the
- * very pair the inspector's «Вектор C → A» switch and the «Обратить вектор» action already
- * spell out. Writing the canonical AC under the word «вектор» would make the interface
+ * went. “vector” is a directed word and may not: a vector drawn from C to A *is* CA, the
+ * very pair the inspector's “Vector C → A” switch and the “Reverse vector” action already
+ * spell out. Writing the canonical AC under the word “vector” would make the interface
  * assert something false about the object, so the arrow decides the order of the ends here
  * exactly as it decides the picture.
  *
- * A consequence worth stating: «Обратить вектор» renames the object — in the strip, in the
+ * A consequence worth stating: “Reverse vector” renames the object — in the strip, in the
  * menu, in the inspector heading and in the catalogue — because the reversed arrow is a
  * different vector. A segment's name still depends on nothing at all.
  *
  * Where this rule does *not* reach: the task statement. Its fields stand for an undirected
- * прямая (`twoPointLine`, `src/solve/types.ts`) and no field means a vector, so the
+ * “line” (`twoPointLine`, `src/solve/types.ts`) and no field means a vector, so the
  * statement token, the plain-text export and the object list of the statement editor keep
- * the canonical name and never say «вектор» — a vector put into a field is the line it lies
+ * the canonical name and never say “vector” — a vector put into a field is the line it lies
  * on. Nor does it reach the document: what is stored is the ends the teacher drew.
  *
  * The module sits between the model and the store because both the store and the panels
@@ -81,7 +82,7 @@ export function edgeLine(
  * The end an edge's arrow takes when a teacher first asks for one.
  *
  * The second of the two the figure itself names, so the switch offering the arrow reads
- * «Вектор A → B» in the order the edge is spelled everywhere else, and «Обратить вектор»
+ * “Vector A → B” in the order the edge is spelled everywhere else, and “Reverse vector”
  * is what asks for the other direction.
  */
 export function defaultEdgeArrowEnd(scene: Scene, pointIds: readonly [string, string]): string {
@@ -118,42 +119,42 @@ export interface LineNoun {
 }
 
 const SEGMENT: LineNoun = {
-  one: 'отрезок',
-  of: 'отрезка',
-  it: 'отрезок',
-  pronoun: 'его',
+  one: tr("отрезок"),
+  of: tr("отрезка"),
+  it: tr("отрезок"),
+  pronoun: tr("его"),
   gender: 'masculine',
-  bold: 'жирный',
-  boldWith: 'жирным',
-  built: 'построенный',
-  hidden: 'скрыт',
-  removed: 'удалён',
+  bold: tr("жирный"),
+  boldWith: tr("жирным"),
+  built: tr("построенный"),
+  hidden: tr("скрыт"),
+  removed: tr("удалён"),
 };
 
 const VECTOR: LineNoun = {
-  one: 'вектор',
-  of: 'вектора',
-  it: 'вектор',
-  pronoun: 'его',
+  one: tr("вектор"),
+  of: tr("вектора"),
+  it: tr("вектор"),
+  pronoun: tr("его"),
   gender: 'masculine',
-  bold: 'жирный',
-  boldWith: 'жирным',
-  built: 'построенный',
-  hidden: 'скрыт',
-  removed: 'удалён',
+  bold: tr("жирный"),
+  boldWith: tr("жирным"),
+  built: tr("построенный"),
+  hidden: tr("скрыт"),
+  removed: tr("удалён"),
 };
 
 const LINE: LineNoun = {
-  one: 'прямая',
-  of: 'прямой',
-  it: 'прямую',
-  pronoun: 'её',
+  one: tr("прямая"),
+  of: tr("прямой"),
+  it: tr("прямую"),
+  pronoun: tr("её"),
   gender: 'feminine',
-  bold: 'жирная',
-  boldWith: 'жирной',
-  built: 'построенная',
-  hidden: 'скрыта',
-  removed: 'удалена',
+  bold: tr("жирная"),
+  boldWith: tr("жирной"),
+  built: tr("построенная"),
+  hidden: tr("скрыта"),
+  removed: tr("удалена"),
 };
 
 /**
@@ -165,16 +166,16 @@ const LINE: LineNoun = {
  * them.
  */
 const EDGE: LineNoun = {
-  one: 'ребро',
-  of: 'ребра',
-  it: 'ребро',
-  pronoun: 'его',
+  one: tr("ребро"),
+  of: tr("ребра"),
+  it: tr("ребро"),
+  pronoun: tr("его"),
   gender: 'neuter',
-  bold: 'жирное',
-  boldWith: 'жирным',
-  built: 'построенное',
-  hidden: 'скрыто',
-  removed: 'удалено',
+  bold: tr("жирное"),
+  boldWith: tr("жирным"),
+  built: tr("построенное"),
+  hidden: tr("скрыто"),
+  removed: tr("удалено"),
 };
 
 /** The word for a line that is gone from the scene, for a sentence that still needs one. */
@@ -203,7 +204,7 @@ export function lineNoun(line: Pick<LineFacts, 'arrow' | 'extend' | 'edge'>): Li
  * The letters: the arrow's ends for a vector, the canonical pair for everything else.
  *
  * `edgeName` is the raw spelling of a given pair, and a vector is exactly the place that
- * means a specific order — the same order the arrow is drawn in and «Обратить вектор»
+ * means a specific order — the same order the arrow is drawn in and “Reverse vector”
  * swaps.
  */
 export function lineName(scene: Scene, line: LineFacts): string {
@@ -217,7 +218,7 @@ export function lineNaming(scene: Scene, line: LineFacts): { noun: LineNoun; nam
   return { noun: lineNoun(line), name: lineName(scene, line) };
 }
 
-/** A lower-case noun phrase, ready to follow «Выбран»: «вектор CA». */
+/** A lower-case noun phrase, ready to follow “Selected”: “vector CA”. */
 export function lineLabel(scene: Scene, line: LineFacts): string {
   const { noun, name } = lineNaming(scene, line);
   return `${noun.one} ${name}`;

@@ -1,9 +1,9 @@
+import { tr } from '../i18n/messages';
 /**
  * A static drawing of a taskbook entry's figure, for the library preview panel.
  *
- * A teacher scanning the taskbook chooses by the shape as much as by the words — «дана
- * пирамида» reads the same for a lot of different exercises. The drawing reuses the exact
- * orthographic layout the workspace's own «Проекция» panel is built on
+ * A teacher scanning the taskbook chooses by the shape as much as by the words — “a pyramid is given” reads the same for a lot of different exercises. The drawing reuses the exact
+ * orthographic layout the workspace's own “Projection” panel is built on
  * (`geometry/project.ts`): a fixed oblique look, close to how a textbook draws a solid,
  * with visible edges solid and hidden ones dashed. It is not interactive and does not
  * reuse `ProjectionPanel` — that component drives picking, dragging and overlay cues the
@@ -84,7 +84,7 @@ export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
 
   if (!drawing || (drawing.edges.length === 0 && drawing.bodies.length === 0)) return null;
 
-  const label = `Чертёж фигуры: ${task.title}`;
+  const label = tr("Чертёж фигуры: {{0}}", [tr(task.title)]);
   // Until the box has been measured (one layout pass) the SVG is an empty box of its own
   // CSS size — that size is what gets measured.
   if (!box) return <svg ref={ref} className="task-figure-preview" role="img" aria-label={label} />;

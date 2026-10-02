@@ -3,9 +3,9 @@ import { FOLD_VIEW_MIN_NORMAL_SHARE } from '../src/geometry/foldView';
 import { SPOT, canvas, clickScene, chooseCameraView, nextFrames, openFigureEditor, openObjectCatalog, pointDefs, pointLabelAnchors, waitForScene } from './helpers';
 
 /**
- * Складывание фигуры в развёртку. Проверяется то, чего не видно модулю: что сцена
- * доживает до конца движения, что раскрытая фигура не притворяется рабочей
- * и что вернуться к работе можно, не догадываясь как.
+ * Folding a figure into a net. Checks what the module does not see: that the scene
+ * survives to the end of the motion, that an unfolded figure does not pretend to be workable
+ * and that one can return to work without guessing how.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -19,20 +19,20 @@ function slider(page: import('@playwright/test').Page) {
 }
 
 /**
- * Ползунок раскрытия появляется поверх чертежа вместе с самим показом: постоянного
- * места под сценой у него больше нет. Открывает его кнопка рельса.
+ * The unfold slider appears over the drawing together with the display itself: it has no
+ * permanent place under the scene any more. It is opened by a rail button.
  */
 async function openFold(page: import('@playwright/test').Page): Promise<void> {
   await page.getByRole('button', { name: 'Разложить' }).click();
   await expect(slider(page)).toBeVisible();
 }
 
-test('кнопка разворачивает фигуру и складывает обратно', async ({ page }) => {
+test('the button unfolds the figure and folds it back', async ({ page }) => {
   const button = page.getByRole('button', { name: 'Разложить' });
   await expect(slider(page)).toBeHidden();
 
   await button.click();
-  // Движение идёт около полутора секунд и заканчивается полным раскрытием.
+  // The motion takes about a second and a half and ends with full unfolding.
   await expect(page.getByRole('button', { name: 'Сложить' })).toBeVisible({ timeout: 5000 });
   await expect(slider(page)).toHaveValue('100');
   await expect(canvas(page)).toBeVisible();
@@ -42,24 +42,24 @@ test('кнопка разворачивает фигуру и складывае
   await expect(slider(page)).toHaveValue('0');
 });
 
-test('по раскрытой фигуре точки не ставятся', async ({ page }) => {
+test('no points are placed on an unfolded figure', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openFold(page);
   await slider(page).fill('100');
 
-  // Показана преобразованная копия, а не модель: щёлкать не по чему.
+  // A transformed copy is shown, not the model: there is nothing to click.
   await clickScene(page, SPOT.faceFree);
   await expect(pointDefs(page)).toHaveCount(0);
 });
 
-test('любой режим складывает фигуру обратно', async ({ page }) => {
+test('any mode folds the figure back', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   await openFold(page);
   await slider(page).fill('100');
   await expect(slider(page)).toHaveValue('100');
 
-  // Учитель у доски не должен догадываться, почему перестало работать: взялся за
-  // инструмент — фигура сложилась сама, а показ закрылся вместе с ней.
+  // A teacher at the board must not guess why it stopped working: took up a
+  // tool — the figure folded itself, and the display closed together with it.
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
   await expect(slider(page)).toBeHidden();
 
@@ -68,13 +68,13 @@ test('любой режим складывает фигуру обратно', a
   await expect(pointDefs(page)).toHaveCount(1);
 });
 
-test('на середине раскрытия грани держатся друг за друга', async ({ page }) => {
+test('at mid-unfolding the faces hold on to each other', async ({ page }) => {
   await openFold(page);
   await slider(page).fill('50');
 
-  // Подписи вершин едут вместе с гранями и дублируются: у куба вершина попадает
-  // на развёртку трижды, поэтому подписей заметно больше восьми. Ждём саму подпись,
-  // а не время: раскрытие доезжает до подписей за кадр, а кадр бывает и медленным.
+  // Vertex labels travel with the faces and are duplicated: in a cube a vertex lands
+  // on the net three times, so there are noticeably more than eight labels. Wait for the label itself,
+  // not for time: unfolding reaches the labels within a frame, and a frame can be slow.
   await expect
     .poll(async () => (await page.locator('.viewport-labels .scene-label__name').allTextContents())
       .filter((name) => name === 'A').length)

@@ -1,5 +1,5 @@
 /**
- * «Объём тела» and «Площадь полной поверхности» over a polyhedron.
+ * “Solid volume” and “Total surface area” over a polyhedron.
  *
  * The exact numbers are swept against independent oracles in
  * `src/model/polyhedronMeasures.test.ts`; what is checked here is everything the teacher
@@ -104,7 +104,8 @@ describe('the solution is an argument, not a number with a title', () => {
       const { steps } = result.solution;
       // Coordinates, the decomposition or the faces, and the sum: three steps at least.
       expect(steps.length, `${id} ${kind}`).toBeGreaterThanOrEqual(3);
-      expect(steps[0].id).toBe('coords');
+      expect(steps[0].id).toBe('coordinate-frame');
+      expect(steps.some(step => step.id === 'coords' || step.id === 'coordinate-base')).toBe(true);
       for (const step of steps) {
         expect(step.lines.length, step.id).toBeGreaterThan(0);
         // No step may erase the drawing: an empty cue set means «show nothing».
@@ -147,53 +148,32 @@ describe('the solution is an argument, not a number with a title', () => {
 
     const surface = solve('solid-surface-area', input);
     if (!surface.ok) throw new Error(surface.error);
-    const faceStep = surface.solution.steps.find((step) => step.id === 'polyhedron-face-areas');
-    // Faces of equal area are measured once and named together: this prism has eight
-    // faces and two areas, and eight derivations of two numbers is a column nobody reads.
-    const areas = new Set(measures.faces.map((face) => face.area.tex));
+    const faceSteps = surface.solution.steps.filter(step => step.id.startsWith('polyhedron-face-areas'));
+    const vectorSteps = surface.solution.steps.filter(step => step.id.startsWith('polyhedron-face-vector-'));
+    const areas = new Set(measures.faces.map(face => face.area.tex));
     expect(areas.size).toBe(2);
-    // One cross-product sum per distinct area, and its length is written out: half of it
-    // is the area, so the step carries the arithmetic and not only the answer.
-    const vectors = faceStep?.lines.filter((line) => /^\\vec\{u_/.test(line)) ?? [];
-    const halves = faceStep?.lines.filter((line) => line.includes('\\dfrac{1}{2}\\cdot')) ?? [];
-    expect(vectors).toHaveLength(areas.size);
-    expect(halves).toHaveLength(areas.size);
-    expect(faceStep?.lines.some((line) => /\\left\|\\vec\{u_\{1\}\}\\right\|\^\{2\}/.test(line))).toBe(true);
-    // The face is named the way the rest of the platform names it, not in hull order.
-    expect(faceStep?.lines.join(' ')).toContain('S_{AA_{1}B_{1}B}');
-    expect(faceStep?.lines.some((line) => line.endsWith('= 10'))).toBe(true);
+    expect(faceSteps).toHaveLength(areas.size);
+    expect(vectorSteps).toHaveLength(areas.size);
+    const faceLines = faceSteps.flatMap(step => step.lines);
+    expect(faceLines.filter(line => line.includes('\\dfrac{1}{2}\\cdot'))).toHaveLength(areas.size);
+    expect(faceLines.join(' ')).toContain('S_{AA_{1}B_{1}B}');
+    expect(vectorSteps.every(step => step.lines.some(line => line.includes('\\times')))).toBe(true);
+    expect(faceSteps.every(step => step.cues.length > 0)).toBe(true);
 
     const volume = solve('solid-volume', input);
     if (!volume.ok) throw new Error(volume.error);
-    const pieces = volume.solution.steps.find((step) => step.id === 'polyhedron-pyramids');
-    // Equal pyramids are derived once and named together, the way equal faces above are:
-    // this prism's five pyramids are three distinct volumes — two symmetric lateral pairs
-    // and the base — so listing all five regardless would print two numbers twice over.
-    const volumes = new Set(measures.pyramids.map((piece) => radToTex(piece.volume)));
+    const pieceSteps = volume.solution.steps.filter(step => /^polyhedron-pyramid-\d+$/.test(step.id));
+    const pyramidVectors = volume.solution.steps.filter(step => step.id.startsWith('polyhedron-pyramid-vector-'));
+    const volumes = new Set(measures.pyramids.map(piece => radToTex(piece.volume)));
     expect(volumes.size).toBe(3);
-    expect(measures.pyramids.reduce((count, piece) => count + piece.tetrahedra.length, 0)).toBeGreaterThan(5);
-    // One block per DISTINCT volume — not one per face the apex misses, and not one per
-    // triangle of every fan either, which is what a listing per piece or per fan triangle
-    // would have produced. The block is the face's area vector, the rule in letters, and
-    // the substitution: its numerator used to be the modulus of a mixed product written
-    // nowhere at all. A group of more than one piece adds one more line naming the rest
-    // equal to it, rather than re-deriving each from its own (different) vector.
-    expect(pieces?.lines.filter((line) => /^\\vec\{u_\{\d+\}\} = /.test(line))).toHaveLength(volumes.size);
-    expect(pieces?.lines.filter((line) => /\\dfrac\{1\}\{6\}\\left\|\\vec\{u_/.test(line))).toHaveLength(volumes.size);
-    for (const line of pieces?.lines ?? []) expect(line).toMatch(/^(V_\{A[A-Z0-9_{}\\ldots]+\}|\\vec\{u_\{\d+\}\}) = /);
-    expect(pieces?.lines.some((line) => line.endsWith('= 0'))).toBe(false);
-    // Every distinct value the step divides by six is one the core actually computed for
-    // some piece, so the printed argument cannot drift from the volume the answer sums.
-    for (const value of volumes) expect(pieces?.lines.join(' ')).toContain(`= ${value}`);
-    // The two lateral pyramids a reflection of this hexagon through A and D exchanges are
-    // named equal to each other, not each re-derived from its own vector for one number.
-    expect(pieces?.lines).toContain('V_{ABB_{1}C_{1}C} = V_{AEE_{1}F_{1}F} = \\dfrac{10\\sqrt{3}}{3}');
-    // Exactly one naming line per group of more than one piece — never per piece, and
-    // never omitted where two pieces really do share a volume.
-    const counts = new Map<string, number>();
-    for (const piece of measures.pyramids) counts.set(radToTex(piece.volume), (counts.get(radToTex(piece.volume)) ?? 0) + 1);
-    const chainedGroups = [...counts.values()].filter((count) => count > 1).length;
-    expect(pieces?.lines).toHaveLength(volumes.size * 3 + chainedGroups);
+    expect(pieceSteps).toHaveLength(volumes.size);
+    expect(pyramidVectors).toHaveLength(volumes.size);
+    expect(pyramidVectors.every(step => step.lines.some(line => line.includes('\\times')))).toBe(true);
+    const pieceLines = pieceSteps.flatMap(step => step.lines);
+    for (const value of volumes) expect(pieceLines.join(' ')).toContain(value);
+    expect(pieceLines).toContain('V_{ABB_{1}C_{1}C} = V_{AEE_{1}F_{1}F} = \\dfrac{10\\sqrt{3}}{3}');
+    expect(pieceSteps.every(step => step.lines.length <= 3)).toBe(true);
+    expect(volume.solution.steps.find(step => step.id === 'polyhedron-pyramids')!.note).toContain('без наложений');
     // Equal pieces are collected into a multiple rather than listed one by one.
     const total = volume.solution.steps.find((step) => step.id === 'polyhedron-volume');
     expect(total?.lines.join(' ')).toContain('2\\cdot');
@@ -284,21 +264,13 @@ describe('the method list follows the chosen object', () => {
     }
   });
 
-  it('greys the geometric method out over an octahedron only where the volume is asked for', () => {
+  it('offers geometric arguments for both octahedron measurements', () => {
     const input = figureInput('octahedron', { a: '3' });
     for (const kind of MEASURES) {
       const options = getMethodOptions(kind, input);
       expect(options.find((option) => option.method === 'coordinate')?.available, kind).toBe(true);
-      const synthetic = options.find((option) => option.method === 'synthetic');
-      // Eight equal equilateral faces are the figure's own definition; summing them needs
-      // neither two parallel bases nor a vertex off a plane.
-      if (kind === 'solid-surface-area') { expect(synthetic?.available, kind).toBe(true); continue; }
-      expect(synthetic?.available, kind).toBe(false);
-      expect(synthetic?.reason, kind).toContain('не призма и не пирамида');
-      expect(synthetic?.reason, kind).toContain('координатно-векторный');
-      // The reason a teacher reads names the volume, and promises nothing about the surface.
-      expect(synthetic?.reason, kind).toContain('Объём');
-      expect(synthetic?.reason, kind).not.toMatch(/поверхност/i);
+      // The surface sums eight equilateral faces; the volume sums two square pyramids.
+      expect(options.find((option) => option.method === 'synthetic')?.available, kind).toBe(true);
     }
   });
 
@@ -338,13 +310,10 @@ const SWEEP: [string, Record<string, string>][] = [
 ];
 
 /**
- * The templates no reading as a prism or as a pyramid fits.
- *
- * That reading is what the volume formulas need, and only they: a total surface is a sum
- * of face areas, so the same figures answer it. Refusing both measurements in the words
- * of the volume named a limit the surface does not have.
+ * A regular octahedron needs decomposition into pyramids for its volume and a sum of
+ * equilateral face areas for its surface.
  */
-const NO_PRISM_OR_PYRAMID: [string, Record<string, string>][] = [
+const OCTAHEDRA: [string, Record<string, string>][] = [
   ['octahedron', { a: '1' }],
   ['octahedron', { a: '5' }],
   ['octahedron', { a: '√2' }],
@@ -394,7 +363,7 @@ describe('the geometric argument answers exactly what the coordinate one answers
     expect(coordinate.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
     expect(geometric.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
     if (!coordinate.ok || !geometric.ok) return;
-    const coordChain = lastFaceChain(coordinate.solution.steps.find((step) => step.id === 'polyhedron-face-areas')?.lines ?? []);
+    const coordChain = lastFaceChain(coordinate.solution.steps.filter(step => step.id.startsWith('polyhedron-face-areas')).flatMap(step => step.lines));
     const geometricChain = lastFaceChain(geometric.solution.steps.find((step) => step.title === 'Равные грани')?.lines ?? []);
     const label = `${id} ${JSON.stringify(params)}`;
     expect(coordChain.length, label).toBeGreaterThanOrEqual(2);
@@ -479,20 +448,17 @@ describe('the geometric argument answers exactly what the coordinate one answers
 });
 
 describe('the geometric method refuses rather than approximating', () => {
-  it.each(NO_PRISM_OR_PYRAMID)('refuses the volume of %s %o in words about the volume', (id, params) => {
+  it.each(OCTAHEDRA)('derives the volume of %s %o by decomposition', (id, params) => {
     const input = figureInput(id, params);
     const geometric = solve('solid-volume', { ...input, method: 'synthetic' });
-    expect(geometric.ok, `${id} solid-volume`).toBe(false);
-    if (geometric.ok) return;
-    expect(geometric.error, id).toMatch(/не призма и не пирамида/);
-    // The refusal names the way out, and the way out actually works.
-    expect(geometric.error).toContain('координатно-векторный');
-    expect(solve('solid-volume', input).ok).toBe(true);
-    // The surface is available by the same method, so the refusal may not speak for it.
-    expect(geometric.error, id).not.toMatch(/поверхност/i);
+    const coordinate = solve('solid-volume', input);
+    expect(geometric.ok, `${id} solid-volume`).toBe(true);
+    if (!geometric.ok || !coordinate.ok) return;
+    expect(geometric.solution.answerTex).toBe(coordinate.solution.answerTex);
+    expect(geometric.solution.steps.some(step => step.title === 'Две квадратные пирамиды')).toBe(true);
   });
 
-  it.each(NO_PRISM_OR_PYRAMID)('still adds up the faces of %s %o for the total surface', (id, params) => {
+  it.each(OCTAHEDRA)('adds up the faces of %s %o for the total surface', (id, params) => {
     const input = figureInput(id, params);
     const coordinate = solve('solid-surface-area', input);
     const geometric = solve('solid-surface-area', { ...input, method: 'synthetic' });
@@ -533,7 +499,7 @@ describe('the geometric method refuses rather than approximating', () => {
     expect(coordinate.ok && coordinate.solution.answerTex).toBe('V = 12');
   });
 
-  it('keeps «Метод объёмов» out of a measurement task', () => {
+  it('keeps “Volume method” out of a measurement task', () => {
     const input = figureInput('pyramid', { n: '4', a: '2', h: '4' });
     for (const kind of MEASURES) {
       const result = solve(kind, { ...input, method: 'volume' });

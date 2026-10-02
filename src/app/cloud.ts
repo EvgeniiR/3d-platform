@@ -1,21 +1,24 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 /**
- * Cloud-first библиотека с локальной устойчивостью.
+ * A cloud-first library with local durability.
  *
- * Правило одно и оно определяет всё остальное: **пишем всегда сначала на диск**.
- * Для account-namespace владельцем данных является аккаунт, но сеть может отсутствовать,
- * а работа учителя ждать не должна. Поэтому облако не стоит на пути сохранения: запись
- * ложится в scoped локальную очередь в той же транзакции, что и draft/сцена, а отправка
- * происходит потом и может повториться сколько угодно раз.
+ * There is one rule and it determines everything else: **always write to disk first**. For an
+ * account namespace the account owns the data, but the network may be absent and the teacher's
+ * work must not wait. So the cloud does not stand in the way of saving: the write goes into a
+ * scoped local queue in the same transaction as the draft/scene, and the upload happens later
+ * and may be repeated any number of times.
  *
- * **Расхождения определяет сервер.** Каждая запись предъявляет `seq` строки, который
- * подтвердило облако (`If-Match`), либо заявляет, что строки нет вовсе. Не выполненное
- * предусловие — это `409` с текущим состоянием строки, и разрешается он по матрице из
- * `docs/backend-api.md`. Прежняя чисто местная детекция (по подтверждённой ревизии)
- * пропускала гонку «pull прошёл, чужая запись успела раньше нашей» и молча затирала чужую
- * работу; ветка разрешения в `pull` осталась, но теперь она оптимизация, а не арбитр.
+ * **The server decides divergences.** Each write presents the `seq` of the row that the cloud
+ * has confirmed (`If-Match`), or declares that there is no row at all. An unmet precondition is
+ * a `409` with the current state of the row, and it is resolved by the matrix from
+ * `docs/backend-api.md`. The former purely local detection (by the confirmed revision) missed
+ * the race «the pull went through, someone else's write got in before ours» and silently
+ * overwrote someone else's work; the resolution branch in `pull` remains, but it is now an
+ * optimization, not the arbiter.
  *
- * Правило D-078: если работа ушла от общего предка с обеих сторон,
- * сохраняются обе версии. Молча выбрать одну из двух учительских работ нельзя.
+ * The D-078 rule: if the work has moved away from the common ancestor on both sides, both
+ * versions are kept. Silently picking one of two teachers' works is not allowed.
  */
 
 import type { DocumentEnvelope, SceneSyncState } from './document';
@@ -25,25 +28,25 @@ import { accountPersistenceScope, cleanSceneTitle } from './repository';
 import type { PublishedShare, ShareFetchOutcome, ShareRecord } from './share';
 
 /**
- * Предусловие записи. Число — `seq` строки, которую мы видели (`If-Match`); `null` —
- * «строки нет, я её создаю» (`If-None-Match: *`). Третьего варианта нет: безусловная
- * перезапись и есть та дыра в детекции, ради которой заведён `seq`.
+ * A write precondition. A number is the `seq` of the row we have seen (`If-Match`); `null` is
+ * «there is no row, I am creating it» (`If-None-Match: *`). There is no third option: an
+ * unconditional overwrite is exactly the hole in detection that `seq` was introduced to close.
  */
 export type CloudPrecondition = number | null;
 
-/** Подтверждение записи: строка получила новый `seq`, он же предусловие следующей. */
+/** Write confirmation: the row got a new `seq`, which is also the precondition of the next one. */
 export interface CloudWriteAck {
   documentId: string;
   seq: number;
 }
 
-/** Изменившаяся строка вместе с её собственным `seq`: `seq` идёт рядом с записью, а не внутри. */
+/** A changed row together with its own `seq`: `seq` goes next to the record, not inside it. */
 export interface CloudSceneChange {
   seq: number;
   envelope: DocumentEnvelope;
 }
 
-/** Удаление приезжает явным фактом (tombstone), а не выводится из отсутствия в списке. */
+/** A deletion arrives as an explicit fact (a tombstone), not inferred from absence in the list. */
 export interface CloudSceneTombstone {
   seq: number;
   documentId: string;
@@ -51,48 +54,48 @@ export interface CloudSceneTombstone {
 
 export interface CloudSceneList {
   /**
-   * Новый курсор — значение счётчика библиотеки на момент чтения. Сохраняется только
-   * после того, как весь ответ применён: при обрыве часть изменений приедет повторно,
-   * и это дешевле, чем потерять изменение.
+   * The new cursor is the value of the library counter at the moment of reading. It is stored
+   * only after the whole response has been applied: on an interruption some of the changes
+   * arrive again, and that is cheaper than losing a change.
    */
   seq: number;
   /**
-   * Ответ является полным списком библиотеки. Только в этом случае отсутствие сцены —
-   * доказательство удаления. Понятия «запрос удался целиком» здесь нет: неуспешный
-   * запрос не возвращается значением, он бросает.
+   * The response is the complete library list. Only in that case is the absence of a scene
+   * proof of deletion. There is no notion of «the request succeeded as a whole» here: an
+   * unsuccessful request is not returned as a value, it throws.
    */
   full: boolean;
   changes: readonly CloudSceneChange[];
   deleted: readonly CloudSceneTombstone[];
-  /** Все пришедшие documentId, включая записи, чей payload разобрать не удалось. */
+  /** All documentIds that came, including records whose payload could not be parsed. */
   seenIds: ReadonlySet<string>;
   /**
-   * Результат клиентского разбора, а не поле протокола: запись могла лечь до ужесточения
-   * валидатора, и «непонятная запись» не должна выглядеть удалением.
+   * The result of client-side parsing, not a protocol field: a record could have been written
+   * before the validator was tightened, and an «unintelligible record» must not look like a deletion.
    */
   unreadable?: readonly { documentId: string; raw?: unknown }[];
 }
 
 export interface CloudDraftSnapshot {
-  /** `seq` строки draft для последующего `If-Match`; `null` — draft в облаке нет. */
+  /** The `seq` of the draft row for a later `If-Match`; `null` — there is no draft in the cloud. */
   seq: number | null;
   document: DocumentEnvelope | null;
   seen: boolean;
   unreadable?: unknown;
 }
 
-/** Состояние строки на сервере в момент отказа предусловия. */
+/** The state of the row on the server at the moment the precondition failed. */
 export interface CloudConflictState {
   seq: number;
-  /** На сервере tombstone; тогда `document` равен `null`. */
+  /** A tombstone on the server; then `document` is `null`. */
   deleted: boolean;
   document: DocumentEnvelope | null;
 }
 
 /**
- * Предусловие не выполнено. Это не отказ, а сообщение о расхождении: разрешается по
- * матрице `409` за конечное число шагов. `current === null` означает, что строки нет
- * вовсе, — курсор устарел или базу восстановили из копии.
+ * The precondition is not met. This is not a refusal but a report of divergence: it is resolved
+ * by the `409` matrix in a finite number of steps. `current === null` means there is no row at
+ * all — the cursor is stale or the database was restored from a backup.
  */
 export class CloudConflictError extends Error {
   constructor(message: string, readonly current: CloudConflictState | null) {
@@ -102,9 +105,9 @@ export class CloudConflictError extends Error {
 }
 
 /**
- * Постоянный отказ (`400`, `403`, `413`): то же тело даст тот же ответ. Операция
- * снимается с очереди навсегда, работа остаётся на диске, а причина показывается
- * учителю в списке «не отправлено». Иначе одна такая операция заклинила бы всю очередь.
+ * A permanent refusal (`400`, `403`, `413`): the same body will get the same answer. The
+ * operation is removed from the queue for good, the work stays on disk, and the reason is shown
+ * to the teacher in the «not sent» list. Otherwise one such operation would jam the whole queue.
  */
 export class CloudRejectedError extends Error {
   constructor(message: string, readonly code: string) {
@@ -114,8 +117,8 @@ export class CloudRejectedError extends Error {
 }
 
 /**
- * Сессии нет или она истекла. Временный отказ, но сам собой он не проходит: очередь
- * сохраняется целиком, а повтор становится возможен после входа.
+ * No session, or it has expired. A temporary refusal, but it does not go away by itself: the
+ * queue is kept whole, and a retry becomes possible after signing in.
  */
 export class CloudUnauthenticatedError extends Error {
   constructor(message: string) {
@@ -125,36 +128,36 @@ export class CloudUnauthenticatedError extends Error {
 }
 
 export interface CloudBackend {
-  /** Чей это аккаунт — чтобы не смешать данные при смене пользователя. */
+  /** Whose account this is — so that data is not mixed up when the user changes. */
   readonly accountId: string;
   putScene(envelope: DocumentEnvelope, precondition: CloudPrecondition): Promise<CloudWriteAck>;
-  /** Удаление идемпотентно: повтор по уже удалённой строке — успех, а не конфликт. */
+  /** Deletion is idempotent: repeating it on an already deleted row is a success, not a conflict. */
   deleteScene(documentId: string, seq: number): Promise<CloudWriteAck>;
-  /** `since` — последний целиком применённый курсор; `0` запрашивает полный список. */
+  /** `since` — the last fully applied cursor; `0` requests the full list. */
   listScenes(since: number): Promise<CloudSceneList>;
   putDraft(envelope: DocumentEnvelope, precondition: CloudPrecondition): Promise<CloudWriteAck>;
   getDraft(): Promise<CloudDraftSnapshot>;
   publishShare(record: ShareRecord): Promise<void>;
   fetchShare(shareId: string): Promise<ShareFetchOutcome>;
-  /** Запрос обязан быть ограничен owner текущего аккаунта на backend-границе. */
+  /** The request must be restricted to the current account's owner at the backend boundary. */
   listPublishedShares(): Promise<PublishedShare[]>;
 }
 
 export type CloudState =
-  /** Аккаунт не подключён: сцены живут только в этом браузере. */
+  /** No account connected: scenes live only in this browser. */
   | 'off'
-  /** Идёт обмен. */
+  /** A sync is in progress. */
   | 'syncing'
-  /** Всё отправлено и получено. */
+  /** Everything has been sent and received. */
   | 'synced'
-  /** Есть неотправленное: нет сети или обмен ещё не запускался. */
+  /** Something is unsent: there is no network or the sync has not started yet. */
   | 'pending'
-  /** Последняя попытка не удалась. */
+  /** The last attempt failed. */
   | 'error';
 
 export interface CloudStatus {
   state: CloudState;
-  /** Сколько операций (включая account draft) ждут отправки. */
+  /** How many operations (including the account draft) are waiting to be sent. */
   pending: number;
   lastSyncedAt: string | null;
   error: string | null;
@@ -162,7 +165,7 @@ export interface CloudStatus {
 
 export const OFFLINE_STATUS: CloudStatus = { state: 'off', pending: 0, lastSyncedAt: null, error: null };
 
-/** Значок синхронизации у конкретной сцены. */
+/** The sync badge of a particular scene. */
 export function sceneSyncState(
   documentId: string,
   { connected, pending, failed }: { connected: boolean; pending: ReadonlySet<string>; failed: boolean },
@@ -181,10 +184,10 @@ export function withSyncState(
 
 function message(error: unknown): string {
   if (error instanceof Error) return error.message;
-  return 'Не удалось связаться с облаком';
+  return tr("Не удалось связаться с облаком");
 }
 
-/** Тот же признак «это тот же факт», по которому сервер отличает повтор от расхождения. */
+/** The same «this is the same fact» test by which the server tells a retry from a divergence. */
 function sameDocument(local: DocumentEnvelope, incoming: DocumentEnvelope): boolean {
   return local.revision === incoming.revision
     && local.updatedAt === incoming.updatedAt
@@ -192,9 +195,9 @@ function sameDocument(local: DocumentEnvelope, incoming: DocumentEnvelope): bool
 }
 
 /**
- * Сколько разрешений `409` с повтором позволено на весь обмен. Счёт идёт не по операции:
- * два одновременно открытых устройства иначе разрешали бы конфликты друг друга по кругу
- * и не расходились бы никогда. Исчерпанный бюджет означает «ждём следующего повода».
+ * How many `409` resolutions with a retry are allowed for the whole sync. The count is not per
+ * operation: two devices open at the same time would otherwise resolve each other's conflicts
+ * in a circle and never settle. An exhausted budget means «wait for the next trigger».
  */
 class RetryBudget {
   constructor(private left: number) {}
@@ -238,9 +241,9 @@ export class CloudSync {
   }
 
   /**
-   * Обмен целиком. Параллельные вызовы разделяют promise, но не теряют новый повод:
-   * успешный активный проход повторится после них. Ошибка завершает drain, чтобы offline
-   * очередь не превратилась в бесконечный цикл без внешнего события retry.
+   * The whole sync. Parallel calls share a promise but do not lose a new trigger: a successful
+   * active pass is repeated after them. An error ends the drain so that the offline queue does
+   * not turn into an endless loop with no external retry event.
    */
   run(options: { replaceRemoteDraft?: boolean } = {}): Promise<CloudStatus> {
     const replaceRemoteDraft = options.replaceRemoteDraft === true;
@@ -269,13 +272,13 @@ export class CloudSync {
 
   private async exchange(replaceRemoteDraft: boolean): Promise<CloudStatus> {
     this.emit({ state: 'syncing', error: null });
-    // «Один повтор за обмен» считается на весь обмен, а не на операцию, и счётчик живёт
-    // здесь: без этого ограничения два открытых устройства встают в livelock на
-    // автосохранениях draft — каждое разрешает чужой 409 и тут же получает следующий.
+    // «One retry per sync» is counted for the whole sync, not per operation, and the counter
+    // lives here: without this limit two open devices get into a livelock on draft
+    // autosaves — each resolves the other's 409 and immediately receives the next one.
     const retries = new RetryBudget(1);
     try {
-      // Сначала приём, потом отправка. В обратном порядке местная правка успевала бы
-      // затереть чужую до того, как мы о ней узнаем, и расхождение осталось бы незамеченным.
+      // Receive first, then send. In the opposite order a local edit could overwrite someone
+      // else's before we learn about it, and the divergence would go unnoticed.
       await this.pull(replaceRemoteDraft);
       await this.push(retries);
       const pending = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER);
@@ -292,20 +295,21 @@ export class CloudSync {
   }
 
   /**
-   * Отправка накопленного. Порядок операций сохраняется: он и есть история изменений.
+   * Sending what has accumulated. The order of operations is preserved: it is the history of
+   * changes.
    *
-   * Каждая отвергнутая операция либо повторяется, либо снимается с очереди навсегда —
-   * третьего поведения нет. Постоянный отказ (`400`, `403`, `413`) уходит в список
-   * «не отправлено» и очередь не блокирует; временный оставляет её нетронутой и
-   * прекращает обмен до следующего повода.
+   * Each rejected operation is either repeated or removed from the queue for good — there is no
+   * third behavior. A permanent refusal (`400`, `403`, `413`) goes to the «not sent» list and
+   * does not block the queue; a temporary one leaves it untouched and stops the sync until the
+   * next trigger.
    */
   private async push(retries: RetryBudget): Promise<void> {
     let head: number | null = null;
     for (;;) {
       const batch = await this.repository.pendingOperations(25);
       if (batch.length === 0) return;
-      // Очередь не сдвинулась после целого прохода — дальше идти некуда: лучше закончить
-      // обмен, чем крутиться на одной и той же операции.
+      // The queue has not moved after a whole pass — there is nowhere to go: better to end the
+      // sync than to spin on the same operation.
       if (batch[0].id === head) return;
       head = batch[0].id;
       for (const operation of batch) {
@@ -315,9 +319,9 @@ export class CloudSync {
           else await this.pushScene(operation.envelope);
         } catch (error) {
           if (error instanceof CloudRejectedError) {
-            // Работа цела и лежит на диске; в облако она не поедет, пока учитель не
-            // отправит её заново из списка «не отправлено».
-            await this.repository.rejectOperation(operation.id, error.message);
+            // The work is intact and lies on disk; it will not go to the cloud until the teacher
+            // sends it again from the «not sent» list.
+            await this.repository.rejectOperation(operation.id, error.message, error.code, appLocale());
             continue;
           }
           await this.repository.markOperationFailed(operation.id, message(error));
@@ -325,15 +329,15 @@ export class CloudSync {
         }
         await this.repository.completeOperation(operation.id);
       }
-      // Очередь перечитывается целиком: разрешение расхождения могло само поставить в
-      // неё работу (копию облачной ветки или местную правку под новым documentId), и
-      // остановиться сейчас значило бы оставить её ждать следующего повода.
+      // The queue is re-read whole: resolving a divergence could itself have put work into it (a
+      // copy of the cloud branch or a local edit under a new documentId), and stopping now would
+      // leave it waiting for the next trigger.
     }
   }
 
   /**
-   * Запись именованной сцены. Три исхода `409` из матрицы контракта разрешаются здесь,
-   * и ни один из них не оставляет работу без владельца.
+   * Writing a named scene. The three outcomes of `409` from the contract matrix are resolved
+   * here, and none of them leaves the work without an owner.
    */
   private async pushScene(envelope: DocumentEnvelope): Promise<void> {
     const synced = await this.repository.syncedPoint(envelope.documentId);
@@ -350,22 +354,22 @@ export class CloudSync {
       } catch (error) {
         if (!(error instanceof CloudConflictError)) throw error;
         const current = error.current;
-        // Строки нет вовсе: наш курсор устарел или базу восстановили из копии.
+        // There is no row at all: our cursor is stale or the database was restored from a backup.
         if (current === null) {
           if (attempt > 0) throw error;
           precondition = null;
           continue;
         }
         if (current.deleted) {
-          // Удаление побеждает: воскресить строку нельзя, поэтому местная правка
-          // сохраняется отдельной сценой с новым documentId и свободным названием.
+          // Deletion wins: the row cannot be resurrected, so the local edit is kept as a
+          // separate scene with a new documentId and a free title.
           await this.keepLocalAfterRemoteDelete(envelope.documentId);
           return;
         }
-        // Сцену изменили на другом устройстве после нашего pull. Облачная ложится рядом
-        // отдельной сценой, местная остаётся на месте и поверх чужой не отправляется.
-        // Подтверждённой для строки становится облачная точка: без этого следующая
-        // отправка снова упёрлась бы в тот же 409 и завела бы вторую копию.
+        // The scene was changed on another device after our pull. The cloud one lands alongside
+        // as a separate scene, the local one stays in place and is not sent over someone else's.
+        // The confirmed point for the row becomes the cloud one: without that the next send
+        // would hit the same 409 again and create a second copy.
         if (current.document) await this.acceptAsCopy(current.document);
         await this.repository.markSynced({
           documentId: envelope.documentId,
@@ -378,16 +382,16 @@ export class CloudSync {
   }
 
   /**
-   * Удаление исполняется в любом случае: явное подтверждённое удаление — решение
-   * учителя, а правка — нет. Но чужая правка, которую удаление застало, уходит в
-   * recovery, а не исчезает.
+   * Deletion is carried out in any case: an explicit confirmed deletion is the teacher's
+   * decision, whereas an edit is not. But someone else's edit that the deletion caught goes to
+   * recovery instead of disappearing.
    */
   private async pushDelete(
     operation: { documentId: string; seq: number | null },
     retries: RetryBudget,
   ): Promise<void> {
-    // Сцены, которую ни разу не подтвердило облако, там может не быть вовсе: удаление
-    // никогда не отвечает `404`, поэтому предъявленный `seq` в этом случае безразличен.
+    // A scene that the cloud has never confirmed may be absent there altogether: deletion
+    // never answers `404`, so the presented `seq` is immaterial in that case.
     try {
       await this.backend.deleteScene(operation.documentId, operation.seq ?? 0);
     } catch (error) {
@@ -398,8 +402,8 @@ export class CloudSync {
   }
 
   /**
-   * Account draft. Один повтор за обмен: чужая ветка уходит в recovery, местный draft и
-   * его очередь остаются на месте, и повторно тот же 409 в этом обмене не разрешается.
+   * The account draft. One retry per sync: someone else's branch goes to recovery, the local
+   * draft and its queue stay in place, and the same 409 is not resolved again in this sync.
    */
   private async pushDraft(envelope: DocumentEnvelope, retries: RetryBudget): Promise<void> {
     const synced = await this.repository.draftSyncedPoint();
@@ -423,7 +427,7 @@ export class CloudSync {
     }
   }
 
-  /** Приём того, что появилось или изменилось на другом устройстве. */
+  /** Receiving what appeared or changed on another device. */
   private async pull(replaceRemoteDraft: boolean): Promise<void> {
     await this.pullDraft(replaceRemoteDraft);
     const remote = await this.backend.listScenes(await this.repository.cloudCursor());
@@ -449,10 +453,10 @@ export class CloudSync {
         continue;
       }
       const synced = await this.repository.syncedPoint(incoming.documentId);
-      // Наша же запись, доехавшая раньше своего ответа: обрыв между записью на сервере и
-      // подтверждением — обычный ход событий, а не расхождение. То же сравнение делает
-      // сервер перед выдачей `409`; без него один потерянный пакет заводил бы вторую
-      // копию работы учителя.
+      // Our own write that arrived before its response: a break between the write on the server
+      // and the confirmation is the ordinary course of events, not a divergence. The server makes
+      // the same comparison before issuing a `409`; without it one lost packet would create a
+      // second copy of the teacher's work.
       if (sameDocument(local, incoming)) {
         await this.repository.markSynced({ documentId: incoming.documentId, revision: incoming.revision, seq });
         continue;
@@ -460,14 +464,15 @@ export class CloudSync {
       const movedThere = synced === null || synced.seq !== seq;
       const movedHere = pending.has(incoming.documentId);
 
-      // Обе стороны ушли от общего предка. Здешняя работа остаётся на месте, облачная
-      // приходит рядом: выбирать за учителя, какую из двух потерять, нельзя.
+      // Both sides have moved away from the common ancestor. The local work stays in place, the
+      // cloud one arrives alongside: it is not allowed to choose for the teacher which of the two
+      // to lose.
       //
-      // Эта ветка — оптимизация: она экономит выгрузку сотен килобайт, которые сервер
-      // всё равно отклонит. Авторитет принадлежит ответу `409` в `pushScene`, и обе
-      // ветки разрешают расхождение одинаково — иначе исход зависел бы от того, кто
-      // успел первым. Подтверждённой точкой становится облачная, поэтому ждущая в
-      // очереди местная правка отправляется следующим шагом уже законно.
+      // This branch is an optimization: it saves uploading hundreds of kilobytes that the server
+      // would reject anyway. The authority belongs to the `409` response in `pushScene`, and both
+      // branches resolve the divergence in the same way — otherwise the outcome would depend on
+      // who got there first. The confirmed point becomes the cloud one, so a local edit waiting
+      // in the queue is sent at the next step legitimately.
       if (movedHere && movedThere) {
         await this.acceptAsCopy(incoming);
         await this.repository.markSynced({ documentId: incoming.documentId, revision: incoming.revision, seq });
@@ -477,15 +482,15 @@ export class CloudSync {
     }
 
     for (const tombstone of remote.deleted) {
-      // Местная правка той же сцены разрешается авторитетно на отправке (`409` с
-      // `current.deleted`), где она сохраняется отдельной сценой. Забрать её здесь
-      // значило бы принять решение раньше, чем сервер подтвердил удаление.
+      // A local edit of the same scene is resolved authoritatively at send time (`409` with
+      // `current.deleted`), where it is kept as a separate scene. Taking it here would mean
+      // deciding before the server has confirmed the deletion.
       if (pending.has(tombstone.documentId)) continue;
       await this.repository.removeRemoteScene(tombstone.documentId);
     }
 
-    // Полный список — единственный случай, когда отсутствие сцены доказывает удаление.
-    // При инкрементальном ответе удаление приезжает tombstone'ом и уже применено выше.
+    // A full list is the only case in which the absence of a scene proves a deletion.
+    // In an incremental response a deletion arrives as a tombstone and has already been applied above.
     if (remote.full) {
       let cursor: string | null = null;
       do {
@@ -499,15 +504,15 @@ export class CloudSync {
       } while (cursor);
     }
 
-    // Курсор двигается только после того, как весь ответ применён: при обрыве часть
-    // изменений приедет ещё раз, и это дешевле, чем не узнать о них никогда.
+    // The cursor moves only after the whole response has been applied: on an interruption some
+    // of the changes arrive once more, and that is cheaper than never learning of them.
     await this.repository.setCloudCursor(remote.seq);
   }
 
   private async pullDraft(replaceRemoteDraft: boolean): Promise<void> {
     const remote = await this.backend.getDraft();
-    // Отсутствующий или неразбираемый draft не доказывает, что исправный локальный
-    // draft надо удалить. Удаление draft не входит в текущий продуктовый контракт.
+    // A missing or unparseable draft does not prove that a healthy local draft must be
+    // deleted. Deleting a draft is not part of the current product contract.
     if (!remote.seen || !remote.document || remote.seq === null) return;
     const incoming = remote.document;
     const local = await this.repository.getDraft();
@@ -515,8 +520,8 @@ export class CloudSync {
       await this.repository.acceptRemoteDraft(incoming, remote.seq);
       return;
     }
-    // Наш же draft, доехавший раньше своего ответа: он не чужая ветка и в recovery ему
-    // делать нечего.
+    // Our own draft that arrived before its response: it is not someone else's branch and has
+    // no business in recovery.
     if (sameDocument(local, incoming)) {
       await this.repository.markDraftSynced({
         documentId: incoming.documentId,
@@ -528,14 +533,14 @@ export class CloudSync {
     const pending = (await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER))
       .some((item) => item.operation === 'put-draft');
     const synced = await this.repository.draftSyncedPoint();
-    // Строка draft одна, но её documentId меняется, поэтому сравнивается `seq` строки, а
-    // не номер ревизии: с общего предка обе стороны дают одинаковый номер.
+    // There is one draft row, but its documentId changes, so the row's `seq` is compared, not
+    // the revision number: from a common ancestor both sides give the same number.
     const movedThere = synced === null || synced.seq !== remote.seq;
     if (!movedThere) return;
     if (pending || !replaceRemoteDraft) {
-      // Активный локальный draft и его очередь остаются на месте, а удалённая ветка —
-      // доступной в recovery. Только стартовая гидрация до выбора React-документа
-      // вправе заменить чистый кэш на месте.
+      // The active local draft and its queue stay in place, and the remote branch is kept
+      // available in recovery. Only the starting hydration, before a React document is chosen,
+      // may replace a clean cache in place.
       await this.repository.preserveDraftRecovery(incoming);
     } else {
       await this.repository.acceptRemoteDraft(incoming, remote.seq);
@@ -543,22 +548,22 @@ export class CloudSync {
   }
 
   /**
-   * Удаление приехало навстречу местной правке. Прежняя строка остаётся tombstone, а
-   * работа, которую удаление застало, ложится отдельной сценой: удаление побеждает, но
-   * ничего не уносит с собой.
+   * A deletion arrived against a local edit. The former row stays a tombstone, and the work
+   * the deletion caught lands as a separate scene: the deletion wins but takes nothing with it.
    */
   private async keepLocalAfterRemoteDelete(documentId: string): Promise<void> {
     const local = await this.repository.getScene(documentId);
     if (!local) return;
-    // Сначала уходит прежняя строка — вместе с ней освобождается название, поэтому
-    // работа обычно сохраняет своё имя, а не получает суффикс на ровном месте.
+    // The former row goes first — with it the title is freed, so the work usually keeps its
+    // name instead of getting a suffix out of the blue.
     await this.repository.removeRemoteScene(documentId);
-    const title = await this.repository.suggestUniqueSceneTitle(cleanSceneTitle(local.payload.scene.title));
+    const desired = cleanSceneTitle(local.payload.scene.title);
+    const title = desired ? await this.repository.suggestUniqueSceneTitle(desired) : '';
     const copy = copyDocument(local.payload, 'user');
-    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title } }, null);
+    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title } }, null, undefined, { preserveGeneratedTitle: true });
   }
 
-  /** Название уникально и локально: пришедшая сцена не должна занять чужое имя. */
+  /** A title is unique and local: an incoming scene must not take someone else's name. */
   private async accept(incoming: DocumentEnvelope, seq: number): Promise<void> {
     const title = cleanSceneTitle(incoming.payload.scene.title);
     const clash = title ? await this.repository.findSceneByTitle(title) : null;
@@ -571,9 +576,9 @@ export class CloudSync {
 
   private async acceptAsCopy(incoming: DocumentEnvelope): Promise<void> {
     const desired = cleanSceneTitle(incoming.payload.scene.title);
-    const unique = await this.repository.suggestUniqueSceneTitle(desired, undefined, true);
+    const unique = desired ? await this.repository.suggestUniqueSceneTitle(desired, undefined, true) : '';
     const copy = copyDocument(incoming.payload, 'user');
-    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title: unique } }, null);
+    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title: unique } }, null, undefined, { preserveGeneratedTitle: true });
   }
 
   async publishShare(record: ShareRecord): Promise<void> {

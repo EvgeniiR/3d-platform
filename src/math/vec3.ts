@@ -1,4 +1,5 @@
-/** Точные трёхмерные векторы и точки: координаты — числа вида Σ cᵢ√rᵢ. */
+import { tr } from '../i18n/messages';
+/** Exact three-dimensional vectors and points: the coordinates are numbers of the form Σ cᵢ√rᵢ. */
 
 import {
   RAD_ZERO,
@@ -52,12 +53,12 @@ export function vScaleRat(a: V3, k: Rat): V3 {
   return { x: radMulRat(a.x, k), y: radMulRat(a.y, k), z: radMulRat(a.z, k) };
 }
 
-/** Скалярное произведение. */
+/** Dot product. */
 export function vDot(a: V3, b: V3): Rad {
   return radSum(radMul(a.x, b.x), radMul(a.y, b.y), radMul(a.z, b.z));
 }
 
-/** Векторное произведение. */
+/** Cross product. */
 export function vCross(a: V3, b: V3): V3 {
   return {
     x: radSub(radMul(a.y, b.z), radMul(a.z, b.y)),
@@ -66,7 +67,7 @@ export function vCross(a: V3, b: V3): V3 {
   };
 }
 
-/** Смешанное произведение (a, b, c) = a·(b×c). */
+/** Scalar triple product (a, b, c) = a·(b×c). */
 export function vTriple(a: V3, b: V3, c: V3): Rad {
   return vDot(a, vCross(b, c));
 }
@@ -75,7 +76,7 @@ export function vLenSq(a: V3): Rad {
   return vDot(a, a);
 }
 
-/** Точная длина, либо null, если она не выражается через наши радикалы. */
+/** The exact length, or null if it cannot be expressed through our radicals. */
 export function vLen(a: V3): Rad | null {
   return radSqrt(vLenSq(a));
 }
@@ -88,7 +89,7 @@ export function vEq(a: V3, b: V3): boolean {
   return vIsZero(vSub(a, b));
 }
 
-/** Коллинеарность (в том числе если один из векторов нулевой). */
+/** Collinearity (including when one of the vectors is zero). */
 export function vParallel(a: V3, b: V3): boolean {
   return vIsZero(vCross(a, b));
 }
@@ -97,16 +98,16 @@ export function vMid(a: V3, b: V3): V3 {
   return vScaleRat(vAdd(a, b), rat(1n, 2n));
 }
 
-/** Точка, делящая AB в отношении m : n от A. */
+/** The point dividing AB in the ratio m : n from A. */
 export function vDivide(a: V3, b: V3, m: Rat, n: Rat): V3 {
   const total = { n: m.n * n.d + n.n * m.d, d: m.d * n.d };
-  if (total.n === 0n) throw new Error('Сумма частей отношения не может быть нулём');
+  if (total.n === 0n) throw new Error(tr("Сумма частей отношения не может быть нулём"));
   const t = rat(m.n * n.d, total.n * m.d);
   return vAdd(a, vScaleRat(vSub(b, a), t));
 }
 
 export function vCentroid(points: readonly V3[]): V3 {
-  if (points.length === 0) throw new Error('Нужна хотя бы одна точка');
+  if (points.length === 0) throw new Error(tr("Нужна хотя бы одна точка"));
   let sum = V3_ZERO;
   for (const p of points) sum = vAdd(sum, p);
   return vScaleRat(sum, rat(1n, BigInt(points.length)));

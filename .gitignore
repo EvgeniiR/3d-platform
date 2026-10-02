@@ -9,11 +9,11 @@ dist-e2e-*/
 *.local
 src/vendor/katex-inlined.css
 
-# Временные файлы редакторов
+# Temporary editor files
 .*.kate-swp
 *.swp
 
-# Отчёты браузерных тестов: пишутся только при падении
+# Browser test reports: written only on failure
 playwright-report/
 test-results/
 test-results-*/

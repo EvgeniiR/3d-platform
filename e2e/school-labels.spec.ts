@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import { chooseMethod, chooseCameraView,nextFrames,openObjectCatalog,touchDrag,useCoarsePointer,waitForScene} from './helpers';
+import { chooseMethod, chooseCameraView,nextFrames,openObjectCatalog,touchDrag,useCoarsePointer,waitForScene, expectOpenedTask } from './helpers';
 import {LABEL_SCALE_STEPS} from '../src/scene/view';
 // Label offsets are searched in rings of 28…80 px, times the drawing size, and a label moved
 // past the first ring gets a leader back to its marker (`viewport.ts`). The lesson here is at
@@ -19,7 +19,7 @@ async function openTask(page:Page,title:string){
   await expect(modal).toBeHidden();
   const replacement=page.getByRole('dialog',{name:'Открыть другую сцену?',exact:true});
   if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть сцену',exact:true}).click();
-  await expect(page.getByRole('textbox',{name:'Название задачи',exact:true})).toHaveValue(title);
+  await expectOpenedTask(page, title);
 }
 async function labels(page:Page){return page.locator('.viewport-labels .scene-label').evaluateAll(elements=>elements.filter(element=>{
   const e=element as HTMLElement;return !e.classList.contains('scene-label--axis')&&getComputedStyle(e).visibility!=='hidden'&&e.getBoundingClientRect().width>0;

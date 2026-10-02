@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The inscribed and the circumscribed circle of a face.
  *
@@ -44,18 +45,18 @@ export type FaceCircleOutcome =
   | { ok: true; circle: FaceCircle }
   | { ok: false; reason: string };
 
-const DEGENERATE = 'грань вырождена: её вершины лежат на одной прямой';
-const INEXPRESSIBLE = 'центр не выражается точно в поддерживаемых числах с корнями';
+const DEGENERATE = tr("грань вырождена: её вершины лежат на одной прямой");
+const INEXPRESSIBLE = tr("центр не выражается точно в поддерживаемых числах с корнями");
 
 /**
  * The circle through the vertices of a face.
  *
  * Three points always have one; the rest of the vertices must land on it, and that is
  * checked by exact equality of squared distances — a quadrilateral is cyclic or it is
- * not, and «почти» is not a case.
+ * not, and “almost” is not a case.
  */
 export function faceCircumcircle(corners: readonly V3[]): FaceCircleOutcome {
-  if (corners.length < 3) return { ok: false, reason: 'для окружности нужны три вершины' };
+  if (corners.length < 3) return { ok: false, reason: tr("для окружности нужны три вершины") };
 
   const [p0, p1, p2] = corners;
   const a = vSub(p1, p0);
@@ -72,7 +73,7 @@ export function faceCircumcircle(corners: readonly V3[]): FaceCircleOutcome {
   const radiusSq = vLenSq(vSub(p0, center));
   for (const corner of corners.slice(3)) {
     if (!radEq(vLenSq(vSub(corner, center)), radiusSq)) {
-      return { ok: false, reason: 'вершины этой грани не лежат на одной окружности' };
+      return { ok: false, reason: tr("вершины этой грани не лежат на одной окружности") };
     }
   }
   return { ok: true, circle: { center, radiusSq } };
@@ -92,7 +93,7 @@ export function faceCircumcircle(corners: readonly V3[]): FaceCircleOutcome {
  * the polygon is not an incentre.
  */
 export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
-  if (corners.length < 3) return { ok: false, reason: 'для окружности нужны три вершины' };
+  if (corners.length < 3) return { ok: false, reason: tr("для окружности нужны три вершины") };
 
   const normal = vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]));
   if (vIsZero(normal)) return { ok: false, reason: DEGENERATE };
@@ -102,7 +103,7 @@ export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
   if (!first || !second) {
     return {
       ok: false,
-      reason: 'длины сторон этой грани не выражаются точно, поэтому центр вписанной окружности нельзя построить точно',
+      reason: tr("длины сторон этой грани не выражаются точно, поэтому центр вписанной окружности нельзя построить точно"),
     };
   }
 
@@ -112,7 +113,7 @@ export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
       ok: false,
       reason: meeting.why === 'inexpressible'
         ? INEXPRESSIBLE
-        : 'в этот многоугольник нельзя вписать окружность',
+        : tr("в этот многоугольник нельзя вписать окружность"),
     };
   }
   const center = meeting.at;
@@ -129,7 +130,7 @@ export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
   for (const { direction, leg } of sides) {
     const turn = radSign(vDot(vCross(direction, leg), normal));
     if (turn === 0 || (side !== 0 && turn !== side)) {
-      return { ok: false, reason: 'в этот многоугольник нельзя вписать окружность' };
+      return { ok: false, reason: tr("в этот многоугольник нельзя вписать окружность") };
     }
     side = turn;
   }
@@ -141,7 +142,7 @@ export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
     if (radSign(equal) !== 0) {
       return {
         ok: false,
-        reason: 'в этот многоугольник нельзя вписать окружность: она не коснулась бы всех сторон',
+        reason: tr("в этот многоугольник нельзя вписать окружность: она не коснулась бы всех сторон"),
       };
     }
   }
@@ -176,15 +177,15 @@ export type FaceSupport = { supported: true; label: string } | { supported: fals
 
 export const FACE_KINDS: readonly FaceKind[] = ['face-center', 'face-incenter', 'face-circumcenter'];
 
-/** Радиус обычным текстом: точный, когда корень извлекается, иначе «≈». */
+/** The radius as plain text: exact when the root can be extracted, otherwise «≈». */
 function radiusText(radiusSq: Rad): string {
   const value = rootValue(radiusSq);
   return value.exact ? radToPlain(value.exact) : `≈ ${formatNumber(value.approx)}`;
 }
 
 /**
- * Есть ли у этой грани такая точка — и как она называется словами. Один ответ на три
- * вопроса: центр грани, центр вписанной окружности, центр описанной.
+ * Whether this face has such a point — and what it is called in words. One answer to three
+ * questions: the centre of the face, the centre of the inscribed circle, the centre of the circumscribed one.
  */
 export function faceSupport(kind: FaceKind, positions: readonly V3[]): FaceSupport {
   if (kind === 'face-center') {

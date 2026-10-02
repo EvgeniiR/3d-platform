@@ -1,45 +1,46 @@
 /**
- * Насколько далеко тянется каждая полуось координат.
+ * How far each coordinate half-axis extends.
  *
- * Длина осей — не оформление, а часть чертежа: по ним читают, где начало координат и куда
- * растут x, y, z. Поэтому у неё два условия сразу, и они тянут в разные стороны. Ось должна
- * выходить **за** фигуру, иначе её конец со стрелкой прячется внутри тела и подпись садится
- * на рёбра. И она должна оставаться **в кадре** «вписать», иначе стрелка с буквой уезжают за
- * край холста — так и было, пока длина была постоянной: у куба подписи x и z стояли за
- * границей, а у шара радиуса 3 оси шли от −1 до +5, обрываясь внутри тела.
+ * The axis length is not decoration but part of the drawing: it is how a reader finds the origin
+ * and the directions in which x, y, z grow. So it has two requirements at once, and they pull in
+ * opposite directions. An axis must reach **beyond** the figure, otherwise its arrowhead end hides
+ * inside the body and the label lands on the edges. And it must stay **inside the frame** of
+ * «fit to view», otherwise the arrow with its letter runs off the edge of the canvas — which is
+ * what happened while the length was constant: for a cube the x and z labels stood beyond the
+ * boundary, and for a sphere of radius 3 the axes ran from −1 to +5, ending inside the body.
  *
- * Модуль намеренно не зависит от three.js — только числа, поэтому правило проверяется
- * перебором фигур, а не разглядыванием сцены.
+ * The module deliberately does not depend on three.js — only numbers — so the rule is checked by
+ * sweeping over figures rather than by looking at a scene.
  */
 
 export interface AxisFrame {
-  /** Коробка фигуры вместе с телами и началом координат: минимум и максимум по осям. */
+  /** The figure's box together with the bodies and the origin: minimum and maximum per axis. */
   min: [number, number, number];
   max: [number, number, number];
-  /** Середина кадра «вписать» и его радиус — тот самый шар, в который целится камера. */
+  /** The centre of the «fit to view» frame and its radius — the very sphere the camera aims at. */
   centre: [number, number, number];
   radius: number;
-  /** Экранная единица сцены: от неё считаются выносы под стрелку и букву. */
+  /** The scene's screen unit: the offsets for the arrowhead and the letter are measured from it. */
   unit: number;
 }
 
-/** Числовая коробка без привязки к three.js: минимум и максимум по трём осям. */
+/** A numeric box independent of three.js: minimum and maximum along the three axes. */
 export interface Box3Like {
   min: [number, number, number];
   max: [number, number, number];
 }
 
 /**
- * Коробка фигуры, готовая и для камеры, и для осей: всегда включает начало координат и
- * никогда не бывает пустой.
+ * The figure's box, ready for both the camera and the axes: it always includes the origin and is
+ * never empty.
  *
- * У фигуры без точек и тел — обычное состояние «Наброска» и результат «Пустой сцены» в
- * шаблонах, а не редкий край случая — своей коробки нет. Раньше в этом случае у камеры и у осей были
- * два разных запасных варианта: несимметричная коробка со сдвинутым от начала координат
- * центром для камеры (значит, орбита вращалась не вокруг нуля) и схлопнутая в точку
- * коробка для осей (значит, их длина вырождалась в одну клетку). Здесь один вариант на
- * оба места — коробка, симметричная вокруг начала координат: тогда центр совпадает с
- * origin, а оси получают длину так же, как для любой другой фигуры.
+ * A figure without points and bodies — the ordinary state of «Sketch» and the result of
+ * «Empty scene» in the templates, not a rare edge case — has no box of its own. Previously the
+ * camera and the axes had two different fallbacks for this case: an asymmetric box with its
+ * centre shifted away from the origin for the camera (so the orbit did not rotate about zero) and
+ * a box collapsed to a point for the axes (so their length degenerated to one cell). Here there
+ * is one variant for both places — a box symmetric about the origin: then the centre coincides
+ * with the origin, and the axes get their length the same way as for any other figure.
  */
 export function resolveFigureBox(gathered: Box3Like | null): Box3Like {
   const base = gathered ?? { min: [-2, -2, -2], max: [2, 2, 2] };
@@ -49,16 +50,17 @@ export function resolveFigureBox(gathered: Box3Like | null): Box3Like {
   };
 }
 
-/** Длина оси — с точностью до четверти единицы: иначе оси пересобирались бы на каждом кадре. */
+/** The axis length is rounded to a quarter of a unit: otherwise the axes would be rebuilt every frame. */
 export function quantizeAxis(value: number): number {
   return Math.max(Math.round(value * 4) / 4, 0.25);
 }
 
 /**
- * Докуда ось может протянуться в эту сторону, чтобы стрелка с буквой остались в кадре.
+ * How far the axis may extend in this direction so that the arrowhead with its letter stay in
+ * the frame.
  *
- * Кадр «вписать» — шар радиуса `radius · 1.25` вокруг середины сцены. Пересекаем его с лучом
- * оси и оставляем место самой букве.
+ * The «fit to view» frame is a sphere of radius `radius · 1.25` around the middle of the scene.
+ * We intersect it with the axis ray and leave room for the letter itself.
  */
 export function axisReach(frame: AxisFrame, dir: readonly [number, number, number], labelGap: number): number {
   const limit = Math.max(frame.radius, 1) * 1.25 - labelGap;
@@ -69,7 +71,7 @@ export function axisReach(frame: AxisFrame, dir: readonly [number, number, numbe
   return Math.max(along + half - labelGap, frame.unit * 0.3);
 }
 
-/** Обе половины одной оси: вперёд по направлению и назад против него. */
+/** Both halves of one axis: forward along the direction and backward against it. */
 export function axisSpan(frame: AxisFrame, axis: 0 | 1 | 2): { forward: number; backward: number } {
   const dir: [number, number, number] = [0, 0, 0];
   dir[axis] = 1;
@@ -79,8 +81,9 @@ export function axisSpan(frame: AxisFrame, axis: 0 | 1 | 2): { forward: number; 
   const labelGap = frame.unit * 0.1;
 
   const outward = Math.max(frame.max[axis], 0) + gap;
-  // Отрицательная половина не короче четверти положительной: иначе у фигуры, целиком
-  // лежащей в первом октанте, оси выглядят как две палки из угла, а не как система координат.
+  // The negative half is no shorter than a quarter of the positive one: otherwise, for a figure
+  // lying entirely in the first octant, the axes look like two sticks from a corner rather than
+  // like a coordinate system.
   const inward = Math.max(-Math.min(frame.min[axis], 0) + gap, outward * 0.22);
   return {
     forward: quantizeAxis(Math.min(outward, axisReach(frame, dir, labelGap))),

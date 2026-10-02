@@ -1,20 +1,23 @@
+import { tr } from '../i18n/messages';
 /**
- * Сечение круглого тела плоскостью — точно, там где это возможно, и с отказом там,
- * где точности нет.
+ * The section of a round body by a plane — exact where that is possible, and refused where
+ * there is no exactness.
  *
- * Школьная программа спрашивает ровно два вида сечения: перпендикулярно оси и осевое.
- * Первое всегда круг, второе — прямоугольник у цилиндра, треугольник у конуса и большой
- * круг у шара. Шар при этом особенный: **любая** его плоскость даёт круг, поэтому у него
- * нет наклонного случая вовсе.
+ * The school curriculum asks for exactly two kinds of section: perpendicular to the axis and
+ * axial. The first is always a disk, the second is a rectangle for a cylinder, a triangle
+ * for a cone and a great circle for a sphere. A sphere is special here: **any** plane gives
+ * a disk, so it has no oblique case at all.
  *
- * Наклонное сечение цилиндра и конуса даёт эллипс, параболу или гиперболу, и рисовать
- * его окружностью нельзя. Такие сечения блокируются с объяснением: приближение, выданное
- * за математику, здесь запрещено правилами площадки, а конического примитива у неё нет.
+ * An oblique section of a cylinder or a cone gives an ellipse, a parabola or a hyperbola,
+ * and drawing it as a circle is not allowed. Such sections are blocked with an explanation:
+ * an approximation passed off as mathematics is forbidden here by the platform's rules, and
+ * it has no conic primitive.
  *
- * Что остаётся точным. Круг задаётся центром, плоскостью и **квадратом** радиуса — как
- * и всюду в площадке, r² живёт в точных числах там, где сам r не выражается. У осевого
- * сечения точна площадь (она сводится к произведению квадратов), а вершины требуют корня
- * из отношения и потому иногда невыразимы; тогда операция отказывает, а не округляет.
+ * What stays exact. A disk is given by its centre, plane and the **square** of the radius —
+ * as everywhere on the platform, r² lives in exact numbers where r itself is not expressible.
+ * For an axial section the area is exact (it reduces to a product of squares), while the
+ * vertices need a root of a ratio and are therefore sometimes inexpressible; then the
+ * operation refuses rather than rounds.
  */
 
 import { footOnPlane, type Plane } from '../geometry/section';
@@ -42,7 +45,7 @@ export interface SectionCircle {
 
 export interface SectionPolygon {
   kind: 'polygon';
-  /** Вершины по обходу. */
+  /** The vertices in traversal order. */
   polygon: V3[];
 }
 
@@ -52,14 +55,14 @@ export interface SectionPolygon {
  */
 export type SolidSection =
   | { ok: true; section: SectionCircle | SectionPolygon; note: string }
-  | { ok: false; reason: string; contact?: V3 };
+  | { ok: false; kind: 'invalid-plane' | 'inexact' | 'empty' | 'contact' | 'unsupported'; reason: string; contact?: V3 };
 
 const ONE: Rad = { terms: [{ r: 1n, c: rat(1n) }] };
 
 const OBLIQUE =
-  'наклонное сечение круглого тела — эллипс, парабола или гипербола; площадка строит только сечения перпендикулярно оси и осевые';
+  tr("наклонное сечение круглого тела — эллипс, парабола или гипербола; площадка строит только сечения перпендикулярно оси и осевые");
 
-/** Ось тела и её длина в квадрате; у шара оси нет. */
+/** The axis of the body and its squared length; a sphere has no axis. */
 function axisOf(body: BodyGeometry): { from: V3; to: V3; direction: V3 } | null {
   if (body.kind === 'sphere') return null;
   const to = body.kind === 'cylinder' ? body.top : body.apex;
@@ -67,81 +70,82 @@ function axisOf(body: BodyGeometry): { from: V3; to: V3; direction: V3 } | null 
 }
 
 export function solidSection(body: BodyGeometry, plane: Plane): SolidSection {
-  if (vIsZero(plane.normal)) return { ok: false, reason: 'плоскость не определена' };
+  if (vIsZero(plane.normal)) return { ok: false, kind: 'invalid-plane', reason: tr("плоскость не определена") };
 
   if (body.kind === 'sphere') {
-    // Расстояние до плоскости: d² = (n·(C−P))² / |n|². Круг существует, пока d² < R².
+    // The distance to the plane: d² = (n·(C−P))² / |n|². A disk exists while d² < R².
     const gap = vDot(plane.normal, vSub(body.center, plane.point));
     const distanceSq = radDiv(radMul(gap, gap), vLenSq(plane.normal));
-    if (distanceSq === null) return { ok: false, reason: 'расстояние до плоскости не выражается точно' };
+    if (distanceSq === null) return { ok: false, kind: 'inexact', reason: tr("расстояние до плоскости не выражается точно") };
     const radiusSq = radSub(body.radiusSq, distanceSq);
-    if (radSign(radiusSq) < 0) return { ok: false, reason: 'плоскость не пересекает шар' };
+    if (radSign(radiusSq) < 0) return { ok: false, kind: 'empty', reason: tr("плоскость не пересекает шар") };
     if (radIsZero(radiusSq)) {
       const touch = footOnPlane(body.center, plane);
       return {
         ok: false,
-        reason: 'плоскость касается шара в одной точке; невырожденного сечения нет',
+        kind: 'contact',
+        reason: tr("плоскость касается шара в одной точке; невырожденного сечения нет"),
         ...(touch ? { contact: touch } : {}),
       };
     }
     const center = footOnPlane(body.center, plane);
-    if (!center) return { ok: false, reason: 'центр сечения не выражается точно' };
+    if (!center) return { ok: false, kind: 'inexact', reason: tr("центр сечения не выражается точно") };
     return {
       ok: true,
       section: { kind: 'circle', center, normal: plane.normal, radiusSq },
       note: radIsZero(distanceSq)
-        ? 'Плоскость проходит через центр: сечение — большой круг.'
-        : 'Любое сечение шара плоскостью — круг.',
+        ? tr("Плоскость проходит через центр: сечение — большой круг.")
+        : tr("Любое сечение шара плоскостью — круг."),
     };
   }
 
   const axis = axisOf(body) as { from: V3; to: V3; direction: V3 };
 
-  // Перпендикулярно оси: нормаль плоскости коллинеарна оси.
+  // Perpendicular to the axis: the plane's normal is collinear with the axis.
   if (vParallel(plane.normal, axis.direction)) {
     return crossCut(body, axis, plane);
   }
 
-  // Осевое: ось целиком лежит в плоскости, то есть оба её конца на плоскости.
+  // Axial: the axis lies entirely in the plane, that is, both of its ends are on the plane.
   const fromGap = vDot(plane.normal, vSub(axis.from, plane.point));
   const toGap = vDot(plane.normal, vSub(axis.to, plane.point));
   if (radIsZero(fromGap) && radIsZero(toGap)) return axialCut(body, axis, plane);
 
-  return { ok: false, reason: OBLIQUE };
+  return { ok: false, kind: 'unsupported', reason: OBLIQUE };
 }
 
-/** Сечение перпендикулярно оси: круг того же центра, что и ось. */
+/** A section perpendicular to the axis: a disk with the same centre as the axis. */
 function crossCut(
   body: BodyGeometry,
   axis: { from: V3; to: V3; direction: V3 },
   plane: Plane,
 ): SolidSection {
   const center = footOnPlane(axis.from, plane);
-  if (!center) return { ok: false, reason: 'центр сечения не выражается точно' };
+  if (!center) return { ok: false, kind: 'inexact', reason: tr("центр сечения не выражается точно") };
 
-  // Доля вдоль оси: t = (n·(P−A)) / (n·(B−A)). Вне [0, 1] плоскость проходит мимо тела.
+  // The fraction along the axis: t = (n·(P−A)) / (n·(B−A)). Outside [0, 1] the plane misses the body.
   const t = radDiv(
     vDot(plane.normal, vSub(plane.point, axis.from)),
     vDot(plane.normal, axis.direction),
   );
-  if (t === null) return { ok: false, reason: 'положение плоскости не выражается точно' };
+  if (t === null) return { ok: false, kind: 'inexact', reason: tr("положение плоскости не выражается точно") };
   if (radSign(t) < 0 || radSign(radSub(t, ONE)) > 0) {
-    return { ok: false, reason: 'плоскость не пересекает тело' };
+    return { ok: false, kind: 'empty', reason: tr("плоскость не пересекает тело") };
   }
 
   if (body.kind === 'cylinder') {
     return {
       ok: true,
       section: { kind: 'circle', center, normal: plane.normal, radiusSq: body.radiusSq },
-      note: 'Сечение цилиндра перпендикулярно оси равно его основанию.',
+      note: tr("Сечение цилиндра перпендикулярно оси равно его основанию."),
     };
   }
 
   if (radIsZero(radSub(t, ONE))) {
-    return { ok: false, reason: 'плоскость проходит через вершину конуса; сечение вырождается в точку', contact: axis.to };
+    return { ok: false, kind: 'contact', reason: tr("плоскость проходит через вершину конуса; сечение вырождается в точку"), contact: axis.to };
   }
 
-  // У конуса радиус убывает вдоль оси линейно: r(t) = r·(1 − t), значит r² = r²·(1 − t)².
+  // For a cone the radius decreases linearly along the axis: r(t) = r·(1 − t), so r² = r²·(1 − t)².
   const shrink = radSub(ONE, t);
   return {
     ok: true,
@@ -151,17 +155,17 @@ function crossCut(
       normal: plane.normal,
       radiusSq: radMul(body.radiusSq, radMul(shrink, shrink)),
     },
-    note: 'Сечение конуса перпендикулярно оси — круг, подобный основанию.',
+    note: tr("Сечение конуса перпендикулярно оси — круг, подобный основанию."),
   };
 }
 
 /**
- * Осевое сечение: прямоугольник у цилиндра, треугольник у конуса.
+ * An axial section: a rectangle for a cylinder, a triangle for a cone.
  *
- * Вершины лежат на концах диаметра основания, а диаметр направлен поперёк оси в
- * плоскости сечения. Его орт требует корня из отношения квадратов; извлечётся он не
- * всегда, и тогда сечение отказывает — рисовать приближённые вершины и называть их
- * точными нельзя.
+ * The vertices lie at the ends of a diameter of the base, and the diameter is directed
+ * across the axis in the plane of the section. Its unit vector requires a root of a ratio
+ * of squares; it is not always extractable, and then the section refuses — drawing
+ * approximate vertices and calling them exact is not allowed.
  */
 function axialCut(
   body: BodyGeometry,
@@ -169,13 +173,13 @@ function axialCut(
   plane: Plane,
 ): SolidSection {
   const across = vCross(plane.normal, axis.direction);
-  if (vIsZero(across)) return { ok: false, reason: 'плоскость совпадает с осью' };
+  if (vIsZero(across)) return { ok: false, kind: 'invalid-plane', reason: tr("плоскость совпадает с осью") };
 
-  // r·û = across·√(r² / |across|²): один корень вместо двух, и он либо точен, либо нет.
+  // r·û = across·√(r² / |across|²): one root instead of two, and it is either exact or not.
   const ratio = radDiv(body.radiusSq, vLenSq(across));
-  if (ratio === null) return { ok: false, reason: 'вершины сечения не выражаются точно' };
+  if (ratio === null) return { ok: false, kind: 'inexact', reason: tr("вершины сечения не выражаются точно") };
   const factor = radSqrt(ratio);
-  if (factor === null) return { ok: false, reason: 'вершины сечения не выражаются точно' };
+  if (factor === null) return { ok: false, kind: 'inexact', reason: tr("вершины сечения не выражаются точно") };
 
   const arm = vScale(across, factor);
   const left = vSub(axis.from, arm);
@@ -185,7 +189,7 @@ function axialCut(
     return {
       ok: true,
       section: { kind: 'polygon', polygon: [left, right, axis.to] },
-      note: 'Осевое сечение конуса — треугольник с основанием, равным диаметру.',
+      note: tr("Осевое сечение конуса — треугольник с основанием, равным диаметру."),
     };
   }
 
@@ -196,6 +200,6 @@ function axialCut(
       kind: 'polygon',
       polygon: [left, right, vAdd(right, shift), vAdd(left, shift)],
     },
-    note: 'Осевое сечение цилиндра — прямоугольник со сторонами 2r и h.',
+    note: tr("Осевое сечение цилиндра — прямоугольник со сторонами 2r и h."),
   };
 }

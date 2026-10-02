@@ -1,20 +1,21 @@
 /**
- * Сессия: единственный способ узнать, кто прислал запрос.
+ * The session: the only way to learn who sent a request.
  *
- * Чем бы учитель ни вошёл — паролем, Google или Яндекс ID, — дальше он опознаётся только
- * сессией: ни пароль, ни токен провайдера повторно не спрашиваются и в браузере не живут.
- * Отсюда два решения, определяющие остальное.
+ * Whatever the teacher signed in with — a password, Google or Yandex ID — afterwards they are
+ * recognized only by the session: neither the password nor the provider token is asked for
+ * again, and they do not live in the browser. Hence two decisions that determine the rest.
  *
- * **Токен непрозрачен и не является JWT.** Клиенту достаётся 256 случайных бит, а в базе
- * лежит только их `sha256`. Утечка дампа не даёт войти ни за кого: по хешу токен не
- * восстановить. Обратная сторона JWT — невозможность отозвать выданное до истечения
- * срока — здесь нам не нужна и не оплачивается ничем.
+ * **The token is opaque and is not a JWT.** The client gets 256 random bits, and only their
+ * `sha256` lies in the database. A leaked dump does not let anyone sign in as anybody: the
+ * token cannot be recovered from the hash. The reverse side of JWT — the impossibility of
+ * revoking what was issued before it expires — is not needed here and is not paid for with
+ * anything.
  *
- * **Токен живёт в httpOnly cookie, а не в JavaScript.** Страница отдаётся с того же
- * origin, что и API, поэтому кросс-доменных сложностей нет, а скрипт на странице до
- * значения не дотягивается вовсе — в отличие от прежней модели с токеном Firebase в
- * браузере. `SameSite=Lax` отсекает межсайтовые изменяющие запросы, оставляя переходы по
- * ссылке рабочими: получатель ссылки на снимок должен открыть её и будучи вошедшим.
+ * **The token lives in an httpOnly cookie, not in JavaScript.** The page is served from the
+ * same origin as the API, so there are no cross-domain complications, and a script on the page
+ * cannot reach the value at all — unlike the earlier model with a Firebase token in the
+ * browser. `SameSite=Lax` cuts off cross-site mutating requests while leaving link navigation
+ * working: the recipient of a snapshot link must be able to open it while signed in too.
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -25,10 +26,10 @@ import { unauthenticated } from '../errors';
 
 export const SESSION_COOKIE = 'session';
 
-/** Срок жизни сессии. Скользящий: активная работа не выбрасывает учителя посреди урока. */
+/** The session lifetime. Sliding: active work does not throw the teacher out in the middle of a lesson. */
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Продлеваем не чаще раза в сутки — иначе каждый запрос был бы записью в базу. */
+/** Extended no more than once a day — otherwise every request would be a database write. */
 const SESSION_REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
 
 const TOKEN_BYTES = 32;
@@ -38,8 +39,8 @@ function hashToken(token: string): Buffer {
 }
 
 /**
- * Заводит сессию и ставит cookie. Вызывается только после того, как провайдер подтвердил
- * личность: сам по себе этот модуль никого не аутентифицирует.
+ * Creates a session and sets the cookie. Called only after the provider has confirmed the
+ * identity: this module on its own authenticates nobody.
  */
 export async function createSession(
   db: Queryable,
@@ -58,7 +59,7 @@ export async function createSession(
   setSessionCookie(reply, token, secure);
 }
 
-/** Одно место, где описаны атрибуты cookie сессии: выдача и продление обязаны совпадать. */
+/** The one place that describes the session cookie attributes: issue and extension must match. */
 function setSessionCookie(reply: FastifyReply, token: string, secure: boolean): void {
   reply.setCookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -70,8 +71,8 @@ function setSessionCookie(reply: FastifyReply, token: string, secure: boolean): 
 }
 
 /**
- * Кто прислал запрос, или `null`. Просроченная сессия удаляется на месте: чистка по
- * расписанию нужна для мусора, но собственную протухшую запись дешевле убрать сразу.
+ * Who sent the request, or `null`. An expired session is deleted on the spot: a scheduled
+ * cleanup is needed for garbage, but one's own stale record is cheaper to remove at once.
  */
 export async function readSession(db: Queryable, request: FastifyRequest): Promise<string | null> {
   const token = request.cookies[SESSION_COOKIE];
@@ -90,23 +91,24 @@ export async function readSession(db: Queryable, request: FastifyRequest): Promi
     return null;
   }
 
-  // Скользящее продление. Записываем редко, поэтому обычный запрос остаётся чтением.
+  // Sliding extension. It is written rarely, so an ordinary request stays a read.
   if (session.expires_at.getTime() - Date.now() < SESSION_TTL_MS - SESSION_REFRESH_AFTER_MS) {
     await db.query(
       'update sessions set expires_at = $2 where token_hash = $1',
       [tokenHash, new Date(Date.now() + SESSION_TTL_MS)],
     );
-    // Продлить срок только в базе недостаточно: cookie выдана на тридцать суток от входа, и
-    // ровно через тридцать суток браузер выбросил бы её сам — у ежедневно работающего
-    // учителя, чья строка в базе к тому моменту продлена. Само продление cookie делает хук
-    // ниже: `readSession` вызывается отовсюду, и тащить `reply` во все эти места незачем.
+    // Extending the lifetime only in the database is not enough: the cookie was issued for
+    // thirty days from sign-in, and exactly thirty days later the browser would drop it itself
+    // — for a teacher who works every day and whose database row has been extended by then. The
+    // cookie itself is extended by the hook below: `readSession` is called from everywhere, and
+    // dragging `reply` into all those places is pointless.
     (request as RequestWithRefresh)[REFRESHED] = token;
   }
 
   return session.user_id;
 }
 
-/** Метка «cookie этой сессии пора переставить», живёт один запрос. */
+/** A flag "this session's cookie should be re-set", lives for one request. */
 const REFRESHED = Symbol('session-refreshed');
 
 interface RequestWithRefresh extends FastifyRequest {
@@ -114,8 +116,8 @@ interface RequestWithRefresh extends FastifyRequest {
 }
 
 /**
- * Досылает продлённую cookie сессии. Регистрируется один раз на приложение: правило
- * сквозное, а обработчик, который забыли пометить, — это тихо истёкший вход.
+ * Sends the extended session cookie. Registered once per application: the rule is
+ * cross-cutting, and a handler that was forgotten to be marked is a silently expired sign-in.
  */
 export function registerSessionRefresh(app: FastifyInstance, secure: boolean): void {
   app.addHook('onSend', async (request, reply) => {
@@ -124,7 +126,7 @@ export function registerSessionRefresh(app: FastifyInstance, secure: boolean): v
   });
 }
 
-/** То же, но отсутствие сессии — это `401`, а не пустой результат. */
+/** The same, but the absence of a session is a `401`, not an empty result. */
 export async function requireSession(db: Queryable, request: FastifyRequest): Promise<string> {
   const userId = await readSession(db, request);
   if (userId === null) throw unauthenticated();
@@ -132,17 +134,18 @@ export async function requireSession(db: Queryable, request: FastifyRequest): Pr
 }
 
 /**
- * Выход. Cookie снимается всегда, даже если записи в базе уже не было: иначе браузер
- * продолжал бы носить мёртвый токен, а учитель видел бы себя вошедшим.
+ * Sign-out. The cookie is cleared always, even if the record in the database was already gone:
+ * otherwise the browser would keep carrying a dead token and the teacher would see themselves signed in.
  */
 export async function destroySession(
   db: Queryable,
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
-  // Cookie этим запросом уже переставлена — значит метка продления устарела. Без её снятия
-  // хук `onSend` дописал бы **вторую** `Set-Cookie` с только что удалённым токеном, и
-  // браузер применил бы именно её: человек, сменивший пароль, оказался бы снаружи.
+  // The cookie has already been re-set by this request — so the extension flag is stale.
+  // Without clearing it, the `onSend` hook would append a **second** `Set-Cookie` with the
+  // just-deleted token, and the browser would apply exactly that one: a person who changed
+  // their password would find themselves outside.
   delete (request as RequestWithRefresh)[REFRESHED];
 
   const token = request.cookies[SESSION_COOKIE];
@@ -153,9 +156,9 @@ export async function destroySession(
 }
 
 /**
- * Смена сессии при входе: старая запись удаляется до выдачи новой. Без этого вход по
- * уже имеющейся cookie оставлял бы прежний токен действительным — классическая фиксация
- * сессии, когда подсунутое заранее значение продолжает работать после входа жертвы.
+ * Session rotation at sign-in: the old record is deleted before the new one is issued. Without
+ * this, signing in with an already present cookie would leave the previous token valid — the
+ * classic session fixation, where a value planted in advance keeps working after the victim signs in.
  */
 export async function rotateSession(
   db: Queryable,
@@ -169,24 +172,24 @@ export async function rotateSession(
 }
 
 /**
- * Убивает все сессии пользователя. Нужна ровно там, где смена пароля означает «доступ
- * потерян»: при восстановлении по ссылке из письма. Если пароль меняли потому, что в
- * аккаунт вошёл чужой, то оставить его сессию живой значит не сделать ничего — он и не
- * заметит, что пароль сменился.
+ * Kills all of a user's sessions. Needed exactly where a password change means "access lost":
+ * on recovery by the link from the letter. If the password was changed because a stranger got
+ * into the account, then leaving their session alive means doing nothing — they would not even
+ * notice that the password changed.
  */
 export async function destroyAllSessions(db: Queryable, userId: string): Promise<void> {
   await db.query('delete from sessions where user_id = $1', [userId]);
 }
 
-/** Уборка просроченного. Вызывается по расписанию, не на пути запроса. */
+/** Cleanup of the expired. Called on a schedule, not on a request path. */
 export async function deleteExpiredSessions(db: Queryable): Promise<number> {
   const result = await db.query('delete from sessions where expires_at <= now()');
   return result.rowCount;
 }
 
 /**
- * Сравнение секретов постоянного времени — для `state` и прочих коротких значений, где
- * сравнение по `===` подтекает информацию о совпавшем префиксе.
+ * Constant-time comparison of secrets — for `state` and other short values where comparing
+ * with `===` leaks information about the matched prefix.
  */
 export function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a, 'utf8');

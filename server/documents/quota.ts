@@ -1,21 +1,22 @@
 /**
- * Квоты на пользователя.
+ * Per-user quotas.
  *
- * Числа живут здесь, а не в `src/app/cloudLimits.ts`: клиенту они не нужны ни для одной
- * проверки — квота проверяется только в той же транзакции, что и запись, потому что
- * иначе две одновременные записи проскочат мимо неё вдвоём. Само существование этих
- * двух квот принято, а их значения — предложение и меняются без правки контракта.
+ * The numbers live here, not in `src/app/cloudLimits.ts`: the client does not need them for a
+ * single check — the quota is checked only in the same transaction as the write, because
+ * otherwise two simultaneous writes would slip past it together. The very existence of these
+ * two quotas is accepted, while their values are a proposal and change without editing the contract.
  *
- * Правило, по которому они выбраны: **квота допустима только там, где у учителя есть
- * способ её разобрать.** Сцены удаляются, поэтому предел преодолим и упереться в него —
- * временная неприятность. Байты публикаций в квоту не входят вовсе: снять публикацию
- * нельзя, и включение их в предел однажды закрыло бы человеку сохранение сцен навсегда.
+ * The rule by which they were chosen: **a quota is admissible only where the teacher has a way
+ * to work it off.** Scenes can be deleted, so the limit is surmountable and running into it is
+ * a temporary nuisance. The bytes of publications are not in the quota at all: a publication
+ * cannot be withdrawn, and including them in the limit would one day shut a person's saving of
+ * scenes for good.
  */
 
-/** Годовой курс — около 200 уроков; 500 даёт запас и ограничивает полный pull. */
+/** A school year is about 200 lessons; 500 leaves headroom and bounds the full pull. */
 export const QUOTA_SCENES = 500;
 
-/** Суммарные байты `payload` живых строк `documents` — сцены и draft вместе. */
+/** The total bytes of `payload` of live `documents` rows — scenes and the draft together. */
 export const QUOTA_BYTES = 128 * 1024 * 1024;
 
 export function quotaScenesMessage(): string {

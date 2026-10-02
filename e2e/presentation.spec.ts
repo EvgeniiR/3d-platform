@@ -17,13 +17,13 @@ import {
 } from './helpers';
 
 /**
- * Что площадка говорит, когда авторской обвязки на экране нет.
+ * What the platform says when the authoring chrome is not on screen.
  *
- * В режиме показа обе колонки свёрнуты в створки, рельс держит только те инструменты,
- * которые ничего не строят, а любое построение отклоняется. Подсказка, написанная для
- * стола, в этот момент врёт целиком: она зовёт к кнопкам, которых класс не видит.
- * Проверяется поэтому не отдельная фраза, а связка — строка называет только то, что в
- * показе действительно есть, и названное открывается щелчком.
+ * In presentation mode both columns are collapsed into drawers, the rail holds only the tools
+ * that build nothing, and any construction is rejected. A hint written for the
+ * desk lies entirely at that moment: it calls to buttons that the class does not see.
+ * So what is checked is not an individual phrase but the linkage — the row names only what the
+ * show really has, and what is named opens with a click.
  */
 
 const strip = (page: Page): Locator => page.locator('.center-status__text');
@@ -34,7 +34,7 @@ async function enterPresentation(page: Page): Promise<void> {
   await nextFrames(page);
 }
 
-/** Угол между прямыми AB и AC — задача по умолчанию, заполняется двумя списками. */
+/** The angle between lines AB and AC — the default task, filled in with two lists. */
 async function solveAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -90,16 +90,16 @@ test('the sketch page in presentation says what it has instead of going silent',
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
   await enterPresentation(page);
 
-  // The rail here keeps «Обзор» and «Выбрать» and nothing else, so the strip must not
+  // The rail here keeps “Pan” and “Select” and nothing else, so the strip must not
   // send anyone to a drawing tool — but it should not leave the strip blank either.
   await expect(strip(page)).toContainText('«Задача и решение»');
   await expect(strip(page)).not.toContainText('инструмент');
   // Nor may it promise a rotation: the sheet under the pointer here is flat, and moving
-  // it belongs to «Обзор». The companion figure is a second drawing, not this one.
+  // it belongs to “Pan”. The companion figure is a second drawing, not this one.
   await expect(strip(page)).not.toContainText('повернуть');
 });
 
-test('the «Построение» drawer leaves out what a presentation can never use', async ({ page }) => {
+test('the “Construction” drawer leaves out what a presentation can never use', async ({ page }) => {
   const overview = page.locator('.column--left .figure-overview');
   const unit = overview.getByRole('combobox', { name: 'Единица длины' });
   const openDrawer = async (): Promise<void> => {
@@ -135,7 +135,7 @@ test('the «Построение» drawer leaves out what a presentation can nev
   await expect(unit).toHaveValue('unit:cm');
 });
 
-test('«Новая задача» asks about starting a task, not about opening a scene', async ({ page }) => {
+test('“New problem” asks about starting a task, not about opening a scene', async ({ page }) => {
   await addPointByCoords(page, '1', '1', '1');
   await expect(pointDefs(page)).toHaveCount(1);
 
@@ -156,7 +156,7 @@ test('«Новая задача» asks about starting a task, not about opening 
     .click();
   await expect(pointDefs(page)).toHaveCount(0);
 
-  // And the promise the dialog made holds: the replaced work is in «Недавние замены».
+  // And the promise the dialog made holds: the replaced work is in “Recent replacements”.
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const scenes = page.getByRole('dialog', { name: 'Библиотека' });
   await expect(scenes.getByRole('tab', { name: /Восстановление/ })).toBeVisible();
@@ -185,15 +185,14 @@ test('opening a saved scene keeps its own question', async ({ page }) => {
 /**
  * The lesson screen keeps the bad news and takes away the author's answer to it.
  *
- * «Вернуть как было» and the «Отменить» beside a removal notice are the same `undo` over
+ * “Reset” and the “Undo” beside a removal notice are the same `undo` over
  * the document. Presentation refuses every construction, folds both columns and leaves
  * the rail only the tools that build nothing, so an undo button beside the drawing was the
  * one authoring control the class could still reach — and on an interactive whiteboard it
- * is one accidental tap. What the teacher needs instead is already there: «Завершить
- * показ» over the drawing, one press away from the editor and its undo.
+ * is one accidental tap. What the teacher needs instead is already there: “End presentation” over the drawing, one press away from the editor and its undo.
  */
 
-test('a broken figure in presentation keeps the reason and loses «Вернуть как было»', async ({ page }) => {
+test('a broken figure in presentation keeps the reason and loses “Reset”', async ({ page }) => {
   await openFigureEditor(page);
   await page.getByLabel('x вершины B', { exact: true }).fill('2+');
 

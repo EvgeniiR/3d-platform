@@ -83,7 +83,7 @@ test('the mutual position of two lines: edges fill the fields, the answer is a s
   await expect(page.locator('.answer').getByText('скрещиваются')).toHaveCount(0);
 });
 
-test('the kind of a section: three vertices, two arguments that answer, the geometric one greyed out, the section built on the drawing', async ({ page }) => {
+test('the kind of a section: three vertices, both arguments answer, the section built on the drawing', async ({ page }) => {
   const spots = await spotsOf(page, ['B', 'D', 'A1']);
   await page.getByLabel('Что найти').selectOption('section-kind');
   await expect(page.locator('.capture-bar')).toBeVisible();
@@ -98,7 +98,7 @@ test('the kind of a section: three vertices, two arguments that answer, the geom
   await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
 
   const method = page.getByLabel('Метод решения', { exact: true });
-  await expect(method.locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');
+  await expect(method.locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
   await expect(method.locator('option', { hasText: 'Метод следов' })).not.toContainText('недоступен');
 
   await page.getByRole('button', { name: 'Решить', exact: true }).click();

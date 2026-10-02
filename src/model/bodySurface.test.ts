@@ -34,13 +34,13 @@ describe('exact points on round-solid surfaces', () => {
     expect(z).toBeCloseTo(3, 12);
   });
 
-  it('полюс шара задан точно и остаётся полюсом при другом радиусе', () => {
+  it('the sphere pole is defined exactly and stays a pole at another radius', () => {
     const sphere = (radiusSq: number): BodyGeometry => ({
       kind: 'sphere',
       center: v3int(1, 2, 3),
       radiusSq: radFromInt(radiusSq),
     });
-    // Начало стереографической карты — полюс: (0; 0) даёт центр плюс радиус по z.
+    // The origin of the stereographic chart is the pole: (0; 0) gives the center plus the radius along z.
     for (const [radiusSq, radius] of [[4, 2], [9, 3]] as const) {
       const north = pointOnBody(sphere(radiusSq), {
         kind: 'on-body', bodyId: 'body-1', surface: 'sphere', chart: 'positive', u: '0', v: '0',
@@ -55,7 +55,7 @@ describe('exact points on round-solid surfaces', () => {
     }
   });
 
-  it('точка окружности основания лежит на ней точно', () => {
+  it('a point of the base circle lies on it exactly', () => {
     const rim = pointOnBody(cylinder, {
       kind: 'on-body', bodyId: 'body-1', surface: 'base', u: '1', v: '0',
     });
@@ -65,10 +65,10 @@ describe('exact points on round-solid surfaces', () => {
     if (typeof rim === 'string') throw new Error(rim);
     if (typeof opposite === 'string') throw new Error(opposite);
     const [x, y, z] = vApprox(rim);
-    // Радиус 2: точка ровно на окружности, в плоскости основания.
+    // Radius 2: the point is exactly on the circle, in the base plane.
     expect(x * x + y * y).toBeCloseTo(4, 12);
     expect(z).toBeCloseTo(0, 12);
-    // Противоположная — та же окружность, диаметрально: сумма даёт удвоенный центр.
+    // The opposite one is the same circle, diametrically: the sum gives twice the center.
     const [ox, oy, oz] = vApprox(opposite);
     expect([x + ox, y + oy, z + oz]).toEqual([0, 0, 0]);
   });
@@ -172,14 +172,14 @@ describe('exact points on round-solid surfaces', () => {
       .toMatchObject({ kind: 'rim-angle', cap: 'top', angle: '180' });
   });
 
-  it('щелчок по основанию не вылезает за его край', () => {
+  it('a click on the base does not go past its edge', () => {
     const cone: BodyGeometry = {
       kind: 'cone', base: v3int(0, 0, 0), apex: v3int(0, 0, 4), radiusSq: radFromInt(4),
     };
-    // Место у края под 45°: округление каждой доли по отдельности дало бы (3/4; 3/4),
-    // а такая точка лежит уже вне круга основания.
+    // A spot near the edge at 45°: rounding each fraction separately would give (3/4; 3/4),
+    // and such a point already lies outside the base disc.
     const def = bodyClickToPointDef('body-4', cone, aroundAxis(2, 45, 0), 'base');
-    if (!def) throw new Error('щелчок по основанию даёт точку');
+    if (!def) throw new Error('a click on the base gives a point');
     // A cap-edge click lands on the drawn circle instead of moving into the disk.
     expect(def).toMatchObject({ kind: 'rim-angle', cap: 'base', angle: '45' });
     const point = bodySurfacePoint(cone, def);

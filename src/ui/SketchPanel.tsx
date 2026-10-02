@@ -1,22 +1,24 @@
+import { tr } from '../i18n/messages';
 /**
- * «Набросок» — плоская, не вращаемая страница документа для условных школьных чертежей:
- * точки и отрезки без единой фигуры, «плоскость»-облако с подписью буквой, штрих для
- * скрытых частей, засечки равенства и стрелки параллельности, произвольный текст.
+ * “Sketch” (Sketch) — a flat, non-rotatable page of the document for schematic school
+ * drawings: points and segments without a single figure, a «plane» cloud labelled with a
+ * letter, a dash for hidden parts, equality ticks and parallelism arrows, free text.
  *
- * Рисуется в SVG, не в WebGL: чертёж не вращается (это и есть причина завести отдельную
- * плоскую страницу — метка, приклеенная к экранным координатам вращающейся камеры,
- * поехала бы при повороте), и это же делает подписи и линии чёткими при любом
- * увеличении. Панель рисует ровно то, что лежит в модели, координата в координату —
- * никакой оболочки, никакого решателя, никакой привязки к вершинам фигуры.
+ * It is drawn in SVG, not WebGL: the drawing does not rotate (that is the reason to have a
+ * separate flat page — a mark glued to the screen coordinates of a rotating camera would
+ * drift on rotation), and this also keeps labels and lines crisp at any magnification. The
+ * panel draws exactly what lies in the model, coordinate for coordinate — no hull, no
+ * solver, no binding to the vertices of a figure.
  *
- * Визуальный язык нарочно другой, чем у точной модели: своя, тёплая «карандашная»
- * палитра вместо `scene/palette.ts`, и «облако» плоскости — неровная замкнутая кривая,
- * а не эллипс. Условный чертёж не должен даже мельком читаться как снимок посчитанной
- * модели (AGENTS.md: «не выдавайте приближённую визуализацию за точную математику»).
+ * The visual language is deliberately different from the exact model's: its own warm
+ * «pencil» palette instead of `scene/palette.ts`, and the «cloud» of a plane is an uneven
+ * closed curve rather than an ellipse. A schematic drawing must not read, even for a moment,
+ * as a snapshot of a computed model (AGENTS.md: «do not present an approximate visualization
+ * as exact mathematics»).
  *
  * The squared paper under the drawing is a real grid in the drawing's own coordinates —
  * it pans and zooms with it, and its step is `gridStepFor` (`ui/sketchGrid.ts`), the very
- * number «Привязка к сетке» rounds to. The two come from one variable computed here, in
+ * number “Snap to grid” rounds to. The two come from one variable computed here, in
  * one render, so what is drawn and what is snapped to can never be two different grids.
  *
  * Placing a point or drawing a line previews and snaps through `resolveDrawSnap`
@@ -201,12 +203,12 @@ export interface SketchPanelProps {
   selections?: readonly SketchSelection[];
   onSelect: (selection: SketchSelection | null, additive?: boolean) => void;
   onSelectionsChange?: (selections: SketchSelection[]) => void;
-  /** Первая точка ещё не завершённой линии наброска — `null`, если построение не начато или инструмент другой. Тот же приём, что `segmentStart` у `ScenePanel`. */
+  /** The first point of a sketch line not yet completed — `null` if nothing has been started or the tool is another one. The same device as `segmentStart` of `ScenePanel`. */
   lineStart: string | null;
   /** Sticky type used for the next line and every following polyline edge. */
   drawKind: NonNullable<SketchLine['kind']>;
   onDrawKindChange: (kind: NonNullable<SketchLine['kind']>) => void;
-  /** Точки, уже набранные «Пометкой угла» — вершина, затем первая сторона. See `AppState.pendingSketchAnglePointIds`. */
+  /** The points already collected by the «Пометка угла» tool — the vertex, then the first side. See `AppState.pendingSketchAnglePointIds`. */
   anglePicks: readonly string[];
   /** «К опорным направлениям» — see `AppState.sketchAnchorSnap`'s own doc comment. */
   anchorSnap: boolean;
@@ -383,7 +385,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     return [{ blob, bounds, exterior: !insidePolygon(anchor, smoothClosedPoints(blob.path)) }];
   }), [sketch.blobs, visibleLineSegments]);
 
-  /** Место щелчка в координатах наброска — тех же, что хранит модель (не экранных). */
+  /** The place of the click in the sketch's coordinates — the ones the model stores (not screen ones). */
   const at = (event: { clientX: number; clientY: number }): Pt2 | null => {
     const svg = svgRef.current;
     const matrix = svg?.getScreenCTM();
@@ -600,9 +602,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   };
 
   /**
-   * Пометка угла под указателем — попадание считается по самой дуге (или по квадратику), а
-   * не по всему углу: `angleMarkHit`, в экранных точках, тем же радиусом, что и остальные
-   * попадания. Пометка нарисована поверх линий, поэтому и в списке проверяется раньше них.
+   * The angle mark under the pointer — the hit is computed against the arc itself (or the
+   * little square), not the whole angle: `angleMarkHit`, in screen points, with the same
+   * radius as the other hits. The mark is drawn over the lines, so in the list it is checked
+   * before them too.
    */
   const angleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchAngle | null => {
     const svg = svgRef.current;
@@ -642,8 +645,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
         ) : null;
         if (labelBounds && sketchTextTargetContains(modelPointer, labelBounds, radius * perUnit)) return angle;
       }
-      // Тот же радиус пометки, что и при отрисовке, переведённый в экранные точки: рисунок
-      // и попадание должны говорить об одной и той же дуге.
+      // The same mark radius as when drawing, converted to screen points: the drawing and the
+      // hit must speak of one and the same arc.
       const markRadius = (UNIT * 1.1) / perUnit;
       if (angleMarkHit(sv, sa, sb, markRadius, { arcs: angle.arcs, square: angle.square }, pointer, radius)) {
         return angle;
@@ -652,7 +655,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     return null;
   };
 
-  /** Ближайший карандашный штрих под указателем — по звеньям ломаной, как линия по своему отрезку. */
+  /** The nearest pencil stroke under the pointer — by the links of the polyline, as a line by its segment. */
   const strokeAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchStroke | null => {
     const svg = svgRef.current;
     if (!svg) return null;
@@ -673,8 +676,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   };
 
   /**
-   * Ближайшая окружность — по её очертанию, не по кругу внутри: окружность наброска это
-   * линия, а не заливка, и щелчок в её середине должен доставаться тому, что там нарисовано.
+   * The nearest circle — by its outline, not by the disc inside: a sketch circle is a line,
+   * not a fill, and a click in its middle should go to whatever is drawn there.
    */
   const circleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SketchCircle | null => {
     const svg = svgRef.current;
@@ -698,7 +701,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     for (const label of sketch.labels) {
       const anchor: Pt2 = [label.x, label.y];
       const visibleBounds = label.text.trim() === ''
-        ? sketchTextBounds([label.x + UNIT * 0.65, label.y], 'надпись…', UNIT * 0.85)
+        ? sketchTextBounds([label.x + UNIT * 0.65, label.y], tr("надпись…"), UNIT * 0.85)
         : sketchTextBounds(anchor, label.text, UNIT * 0.95);
       const hitsText = pointInRect(pointer, expandedSketchRect(visibleBounds, radius));
       const hitsEmptyAnchor = label.text.trim() === ''
@@ -737,7 +740,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     return null;
   };
 
-  /** Что стоит под указателем — с тем же приоритетом, что и на остальных чертежах: точка, линия, облако, надпись. */
+  /** What stands under the pointer — with the same priority as on the other drawings: point, line, cloud, label. */
   const objectAt = (
     event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
   ): SketchSelection | null => {
@@ -860,7 +863,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     }
     for (const label of sketch.labels) {
       const bounds = label.text.trim() === ''
-        ? sketchTextBounds([label.x + UNIT * 0.65, label.y], 'надпись…', UNIT * 0.85)
+        ? sketchTextBounds([label.x + UNIT * 0.65, label.y], tr("надпись…"), UNIT * 0.85)
         : sketchTextBounds([label.x, label.y], label.text, UNIT * 0.95);
       if (pointInRect([label.x, label.y], area) || sketchRectsIntersect(area, bounds)) {
         picked.push({ kind: 'label', id: label.id });
@@ -1416,9 +1419,9 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
   };
 
   /**
-   * «Вписать» считает по текущему содержимому наброска, а не по кадру, взятому при
-   * монтировании. Тот же `sketchFitFrame`, из которого берётся предел отдаления
-   * (`scaleRange` выше), поэтому «вписать» по построению не может выйти за него.
+   * «Вписать» (Fit) works from the current content of the sketch, not from the frame taken at
+   * mounting. It is the same `sketchFitFrame` from which the zoom-out limit is taken
+   * (`scaleRange` above), so by construction «Вписать» cannot go beyond it.
    */
   const fitToSketch = (): void => {
     const svg = svgRef.current;
@@ -1493,7 +1496,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
     ? props.relationPick.blobIds.length
     : props.relationPick?.blobId ? 1 : 0;
   const relationBlobLabels = sketch.blobs.map((blob, index) => (
-    `Плоскость ${blob.label.trim() || `без подписи ${index + 1}`}`
+    tr("Плоскость {{0}}", [blob.label.trim() || tr("без подписи {{0}}", [index + 1])])
   ));
   const relationBlobAccessibleNames = ordinalAccessibleNames(relationBlobLabels);
 
@@ -1507,8 +1510,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
           preserveAspectRatio="xMidYMid meet"
           role="graphics-document"
           tabIndex={0}
-          aria-roledescription="условный чертёж"
-          aria-label="Набросок: условный чертёж по образцу учебника. Управляется мышью или пальцем; не является точной геометрией."
+          aria-roledescription={tr("условный чертёж")}
+          aria-label={tr("Набросок: условный чертёж по образцу учебника. Управляется мышью или пальцем; не является точной геометрией.")}
           aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Delete"
           data-testid="sketch"
           onKeyDown={(event) => {
@@ -1534,15 +1537,15 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, focus ? toSvg(focus) : undefined);
           }}
         >
-          {/* Клетчатая бумага под чертежом — настоящая, в координатах чертежа: она едет и
-              масштабируется вместе с ним, и её шаг — тот самый, к которому округляет
-              «Привязка к сетке» (`ui/sketchGrid.ts`). */}
+          {/* The squared paper under the drawing is real, in the drawing's coordinates: it moves
+              and scales with it, and its step is the very one «Привязка к сетке» rounds to
+              (`ui/sketchGrid.ts`). */}
           {grid && gridSpan ? (
             <g
               className="sketch-grid"
               data-testid="sketch-grid"
               data-step={gridStep}
-              // Бумага, а не чертёж: сетка не участвует в обмере «вписать» (`inkOf` в `flatFrame.ts`).
+              // Paper, not drawing: the grid does not take part in the «вписать» measurement (`inkOf` in `flatFrame.ts`).
               data-ink="none"
               aria-hidden="true"
             >
@@ -1571,8 +1574,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             </g>
           ) : null}
 
-          {/* Облака-плоскости лежат в самом низу: на них можно поставить точки и линии сверху.
-              Точки, линии, засечки и подписи рисует общий с превью пресетов `SketchArtwork`. */}
+          {/* The plane clouds lie at the very bottom: points and lines can be placed on them.
+              Points, lines, ticks and labels are drawn by `SketchArtwork`, shared with the preset previews. */}
           <SketchArtwork
             sketch={sketch}
             selection={selection}
@@ -1691,11 +1694,11 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             />
           ) : null}
 
-          {/* Что будет построено, видно до тапа, а не после: рубцовая линия следует за
-              указателем от начатой точки, а замок направления показывает, куда именно она
-              приляжет и что именно за это отвечает — направляющая, а на «продолжении» и
-              «параллели» ещё и сама исходная линия, подсвеченная отдельно от остальных;
-              на выравнивании — сама исходная точка, тем же приёмом. */}
+          {/* What will be built is visible before the tap, not after: the rubber-band line
+              follows the pointer from the started point, and the direction lock shows where
+              exactly it will settle and what is responsible for that — the guide, and on
+              «continuation» and «parallel» the source line itself too, highlighted apart from
+              the rest; on alignment — the source point itself, by the same device. */}
           {sourceLines.map((line) => (
             <line
               key={line.id}
@@ -1709,8 +1712,8 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
             />
           ))}
 
-          {/* «Пометка угла» набирает три точки подряд, и без отметки уже выбранных
-              учитель на третьем щелчке не помнит, какая из них была вершиной. */}
+          {/* «Пометка угла» collects three points in a row, and without a mark on those already
+              chosen the teacher on the third click does not remember which one was the vertex. */}
           {anglePicks.map((point, index) => (
             <circle
               key={point.id}
@@ -1779,25 +1782,23 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               <Switch
                 checked={multiSelect}
                 onChange={setMultiSelect}
-                label="Несколько"
-                title="Добавляйте объекты тапами. В этом режиме рамку можно начать поверх объекта; мышью временно включить такую рамку можно с Shift."
+                label={tr("Несколько")}
+                title={tr("Добавляйте объекты тапами. В этом режиме рамку можно начать поверх объекта; мышью временно включить такую рамку можно с Shift.")}
               />
             ) : null}
             {mode === 'draw' && props.lineStart ? (
-              <Button size="sm" onClick={() => props.dispatch({ type: 'cancel-sketch-line' })}>
-                Завершить ломаную
-              </Button>
+              <Button size="sm" onClick={() => props.dispatch({ type: 'cancel-sketch-line' })}>{tr("Завершить ломаную")}</Button>
             ) : null}
             {mode === 'draw' ? (
               <Segmented
                 value={props.drawKind}
                 onChange={props.onDrawKindChange}
-                ariaLabel="Тип новой линии"
+                ariaLabel={tr("Тип новой линии")}
                 options={[
-                  { value: 'segment', label: 'Отрезок' },
-                  { value: 'ray', label: 'Луч' },
-                  { value: 'line', label: 'Прямая' },
-                  { value: 'vector', label: 'Вектор' },
+                  { value: 'segment', label: tr("Отрезок") },
+                  { value: 'ray', label: tr("Луч") },
+                  { value: 'line', label: tr("Прямая") },
+                  { value: 'vector', label: tr("Вектор") },
                 ]}
               />
             ) : null}
@@ -1805,14 +1806,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               <Switch
                 checked={props.anchorSnap}
                 onChange={props.onAnchorSnapChange}
-                label="К опорным направлениям"
+                label={tr("К опорным направлениям")}
                 title={
-                  'Рисуемая линия притягивается к чистому углу от начальной точки (по сторонам света и '
-                  + 'диагоналям), к направлению уже нарисованной линии — так линия выходит по-настоящему '
-                  + 'параллельной ей — или к её продолжению. Направляющая и захваченная точка видны, пока '
-                  + 'указатель ведёт линию, до самого тапа. Выключение возвращает линию на то место, куда '
-                  + 'указывает палец или курсор, без подсказки. Для окружности этот же переключатель '
-                  + 'выправляет почти круглый эллипс в ровную окружность.'
+                  tr("Рисуемая линия притягивается к чистому углу от начальной точки (по сторонам света и ")
+                  + tr("диагоналям), к направлению уже нарисованной линии — так линия выходит по-настоящему ")
+                  + tr("параллельной ей — или к её продолжению. Направляющая и захваченная точка видны, пока ")
+                  + tr("указатель ведёт линию, до самого тапа. Выключение возвращает линию на то место, куда ")
+                  + tr("указывает палец или курсор, без подсказки. Для окружности этот же переключатель ")
+                  + tr("выправляет почти круглый эллипс в ровную окружность.")
                 }
               />
             ) : null}
@@ -1821,19 +1822,19 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                 <Switch
                   checked={props.gridSnap}
                   onChange={props.onGridSnapChange}
-                  label="Привязка к сетке"
+                  label={tr("Привязка к сетке")}
                   title={
-                    'Новая точка встаёт на линии сетки, которые видно под чертежом: свободная — ровно '
-                    + 'на их пересечение. Шаг сетки меняется с приближением — вдвое мельче или вдвое '
-                    + 'крупнее, — поэтому точка, поставленная на крупном шаге, лежит на сетке и после '
-                    + 'приближения. Вместе с «К опорным направлениям» обе привязки работают разом: '
-                    + 'направление или выравнивание решает, куда идёт линия, а сетка — насколько далеко, '
-                    + 'сдвигая точку вдоль пойманной прямой до ближайшей линии сетки. Действует и для '
-                    + 'надписи: у неё нет направления, но есть место.'
+                    tr("Новая точка встаёт на линии сетки, которые видно под чертежом: свободная — ровно ")
+                    + tr("на их пересечение. Шаг сетки меняется с приближением — вдвое мельче или вдвое ")
+                    + tr("крупнее, — поэтому точка, поставленная на крупном шаге, лежит на сетке и после ")
+                    + tr("приближения. Вместе с «К опорным направлениям» обе привязки работают разом: ")
+                    + tr("направление или выравнивание решает, куда идёт линия, а сетка — насколько далеко, ")
+                    + tr("сдвигая точку вдоль пойманной прямой до ближайшей линии сетки. Действует и для ")
+                    + tr("надписи: у неё нет направления, но есть место.")
                   }
                 />
                 {props.gridSnap ? (
-                  <span className="overlay-note" data-testid="sketch-grid-step">шаг {gridStepLabel(gridStep)}</span>
+                  <span className="overlay-note" data-testid="sketch-grid-step">{tr("шаг ")}{gridStepLabel(gridStep)}</span>
                 ) : null}
               </>
             ) : null}
@@ -1843,10 +1844,10 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               size="sm"
               onClick={() => zoom(1 / 1.25)}
               disabled={!canZoomIn}
-              ariaLabel="Приблизить набросок"
+              ariaLabel={tr("Приблизить набросок")}
               title={canZoomIn
-                ? 'Приблизить'
-                : 'Ближе некуда: на этом шаге сетка перестаёт дробиться вместе с чертежом'}
+                ? tr("Приблизить")
+                : tr("Ближе некуда: на этом шаге сетка перестаёт дробиться вместе с чертежом")}
             >
               +
             </Button>
@@ -1854,16 +1855,14 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               size="sm"
               onClick={() => zoom(1.25)}
               disabled={!canZoomOut}
-              ariaLabel="Отдалить набросок"
+              ariaLabel={tr("Отдалить набросок")}
               title={canZoomOut
-                ? 'Отдалить'
-                : 'Дальше некуда: виден весь чертёж и запас вокруг него. Отдалять сверх этого нечего — точки и подписи станут неразличимы'}
+                ? tr("Отдалить")
+                : tr("Дальше некуда: виден весь чертёж и запас вокруг него. Отдалять сверх этого нечего — точки и подписи станут неразличимы")}
             >
               −
             </Button>
-            <Button size="sm" onClick={fitToSketch} title="Показать набросок целиком">
-              вписать
-            </Button>
+            <Button size="sm" onClick={fitToSketch} title={tr("Показать набросок целиком")}>{tr("вписать")}</Button>
           </div>
         </div>
 
@@ -1873,15 +1872,15 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               className="overlay-group overlay-group--wrap sketch-relation-picker__panel"
               role="group"
               aria-label={props.relationPick.kind === 'occlusion'
-                ? 'Плоскости, за которыми проходит линия'
-                : 'Плоскость, которой перпендикулярна линия'}
+                ? tr("Плоскости, за которыми проходит линия")
+                : tr("Плоскость, которой перпендикулярна линия")}
               data-testid="sketch-relation-picker"
             >
               <fieldset className="sketch-relation-picker__choices">
                 <legend>
                   {props.relationPick.kind === 'occlusion'
-                    ? 'Выберите одну или несколько плоскостей'
-                    : 'Выберите одну плоскость'}
+                    ? tr("Выберите одну или несколько плоскостей")
+                    : tr("Выберите одну плоскость")}
                 </legend>
                 <div className="sketch-relation-picker__list">
                   {sketch.blobs.map((blob, index) => {
@@ -1906,19 +1905,17 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
               </fieldset>
               <span className="overlay-note" role="status" aria-live="polite" aria-atomic="true">
                 {props.relationPick.kind === 'occlusion'
-                  ? `Выбрано: ${relationSelectionCount}`
-                  : relationSelectionCount > 0 ? 'Плоскость выбрана' : 'Плоскость не выбрана'}
+                  ? tr("Выбрано: {{0}}", [relationSelectionCount])
+                  : relationSelectionCount > 0 ? tr("Плоскость выбрана") : tr("Плоскость не выбрана")}
               </span>
-              <span className="sr-only">Плоскости можно также выбирать прямо на чертеже. Escape отменяет выбор.</span>
+              <span className="sr-only">{tr("Плоскости можно также выбирать прямо на чертеже. Escape отменяет выбор.")}</span>
               <Button
                 size="sm"
                 variant="primary"
                 disabled={props.relationPick.kind === 'perpendicular' && !props.relationPick.blobId}
                 onClick={props.onRelationPickFinish}
-              >
-                Готово
-              </Button>
-              <Button size="sm" onClick={props.onRelationPickCancel}>Отмена</Button>
+              >{tr("Готово")}</Button>
+              <Button size="sm" onClick={props.onRelationPickCancel}>{tr("Отмена")}</Button>
             </div>
           </div>
         ) : mode === 'select' && selections.length > 0 ? (
@@ -1929,17 +1926,17 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                   <Select
                     value={selectedLine.kind ?? 'segment'}
                     onChange={(kind) => props.dispatch({ type: 'set-sketch-line-kind', id: selectedLine.id, kind })}
-                    ariaLabel="Тип выбранной линии"
+                    ariaLabel={tr("Тип выбранной линии")}
                     options={([
-                      ['segment', 'Отрезок'],
-                      ['ray', 'Луч'],
-                      ['line', 'Прямая'],
-                      ['vector', 'Вектор'],
+                      ['segment', tr("Отрезок")],
+                      ['ray', tr("Луч")],
+                      ['line', tr("Прямая")],
+                      ['vector', tr("Вектор")],
                     ] as const).map(([value, label]) => {
                       const duplicate = setSketchLineKindIssue(sketch, selectedLine.id, value) === 'duplicate';
                       return {
                         value,
-                        label: duplicate ? `${label} — уже есть` : label,
+                        label: duplicate ? tr("{{0}} — уже есть", [label]) : label,
                         disabled: duplicate,
                       };
                     })}
@@ -1948,33 +1945,33 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                     size="sm"
                     active={!selectedLine.dashed}
                     onClick={() => props.dispatch({ type: 'set-sketch-line-dashed', id: selectedLine.id, value: false })}
-                    ariaLabel="Сплошная линия"
+                    ariaLabel={tr("Сплошная линия")}
                   >━</Button>
                   <Button
                     size="sm"
                     active={selectedLine.dashed}
                     onClick={() => props.dispatch({ type: 'set-sketch-line-dashed', id: selectedLine.id, value: true })}
-                    ariaLabel="Вся линия скрытая"
+                    ariaLabel={tr("Вся линия скрытая")}
                   >┄</Button>
                   {(selectedLine.kind === 'ray' || selectedLine.kind === 'vector') ? (
                     <Button
                       size="sm"
                       disabled={reverseSketchLineIssue(sketch, selectedLine.id) === 'duplicate'}
                       title={reverseSketchLineIssue(sketch, selectedLine.id) === 'duplicate'
-                        ? 'Обратное направление уже занято другой линией того же типа.'
-                        : 'Поменять начало и конец направленной линии местами.'}
+                        ? tr("Обратное направление уже занято другой линией того же типа.")
+                        : tr("Поменять начало и конец направленной линии местами.")}
                       onClick={() => props.dispatch({ type: 'reverse-sketch-line', id: selectedLine.id })}
-                    >Развернуть направление</Button>
+                    >{tr("Развернуть направление")}</Button>
                   ) : null}
                 </>
               ) : null}
               {selectedCircle ? (
                 <>
-                  <span className="overlay-note">Контур</span>
+                  <span className="overlay-note">{tr("Контур")}</span>
                   {([
-                    ['solid', '○', 'Сплошной контур'],
-                    ['dashed', '◌', 'Скрытый контур'],
-                    ['far-dashed', '◒', 'Дальняя половина скрыта'],
+                    ['solid', '○', tr("Сплошной контур")],
+                    ['dashed', '◌', tr("Скрытый контур")],
+                    ['far-dashed', '◒', tr("Дальняя половина скрыта")],
                   ] as const).map(([style, icon, label]) => (
                     <Button
                       key={style}
@@ -1992,19 +1989,19 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                     size="sm"
                     active={!selectedAngle.square}
                     onClick={() => props.dispatch({ type: 'set-sketch-angle-square', id: selectedAngle.id, value: false })}
-                  >Дуга</Button>
+                  >{tr("Дуга")}</Button>
                   <Button
                     size="sm"
                     active={selectedAngle.square}
                     onClick={() => props.dispatch({ type: 'set-sketch-angle-square', id: selectedAngle.id, value: true })}
-                  >∟ Прямой</Button>
+                  >{tr("∟ Прямой")}</Button>
                   {!selectedAngle.square ? ([1, 2, 3] as const).map((value) => (
                     <Button
                       key={value}
                       size="sm"
                       active={selectedAngle.arcs === value}
                       onClick={() => props.dispatch({ type: 'set-sketch-angle-arcs', id: selectedAngle.id, value })}
-                      ariaLabel={`Дуг угла: ${value}`}
+                      ariaLabel={tr("Дуг угла: {{0}}", [value])}
                     >{value}</Button>
                   )) : null}
                 </>
@@ -2015,15 +2012,15 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                     size="sm"
                     active={selectedArea.style === 'fill'}
                     onClick={() => props.dispatch({ type: 'set-sketch-area-style', id: selectedArea.id, style: 'fill' })}
-                  >Заливка</Button>
+                  >{tr("Заливка")}</Button>
                   <Button
                     size="sm"
                     active={selectedArea.style === 'hatch'}
                     onClick={() => props.dispatch({ type: 'set-sketch-area-style', id: selectedArea.id, style: 'hatch' })}
-                  >Штриховка</Button>
+                  >{tr("Штриховка")}</Button>
                 </>
               ) : null}
-              <Button size="sm" onClick={duplicateSelected}>Дублировать</Button>
+              <Button size="sm" onClick={duplicateSelected}>{tr("Дублировать")}</Button>
               <Button
                 size="sm"
                 variant="danger"
@@ -2031,9 +2028,7 @@ export function SketchPanel(props: SketchPanelProps): ReactNode {
                   props.dispatch({ type: 'remove-sketch-objects', refs: selections });
                   props.onSelect(null);
                 }}
-              >
-                Удалить
-              </Button>
+              >{tr("Удалить")}</Button>
             </div>
           </div>
         ) : null}

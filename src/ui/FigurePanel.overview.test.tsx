@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * What the «Построение» column's overview shows on the first screen.
+ * What the “Construction” column's overview shows on the first screen.
  *
  * The overview is what a teacher reads before anything else, so it carries only what the
  * board in front of them has: the figure, the constructions that exist, and the document's
@@ -97,7 +97,7 @@ function vertexIds(state: AppState): string[] {
   return state.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
 }
 
-describe('«Построение» overview on a clean board', () => {
+describe('“Construction” overview on a clean board', () => {
   it('lists no counters when nothing is constructed, and says how to open an object menu', async () => {
     const overview = await renderOverview(createInitialState());
     expect(overview.querySelector('.object-counts')).toBeNull();
@@ -128,7 +128,7 @@ describe('«Построение» overview on a clean board', () => {
     // Only the figure and the scene remain cards; the unit has no heading or eyebrow.
     expect(overview.querySelectorAll('.overview-card')).toHaveLength(2);
     expect(overview.textContent).not.toContain('Величина размеров');
-    // «Без единицы» needs no advert: Help explains the choice.
+    // “Unitless” needs no advert: Help explains the choice.
     expect(overview.querySelector('.overview-unit .hint')).toBeNull();
   });
 
@@ -151,7 +151,7 @@ describe('«Построение» overview on a clean board', () => {
   });
 });
 
-describe('«Построение» overview counters', () => {
+describe('“Construction” overview counters', () => {
   it('shows only the kinds the scene has', async () => {
     const [a, b, , , , , c] = vertexIds(createInitialState());
     const withPoint = reducer(createInitialState(), { type: 'add-derived-point', def: { kind: 'midpoint', a, b } });
@@ -164,7 +164,7 @@ describe('«Построение» overview counters', () => {
   });
 });
 
-describe('«Построение» overview in presentation', () => {
+describe('“Construction” overview in presentation', () => {
   it('draws no editing entry at all rather than disabled ones', async () => {
     const overview = await renderOverview(withScale(unitScale('cm')), { authoringDisabled: true });
     const names = buttonNames(overview);

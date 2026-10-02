@@ -1,6 +1,7 @@
 /** Check the meaning of emitted arithmetic, independently of a solution's final answer. */
 import {givenPlanes} from '../tasks/libraryCorpus.testSupport';
 import {expect,it} from 'vitest';
+import katex from 'katex';
 import {printedArithmetic} from '../math/printedArithmetic.testSupport';
 import {resolveScene} from '../model/scene';
 import {computeFigure,slotsToPoints,toSolvePoints} from '../model/figure';
@@ -44,9 +45,11 @@ it('every purely arithmetic adjacent equality in the advertised corpus denotes t
  * leave the counter as the only difference between them, and a solution states a claim
  * once — a second step repeating an earlier one word for word is not a step to read.
  */
-it('gives every step of a solution its own title',()=>{
+it('gives every step of a solution its own identity and title',()=>{
   for(const task of LIBRARY)for(const method of task.methods??['coordinate']){
-    const titles=solution(task,method).steps.map(step=>step.title);
+    const steps=solution(task,method).steps;
+    expect(new Set(steps.map(step=>step.id)).size,`${task.id}/${method}: step identities`).toBe(steps.length);
+    const titles=steps.map(step=>step.title);
     const repeated=titles.filter((title,index)=>titles.indexOf(title)!==index);
     expect(repeated,`${task.id}/${method}`).toEqual([]);
   }
@@ -74,6 +77,16 @@ it('writes every TeX command of the advertised corpus as a command',()=>{
   for(const [label,line] of printed)expect(bare.exec(line)?.[1]??null,`${label}: ${line}`).toBe(null);
   expect(vocabulary.size,'the corpus uses commands beyond the listed ones').toBeGreaterThan(TEX_COMMANDS.length);
 },20000);
+it('renders every emitted formula of the advertised corpus without TeX parse errors',()=>{
+  const errors:string[]=[];
+  for(const task of LIBRARY)for(const method of task.methods??['coordinate']){
+    const result=solution(task,method);
+    for(const line of [...result.steps.flatMap(step=>step.lines),result.answerTex]){
+      try{katex.renderToString(line,{throwOnError:true,strict:'ignore'});}catch(error){errors.push(`${task.id}/${method}: ${line}: ${String(error)}`);}
+    }
+  }
+  expect(errors).toEqual([]);
+},30000);
 it('coordinate norms and school substitutions remain true for additive and coefficient-radical dimensions',()=>{
   let checked=0;
   const ids=['school-prism3-diagonal-base-edge','school-box-oblique-triangle-area','school-box-corner-tetrahedron','school-tetrahedron-height','school-pyramid4-centre-face-distance','school-tetrahedron-face-median'];

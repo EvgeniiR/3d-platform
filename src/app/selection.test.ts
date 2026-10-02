@@ -21,24 +21,24 @@ import {
 } from './selection';
 import { slotIds } from '../solve/types';
 
-/** A non-breaking space stands between the number and the unit: «4 см» never wraps. */
+/** A non-breaking space stands between the number and the unit: “4 cm” never wraps. */
 const NBSP = '\u00a0';
 
 const facesOf = (scene: Scene): FigureFace[] => computeFigure(scene, resolveScene(scene)).faces;
 
-describe('выделение объекта чертежа', () => {
-  it('грань остаётся выбранной, пока она есть у фигуры', () => {
+describe('selecting a drawing object', () => {
+  it('a face stays selected while the figure has it', () => {
     const state = createInitialState();
     const face = facesOf(state.scene)[0];
     const selection = { kind: 'face' as const, ids: [...face.ids] };
     expect(liveSelection(selection, state.scene, facesOf(state.scene))).toBe(selection);
 
-    // Другая заготовка — другие вершины, и грани с такими углами у неё нет.
+    // Another template has other vertices, and no face with such corners.
     const rebuilt = reducer(state, { type: 'set-template', id: 'tetrahedron' });
     expect(liveSelection(selection, rebuilt.scene, facesOf(rebuilt.scene))).toBeNull();
   });
 
-  it('ребро многогранника отвечает за себя по своему ключу, а не по отрезку сцены', () => {
+  it('a polyhedron edge answers for itself by its key, not by a scene segment', () => {
     const state = createInitialState();
     const nameToId = new Map(state.scene.points.map((point) => [point.name, point.id]));
     const a = nameToId.get('A') as string;
@@ -46,12 +46,12 @@ describe('выделение объекта чертежа', () => {
     const selection = { kind: 'edge' as const, key: canonicalEdgeKey(a, b), pointIds: [a, b] as [string, string] };
     expect(liveSelection(selection, state.scene, facesOf(state.scene))).toBe(selection);
 
-    // Вершина ушла — ребра, которое на ней держалось, у оболочки больше нет.
+    // The vertex is gone — the shell no longer has the edge that rested on it.
     const shrunk = reducer(state, { type: 'remove-point', id: b });
     expect(liveSelection(selection, shrunk.scene, facesOf(shrunk.scene))).toBeNull();
   });
 
-  it('точка и тело проверяются по сцене', () => {
+  it('a point and a body are checked against the scene', () => {
     const state = createInitialState();
     const point = state.scene.points[0];
     expect(liveSelection({ kind: 'point', id: point.id }, state.scene, [])).not.toBeNull();

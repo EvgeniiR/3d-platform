@@ -1,9 +1,10 @@
+import { tr } from '../i18n/messages';
 /**
  * The geometric method on a polyhedron on chosen points: its kind, its volume and its surface.
  *
  * What may be stated and what must be proved. The faces and the edges of the object are the
  * convex hull of its vertices: the platform builds them from exact coordinates, and the
- * argument states them as a construction fact («Грани многогранника: …»), the way the class
+ * argument states them as a construction fact (“Faces of the polyhedron: …”), the way the class
  * reads them off the drawing. Every metric or parallel fact is proved: an edge is a segment of
  * the figure (its length is the figure's own), a part of one, a midline of a triangle with its
  * corners at vertices of the figure, or the segment joining the midpoints of two opposite sides
@@ -27,6 +28,7 @@ import { parallelSegmentsReason, readFigure, type FigureReading } from './figure
 import { approximateWidth, relationChain } from './helpers';
 import { planarRatio, type CarrierRef, type KnownPoint } from './planarRatio';
 import { planeLabel } from './planeNames';
+import { equalPyramidsVolume } from './bipyramidVolume';
 import { namedPolyhedronKind, polyhedronPoints } from './polyhedronKind';
 import { SchoolProof, SchoolProofError, combineSteps, segmentCue, texPoint, texSegment } from './schoolProof';
 import type { SolveInput } from './solvers';
@@ -35,7 +37,7 @@ import type { Cue, Pt, Solution, SolutionStep } from './types';
 
 const HALF = radDiv(radFromInt(1), radFromInt(2))!;
 const ONE = radFromInt(1);
-const COORDINATES = 'Выберите координатно-векторный метод.';
+const COORDINATES = tr("Выберите координатно-векторный метод.");
 
 /** `point = ends[0] + t·(ends[1] − ends[0])`, both ends vertices of the figure. */
 interface Reading {
@@ -180,7 +182,7 @@ export function midlineSegment(context: PointBodyContext, p: Pt, q: Pt): Midline
           if (!reason) continue;
           carrier = [x, y, y2, x2];
           over = [x, x2];
-          parallelogram = `${plain([x, x2])} ∥ ${plain([y, y2])} и ${plain([x, x2])} = ${plain([y, y2])}`;
+          parallelogram = tr("{{0}} ∥ {{1}} и {{2}} = {{3}}", [plain([x, x2]), plain([y, y2]), plain([x, x2]), plain([y, y2])]);
         } else continue;
         const face = context.faces.some((f) => f.length === carrier.length && carrier.every((c) => f.some((v) => v.id === c.id)));
         const ref: CarrierRef = face ? { kind: 'face', points: carrier } : { kind: 'section', points: carrier, ...(parallelogram ? { parallelogram } : {}) };
@@ -233,7 +235,7 @@ function edgeFact(context: PointBodyContext, a: Pt, b: Pt): EdgeFact {
   }
   const midline = midlineSegment(context, a, b);
   if (midline) return { a, b, sq: midline.sq, steps: midline.premises, over: midline.over, factor: midline.factor, lemma: midline.lemma, placed: midline.placed };
-  throw new SchoolProofError(`Ребро ${plain([a, b])} не выражается через отрезки фигуры: его концы не лежат на сторонах одного треугольника или параллелограмма с вершинами в вершинах фигуры. ${COORDINATES}`);
+  throw new SchoolProofError(tr("Ребро {{0}} не выражается через отрезки фигуры: его концы не лежат на сторонах одного треугольника или параллелограмма с вершинами в вершинах фигуры. {{1}}", [plain([a, b]), COORDINATES]));
 }
 
 /**
@@ -247,66 +249,57 @@ export function placementStep(context: PointBodyContext, placed: readonly Placem
   const all = [...seen.values()];
   const relations = all.map(({ point, on: [x, y], t }) => (radEq(t, HALF)
     ? `${texSegment(x, point)}=${texSegment(point, y)}`
-    : `\dfrac{${texSegment(x, point)}}{${texSegment(x, y)}}=${radToTex(t)}`));
+    : `\\dfrac{${texSegment(x, point)}}{${texSegment(x, y)}}=${radToTex(t)}`));
   const centres = all.some(({ point }) => context.definitions.get(point.id) === 'face-center');
   const crossing = all.some((p) => p.crossing && context.definitions.get(p.point.id) !== 'face-center');
   const given = all.some((p) => !p.crossing && context.definitions.get(p.point.id) !== 'face-center');
   const note = [
-    given ? 'Середины и точки деления отрезков заданы в условии.' : '',
-    centres ? 'Центр грани-параллелограмма — точка пересечения её диагоналей, и каждая диагональ делится ею пополам.' : '',
-    crossing ? 'Середина диагонали грани-параллелограмма — середина и другой диагонали: диагонали параллелограмма точкой пересечения делятся пополам.' : '',
+    given ? tr("Середины и точки деления отрезков заданы в условии.") : '',
+    centres ? tr("Центр грани-параллелограмма — точка пересечения её диагоналей, и каждая диагональ делится ею пополам.") : '',
+    crossing ? tr("Середина диагонали грани-параллелограмма — середина и другой диагонали: диагонали параллелограмма точкой пересечения делятся пополам.") : '',
   ].filter(Boolean).join(' ');
-  return [context.proof.step('Вершины многогранника на отрезках фигуры',
+  return [context.proof.step(tr("Вершины многогранника на отрезках фигуры"),
     packedLines(relations),
     note, all.flatMap(({ point, on }): Cue[] => [segmentCue(on[0], on[1]), { kind: 'point', at: point.position, label: displayName(point.name), color: 'result' }]))];
 }
 
 /**
  * The edges' lengths, written once: where the vertices lie, the figure's own lengths and the
- * lemma behind the first edge of each kind as steps of their own, and one step that relates
- * every edge to the segment of the figure it is a part of and chains the equal ones.
+ * lemma behind one representative of each class. Each class then gets one step relating
+ * its edges to an equal source length and stating their common value.
  */
 function edgeSteps(context: PointBodyContext, facts: readonly EdgeFact[]): SolutionStep[] {
-  const derived = facts.filter((f) => f.over);
-  // Segments of the figure are measured by the figure's own steps; there is nothing to relate.
-  if (derived.length === 0) return combineSteps(...facts.map((f) => f.steps));
-  const lemmas = new Map<string, SolutionStep[]>();
-  for (const f of derived) {
-    const key = f.lemma.map((s) => s.title.split(' ')[0]).join();
-    if (f.lemma.length > 0 && !lemmas.has(key)) lemmas.set(key, f.lemma);
+  const derived=facts.filter(f=>f.over);
+  if(derived.length===0)return combineSteps(...facts.map(f=>f.steps));
+  const classes=new Map<string,EdgeFact[]>();
+  for(const fact of facts) {
+    const over=fact.over?context.proof.length(fact.over[0],fact.over[1]).sq:null;
+    // One class has one theorem, one scale factor and one source length.
+    const theorem=fact.lemma.some(step=>step.title.startsWith(tr("Параллелограмм")))?'translation':fact.lemma.length?'midline':'part';
+    const key=`${theorem}|${radToTex(fact.factor)}|${over?radToTex(over):rootValue(fact.sq).tex}`;
+    const group=classes.get(key)??[];group.push(fact);classes.set(key,group);
   }
-  const relations = derived.map((f) => `${texSegment(f.a, f.b)}=${factorTex(f.factor)}${texSegment(f.over![0], f.over![1])}`);
-  // Equal edges in one chain, the value substituted into the relation they share: `½·6√2 = 3√2`.
-  const groups = new Map<string, { names: string[]; tex: string }>();
-  for (const f of facts) {
-    const value = rootValue(f.sq).tex;
-    const over = f.over ? context.proof.length(f.over[0], f.over[1]).sq : null;
-    const key = over && !radEq(f.factor, ONE) ? `${radToTex(f.factor)}|${radToTex(over)}` : value;
-    const tex = over && !radEq(f.factor, ONE) ? `${valueInContextTex(f.factor, 'factor')}\\cdot ${valueInContextTex(rootValue(over), 'factor')}=${value}` : value;
-    if (!groups.has(key)) groups.set(key, { names: [], tex });
-    groups.get(key)!.names.push(texSegment(f.a, f.b));
+  const result:SolutionStep[]=placementStep(context,facts.flatMap(f=>f.placed));
+  for(const group of classes.values()) {
+    const representative=group[0],over=representative.over;
+    const prerequisites=combineSteps(...group.map(f=>f.steps),representative.lemma);
+    const value=rootValue(representative.sq).tex;
+    const relation=over?`${texSegment(representative.a,representative.b)}=${factorTex(representative.factor)}${texSegment(over[0],over[1])}`:null;
+    const substituted=over&&!radEq(representative.factor,ONE)?`${valueInContextTex(representative.factor,'factor')}\\cdot ${valueInContextTex(rootValue(context.proof.length(over[0],over[1]).sq),'factor')}=${value}`:value;
+    const names=group.map(f=>texSegment(f.a,f.b));
+    const chains=Array.from({length:Math.ceil(names.length/4)},(_,i)=>`${names.slice(i*4,i*4+4).join('=')}=${value}`);
+    const translated=representative.lemma.some(step=>step.title.startsWith(tr("Параллелограмм")));
+    const note=translated?tr("Отрезки между серединами противоположных сторон параллелограмма равны другой его стороне. В этой группе такие стороны равны, поэтому рёбра имеют одну длину."):
+      representative.lemma.length
+      ?tr("Для каждого ребра этой группы применяем разобранную теорему к тому же отношению деления. Третьи стороны соответствующих треугольников равны, поэтому рёбра имеют одну длину.")
+      :tr("Каждое ребро этой группы составляет одну и ту же долю равных отрезков фигуры. Подставляем длину одного такого отрезка и получаем общую длину рёбер.");
+    const summary=context.proof.step(tr("Длины рёбер многогранника — {{0}}",[displayName(representative.a.name)+displayName(representative.b.name)]),[
+      ...(relation?[relation,`${names[0]}=${substituted}`]:[]),...chains,
+    ],note,group.map(f=>segmentCue(f.a,f.b,'result')),{dependsOn:prerequisites.map(step=>step.id)});
+    result.push(...prerequisites,summary);
   }
-  const lines = [
-    ...packedLines(relations),
-    // A chain of equal edges and its value on one line when they fit; otherwise the value restates the first edge.
-    ...[...groups.values()].flatMap(({ names, tex }) => {
-      const chain = relationChain(names, '=');
-      return approximateWidth(`${chain}=${tex}`) > LINE_GLYPHS && names.length > 1 ? [chain, `${names[0]}=${tex}`] : [`${chain}=${tex}`];
-    }),
-  ];
-  const isParallelogram = (s: SolutionStep) => s.title.startsWith('Параллелограмм');
-  const midline = derived.some((f) => f.lemma.some((s) => !isParallelogram(s)));
-  const translation = derived.some((f) => f.lemma.some(isParallelogram));
-  const part = derived.some((f) => f.lemma.length === 0);
-  const note = [
-    midline ? 'Ребро, концы которого делят две стороны треугольника фигуры в одном отношении, параллельно третьей стороне и составляет ту же её долю, как в разобранном треугольнике.' : '',
-    translation ? 'Отрезок между серединами противоположных сторон параллелограмма фигуры равен и параллелен двум другим его сторонам.' : '',
-    part ? 'Ребро, лежащее на отрезке фигуры, — заданная его часть.' : '',
-  ].filter(Boolean).join(' ');
-  const summary = context.proof.step('Длины рёбер многогранника', lines, note, facts.map((f) => segmentCue(f.a, f.b, 'result')));
-  return combineSteps(placementStep(context, facts.flatMap((f) => f.placed)), ...facts.map((f) => f.steps), ...lemmas.values(), [summary]);
+  return combineSteps(result);
 }
-
 /** A polyhedron on points as the solver input hands it over. */
 type PointBody = { faces: V3[][]; name: string; refs: string[] };
 
@@ -321,7 +314,7 @@ interface Body {
 function readBody(proof: SchoolProof, input: SolveInput, polyhedron: PointBody): Body {
   const named = namedPolyhedronKind(polyhedron.faces, polyhedronPoints(polyhedron, input.allPoints), polyhedron.name);
   const points = named.points.map((p) => proof.points.find((known) => known.id === p.id && vEq(known.position, p.position)));
-  if (points.some((p) => p === undefined)) throw new SchoolProofError(`У многогранника есть вершина, которой нет среди точек построения. ${COORDINATES}`);
+  if (points.some((p) => p === undefined)) throw new SchoolProofError(tr("У многогранника есть вершина, которой нет среди точек построения. {{0}}", [COORDINATES]));
   const body = points as Pt[];
   const faces = polyhedron.faces.map((face) => face.map((corner) => body.findIndex((p) => vEq(p.position, corner))));
   const edges: [number, number][] = [];
@@ -361,7 +354,7 @@ function baseShape(context: PointBodyContext, base: readonly Pt[]): BaseShape | 
   const name = plain(base.every((p) => proof.isNative(p)) ? proof.displayCycle(base) : base);
   const same = (ring: readonly Pt[]) => ring.length === n && base.every((p) => ring.some((v) => v.id === p.id));
   const regularRing = regularRings(proof, figure).find(same);
-  if (regularRing) return { regular: true, lines: [], reason: `${name} — основание правильной фигуры, правильный многоугольник.`, steps: [] };
+  if (regularRing) return { regular: true, lines: [], reason: tr("{{0}} — основание правильной фигуры, правильный многоугольник.", [name]), steps: [] };
   if (n === 4 && base.every((p) => proof.isNative(p))) {
     const cycle = proof.displayCycle(base);
     const note = proof.templateRectangleNote(cycle);
@@ -373,7 +366,7 @@ function baseShape(context: PointBodyContext, base: readonly Pt[]): BaseShape | 
         regular: square,
         steps: combineSteps(first.steps, second.steps),
         lines: [`${texSegment(a, b)}${square ? '=' : '\\ne '}${texSegment(b, c)}`],
-        reason: `${note} ${name} — ${square ? 'квадрат: его соседние стороны равны' : 'прямоугольник с неравными соседними сторонами, не квадрат'}.`,
+        reason: `${note} ${name} — ${square ? tr("квадрат: его соседние стороны равны") : tr("прямоугольник с неравными соседними сторонами, не квадрат")}.`,
       };
     }
   }
@@ -389,7 +382,7 @@ function baseShape(context: PointBodyContext, base: readonly Pt[]): BaseShape | 
         regular: true,
         lines: [],
         steps: [],
-        reason: `${name} — многоугольник середин сторон правильного ${plain(ring)}: поворот вокруг его центра на ${360 / n}° переводит каждую середину в соседнюю, поэтому ${name} — правильный.`,
+        reason: tr("{{0}} — многоугольник середин сторон правильного {{1}}: поворот вокруг его центра на {{2}}° переводит каждую середину в соседнюю, поэтому {{3}} — правильный.", [name, plain(ring), 360 / n, name]),
       };
     }
   }
@@ -398,7 +391,7 @@ function baseShape(context: PointBodyContext, base: readonly Pt[]): BaseShape | 
 
 function lengthOf(facts: readonly EdgeFact[], a: Pt, b: Pt): Rad {
   const found = facts.find((f) => (f.a.id === a.id && f.b.id === b.id) || (f.a.id === b.id && f.b.id === a.id));
-  if (!found) throw new SchoolProofError(`Длина ${plain([a, b])} не выведена. ${COORDINATES}`);
+  if (!found) throw new SchoolProofError(tr("Длина {{0}} не выведена. {{1}}", [plain([a, b]), COORDINATES]));
   return found.sq;
 }
 
@@ -413,9 +406,9 @@ function edgePerpendicular(context: PointBodyContext, face: readonly Pt[], x: Pt
   const [f0, f1, f2] = face;
   const shift = vSub(x2.position, x.position);
   if (!f2 || !radIsZero(vDot(shift, vSub(f1.position, f0.position))) || !radIsZero(vDot(shift, vSub(f2.position, f1.position)))) return null;
-  if (figure?.templateId === 'cube' || figure?.templateId === 'box') return `Ребро ${plain([x, x2])} перпендикулярно грани ${plain(face)}, в которой оно не лежит.`;
+  if (figure?.templateId === 'cube' || figure?.templateId === 'box') return tr("Ребро {{0}} перпендикулярно грани {{1}}, в которой оно не лежит.", [plain([x, x2]), plain(face)]);
   if (figure?.templateId === 'prism' && regularRings(proof, figure).some((ring) => ring.every((v) => face.some((w) => w.id === v.id)))) {
-    return `Боковое ребро ${plain([x, x2])} прямой призмы перпендикулярно основанию ${plain(face)}.`;
+    return tr("Боковое ребро {{0}} прямой призмы перпендикулярно основанию {{1}}.", [plain([x, x2]), plain(face)]);
   }
   return null;
 }
@@ -444,15 +437,15 @@ function prismFacts(context: PointBodyContext, body: Body): PrismFacts {
   const lateral = base.map((b, i) => edgeFact(context, b, top[i]));
   const refs = lateral.map((f) => f.over ?? [f.a, f.b] as [Pt, Pt]);
   const shift = vSub(top[0].position, base[0].position);
-  if (!refs.every(([x, y]) => vEq(vSub(y.position, x.position), shift))) throw new SchoolProofError(`Боковые рёбра не выражаются через одно ребро фигуры. ${COORDINATES}`);
+  if (!refs.every(([x, y]) => vEq(vSub(y.position, x.position), shift))) throw new SchoolProofError(tr("Боковые рёбра не выражаются через одно ребро фигуры. {{0}}", [COORDINATES]));
   const [x, x2] = refs[0];
   const edgeReason = refs.slice(1).map((ref) => (ref[0].id === x.id ? '' : parallelReason(context, [x, x2], ref)));
-  if (edgeReason.some((r) => r === null)) throw new SchoolProofError(`Боковые рёбра многогранника не параллельны по определению фигуры. ${COORDINATES}`);
+  if (edgeReason.some((r) => r === null)) throw new SchoolProofError(tr("Боковые рёбра многогранника не параллельны по определению фигуры. {{0}}", [COORDINATES]));
   const arrow = (a: Pt, b: Pt) => `\\overrightarrow{${texSegment(a, b)}}`;
   const holding = faceHolding(context, base);
   const face = holding && proof.displayCycle(holding);
   const perpendicular = face ? edgePerpendicular(context, face, x, x2) : null;
-  if (!face || !perpendicular) throw new SchoolProofError(`Боковое ребро многогранника не перпендикулярно его основанию по определению фигуры: наклонную призму этот метод не разбирает. ${COORDINATES}`);
+  if (!face || !perpendicular) throw new SchoolProofError(tr("Боковое ребро многогранника не перпендикулярно его основанию по определению фигуры: наклонную призму этот метод не разбирает. {{0}}", [COORDINATES]));
   const chain = relationChain(base.map((b, i) => arrow(b, top[i])), '=');
   const lines = [
     ...(lateral.some((f) => f.over) ? [base.map((b, i) => `${arrow(b, top[i])}=${arrow(refs[i][0], refs[i][1])}`).join(',\\ ')] : []),
@@ -467,20 +460,20 @@ function prismFacts(context: PointBodyContext, body: Body): PrismFacts {
     facts = [...facts, ...sides];
     const equilateral = sides.every((s) => radEq(s.sq, sides[0].sq));
     code = equilateral ? 'regular-prism' : 'right-prism';
-    shapeNote = equilateral ? `Стороны основания ${plain(base)} равны: оно — правильный треугольник.` : `Стороны основания ${plain(base)} не все равны.`;
+    shapeNote = equilateral ? tr("Стороны основания {{0}} равны: оно — правильный треугольник.", [plain(base)]) : tr("Стороны основания {{0}} не все равны.", [plain(base)]);
   } else {
     const side0 = edgeFact(context, base[0], base[1]);
     const shape = baseShape(context, base);
-    if (!shape) throw new SchoolProofError(`Вид основания ${plain(base)} не следует из определения фигуры. ${COORDINATES}`);
+    if (!shape) throw new SchoolProofError(tr("Вид основания {{0}} не следует из определения фигуры. {{1}}", [plain(base), COORDINATES]));
     facts = [...facts, side0];
     lines.push(...shape.lines);
     shapeSteps = shape.steps;
     const cube = shape.regular && n === 4 && radEq(side0.sq, heightSq);
     code = shape.regular ? (cube ? 'cube' : 'regular-prism') : n === 4 ? 'rectangular-parallelepiped' : 'right-prism';
     if (cube) lines.push(`${texSegment(base[0], base[1])}=${texSegment(x, x2)}=${rootValue(heightSq).tex}`);
-    shapeNote = shape.reason + (cube ? ' Боковое ребро равно стороне квадрата: все грани — квадраты.' : '');
+    shapeNote = shape.reason + (cube ? tr(" Боковое ребро равно стороне квадрата: все грани — квадраты.") : '');
   }
-  const note = `Боковые рёбра равны и параллельны ребру ${plain([x, x2])} фигуры${edgeReason.some(Boolean) ? ` (${edgeReason.find(Boolean)})` : ''}. ${perpendicular} ${shapeNote}`;
+  const note = tr("Боковые рёбра равны и параллельны ребру {{0}} фигуры{{1}}. {{2}} {{3}}", [plain([x, x2]), edgeReason.some(Boolean) ? ` (${edgeReason.find(Boolean)})` : '', perpendicular, shapeNote]);
   return { steps: combineSteps(edgeSteps(context, facts), shapeSteps), lines, note, code, heightSq, facts, base };
 }
 
@@ -509,36 +502,36 @@ export function pointBodyKind(context: PointBodyContext, input: SolveInput, poly
       }).find((found) => found !== null) : null;
       decided = !other ? 'regular-tetrahedron' : pyramid ? 'regular-triangular-pyramid' : 'tetrahedron';
       lines = !other || pyramid ? [answerTex] : [unequal(facts[0], other)];
-      note = !other ? 'Все шесть рёбер равны: тетраэдр правильный.'
-        : pyramid ? `Основание ${plain(pyramid.face.map(at))} — равносторонний треугольник, боковые рёбра равны, но не равны сторонам основания: пирамида правильная, а не правильный тетраэдр.`
-          : 'Рёбра не равны, и нет грани — равностороннего треугольника — с вершиной, равноудалённой от её углов: это произвольный тетраэдр.';
+      note = !other ? tr("Все шесть рёбер равны: тетраэдр правильный.")
+        : pyramid ? tr("Основание {{0}} — равносторонний треугольник, боковые рёбра равны, но не равны сторонам основания: пирамида правильная, а не правильный тетраэдр.", [plain(pyramid.face.map(at))])
+          : tr("Рёбра не равны, и нет грани — равностороннего треугольника — с вершиной, равноудалённой от её углов: это произвольный тетраэдр.");
     } else {
       decided = other ? 'octahedron' : 'regular-octahedron';
       lines = other ? [unequal(facts[0], other)] : [answerTex];
-      note = other ? 'Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, но рёбра не все равны: это октаэдр.'
-        : 'Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, и все двенадцать рёбер равны: октаэдр правильный.';
+      note = other ? tr("Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, но рёбра не все равны: это октаэдр.")
+        : tr("Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, и все двенадцать рёбер равны: октаэдр правильный.");
     }
   } else if (kind.code === 'pyramid' || kind.code === 'regular-pyramid') {
     const apex = at(kind.apex as number), base = kind.base.map(at);
     const shape = baseShape(context, base);
-    if (!shape) throw new SchoolProofError(`Вид основания ${plain(base)} не следует из определения фигуры. ${COORDINATES}`);
+    if (!shape) throw new SchoolProofError(tr("Вид основания {{0}} не следует из определения фигуры. {{1}}", [plain(base), COORDINATES]));
     // A base that is not regular decides the name alone; the lateral edges matter only over a regular one.
     const legs = shape.regular ? base.map((p) => edgeFact(context, apex, p)) : [];
     const other = legs.find((l) => !radEq(l.sq, legs[0].sq));
     steps = combineSteps(shape.steps, legs.length ? edgeSteps(context, legs) : []);
     lines = [...shape.lines, ...(legs.length ? [other ? unequal(legs[0], other) : relationChain(legs.map((l) => texSegment(l.a, l.b)), '=')] : [])];
     decided = shape.regular && !other ? 'regular-pyramid' : 'pyramid';
-    note = `${shape.reason} ${!shape.regular ? 'Пирамида не правильная.' : other ? 'Боковые рёбра не равны: пирамида не правильная.' : 'Боковые рёбра равны: пирамида правильная.'}`;
+    note = `${shape.reason} ${!shape.regular ? tr("Пирамида не правильная.") : other ? tr("Боковые рёбра не равны: пирамида не правильная.") : tr("Боковые рёбра равны: пирамида правильная.")}`;
   } else if (kind.top.length > 0) {
     const prism = prismFacts(context, body);
     ({ steps, lines, note } = prism);
     decided = prism.code;
   } else {
-    throw new SchoolProofError(`Геометрический метод выводит вид тетраэдра, октаэдра, пирамиды и прямой призмы, рёбра которых выражаются через отрезки фигуры. ${COORDINATES}`);
+    throw new SchoolProofError(tr("Геометрический метод выводит вид тетраэдра, октаэдра, пирамиды и прямой призмы, рёбра которых выражаются через отрезки фигуры. {{0}}", [COORDINATES]));
   }
-  if (decided !== kind.code) throw new SchoolProofError('Школьный вывод вида многогранника не совпал с точной моделью.');
-  const facts = proof.step('Признаки вида', lines, fitNote(note, `${answerText}.`), cues);
-  return { question: `Вид многогранника${body.named.name ? ` ${body.named.name}` : ''}`, steps: [hull, ...steps, facts], answerTex, answerText, cues, warnings: [] };
+  if (decided !== kind.code) throw new SchoolProofError(tr("Школьный вывод вида многогранника не совпал с точной моделью."));
+  const facts = proof.step(tr("Признаки вида"), lines, fitNote(note, `${answerText}.`), cues);
+  return { question: tr("Вид многогранника{{0}}", [body.named.name ? ` ${body.named.name}` : '']), steps: [hull, ...steps, facts], answerTex, answerText, cues, warnings: [] };
 }
 
 /** The note with the closing sentence, the closing sentence alone when both do not fit. */
@@ -558,9 +551,9 @@ export function pointBodyVolume(context: PointBodyContext, input: SolveInput, po
   const code = body.named.kind.kind.code;
   const [hull] = body.named.kind.steps;
   const exact = measuresOfPolyhedron(polyhedron.faces);
-  if (!exact) throw new SchoolProofError(`Многогранник не построен. ${COORDINATES}`);
-  const certify = (value: Rad) => { if (!radEq(value, exact.volume)) throw new SchoolProofError('Школьный вывод объёма не совпал с точной моделью.'); };
-  const question = `Объём многогранника ${body.named.name}`;
+  if (!exact) throw new SchoolProofError(tr("Многогранник не построен. {{0}}", [COORDINATES]));
+  const certify = (value: Rad) => { if (!radEq(value, exact.volume)) throw new SchoolProofError(tr("Школьный вывод объёма не совпал с точной моделью.")); };
+  const question = tr("Объём многогранника {{0}}", [body.named.name]);
   const cues: Cue[] = polyhedron.faces.map((face) => ({ kind: 'polygon', points: [...face], color: 'result' }));
   if ((code === 'octahedron' || code === 'regular-octahedron') && figure && (figure.templateId === 'cube' || figure.templateId === 'box')) {
     const solution = centresOctahedron(context, body, hull, exact.volume, cues);
@@ -573,17 +566,17 @@ export function pointBodyVolume(context: PointBodyContext, input: SolveInput, po
       const value = radMul(area.value, radSqrtOf(prism.heightSq));
       certify(value);
       const [b0] = prism.base, top = body.points[body.named.kind.kind.top[0]];
-      const step = proof.step('Объём призмы', [
+      const step = proof.step(tr("Объём призмы"), [
         `V=S_{${tex(prism.base)}}\\cdot ${texSegment(b0, top)}`,
         `V=${valueInContextTex(exactValue(area.value), 'factor')}\\cdot ${valueInContextTex(rootValue(prism.heightSq), 'factor')}=${radToTex(value)}`,
-      ], 'Многогранник — прямая призма: её высота равна боковому ребру. Объём призмы равен произведению площади основания на высоту.', cues);
-      const kindStep = proof.step('Прямая призма', prism.lines, prism.note.length <= 340 ? prism.note : 'Боковые рёбра равны, параллельны и перпендикулярны основанию.', cues);
+      ], tr("Многогранник — прямая призма: её высота равна боковому ребру. Объём призмы равен произведению площади основания на высоту."), cues);
+      const kindStep = proof.step(tr("Прямая призма"), prism.lines, prism.note.length <= 340 ? prism.note : tr("Боковые рёбра равны, параллельны и перпендикулярны основанию."), cues);
       return { question, steps: [hull, ...prism.steps, kindStep, ...area.steps, step], answerTex: `V = ${lengthAnswer(exactValue(value))}`, cues, warnings: [] };
     }
   }
   const pyramid = pyramidOnFace(context, body, hull, exact.volume, cues, input);
   if (pyramid) return { ...pyramid, question };
-  throw new SchoolProofError(`Геометрический метод находит объём многогранника на точках, когда он складывается из известных частей: октаэдр с вершинами в центрах граней прямоугольного параллелепипеда, прямая призма с треугольным основанием, пирамида на грани фигуры с высотой вдоль её ребра. ${COORDINATES}`);
+  throw new SchoolProofError(tr("Геометрический метод находит объём многогранника на точках, когда он складывается из известных частей: октаэдр с вершинами в центрах граней прямоугольного параллелепипеда, прямая призма с треугольным основанием, пирамида на грани фигуры с высотой вдоль её ребра. {{0}}", [COORDINATES]));
 }
 
 /** The pyramids an object can be read as: the base a face of the object is, and the vertex the rest of it is one. */
@@ -612,7 +605,7 @@ function pyramidBaseArea(context: PointBodyContext, cycle: readonly Pt[]): { val
     return {
       value,
       lines: [`S_{${name}}=${texSegment(a, b)}\\cdot ${texSegment(b, c)}`, `S_{${name}}=${valueInContextTex(rootValue(first.sq), 'factor')}\\cdot ${valueInContextTex(rootValue(second.sq), 'factor')}=${radToTex(value)}`],
-      note: `${shown} — прямоугольник: соседние стороны перпендикулярны. Площадь прямоугольника равна произведению соседних сторон.`,
+      note: tr("{{0}} — прямоугольник: соседние стороны перпендикулярны. Площадь прямоугольника равна произведению соседних сторон.", [shown]),
       steps: combineSteps(first.steps, second.steps),
     };
   }
@@ -626,7 +619,7 @@ function pyramidBaseArea(context: PointBodyContext, cycle: readonly Pt[]): { val
       return {
         value,
         lines: [`S_{${name}}=\\dfrac12\\,${texSegment(corner, a)}\\cdot ${texSegment(corner, b)}`, `S_{${name}}=\\dfrac12\\cdot ${valueInContextTex(rootValue(first.sq), 'factor')}\\cdot ${valueInContextTex(rootValue(second.sq), 'factor')}=${radToTex(value)}`],
-        note: `${right} Площадь прямоугольного треугольника ${shown} равна половине произведения катетов.`,
+        note: tr("{{0}} Площадь прямоугольного треугольника {{1}} равна половине произведения катетов.", [right, shown]),
         steps: combineSteps(first.steps, second.steps),
       };
     }
@@ -636,7 +629,7 @@ function pyramidBaseArea(context: PointBodyContext, cycle: readonly Pt[]): { val
     return {
       value,
       lines: [`S_{${name}}=\\dfrac{\\sqrt3}{4}\\,${texSegment(cycle[0], cycle[1])}^2`, `S_{${name}}=${regularSubstitution(sides[0].sq)}=${radToTex(value)}`],
-      note: `Треугольник ${shown} — правильный: его стороны — равные отрезки фигуры. Площадь правильного треугольника со стороной a равна a²√3/4.`,
+      note: tr("Треугольник {{0}} — правильный: его стороны — равные отрезки фигуры. Площадь правильного треугольника со стороной a равна a²√3/4.", [shown]),
       steps: combineSteps(...sides.map((x) => x.steps)),
     };
   }
@@ -647,7 +640,7 @@ function pyramidBaseArea(context: PointBodyContext, cycle: readonly Pt[]): { val
   return {
     value,
     lines: [`S_{${name}}=6\\cdot\\dfrac{\\sqrt3}{4}\\,${texSegment(cycle[0], cycle[1])}^2=\\dfrac{3\\sqrt3}{2}\\,${texSegment(cycle[0], cycle[1])}^2`, `S_{${name}}=\\dfrac{3\\sqrt3}{2}\\cdot ${valueInContextTex(rootValue(first.sq), 'factor')}^2=${radToTex(value)}`],
-    note: `${shown} — основание правильной призмы, правильный шестиугольник: он складывается из шести правильных треугольников со стороной ${plain([cycle[0], cycle[1]])}, площадь каждого a²√3/4.`,
+    note: tr("{{0}} — основание правильной призмы, правильный шестиугольник: он складывается из шести правильных треугольников со стороной {{1}}, площадь каждого a²√3/4.", [shown, plain([cycle[0], cycle[1]])]),
     steps: first.steps,
   };
 }
@@ -676,23 +669,23 @@ function pyramidOnFace(context: PointBodyContext, body: Body, hull: SolutionStep
       const height = proof.length(foot, apex);
       const h = radSqrtOf(height.sq);
       const value = radMul(radMul(area.value, h), radDiv(ONE, radFromInt(3))!);
-      if (!radEq(value, volume)) throw new SchoolProofError('Школьный вывод объёма не совпал с точной моделью.');
+      if (!radEq(value, volume)) throw new SchoolProofError(tr("Школьный вывод объёма не совпал с точной моделью."));
       const baseName = plain(cycle), baseTex = tex(cycle);
       const faceLabel = planeLabel(holding.map((p) => p.position), input)?.display ?? plain(face);
       const normal = vCross(vSub(cycle[1].position, cycle[0].position), vSub(cycle[2].position, cycle[1].position));
-      const areaStep = proof.step(`Площадь основания ${baseName}`, area.lines, area.note,
+      const areaStep = proof.step(tr("Площадь основания {{0}}", [baseName]), area.lines, area.note,
         [{ kind: 'polygon', points: cycle.map((p) => p.position), color: 'a', filled: true }]);
       areaStep.view = faceView(normal, baseName, cycle[0].position);
       const inBase = base.some((p) => p.id === foot.id);
-      const heightStep = proof.step('Высота пирамиды', [
+      const heightStep = proof.step(tr("Высота пирамиды"), [
         `${texSegment(foot, apex)}\\perp(${tex(face)})`,
         `h=${texSegment(foot, apex)}=${valueInContextTex(rootValue(height.sq), 'factor')}`,
-      ], `${perpendicular} Вершина ${plain([apex])} удалена от плоскости основания ${baseName} на длину этого перпендикуляра: ${inBase ? '' : `основание ${plain([foot])} лежит в плоскости ${faceLabel}, и `}высота пирамиды h равна ${plain([foot, apex])}.`,
+      ], tr("{{0}} Вершина {{1}} удалена от плоскости основания {{2}} на длину этого перпендикуляра: {{3}}высота пирамиды h равна {{4}}.", [perpendicular, plain([apex]), baseName, inBase ? '' : tr("основание {{0}} лежит в плоскости {{1}}, и ", [plain([foot]), faceLabel]), plain([foot, apex])]),
       [segmentCue(foot, apex, 'b'), { kind: 'point', at: apex.position, label: displayName(apex.name), color: 'result' }]);
-      const step = proof.step('Объём пирамиды', [
+      const step = proof.step(tr("Объём пирамиды"), [
         `V=\\dfrac13\\,S_{${baseTex}}\\cdot h`,
         `V=\\dfrac13\\cdot ${valueInContextTex(exactValue(area.value), 'factor')}\\cdot ${valueInContextTex(exactValue(h), 'factor')}=${radToTex(value)}`,
-      ], 'Объём пирамиды равен трети произведения площади основания на высоту.', cues);
+      ], tr("Объём пирамиды равен трети произведения площади основания на высоту."), cues);
       return {
         steps: [hull, ...combineSteps(area.steps, height.steps), areaStep, heightStep, step],
         answerTex: `V = ${lengthAnswer(exactValue(value))}`,
@@ -706,7 +699,7 @@ function pyramidOnFace(context: PointBodyContext, body: Body, hull: SolutionStep
 
 function radSqrtOf(sq: Rad): Rad {
   const root = rootValue(sq).exact;
-  if (!root) throw new SchoolProofError(`Длина не выражается точно. ${COORDINATES}`);
+  if (!root) throw new SchoolProofError(tr("Длина не выражается точно. {{0}}", [COORDINATES]));
   return root;
 }
 
@@ -716,7 +709,7 @@ function radSqrtOf(sq: Rad): Rad {
  */
 function triangleArea(proof: SchoolProof, corners: readonly Pt[], facts: readonly EdgeFact[]): { value: Rad; steps: SolutionStep[] } {
   const sides = corners.map((p, i) => facts.find((f) => [f.a.id, f.b.id].sort().join() === [p.id, corners[(i + 1) % 3].id].sort().join()));
-  if (sides.some((s) => !s)) throw new SchoolProofError(`Стороны треугольника ${plain(corners)} не выведены. ${COORDINATES}`);
+  if (sides.some((s) => !s)) throw new SchoolProofError(tr("Стороны треугольника {{0}} не выведены. {{1}}", [plain(corners), COORDINATES]));
   const name = tex(corners);
   const big = sides.every((s) => s!.over && radEq(s!.factor, HALF)) ? [...new Set(sides.flatMap((s) => s!.over!.map((p) => p.id)))] : [];
   const figure = big.length === 3 ? big.map((id) => proof.point(id)) : null;
@@ -729,19 +722,19 @@ function triangleArea(proof: SchoolProof, corners: readonly Pt[], facts: readonl
     const sideSq = equilateral(figure);
     if (sideSq) {
       const whole = regularArea(sideSq), value = radMul(whole, radDiv(ONE, radFromInt(4))!);
-      const step = proof.step(`Площадь треугольника ${plain(corners)}`, [
+      const step = proof.step(tr("Площадь треугольника {{0}}", [plain(corners)]), [
         `S_{${tex(figure)}}=\\dfrac{\\sqrt3}{4}\\,${texSegment(figure[0], figure[1])}^2=${regularSubstitution(sideSq)}=${radToTex(whole)}`,
         `S_{${name}}=\\dfrac14\\,S_{${tex(figure)}}=\\dfrac14\\cdot ${valueInContextTex(exactValue(whole), 'factor')}=${radToTex(value)}`,
-      ], `Треугольник ${plain(figure)} — правильный. Стороны ${plain(corners)} — его средние линии, вдвое короче сторон: треугольники подобны с коэффициентом 1/2, и площадь ${plain(corners)} — четверть площади ${plain(figure)}.`,
+      ], tr("Треугольник {{0}} — правильный. Стороны {{1}} — его средние линии, вдвое короче сторон: треугольники подобны с коэффициентом 1/2, и площадь {{2}} — четверть площади {{3}}.", [plain(figure), plain(corners), plain(corners), plain(figure)]),
       [{ kind: 'polygon', points: figure.map((p) => p.position), color: 'a' }, { kind: 'polygon', points: corners.map((p) => p.position), color: 'result', filled: true }]);
       return { value, steps: [step] };
     }
   }
   const sideSq = sides.every((s) => radEq(s!.sq, sides[0]!.sq)) ? sides[0]!.sq : null;
-  if (!sideSq) throw new SchoolProofError(`Площадь основания ${plain(corners)} этот метод находит для правильного треугольника и для треугольника средних линий. ${COORDINATES}`);
+  if (!sideSq) throw new SchoolProofError(tr("Площадь основания {{0}} этот метод находит для правильного треугольника и для треугольника средних линий. {{1}}", [plain(corners), COORDINATES]));
   const value = regularArea(sideSq);
-  const step = proof.step(`Площадь треугольника ${plain(corners)}`, [`S_{${name}}=\\dfrac{\\sqrt3}{4}\\,${texSegment(corners[0], corners[1])}^2=${regularSubstitution(sideSq)}=${radToTex(value)}`],
-    `Треугольник ${plain(corners)} — правильный: его стороны равны. Площадь правильного треугольника со стороной a равна a²√3/4.`,
+  const step = proof.step(tr("Площадь треугольника {{0}}", [plain(corners)]), [`S_{${name}}=\\dfrac{\\sqrt3}{4}\\,${texSegment(corners[0], corners[1])}^2=${regularSubstitution(sideSq)}=${radToTex(value)}`],
+    tr("Треугольник {{0}} — правильный: его стороны равны. Площадь правильного треугольника со стороной a равна a²√3/4.", [plain(corners)]),
     [{ kind: 'polygon', points: corners.map((p) => p.position), color: 'result', filled: true }]);
   return { value, steps: [step] };
 }
@@ -780,29 +773,25 @@ function centresOctahedron(context: PointBodyContext, body: Body, hull: Solution
   if (joined(low, high) || !middle.every((p) => joined(low, p) && joined(high, p))) return null;
   const d1 = rootValue(first.sq), d2 = rootValue(second.sq), lateral = proof.length(a, a1), half = radMul(radSqrtOf(lateral.sq), HALF);
   const area = radMul(radMul(radSqrtOf(first.sq), radSqrtOf(second.sq)), HALF);
-  const value = radMul(radMul(radMul(area, half), radDiv(ONE, radFromInt(3))!), radFromInt(2));
-  if (!radEq(value, volume)) throw new SchoolProofError('Школьный вывод объёма не совпал с точной моделью.');
+  const { value, step } = equalPyramidsVolume(proof, tex(middle), area, half, cues);
+  if (!radEq(value, volume)) throw new SchoolProofError(tr("Школьный вывод объёма не совпал с точной моделью."));
   const section = tex(middle), sectionPlain = plain(middle);
   const normal = vCross(vSub(middle[1].position, middle[0].position), vSub(middle[2].position, middle[0].position));
-  const plane = proof.step(`Среднее сечение ${sectionPlain}`, [
+  const plane = proof.step(tr("Среднее сечение {{0}}", [sectionPlain]), [
     `${texSegment(middle[0], middle[2])}\\parallel ${texSegment(first.over[0], first.over[1])},\\ ${texSegment(middle[1], middle[3])}\\parallel ${texSegment(second.over[0], second.over[1])},\\ ${texSegment(first.over[0], first.over[1])}\\perp ${texSegment(second.over[0], second.over[1])}`,
     `(${section})\\parallel(${tex(bottom)})`,
     `${texSegment(middle[0], middle[2])}\\perp ${texSegment(middle[1], middle[3])}`,
     `S_{${section}}=\\dfrac12\\,${texSegment(middle[0], middle[2])}\\cdot ${texSegment(middle[1], middle[3])}`,
     `S_{${section}}=\\dfrac12\\cdot ${valueInContextTex(d1, 'factor')}\\cdot ${valueInContextTex(d2, 'factor')}=${radToTex(area)}`,
-  ], `Центры боковых граней — середины отрезков между основаниями, поэтому лежат в плоскости, которая проходит через середины боковых рёбер параллельно основанию. Диагонали ${sectionPlain} параллельны перпендикулярным рёбрам ${plain(first.over)} и ${plain(second.over)}, поэтому перпендикулярны, и площадь равна половине их произведения.`,
+  ], tr("Центры боковых граней — середины отрезков между основаниями, поэтому лежат в плоскости, которая проходит через середины боковых рёбер параллельно основанию. Диагонали {{0}} параллельны перпендикулярным рёбрам {{1}} и {{2}}, поэтому перпендикулярны, и площадь равна половине их произведения.", [sectionPlain, plain(first.over), plain(second.over)]),
   [{ kind: 'polygon', points: middle.map((p) => p.position), color: 'a', filled: true }, segmentCue(middle[0], middle[2], 'b'), segmentCue(middle[1], middle[3], 'b')],
   );
-  plane.view = lookAcross(normal, `на плоскость ${sectionPlain}`, middle[0].position, { full: `сечение ${sectionPlain}`, short: sectionPlain });
-  const heights = proof.step('Высоты пирамид', [
+  plane.view = lookAcross(normal, tr("на плоскость {{0}}", [sectionPlain]), middle[0].position, { full: tr("сечение {{0}}", [sectionPlain]), short: sectionPlain });
+  const heights = proof.step(tr("Высоты пирамид"), [
     `${texSegment(a, a1)}\\perp(${tex(bottom)})`,
     `h=\\dfrac12\\,${texSegment(a, a1)}=\\dfrac12\\cdot ${valueInContextTex(rootValue(lateral.sq), 'factor')}=${radToTex(half)}`,
-  ], `Октаэдр — две пирамиды с общим основанием ${sectionPlain} и вершинами ${plain([low])} и ${plain([high])}: они не соединены ребром. ${plain([low])} лежит в нижнем основании, ${plain([high])} — в верхнем, а плоскость ${sectionPlain} делит пополам боковое ребро ${plain([a, a1])}, перпендикулярное основаниям.`,
+  ], tr("Октаэдр — две пирамиды с общим основанием {{0}} и вершинами {{1}} и {{2}}: они не соединены ребром. {{3}} лежит в нижнем основании, {{4}} — в верхнем, а плоскость {{5}} делит пополам боковое ребро {{6}}, перпендикулярное основаниям.", [sectionPlain, plain([low]), plain([high]), plain([low]), plain([high]), sectionPlain, plain([a, a1])]),
   [segmentCue(a, a1, 'b'), { kind: 'point', at: low.position, label: displayName(low.name), color: 'result' }, { kind: 'point', at: high.position, label: displayName(high.name), color: 'result' }]);
-  const step = proof.step('Объём октаэдра', [
-    `V=2\\cdot\\dfrac13\\,S_{${section}}\\cdot h`,
-    `V=2\\cdot\\dfrac13\\cdot ${valueInContextTex(exactValue(area), 'factor')}\\cdot ${valueInContextTex(exactValue(half), 'factor')}=${radToTex(value)}`,
-  ], 'Объём октаэдра — сумма объёмов двух равных пирамид; объём пирамиды равен трети произведения площади основания на высоту.', cues);
   return {
     steps: [hull, ...combineSteps(placementStep(context, [...first.placed, ...second.placed]), first.premises, second.premises, first.lemma, second.lemma), plane, ...lateral.steps, heights, step],
     answerTex: `V = ${lengthAnswer(exactValue(value))}`,
@@ -816,13 +805,13 @@ export function pointBodySurface(context: PointBodyContext, input: SolveInput, p
   const { proof } = context;
   const body = readBody(proof, input, polyhedron);
   const [hull] = body.named.kind.steps;
-  if (!body.faces.every((face) => face.length === 3)) throw new SchoolProofError(`Геометрический метод находит площадь поверхности многогранника на точках, когда все его грани — правильные треугольники. ${COORDINATES}`);
+  if (!body.faces.every((face) => face.length === 3)) throw new SchoolProofError(tr("Геометрический метод находит площадь поверхности многогранника на точках, когда все его грани — правильные треугольники. {{0}}", [COORDINATES]));
   const facts = body.edges.map(([a, b]) => edgeFact(context, body.points[a], body.points[b]));
   const sideOf = (face: number[]) => face.map((a, i) => lengthOf(facts, body.points[a], body.points[face[(i + 1) % 3]]));
   const groups: { sq: Rad; faces: number[][] }[] = [];
   for (const face of body.faces) {
     const s = sideOf(face);
-    if (!s.every((x) => radEq(x, s[0]))) throw new SchoolProofError(`Геометрический метод находит площадь поверхности многогранника на точках, когда все его грани — правильные треугольники. ${COORDINATES}`);
+    if (!s.every((x) => radEq(x, s[0]))) throw new SchoolProofError(tr("Геометрический метод находит площадь поверхности многогранника на точках, когда все его грани — правильные треугольники. {{0}}", [COORDINATES]));
     const group = groups.find((g) => radEq(g.sq, s[0]));
     if (group) group.faces.push(face); else groups.push({ sq: s[0], faces: [face] });
   }
@@ -830,7 +819,7 @@ export function pointBodySurface(context: PointBodyContext, input: SolveInput, p
   const terms: RootSumTerm[] = groups.map((g) => ({ coefficient: rat(BigInt(g.faces.length)), radicand: radMul(areaOf(g.sq), areaOf(g.sq)) }));
   const exact = measuresOfPolyhedron(polyhedron.faces);
   if (!exact || !(terms.length === exact.surfaceTerms.length && terms.every((t) => exact.surfaceTerms.some((o) => ratCmp(t.coefficient, o.coefficient) === 0 && radEq(t.radicand, o.radicand)))))
-    throw new SchoolProofError('Школьный вывод площади поверхности не совпал с точной моделью.');
+    throw new SchoolProofError(tr("Школьный вывод площади поверхности не совпал с точной моделью."));
   const total = rootSumValue(terms);
   const cues: Cue[] = polyhedron.faces.map((face) => ({ kind: 'polygon', points: [...face], color: 'result' }));
   const faceName = (face: number[]) => tex(face.map((i) => body.points[i]));
@@ -838,11 +827,11 @@ export function pointBodySurface(context: PointBodyContext, input: SolveInput, p
     const [x, y] = g.faces[0].map((i) => body.points[i]);
     return [`S_{${faceName(g.faces[0])}}=\\dfrac{\\sqrt3}{4}\\,${texSegment(x, y)}^2=${regularSubstitution(g.sq)}=${radToTex(areaOf(g.sq))}`];
   });
-  const faces = proof.step('Грани — правильные треугольники', lines,
-    `Стороны каждой грани — рёбра многогранника, а они найдены равными. Площадь правильного треугольника со стороной a равна a²√3/4.`,
+  const faces = proof.step(tr("Грани — правильные треугольники"), lines,
+    tr("Стороны каждой грани — рёбра многогранника, а они найдены равными. Площадь правильного треугольника со стороной a равна a²√3/4."),
     body.faces.map((face, at): Cue => ({ kind: 'polygon', points: face.map((i) => body.points[i].position), color: at % 2 === 0 ? 'a' : 'b' })));
-  const sum = proof.step('Полная поверхность', [
+  const sum = proof.step(tr("Полная поверхность"), [
     `S=${groups.map((g) => `${g.faces.length}\\cdot S_{${faceName(g.faces[0])}}`).join('+')}=${groups.map((g) => `${g.faces.length}\\cdot ${valueInContextTex(exactValue(areaOf(g.sq)), 'factor')}`).join('+')}=${total.tex}`,
-  ], 'Полная поверхность многогранника — сумма площадей всех его граней; равные грани собраны в кратные.', cues);
-  return { question: `Площадь полной поверхности многогранника ${body.named.name}`, steps: [hull, ...edgeSteps(context, facts), faces, sum], answerTex: `S = ${lengthAnswer(total)}`, cues, warnings: [] };
+  ], tr("Полная поверхность многогранника — сумма площадей всех его граней; равные грани собраны в кратные."), cues);
+  return { question: tr("Площадь полной поверхности многогранника {{0}}", [body.named.name]), steps: [hull, ...edgeSteps(context, facts), faces, sum], answerTex: `S = ${lengthAnswer(total)}`, cues, warnings: [] };
 }

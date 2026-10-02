@@ -35,7 +35,7 @@ export function cueFrameRadius(centre: Point, figureRadius: number, points: read
  * be part of the opening frame. Past it the step is a far construction — a dashed copy of the
  * solid attached by an edge, a point at the end of a prolonged trace — and fitting it from
  * the first moment would shrink the figure for every step that does not need the room: in the
- * tetrahedron task of §8 пр. 5 the figure was a third of the canvas wide. Such a step widens
+ * tetrahedron task of §8, ex. 5 the figure was a third of the canvas wide. Such a step widens
  * the frame when it is revealed instead (`CueFramePreparation`, `Viewport.setCues`).
  */
 export const OPENING_REACH = 1.5;

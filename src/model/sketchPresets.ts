@@ -1,5 +1,6 @@
+import { tr } from '../i18n/messages';
 /**
- * Library of ready-made «Набросок» configurations — the handful of schematic drawings a
+ * Library of ready-made “Sketch” configurations — the handful of schematic drawings a
  * stereometry textbook draws over and over (a page of six such problems on "parallel and
  * skew lines" is the reference this library follows). Modelled on `model/templates.ts` in
  * spirit — an id, a Russian title, a short Russian note, and a `build()` — but there is no
@@ -318,38 +319,38 @@ function buildQuadMidpoints(): Sketch {
 export const SKETCH_PRESETS: SketchPresetDef[] = [
   {
     id: 'plane-perpendiculars',
-    title: 'Два перпендикуляра к плоскости',
-    note: 'AA₁⊥α, BB₁⊥α — найти AB',
+    title: tr("Два перпендикуляра к плоскости"),
+    note: tr("AA₁⊥α, BB₁⊥α — найти AB"),
     build: buildPerpendicularsToPlane,
   },
   {
     id: 'triangle-parallel-cut',
-    title: 'Треугольник и параллельная сторона',
+    title: tr("Треугольник и параллельная сторона"),
     note: 'AE=9, AB=15, EF∥BC',
     build: buildTriangleParallelCut,
   },
   {
     id: 'plane-crossing-line',
-    title: 'Прямая и плоскость с параллельной парой',
-    note: 'CC₁∥BB₁; A, C₁, B₁ на одной прямой',
+    title: tr("Прямая и плоскость с параллельной парой"),
+    note: tr("CC₁∥BB₁; A, C₁, B₁ на одной прямой"),
     build: buildPlaneCrossingLine,
   },
   {
     id: 'square-trapezoid',
-    title: 'Квадрат и трапеция в разных плоскостях',
-    note: 'MKLN — квадрат, ABCD — трапеция, AD∥KL',
+    title: tr("Квадрат и трапеция в разных плоскостях"),
+    note: tr("MKLN — квадрат, ABCD — трапеция, AD∥KL"),
     build: buildSquareAndTrapezoid,
   },
   {
     id: 'three-parallels',
-    title: 'Три параллельных отрезка',
-    note: 'AA₁∥MM₁∥BB₁; A₁, M₁, B₁ на одной прямой',
+    title: tr("Три параллельных отрезка"),
+    note: tr("AA₁∥MM₁∥BB₁; A₁, M₁, B₁ на одной прямой"),
     build: buildThreeParallels,
   },
   {
     id: 'quad-midpoints',
-    title: 'Средние линии четырёхугольника',
-    note: 'E, M, F, N — середины сторон AD, DC, CB, BA',
+    title: tr("Средние линии четырёхугольника"),
+    note: tr("E, M, F, N — середины сторон AD, DC, CB, BA"),
     build: buildQuadMidpoints,
   },
 ];

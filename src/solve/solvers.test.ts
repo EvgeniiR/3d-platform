@@ -11,7 +11,7 @@ function P(name: string, x: string, y: string, z: string): Pt {
   return { id: name, name, position: { x: parseExact(x), y: parseExact(y), z: parseExact(z) } };
 }
 
-/** Куб с ребром 4, вершина A в начале координат. */
+/** A cube with edge 4, vertex A at the origin. */
 const A = P('A', '0', '0', '0');
 const B = P('B', '4', '0', '0');
 const C = P('C', '4', '4', '0');
@@ -27,38 +27,38 @@ function answer(kind: Parameters<typeof solve>[0], slots: Record<string, Pt[]>):
   return result.solution.answerTex;
 }
 
-describe('углы', () => {
-  it('диагонали куба AC₁ и BD перпендикулярны', () => {
+describe('angles', () => {
+  it('the diagonals AC₁ and BD of a cube are perpendicular', () => {
     expect(answer('angle-lines', { l1: [A, C1], l2: [B, D] })).toBe('\\varphi = 90^\\circ');
   });
 
-  it('угол между AB и AC₁ в кубе', () => {
+  it('the angle between AB and AC₁ in a cube', () => {
     // cos φ = 4·4/(4·4√3) = 1/√3 = √3/3
     const tex = answer('angle-lines', { l1: [A, B], l2: [A, C1] });
     expect(tex).toContain('\\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
   });
 
-  it('угол между рёбрами куба равен 60° для AB₁ и BC₁', () => {
+  it('the angle between the cube edges AB₁ and BC₁ is 60°', () => {
     // AB₁ = (4;0;4), BC₁ = (0;4;4) → cos φ = 16/(4√2·4√2) = 1/2
     expect(answer('angle-lines', { l1: [A, B1], l2: [B, C1] })).toBe('\\varphi = 60^\\circ');
   });
 
-  it('угол между прямой AA₁ и плоскостью BDC₁', () => {
+  it('the angle between the line AA₁ and the plane BDC₁', () => {
     // n = (1;1;−1), sin φ = 4/(4√3) = √3/3
     const tex = answer('angle-line-plane', { line: [A, A1], plane: [B, D, C1] });
     expect(tex).toContain('\\operatorname{arcsin}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
   });
 
-  it('угол между основанием и плоскостью BDC₁', () => {
+  it('the angle between the base and the plane BDC₁', () => {
     const tex = answer('angle-planes', { plane1: [A, B, C], plane2: [B, D, C1] });
     expect(tex).toContain('\\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
   });
 
-  it('двугранный угол при ребре AB между основанием и боковой гранью равен 90°', () => {
+  it('the dihedral angle at the edge AB between the base and a lateral face is 90°', () => {
     expect(answer('dihedral-edge', { edge: [A, B], p1: [D], p2: [A1] })).toBe('\\varphi = 90^\\circ');
   });
 
-  it('двугранный угол может быть тупым', () => {
+  it('a dihedral angle may be obtuse', () => {
     const M = P('M', '0', '0', '0');
     const N = P('N', '1', '0', '0');
     const first = P('P', '0', '1', '0');
@@ -67,8 +67,8 @@ describe('углы', () => {
     expect(answer('dihedral-edge', { edge: [M, N], p1: [first], p2: [second] })).toBe('\\varphi = 135^\\circ');
   });
 
-  it('двугранный угол в правильной четырёхугольной пирамиде', () => {
-    // Основание со стороной 2, высота 1: угол при ребре основания равен 45°
+  it('the dihedral angle in a regular quadrilateral pyramid', () => {
+    // A base of side 2, height 1: the angle at a base edge is 45°
     const base1 = P('A', '-1', '-1', '0');
     const base2 = P('B', '1', '-1', '0');
     const opposite = P('D', '-1', '1', '0');
@@ -77,38 +77,59 @@ describe('углы', () => {
   });
 });
 
-describe('расстояния', () => {
-  it('от вершины A до плоскости BDC₁ в кубе с ребром 4', () => {
+describe('distances', () => {
+  it('introduces both vector aliases before using the cross and scalar triple products', () => {
+    for (const names of [['A', 'B', 'C', 'D'], ['P1', 'Q2', 'R3', 'S4']]) {
+      const points = [P(names[0], '0', '0', '0'), P(names[1], '0', '0', '4'),
+        P(names[2], '4', '0', '0'), P(names[3], '0', '4', '0')];
+      for (const reverseFirst of [false, true]) for (const reverseSecond of [false, true]) {
+        const l1 = points.slice(0, 2), l2 = points.slice(2);
+        if (reverseFirst) l1.reverse();
+        if (reverseSecond) l2.reverse();
+        const result = solve('distance-skew-lines', { slots: { l1, l2 } });
+        if (!result.ok) throw Error(result.error);
+        const steps = result.solution.steps;
+        const definitions = steps.findIndex(step => step.id === 'direction-vectors');
+        expect(steps[definitions].lines[0]).toMatch(/^\\vec\{a\} = \\overrightarrow\{/);
+        expect(steps[definitions].lines[1]).toMatch(/^\\vec\{b\} = \\overrightarrow\{/);
+        expect(definitions).toBeLessThan(steps.findIndex(step => step.id === 'common-perpendicular'));
+        expect(definitions).toBeLessThan(steps.findIndex(step => step.id === 'distance'));
+        expect(result.solution.answerTex).toBe('d = 2\\sqrt{2} \\approx 2,8284');
+      }
+    }
+  });
+
+  it('from the vertex A to the plane BDC₁ in a cube with edge 4', () => {
     // x + y − z − 4 = 0, d = 4/√3 = 4√3/3
     expect(answer('distance-point-plane', { point: [A], plane: [B, D, C1] })).toBe(
       'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
     );
   });
 
-  it('от вершины A до плоскости A₁BD', () => {
-    // n = (1;1;1), плоскость x + y + z − 4 = 0, d = 4/√3
+  it('from the vertex A to the plane A₁BD', () => {
+    // n = (1;1;1), plane x + y + z − 4 = 0, d = 4/√3
     expect(answer('distance-point-plane', { point: [A], plane: [A1, B, D] })).toBe(
       'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
     );
   });
 
-  it('от точки до прямой', () => {
-    // Расстояние от A до прямой BD в основании: половина диагонали = 2√2
+  it('from a point to a line', () => {
+    // The distance from A to the line BD in the base: half the diagonal = 2√2
     expect(answer('distance-point-line', { point: [A], line: [B, D] })).toBe('d = 2\\sqrt{2} \\approx 2,8284');
   });
 
-  it('между скрещивающимися прямыми AA₁ и BD', () => {
+  it('between the skew lines AA₁ and BD', () => {
     expect(answer('distance-skew-lines', { l1: [A, A1], l2: [B, D] })).toBe('d = 2\\sqrt{2} \\approx 2,8284');
   });
 
-  it('между скрещивающимися диагоналями A₁B и D₁C₁', () => {
-    // Обе лежат в разных гранях; проверяем, что решение получается точным
+  it('between the skew diagonals A₁B and D₁C₁', () => {
+    // They lie in different faces; check that the solution comes out exact
     const result = solve('distance-skew-lines', { slots: { l1: [A1, B], l2: [D1, C1] } });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.solution.answerTex).toContain('d = ');
   });
 
-  it('сообщает, что для параллельных прямых нужна другая задача', () => {
+  it('reports that parallel lines call for a different task', () => {
     const result = solve('distance-skew-lines', { slots: { l1: [A, B], l2: [D, C] } });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('параллельны');
@@ -271,11 +292,11 @@ describe('a plane and a segment', () => {
   it('divides BD₁ by the plane A₁DC₁ two to one, in the steps of the method', () => {
     const solution = ask('segment-plane-ratio', [A1, D, C1], B, D1);
     expect(solution.answerTex).toBe('BK:KD_{1} = 2:1');
-    expect(solution.steps.map((step) => step.id)).toEqual(['coords', 'plane-equation', 'line-parameter', 'meeting-parameter', 'division-ratio']);
-    expect(solution.steps[1].title).toBe('Плоскость A₁DC₁');
+    expect(solution.steps.map((step) => step.id)).toEqual(['coords', 'plane-equation-normal', 'plane-equation', 'line-parameter', 'meeting-parameter', 'division-ratio']);
+    expect(solution.steps[2].title).toBe('Плоскость A₁DC₁');
     // K is drawn from the step that finds it, and named as the step that defines it.
-    expect(solution.steps.map((step) => step.defines)).toEqual([undefined, undefined, undefined, 'K', undefined]);
-    expect(solution.steps.slice(0, 3).flatMap((step) => step.cues).some((cue) => cue.kind === 'point' && cue.label === 'K')).toBe(false);
+    expect(solution.steps.map((step) => step.defines)).toEqual([undefined, undefined, undefined, undefined, 'K', undefined]);
+    expect(solution.steps.slice(0, 4).flatMap((step) => step.cues).some((cue) => cue.kind === 'point' && cue.label === 'K')).toBe(false);
     expect(solution.question).toBe('Отношение, в котором плоскость A₁DC₁ делит отрезок BD₁, считая от B');
   });
 
@@ -334,28 +355,28 @@ describe('a plane and a segment', () => {
   });
 });
 
-describe('плоскости, площади, объёмы', () => {
-  it('уравнение плоскости BDC₁', () => {
+describe('planes, areas, volumes', () => {
+  it('the equation of the plane BDC₁', () => {
     expect(answer('plane-equation', { plane: [B, D, C1] })).toBe('x+y-z-4 = 0');
   });
 
-  it('уравнение плоскости основания', () => {
+  it('the equation of the base plane', () => {
     expect(answer('plane-equation', { plane: [A, B, C] })).toBe('z = 0');
   });
 
-  it('площадь треугольника BDC₁', () => {
+  it('the area of the triangle BDC₁', () => {
     expect(answer('triangle-area', { tri: [B, D, C1] })).toBe('S = 8\\sqrt{3} \\approx 13,8564');
   });
 
-  it('площадь треугольника со стороной 4 и прямым углом', () => {
+  it('the area of a triangle with a side 4 and a right angle', () => {
     expect(answer('triangle-area', { tri: [A, B, D] })).toBe('S = 8');
   });
 
-  it('объём тетраэдра ABDA₁', () => {
+  it('the volume of the tetrahedron ABDA₁', () => {
     expect(answer('tetrahedron-volume', { tetra: [A, B, D, A1] })).toBe('V = \\dfrac{32}{3} \\approx 10,6667');
   });
 
-  it('распознаёт компланарные точки', () => {
+  it('recognises coplanar points', () => {
     const result = solve('tetrahedron-volume', { slots: { tetra: [A, B, C, D] } });
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -366,8 +387,8 @@ describe('плоскости, площади, объёмы', () => {
   });
 });
 
-describe('один положительный масштаб a', () => {
-  it('оставляет углы безразмерными и объясняет нормировку', () => {
+describe('one positive scale a', () => {
+  it('keeps angles dimensionless and explains the normalisation', () => {
     const result = solve('angle-lines', { slots: { l1: [A, B], l2: [A, D] }, scale: SYMBOL_SCALE });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -375,7 +396,7 @@ describe('один положительный масштаб a', () => {
     expect(result.solution.steps[0].title).toBe('Нормировка масштаба');
   });
 
-  it('возвращает a, a² и a³ только в размерные ответы', () => {
+  it('brings back a, a² and a³ only into dimensional answers', () => {
     const distance = solve('distance-point-line', {
       slots: { point: [A], line: [B, D] },
       scale: SYMBOL_SCALE,
@@ -390,7 +411,7 @@ describe('один положительный масштаб a', () => {
     expect(volume.ok && volume.solution.answerTex).toBe('V = \\dfrac{32}{3}\\,a^{3} \\approx 10,6667\\,a^{3}');
   });
 
-  it('пишет уравнение плоскости в нормированных координатах', () => {
+  it('writes the plane equation in normalised coordinates', () => {
     const result = solve('plane-equation', { slots: { plane: [B, D, C1] }, scale: SYMBOL_SCALE });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -399,10 +420,10 @@ describe('один положительный масштаб a', () => {
   });
 });
 
-describe('подписи вершин сечения', () => {
-  it('нумеруются подряд, даже когда часть вершин совпала с точками сцены', () => {
-    // Прежде номер вершины брался из места в обходе, и там, где вершина совпадала с
-    // точкой M, номер выпадал: «P₁, M, P₃, P₄» читается как потерянная вершина.
+describe('section vertex labels', () => {
+  it('are numbered consecutively even when some vertices coincide with scene points', () => {
+    // The vertex number used to be taken from the place in the traversal, and where a vertex
+    // coincided with the point M the number dropped out: «P₁, M, P₃, P₄» reads as a lost vertex.
     const cube = sceneFromTemplate('cube', { a: '4' });
     if (!cube.ok) throw new Error(cube.error);
     const named = addPoint(cube.scene, {
@@ -430,7 +451,7 @@ describe('подписи вершин сечения', () => {
   });
 });
 
-describe('шаблоны фигур', () => {
+describe('figure templates', () => {
   function figureOf(templateId: string, params: Record<string, string>) {
     const built = sceneFromTemplate(templateId, params);
     if (!built.ok) throw new Error(built.error);
@@ -439,7 +460,7 @@ describe('шаблоны фигур', () => {
     return { scene: built.scene, resolved };
   }
 
-  it('куб получает восемь вершин и двенадцать рёбер', () => {
+  it('a cube gets eight vertices and twelve edges', () => {
     const { scene } = figureOf('cube', { a: '4' });
     expect(scene.points.map((p) => p.name)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1']);
     expect(scene.segments).toHaveLength(0);
@@ -448,14 +469,14 @@ describe('шаблоны фигур', () => {
     expect(faceBoundaryEdges(geometry.faces)).toHaveLength(12);
   });
 
-  it('правильная шестиугольная призма получает точные координаты с √3', () => {
+  it('a regular hexagonal prism gets exact coordinates with √3', () => {
     const { scene, resolved } = figureOf('prism', { n: '6', a: '2', h: '5', origin: 'vertex' });
     expect(scene.points).toHaveLength(12);
     const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
     expect(radToPlain(byName.get('C')!.x)).toBe('3');
     expect(radToPlain(byName.get('C')!.y)).toBe('√3');
     expect(radToPlain(byName.get('D')!.y)).toBe('2√3');
-    // Сторона основания действительно равна 2
+    // The base side is indeed 2
     const bc = solve('distance-point-line', {
       slots: {
         point: [{ id: 'C', name: 'C', position: byName.get('C')! }],
@@ -468,11 +489,11 @@ describe('шаблоны фигур', () => {
     expect(bc.ok).toBe(true);
   });
 
-  it('правильный тетраэдр имеет все рёбра одной длины', () => {
+  it('a regular tetrahedron has all edges of one length', () => {
     const { resolved } = figureOf('tetrahedron', { a: '4' });
     const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
     const pointOf = (name: string): Pt => ({ id: name, name, position: byName.get(name)! });
-    // Все шесть рёбер: длина 4 ⇒ площадь каждой грани 4√3
+    // All six edges: length 4 ⇒ the area of each face is 4√3
     expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('C')] })).toBe(
       'S = 4\\sqrt{3} \\approx 6,9282',
     );
@@ -484,25 +505,25 @@ describe('шаблоны фигур', () => {
     );
   });
 
-  it('правильный октаэдр имеет рёбра заданной длины', () => {
+  it('a regular octahedron has edges of the given length', () => {
     const { resolved } = figureOf('octahedron', { a: '2' });
     const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
     const pointOf = (name: string): Pt => ({ id: name, name, position: byName.get(name)! });
-    // Грань правильного октаэдра — равносторонний треугольник со стороной 2: S = √3
+    // A face of a regular octahedron is an equilateral triangle with side 2: S = √3
     expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('S')] })).toBe(
       'S = \\sqrt{3} \\approx 1,7321',
     );
   });
 
-  it('отклоняет неположительные параметры', () => {
+  it('rejects non-positive parameters', () => {
     const built = sceneFromTemplate('cube', { a: '0' });
     expect(built.ok).toBe(false);
-    // Сообщение называет поле и требование, не согласуя род с подставленным именем.
+    // The message names the field and the requirement, without agreeing the gender with the substituted name.
     if (!built.ok) expect(built.error).toBe('Длина ребра: нужно положительное число');
   });
 });
 
-describe('сечения', () => {
+describe('sections', () => {
   function cubeFaces(edge: string) {
     const built = sceneFromTemplate('cube', { a: edge });
     if (!built.ok) throw new Error(built.error);
@@ -512,7 +533,7 @@ describe('сечения', () => {
     return { faces, points: named, byName: new Map(named.map((p) => [p.name, p])) };
   }
 
-  it('сечение куба плоскостью BDA₁ — треугольник', () => {
+  it('the section of a cube by the plane BDA₁ is a triangle', () => {
     const { faces, points, byName } = cubeFaces('4');
     const result = solve('section', {
       slots: { plane: [byName.get('B')!, byName.get('D')!, byName.get('A1')!] },
@@ -526,10 +547,10 @@ describe('сечения', () => {
     expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('треугольник');
   });
 
-  it('сечение куба через середины рёбер — правильный шестиугольник', () => {
+  it('the section of a cube through edge midpoints is a regular hexagon', () => {
     const { faces, points, byName } = cubeFaces('4');
-    // Середины AB, BC, CC₁ задают правильный шестиугольник со стороной 2√2,
-    // его площадь равна 12√3.
+    // The midpoints of AB, BC, CC₁ define a regular hexagon with side 2√2,
+    // whose area is 12√3.
     const m = P('M', '2', '0', '0');
     const n = P('N', '4', '2', '0');
     const k = P('K', '4', '4', '2');
@@ -542,7 +563,7 @@ describe('сечения', () => {
     expect(result.solution.answerTex).toBe('S = 12\\sqrt{3} \\approx 20,7846');
   });
 
-  it('сечение плоскостью, параллельной основанию', () => {
+  it('a section by a plane parallel to the base', () => {
     const { faces, points } = cubeFaces('4');
     const m = P('M', '0', '0', '2');
     const n = P('N', '4', '0', '2');
@@ -555,7 +576,7 @@ describe('сечения', () => {
     expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('четырёхугольник');
   });
 
-  it('сообщает, если плоскость не пересекает фигуру', () => {
+  it('reports when the plane does not meet the figure', () => {
     const { faces, points } = cubeFaces('4');
     const m = P('M', '0', '0', '10');
     const n = P('N', '4', '0', '10');
@@ -566,22 +587,22 @@ describe('сечения', () => {
   });
 });
 
-describe('проверка заполнения условия', () => {
-  it('требует нужное число точек', () => {
+describe('statement fill-in check', () => {
+  it('requires the right number of points', () => {
     const result = solve('angle-lines', { slots: { l1: [A], l2: [B, D] } });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('нужно точек: 2');
   });
 
-  it('не допускает повторяющихся точек в одном объекте', () => {
+  it('does not allow repeated points in one object', () => {
     const result = solve('angle-lines', { slots: { l1: [A, A], l2: [B, D] } });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('не должны повторяться');
   });
 });
 
-describe('устойчивые имена шагов', () => {
-  /** По одному валидному примеру на каждый вид задачи. */
+describe('stable step names', () => {
+  /** One valid example for each kind of task. */
   const samples: [Parameters<typeof solve>[0], Record<string, Pt[]>][] = [
     ['angle-lines', { l1: [A, B], l2: [A, D] }],
     ['angle-line-plane', { line: [A, C1], plane: [A, B, D] }],
@@ -603,7 +624,7 @@ describe('устойчивые имена шагов', () => {
     ['tetrahedron-volume', { tetra: [A, B, D, A1] }],
   ];
 
-  it('в одном решении имена шагов не повторяются', () => {
+  it('step names do not repeat within one solution', () => {
     for (const [kind, slots] of samples) {
       const result = solve(kind, { slots });
       expect(result.ok, kind).toBe(true);
@@ -613,7 +634,7 @@ describe('устойчивые имена шагов', () => {
     }
   });
 
-  it('единица длины добавляет шаги масштаба и не переименовывает остальные', () => {
+  it('a length unit adds the scale steps and does not rename the others', () => {
     for (const [kind, slots] of samples) {
       const plain = solve(kind, { slots });
       const scaled = solve(kind, { slots, scale: SYMBOL_SCALE });
@@ -632,14 +653,14 @@ describe('устойчивые имена шагов', () => {
 });
 
 
-describe('сечение круглого тела', () => {
+describe('section of a round body', () => {
   const O = P('O', '0', '0', '0');
   const O1 = P('O1', '0', '0', '5');
   const M = P('M', '3', '0', '2');
   const N = P('N', '0', '3', '2');
   const K = P('K', '-3', '0', '2');
 
-  /** Цилиндр радиуса 2 высотой 5 вдоль оси z — как у заготовки. */
+  /** A cylinder of radius 2 and height 5 along the z axis — as in the template. */
   const cylinder = {
     id: 'b:cylinder:O|O1:expr(2)',
     label: 'цилиндр OO₁',
@@ -651,7 +672,7 @@ describe('сечение круглого тела', () => {
     },
   };
 
-  it('перпендикулярно оси даёт круг, и площадь остаётся с π', () => {
+  it('perpendicular to the axis gives a disc, and the area keeps π', () => {
     const result = solve('section', {
       slots: { plane: [M, N, K] },
       targets: { section: cylinder.id },
@@ -659,7 +680,7 @@ describe('сечение круглого тела', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // π не заменяется десятичной дробью, но приближение стоит рядом.
+    // π is not replaced by a decimal fraction, but the approximation stands beside it.
     expect(result.solution.answerTex).toBe('S = 4\\pi \\approx 12,5664');
     expect(result.solution.cues.some((cue) => cue.kind === 'circle')).toBe(true);
   });
@@ -679,7 +700,7 @@ describe('сечение круглого тела', () => {
       .toContain('S = \\pi R^2 = \\pi\\cdot\\left(\\sqrt{2}\\right)^2 = 2\\pi');
   });
 
-  it('осевое сечение цилиндра — прямоугольник без π', () => {
+  it('the axial section of a cylinder is a rectangle without π', () => {
     const result = solve('section', {
       slots: { plane: [O, O1, M] },
       targets: { section: cylinder.id },
@@ -687,17 +708,17 @@ describe('сечение круглого тела', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Прямоугольник 2r × h = 4 × 5.
+    // The rectangle 2r × h = 4 × 5.
     expect(result.solution.answerTex).toBe('S = 20');
   });
 
-  it('чертёж показывает и сечение соседнего тела, но приглушённым', () => {
+  it(`the drawing also shows the neighbouring body's section, but muted`, () => {
     const built = sceneFromTemplate('cube', { a: '4' });
     if (!built.ok) throw new Error(built.error);
     const resolved = resolveScene(built.scene);
     const faces = computeFigure(built.scene, resolved).faces.map((face) => face.positions);
 
-    // Режем многогранник, а цилиндр стоит рядом и той же плоскостью тоже рассечён.
+    // A polyhedron is cut while the cylinder stands beside it and is cut by the same plane too.
     const result = solve('section', {
       slots: { plane: [M, N, K] },
       faces,
@@ -707,12 +728,12 @@ describe('сечение круглого тела', () => {
     if (!result.ok) return;
     const circle = result.solution.cues.find((cue) => cue.kind === 'circle');
     expect(circle).toBeDefined();
-    // Контекст, а не результат: у него свой приглушённый цвет.
+    // Context, not a result: it has its own muted colour.
     expect(circle?.color).toBe('aux');
     expect(result.solution.cues.some((cue) => cue.kind === 'polygon' && cue.color === 'result')).toBe(true);
   });
 
-  it('наклонная плоскость отказывает и называет причину', () => {
+  it('a tilted plane is refused with the reason named', () => {
     const tilted = P('T', '3', '0', '4');
     const result = solve('section', {
       slots: { plane: [M, N, tilted] },
@@ -723,7 +744,7 @@ describe('сечение круглого тела', () => {
     if (!result.ok) expect(result.error).toContain('эллипс');
   });
 
-  it('без выбора тела сечётся многогранник, как и прежде', () => {
+  it('the polyhedron is cut when no body is chosen, as before', () => {
     const built = sceneFromTemplate('cube', { a: '4' });
     if (!built.ok) throw new Error(built.error);
     const resolved = resolveScene(built.scene);
@@ -731,7 +752,7 @@ describe('сечение круглого тела', () => {
     const result = solve('section', {
       slots: { plane: [B, D, A1] },
       faces,
-      // Тело в сцене есть, но предмет не выбран — значит режем многогранник.
+      // There is a body in the scene but no subject is chosen — so the polyhedron is cut.
       bodies: [cylinder],
     });
     expect(result.ok).toBe(true);
@@ -740,8 +761,7 @@ describe('сечение круглого тела', () => {
   });
 
   /**
-   * The heading used to splice in the body's whole description («Сечение: цилиндр
-   * OO₁ радиуса 2, высота равна 5»), repeating sizes the statement already states three
+   * The heading used to splice in the body's whole description (“Section: cylinder OO₁ of radius 2, height 5”), repeating sizes the statement already states three
    * lines above. It now names the body (genitive, like the volume/surface headings) and
    * the cutting plane — checked on both branches `solveBodySection` can take, since a
    * transverse cut returns a circle and an axial or tilted cut returns a polygon.
@@ -848,19 +868,20 @@ describe('round-solid measurements', () => {
 });
 
 /*
- * Ни один шаг решения не гасит чертёж.
+ * No step of a solution blanks the drawing.
  *
- * Шаг с пустым набором подсказок стирал в сцене всё, что построил предыдущий: учитель
- * шёл по решению кнопкой «Следующий шаг», доходил до арифметики — «скалярное
- * произведение», «длины векторов» — и оставался перед классом с пустой фигурой, хотя
- * говорил ровно про те же векторы. Чертёж шага задаёт решатель, поэтому и правило
- * проверяется здесь: у каждого шага есть свой предмет разговора, и он назван явно.
+ * A step with an empty set of cues erased from the scene everything the previous one had
+ * built: the teacher walked through the solution with the «Следующий шаг» button, reached the
+ * arithmetic — «скалярное произведение», «длины векторов» — and was left in front of the
+ * class with an empty figure, although they were talking about exactly the same vectors. The
+ * solver sets a step's drawing, so the rule is checked here: every step has its own subject
+ * of discussion, and it is named explicitly.
  *
- * Проверка идёт по корпусу, который обязан покрывать все виды задач и обе ветки тех
- * решателей, что расходятся: целые и иррациональные коэффициенты, вырожденный
- * треугольник, круг и многоугольник в сечении, нормировка масштаба `a`.
+ * The check runs over a corpus that must cover every kind of task and both branches of the
+ * solvers that diverge: integer and irrational coefficients, a degenerate triangle, a circle
+ * and a polygon in a section, the normalisation of the scale `a`.
  */
-describe('чертёж шага', () => {
+describe('step drawing', () => {
   const prism = sceneFromTemplate('prism', { n: '6', a: '2', h: '5', origin: 'vertex' });
   if (!prism.ok) throw new Error(prism.error);
   const prismPoints = toSolvePoints(computeFigure(prism.scene, resolveScene(prism.scene)));
@@ -956,11 +977,11 @@ describe('чертёж шага', () => {
   const solved = (entry: (typeof corpus)[number], scale?: MeasureScale): SolveOutcome =>
     solve(entry.kind, scale ? { ...entry.input, scale } : entry.input);
 
-  it('покрывает все виды задач', () => {
+  it('covers every kind of task', () => {
     expect(new Set(corpus.map((entry) => entry.kind))).toEqual(new Set(TASK_SPECS.map((spec) => spec.kind)));
   });
 
-  it('покрывает все шаги решателей, включая обе ветки расходящихся', () => {
+  it('covers every solver step, including both branches of those that diverge', () => {
     const ids = new Set<string>();
     for (const entry of corpus) {
       for (const scale of [undefined, SYMBOL_SCALE]) {
@@ -968,8 +989,8 @@ describe('чертёж шага', () => {
         if (outcome.ok) for (const step of outcome.solution.steps) ids.add(step.id);
       }
     }
-    // Шаги, которые прежде оставляли чертёж пустым: корпус обязан доходить до каждого,
-    // иначе проверка ниже зелена по недосмотру.
+    // Steps that used to leave the drawing empty: the corpus must reach each of them,
+    // otherwise the check below is green by oversight.
     for (const id of [
       'dot-product',
       'lengths',
@@ -1002,7 +1023,7 @@ describe('чертёж шага', () => {
     }
   });
 
-  it('у каждого шага есть свой предмет разговора', () => {
+  it('every step has its own subject of discussion', () => {
     for (const entry of corpus) {
       for (const scale of [undefined, SYMBOL_SCALE]) {
         const outcome = solved(entry, scale);
@@ -1018,13 +1039,13 @@ describe('чертёж шага', () => {
   });
 });
 
-describe('имя в решении', () => {
+describe('name in the solution', () => {
   /**
-   * Один и тот же A₁ читается в двух местах и потому пишется двумя записями: вопрос и
-   * подпись на чертеже — обычный текст, выкладка — формула KaTeX, где подстрочный знак
-   * был бы отдельной буквой в полный рост.
+   * The same A₁ is read in two places and is therefore written as two entries: the question
+   * and the label on the drawing are plain text, the derivation is a KaTeX formula, where a
+   * subscript sign would be a separate full-height letter.
    */
-  it('в вопросе и подсветке стоит подстрочный индекс, в выкладке — TeX-индекс', () => {
+  it('the question and the highlight carry a Unicode subscript, the derivation a TeX subscript', () => {
     const result = solve('angle-lines', { slots: { l1: [A, C1], l2: [B, D] } });
     if (!result.ok) throw new Error(result.error);
     expect(result.solution.question).toBe('Угол между прямыми AC₁ и BD');
@@ -1034,7 +1055,7 @@ describe('имя в решении', () => {
     expect(lines).not.toContain('C₁');
   });
 
-  it('вершины сечения подписаны на чертеже так же, как названы в выкладке', () => {
+  it('section vertices are labelled in the drawing as they are named in the derivation', () => {
     const built = sceneFromTemplate('cube', { a: '4' });
     if (!built.ok) throw new Error(built.error);
     const resolved = resolveScene(built.scene);

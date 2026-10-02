@@ -8,41 +8,41 @@ import { parseShareSubmission } from '../shares/shareRecord';
 import { listOwnShares, publishShare, readShareSnapshot } from '../shares/store';
 
 /**
- * Публикации: снимок сцены по ссылке. Неизменяем и неотзываем — есть создание и чтение,
- * нет ни `UPDATE`, ни удаления. Ссылка, отданная классу, не может перестать работать
- * посреди урока: отзывать нечего, и ссылка, которой нет, всегда `404`.
+ * Publications: a snapshot of a scene by link. Immutable and irrevocable — there is creation
+ * and reading, no `UPDATE` and no deletion. A link handed to a class cannot stop working in
+ * the middle of a lesson: there is nothing to revoke, and a link that does not exist is always a `404`.
  *
- * Отсюда же следует, что квоты на этом эндпоинте нет вовсе: квота без возможности отзыва
- * была бы стеной, которую учитель никогда не разберёт. Рост сдерживает только rate limit —
- * он ограничен по времени и отпускает сам, без обращения к владельцу площадки.
+ * It also follows that there is no quota on this endpoint at all: a quota without the ability
+ * to revoke would be a wall that the teacher can never take down. Growth is restrained only by
+ * the rate limit — it is bounded in time and releases by itself, without going to the platform's owner.
  *
- * Контракт: раздел «Публикации» в `docs/backend-api.md`.
+ * The contract: the "Publications" section of `docs/backend-api.md`.
  */
 
 /**
- * Пределы из контракта. Числа там названы предложением и настраиваются по наблюдению за
- * нагрузкой; закреплены структура групп и то, что превышение даёт `429` с `Retry-After`.
+ * The limits from the contract. The numbers there are named as a proposal and are tuned by
+ * watching the load; what is fixed is the structure of the groups and that exceeding gives `429` with `Retry-After`.
  */
 const PUBLISH_PER_HOUR = 10;
 const PUBLISH_PER_DAY = 20;
 const LIST_PER_HOUR = 60;
-/** Публичное чтение считается по IP и обязано пережить целый класс за одним школьным NAT. */
+/** Public reading is counted by IP and must survive a whole class behind one school NAT. */
 const READ_PER_5_MINUTES = 300;
 
 export const shareRoutes: FastifyPluginAsync = async (app) => {
-  // Ключ пределов публикации и списка — пользователь целиком, а не отдельная его сессия:
-  // суточный предел заменяет собой отменённую квоту публикаций, и второе открытое окно не
-  // должно его удваивать. Общая реализация — в `server/rateLimit.ts`.
+  // The key of the publication and list limits is the user as a whole, not a separate session
+  // of theirs: the daily limit replaces the cancelled publication quota, and a second open
+  // window must not double it. The shared implementation is in `server/rateLimit.ts`.
   const byOwner = ownerRateKey(app);
 
-  // Требует сессии. `INSERT … ON CONFLICT DO NOTHING`; ноль строк — 409 `share-exists`,
-  // кроме точного повтора того же владельца: он даёт 201.
+  // Requires a session. `INSERT … ON CONFLICT DO NOTHING`; zero rows — 409 `share-exists`,
+  // except for an exact repeat by the same owner: it gives 201.
   app.post(
     '/',
     {
       config: { rateLimit: { max: PUBLISH_PER_HOUR, timeWindow: '1 hour', keyGenerator: byOwner } },
-      // Суточный предел — тот самый заменитель отменённой квоты публикаций: он удерживает
-      // рост диска, но к утру отпускает сам и никого не запирает навсегда.
+      // The daily limit is the very replacement for the cancelled publication quota: it holds
+      // back disk growth but releases by morning on its own and locks nobody out for good.
       preHandler: app.rateLimit({ max: PUBLISH_PER_DAY, timeWindow: '1 day', keyGenerator: byOwner }),
     },
     async (request, reply) => {
@@ -50,9 +50,9 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
       const share = parseShareSubmission(request.body);
 
       if ((await publishShare(app.db, ownerId, share)) === 'taken') {
-        // Тела `current` у этого `409` нет: чужой снимок наружу не отдаётся. Повтор
-        // возможен только с новым `shareId` — коллизия 96-битного случайного
-        // идентификатора означает не гонку, а неисправность генератора.
+        // This `409` has no `current` body: someone else's snapshot is not given out. A retry
+        // is possible only with a new `shareId` — a collision of a 96-bit random identifier
+        // means not a race but a fault of the generator.
         throw new ApiError(
           409,
           'share-exists',
@@ -66,7 +66,7 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // Только владельцу: чужие снимки не перечисляются никогда, анонимный запрос — 401.
+  // Owner only: others' snapshots are never listed, an anonymous request is a 401.
   app.get(
     '/',
     { config: { rateLimit: { max: LIST_PER_HOUR, timeWindow: '1 hour', keyGenerator: byOwner } } },
@@ -76,8 +76,8 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  // Публичный: cookie не требуется и не проверяется — получатель ссылки может быть кем
-  // угодно. Несуществующий снимок — 404, и это единственная причина его отсутствия.
+  // Public: the cookie is neither required nor checked — the recipient of a link may be
+  // anyone. A nonexistent snapshot is a 404, and that is the only reason for its absence.
   app.get<{ Params: { shareId: string } }>(
     '/:shareId',
     { config: { rateLimit: { max: READ_PER_5_MINUTES, timeWindow: '5 minutes' } } },
@@ -90,9 +90,9 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
       const found = await readShareSnapshot(app.db, shareId);
       if (found === null) throw shareNotFound();
 
-      // Тело отдаётся ровно тем, каким его записали, без повторной проверки валидатором:
-      // запись, сделанная до ужесточения разбора, — это «непонятная запись» на стороне
-      // клиента (`invalid`), а не отсутствие снимка (`not-found`).
+      // The body is returned exactly as it was written, without re-checking by the validator:
+      // a record made before the parsing was tightened is an "unreadable record" on the client
+      // side (`invalid`), not the absence of a snapshot (`not-found`).
       return {
         format: 'stereometry-share',
         version: 1,

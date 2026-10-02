@@ -1,18 +1,21 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 /**
- * `CloudBackend` поверх `fetch` — единственное место клиента, знающее про HTTP.
+ * `CloudBackend` over `fetch` — the only place in the client that knows about HTTP.
  *
- * Слой намеренно тонкий: очередь, порядок и разрешение расхождений живут в
- * `src/app/cloud.ts`. Здесь только перевод оболочки документа в тело запроса и обратно,
- * условные заголовки и разбор ответа по таблице кодов `docs/backend-api.md`.
+ * The layer is deliberately thin: the queue, the ordering and conflict resolution live in
+ * `src/app/cloud.ts`. Here there is only the translation of the document envelope into a request
+ * body and back, conditional headers, and parsing the response by the code table of
+ * `docs/backend-api.md`.
  *
- * Сессия — `HttpOnly` cookie того же origin, поэтому у клиента нет ни токена, ни логики
- * его обновления: `credentials: 'same-origin'` — вся авторизация запроса целиком.
- * Кросс-доменных запросов нет, поэтому нет ни CORS-заголовков, ни preflight.
+ * The session is an `HttpOnly` cookie of the same origin, so the client has neither a token nor
+ * token-refresh logic: `credentials: 'same-origin'` is the entire authorization of a request.
+ * There are no cross-origin requests, hence no CORS headers and no preflight.
  *
- * Разбор ответа держится одного правила из контракта: решение принимается только по паре
- * «HTTP-статус + `code`», а `error.message` показывается учителю дословно. Ось
- * «постоянный/временный» не имеет промежуточной степени — каждая отвергнутая операция
- * либо повторяется, либо снимается с очереди навсегда.
+ * Response parsing holds to one rule of the contract: a decision is made only by the pair
+ * "HTTP status + `code`", while `error.message` is shown to the teacher verbatim. The
+ * "permanent/temporary" axis has no intermediate degree — every rejected operation is either
+ * retried or removed from the queue for good.
  */
 
 import {
@@ -51,15 +54,15 @@ import {
 import { reportSignedOut } from '../auth/authService';
 import { CLOUD_API_BASE } from './config';
 
-/** Нейтральный текст для всего, что не является достоверным ответом сервера. */
-const OFFLINE_MESSAGE = 'Не удалось связаться с облаком. Работа сохранена локально, попробуйте повторить позже.';
+/** Neutral text for everything that is not a trustworthy server response. */
+const OFFLINE_MESSAGE = tr("Не удалось связаться с облаком. Работа сохранена локально, попробуйте повторить позже.");
 
 interface ErrorBody {
   error?: { code?: unknown; message?: unknown };
   current?: unknown;
 }
 
-/** Запись документа в теле запроса и ответа: те же поля оболочки без маркеров формата. */
+/** A document record in the request and response body: envelope fields without format markers. */
 interface DocumentBody {
   documentId: string;
   revision: number;
@@ -75,13 +78,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Клиентская проверка пределов — вежливость, а не защита: авторитет у серверного `413`.
- * Но выдать причину до отправки дешевле, чем выгрузить мегабайт ради того же ответа.
+ * The client-side limit check is a courtesy, not protection: the server `413` is authoritative.
+ * But giving the reason before sending is cheaper than uploading a megabyte for the same answer.
  */
 function toBody(envelope: DocumentEnvelope): DocumentBody {
   try {
-    // Размер меряется по компактной записи, а уезжает объект: строкой payload был только
-    // потому, что Firestore не хранит массив внутри массива.
+    // The size is measured on the compact form, but an object is what goes out: the payload was a
+    // string only because Firestore does not store an array inside an array.
     checkedCloudPayload(envelope.payload);
     return {
       documentId: checkedCloudDocumentId(envelope.documentId),
@@ -93,19 +96,19 @@ function toBody(envelope: DocumentEnvelope): DocumentBody {
       payload: envelope.payload,
     };
   } catch (error) {
-    // Повтор бессмыслен: то же тело даст тот же ответ. Работа остаётся на диске, а
-    // причина попадёт в список «не отправлено».
+    // A retry is pointless: the same body gives the same answer. The work stays on disk and the
+    // reason lands in the "not sent" list.
     throw new CloudRejectedError(
-      error instanceof Error ? error.message : 'Работа не подходит для облака и сохранена локально.',
+      error instanceof Error ? error.message : tr("Работа не подходит для облака и сохранена локально."),
       'payload-too-large',
     );
   }
 }
 
 /**
- * Обратный перевод. Сервер уже проверил запись, но клиент обязан прочитать её сам:
- * строка могла лечь до ужесточения валидатора, и «непонятная запись» не должна
- * выглядеть ни удалением, ни исправным документом.
+ * The reverse translation. The server has already validated the record, but the client must
+ * read it itself: the row could have been written before the validator was tightened, and an
+ * "unintelligible record" must look neither like a deletion nor like a healthy document.
  */
 function fromBody(raw: unknown, expectedDocumentId?: string): DocumentEnvelope | null {
   if (!isRecord(raw)) return null;
@@ -115,8 +118,8 @@ function fromBody(raw: unknown, expectedDocumentId?: string): DocumentEnvelope |
   if (typeof raw.source !== 'string' || typeof raw.title !== 'string') return null;
   const parsed = parseDocument(raw.payload);
   if (!parsed.ok) return null;
-  // Те же четыре сверки, что делает сервер: оболочка денормализована ради списка, и
-  // разъехавшаяся оболочка означала бы список, который врёт.
+  // The same four checks the server makes: the envelope is denormalized for the sake of the
+  // list, and a diverged envelope would mean a list that lies.
   if (parsed.document.documentId !== raw.documentId
     || parsed.document.revision !== raw.revision
     || parsed.document.provenance.source !== raw.source
@@ -133,14 +136,14 @@ function conflictState(raw: unknown): CloudConflictState | null {
 
 function seqOf(raw: unknown, documentId: string): CloudWriteAck {
   if (!isRecord(raw) || typeof raw.seq !== 'number') {
-    // Ответ без нового `seq` нельзя записать как подтверждение: следующая запись
-    // предъявила бы неизвестно что. Для очереди это временный сбой.
+    // A response without a new `seq` cannot be recorded as a confirmation: the next write would
+    // present who knows what. For the queue this is a temporary failure.
     throw new Error(OFFLINE_MESSAGE);
   }
   return { documentId: typeof raw.documentId === 'string' ? raw.documentId : documentId, seq: raw.seq };
 }
 
-/** Условные заголовки. Ровно один из двух обязателен на каждой записи. */
+/** Conditional headers. Exactly one of the two is required on every write. */
 function precondition(value: CloudPrecondition): Record<string, string> {
   return value === null ? { 'if-none-match': '*' } : { 'if-match': String(value) };
 }
@@ -175,7 +178,7 @@ export class HttpBackend implements CloudBackend {
     const unreadable: { documentId: string; raw?: unknown }[] = [];
     for (const raw of Array.isArray(answer.changes) ? answer.changes : []) {
       if (!isRecord(raw) || typeof raw.documentId !== 'string' || typeof raw.seq !== 'number') continue;
-      // Идентификатор остаётся свидетельством записи, даже если содержимое непонятно.
+      // The identifier remains evidence of the record even if the content is unintelligible.
       seenIds.add(raw.documentId);
       const envelope = fromBody(raw, raw.documentId);
       if (envelope) changes.push({ seq: raw.seq, envelope });
@@ -224,10 +227,10 @@ export class HttpBackend implements CloudBackend {
   }
 
   /**
-   * Публичное чтение снимка. Оно единственное отвечает состоянием, а не исключением, —
-   * и ровно поэтому обязано бросать на всём, что не является достоверным ответом о
-   * снимке: отсутствие сети или временный отказ сервера не имеют права выглядеть как
-   * «такой ссылки не существует».
+   * Public read of a snapshot. It is the only one that answers with a state rather than an
+   * exception — and precisely for that reason it must throw on everything that is not a
+   * trustworthy answer about the snapshot: the absence of a network or a temporary server refusal
+   * has no right to look like "no such link exists".
    */
   async fetchShare(shareId: string): Promise<ShareFetchOutcome> {
     if (!isShareId(shareId)) return { kind: 'invalid' };
@@ -259,19 +262,19 @@ export class HttpBackend implements CloudBackend {
     path: string,
     options: { method: string; headers?: Record<string, string>; body?: unknown },
   ): Promise<unknown> {
-    const headers: Record<string, string> = { accept: 'application/json', ...options.headers };
+    const headers: Record<string, string> = { accept: 'application/json', 'accept-language': appLocale(), ...options.headers };
     if (options.body !== undefined) headers['content-type'] = 'application/json; charset=utf-8';
     let response: Response;
     try {
       response = await fetch(`${this.base}${path}`, {
         method: options.method,
-        // Сессия живёт в cookie того же origin: другой авторизации у запроса нет.
+        // The session lives in a cookie of the same origin: the request has no other authorization.
         credentials: 'same-origin',
         headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
       });
     } catch {
-      // Обрыв связи разбирается так же, как `500`: работа на месте, повтор произойдёт.
+      // A connection break is handled the same way as `500`: the work is in place, a retry will happen.
       throw new Error(OFFLINE_MESSAGE);
     }
     if (response.status === 204) return null;
@@ -289,8 +292,8 @@ export class HttpBackend implements CloudBackend {
 
     switch (response.status) {
       case 401:
-        // Сам собой этот отказ не пройдёт: нужен вход. Очередь сохраняется целиком, а
-        // состояние входа перепроверяется — там `401` переводит хук в `signed-out`.
+        // This refusal will not pass by itself: a sign-in is needed. The queue is kept whole, and the
+        // sign-in state is re-checked — there `401` moves the hook to `signed-out`.
         reportSignedOut();
         return new CloudUnauthenticatedError(text);
       case 409:
@@ -299,15 +302,15 @@ export class HttpBackend implements CloudBackend {
       case 403:
       case 404:
       case 413:
-        // Постоянный отказ: повтор того же тела бессмыслен. `404` на путях документов не
-        // бывает, а для ссылки это достоверный ответ «такого снимка нет».
+        // A permanent refusal: retrying the same body is pointless. `404` does not occur on document
+        // paths, while for a link it is a trustworthy answer "there is no such snapshot".
         return new CloudRejectedError(text, code || String(response.status));
       case 429: {
         const retry = response.headers.get('retry-after');
-        return new Error(retry ? `${text} Повторить можно через ${retry} с.` : text);
+        return new Error(retry ? tr("{{0}} Повторить можно через {{1}} с.", [text, retry]) : text);
       }
       default:
-        // `500`, `502`, `503`, `504` и всё неопознанное — временный сбой.
+        // `500`, `502`, `503`, `504` and everything unrecognized are a temporary failure.
         return new Error(response.status >= 400 && response.status < 500 ? text : OFFLINE_MESSAGE);
     }
   }
@@ -317,8 +320,8 @@ async function readJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch {
-    // Сервер не отдаёт под `/api` ни HTML, ни пустоту вместо JSON; если это случилось,
-    // ответ недостоверен, и решать по нему судьбу работы нельзя.
+    // The server does not return HTML or emptiness instead of JSON under `/api`; if that happened,
+    // the response is untrustworthy, and the fate of the work cannot be decided by it.
     return null;
   }
 }

@@ -43,21 +43,31 @@ response parsing must never run into HTML instead of JSON. A method not describe
 existing path gets `405 method-not-allowed` with an `Allow` header; the client never
 receives this response — it exists for diagnostics.
 
+**Language.** The application sends `Accept-Language: ru|en` on authentication, cloud and
+problem-library requests. The server honors supported language tags and quality weights;
+legacy requests without a supported preference keep Russian responses. Error responses
+include `Vary: Accept-Language` and `Cache-Control: no-store`. Error codes and document
+content remain language-independent; password emails use the request language. English
+email links include `?lang=en`, with the secret token still confined to the fragment.
+
 **Error shape.** The same for every code ≥ 400:
 
 ```json
-{ "error": { "code": "payload-too-large", "message": "Работа слишком большая для облака…" } }
+{ "error": { "code": "payload-too-large", "message": "This work is too large for cloud storage…" } }
 ```
 
 - `code` — a stable machine string from the code table below, `kebab-case`. The client
   makes decisions only based on the pair "HTTP status + `code`".
-- `message` — ready-made product text in Russian, shown to the teacher verbatim. This is a
+- `message` — ready-made product text in the request language, shown to the teacher verbatim. This is a
   transport requirement, not a wish: `CloudSync` puts the thrown exception's `error.message`
   into `CloudStatus.error` (the `message` function in `src/app/cloud.ts`) and into
   `OutboxOperation.lastError` via `markOperationFailed`, and from there the text reaches
   `DocumentDurability.error` and the interface. The message is written in complete
   sentences, with no codes, no identifiers, and no phrase like "server error"; it says what
   happened to the teacher's work and what to do next.
+  Permanent refusals also retain their code and request language in the local rejected
+  queue. After a manual interface-language switch, the client displays the corresponding
+  localized recovery advice; it keeps the original server text in the stored diagnostic.
 - `details` — an optional array of `{ path, message }` in the shape of `DocumentIssue`
   (`src/app/persist.ts`). Populated only for `400 invalid-document`, intended for logs and
   tests, not for display.
@@ -69,6 +79,20 @@ receives this response — it exists for diagnostics.
 **Time.** A document's `createdAt`/`updatedAt` are strings from the device; the server
 neither interprets nor rewrites them: sorting and conflict resolution run on them. Server
 time is recorded separately (`synced_at`) and is never sent back out.
+
+## Anonymous language bootstrap
+
+### `GET /api/locale`
+
+No session, body or credentials are required. The response is `200` with
+`{ "country": "RU" }`, where `country` is an ISO 3166-1 alpha-2 code or `null` when the
+server’s local database cannot resolve the connection. The response contains no region,
+address, visitor marker or account information, sets no cookie and carries
+`Cache-Control: private, no-store`. The lookup does not record a visit or call an external
+service. The client performs it only for the cloud build when an explicit choice and
+Russian browser preferences have not already decided the language. A lookup failure or
+startup timeout falls back to browser preferences. The country-selection rule lives in
+`src/i18n/locale.ts`, not in the API.
 
 ## Anonymous telemetry
 
@@ -181,8 +205,7 @@ Parameters from the provider: `code`, `state`, or `error`. Handling:
    the navigation lands on `/stereometry/?auth=failed`.
 2. `?error=access_denied` — the teacher declined consent. This is not an error: the sign-in
    cookies are deleted, the response is `302` to `/stereometry/?auth=cancelled`, and nothing
-   alarming is logged. The client opens the account window and shows «Вход отменён» (Sign-in
-   cancelled) as plain text, not as a failure. Any other `error` from the provider gets
+   alarming is logged. The client opens the account window and shows “Sign-in canceled” as plain text, not as a failure. Any other `error` from the provider gets
    `302` to `/stereometry/?auth=failed`.
 3. `code` is exchanged for the provider's token on the server, with the `code_verifier` from
    the cookie. A failed exchange or a response with no identifier gets `302` to
@@ -234,8 +257,7 @@ cannot tell the address's owner apart from whoever entered someone else's addres
 **The response is always `204`** — whatever the address's state. Otherwise the form turns
 into a way to find out whether a given person has an account here. The difference travels
 in the email, seen only by the mailbox owner: the subject line, after the fixed brand prefix
-`MathPlatform · Стереометрия:`, is either «задайте пароль» (Set a password) or «восстановление
-доступа» (Recover access).
+`MathPlatform · Solid geometry:`, is either “set your password” or “recover your account”.
 
 **`reset` is one link for both cases** — account creation and recovery: it is the same
 action. The token is spent in the same request that checks it, so following the link again
@@ -249,7 +271,7 @@ afterward (`409 last-way-in`). What is counted is exactly what remains: an accou
 two records for the same provider — a work one and a personal one — and removal takes both
 out at once. An account with no password and no links becomes unreachable, while its library
 stays behind. This route exists because otherwise linking would be irreversible — clicking
-«привязать» (link) in the wrong account would permanently redirect the teacher's button into
+“link” in the wrong account would permanently redirect the teacher's button into
 someone else's library.
 
 **`password`** likewise invalidates every session and issues a new one in its place: a
@@ -294,7 +316,7 @@ never returns `401`. The client does not touch the account's local data on sign-
 place of a person's name. `providers` lists the linked external sign-in methods, `google` |
 `yandex`; the client discards an unfamiliar value, but treats a response missing `uid` or
 `email` as corrupted. `hasPassword` is needed by the account window: accounts created
-through a provider have no password, and offering them a «Прежний пароль» (previous password)
+through a provider have no password, and offering them a “Current password”
 field would be meaningless. `uid` is `users.id` (a UUID), stable for the account's whole lifetime and
 serving as the key for the local namespace: `CloudSync`'s constructor requires
 `repository.scope === accountPersistenceScope(backend.accountId)`, so a change of `uid` for
@@ -312,7 +334,7 @@ describes the shape of a **document record**, shared by every exchange:
 {
   "documentId": "9e7c…", "revision": 7,
   "createdAt": "2026-08-10T09:12:03.114Z", "updatedAt": "2026-08-10T10:41:55.902Z",
-  "source": "user", "title": "Сечение куба",
+  "source": "user", "title": "Cube section",
   "payload": { "format": "stereometry-document", "version": 18, "solutionMethod": "synthetic", "…": "…" }
 }
 ```
@@ -418,7 +440,7 @@ whether the row existed before. `Location` is not sent.
 
 ```json
 {
-  "error": { "code": "conflict", "message": "Сцена изменена на другом устройстве…" },
+  "error": { "code": "conflict", "message": "The scene was changed on another device…" },
   "current": { "seq": 133, "deleted": false, "document": { "documentId": "9e7c…", "…": "…" } }
 }
 ```
@@ -520,7 +542,7 @@ Requires a session. Body: a `ShareRecord`:
 
 ```json
 { "format": "stereometry-share", "version": 1, "shareId": "kZ3rQ1p…",
-  "createdAt": "2026-08-10T10:44:00.000Z", "title": "Сечение куба",
+  "createdAt": "2026-08-10T10:44:00.000Z", "title": "Cube section",
   "payload": { "format": "stereometry-document", "version": 18, "solutionMethod": "synthetic", "…": "…" } }
 ```
 
@@ -558,7 +580,7 @@ The key rule: **no network, no session, and a temporary server failure never tur
 state. The client tells them apart from the outside: `openSharedById` in `src/app/App.tsx`
 checks `cloud.available` (`unavailable-client`) and `cloud.online` (`offline`) before the
 call, and turns a thrown exception into `offline` or `temporary-error` — states that have a
-«повторить» (Retry) button in the interface. `not-found` has no retry button and tells the
+“Try again” button in the interface. `not-found` has no retry button and tells the
 teacher that such a link does not exist: passing a temporary failure off as this would mean
 declaring someone's work lost. So the adapter must throw on anything that is not a reliable
 answer about the snapshot, and has no right to default to returning `not-found`. Since
@@ -578,7 +600,7 @@ NAT (see "Limits").
 Owner only. `200`:
 
 ```json
-{ "shares": [ { "shareId": "kZ3rQ1p…", "title": "Сечение куба", "createdAt": "2026-08-10T10:44:00.000Z" } ] }
+{ "shares": [ { "shareId": "kZ3rQ1p…", "title": "Cube section", "createdAt": "2026-08-10T10:44:00.000Z" } ] }
 ```
 
 Exactly the `PublishedShare` fields; `payload` is not part of the list. The server filters
@@ -793,12 +815,12 @@ timer-based polling in the client.
 
 "Remove permanently" means the opposite: the operation is deleted from the outbox and never
 sent again, the local copy of the work stays completely intact, and a record of the failure
-goes into the **teacher-visible «не отправлено» (not sent) list in the account window** —
+goes into the **teacher-visible “Not uploaded to cloud” list in the account window** —
 with the scene's name and the reason from `error.message`. There is no silent
 disappearance: being unable to send work to the cloud is an event the teacher must learn
 about, not a line in a log.
 
-The «не отправлено» list must provide an explicit retry action. Without it, some causes are
+The “Not uploaded to cloud” list must provide an explicit retry action. Without it, some causes are
 unfixable in principle: a teacher who hit a quota frees up space — but the scene has not
 changed since, so no new operation arises, and the work stays out of the cloud forever even
 though the obstacle is gone. This is a requirement on the client, not the protocol: a retry
@@ -815,23 +837,23 @@ changes the behavior.
 
 | Code | `code` | Where it occurs | What the client does |
 |---|---|---|---|
-| `400` | `invalid-json`, `unsupported-content-type`, `invalid-document`, `inconsistent-envelope`, `invalid-document-id`, `invalid-share-id`, `invalid-cursor`, `invalid-publication`, `invalid-public-name`, `invalid-discussion`, `missing-precondition`, `unknown-provider`, `oauth-state` | any writes and parameterized reads | **Permanent failure.** A retry is pointless: the same body will give the same response. **Queue operation** → remove permanently: it is deleted from the queue, `documentId`+`revision` is marked `failed` with the server's text, the work stays on disk, a row appears in the «не отправлено» list, the queue is not blocked. **Direct call** → the text is shown to the person immediately; a retry button would be useless and is not offered. |
+| `400` | `invalid-json`, `unsupported-content-type`, `invalid-document`, `inconsistent-envelope`, `invalid-document-id`, `invalid-share-id`, `invalid-cursor`, `invalid-publication`, `invalid-public-name`, `invalid-discussion`, `missing-precondition`, `unknown-provider`, `oauth-state` | any writes and parameterized reads | **Permanent failure.** A retry is pointless: the same body will give the same response. **Queue operation** → remove permanently: it is deleted from the queue, `documentId`+`revision` is marked `failed` with the server's text, the work stays on disk, a row appears in the “Not uploaded to cloud” list, the queue is not blocked. **Direct call** → the text is shown to the person immediately; a retry button would be useless and is not offered. |
 | `401` | `unauthenticated` | session-required routes; public shares, catalog reads/views, and discussion reads remain anonymous | **Temporary, but does not clear on its own: sign-in is needed.** **Queue operation** → the exchange stops, the queue is **kept in full**. **Direct call** → the failure is shown to the person immediately, the action is not performed. In both cases the client re-requests `GET /api/auth/me`; a `401` there moves the state to `signed-out`, and a retry becomes possible after signing in. The account's local namespace is not cleared. |
-| `403` | `quota-scenes`, `quota-bytes` | document writes (queue only) | **Permanent failure → remove permanently.** The operation is deleted from the queue, the work stays on disk, a row appears in the «не отправлено» list with text about the exhausted quota and what exactly to delete. There is no auto-retry and there cannot be one: until the teacher clears out their library, a retry would give the same response, and a stuck operation would block the queue for every other scene. After freeing up space, the teacher sends the work again from the same list. |
+| `403` | `quota-scenes`, `quota-bytes` | document writes (queue only) | **Permanent failure → remove permanently.** The operation is deleted from the queue, the work stays on disk, a row appears in the “Not uploaded to cloud” list with text about the exhausted quota and what exactly to delete. There is no auto-retry and there cannot be one: until the teacher clears out their library, a retry would give the same response, and a stuck operation would block the queue for every other scene. After freeing up space, the teacher sends the work again from the same list. |
 | `403` | `forbidden-origin` | any mutating request | **Permanent failure.** **Queue operation** → remove permanently; **direct call** → shown immediately, no retry button. A correctly working client never receives this code: it means a malfunction or a forged request, and a retry will not fix it. |
 | `404` | `not-found` | share/catalog reads, unknown discussion targets, foreign catalog/comment mutations, an unknown path | For reading a link: `ShareFetchOutcome.not-found` — no such snapshot exists. There is no `404` on document paths. |
 | `409` | `conflict`, `share-exists`, `publication-exists`, `comment-exists`, `profile-required`, `favorites-limit` | conditional document writes and direct sharing/catalog/discussion mutations | Per the matrix below. |
-| `413` | `payload-too-large`, `title-too-large`, `body-too-large` | writes | **Permanent failure**, like `400`. **Queue operation** → remove permanently: deleted from the queue, the revision is marked `failed`, a row appears in the «не отправлено» list, the text explains that the work is saved locally and needs to be shrunk. **Direct call** (publishing a large scene) → the same text is shown to the person immediately. The client also produces the same text on its own before sending (`checkedCloudPayload`); the server's `413` is the authoritative check. |
+| `413` | `payload-too-large`, `title-too-large`, `body-too-large` | writes | **Permanent failure**, like `400`. **Queue operation** → remove permanently: deleted from the queue, the revision is marked `failed`, a row appears in the “Not uploaded to cloud” list, the text explains that the work is saved locally and needs to be shrunk. **Direct call** (publishing a large scene) → the same text is shown to the person immediately. The client also produces the same text on its own before sending (`checkedCloudPayload`); the server's `413` is the authoritative check. |
 | `429` | `rate-limited` | any group | **Temporary.** The `Retry-After` header (in seconds) is folded into the message in both cases. **Queue operation** → stays in the queue, the exchange stops, state `error`, the retry will happen on its own at the next occasion for an exchange. **Direct call** → the failure is shown to the person immediately along with the time from `Retry-After`, the retry button stays available, and the person performs the retry. Direct calls have no automatic retry: nobody is responsible for them except whoever called them. |
-| `500` | `internal` | any | **Temporary.** The message is neutral. **Queue operation** → stays in the queue, state `error`, text «не удалось связаться с облаком, работа сохранена локально» (could not reach the cloud, the work is saved locally); the retry will happen on its own. **Direct call** → the failure is shown immediately, the retry button is available, the person performs the retry; for reading a snapshot this is `temporary-error`, which has a «повторить» button by construction. The same handling applies to `502`/`503`/`504` from Caddy and to a dropped connection. |
+| `500` | `internal` | any | **Temporary.** The message is neutral. **Queue operation** → stays in the queue, state `error`, text “Could not connect to cloud storage. Your work is saved locally; try again later.”; the retry will happen on its own. **Direct call** → the failure is shown immediately, the retry button is available, the person performs the retry; for reading a snapshot this is `temporary-error`, which has a “Try again” button by construction. The same handling applies to `502`/`503`/`504` from Caddy and to a dropped connection. |
 
 The split between "permanent" and "temporary" is essential and has no middle ground:
 **every rejected queue operation either gets retried or is removed from the queue
 permanently**, there is no third behavior. The one exception is `409`: it is not a failure
 but a notice of a conflict, and it is resolved per the matrix below, always in a finite
 number of steps. `push` removes from the queue everything permanently rejected by codes
-`400`, `403`, and `413`, saves the reason in `DocumentDurability`, and shows it in the «не
-отправлено» list. The temporary codes `401`, `429`, `500`, and a dropped connection leave
+`400`, `403`, and `413`, saves the reason in `DocumentDurability`, and shows it in the “Not uploaded to
+cloud” list. The temporary codes `401`, `429`, `500`, and a dropped connection leave
 the queue untouched.
 
 For direct calls, the same axis reads differently: a person retries them, so "temporary"
@@ -1012,16 +1034,16 @@ Test names are given as they appear in the files; the path for `documents.test.t
 
 | Rule scenario | Where it's covered |
 |---|---|
-| Anonymous scene read — refused | `app.test.ts` «не отдаёт данные аккаунта без сессии»; `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» |
-| Anonymous scene write — refused | `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» |
+| Anonymous scene read — refused | `app.test.ts` “does not give out account data without a session”; `documents.test.ts` “does not allow writing without a session or reading someone else\'s library” |
+| Anonymous scene write — refused | `documents.test.ts` “does not allow writing without a session or reading someone else\'s library” |
 | Anonymous scene delete — refused | **added**: same file, the `DELETE`-with-no-session branch |
-| Owner writes their own scene | `documents.test.ts` «создаёт сцену по If-None-Match и отдаёт её полным списком» |
-| Writing into another user's space — refused | `documents.test.ts` «запись в тот же documentId другим человеком не трогает чужую строку»: there is no address for someone else's uid, the owner is taken from the session |
-| Reading someone else's library — refused | `documents.test.ts` «не даёт писать без сессии и читать чужую библиотеку» (an outsider's list is empty) |
-| Owner lists their own scenes | `documents.test.ts` «создаёт сцену по If-None-Match и отдаёт её полным списком» |
-| Owner writes and reads the account draft | `documents.test.ts` «пишет и отдаёт draft вместе с его собственным seq» |
-| Unknown account path — refused | `app.test.ts` «отдаёт неизвестный путь под /api как JSON, а не как разметку» |
-| Exactly one draft, no other draft ids | `schema.test.ts` «держит единственный живой draft на пользователя»; `documents.test.ts` «заменяет draft с новым documentId одной транзакцией» |
+| Owner writes their own scene | `documents.test.ts` “creates a scene by If-None-Match and returns it in the full list” |
+| Writing into another user's space — refused | `documents.test.ts` “a write to the same documentId by another person does not touch someone else\'s row”: there is no address for someone else's uid, the owner is taken from the session |
+| Reading someone else's library — refused | `documents.test.ts` “does not allow writing without a session or reading someone else\'s library” (an outsider's list is empty) |
+| Owner lists their own scenes | `documents.test.ts` “creates a scene by If-None-Match and returns it in the full list” |
+| Owner writes and reads the account draft | `documents.test.ts` “writes and returns the draft together with its own seq” |
+| Unknown account path — refused | `app.test.ts` “returns an unknown path under /api as JSON, not as markup” |
+| Exactly one draft, no other draft ids | `schema.test.ts` “keeps a single live draft per user”; `documents.test.ts` “replaces a draft with a new documentId in one transaction and one seq step” |
 | Owner reads with an unverified email allowed | **retired**: an unverified account cannot obtain a session (D-065) |
 | Write with an unverified email forbidden | **retired**: with no session this case coincides with an anonymous write (D-065) |
 
@@ -1029,38 +1051,38 @@ Test names are given as they appear in the files; the path for `documents.test.t
 
 | Rule scenario | Where it's covered |
 |---|---|
-| An extra envelope field does not reach storage | **added**: `documents.test.ts` «не пропускает в хранилище полей, которых нет в контракте» |
-| Wrong type for an envelope field — refused | **added**: `documents.test.ts` «отвергает оболочку с неверным типом или значением вне диапазона» |
-| `revision` is an integer 1…2,147,483,647 | **added**: same test; in storage — `schema.test.ts` «отвергает ревизию вне диапазона» |
-| `createdAt`/`updatedAt` no longer than 64 bytes UTF-8 | **added**: same test; in storage — `schema.test.ts` «меряет пределы в байтах UTF-8, а не в символах» |
-| `title` no longer than 2,048 bytes UTF-8 | `documents.test.ts` «отвергает работу, не помещающуюся в облачный предел»; `schema.test.ts` «меряет пределы в байтах UTF-8» |
-| `payload` no longer than 1 MiB, counted in bytes UTF-8 | `documents.test.ts` «меряет предел payload в байтах UTF-8, а не в символах» (the exact boundary and one byte over it) |
-| `documentId` in the format `^[A-Za-z0-9_-]{1,128}$` | `schema.test.ts` «решает про documentId так же, как клиентская проверка»; `documents.test.ts` «отвергает оболочку, разъехавшуюся с содержимым» (`invalid-document-id`) |
-| The record's `documentId` matches the address | `documents.test.ts` «отвергает оболочку, разъехавшуюся с содержимым» |
-| `source` from a closed set | **added**: `documents.test.ts` «отвергает происхождение вне известного набора» |
-| Content format and version are the expected ones | **added**: `documents.test.ts` «отвергает невалидный документ до записи», the `format` and `version` branches |
+| An extra envelope field does not reach storage | **added**: `documents.test.ts` “does not let into the storage fields that are not in the contract” |
+| Wrong type for an envelope field — refused | **added**: `documents.test.ts` “rejects an envelope with a wrong type or a value out of range” |
+| `revision` is an integer 1…2,147,483,647 | **added**: same test; in storage — `schema.test.ts` “rejects a revision out of range” |
+| `createdAt`/`updatedAt` no longer than 64 bytes UTF-8 | **added**: same test; in storage — `schema.test.ts` “measures the limits in UTF-8 bytes, not in characters” |
+| `title` no longer than 2,048 bytes UTF-8 | `documents.test.ts` “rejects a work that does not fit the cloud limit”; `schema.test.ts` “measures the limits in UTF-8 bytes, not in characters” |
+| `payload` no longer than 1 MiB, counted in bytes UTF-8 | `documents.test.ts` “measures the payload limit in UTF-8 bytes, not in characters” (the exact boundary and one byte over it) |
+| `documentId` in the format `^[A-Za-z0-9_-]{1,128}$` | `schema.test.ts` “decides about documentId the same way as the client check”; `documents.test.ts` “rejects an envelope that diverged from the content” (`invalid-document-id`) |
+| The record's `documentId` matches the address | `documents.test.ts` “rejects an envelope that diverged from the content” |
+| `source` from a closed set | **added**: `documents.test.ts` “rejects a provenance outside the known set” |
+| Content format and version are the expected ones | **added**: `documents.test.ts` “rejects an invalid document before the write”, the `format` and `version` branches |
 | Envelope markers `format`/`version` | **retired**: the address and the API version make them redundant, the record travels outward without markers (section "Documents") |
-| `syncedAt` equals the request's server time | **retired**: the server sets `synced_at` and never sends it back out; a field sent by the client does not reach the row («не пропускает в хранилище полей, которых нет в контракте») |
-| `payload` content is opaque and unchecked | **retired and reversed**: the server parses the content with the same `parseDocument` as the client — `documents.test.ts` «отвергает невалидный документ до записи» |
+| `syncedAt` equals the request's server time | **retired**: the server sets `synced_at` and never sends it back out; a field sent by the client does not reach the row (“does not let into the storage fields that are not in the contract”) |
+| `payload` content is opaque and unchecked | **retired and reversed**: the server parses the content with the same `parseDocument` as the client — `documents.test.ts` “rejects an invalid document before the write” |
 
 ### Share links
 
 | Rule scenario | Where it's covered |
 |---|---|
-| Public `get` of a snapshot without sign-in | `shares.test.ts` «отдаёт снимок кому угодно без входа» |
-| `get` by a malformed identifier — refused | `shares.test.ts` «отвергает повреждённый адрес ссылки» |
-| Anonymous publication list — refused | `shares.test.ts` «не перечисляет снимки анонимному запросу» |
-| Unrestricted list — refused | `shares.test.ts` «перечисляет только свои снимки и не отдаёт их содержимое»: the filter is not chosen by the client |
-| A list filtered by another owner — refused | **added**: `shares.test.ts` «не даёт запросить чужой список параметром адреса» |
-| One's own list allowed | `shares.test.ts` «перечисляет только свои снимки»; «отдаёт пустой список, а не отказ, когда публикаций нет» |
-| The publication's owner is the request's author | **added**: `shares.test.ts` «назначает владельца по сессии и не берёт его из тела запроса» |
-| A snapshot cannot be changed | `shares.test.ts` «не позволяет изменить уже опубликованный снимок даже в обход маршрута»; `schema.test.ts` «не допускает UPDATE опубликованного снимка» |
-| `shareId` in the format `^[A-Za-z0-9_-]{16}$` | `schema.test.ts` «решает про shareId так же, как клиентская проверка»; `shares.test.ts` «отвергает идентификатор ссылки неверного формата» |
-| Composition, types, and limits of snapshot fields | `shares.test.ts` «отвергает запись публикации незнакомого формата», «отвергает непонятную работу и называет места ошибок», «отвергает название сверх облачного предела», «отвергает работу сверх облачного предела» |
+| Public `get` of a snapshot without sign-in | `shares.test.ts` “gives a snapshot to anyone without sign-in” |
+| `get` by a malformed identifier — refused | `shares.test.ts` “rejects a corrupted link address” |
+| Anonymous publication list — refused | `shares.test.ts` “does not list snapshots to an anonymous request” |
+| Unrestricted list — refused | `shares.test.ts` “lists only one\'s own snapshots and does not give out their content”: the filter is not chosen by the client |
+| A list filtered by another owner — refused | **added**: `shares.test.ts` “does not let someone else\'s list be requested by an address parameter” |
+| One's own list allowed | `shares.test.ts` “lists only one\'s own snapshots and does not give out their content”; “returns an empty list, not a refusal, when there are no publications” |
+| The publication's owner is the request's author | **added**: `shares.test.ts` “assigns the owner by the session and does not take it from the request body” |
+| A snapshot cannot be changed | `shares.test.ts` “does not allow changing an already published snapshot even bypassing the route”; `schema.test.ts` “does not allow an UPDATE of a published snapshot” |
+| `shareId` in the format `^[A-Za-z0-9_-]{16}$` | `schema.test.ts` “decides about shareId the same way as the client check”; `shares.test.ts` “rejects a link identifier of the wrong format” |
+| Composition, types, and limits of snapshot fields | `shares.test.ts` “rejects a publication record of an unknown format”, “rejects an unintelligible work and names the places of the errors”, “rejects a title above the cloud limit”, “rejects a work above the cloud limit” |
 | Deleting a snapshot by a non-owner — refused | **retired**: there is no revoking a publication (D-026), there is nothing to delete and no one to delete it |
-| Deleting a snapshot by its owner allowed | **retired**: by the same decision; the opposite claim is checked instead — `shares.test.ts` «не знает отзыва: снимок переживает любую попытку его убрать» |
+| Deleting a snapshot by its owner allowed | **retired**: by the same decision; the opposite claim is checked instead — `shares.test.ts` “knows no revocation: a snapshot survives any attempt to remove it” |
 | `publishedAt` equals server time | **retired**: there is no server-side publication timestamp in `shares`, the date comes from the device and is not interpreted by the server |
-| `owner` is a non-empty string | **retired**: the owner became a foreign key into `users` and is nulled out when the account is deleted — `shares.test.ts` «оставляет ссылку рабочей и не отдаёт её ни в чей список» |
+| `owner` is a non-empty string | **retired**: the owner became a foreign key into `users` and is nulled out when the account is deleted — `shares.test.ts` “leaves the link working and does not give it to anyone\'s list” |
 
 
 ### Catalog and discussion protection

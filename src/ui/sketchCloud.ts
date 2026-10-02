@@ -1,10 +1,10 @@
 /**
- * Geometry of the «Набросок» plane cloud — the freehand blob a textbook draws for an
+ * Geometry of the “Sketch” plane cloud — the freehand blob a textbook draws for an
  * unspecified plane.
  *
  * It lives apart from `SketchPanel.tsx` because it is arithmetic, not markup: two visual
  * defects in this shape reached a manual look-over while every assertion stayed green
- * (see `docs/architecture.md`, «Набросок»), and a `.tsx` module cannot be reached by the
+ * (see `docs/architecture.md`, “Sketch”), and a `.tsx` module cannot be reached by the
  * node-environment unit suite at all. Here the rules below are testable directly.
  */
 
@@ -22,12 +22,11 @@ type Pt2 = [number, number];
  * same drag always yields the same cloud and a saved lesson reopens unchanged.
  *
  * The amplitude sits between two failed extremes, both found only by rendering the shape
- * and looking, not by an assertion (`docs/architecture.md`, «Набросок»). The original
+ * and looking, not by an assertion (`docs/architecture.md`, “Sketch”). The original
  * ~44% radial excursion cut hollows into the outline and threw out spikes: the cloud read
  * as a blot, not a plane. An over-correction down to ~7% went too far the other way: at
  * that amplitude the curve reads as a clean ellipse with a barely-visible tremor, which
- * contradicts the very thing this module's own name and doc comment promise — «неровная
- * рукописная кривая вместо эллипса». The three harmonics below sum to a 27% peak
+ * contradicts the very thing this module's own name and doc comment promise — “an uneven hand-drawn curve instead of an ellipse”. The three harmonics below sum to a 27% peak
  * excursion, and — since the three rarely all peak together — the curve's actual radius
  * ranges roughly from 76% to 124% of the mean around a full turn: enough that every
  * rendered preset visibly wobbles, flatter and rounder in places rather than a uniform

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 import { statementBodyText } from './bodyStatement';
 import { PLAIN_SCALE } from '../math/dimension';
 /**
@@ -21,6 +22,7 @@ import { compileStatementTemplate } from '../app/statementSource';
 import type { RouteCode } from '../solve/routes';
 import { SCHOOL_CORPUS } from './schoolCorpus';
 import { SUPPLEMENT1 } from './supplement1';
+import { SOLID_PRACTICE } from './solidPractice';
 
 /**
  * A point definition as a task-book entry writes it: every reference is a name, either a
@@ -49,7 +51,7 @@ export type LibrarySlotValue = string[] | { refs: string[]; form: PlaneForm };
 export interface LibraryTask {
   id: string;
   title: string;
-  /** Авторская формулировка с явными предметными плейсхолдерами `{figure}`, `{field:key}` и т. п. */
+  /** The authored wording with explicit subject placeholders `{figure}`, `{field:key}` and the like. */
   statement: string;
   template: { id: string; params: Record<string, string> };
   /**
@@ -57,9 +59,9 @@ export interface LibraryTask {
    * The loaded scene has no template, so no premises by definition apply (D-030).
    */
   vertices?: { name: string; x: string; y: string; z: string }[];
-  /** Вспомогательные точки (середины рёбер и т. п.), задаются по именам вершин. */
+  /** Auxiliary points (edge midpoints and the like), given by vertex names. */
   extras?: LibraryExtraPoint[];
-  /** Отрезки, которые стоит провести для наглядности (по именам точек). */
+  /** Segments worth drawing for clarity (by point names). */
   drawn?: [string, string][];
   /**
    * Polyhedra on chosen points, each as the names of its points in the order the statement
@@ -68,9 +70,9 @@ export interface LibraryTask {
    */
   polyhedra?: string[][];
   kind: TaskKind;
-  /** Заполнение слотов задачи именами точек. */
+  /** Filling of the task's slots with point names. */
   slots: Record<string, LibrarySlotValue>;
-  /** Oracle fixture: используется только тестом соответствия задач решателю. */
+  /** Oracle fixture: used only by the test that checks the tasks against the solver. */
   expected?: string;
   /** Oracle fixture for `Solution.answerText`, the answer in words; absent when the answer has none. */
   expectedText?: string;
@@ -97,9 +99,9 @@ export interface LibraryTask {
 const RAW_LIBRARY: LibraryTask[] = [
   {
     id: 'cube-diagonals-perpendicular',
-    title: 'Куб: угол между AC₁ и BD',
+    title: tr("Куб: угол между AC₁ и BD", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} найдите угол между прямыми {field:l1} и {field:l2}.',
+      tr("В кубе {figure} с ребром {param:a} найдите угол между прямыми {field:l1} и {field:l2}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'C1'],
@@ -113,9 +115,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-face-diagonals',
-    title: 'Куб: угол между AB₁ и BC₁',
+    title: tr("Куб: угол между AB₁ и BC₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} найдите угол между скрещивающимися диагоналями смежных граней {field:l1} и {field:l2}.',
+      tr("В кубе {figure} с ребром {param:a} найдите угол между скрещивающимися диагоналями смежных граней {field:l1} и {field:l2}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'B1'],
@@ -129,9 +131,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-midpoint-angle',
-    title: 'Куб: M — середина CC₁, угол между AM и BB₁',
+    title: tr("Куб: M — середина CC₁, угол между AM и BB₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} точка {point:M} — середина ребра {line:C,C1}. Найдите угол между прямыми {field:l1} и {field:l2}.',
+      tr("В кубе {figure} с ребром {param:a} точка {point:M} — середина ребра {line:C,C1}. Найдите угол между прямыми {field:l1} и {field:l2}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     extras: [{ name: 'M', def: { kind: 'midpoint', a: 'C', b: 'C1' } }],
     drawn: [['A', 'M']],
@@ -143,9 +145,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-line-plane',
-    title: 'Куб: угол между AA₁ и плоскостью BDC₁',
+    title: tr("Куб: угол между AA₁ и плоскостью BDC₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} найдите угол между прямой {field:line} и плоскостью {field:plane}.',
+      tr("В кубе {figure} с ребром {param:a} найдите угол между прямой {field:line} и плоскостью {field:plane}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -160,9 +162,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-planes-angle',
-    title: 'Куб: угол между плоскостями ABC и BDC₁',
+    title: tr("Куб: угол между плоскостями ABC и BDC₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} найдите угол между плоскостью основания {field:plane1} и плоскостью {field:plane2}.',
+      tr("В кубе {figure} с ребром {param:a} найдите угол между плоскостью основания {field:plane1} и плоскостью {field:plane2}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -177,9 +179,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-dihedral-abc1',
-    title: 'Куб: двугранный угол при ребре AB',
+    title: tr("Куб: двугранный угол при ребре AB", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} найдите двугранный угол с ребром {field:edge}, грани которого содержат точки {field:p1} и {field:p2}.',
+      tr("В кубе {figure} с ребром {param:a} найдите двугранный угол с ребром {field:edge}, грани которого содержат точки {field:p1} и {field:p2}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'C1'],
@@ -193,9 +195,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-distance-point-plane',
-    title: 'Куб: расстояние от A до плоскости BDC₁',
+    title: tr("Куб: расстояние от A до плоскости BDC₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} найдите расстояние от вершины {field:point} до плоскости {field:plane}.',
+      tr("В кубе {figure} с ребром {param:a} найдите расстояние от вершины {field:point} до плоскости {field:plane}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -210,8 +212,8 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-distance-point-line',
-    title: 'Куб: расстояние от A₁ до прямой BD',
-    statement: 'В кубе {figure} с ребром {param:a} найдите расстояние от вершины {field:point} до прямой {field:line}.',
+    title: tr("Куб: расстояние от A₁ до прямой BD", [], 'ru'),
+    statement: tr("В кубе {figure} с ребром {param:a} найдите расстояние от вершины {field:point} до прямой {field:line}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [['B', 'D']],
     kind: 'distance-point-line',
@@ -222,9 +224,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-distance-skew',
-    title: 'Куб: расстояние между AB₁ и BC₁',
+    title: tr("Куб: расстояние между AB₁ и BC₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} найдите расстояние между скрещивающимися прямыми {field:l1} и {field:l2}.',
+      tr("В кубе {figure} с ребром {param:a} найдите расстояние между скрещивающимися прямыми {field:l1} и {field:l2}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['A', 'B1'],
@@ -238,9 +240,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-plane-equation',
-    title: 'Куб: уравнение плоскости BDC₁',
+    title: tr("Куб: уравнение плоскости BDC₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} введите прямоугольную систему координат с началом в вершине {point:A}. Положительные полуоси x, y, z направьте вдоль рёбер {line:A,B}, {line:A,D}, {line:A,A1} соответственно. Составьте уравнение плоскости {field:plane}.',
+      tr("В кубе {figure} с ребром {param:a} введите прямоугольную систему координат с началом в вершине {point:A}. Положительные полуоси x, y, z направьте вдоль рёбер {line:A,B}, {line:A,D}, {line:A,A1} соответственно. Составьте уравнение плоскости {field:plane}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -253,8 +255,8 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-tetra-volume',
-    title: 'Куб: объём тетраэдра ABDA₁',
-    statement: 'В кубе {figure} с ребром {param:a} найдите объём тетраэдра {field:tetra}.',
+    title: tr("Куб: объём тетраэдра ABDA₁", [], 'ru'),
+    statement: tr("В кубе {figure} с ребром {param:a} найдите объём тетраэдра {field:tetra}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -269,9 +271,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-section-triangle',
-    title: 'Куб: сечение плоскостью BDA₁',
+    title: tr("Куб: сечение плоскостью BDA₁", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} постройте сечение плоскостью, проходящей через точки {field:plane}, и найдите его площадь.',
+      tr("В кубе {figure} с ребром {param:a} постройте сечение плоскостью, проходящей через точки {field:plane}, и найдите его площадь.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     kind: 'section',
     slots: { plane: ['B', 'D', 'A1'] },
@@ -281,9 +283,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cube-section-hexagon',
-    title: 'Куб: сечение через середины рёбер',
+    title: tr("Куб: сечение через середины рёбер", [], 'ru'),
     statement:
-      'В кубе {figure} с ребром {param:a} точки {point:M}, {point:N}, {point:K} — середины рёбер {line:A,B}, {line:B,C} и {line:C,C1}. Постройте сечение плоскостью {field:plane} и найдите его площадь.',
+      tr("В кубе {figure} с ребром {param:a} точки {point:M}, {point:N}, {point:K} — середины рёбер {line:A,B}, {line:B,C} и {line:C,C1}. Постройте сечение плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     extras: [
       { name: 'M', def: { kind: 'midpoint', a: 'A', b: 'B' } },
@@ -298,9 +300,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'pyramid-dihedral-base',
-    title: 'Пирамида: двугранный угол при основании',
+    title: tr("Пирамида: двугранный угол при основании", [], 'ru'),
     statement:
-      'В правильной четырёхугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите двугранный угол при ребре основания {field:edge} между основанием, содержащим точку {field:p1}, и боковой гранью, содержащей точку {field:p2}.',
+      tr("В правильной четырёхугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите двугранный угол при ребре основания {field:edge} между основанием, содержащим точку {field:p1}, и боковой гранью, содержащей точку {field:p2}.", [], 'ru'),
     template: { id: 'pyramid', params: { n: '4', a: '2', h: '√3', origin: 'center' } },
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['D'], p2: ['S'] },
@@ -310,9 +312,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'pyramid-lateral-edge-angle',
-    title: 'Пирамида: угол бокового ребра с основанием',
+    title: tr("Пирамида: угол бокового ребра с основанием", [], 'ru'),
     statement:
-      'В правильной треугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите угол между боковым ребром {field:line} и плоскостью основания {field:plane}.',
+      tr("В правильной треугольной пирамиде {figure} сторона основания равна {param:a}, высота равна {param:h}. Найдите угол между боковым ребром {field:line} и плоскостью основания {field:plane}.", [], 'ru'),
     template: { id: 'pyramid', params: { n: '3', a: '3', h: '3', origin: 'center' } },
     drawn: [['S', 'A']],
     kind: 'angle-line-plane',
@@ -323,9 +325,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'prism6-diagonals',
-    title: 'Шестиугольная призма: угол между AD и BE',
+    title: tr("Шестиугольная призма: угол между AD и BE", [], 'ru'),
     statement:
-      'В правильной шестиугольной призме {figure} со стороной основания {param:a} найдите угол между прямыми {field:l1} и {field:l2}.',
+      tr("В правильной шестиугольной призме {figure} со стороной основания {param:a} найдите угол между прямыми {field:l1} и {field:l2}.", [], 'ru'),
     template: { id: 'prism', params: { n: '6', a: '2', h: '3', origin: 'vertex' } },
     drawn: [
       ['A', 'D'],
@@ -339,9 +341,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'prism6-distance-plane',
-    title: 'Шестиугольная призма: расстояние до плоскости',
+    title: tr("Шестиугольная призма: расстояние до плоскости", [], 'ru'),
     statement:
-      'В правильной шестиугольной призме {figure} со стороной основания {param:a} и боковым ребром {param:h} найдите расстояние от вершины {field:point} до плоскости {field:plane}.',
+      tr("В правильной шестиугольной призме {figure} со стороной основания {param:a} и боковым ребром {param:h} найдите расстояние от вершины {field:point} до плоскости {field:plane}.", [], 'ru'),
     template: { id: 'prism', params: { n: '6', a: '2', h: '3', origin: 'vertex' } },
     drawn: [['B', 'C1']],
     kind: 'distance-point-plane',
@@ -352,9 +354,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'tetrahedron-dihedral',
-    title: 'Тетраэдр: двугранный угол при ребре',
+    title: tr("Тетраэдр: двугранный угол при ребре", [], 'ru'),
     statement:
-      'В правильном тетраэдре {figure} с ребром {param:a} найдите двугранный угол при ребре {field:edge} между гранью, содержащей точку {field:p1}, и гранью, содержащей точку {field:p2}.',
+      tr("В правильном тетраэдре {figure} с ребром {param:a} найдите двугранный угол при ребре {field:edge} между гранью, содержащей точку {field:p1}, и гранью, содержащей точку {field:p2}.", [], 'ru'),
     template: { id: 'tetrahedron', params: { a: '4' } },
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['C'], p2: ['D'] },
@@ -364,8 +366,8 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'triangle-area-section',
-    title: 'Куб: площадь треугольника BDC₁',
-    statement: 'В кубе {figure} с ребром {param:a} найдите площадь треугольника {field:tri}.',
+    title: tr("Куб: площадь треугольника BDC₁", [], 'ru'),
+    statement: tr("В кубе {figure} с ребром {param:a} найдите площадь треугольника {field:tri}.", [], 'ru'),
     template: { id: 'cube', params: { a: '4' } },
     drawn: [
       ['B', 'D'],
@@ -380,9 +382,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'pyramid4-volume',
-    title: 'Правильная четырёхугольная пирамида: объём',
+    title: tr("Правильная четырёхугольная пирамида: объём", [], 'ru'),
     statement:
-      'В правильной пирамиде {figure} сторона основания равна {param:a}, а высота равна {param:h}. Найдите объём пирамиды.',
+      tr("В правильной пирамиде {figure} сторона основания равна {param:a}, а высота равна {param:h}. Найдите объём пирамиды.", [], 'ru'),
     template: { id: 'pyramid', params: { n: '4', a: '6', h: '4' } },
     kind: 'solid-volume',
     slots: {},
@@ -393,9 +395,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'prism6-volume',
-    title: 'Правильная шестиугольная призма: объём',
+    title: tr("Правильная шестиугольная призма: объём", [], 'ru'),
     statement:
-      'В правильной шестиугольной призме {figure} сторона основания равна {param:a}, а боковое ребро равно {param:h}. Найдите объём призмы.',
+      tr("В правильной шестиугольной призме {figure} сторона основания равна {param:a}, а боковое ребро равно {param:h}. Найдите объём призмы.", [], 'ru'),
     template: { id: 'prism', params: { n: '6', a: '3', h: '4' } },
     kind: 'solid-volume',
     slots: {},
@@ -406,9 +408,9 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'prism6-surface-area',
-    title: 'Правильная шестиугольная призма: полная поверхность',
+    title: tr("Правильная шестиугольная призма: полная поверхность", [], 'ru'),
     statement:
-      'В правильной шестиугольной призме {figure} сторона основания равна {param:a}, а боковое ребро равно {param:h}. Найдите площадь полной поверхности призмы.',
+      tr("В правильной шестиугольной призме {figure} сторона основания равна {param:a}, а боковое ребро равно {param:h}. Найдите площадь полной поверхности призмы.", [], 'ru'),
     template: { id: 'prism', params: { n: '6', a: '2', h: '5' } },
     kind: 'solid-surface-area',
     slots: {},
@@ -419,8 +421,8 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cylinder-volume',
-    title: 'Цилиндр: объём по радиусу и высоте',
-    statement: 'Дан {body:body-1}. Найдите его объём.',
+    title: tr("Цилиндр: объём по радиусу и высоте", [], 'ru'),
+    statement: tr("Дан {body:body-1}. Найдите его объём.", [], 'ru'),
     template: { id: 'cylinder', params: { r: '2', h: '5' } },
     kind: 'solid-volume',
     slots: { body: ['body-1'] },
@@ -428,8 +430,8 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cone-surface-area',
-    title: 'Конус: площадь полной поверхности',
-    statement: 'Дан {body:body-1}. Найдите площадь его полной поверхности.',
+    title: tr("Конус: площадь полной поверхности", [], 'ru'),
+    statement: tr("Дан {body:body-1}. Найдите площадь его полной поверхности.", [], 'ru'),
     template: { id: 'cone', params: { r: '3', h: '4' } },
     kind: 'solid-surface-area',
     slots: { body: ['body-1'] },
@@ -437,8 +439,8 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'sphere-volume',
-    title: 'Шар: объём по радиусу',
-    statement: 'Дан {body:body-1}. Найдите его объём.',
+    title: tr("Шар: объём по радиусу", [], 'ru'),
+    statement: tr("Дан {body:body-1}. Найдите его объём.", [], 'ru'),
     template: { id: 'sphere', params: { r: '3' } },
     kind: 'solid-volume',
     slots: { body: ['body-1'] },
@@ -446,8 +448,8 @@ const RAW_LIBRARY: LibraryTask[] = [
   },
   {
     id: 'cylinder-transverse-section',
-    title: 'Цилиндр: поперечное сечение',
-    statement: 'Дан {body:body-1}. Точки {point:M}, {point:N}, {point:K} — середины трёх различных образующих цилиндра. Постройте сечение плоскостью {field:plane} и найдите его площадь.',
+    title: tr("Цилиндр: поперечное сечение", [], 'ru'),
+    statement: tr("Дан {body:body-1}. Точки {point:M}, {point:N}, {point:K} — середины трёх различных образующих цилиндра. Постройте сечение плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
     template: { id: 'cylinder', params: { r: '2', h: '5' } },
     extras: [
       { name: 'M', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' } },
@@ -471,6 +473,7 @@ export const LIBRARY: LibraryTask[] = [
     methods: task.methods ?? ['coordinate'],
   })),
   ...SCHOOL_CORPUS,
+  ...SOLID_PRACTICE,
   ...SUPPLEMENT1,
 ];
 
@@ -494,14 +497,14 @@ function libraryFieldText(value: LibrarySlotValue | undefined, task: LibraryTask
   if (value === undefined) return '';
   if (Array.isArray(value)) {
     const object = value.length === 1 ? polyhedronTokenOf(task, value[0]) : null;
-    if (object) return `многогранник ${object.map(displayName).join('')}`;
+    if (object) return tr("многогранник {{0}}", [object.map(displayName).join('')]);
     return value.map(displayName).join('');
   }
   const def = readPlaneRef(value);
   return typeof def === 'string' ? value.refs.map(displayName).join('') : formatPlane(def, RECORD_NAMES, 'field');
 }
 
-/** Плоский текст нужен карточкам задачника; рабочий документ получает структурированные узлы. */
+/** Flat text is needed by the taskbook cards; the working document gets structured nodes. */
 export function libraryStatementText(task: LibraryTask): string {
   // Preview text needs names, not a resolved hull or lesson constructions.
   const built = sceneFromTemplate(task.template.id, task.template.params);
@@ -509,14 +512,14 @@ export function libraryStatementText(task: LibraryTask): string {
     ? task.vertices.map((vertex) => displayName(vertex.name)).join('')
     : built.ok
     ? built.scene.points.filter((point) => point.role === 'vertex').map((point) => displayName(point.name)).join('')
-    : 'фигура';
-  return task.statement.replace(/\{(figure|body|field|param|given|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
+    : tr("фигура");
+  return tr(task.statement).replace(/\{(figure|body|field|param|given|point|line|face)(?::([^}]+))?\}/g, (_, kind: string, raw = '') => {
     if (kind === 'figure') return figure;
     if (kind === 'body' && built.ok) {
       const body = built.scene.bodies.find((candidate) => candidate.id === raw);
       // A task-book card previews the entry itself, which is written in plain numbers;
       // the magnitude belongs to the document a teacher opens it into.
-      return body ? statementBodyText(built.scene, body, PLAIN_SCALE) : 'тело';
+      return body ? statementBodyText(built.scene, body, PLAIN_SCALE) : tr("тело");
     }
     if (kind === 'field') return libraryFieldText(task.slots[raw], task);
     if (kind === 'param') {
@@ -541,31 +544,32 @@ export interface LoadedTask {
   method: SolutionMethod;
   /** The pinned route over point ids, when the entry pins one. */
   route?: RouteCode;
-  /** Слоты задачи, заполненные идентификаторами точек. */
+  /** The task slots, filled with point identifiers. */
   slots: Record<string, SlotValue>;
   statement: StatementNode[];
 }
 
 export type LoadOutcome = { ok: true; loaded: LoadedTask } | { ok: false; error: string };
 
-/** Разворачивание записи задачника в готовое состояние площадки. */
+/** Expanding a taskbook entry into a ready state of the platform. */
 export function loadLibraryTask(task: LibraryTask): LoadOutcome {
   const built = sceneFromTemplate(task.template.id, task.template.params);
   if (!built.ok) return { ok: false, error: built.error };
 
   let scene = built.scene;
-  scene = { ...scene, title: task.title };
+  // A library title is a product label, reconstructed from the task id until the teacher names it.
+  scene = { ...scene, title: '' };
 
   const idByName = new Map(scene.points.map((p) => [p.name, p.id]));
   const resolveName = (name: string): string | null => idByName.get(name) ?? null;
 
   if (task.vertices) {
     if (task.template.id !== 'empty' || Object.keys(task.template.params).length > 0) {
-      return { ok: false, error: 'Многогранник по координатам задаётся только с пустой заготовкой' };
+      return { ok: false, error: tr("Многогранник по координатам задаётся только с пустой заготовкой") };
     }
     for (const vertex of task.vertices) {
       if (idByName.has(vertex.name)) {
-        return { ok: false, error: `Вершина ${displayName(vertex.name)} названа дважды` };
+        return { ok: false, error: tr("Вершина {{0}} названа дважды", [displayName(vertex.name)]) };
       }
       const added = addPoint(scene, {
         name: vertex.name,
@@ -585,7 +589,7 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
 
   for (const extra of extras) {
     if (idByName.has(extra.name)) {
-      return { ok: false, error: `Точка ${displayName(extra.name)} уже есть в фигуре` };
+      return { ok: false, error: tr("Точка {{0}} уже есть в фигуре", [displayName(extra.name)]) };
     }
     const unknown: string[] = [];
     const mapRef = (name: string): string => {
@@ -595,7 +599,7 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     };
     let converted = mapDefinitionRefs(extra.def as PointDef, mapRef);
     if (unknown.length > 0) {
-      return { ok: false, error: `Не найдена точка «${displayName(unknown[0])}» для точки ${displayName(extra.name)}` };
+      return { ok: false, error: tr("Не найдена точка «{{0}}» для точки {{1}}", [displayName(unknown[0]), displayName(extra.name)]) };
     }
 
     if (
@@ -604,7 +608,7 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     ) {
       const refs = converted.refs;
       const face = hullFaces.find((candidate) => sameSet(candidate.ids, refs));
-      const notFace = { ok: false as const, error: `Точка ${displayName(extra.name)}: ${refs.map((id) => displayName(nameOfId(scene, id))).join('')} — не грань фигуры` };
+      const notFace = { ok: false as const, error: tr("Точка {{0}}: {{1}} — не грань фигуры", [displayName(extra.name), refs.map((id) => displayName(nameOfId(scene, id))).join('')]) };
       if (!face) return notFace;
       if (converted.kind === 'on-face') {
         // u and v are measured from the first, second and last vertex: the order is the author's, but must go round the face.
@@ -615,10 +619,10 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
         if (converted.kind === 'face-center') {
           const positions = shown.map((id) => vertexPositions.get(id)!.position!);
           const recognized = recognizeFaceCenter(positions);
-          if (!recognized.supported) return { ok: false, error: `Точка ${displayName(extra.name)}: ${recognized.reason}` };
+          if (!recognized.supported) return { ok: false, error: tr("Точка {{0}}: {{1}}", [displayName(extra.name), recognized.reason]) };
           const given = (extra.def as { definition?: string }).definition;
           if (given !== undefined && given !== recognized.definition) {
-            return { ok: false, error: `Точка ${displayName(extra.name)}: центр грани не «${given}», а «${recognized.definition}»` };
+            return { ok: false, error: tr("Точка {{0}}: центр грани не «{{1}}», а «{{2}}»", [displayName(extra.name), given, recognized.definition]) };
           }
           converted = { ...converted, definition: recognized.definition };
         }
@@ -626,13 +630,13 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     } else if (converted.kind === 'polyhedron-center') {
       const positions = converted.refs.map((id) => vertexPositions.get(id)?.position ?? null);
       if (positions.some((position) => position === null)) {
-        return { ok: false, error: `Точка ${displayName(extra.name)}: у вершины нет координат` };
+        return { ok: false, error: tr("Точка {{0}}: у вершины нет координат", [displayName(extra.name)]) };
       }
       const recognized = recognizePolyhedronCenter(positions as NonNullable<(typeof positions)[number]>[]);
-      if (!recognized.supported) return { ok: false, error: `Точка ${displayName(extra.name)}: ${recognized.reason}` };
+      if (!recognized.supported) return { ok: false, error: tr("Точка {{0}}: {{1}}", [displayName(extra.name), recognized.reason]) };
       const given = (extra.def as { definition?: string }).definition;
       if (given !== undefined && given !== recognized.definition) {
-        return { ok: false, error: `Точка ${displayName(extra.name)}: центр многогранника не «${given}», а «${recognized.definition}»` };
+        return { ok: false, error: tr("Точка {{0}}: центр многогранника не «{{1}}», а «{{2}}»", [displayName(extra.name), given, recognized.definition]) };
       }
       converted = { ...converted, definition: recognized.definition };
     }
@@ -642,12 +646,12 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     idByName.set(extra.name, added.id);
   }
 
-  // Вершины набраны — рёбра фигуры уже известны, и построения по ним не проводятся.
+  // The vertices are entered — the figure's edges are already known, and constructions on them are not drawn.
   const edges = topologyEdgeKeys(computeFigure(scene, resolveScene(scene)).faces);
   for (const [from, to] of task.drawn ?? []) {
     const a = resolveName(from);
     const b = resolveName(to);
-    if (!a || !b) return { ok: false, error: `Не удалось построить отрезок ${from}${to}` };
+    if (!a || !b) return { ok: false, error: tr("Не удалось построить отрезок {{0}}{{1}}", [from, to]) };
     scene = withSegment(scene, edges, a, b, 'drawn');
   }
 
@@ -657,14 +661,14 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     const refs: string[] = [];
     for (const name of names) {
       const id = resolveName(name);
-      if (!id) return { ok: false, error: `Не найдена точка «${displayName(name)}» для многогранника ${names.map(displayName).join('')}` };
+      if (!id) return { ok: false, error: tr("Не найдена точка «{{0}}» для многогранника {{1}}", [displayName(name), names.map(displayName).join('')]) };
       refs.push(id);
     }
     const id = polyhedronId(refs);
-    if (polyhedronIds.includes(id)) return { ok: false, error: `Многогранник ${names.map(displayName).join('')} задан дважды` };
+    if (polyhedronIds.includes(id)) return { ok: false, error: tr("Многогранник {{0}} задан дважды", [names.map(displayName).join('')]) };
     scene = withPolyhedron(scene, refs);
     const built = resolvePolyhedra(scene, resolveScene(scene)).find((candidate) => candidate.id === id);
-    if (built?.error) return { ok: false, error: `Многогранник ${names.map(displayName).join('')}: ${built.error}` };
+    if (built?.error) return { ok: false, error: tr("Многогранник {{0}}: {{1}}", [names.map(displayName).join(''), built.error]) };
     polyhedronIds.push(id);
   }
 
@@ -677,14 +681,14 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     for (const name of names) {
       const token = POLYHEDRON_TOKEN.exec(name);
       const id = resolveName(name) ?? (bodyIds.has(name) ? name : token ? polyhedronIds[Number(token[1]) - 1] ?? null : null);
-      if (!id) return { ok: false, error: `В задаче не найден объект ${name}` };
+      if (!id) return { ok: false, error: tr("В задаче не найден объект {{0}}", [name]) };
       ids.push(id);
     }
     if (Array.isArray(value)) {
       // A polyhedron on points goes only where the field takes one: the section is never cut through it (D-001).
       const field = specs.find((candidate) => candidate.key === key);
       if (field?.target && ids.some(isPolyhedronId) && !targetTakes(field.target, 'polyhedron')) {
-        return { ok: false, error: `Поле ${key}: многогранник на точках здесь не принимается` };
+        return { ok: false, error: tr("Поле {{0}}: многогранник на точках здесь не принимается", [key]) };
       }
       slots[key] = ids;
       continue;
@@ -692,19 +696,19 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     // A plane given by parallelism: the same checks the document parser makes, so a record
     // that no saved lesson could hold never reaches the board.
     const spec = specs.find((candidate) => candidate.key === key);
-    if (!spec?.planeDefinitions) return { ok: false, error: spec ? threePointPlaneOnly(spec) : `В задаче нет поля ${key}` };
+    if (!spec?.planeDefinitions) return { ok: false, error: spec ? threePointPlaneOnly(spec) : tr("В задаче нет поля {{0}}", [key]) };
     const read = readPlaneRef({ refs: ids, form: value.form });
-    if (typeof read === 'string') return { ok: false, error: `Поле ${key}: ${read}` };
+    if (typeof read === 'string') return { ok: false, error: tr("Поле {{0}}: {{1}}", [key, read]) };
     slots[key] = { refs: ids, form: value.form };
   }
 
   const resolved = resolveScene(scene);
   if (resolved.errors.length > 0) {
-    return { ok: false, error: `Ошибка в координатах точки ${displayName(resolved.errors[0].name)}: ${resolved.errors[0].message}` };
+    return { ok: false, error: tr("Ошибка в координатах точки {{0}}: {{1}}", [displayName(resolved.errors[0].name), resolved.errors[0].message]) };
   }
 
-  const statement = compileStatementTemplate(task.statement, (name) => idByName.get(name) ?? null);
-  if (!statement.ok) return { ok: false, error: `Условие задачи из задачника: ${statement.error}` };
+  const statement = compileStatementTemplate(tr(task.statement), (name) => idByName.get(name) ?? null);
+  if (!statement.ok) return { ok: false, error: tr("Условие задачи из задачника: {{0}}", [statement.error]) };
 
   let route: RouteCode | undefined;
   if (task.route) {
@@ -715,7 +719,7 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
       : pinned.kind === 'projection' ? { ...pinned, points: ids(pinned.points), along: ids(pinned.along) as [string, string] }
       : pinned.kind === 'parallel-plane' ? { ...pinned, along: ids(pinned.along) as [string, string] }
       : { ...pinned, sections: pinned.sections.map(ids) };
-    if (unknown.length > 0) return { ok: false, error: `Ход решения: не найдена точка «${displayName(unknown[0])}»` };
+    if (unknown.length > 0) return { ok: false, error: tr("Ход решения: не найдена точка «{{0}}»", [displayName(unknown[0])]) };
   }
 
   return { ok: true, loaded: { scene, method: task.method ?? 'coordinate', ...(route ? { route } : {}), slots, statement: statement.nodes } };

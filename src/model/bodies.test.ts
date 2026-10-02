@@ -15,7 +15,7 @@ function facesOf(figure: Scene) {
   return computeFigure(figure, resolveScene(figure)).faces;
 }
 
-/** Точка в центре нижнего основания и вторая над ней — ось будущего тела. */
+/** A point at the center of the bottom base and a second one above it — the axis of the future solid. */
 function withAxis(figure: Scene, height: string): { scene: Scene; base: string; top: string } {
   const first = addPoint(figure, {
     name: 'O',
@@ -48,7 +48,7 @@ describe('round solids of the scene', () => {
   });
 
   it('inscribes a cone by taking the radius from the circle of its base face', () => {
-    // Конус, вписанный в куб: основание — вписанная окружность нижней грани, r = 2.
+    // A cone inscribed in a cube: the base is the inscribed circle of the bottom face, r = 2.
     const { scene: figure, base, top } = withAxis(cube(), '4');
     const face = facesOf(figure)[0];
     const body = only(figure, {
@@ -63,7 +63,7 @@ describe('round solids of the scene', () => {
   });
 
   it('takes a sphere radius as the distance to a vertex', () => {
-    // Шар, описанный около куба с ребром 4: центр в (2;2;2), радиус до вершины — 2√3.
+    // A sphere circumscribed about a cube with edge 4: center at (2;2;2), radius to a vertex 2√3.
     const centre = addPoint(cube(), {
       name: 'O',
       role: 'aux',
@@ -104,7 +104,7 @@ describe('round solids of the scene', () => {
       const heights = face.ids.map((id) => radToNumber(resolved.byId.get(id)?.position?.z ?? { terms: [] }));
       return Math.max(...heights) !== Math.min(...heights);
     });
-    if (!side) throw new Error('у коробки должна быть боковая грань');
+    if (!side) throw new Error('the box must have a lateral face');
 
     const body = only(figure, {
       kind: 'cylinder',

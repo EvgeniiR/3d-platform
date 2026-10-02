@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 #
-# Восстановление из бэкапа. Два режима, и это не одно и то же:
+# Restoring from a backup. Two modes, and they are not the same thing:
 #
-#   ./restore.sh <файл.dump.gpg>            — учение: поднять копию в отдельную базу
-#   ./restore.sh <файл.dump.gpg> --to-prod  — настоящее восстановление, боевая база
+#   ./restore.sh <file.dump.gpg>            — drill: bring up a copy in a separate database
+#   ./restore.sh <file.dump.gpg> --to-prod  — the real restore, the production database
 #
-# Учение — то, что делается раз в квартал и после каждого изменения схемы бэкапа.
-# Непроверенный бэкап это не бэкап, а надежда: чаще всего ломается не создание копии,
-# а её чтение, и узнавать об этом в день аварии поздно.
+# The drill is done once a quarter and after every change to the backup scheme.
+# An unverified backup is not a backup but a hope: what most often breaks is not the creation
+# of the copy but reading it back, and finding that out on the day of the outage is too late.
 
 set -euo pipefail
 
 DIR=${DIR:-/opt/mathplatform}
-file=${1:?укажите файл бэкапа}
+file=${1:?give the backup file}
 mode=${2:-drill}
 
 cd "$DIR"
@@ -21,7 +21,7 @@ set -a
 . ./.env
 set +a
 
-: "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE не задана в .env — расшифровать нечем}"
+: "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is not set in .env — nothing to decrypt with}"
 
 decrypt() {
   gpg --batch --decrypt --passphrase-fd 3 -o - "$file" 3<<<"$BACKUP_PASSPHRASE"
@@ -29,39 +29,39 @@ decrypt() {
 
 if [[ "$mode" == '--to-prod' ]]; then
   cat <<'WARN'
-ВНИМАНИЕ. Боевая база будет заменена содержимым бэкапа. Всё, что записано после
-снятия этой копии, исчезнет. Публикации неотзываемы: ссылки, выданные после снимка,
-перестанут открываться навсегда.
+WARNING. The production database will be replaced with the contents of the backup.
+Everything written after this copy was taken will disappear. Publications are irrevocable:
+links issued after the snapshot will stop opening for good.
 
-Наберите ровно: восстановить
+Type exactly: restore
 WARN
   read -r answer
-  [[ "$answer" == 'восстановить' ]] || { echo 'Отменено.'; exit 1; }
+  [[ "$answer" == 'restore' ]] || { echo 'Cancelled.'; exit 1; }
 
-  # Сервер останавливаем: восстановление в базу, с которой работают, даёт частично
-  # применённый дамп — худший из возможных исходов.
+  # We stop the server: restoring into a database that is in use yields a partially applied
+  # dump — the worst possible outcome.
   docker compose stop api
   decrypt | docker compose exec -T postgres pg_restore -U platform -d platform --clean --if-exists
   docker compose start api
-  echo 'Боевая база восстановлена, сервер поднят.'
+  echo 'The production database is restored, the server is up.'
   exit 0
 fi
 
-# Учение: отдельная база рядом, боевая не затрагивается ничем.
+# Drill: a separate database alongside; the production one is not touched in any way.
 drill=platform_restore_drill
 docker compose exec -T postgres psql -U platform -d postgres \
   -c "DROP DATABASE IF EXISTS $drill" -c "CREATE DATABASE $drill OWNER platform" >/dev/null
 decrypt | docker compose exec -T postgres pg_restore -U platform -d "$drill"
 
-echo '--- что восстановилось:'
+echo '--- what was restored:'
 docker compose exec -T postgres psql -U platform -d "$drill" -c '\dt'
 docker compose exec -T postgres psql -U platform -d "$drill" -t -c \
-  "select 'пользователей: ' || count(*) from users"
+  "select 'users: ' || count(*) from users"
 docker compose exec -T postgres psql -U platform -d "$drill" -t -c \
-  "select 'публикаций: ' || count(*) from shares"
+  "select 'publications: ' || count(*) from shares"
 
 cat <<EOF
 
-Учение прошло. База $drill живёт рядом с боевой; удалить её:
+The drill is done. The database $drill lives next to the production one; to remove it:
   docker compose exec -T postgres psql -U platform -d postgres -c 'DROP DATABASE $drill'
 EOF

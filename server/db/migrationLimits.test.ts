@@ -11,13 +11,13 @@ import {
 } from '../../src/app/cloudLimits';
 
 /**
- * Литералы в `CHECK` первой миграции повторяют `src/app/cloudLimits.ts`. Кодогенерацию SQL
- * не заводим — вместо неё этот тест: он читает файл миграции и сверяет числа с
- * константами.
+ * The literals in the first migration's `CHECK` repeat `src/app/cloudLimits.ts`. We do not
+ * introduce SQL code generation — this test stands in for it: it reads the migration file and
+ * compares the numbers with the constants.
  *
- * Регулярки сверяются не текстом, а поведением: SQL и клиент договариваются о множестве
- * допустимых идентификаторов, а не о написании выражения. Совпадение по буквам ничего бы
- * не доказало про POSIX-диалект PostgreSQL, а совпадение решений — доказывает.
+ * The regular expressions are compared not by text but by behavior: SQL and the client agree
+ * on the set of admissible identifiers, not on the spelling of the expression. A match by
+ * letters would prove nothing about PostgreSQL's POSIX dialect, while a match of decisions does.
  */
 const migration = await readFile(new URL('./migrations/0001_initial.sql', import.meta.url), 'utf8');
 
@@ -34,7 +34,7 @@ function single(pattern: RegExp): string {
 }
 
 describe('0001_initial.sql', () => {
-  it('повторяет байтовые пределы названия и отметок времени', () => {
+  it('repeats the byte limits of the title and the timestamps', () => {
     for (const limit of literals(/octet_length\(title\) <= (\d+)/g)) {
       expect(limit).toBe(CLOUD_TITLE_MAX_BYTES);
     }
@@ -43,46 +43,46 @@ describe('0001_initial.sql', () => {
     }
   });
 
-  it('повторяет верхнюю границу ревизии', () => {
+  it('repeats the upper bound of the revision', () => {
     for (const limit of literals(/revision between 1 and (\d+)/g)) {
       expect(limit).toBe(CLOUD_REVISION_MAX);
     }
   });
 
-  it('повторяет байтовый предел payload', () => {
+  it('repeats the byte limit of the payload', () => {
     for (const limit of literals(/octet_length\(payload\) <= (\d+)/g)) {
       expect(limit).toBe(CLOUD_PAYLOAD_MAX_BYTES);
     }
   });
 
-  it('принимает и отвергает те же documentId, что и клиентская проверка', () => {
+  it('accepts and rejects the same documentIds as the client check', () => {
     const sql = new RegExp(single(/document_id ~ '([^']+)'/g));
     for (const candidate of IDENTIFIER_CORPUS) {
       expect([candidate, sql.test(candidate)]).toEqual([candidate, accepts(checkedCloudDocumentId, candidate)]);
     }
   });
 
-  it('принимает и отвергает те же shareId, что и клиентская проверка', () => {
+  it('accepts and rejects the same shareIds as the client check', () => {
     const sql = new RegExp(single(/share_id ~ '([^']+)'/g));
     for (const candidate of IDENTIFIER_CORPUS) {
       expect([candidate, sql.test(candidate)]).toEqual([candidate, accepts(checkedCloudShareId, candidate)]);
     }
   });
 
-  it('не перечисляет допустимые значения source', () => {
-    // Колонка денормализована ради списка, авторитет у payload. `CHECK` со списком
-    // превратил бы расширение `DocumentSource` в отказ записи во время выката.
+  it('does not enumerate the permitted values of source', () => {
+    // The column is denormalized for the list, the authority is the payload. A `CHECK` with a
+    // list would turn extending `DocumentSource` into a write refusal during a rollout.
     expect(migration).not.toMatch(/check\s*\(\s*source\s+in/i);
   });
 
-  it('не заводит у публикации отметки отзыва', () => {
-    // Публикация неотзываема: отзывать нечего, поэтому и колонки для этого нет.
+  it('does not create revocation marks on a publication', () => {
+    // A publication is irrevocable: there is nothing to revoke, so there is no column for it.
     const shares = migration.slice(migration.indexOf('create table shares'));
     expect(shares).not.toMatch(/revoked|deleted_at/);
   });
 });
 
-/** Идентификаторы обоих форматов вперемешку: важно совпадение решений, а не сами решения. */
+/** Identifiers of both formats mixed together: what matters is the match of decisions, not the decisions themselves. */
 const IDENTIFIER_CORPUS = [
   'a',
   'A9_-',

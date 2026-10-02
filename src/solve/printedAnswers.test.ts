@@ -126,7 +126,7 @@ function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit:
       if (len(n) < 1e-9 || Math.abs(slope) < 1e-9 * len(n) * len(u)) return null;
       const t = dot(n, sub(p.plane[0], p.from[0])) / slope;
       if (kind === 'segment-plane-length') return { value: Math.abs(t) * len(u), unit: 'num' };
-      // «Делит» needs the point strictly inside; anywhere else the platform refuses.
+      // “Divides” needs the point strictly inside; anywhere else the platform refuses.
       return t > 1e-9 && t < 1 - 1e-9 ? { value: t / (1 - t), unit: 'num' } : null;
     }
     case 'triangle-area':

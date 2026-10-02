@@ -1,31 +1,32 @@
 /**
- * Общее для двух плоских чертежей — развёртки и выносного чертежа.
+ * What the two flat drawings — the net and the detached drawing — share.
  *
- * Оформление отрезка задаётся один раз в модели, а показать его должны оба чертежа
- * одинаково: красный жирный вектор остаётся красным жирным вектором везде. Чтобы
- * не расходиться, рисуются они одним кодом.
+ * A segment's styling is set once in the model, and both drawings must show it the same
+ * way: a red bold vector stays a red bold vector everywhere. To keep them from drifting
+ * apart, they are drawn by one piece of code.
  */
 
 import type { ReactNode } from 'react';
 import type { Pt2 } from '../geometry/vec';
 import { cssColor } from '../scene/palette';
 
-/** Оформление отрезка, уже разобранное: цвет — готовая строка CSS. */
+/** A segment's styling, already parsed: the colour is a ready CSS string. */
 export interface FlatStyle {
   color: string;
   bold?: boolean;
   arrow?: boolean;
   /**
-   * Ребро многогранника, а не проведённое построение.
+   * A polyhedron edge, not a construction drawn over it.
    *
-   * Нужно ровно одному правилу: линия вектора не доходит до конца, освобождая место
-   * острию, а у ребра конец — это вершина, где сходятся другие рёбра, и укороченная
-   * линия оставила бы в каркасе дыру. Ребро рисуется целиком, остриё ставится в вершину.
+   * Needed by exactly one rule: a vector's line stops short of its end to leave room for the
+   * arrowhead, but an edge's end is a vertex where other edges meet, and a shortened line
+   * would leave a hole in the frame. An edge is drawn whole and the arrowhead is set at the
+   * vertex.
    */
   edge?: boolean;
 }
 
-/** Экранная геометрия для выбора объектов на SVG-чертежах. */
+/** Screen geometry for picking objects on the SVG drawings. */
 export function svgScreenPoint(svg: SVGSVGElement, at: Pt2): Pt2 | null {
   const matrix = svg.getScreenCTM();
   if (!matrix) return null;
@@ -43,9 +44,9 @@ export function screenSegmentDistance(point: Pt2, from: Pt2, to: Pt2): number {
 }
 
 /**
- * Оформление построений фигуры. Ключ — идентификатор объекта в модели, и окружности
- * стоят в том же справочнике, что отрезки: оба чертежа спрашивают об оформлении
- * одинаково, а красная жирная линия остаётся красной жирной везде.
+ * The styling of the figure's constructions. The key is the object's identifier in the model,
+ * and circles sit in the same lookup as segments: both drawings ask for the styling the same
+ * way, and a red bold line stays a red bold line everywhere.
  */
 export function flatStyles(
   segments: readonly { id: string; kind?: 'edge' | 'drawn'; color: number; bold?: boolean; arrow?: boolean }[],
@@ -69,15 +70,15 @@ export function flatStyles(
 }
 
 /**
- * Отрезок на поверхности показывается по кускам — по одному на грань, — и его
- * идентификатор получает пометку грани. Оформление берётся по исходному отрезку.
+ * A segment on the surface is shown in pieces — one per face — and its identifier gets a
+ * face mark. The styling is taken from the original segment.
  */
 export function baseSegmentId(id: string): string {
   const at = id.indexOf('@');
   return at < 0 ? id : id.slice(0, at);
 }
 
-/** Треугольник стрелки на конце `b`. Точки уже в координатах SVG. */
+/** The arrowhead triangle at the end `b`. The points are already in SVG coordinates. */
 function arrowPoints(a: Pt2, b: Pt2, size: number): string {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -110,8 +111,8 @@ export function flatBoldClass(bold: boolean | undefined): string {
 }
 
 /**
- * Отрезок чертежа со своим оформлением. У вектора линия не доходит до конца:
- * иначе она торчала бы из стрелки остриём наружу.
+ * A drawing segment with its own styling. A vector's line stops short of its end:
+ * otherwise it would stick out of the arrowhead's tip.
  */
 export function FlatSegment({
   className,
@@ -124,7 +125,7 @@ export function FlatSegment({
   a: Pt2;
   b: Pt2;
   style: FlatStyle | undefined;
-  /** Длина стрелки в единицах чертежа. */
+  /** The arrowhead length in drawing units. */
   head: number;
 }): ReactNode {
   const color = style?.color;

@@ -1,4 +1,5 @@
-/** Сцена: точки, отрезки, грани. Здесь же — вычисление координат производных точек. */
+import { tr } from '../i18n/messages';
+/** Scene: points, segments, faces. Also computes the coordinates of derived points. */
 
 import { displayName, radToPlain } from '../math/format';
 import { cosDeg, ExprError, parseExact, tryParseExact } from '../math/parse';
@@ -20,21 +21,21 @@ import { formatPlane, planeRefKey, readPlaneRef, resolvePlaneDef, samePlaneRef, 
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, ScenePolyhedron, SceneSection, Segment } from './types';
 
 /**
- * Идентификаторы точек читаемы и выводятся из имени: точка A получает id `A`,
- * вершина B₁ — `B1`, вспомогательная M — `M`.
+ * Point ids are readable and derived from the name: point A gets id `A`, vertex B₁ gets
+ * `B1`, an auxiliary point M gets `M`.
  *
- * Так документ можно написать и прочитать руками: `slots: { l1: ["A","C1"] }` вместо
- * таблицы соответствий непрозрачных ключей. Прежний сквозной счётчик сеанса этого не
- * умел и вдобавок сталкивался: после открытия документа, где точек больше, чем успел
- * выдать счётчик, следующая точка получала уже занятый id.
+ * This way a document can be written and read by hand: `slots: { l1: ["A","C1"] }` instead
+ * of a table of opaque keys. The former session-wide counter could not do that, and it also
+ * collided: after opening a document with more points than the counter had handed out, the
+ * next point received an id that was already taken.
  *
- * Id остаётся у точки навсегда: переименование меняет имя, но не id — иначе всё, что
- * на точку ссылается, пришлось бы переписывать. Поэтому id — это «имя при рождении»,
- * а не текущее имя, и полагаться на их совпадение нельзя.
+ * A point keeps its id for good: renaming changes the name but not the id, otherwise
+ * everything that refers to the point would have to be rewritten. So the id is the "name at
+ * birth", not the current name, and the two must not be assumed to coincide.
  *
- * Освободившийся id может быть выдан заново: удалили M, создали новую M — id тот же.
- * Ссылки на удалённую точку к этому моменту либо удалены вместе с ней, либо уже
- * помечены сломанными, и попадание в одноимённую новую точку — то, чего человек и ждёт.
+ * A freed id may be issued again: delete M, create a new M — the id is the same. References
+ * to the deleted point have by then either been removed with it or already marked broken,
+ * and landing on the new point of the same name is what the person expects.
  */
 const ID_ALLOWED = /[^\p{L}\p{N}_.-]/gu;
 
@@ -43,7 +44,7 @@ export function idFromName(name: string): string {
   return cleaned === '' ? 'p' : cleaned;
 }
 
-/** Свободный id на основе имени: занятое имя получает суффикс `_2`, `_3`, … */
+/** A free id based on the name: a taken name gets the suffix `_2`, `_3`, … */
 export function allocateId(name: string, used: ReadonlySet<string>): string {
   const root = idFromName(name);
   if (!used.has(root)) return root;
@@ -58,18 +59,19 @@ export function pointIdSet(scene: Scene): Set<string> {
 }
 
 /**
- * Id отрезка выводится из концов, а не хранится отдельно: отрезок между двумя точками
- * в сцене ровно один (`withSegment` не заводит второй), поэтому пара концов и есть его
- * имя. Порядок концов не важен — «обратить вектор» меняет направление, но не отрезок.
+ * A segment's id is derived from its ends rather than stored separately: the scene holds
+ * exactly one segment between two points (`withSegment` does not create a second), so the
+ * pair of ends is its name. The order of the ends does not matter — "reverse the vector"
+ * changes the direction, not the segment.
  */
 export function segmentId(a: string, b: string): string {
   return `s:${canonicalEdgeKey(a, b)}`;
 }
 
 /**
- * Id окружности выводится из того, что она такое: какая из двух и по какой грани.
- * Одна грань несёт не больше одной вписанной и одной описанной, поэтому вторая такая
- * же — это та же самая, а порядок обхода вершин на её имя не влияет.
+ * A circle's id is derived from what it is: which of the two, and on which face. A face
+ * carries at most one inscribed and one circumscribed circle, so a second one like it is
+ * the same circle, and the order in which the vertices are traversed does not affect its name.
  */
 export function circleId(kind: SceneCircle['kind'], refs: readonly string[]): string {
   const mark = kind === 'face-incircle' ? 'in' : 'out';
@@ -94,13 +96,13 @@ export function updateCircle(scene: Scene, id: string, patch: Partial<SceneCircl
   return { ...scene, circles: scene.circles.map((circle) => (circle.id === id ? { ...circle, ...patch } : circle)) };
 }
 
-/** Читаемое описание окружности — «вписанная окружность грани ABCD». */
+/** A readable description of a circle — "the inscribed circle of face ABCD". */
 export function describeCircle(
   scene: Scene,
   circle: Pick<SceneCircle, 'kind' | 'refs'>,
 ): string {
   const face = faceName(scene, circle.refs);
-  return `${circle.kind === 'face-incircle' ? 'вписанная' : 'описанная'} окружность грани ${face}`;
+  return tr("{{0}} окружность грани {{1}}", [circle.kind === 'face-incircle' ? tr("вписанная") : tr("описанная"), face]);
 }
 
 /**
@@ -108,7 +110,7 @@ export function describeCircle(
  * section is named the same way — identity forgets the order, the words keep it.
  */
 export function describePolyhedron(scene: Scene, polyhedron: Pick<ScenePolyhedron, 'refs'>): string {
-  return `многогранник ${polyhedron.refs.map((ref) => pointName(scene, ref)).join('')}`;
+  return tr("многогранник {{0}}", [polyhedron.refs.map((ref) => pointName(scene, ref)).join('')]);
 }
 
 /**
@@ -180,11 +182,12 @@ export function sectionOnPlane(
 }
 
 /**
- * Годится ли эта плоскость в определение сечения — до всякой геометрии.
+ * Whether this plane is fit to define a section — before any geometry.
  *
  * Structurally whole (`readPlaneRef`: three different points, or a well-formed parallel
- * construction) and made of points the scene holds. «Лежат на одной прямой», «прямая лежит
- * в плоскости» — это уже про координаты, и отвечает на это `resolveSections`.
+ * construction) and made of points the scene holds. «Лежат на одной прямой» (collinear),
+ * «прямая лежит в плоскости» (a line lies in the plane) concern coordinates, and
+ * `resolveSections` answers those.
  */
 export function validSectionPlaneRef(scene: Scene, plane: SectionPlaneInput): boolean {
   const ref = asPlaneRef(plane);
@@ -260,14 +263,14 @@ export function sectionPlaneName(scene: Scene, section: Pick<SceneSection, 'plan
 }
 
 /**
- * Читаемое описание сечения — «сечение MNK», «сечение цилиндра MNK», «сечение через K и L ∥ SC».
+ * A readable description of a section — «сечение MNK», «сечение цилиндра MNK», «сечение через K и L ∥ SC».
  *
- * Буквы идут в том порядке, в каком учитель назвал точки: плоскость от порядка не
- * зависит, а произносимое имя — зависит, и класс слышит ровно то, что было сказано.
+ * The letters go in the order in which the teacher named the points: the plane does not
+ * depend on the order, but the spoken name does, and the class hears exactly what was said.
  *
- * Тело называется, когда сечение его рассекает: одна плоскость через призму и через
- * вписанный в неё цилиндр — два объекта, и в списке они обязаны различаться. Без тела —
- * многогранник, и добавлять «многогранника» некуда: он в сцене один.
+ * The body is named when the section cuts it: one plane through a prism and through the
+ * cylinder inscribed in it is two objects, and in the list they must differ. Without a body
+ * it is the polyhedron, and there is nowhere to add "of the polyhedron": there is one in the scene.
  */
 export function describeSection(
   scene: Scene,
@@ -284,7 +287,7 @@ export function describeSection(
     ? null
     : scene.bodies.find((candidate) => candidate.id === section.target);
   const of = body ? `${bodyWordOf(body.kind)} ` : '';
-  const head = grammaticalCase === 'dative' ? 'сечению' : 'сечение';
+  const head = grammaticalCase === 'dative' ? tr("сечению") : tr("сечение");
   // A moved plane no longer passes through the points it was given by, and «сечение MNK» or
   // «сечение через K и L ∥ SC» would assert that it does (D-013). The definition still says
   // which plane it stays parallel to — that is the object's identity (D-039) — and the sign
@@ -302,10 +305,10 @@ export function describeSection(
 }
 
 /**
- * Id круглого тела выводится из его определения целиком, а не из одних опорных точек:
- * вписанный и описанный цилиндры призмы стоят на одной оси и различаются только
- * радиусом. Поэтому радиус входит в имя, и повторное построение того же тела —
- * это то же тело, а не второе такое же.
+ * A round body's id is derived from its whole definition, not from the supporting points
+ * alone: the inscribed and circumscribed cylinders of a prism stand on one axis and differ
+ * only in radius. So the radius is part of the name, and building the same body again
+ * is the same body, not a second identical one.
  */
 export function bodyDefinitionKey(body: NewBody): string {
   const anchors = body.kind === 'sphere'
@@ -375,55 +378,58 @@ export function updateBody(scene: Scene, id: string, patch: Partial<SceneBody>):
 }
 
 const BODY_WORD: Record<SceneBody['kind'], string> = {
-  cylinder: 'цилиндр',
-  cone: 'конус',
-  sphere: 'шар',
+  cylinder: tr("цилиндр"),
+  cone: tr("конус"),
+  sphere: tr("шар"),
 };
 
 
-/** Читаемое описание тела — «конус с вершиной S и основанием в O, радиус r ABCD». */
+/** A readable description of a body — «конус с вершиной S и основанием в O, радиус r ABCD». */
 export function describeBody(scene: Scene, body: SceneBody): string {
   const name = (id: string) => pointName(scene, id);
   const radius = describeRadius(scene, body.radius);
-  if (body.kind === 'sphere') return `шар с центром ${name(body.center)}, радиус ${radius}`;
+  if (body.kind === 'sphere') return tr("шар с центром {{0}}, радиус {{1}}", [name(body.center), radius]);
   if (body.kind === 'cylinder') {
-    return `цилиндр с основаниями ${name(body.base)} и ${name(body.top)}, радиус ${radius}`;
+    return tr("цилиндр с основаниями {{0}} и {{1}}, радиус {{2}}", [name(body.base), name(body.top), radius]);
   }
-  return `конус с вершиной ${name(body.apex)} и основанием ${name(body.base)}, радиус ${radius}`;
+  return tr("конус с вершиной {{0}} и основанием {{1}}, радиус {{2}}", [name(body.apex), name(body.base), radius]);
 }
 
 /**
- * Короткое имя тела в родительном падеже — для описаний, где тело стоит внутри фразы.
+ * A short name of the body in the genitive case — for descriptions where the body stands
+ * inside a phrase.
  *
- * Полное описание — именительный падеж и назначение у него другое: это подпись объекта в
- * списке. Подставленное в предложение, оно давало «на окружности нижнего основания
- * цилиндр с основаниями O и O1, радиус 2», то есть текст, который никто не прочтёт вслух.
+ * The full description is in the nominative and serves another purpose: it is the label of
+ * an object in the list. Substituted into a sentence, it gave "on the circle of the lower
+ * base цилиндр с основаниями O и O1, радиус 2", a text nobody would read aloud.
  */
 export function bodyNameGenitive(scene: Scene, body: SceneBody): string {
   const name = (id: string) => pointName(scene, id);
-  if (body.kind === 'sphere') return `шара с центром ${name(body.center)}`;
-  if (body.kind === 'cylinder') return `цилиндра ${name(body.base)}${name(body.top)}`;
-  return `конуса ${name(body.apex)}${name(body.base)}`;
+  if (body.kind === 'sphere') return tr("шара с центром {{0}}", [name(body.center)]);
+  if (body.kind === 'cylinder') return tr("цилиндра {{0}}{{1}}", [name(body.base), name(body.top)]);
+  return tr("конуса {{0}}{{1}}", [name(body.apex), name(body.base)]);
 }
 
 /**
- * Точки, на которых держится тело: центры оснований, вершина конуса, центр шара.
+ * The points the body rests on: the centres of the bases, the apex of a cone, the centre of
+ * a sphere.
  *
- * Нужны в обе стороны. Инспектор тела проводит по ним ось, а инспектор точки говорит,
- * какое тело на ней держится: центр шара стоит ровно посередине его очерка, и щелчок по
- * шару — самый естественный — достаётся точке, а не телу. Без обратной ссылки инспектор
- * тела оказывался недостижим оттуда, куда человек нажал.
+ * They are needed in both directions. The body inspector draws the axis through them, and
+ * the point inspector says which body rests on it: the centre of a sphere stands exactly in
+ * the middle of its outline, and a click on the sphere — the most natural one — goes to the
+ * point, not the body. Without the back reference the body inspector was unreachable from
+ * where the person pressed.
  */
 export function bodyAnchorIds(body: SceneBody | NewBody): string[] {
   if (body.kind === 'sphere') return [body.center];
   return body.kind === 'cylinder' ? [body.base, body.top] : [body.base, body.apex];
 }
 
-/** Тот же список в родительном падеже: «толщина цилиндра», «поверхность шара». */
+/** The same list in the genitive case: «толщина цилиндра», «поверхность шара». */
 const BODY_WORD_OF: Record<SceneBody['kind'], string> = {
-  cylinder: 'цилиндра',
-  cone: 'конуса',
-  sphere: 'шара',
+  cylinder: tr("цилиндра"),
+  cone: tr("конуса"),
+  sphere: tr("шара"),
 };
 
 export function bodyWord(kind: SceneBody['kind']): string {
@@ -442,9 +448,9 @@ function describeRadius(scene: Scene, radius: BodyRadius): string {
     case 'to-point':
       return `${pointName(scene, radius.from)}${pointName(scene, radius.to)}`;
     case 'face-incircle':
-      return `вписанной окружности грани ${face(radius.refs)}`;
+      return tr("вписанной окружности грани {{0}}", [face(radius.refs)]);
     default:
-      return `описанной окружности грани ${face(radius.refs)}`;
+      return tr("описанной окружности грани {{0}}", [face(radius.refs)]);
   }
 }
 
@@ -462,7 +468,7 @@ export function isSceneEmpty(scene: Scene): boolean {
   return scene.points.length === 0 && scene.bodies.length === 0 && scene.circles.length === 0;
 }
 
-/** Имена для вспомогательных точек: сначала обычные M, N, K…, потом с индексами. */
+/** Names for auxiliary points: first the plain M, N, K…, then with indices. */
 const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
 
 export function suggestAuxName(scene: Scene): string {
@@ -501,21 +507,21 @@ export function suggestVertexName(scene: Scene): string {
 }
 
 /**
- * Название пустое, пока его не ввёл человек.
+ * The title is empty until a person enters one.
  *
- * Автоматическое название — это подпись, а не данные: положить в документ строку
- * «Куб» значило бы навсегда прибить сцену к русскому языку. В документе остаётся
- * `template.id`, а видимое название собирает `sceneDisplayTitle` при выводе.
+ * An automatic title is a label, not data: putting the string «Куб» into the document would
+ * nail the scene to the Russian language for good. The document keeps `template.id`, and
+ * `sceneDisplayTitle` assembles the visible title at display time.
  */
 export function emptyScene(title = ''): Scene {
   return { title, template: null, points: [], segments: [], circles: [], polyhedra: [], sections: [], bodies: [], edgeStyles: [], faceStyles: [], sketch: emptySketch() };
 }
 
-/** Что показать вместо названия, пока учитель его не ввёл. */
+/** What to show instead of the title until the teacher enters one. */
 export function sceneDisplayTitle(scene: Scene): string {
   if (scene.title.trim() !== '') return scene.title;
   const template = scene.template ? getTemplate(scene.template.id) : undefined;
-  return template?.title ?? 'Своя фигура';
+  return template?.title ?? tr("Своя фигура");
 }
 
 export function canonicalEdgeKey(a: string, b: string): string {
@@ -533,13 +539,13 @@ export function canonicalFaceKey(ids: readonly string[]): string {
   return [...ids].sort().join('|');
 }
 
-/** Построение сцены по шаблону: координаты сразу приводятся к точной текстовой записи. */
+/** Building a scene from a template: the coordinates are immediately reduced to exact text form. */
 export function sceneFromTemplate(
   templateId: string,
   params: Record<string, string>,
 ): { ok: true; scene: Scene } | { ok: false; error: string } {
   const template = getTemplate(templateId);
-  if (!template) return { ok: false, error: `Неизвестный шаблон «${templateId}»` };
+  if (!template) return { ok: false, error: tr("Неизвестный шаблон «{{0}}»", [templateId]) };
 
   const context: BuildContext = {
     value: (key) => {
@@ -548,7 +554,7 @@ export function sceneFromTemplate(
       try {
         return parseExact(raw);
       } catch (error) {
-        throw new ExprError(`${label}: ${error instanceof Error ? error.message : 'ошибка'}`);
+        throw new ExprError(`${label}: ${error instanceof Error ? error.message : tr("ошибка")}`);
       }
     },
     choice: (key) => params[key] ?? (template.params.find((p) => p.key === key)?.default ?? ''),
@@ -558,7 +564,7 @@ export function sceneFromTemplate(
   try {
     built = template.build(context);
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Не удалось построить фигуру' };
+    return { ok: false, error: error instanceof Error ? error.message : tr("Не удалось построить фигуру") };
   }
 
   const used = new Set<string>();
@@ -580,7 +586,7 @@ export function sceneFromTemplate(
     };
   });
 
-  // Заготовка называет точки тела именами; идентификаторы им раздали только что.
+  // The template names the body's points; ids have just been handed out to them.
   const bodies = (built.bodies ?? []).map((body, index) => {
     const named = mapBodyRefs(body, (ref) => byName.get(ref) ?? ref);
     return { ...named, id: `body-${index + 1}` } as SceneBody;
@@ -588,39 +594,39 @@ export function sceneFromTemplate(
 
   return {
     ok: true,
-    // Название остаётся пустым: подпись «Куб» соберёт `sceneDisplayTitle` при выводе.
+    // The title stays empty: the label «Куб» is assembled by `sceneDisplayTitle` at display time.
     scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], polyhedra: [], sections: [], bodies, edgeStyles: [], faceStyles: [], sketch: emptySketch() },
   };
 }
 
 export interface Rebuilt {
   scene: Scene;
-  /** Сколько пришлось выбросить — об этом говорится в сообщении. */
+  /** How many had to be dropped — the message reports it. */
   dropped: { points: number; segments: number };
   /**
-   * Осталась ли фигура той же самой — то есть переехали ли вершины со своими
-   * идентификаторами. Если нет, это другая фигура, и всё, что ссылалось на точки
-   * (условие задачи, поля), относится уже не к ней.
+   * Whether the figure is still the same one — that is, whether the vertices moved along
+   * with their identifiers. If not, it is another figure, and everything that referred to
+   * the points (the task statement, the fields) no longer belongs to it.
    *
-   * Признак нужен явно: с тех пор как id выводится из имени, вершина «A» новой
-   * заготовки случайно совпадает с «A» прежней, и по одному лишь совпадению
-   * идентификаторов отличить переезд от подмены больше нельзя.
+   * The flag has to be explicit: since the id is derived from the name, vertex "A" of the
+   * new template coincides with "A" of the old one by chance, and the coincidence of
+   * identifiers alone can no longer tell a move from a substitution.
    */
   keptIdentity: boolean;
 }
 
 /**
- * Пересборка фигуры по заготовке с сохранением работы.
+ * Rebuilding the figure from a template while keeping the work.
  *
- * Дополнительная точка задана не координатами, а относительно вершин: «середина AB»,
- * «на грани ABCD», «пересечение AB и CD». Поэтому достаточно сохранить вершинам их
- * идентификаторы — и всё, что на них держится, переедет само, а новые координаты
- * посчитает resolveScene. Раньше пересборка раздавала вершинам новые идентификаторы,
- * и вместе со связью пропадала вся работа поверх фигуры.
+ * An extra point is given not by coordinates but relative to the vertices: "midpoint of AB",
+ * "on face ABCD", "intersection of AB and CD". So it suffices to keep the identifiers of the
+ * vertices — and everything that rests on them moves by itself, while resolveScene computes
+ * the new coordinates. Previously the rebuild handed the vertices new identifiers, and with
+ * the link all the work over the figure was lost.
  *
- * Вершины сопоставляются по порядку и только если заготовка та же и число вершин
- * совпало. Другая заготовка или другое число сторон основания — это уже другая фигура,
- * и работа начинается с чистого листа.
+ * Vertices are matched by order, and only if the template is the same and the number of
+ * vertices agrees. Another template or another number of base sides is another figure,
+ * and the work starts from a clean sheet.
  */
 export function rebuildFromTemplate(
   scene: Scene,
@@ -736,7 +742,7 @@ export function rebuildFromTemplate(
     rebuilt: {
       scene: {
         ...fresh,
-        // Название сцены учитель мог поправить под свою задачу — это тоже работа.
+        // The teacher may have edited the scene title for their own task — that is work too.
         title: scene.title,
         points: [...anchors, ...extras],
         segments: drawn,
@@ -761,14 +767,14 @@ export function rebuildFromTemplate(
 }
 
 /**
- * Одна часть отношения деления отрезка: точное число, не радикал, и не отрицательное.
- * Общая для резолвера точки и для проверки формы до создания точки — правило должно
- * быть ровно одно, а не сверяться по памяти в двух местах.
+ * One part of a segment-division ratio: an exact number, not a radical, and not negative.
+ * Shared by the point resolver and by the form check before a point is created — there must
+ * be exactly one rule, not two places to be reconciled from memory.
  */
 export function parseRatioPart(text: string): { ok: true; value: Rat } | { ok: false; error: string } {
   const parsed = parseRationalPart(text);
   if (!parsed.ok) return parsed;
-  if (ratSign(parsed.value) < 0) return { ok: false, error: 'Часть отношения не может быть отрицательной' };
+  if (ratSign(parsed.value) < 0) return { ok: false, error: tr("Часть отношения не может быть отрицательной") };
   return parsed;
 }
 
@@ -778,7 +784,7 @@ export function parseRationalPart(text: string): { ok: true; value: Rat } | { ok
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const terms = parsed.value.terms;
   const asRat = terms.length === 0 ? rat(0n) : terms.length === 1 && terms[0].r === 1n ? terms[0].c : null;
-  if (!asRat) return { ok: false, error: 'Значение должно быть рациональным числом' };
+  if (!asRat) return { ok: false, error: tr("Значение должно быть рациональным числом") };
   return { ok: true, value: asRat };
 }
 
@@ -824,7 +830,7 @@ export function parseAnglePart(text: string): { ok: true; value: Rat } | { ok: f
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : 'Угол должен быть кратен 15°',
+      error: error instanceof Error ? error.message : tr("Угол должен быть кратен 15°"),
     };
   }
 }
@@ -843,12 +849,12 @@ export function definitionPlaneRef(def: { refs: readonly string[]; form?: PlaneF
  */
 function definitionPlane(def: { refs: readonly string[]; form?: PlaneForm }): PlaneDef | string {
   if (def.form === undefined) {
-    return def.refs.length < 3 ? 'Для плоскости нужны три точки' : { form: 'points', points: def.refs };
+    return def.refs.length < 3 ? tr("Для плоскости нужны три точки") : { form: 'points', points: def.refs };
   }
   return readPlaneRef(definitionPlaneRef(def));
 }
 
-/** Вычисление координат всех точек с учётом зависимостей (середина середины и т. п.). */
+/** Computing the coordinates of all points with their dependencies (a midpoint of a midpoint, etc.). */
 export function resolveScene(scene: Scene): ResolvedScene {
   const byId = new Map<string, ScenePoint>();
   for (const p of scene.points) byId.set(p.id, p);
@@ -862,12 +868,12 @@ export function resolveScene(scene: Scene): ResolvedScene {
     const cached = cache.get(id);
     if (cached) return cached;
     if (visiting.has(id)) {
-      const result = { position: null, error: 'Циклическая зависимость точек' };
+      const result = { position: null, error: tr("Циклическая зависимость точек") };
       cache.set(id, result);
       return result;
     }
     const point = byId.get(id);
-    if (!point) return { position: null, error: 'Точка не найдена' };
+    if (!point) return { position: null, error: tr("Точка не найдена") };
 
     visiting.add(id);
     const result = computePoint(point.def);
@@ -877,9 +883,9 @@ export function resolveScene(scene: Scene): ResolvedScene {
   }
 
   function dependency(refId: string): { position: V3 } | { error: string } {
-    if (!byId.has(refId)) return { error: 'ссылка на удалённую точку' };
+    if (!byId.has(refId)) return { error: tr("ссылка на удалённую точку") };
     const r = resolve(refId);
-    if (!r.position) return { error: `точка ${nameOf(refId)} задана неверно` };
+    if (!r.position) return { error: tr("точка {{0}} задана неверно", [nameOf(refId)]) };
     return { position: r.position };
   }
 
@@ -894,7 +900,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
    */
   function movedPlane(plane: Plane, shift: string): Plane | string {
     const share = planeShare(shift);
-    if (share === null) return 'Перенос плоскости записан неверно';
+    if (share === null) return tr("Перенос плоскости записан неверно");
     const vertices: V3[] = [];
     for (const point of scene.points) {
       if (point.role !== 'vertex') continue;
@@ -903,14 +909,14 @@ export function resolveScene(scene: Scene): ResolvedScene {
       vertices.push(found.position);
     }
     const sweep = planeSweep(plane.normal, vertices);
-    if (!sweep) return 'В сцене нет многогранника, поперёк которого переносится плоскость';
-    return shiftPlane(plane, radFromRat(share), sweep) ?? 'Перенесённая плоскость не выражается точно';
+    if (!sweep) return tr("В сцене нет многогранника, поперёк которого переносится плоскость");
+    return shiftPlane(plane, radFromRat(share), sweep) ?? tr("Перенесённая плоскость не выражается точно");
   }
 
   /** Resolve the supporting solid once for every surface-point definition. */
   function bodyGeometryOf(bodyId: string): BodyGeometry | string {
     const body = scene.bodies.find((item) => item.id === bodyId);
-    if (!body) return 'Тело, на котором стояла точка, удалено';
+    if (!body) return tr("Тело, на котором стояла точка, удалено");
     return resolveBodyGeometry(body, (id) => {
       const result = dependency(id);
       return 'error' in result ? result.error : result.position;
@@ -943,7 +949,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (!m.ok) return { position: null, error: m.error };
           if (!n.ok) return { position: null, error: n.error };
           if (ratSign(m.value) === 0 && ratSign(n.value) === 0) {
-            return { position: null, error: 'Отношение задано неверно' };
+            return { position: null, error: tr("Отношение задано неверно") };
           }
           return { position: vDivide(a.position, b.position, m.value, n.value), error: null };
         }
@@ -959,7 +965,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
             return {
               position: null,
               error: support.supported
-                ? 'Фигура изменилась и теперь имеет другой математический центр'
+                ? tr("Фигура изменилась и теперь имеет другой математический центр")
                 : support.reason,
             };
           }
@@ -972,7 +978,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
             if ('error' in r) return { position: null, error: r.error };
             positions.push(r.position);
           }
-          if (positions.length === 0) return { position: null, error: 'Не выбраны точки' };
+          if (positions.length === 0) return { position: null, error: tr("Не выбраны точки") };
           return { position: vCentroid(positions), error: null };
         }
         case 'face-incenter':
@@ -987,10 +993,10 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (def.kind === 'face-common-circle-center') {
             const inside = faceIncircle(positions);
             const around = faceCircumcircle(positions);
-            if (!inside.ok) return { position: null, error: `Вписанная окружность не построена: ${inside.reason}` };
-            if (!around.ok) return { position: null, error: `Описанная окружность не построена: ${around.reason}` };
+            if (!inside.ok) return { position: null, error: tr("Вписанная окружность не построена: {{0}}", [inside.reason]) };
+            if (!around.ok) return { position: null, error: tr("Описанная окружность не построена: {{0}}", [around.reason]) };
             if (!vEq(inside.circle.center, around.circle.center)) {
-              return { position: null, error: 'Центры вписанной и описанной окружностей грани больше не совпадают' };
+              return { position: null, error: tr("Центры вписанной и описанной окружностей грани больше не совпадают") };
             }
             return { position: inside.circle.center, error: null };
           }
@@ -999,12 +1005,12 @@ export function resolveScene(scene: Scene): ResolvedScene {
           // The reason is the whole point of these definitions: a face without such a
           // circle must say so, not receive a point that merely looks like the answer.
           if (outcome.ok) return { position: outcome.circle.center, error: null };
-          const circle = inscribed ? 'Вписанная' : 'Описанная';
-          return { position: null, error: `${circle} окружность не построена: ${outcome.reason}` };
+          const circle = inscribed ? tr("Вписанная") : tr("Описанная");
+          return { position: null, error: tr("{{0}} окружность не построена: {{1}}", [circle, outcome.reason]) };
         }
         case 'cross-circle': {
           const circle = scene.circles.find((item) => item.id === def.circleId);
-          if (!circle) return { position: null, error: 'Окружность, на которой стояла точка, удалена' };
+          if (!circle) return { position: null, error: tr("Окружность, на которой стояла точка, удалена") };
           const corners: V3[] = [];
           for (const ref of circle.refs) {
             const found = dependency(ref);
@@ -1021,11 +1027,11 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (!outcome.ok) return { position: null, error: outcome.reason };
           const intersection = outcome.intersections.find((item) => item.branch === def.branch);
           return intersection ? { position: intersection.position, error: null }
-            : { position: null, error: def.branch === 'second' ? 'Второй точки пересечения прямой с окружностью нет' : 'Прямая не пересекает окружность' };
+            : { position: null, error: def.branch === 'second' ? tr("Второй точки пересечения прямой с окружностью нет") : tr("Прямая не пересекает окружность") };
         }
         case 'on-circle': {
           const circle = scene.circles.find((item) => item.id === def.circleId);
-          if (!circle) return { position: null, error: 'Окружность, на которой стояла точка, удалена' };
+          if (!circle) return { position: null, error: tr("Окружность, на которой стояла точка, удалена") };
           const corners: V3[] = [];
           for (const ref of circle.refs) {
             const found = dependency(ref);
@@ -1038,9 +1044,9 @@ export function resolveScene(scene: Scene): ResolvedScene {
           return typeof position === 'string' ? { position: null, error: position } : { position, error: null };
         }
         case 'on-face': {
-          if (def.refs.length < 3) return { position: null, error: 'Для точки на грани нужны три вершины' };
-          // Базис — два ребра, выходящие из первой вершины грани; ровно так же
-          // раскладывает щелчок мышью faceParameters в model/onFace.ts.
+          if (def.refs.length < 3) return { position: null, error: tr("Для точки на грани нужны три вершины") };
+          // The basis is the two edges leaving the first vertex of the face; the mouse click
+          // is decomposed in exactly the same way by faceParameters in model/onFace.ts.
           const base: V3[] = [];
           for (const refId of [def.refs[0], def.refs[1], def.refs[def.refs.length - 1]]) {
             const r = dependency(refId);
@@ -1051,7 +1057,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const legA = vSub(p1, p0);
           const legB = vSub(p2, p0);
           if (vIsZero(vCross(legA, legB))) {
-            return { position: null, error: 'Грань вырождена: рёбра базиса лежат на одной прямой' };
+            return { position: null, error: tr("Грань вырождена: рёбра базиса лежат на одной прямой") };
           }
           const u = parseExact(def.u);
           const v = parseExact(def.v);
@@ -1063,7 +1069,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if ('error' in a) return { position: null, error: a.error };
           if ('error' in b) return { position: null, error: b.error };
           const direction = vSub(b.position, a.position);
-          if (vIsZero(direction)) return { position: null, error: 'Концы прямой совпадают' };
+          if (vIsZero(direction)) return { position: null, error: tr("Концы прямой совпадают") };
           const t = parseExact(def.t);
           return { position: vAdd(a.position, vScale(direction, t)), error: null };
         }
@@ -1087,7 +1093,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (typeof first === 'string') return { position: null, error: first };
           const result = crossLines(p1, first, p3, vSub(p4, p3));
           if (!result.ok) {
-            return { position: null, error: `Пересечения нет: ${crossFailureText(result.why)}` };
+            return { position: null, error: tr("Пересечения нет: {{0}}", [crossFailureText(result.why)]) };
           }
           return { position: result.at, error: null };
         }
@@ -1109,7 +1115,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
 
           const result = crossPlane(p1, direction, plane);
           if (!result.ok) {
-            return { position: null, error: `Пересечения нет: ${crossFailureText(result.why)}` };
+            return { position: null, error: tr("Пересечения нет: {{0}}", [crossFailureText(result.why)]) };
           }
           return { position: result.at, error: null };
         }
@@ -1123,8 +1129,8 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
           const plane = resolvedPlane.plane;
           const foot = footOnPlane(from.position, plane);
-          if (!foot) return { position: null, error: 'Точное значение проекции не выражается' };
-          // Симметрия — та же проекция, продолженная на столько же за плоскость.
+          if (!foot) return { position: null, error: tr("Точное значение проекции не выражается") };
+          // The reflection is the same projection, continued by the same distance beyond the plane.
           const position = def.kind === 'foot-plane'
             ? foot
             : vSub(vAdd(foot, foot), from.position);
@@ -1139,7 +1145,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if ('error' in b) return { position: null, error: b.error };
           const foot = footOnLine(from.position, a.position, b.position);
           if (!foot) {
-            return { position: null, error: 'Проекции нет: прямая вырождена или значение не выражается' };
+            return { position: null, error: tr("Проекции нет: прямая вырождена или значение не выражается") };
           }
           return { position: foot, error: null };
         }
@@ -1155,7 +1161,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
         }
       }
     } catch (error) {
-      return { position: null, error: error instanceof Error ? error.message : 'Ошибка вычисления' };
+      return { position: null, error: error instanceof Error ? error.message : tr("Ошибка вычисления") };
     }
   }
 
@@ -1178,18 +1184,18 @@ export function findPoint(scene: Scene, id: string): ScenePoint | undefined {
 }
 
 /**
- * Точка сцены, стоящая ровно там же, куда встало бы это определение.
+ * A scene point standing exactly where this definition would put it.
  *
- * Сравниваются положения, а не записи: «центр ABCD», «на грани ABCD, u = v = 1/2»
- * и «координаты (2; 2; 0)» — три разные записи одного места, и без такой проверки
- * они сосуществовали бы тремя точками в одной точке. Сравнение точное (vEq),
- * приближение здесь ни при чём.
+ * Positions are compared, not records: "centre of ABCD", "on face ABCD, u = v = 1/2" and
+ * "coordinates (2; 2; 0)" are three different records of one place, and without this check
+ * they would coexist as three points at one point. The comparison is exact (vEq);
+ * approximation has nothing to do with it.
  *
- * Определение вычисляется как временная точка сцены, то есть тем же кодом, что и
- * всё остальное, — иначе появился бы второй способ считать координаты.
+ * The definition is evaluated as a temporary scene point, that is, by the same code as
+ * everything else — otherwise a second way of computing coordinates would appear.
  */
 export function findPointAt(scene: Scene, def: PointDef): ScenePoint | null {
-  // Решётка не проходит через `idFromName`, поэтому такой id не может принадлежать точке сцены.
+  // The grid does not go through `idFromName`, so such an id cannot belong to a scene point.
   const probeId = '#probe';
   const probe: ScenePoint = { id: probeId, name: '?', role: 'aux', def };
   const resolved = resolveScene({ ...scene, points: [...scene.points, probe] });
@@ -1204,12 +1210,12 @@ export function findPointAt(scene: Scene, def: PointDef): ScenePoint | null {
 }
 
 /**
- * Точка, построенная именно этим определением.
+ * The point built by exactly this definition.
  *
- * Кнопка построения спрашивает об этом, чтобы не плодить дубликат, а предложить
- * убрать уже построенное — как и кнопка окружности грани. Совпадение по месту здесь не
- * годится: точка на грани может случайно встать в центр, но центром грани от этого не
- * станет, и убирать её кнопкой центра было бы подлогом. Для места есть `findPointAt`.
+ * The build button asks about it so as not to breed a duplicate but to offer to remove what
+ * is already built — like the face-circle button. A match by place will not do here: a point
+ * on a face may happen to stand at the centre, but that does not make it the face's centre,
+ * and removing it with the centre button would be a forgery. For place there is `findPointAt`.
  */
 export function findPointByDefinition(scene: Scene, def: PointDef): ScenePoint | null {
   return scene.points.find((point) => sameDefinition(point.def, def)) ?? null;
@@ -1233,10 +1239,10 @@ export function storedPointName(scene: Scene, id: string): string {
 }
 
 /**
- * Добавление отрезка без дублей (порядок концов не важен).
+ * Adding a segment without duplicates (the order of the ends does not matter).
  *
- * Рёбра многогранника приходят снаружи: сцена сама их не знает, они выводятся из
- * вершин. Провести отрезок по ребру нельзя — он уже нарисован как ребро.
+ * The edges of the polyhedron come from outside: the scene itself does not know them, they
+ * are derived from the vertices. A segment cannot be drawn along an edge — it is already drawn as an edge.
  */
 export function withSegment(
   scene: Scene,
@@ -1257,8 +1263,8 @@ export function withSegment(
   if (a === b) return scene;
   if (edges.has(canonicalEdgeKey(a, b))) return scene;
   const exists = scene.segments.find((s) => (s.a === a && s.b === b) || (s.a === b && s.b === a));
-  // Происхождение существующей линии неизменно: повторное проведение ребра не
-  // превращает его в пользовательское построение и наоборот.
+  // The origin of an existing line is unchanged: drawing an edge again does not turn it
+  // into a user construction, and vice versa.
   if (exists) return scene;
   const segment: Segment = {
     id: segmentId(a, b),
@@ -1289,7 +1295,7 @@ export function extendedEdgeStyle(style: EdgeStyleOverride): EdgeStyleOverride {
   return { ...rest, extend: true };
 }
 
-/** Удаление точки вместе с отрезками и производными точками, которые на неё ссылались. */
+/** Deleting a point together with the segments and derived points that referred to it. */
 export function withoutPoint(scene: Scene, id: string): Scene {
   const dependants = new Set<string>([id]);
   const removedBodies = new Set<string>();
@@ -1353,18 +1359,18 @@ function lineThrough(
   if (def.b !== undefined) return vSub(second, from);
   const direction = vSub(third, second);
   return vIsZero(direction)
-    ? `Точки ${nameOf(def.along?.[0] ?? '')} и ${nameOf(def.along?.[1] ?? '')} совпадают: направление не задано`
+    ? tr("Точки {{0}} и {{1}} совпадают: направление не задано", [nameOf(def.along?.[0] ?? ''), nameOf(def.along?.[1] ?? '')])
     : direction;
 }
 
 /**
- * Что исчезнет вместе с этим объектом, словами.
+ * What will disappear together with this object, in words.
  *
- * Удаление тянет за собой то, что на нём держалось: середина исчезает вслед за концом
- * отрезка, окружность — вслед за вершиной грани, точка на поверхности — вслед за телом.
- * Молча этого делать нельзя: пропажу легко не заметить, а заметив — не понять, что
- * случилось. Считается тем же кодом, который потом и удаляет, поэтому список не может
- * разойтись с делом.
+ * Deletion drags along what rested on the object: a midpoint vanishes after an end of its
+ * segment, a circle after a vertex of its face, a point on a surface after its body.
+ * This must not be done silently: a disappearance is easy to miss, and once noticed it is
+ * hard to understand what happened. It is computed by the same code that later deletes, so
+ * the list cannot diverge from the deed.
  */
 export function describeRemoval(scene: Scene, after: Scene, removedId: string): string | null {
   const gonePoints = scene.points
@@ -1372,13 +1378,13 @@ export function describeRemoval(scene: Scene, after: Scene, removedId: string): 
     .map((point) => displayName(point.name));
   const parts: string[] = [];
   if (gonePoints.length > 0) {
-    parts.push(`${gonePoints.length === 1 ? 'точка' : 'точки'} ${gonePoints.join(', ')}`);
+    parts.push(`${gonePoints.length === 1 ? tr("точка") : tr("точки")} ${gonePoints.join(', ')}`);
   }
   const segments = scene.segments.length - after.segments.length;
-  if (segments > 0) parts.push(`${segments} ${segments === 1 ? 'отрезок' : 'отрезка/ов'}`);
+  if (segments > 0) parts.push(`${segments} ${segments === 1 ? tr("отрезок") : tr("отрезка/ов")}`);
   const circles = scene.circles.filter((circle) => circle.id !== removedId
     && !after.circles.some((kept) => kept.id === circle.id)).length;
-  if (circles > 0) parts.push(`${circles === 1 ? 'окружность' : `окружностей: ${circles}`}`);
+  if (circles > 0) parts.push(`${circles === 1 ? tr("окружность") : tr("окружностей: {{0}}", [circles])}`);
   // A section is named rather than counted: «сечение MNK» is the only way the teacher
   // can tell which of two cuts is about to go.
   for (const section of scene.sections) {
@@ -1532,7 +1538,7 @@ export function definitionBodyId(def: PointDef): string | null {
 }
 
 /**
- * Одно ли это построение — чтобы у одного объекта не заводилось двух записей.
+ * Whether this is the same construction — so that one object does not get two records.
  *
  * The question is identity, not position: `findPointAt` answers «is that place taken», and
  * these two are deliberately different — a point on a face may happen to stand in the centre
@@ -1685,22 +1691,22 @@ export function edgeName(scene: Scene, a: string, b: string): string {
 }
 
 /**
- * «ребре» или «отрезке» — ребром называем только то, что и правда ребро многогранника.
- * Диагональ грани, диагональ куба и любой проведённый отрезок ребром звать нельзя.
- * Список рёбер приходит снаружи: его знает геометрия фигуры, а не сцена.
+ * "edge" or "segment" — we call something an edge only if it really is an edge of the
+ * polyhedron. A face diagonal, a cube diagonal and any drawn segment must not be called an edge.
+ * The list of edges comes from outside: the figure's geometry knows it, not the scene.
  */
 export function lineWord(scene: Scene, edges: ReadonlySet<string>, a: string, b: string): string {
-  if (edges.has(canonicalEdgeKey(a, b))) return 'ребре';
+  if (edges.has(canonicalEdgeKey(a, b))) return tr("ребре");
   const segment = scene.segments.find(
     (s) => (s.a === a && s.b === b) || (s.a === b && s.b === a),
   );
-  return segment?.kind === 'edge' ? 'ребре' : 'отрезке';
+  return segment?.kind === 'edge' ? tr("ребре") : tr("отрезке");
 }
 
 /**
- * Два ребра базиса грани: вдоль каких именно отрезков отсчитываются u и v.
- * Первое — от первой вершины ко второй, второе — от первой к последней; ровно тот же
- * базис, что берёт вычисление точки и разбор щелчка мышью.
+ * The two basis edges of a face: along which segments u and v are measured.
+ * The first goes from the first vertex to the second, the second from the first to the last;
+ * exactly the same basis that the point computation and the mouse-click parsing use.
  */
 export function faceEdges(scene: Scene, refs: readonly string[]): { along: string; across: string } {
   return {
@@ -1894,33 +1900,33 @@ export function describeDefinition(
 ): string {
   switch (def.kind) {
     case 'coords':
-      return 'координаты';
+      return tr("координаты");
     case 'midpoint':
       // A midpoint has no direction: the middle of CA is the middle of AC, so the line is
       // written the one way the figure names it.
-      return `середина ${lineNameForDisplay(scene, def.a, def.b)}`;
+      return tr("середина {{0}}", [lineNameForDisplay(scene, def.a, def.b)]);
     case 'ratio':
       // The line is named as the figure names it and the ratio keeps the end it is counted
       // from, spelled out as a word: «на отрезке AC, 1 : 2 от C» says the same as the stored
       // «CA, 1 : 2» and says it in the name the catalogue row above uses for the same line.
-      return `на ${lineWord(scene, edges, def.a, def.b)} ${lineNameForDisplay(scene, def.a, def.b)}, ${def.m} : ${def.n} от ${pointName(scene, def.a)}`;
+      return tr("на {{0}} {{1}}, {{2}} : {{3}} от {{4}}", [lineWord(scene, edges, def.a, def.b), lineNameForDisplay(scene, def.a, def.b), def.m, def.n, pointName(scene, def.a)]);
     case 'polyhedron-center':
       return def.definition === 'center-of-symmetry'
-        ? 'центр симметрии многогранника'
-        : 'общий центр правильного тетраэдра';
+        ? tr("центр симметрии многогранника")
+        : tr("общий центр правильного тетраэдра");
     case 'face-center':
-      return `центр грани ${faceName(scene, def.refs)}`;
+      return tr("центр грани {{0}}", [faceName(scene, def.refs)]);
     case 'face-incenter':
-      return `центр вписанной окружности грани ${faceName(scene, def.refs)}`;
+      return tr("центр вписанной окружности грани {{0}}", [faceName(scene, def.refs)]);
     case 'face-common-circle-center':
-      return `общий центр вписанной и описанной окружностей грани ${faceName(scene, def.refs)}`;
+      return tr("общий центр вписанной и описанной окружностей грани {{0}}", [faceName(scene, def.refs)]);
     case 'face-circumcenter':
-      return `центр описанной окружности грани ${faceName(scene, def.refs)}`;
+      return tr("центр описанной окружности грани {{0}}", [faceName(scene, def.refs)]);
     case 'on-face': {
       const shown = onFaceForDisplay(scene, def);
-      if (shown.u === null || shown.v === null) return `на грани ${faceName(scene, shown.refs)}`;
+      if (shown.u === null || shown.v === null) return tr("на грани {{0}}", [faceName(scene, shown.refs)]);
       const { along, across } = faceEdges(scene, shown.refs);
-      return `на грани ${faceName(scene, shown.refs)}: ${shown.u} по ${along}, ${shown.v} по ${across}`;
+      return tr("на грани {{0}}: {{1}} по {{2}}, {{3}} по {{4}}", [faceName(scene, shown.refs), shown.u, along, shown.v, across]);
     }
     case 'on-line': {
       // Which line the point is on is a name and takes the figure's; the equation after it
@@ -1934,28 +1940,28 @@ export function describeDefinition(
       // same fact is stated the way the ratio row states it — the step, and the end it is
       // counted from — instead of borrowing a letter from a point that may well exist.
       return subject === null
-        ? `на прямой ${line}, ${def.t}·${vector} от ${from}`
-        : `на прямой ${line}, ${from}${subject} = ${def.t}·${vector}`;
+        ? tr("на прямой {{0}}, {{1}}·{{2}} от {{3}}", [line, def.t, vector, from])
+        : tr("на прямой {{0}}, {{1}}{{2}} = {{3}}·{{4}}", [line, from, subject, def.t, vector]);
     }
     case 'cross-circle': {
       const circle = scene.circles.find((item) => item.id === def.circleId);
-      const which = circle ? `${circle.kind === 'face-incircle' ? 'вписанной' : 'описанной'} окружностью грани ${faceName(scene, circle.refs)}` : 'удалённой окружностью';
-      return `пересечение прямой ${lineNameForDisplay(scene, def.a, def.b)} с ${which}`;
+      const which = circle ? tr("{{0}} окружностью грани {{1}}", [circle.kind === 'face-incircle' ? tr("вписанной") : tr("описанной"), faceName(scene, circle.refs)]) : tr("удалённой окружностью");
+      return tr("пересечение прямой {{0}} с {{1}}", [lineNameForDisplay(scene, def.a, def.b), which]);
     }
     case 'on-circle': {
       const circle = scene.circles.find((item) => item.id === def.circleId);
-      return circle ? `на ${circle.kind === 'face-incircle' ? 'вписанной' : 'описанной'} окружности грани ${faceName(scene, circle.refs)}` : 'на удалённой окружности';
+      return circle ? tr("на {{0}} окружности грани {{1}}", [circle.kind === 'face-incircle' ? tr("вписанной") : tr("описанной"), faceName(scene, circle.refs)]) : tr("на удалённой окружности");
     }
     case 'on-body': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);
-      const which = body ? bodyNameGenitive(scene, body) : 'удалённого тела';
-      // Начало стереографической карты — это ровно полюс, и называть его «точкой на
-      // сфере» значит скрыть от читателя решения то, что определение уже знает.
+      const which = body ? bodyNameGenitive(scene, body) : tr("удалённого тела");
+      // The origin of the stereographic chart is exactly the pole, and calling it "a point on
+      // the sphere" would hide from the reader of the solution what the definition already knows.
       if (def.surface === 'sphere' && def.u === '0' && def.v === '0') {
-        return `${def.chart === 'negative' ? 'нижняя' : 'верхняя'} точка ${which}`;
+        return tr("{{0}} точка {{1}}", [def.chart === 'negative' ? tr("нижняя") : tr("верхняя"), which]);
       }
-      // Точка круга, у которой u² + v² = 1, лежит не в основании, а на его окружности —
-      // это разные вещи и в задаче, и в чертеже, и определение об этом уже знает.
+      // A disk point with u² + v² = 1 lies not in the base but on its circle — these are
+      // different things in the problem and in the drawing, and the definition already knows it.
       const onRim = (): boolean => {
         if (def.surface !== 'base' && def.surface !== 'top') return false;
         const u = parseRationalPart(def.u);
@@ -1964,68 +1970,68 @@ export function describeDefinition(
         return ratEq(ratAdd(ratMul(u.value, u.value), ratMul(v.value, v.value)), rat(1n));
       };
       const surface = def.surface === 'base'
-        ? onRim() ? 'окружности нижнего основания' : 'нижнем основании'
+        ? onRim() ? tr("окружности нижнего основания") : tr("нижнем основании")
         : def.surface === 'top'
-          ? onRim() ? 'окружности верхнего основания' : 'верхнем основании'
+          ? onRim() ? tr("окружности верхнего основания") : tr("верхнем основании")
           : def.surface === 'sphere'
-            ? 'сфере'
-            : 'боковой поверхности';
-      return `на ${surface} ${which}`;
+            ? tr("сфере")
+            : tr("боковой поверхности");
+      return tr("на {{0}} {{1}}", [surface, which]);
     }
     case 'cross-lines':
       return def.b === undefined
-        ? `пересечение прямой через ${pointName(scene, def.a)} ∥ ${lineNameForDisplay(scene, ...def.along)} с прямой ${lineNameForDisplay(scene, def.c, def.d)}`
-        : `пересечение ${lineNameForDisplay(scene, def.a, def.b)} и ${lineNameForDisplay(scene, def.c, def.d)}`;
+        ? tr("пересечение прямой через {{0}} ∥ {{1}} с прямой {{2}}", [pointName(scene, def.a), lineNameForDisplay(scene, ...def.along), lineNameForDisplay(scene, def.c, def.d)])
+        : tr("пересечение {{0}} и {{1}}", [lineNameForDisplay(scene, def.a, def.b), lineNameForDisplay(scene, def.c, def.d)]);
     case 'cross-plane':
       // A corner of a moved section lies on a plane parallel to the one the letters name,
       // not on that plane: saying «с плоскостью MNK» of it would be false (D-013).
       if (def.b === undefined) {
         const along = lineNameForDisplay(scene, ...def.along);
         return planeShare(def.shift)?.n === 0n
-          ? `проекция ${pointName(scene, def.a)} на плоскость ${definitionPlaneName(scene, def)} вдоль ${along}`
-          : `проекция ${pointName(scene, def.a)} на плоскость, параллельную ${definitionPlaneName(scene, def)}, вдоль ${along}`;
+          ? tr("проекция {{0}} на плоскость {{1}} вдоль {{2}}", [pointName(scene, def.a), definitionPlaneName(scene, def), along])
+          : tr("проекция {{0}} на плоскость, параллельную {{1}}, вдоль {{2}}", [pointName(scene, def.a), definitionPlaneName(scene, def), along]);
       }
       return planeShare(def.shift)?.n === 0n
-        ? `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью ${definitionPlaneName(scene, def)}`
-        : `пересечение ${lineNameForDisplay(scene, def.a, def.b)} с плоскостью, параллельной ${definitionPlaneName(scene, def)}`;
+        ? tr("пересечение {{0}} с плоскостью {{1}}", [lineNameForDisplay(scene, def.a, def.b), definitionPlaneName(scene, def)])
+        : tr("пересечение {{0}} с плоскостью, параллельной {{1}}", [lineNameForDisplay(scene, def.a, def.b), definitionPlaneName(scene, def)]);
     case 'foot-plane':
-      return `проекция ${pointName(scene, def.point)} на плоскость ${definitionPlaneName(scene, def)}`;
+      return tr("проекция {{0}} на плоскость {{1}}", [pointName(scene, def.point), definitionPlaneName(scene, def)]);
     case 'reflect-plane':
-      return `симметрична ${pointName(scene, def.point)} относительно плоскости ${definitionPlaneName(scene, def)}`;
+      return tr("симметрична {{0}} относительно плоскости {{1}}", [pointName(scene, def.point), definitionPlaneName(scene, def)]);
     case 'foot-line':
       // The foot of a perpendicular is not tied to either end, so the line takes the
       // figure's name. It is «прямая» and not «ребро»: the foot is the one on the whole
       // line and can land outside the edge that was picked to fix it.
-      return `проекция ${pointName(scene, def.point)} на прямую ${lineNameForDisplay(scene, def.a, def.b)}`;
+      return tr("проекция {{0}} на прямую {{1}}", [pointName(scene, def.point), lineNameForDisplay(scene, def.a, def.b)]);
     case 'reflect-point':
-      return `симметрична ${pointName(scene, def.point)} относительно ${pointName(scene, def.center)}`;
+      return tr("симметрична {{0}} относительно {{1}}", [pointName(scene, def.point), pointName(scene, def.center)]);
     case 'rim-angle': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);
-      const cap = def.cap === 'top' ? 'верхнего' : 'нижнего';
-      const which = body ? bodyNameGenitive(scene, body) : 'удалённого тела';
-      return `на окружности ${cap} основания ${which}, угол ${def.angle}°`;
+      const cap = def.cap === 'top' ? tr("верхнего") : tr("нижнего");
+      const which = body ? bodyNameGenitive(scene, body) : tr("удалённого тела");
+      return tr("на окружности {{0}} основания {{1}}, угол {{2}}°", [cap, which, def.angle]);
     }
     case 'sphere-angle': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);
-      const which = body ? bodyNameGenitive(scene, body) : 'удалённого тела';
+      const which = body ? bodyNameGenitive(scene, body) : tr("удалённого тела");
       const latitude = parseRationalPart(def.latitude);
-      if (!latitude.ok) return `на сфере ${which}`;
+      if (!latitude.ok) return tr("на сфере {{0}}", [which]);
       // A pole is fixed by latitude alone; longitude has no value there.
-      if (ratEq(latitude.value, rat(90n))) return `верхняя точка ${which}`;
-      if (ratEq(latitude.value, rat(-90n))) return `нижняя точка ${which}`;
+      if (ratEq(latitude.value, rat(90n))) return tr("верхняя точка {{0}}", [which]);
+      if (ratEq(latitude.value, rat(-90n))) return tr("нижняя точка {{0}}", [which]);
       const where = ratSign(latitude.value) === 0
-        ? `на экваторе ${which}`
-        : `на широте ${def.latitude}° ${which}`;
+        ? tr("на экваторе {{0}}", [which])
+        : tr("на широте {{0}}° {{1}}", [def.latitude, which]);
       return `${where}, ${longitudeWords(def.longitude)}`;
     }
     case 'side-angle': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);
-      const which = body ? bodyNameGenitive(scene, body) : 'удалённого тела';
+      const which = body ? bodyNameGenitive(scene, body) : tr("удалённого тела");
       const share = parseRatioPart(def.t);
       const along = share.ok
-        ? `, ${ratioWords(share.value)} по образующей от основания`
+        ? tr(", {{0}} по образующей от основания", [ratioWords(share.value)])
         : '';
-      return `на боковой поверхности ${which}, угол ${def.angle}°${along}`;
+      return tr("на боковой поверхности {{0}}, угол {{1}}°{{2}}", [which, def.angle, along]);
     }
   }
 }
@@ -2039,11 +2045,11 @@ export function describeDefinition(
  */
 function longitudeWords(longitude: string): string {
   const parsed = parseRationalPart(longitude);
-  if (!parsed.ok) return `долгота ${longitude}° от оси Ox`;
+  if (!parsed.ok) return tr("долгота {{0}}° от оси Ox", [longitude]);
   const degrees = ((ratToNumber(parsed.value) % 360) + 360) % 360;
-  if (degrees === 0 || degrees === 180) return 'в плоскости Oxz';
-  if (degrees === 90 || degrees === 270) return 'в плоскости Oyz';
-  return `долгота ${longitude}° от оси Ox`;
+  if (degrees === 0 || degrees === 180) return tr("в плоскости Oxz");
+  if (degrees === 90 || degrees === 270) return tr("в плоскости Oyz");
+  return tr("долгота {{0}}° от оси Ox", [longitude]);
 }
 
 /**

@@ -1,5 +1,5 @@
 [Unit]
-Description=Бэкап базы площадки
+Description=Backup of the platform database
 Documentation=file:/opt/mathplatform/backup.sh
 After=docker.service
 Requires=docker.service
@@ -9,6 +9,6 @@ Type=oneshot
 User=deploy
 WorkingDirectory=/opt/mathplatform
 ExecStart=/opt/mathplatform/backup.sh
-# Отказ должен быть виден: journalctl -u backup.service, и статус таймера покажет сбой.
+# A failure must be visible: journalctl -u backup.service, and the timer status will show it.
 StandardOutput=journal
 StandardError=journal

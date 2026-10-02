@@ -1,10 +1,10 @@
 /**
- * Готовит собранную страницу к публикации как встраиваемый артефакт.
+ * Prepares the built page for publication as an embeddable artifact.
  *
- * Хостинг артефактов сам оборачивает содержимое в <!doctype html><head></head><body>,
- * поэтому из автономного dist/index.html нужно достать «начинку»: заголовок,
- * встроенные стили, корневой контейнер и встроенный скрипт. Никаких внешних
- * ссылок в результате быть не должно — их запрещает политика безопасности.
+ * The artifact host itself wraps the content in <!doctype html><head></head><body>,
+ * so the "filling" has to be extracted from the self-contained dist/index.html: the title,
+ * the inline styles, the root container and the inline script. The result must contain no
+ * external references — the security policy forbids them.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -33,4 +33,4 @@ const page = [
 
 assertSelfContained(page);
 writeFileSync(target, page);
-console.log(`dist/artifact.html: ${Math.round(page.length / 1024)} КБ, заголовок «${title}»`);
+console.log(`dist/artifact.html: ${Math.round(page.length / 1024)} KB, title «${title}»`);

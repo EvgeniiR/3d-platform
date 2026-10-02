@@ -1,26 +1,27 @@
 /**
- * Векторы в обычных числах — общий инструмент плоских чертежей.
+ * Vectors in ordinary numbers — the shared tool of flat drawings.
  *
- * Точная арифметика площадки живёт в `src/math`, а здесь числа приближённые, и иначе
- * не выйдет: и развёртке, и проекции нужны орты, а орт — это вектор, делённый на свою
- * длину, то есть корень, который из множества Σcᵢ√rᵢ в общем случае не выражается.
- * Это не меняет точную модель и предикаты допустимости подписей. Сами значения
- * подписываются точно, когда представимы поддерживаемыми радикалами, иначе — с `≈`.
+ * The platform's exact arithmetic lives in `src/math`; here the numbers are approximate, and
+ * it cannot be otherwise: both the net and the projection need unit vectors, and a unit
+ * vector is a vector divided by its own length, that is, a root, which in general is not
+ * expressible in the set Σcᵢ√rᵢ. This does not change the exact model or the predicates
+ * that decide whether a label is admissible. The values themselves are labelled exactly
+ * when they are representable by the supported radicals, otherwise with `≈`.
  */
 
 export type Vec = readonly [number, number, number];
 export type Pt2 = readonly [number, number];
 
 /**
- * Откуда смотрим: параллельно (выносной чертёж) или из точки (камера сцены).
+ * Where we look from: in parallel (a detached drawing) or from a point (the scene camera).
  *
- * Тип живёт здесь, а не рядом с правилом видимости, потому что спрашивают о взгляде
- * все: и грани многогранника, и круглые тела, и очерк. Иначе модуль тел и модуль
- * видимости ссылались бы друг на друга по кругу.
+ * The type lives here, not next to the visibility rule, because everyone asks about the
+ * view: the faces of a polyhedron, the round solids and the outline alike. Otherwise the
+ * solids module and the visibility module would refer to each other in a circle.
  */
 export type Eye = { kind: 'parallel'; direction: Vec } | { kind: 'point'; at: Vec };
 
-/** Начало и два орта — ими точка плоскости переводится в пространство и обратно. */
+/** An origin and two unit vectors — they carry a plane point into space and back. */
 export interface Frame {
   origin: Vec;
   ex: Vec;
@@ -58,12 +59,12 @@ export function unit(a: Vec): Vec | null {
   return size < EPS ? null : [a[0] / size, a[1] / size, a[2] / size];
 }
 
-/** Составляющая вектора, перпендикулярная оси (ось обязана быть единичной). */
+/** The component of a vector perpendicular to an axis (the axis must be a unit vector). */
 export function reject(a: Vec, axis: Vec): Vec {
   return sub(a, scale(axis, dot(a, axis)));
 }
 
-/** Среднее арифметическое точек — центр, вокруг которого фигура и вертится. */
+/** The arithmetic mean of points — the centre the figure turns about. */
 export function centroid(points: readonly Vec[]): Vec {
   let x = 0;
   let y = 0;

@@ -11,11 +11,11 @@ async function openAccount(page: Page): Promise<ReturnType<Page['getByRole']>> {
 }
 
 /**
- * Вход идёт через настоящую кнопку Account UI. Личность выбирает тест: настоящий вход —
- * редирект к внешнему провайдеру, которого в прогоне нет, поэтому `__cloudE2eIdentity`
- * играет роль аккаунта, выбранного в окне согласия. В интерфейсе она не видна: площадка
- * не хранит о вошедшем ничего, кроме провайдера (D-064), — поэтому кнопка аккаунта
- * подписана одинаково для всех, а различает личности проверка содержимого библиотеки.
+ * Sign-in goes through the real Account UI button. The identity is chosen by the test: a real sign-in is
+ * a redirect to an external provider, which is absent in the run, so `__cloudE2eIdentity`
+ * plays the role of the account chosen in the consent window. It is not visible in the interface: the platform
+ * stores nothing about the signed-in user except the provider (D-064) — so the account button is
+ * labelled the same for everyone, and identities are told apart by checking the library's contents.
  */
 async function signIn(page: Page, identity: string, watchTitleFrames = false): Promise<string[]> {
   await page.evaluate((chosen) => {
@@ -32,8 +32,8 @@ async function signIn(page: Page, identity: string, watchTitleFrames = false): P
       state.__cloudTitleFrames = [];
       state.__cloudTitleFramesStop = false;
       button.addEventListener('click', () => {
-        // Запускаемся из capture click до fake Auth callback. Значение старой
-        // signed-out/device сессии допустимо; account draft прошлого uid — нет.
+        // We start from a capture click before the fake Auth callback. The value of an old
+        // signed-out/device session is permissible; the account draft of the previous uid is not.
         const sample = () => {
           if (state.__cloudTitleFramesStop) return;
           const input = document.querySelector<HTMLInputElement>('input[aria-label="Название задачи"]');
@@ -88,7 +88,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
 });
 
-test('signed-out и signed-in состояния проходят через настоящий Account UI', async ({ page }) => {
+test('signed-out and signed-in states go through the real Account UI', async ({ page }) => {
   const signedOut = await openAccount(page);
   await expect(signedOut).toContainText('Без входа библиотека принадлежит этому устройству');
   await signedOut.getByRole('button', { name: 'Закрыть' }).click();
@@ -101,7 +101,7 @@ test('signed-out и signed-in состояния проходят через н�
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 });
 
-test('верхний durable status не смешивается с глобальной очередью Account', async ({ page, context }) => {
+test('the top durable status is not mixed with the global Account queue', async ({ page, context }) => {
   await signIn(page, 'status@example.test');
   await saveNamed(page, 'Первая синхронизированная');
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
@@ -139,11 +139,11 @@ test('верхний durable status не смешивается с глобал�
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   await expect(account.locator('.account__status')).toContainText('Нет сети — отправим позже');
-  // Глобальная ошибка другой задачи не меняет верхнюю подпись открытой ревизии.
+  // A global error of another task does not change the top label of the open revision.
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 });
 
-test('IndexedDB сохраняет общий sync-предок при локальном обновлении именованной сцены', async ({ page }) => {
+test('IndexedDB keeps the shared sync ancestor when a named scene is updated locally', async ({ page }) => {
   const identity = 'indexeddb-integrity@example.test';
   const uid = `cloud-e2e:${identity}`;
   await signIn(page, identity);
@@ -192,7 +192,7 @@ test('IndexedDB сохраняет общий sync-предок при лока�
   await expect(accountCards).toContainText('Локальная следующая ревизия');
 });
 
-test('online-share выбран по умолчанию, а без сети виден явный embedded fallback', async ({ page, context }) => {
+test('online-share is chosen by default, and without a network an explicit embedded fallback is shown', async ({ page, context }) => {
   await signIn(page, 'share@example.test');
   await page.getByLabel('Название задачи').fill('Снимок к уроку');
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
@@ -201,8 +201,8 @@ test('online-share выбран по умолчанию, а без сети ви
   let share = page.getByRole('dialog', { name: 'Поделиться сценой' });
   await expect(share.getByRole('button', { name: 'Онлайн' })).toHaveAttribute('aria-pressed', 'true');
   await share.getByRole('button', { name: 'Создать ссылку' }).click();
-  // Публикация необратима, поэтому идёт отдельным подтверждающим шагом (D-026): первое
-  // нажатие только показывает, чем именно она необратима, и ссылки ещё не создаёт.
+  // Publication is irreversible, so it goes through a separate confirming step (D-026): the first
+  // press only shows exactly how it is irreversible, and does not create links yet.
   await expect(share).toContainText('Ссылка останется рабочей навсегда');
   await expect(share.locator('input[readonly]')).toHaveCount(0);
   await share.getByRole('button', { name: 'Опубликовать навсегда' }).click();
@@ -212,7 +212,7 @@ test('online-share выбран по умолчанию, а без сети ви
   await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   const publication = account.locator('.published-share').filter({ hasText: 'Снимок к уроку' });
-  // Публикация неотзываема: список её показывает, но убрать ссылку нельзя (D-026).
+  // Publication is irrevocable: the list shows it, but the link cannot be removed (D-026).
   await expect(publication).toBeVisible();
   await account.getByRole('button', { name: 'Закрыть' }).click();
 
@@ -227,11 +227,11 @@ test('online-share выбран по умолчанию, а без сети ви
 });
 
 /**
- * Обратная сторона скрытия дубля: черновик прячется только тогда, когда именованная сцена
- * его действительно представляет. Правка поверх сохранённой работы обязана остаться
- * видимой — иначе несохранённая работа учителя молча исчезла бы из «На этом устройстве».
+ * The reverse side of hiding a duplicate: a draft is hidden only when a named scene
+ * really represents it. An edit on top of saved work must stay
+ * visible — otherwise the teacher's unsaved work would silently vanish from «На этом устройстве».
  */
-test('правка поверх сохранённой остаётся отдельной строкой устройства', async ({ page }) => {
+test('an edit on top of a saved one stays a separate device row', async ({ page }) => {
   await saveNamed(page, 'Работа устройства');
   await page.getByLabel('Название задачи').fill('Работа устройства — правка');
   await signIn(page, 'carol@example.test');
@@ -244,7 +244,7 @@ test('правка поверх сохранённой остаётся отде
   await expect(deviceCards.filter({ hasText: 'Не сохранена в задачи' })).toHaveCount(1);
 });
 
-test('uid меняет namespace без чужой библиотеки или draft; device copy остаётся явной', async ({ page }) => {
+test('a uid change switches the namespace without a foreign library or draft; the device copy stays explicit', async ({ page }) => {
   await saveNamed(page, 'Только устройство');
   await signIn(page, 'alice@example.test');
 
@@ -252,20 +252,20 @@ test('uid меняет namespace без чужой библиотеки или d
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   let tasks = page.getByRole('dialog', { name: 'Библиотека' });
   /**
-   * Считаем по разделам, а не «сколько всего карточек с таким названием»: суммарный счёт
-   * совпадал бы с состоянием «копию ещё не сделали» и проходил, только пока успевает
-   * опросить страницу раньше перерисовки. Ждать нужно ровно того, что делает действие.
+   * We count by section, not "how many cards in total with such a title": a total count
+   * would coincide with the state "the copy has not been made yet" and pass only while it manages
+   * to poll the page before the redraw. One must wait for exactly what the action does.
    *
-   * Сохранённая работа стоит на устройстве **одной** строкой: черновик того же документа
-   * скрыт, потому что именованная сцена его полностью представляет, — иначе у одной работы
-   * было бы две неотличимые карточки и две кнопки переноса.
+   * Saved work stands on the device as **one** row: the draft of the same document
+   * is hidden because the named scene fully represents it — otherwise one piece of work
+   * would have two indistinguishable cards and two transfer buttons.
    */
   await tasks.getByRole('tab', { name: /На устройстве/ }).click();
   const deviceCards = tasks.locator('.device-library .scene-card').filter({ hasText: 'Только устройство' });
   const accountCopies = tasks.locator('.scenes-section:not(.device-library) > .scene-cards > .scene-card')
     .filter({ hasText: 'Только устройство' });
   await expect(deviceCards).toHaveCount(1);
-  // Вход не переносит работу устройства сам: до явного действия в аккаунте её нет.
+  // Signing in does not transfer the device's work by itself: until an explicit action it is not in the account.
   await tasks.getByRole('tablist', { name: 'Моя работа' }).getByRole('tab', { name: /Сохранённые/ }).click();
   await expect(accountCopies).toHaveCount(0);
   await tasks.getByRole('tab', { name: /На устройстве/ }).click();
@@ -273,7 +273,7 @@ test('uid меняет namespace без чужой библиотеки или d
   await tasks.getByRole('tablist', { name: 'Моя работа' }).getByRole('tab', { name: /Сохранённые/ }).click();
   await expect(accountCopies).toHaveCount(1);
   await tasks.getByRole('tab', { name: /На устройстве/ }).click();
-  // Перенос односторонний: исходник остаётся на устройстве.
+  // The transfer is one-way: the original stays on the device.
   await expect(deviceCards).toHaveCount(1);
   await tasks.getByRole('button', { name: 'Закрыть' }).click();
 
@@ -281,7 +281,7 @@ test('uid меняет namespace без чужой библиотеки или d
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
   await signOut(page);
   const bobFrames = await signIn(page, 'bob@example.test', true);
-  expect(bobFrames, 'между Auth callback и гидрацией Bob не рисуется draft Alice')
+  expect(bobFrames, 'between the Auth callback and hydration Bob does not render the draft of Alice')
     .not.toContain('Черновик Алисы');
   await expect(page.getByLabel('Название задачи')).not.toHaveValue('Черновик Алисы');
   await saveNamed(page, 'Задача Боба');

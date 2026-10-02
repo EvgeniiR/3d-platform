@@ -1,5 +1,5 @@
 /**
- * Snap resolution for the «Набросок» drawing tools.
+ * Snap resolution for the “Sketch” drawing tools.
  *
  * A tap on the flat sketch page already lands on a plain `[x, y]`; this module decides
  * whether that raw position is worth pulling onto something more exact first — an
@@ -20,7 +20,7 @@
  * gets drawn can never promise a placement the tap does not actually commit (the same
  * click/preview symmetry the round-solid surface ladder keeps, `docs/architecture.md`).
  *
- * **Point alignment — design.** The product ask (`docs/architecture.md`, «Набросок») was to
+ * **Point alignment — design.** The product ask (`docs/architecture.md`, “Sketch”) was to
  * notice when a teacher is trying to place — or finish a line — exactly level (horizontally
  * or vertically) with some *other* point already on the drawing, the way a layout tool's
  * "smart guides" or the Cities: Skylines road tool offer an alignment as the cursor nears
@@ -103,7 +103,7 @@
  * deliberately *not* limited this way: a line constraint only ever fires with the pointer
  * on the stroke itself, which is on screen by definition.
  *
- * **The grid and a lock — one point, two rules, no fight.** «Привязка к сетке» and the
+ * **The grid and a lock — one point, two rules, no fight.** “Snap to grid” and the
  * locks above are not two answers to the same question, and the page used to treat them as
  * if they were: whichever lock fired first returned, and the grid never got a say. The
  * result was a grid that quietly stopped working at exactly the directions a schematic is
@@ -132,9 +132,9 @@
  * for a stable, reproducible choice), so **at most two guides ever draw at once** — see the
  * degrees-of-freedom argument above for why two is the ceiling regardless of whether they
  * come from two alignment axes or a direction plus one alignment axis. The two-alignment
- * crossing is the case named in the brief — "поставить точку сбоку от одной и на уровне
- * другой" — and the direction-plus-alignment crossing is the one the bug report asked for —
- * "провести линию ровно и на уровне другой одновременно".
+ * crossing is the case named in the brief — "place a point beside one and level with
+ * another" — and the direction-plus-alignment crossing is the one the bug report asked for —
+ * "draw a line straight and level with another at the same time".
  *
  * **The degenerate case.** A direction ray composes with an alignment line by solving for
  * where they cross; when the ray runs (near-)parallel to the alignment line — a horizontal
@@ -183,7 +183,7 @@
  * A line candidate is **not** gated behind `options.anchor`, unlike an alignment. It belongs
  * with the "land on the existing point rather than a twin a pixel away" rule, which is not
  * gated either: both are about landing on geometry that is already drawn and visible, not
- * about the construction aids «К опорным направлениям» offers. A teacher who taps a line
+ * about the construction aids “Snap to directions” offers. A teacher who taps a line
  * means the line.
  */
 
@@ -268,14 +268,14 @@ export interface SketchSnapResult {
 
 export interface SketchSnapOptions {
   /**
-   * «К опорным направлениям» — clean angles from a line's own start, and matching or
+   * “Snap to directions” — clean angles from a line's own start, and matching or
    * extending an already-drawn line's direction. On by default (the product ask: a
    * schematic is made almost entirely of right angles, parallels and level base lines,
    * and today's page draws none of them reliably by hand).
    */
   anchor: boolean;
   /**
-   * «Привязка к сетке» — the half-unit coordinate grid every sketch point already lands
+   * “Snap to grid” — the half-unit coordinate grid every sketch point already lands
    * on today. Kept as its own switch, independent of `anchor`: unlike the exact scene,
    * a sketch coordinate is a plain number with no algebra to protect from an odd
    * fraction, so forcing the grid serves only a look, not a mathematical guarantee, and a

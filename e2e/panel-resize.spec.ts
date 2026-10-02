@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { drawerSettled, dragScene, nextFrames, pointLabelAnchors, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
 
 /**
- * The width handle of the «Задача и решение» panel: drag, keys, reset, limits, memory per
+ * The width handle of the “Problem and solution” panel: drag, keys, reset, limits, memory per
  * device, the camera, touch, the press area, and the drawer in presentation. The limits
  * are read from the handle's own ARIA values, and checked against the numbers of
  * `app/panelWidth.ts` by the unit test there.

@@ -1,3 +1,5 @@
+import { appLocale } from '../i18n/locale';
+import { tr } from '../i18n/messages';
 import type {
   CatalogBackend, CatalogDetail, CatalogPage, CatalogPublication, CatalogQuery,
   CatalogSubmission, CatalogViewResult, FavoriteEntry, PublicProfile,
@@ -17,7 +19,7 @@ export class CatalogError extends Error {
 }
 
 function object(raw: unknown): Record<string, unknown> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new CatalogError('Сервер вернул непонятный ответ. Повторите попытку.');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new CatalogError(tr("Сервер вернул непонятный ответ. Повторите попытку."));
   return raw as Record<string, unknown>;
 }
 
@@ -31,7 +33,7 @@ function metadata(raw: unknown): CatalogPublication {
     || (value.templateId !== null && typeof value.templateId !== 'string')
     || !Number.isSafeInteger(value.views) || Number(value.views) < 0
     || (value.status !== 'published' && value.status !== 'withdrawn')) {
-    throw new CatalogError('Не удалось прочитать публикацию. Повторите попытку.');
+    throw new CatalogError(tr("Не удалось прочитать публикацию. Повторите попытку."));
   }
   return {
     publicationId: value.publicationId, title: value.title, description: value.description,
@@ -44,14 +46,14 @@ function metadata(raw: unknown): CatalogPublication {
 function detail(raw: unknown): CatalogDetail {
   const value = object(raw);
   const parsed = parseDocument(value.payload);
-  if (!parsed.ok) throw new CatalogError('Эта публикация не поддерживается данной версией площадки.', 400, 'invalid-document');
+  if (!parsed.ok) throw new CatalogError(tr("Эта публикация не поддерживается данной версией площадки."), 400, 'invalid-document');
   return { ...metadata(value), payload: parsed.document };
 }
 
 function profile(raw: unknown): PublicProfile {
   const value = object(raw);
   if (value.publicName !== null && normalizePublicName(value.publicName) === null) {
-    throw new CatalogError('Не удалось прочитать публичное имя. Повторите попытку.');
+    throw new CatalogError(tr("Не удалось прочитать публичное имя. Повторите попытку."));
   }
   return { publicName: value.publicName as string | null };
 }
@@ -60,7 +62,7 @@ function page(raw: unknown): CatalogPage {
   const value = object(raw);
   if (!Array.isArray(value.publications)
     || (value.nextCursor !== null && typeof value.nextCursor !== 'string')) {
-    throw new CatalogError('Не удалось прочитать задачник. Повторите попытку.');
+    throw new CatalogError(tr("Не удалось прочитать задачник. Повторите попытку."));
   }
   return { publications: value.publications.map(metadata), nextCursor: value.nextCursor as string | null };
 }
@@ -75,7 +77,7 @@ function queryString(query: CatalogQuery = {}): string {
 function summary(raw: unknown): SocialSummary {
   const value = object(raw);
   if (![value.likes, value.dislikes, value.commentCount].every((n) => Number.isSafeInteger(n) && Number(n) >= 0)
-    || typeof value.myVote !== 'number' || ![-1, 0, 1].includes(value.myVote)) throw new CatalogError('Не удалось прочитать рейтинг задачи.');
+    || typeof value.myVote !== 'number' || ![-1, 0, 1].includes(value.myVote)) throw new CatalogError(tr("Не удалось прочитать рейтинг задачи."));
   return { likes: Number(value.likes), dislikes: Number(value.dislikes), commentCount: Number(value.commentCount), myVote: value.myVote as TaskbookVote };
 }
 
@@ -85,7 +87,7 @@ function comment(raw: unknown): TaskbookComment {
     || typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt))
     || typeof value.canDelete !== 'boolean'
     || (value.authorName !== null && normalizePublicName(value.authorName) === null)) {
-    throw new CatalogError('Не удалось прочитать комментарий.');
+    throw new CatalogError(tr("Не удалось прочитать комментарий."));
   }
   return { commentId: value.commentId, text: value.text, createdAt: value.createdAt,
     authorName: value.authorName as string | null, canDelete: value.canDelete };
@@ -96,7 +98,7 @@ function favorite(raw: unknown): FavoriteEntry {
   if ((value.source !== 'builtin' && value.source !== 'publication')
     || typeof value.id !== 'string' || !value.id || value.id.length > 128
     || typeof value.addedAt !== 'string' || !Number.isFinite(Date.parse(value.addedAt))) {
-    throw new CatalogError('Не удалось прочитать избранное. Повторите попытку.');
+    throw new CatalogError(tr("Не удалось прочитать избранное. Повторите попытку."));
   }
   return { source: value.source, id: value.id, addedAt: value.addedAt };
 }
@@ -126,11 +128,11 @@ export class HttpCatalogBackend implements CatalogBackend {
     try {
       response = await this.request(`${CLOUD_API_BASE}${path}`, {
         method, credentials: 'same-origin', cache: 'no-store',
-        headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        headers: { accept: 'application/json', 'accept-language': appLocale(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch {
-      throw new CatalogError('Не удалось связаться с задачником. Проверьте сеть и повторите попытку.');
+      throw new CatalogError(tr("Не удалось связаться с задачником. Проверьте сеть и повторите попытку."));
     }
     if (response.status === 204) return null;
     const raw: unknown = await response.json().catch(() => null);
@@ -141,7 +143,7 @@ export class HttpCatalogBackend implements CatalogBackend {
       if (response.status === 401 && authenticated) reportSignedOut();
       const error = raw && typeof raw === 'object' && 'error' in raw ? object(raw.error) : {};
       throw new CatalogError(
-        typeof error.message === 'string' ? error.message : 'Не удалось выполнить действие. Повторите попытку.',
+        typeof error.message === 'string' ? error.message : tr("Не удалось выполнить действие. Повторите попытку."),
         response.status, typeof error.code === 'string' ? error.code : 'unavailable',
       );
     }
@@ -162,13 +164,13 @@ export class HttpCatalogBackend implements CatalogBackend {
   async recordView(id: string, token: string): Promise<CatalogViewResult> {
     const raw = object(await this.call(`/catalog/${encodeURIComponent(id)}/views`, 'POST', { token }));
     if (typeof raw.counted !== 'boolean' || !Number.isSafeInteger(raw.views) || Number(raw.views) < 0) {
-      throw new CatalogError('Не удалось обновить число просмотров.');
+      throw new CatalogError(tr("Не удалось обновить число просмотров."));
     }
     return { counted: raw.counted, views: Number(raw.views) };
   }
   async listFavorites(): Promise<FavoriteEntry[]> {
     const raw = object(await this.call('/favorites'));
-    if (!Array.isArray(raw.favorites)) throw new CatalogError('Не удалось прочитать избранное. Повторите попытку.');
+    if (!Array.isArray(raw.favorites)) throw new CatalogError(tr("Не удалось прочитать избранное. Повторите попытку."));
     return raw.favorites.map(favorite);
   }
   async setFavorite(target: TaskbookTarget, marked: boolean): Promise<void> {
@@ -180,7 +182,7 @@ export class HttpCatalogBackend implements CatalogBackend {
   async getDiscussion(target: TaskbookTarget, cursor?: string): Promise<TaskbookDiscussion> {
     const raw = object(await this.call(`${discussionPath(target)}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`));
     if (!Array.isArray(raw.comments) || (raw.nextCursor !== null && typeof raw.nextCursor !== 'string')) {
-      throw new CatalogError('Не удалось прочитать обсуждение.');
+      throw new CatalogError(tr("Не удалось прочитать обсуждение."));
     }
     return { summary: summary(raw.summary), comments: raw.comments.map(comment), nextCursor: raw.nextCursor as string | null };
   }

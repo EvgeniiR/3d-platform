@@ -1,9 +1,9 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, openTaskFields, pointLabelAnchors, waitForScene } from './helpers';
+import { chooseMethod, nextFrames, openTaskFields, pointLabelAnchors, waitForScene, expectOpenedTask } from './helpers';
 
 /**
- * «Разбор» (F): the third presentation layout. The drawing keeps the left of the workspace,
+ * “Walkthrough” (F): the third presentation layout. The drawing keeps the left of the workspace,
  * the right side shows only the step in focus, large, and the controls stand under it. It
  * keeps no state of its own: the step is the reveal the panel has, the answer is `hideAnswer`.
  */
@@ -44,7 +44,7 @@ async function openLibraryTask(page: Page, title: string): Promise<void> {
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await library.locator('.library-item').filter({ has: page.getByText(title, { exact: true }) }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
 }
@@ -60,7 +60,7 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('the tab enters «Разбор» with both drawers put away, and leaves it by the tab, the other tabs and the end of the show', async ({ page }) => {
+test('the tab enters “Walkthrough” with both drawers put away, and leaves it by the tab, the other tabs and the end of the show', async ({ page }) => {
   await solveAngleLines(page);
   await present(page);
   await expect(card(page)).toHaveCount(0);
@@ -183,7 +183,7 @@ test('every control of the card is at least 40 px, and the step is written large
   expect(formula).toBeGreaterThanOrEqual(27);
 });
 
-test('the size follows «Подписи → Размер»', async ({ page }) => {
+test('the size follows “Labels → Size”', async ({ page }) => {
   await solveAngleLines(page);
   await present(page);
   await enter(page);
@@ -195,7 +195,7 @@ test('the size follows «Подписи → Размер»', async ({ page }) =>
   await expect.poll(size).toBeGreaterThan(normal * 1.3);
 });
 
-test('leaving «Разбор» leaves no active area where the card stood', async ({ page }) => {
+test('leaving “Walkthrough” leaves no active area where the card stood', async ({ page }) => {
   await solveAngleLines(page);
   await present(page);
   await enter(page);
@@ -226,6 +226,8 @@ test.describe('a long step', () => {
   test('scrolls inside its card, never the page, and the camera is fitted once and kept by stepping', async ({ page }) => {
     await openLibraryTask(page, 'Куб: сечение через точки на AB, AA₁ и C₁D₁');
     await openTaskPanel(page);
+    // The task opens with the geometric argument; the long last step this test needs is the trace method's.
+    await chooseMethod(page, 'traces');
     await page.getByRole('button', { name: 'Решить', exact: true }).click();
     await present(page);
 
@@ -263,8 +265,8 @@ test.describe('a long step', () => {
 
     // The last step of the trace method is the long one: it scrolls inside the card.
     const done = card(page).getByRole('button', { name: 'Все шаги показаны' });
-    for (let press = 0; press < 9 && (await done.count()) === 0; press += 1) await next(page).click();
-    await expect(card(page).getByRole('status')).toHaveText(/^Шаг 9 из 9$/);
+    for (let press = 0; press < 40 && (await done.count()) === 0; press += 1) await next(page).click();
+    await expect(card(page).getByRole('status')).toHaveText(/^Шаг (\d+) из \1$/);
     const scroll = card(page).locator('.razbor__scroll');
     const metrics = await scroll.evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight }));
     expect(metrics.scroll).toBeGreaterThan(metrics.client);

@@ -1,26 +1,27 @@
+import { tr } from '../i18n/messages';
 /**
- * Развёртка многогранника: грани раскладываются на плоскость.
+ * Net of a polyhedron: the faces are laid out onto a plane.
  *
- * Грани обходятся деревом смежности — каждая следующая поворачивается вокруг общего
- * с родителем ребра, пока не ляжет в ту же плоскость. Ребро при этом остаётся на месте,
- * а грань уходит на свободную от родителя сторону, поэтому длины и углы сохраняются
- * по построению: развёртка каждой грани — движение, а не проекция.
+ * The faces are traversed along an adjacency tree — each next one is rotated about the edge
+ * it shares with its parent until it lies in the same plane. The edge stays in place while
+ * the face goes to the side free of the parent, so lengths and angles are preserved by
+ * construction: the unfolding of each face is a motion, not a projection.
  *
- * Экранная раскладка считается в обычных числах: нормированные векторы и двугранные
- * углы не всегда выражаются в Σcᵢ√rᵢ. Это не меняет математического контракта:
- * каждая грань переносится изометрией. Точным остаётся определение поставленной на ней
- * точки: щелчок переводится обратно
- * в пространство (`flatToSpace`) и разбирается тем же `faceClickToPlacement`, что и
- * щелчок по 3D-сцене, а доли u и v от движения не зависят.
+ * The on-screen layout is computed in ordinary numbers: normalized vectors and dihedral
+ * angles are not always expressible in Σcᵢ√rᵢ. This does not change the mathematical contract:
+ * each face is carried by an isometry. What stays exact is the definition of a point placed
+ * on it: a click is translated back into space (`flatToSpace`) and handled by the same
+ * `faceClickToPlacement` as a click on the 3D scene, and the fractions u and v do not
+ * depend on the motion.
  *
- * Модуль намеренно не знает ни про three.js, ни про React — только числа.
+ * The module deliberately knows nothing about three.js or React — only numbers.
  */
 
 import { add, cross, dot, EPS, scale, sub, unit, type Frame, type Pt2, type Vec } from './vec';
 
 export type { Frame, Pt2, Vec };
 
-/** Грань как её видит развёртка: вершины по кругу и их координаты. */
+/** A face as the net sees it: vertices around and their coordinates. */
 export interface UnfoldInput {
   ids: string[];
   corners: Vec[];
@@ -28,34 +29,34 @@ export interface UnfoldInput {
 
 export interface UnfoldFace {
   ids: string[];
-  /** Вершины грани на плоскости развёртки — в том же порядке, что и ids. */
+  /** The face's vertices in the net plane — in the same order as ids. */
   flat: Pt2[];
-  /** Откуда грань пришла в дереве и по какому ребру согнута. */
+  /** Where the face came from in the tree and along which edge it is bent. */
   parent: number | null;
   hinge: [string, string] | null;
-  /** Изометрия «плоскость развёртки → пространство» для этой грани. */
+  /** The isometry "net plane → space" for this face. */
   frame: Frame;
 }
 
 export interface Unfolding {
   faces: UnfoldFace[];
   bounds: { min: Pt2; max: Pt2 };
-  /** Пары наложившихся друг на друга граней. */
+  /** Pairs of faces that overlap each other. */
   overlaps: [number, number][];
   warning: string | null;
 }
 
 /**
- * Собственная система координат грани: начало в первой вершине, `ex` вдоль первого ребра,
- * `ey` — в плоскости грани перпендикулярно ему. В ней грань становится плоским
- * многоугольником, и дальше вся раскладка идёт в двух измерениях.
+ * The face's own coordinate system: the origin at the first vertex, `ex` along the first edge,
+ * `ey` in the face plane perpendicular to it. In it the face becomes a flat polygon, and the
+ * rest of the layout goes in two dimensions.
  */
 function faceFrame(corners: readonly Vec[]): Frame | null {
   const origin = corners[0];
   const ex = unit(sub(corners[1], origin));
   if (!ex) return null;
 
-  // Нормаль строим по первой вершине, не лежащей на прямой первых двух.
+  // The normal is built from the first vertex not lying on the line of the first two.
   let normal: Vec | null = null;
   for (let i = 2; i < corners.length; i += 1) {
     normal = unit(cross(ex, sub(corners[i], origin)));
@@ -71,9 +72,9 @@ function toLocal(frame: Frame, at: Vec): Pt2 {
   return [dot(leg, frame.ex), dot(leg, frame.ey)];
 }
 
-// ──────────────── движения плоскости через комплексные числа ────────────────
+// ──────────────── motions of the plane through complex numbers ────────────────
 
-/** Движение плоскости: z ↦ a·z + b, а при `flip` — z ↦ a·z̄ + b (с отражением). */
+/** A motion of the plane: z ↦ a·z + b, and with `flip` — z ↦ a·z̄ + b (with a reflection). */
 interface Motion {
   a: Pt2;
   b: Pt2;
@@ -115,8 +116,8 @@ function undoMotion(motion: Motion, z: Pt2): Pt2 | null {
 }
 
 /**
- * Движение, переводящее пару точек в пару точек. Таких всегда два: прямое и с отражением.
- * Какое из них нужно, решает сторона — грань обязана лечь по другую сторону от сгиба.
+ * The motion carrying a pair of points to a pair of points. There are always two: direct and
+ * with a reflection. Which one is needed is decided by the side — the face must lie on the other side of the fold.
  */
 function motionByPair(from: [Pt2, Pt2], to: [Pt2, Pt2], flip: boolean): Motion | null {
   const source = cSub(from[1], from[0]);
@@ -141,7 +142,7 @@ function centroid2(points: readonly Pt2[]): Pt2 {
   return [x / points.length, y / points.length];
 }
 
-/** Площадь простого многоугольника — по ней выбирается корневая грань. */
+/** The area of a simple polygon — it is used to choose the root face. */
 export function polygonArea(points: readonly Pt2[]): number {
   let sum = 0;
   for (let i = 0; i < points.length; i += 1) {
@@ -152,13 +153,13 @@ export function polygonArea(points: readonly Pt2[]): number {
   return Math.abs(sum) / 2;
 }
 
-// ───────────────────────────── смежность ─────────────────────────────
+// ───────────────────────────── adjacency ─────────────────────────────
 
 function edgeKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-/** Ребро → грани, которые его делят. Соседними считаются грани с общим ребром. */
+/** An edge → the faces that share it. Faces with a common edge are considered adjacent. */
 function edgeMap(faces: readonly UnfoldInput[]): Map<string, number[]> {
   const map = new Map<string, number[]>();
   for (const [index, face] of faces.entries()) {
@@ -172,9 +173,9 @@ function edgeMap(faces: readonly UnfoldInput[]): Map<string, number[]> {
   return map;
 }
 
-// ───────────────────────────── наложения ─────────────────────────────
+// ───────────────────────────── overlaps ─────────────────────────────
 
-/** Многоугольник, стянутый к центру, — касание по общему ребру не считается наложением. */
+/** A polygon contracted toward its centre — touching along a common edge does not count as an overlap. */
 function shrink(points: readonly Pt2[], factor: number): Pt2[] {
   const center = centroid2(points);
   return points.map(
@@ -182,7 +183,7 @@ function shrink(points: readonly Pt2[], factor: number): Pt2[] {
   );
 }
 
-/** Пересекаются ли выпуклые многоугольники — по теореме о разделяющей оси. */
+/** Whether convex polygons intersect — by the separating axis theorem. */
 function overlap(a: readonly Pt2[], b: readonly Pt2[]): boolean {
   for (const polygon of [a, b]) {
     for (let i = 0; i < polygon.length; i += 1) {
@@ -209,14 +210,14 @@ function overlap(a: readonly Pt2[], b: readonly Pt2[]): boolean {
   return true;
 }
 
-// ───────────────────────────── главное ─────────────────────────────
+// ───────────────────────────── the main part ─────────────────────────────
 
 /**
- * Раскладка граней на плоскость.
+ * Layout of the faces onto a plane.
  *
- * `root` — с какой грани начинать. Без него корень подбирается перебором: берётся
- * развёртка без наложений и самая компактная. Грани, до которых нельзя дойти
- * по общим рёбрам, в развёртку не попадают — об этом говорит `warning`.
+ * `root` — which face to start from. Without it the root is chosen by search: the net without
+ * overlaps and the most compact one is taken. Faces that cannot be reached along common edges
+ * do not enter the net — `warning` says so.
  */
 export function unfoldFigure(
   faces: readonly UnfoldInput[],
@@ -228,7 +229,7 @@ export function unfoldFigure(
     overlaps: [],
     warning: null,
   };
-  if (faces.length === 0) return { ...empty, warning: 'Развёртывать нечего: у фигуры нет граней' };
+  if (faces.length === 0) return { ...empty, warning: tr("Развёртывать нечего: у фигуры нет граней") };
 
   const frames = faces.map((face) => (face.corners.length >= 3 ? faceFrame(face.corners) : null));
   const local = faces.map((face, index) => {
@@ -236,7 +237,7 @@ export function unfoldFigure(
     return frame ? face.corners.map((corner) => toLocal(frame, corner)) : null;
   });
   if (local.every((polygon) => polygon === null)) {
-    return { ...empty, warning: 'Ни одну грань не удалось разложить: вершины вырождены' };
+    return { ...empty, warning: tr("Ни одну грань не удалось разложить: вершины вырождены") };
   }
 
   const edges = edgeMap(faces);
@@ -246,11 +247,11 @@ export function unfoldFigure(
     return layout(faces, frames, local, edges, options.root, 'bfs');
   }
 
-  // Раскладка зависит от того, с какой грани начать и в каком порядке обходить соседей,
-  // а стоит каждая копейки — поэтому перебираем все варианты и берём лучший.
-  // Обход в ширину растит развёртку звездой вокруг корня (у куба — знакомый крест),
-  // в глубину — полосой (у призмы — привычная лента боковых граней с основаниями
-  // по краям). Что окажется удачнее, решает оценка, а не догадка про вид фигуры.
+  // The layout depends on which face to start from and in which order to traverse the neighbours,
+  // and each costs next to nothing — so we try all variants and take the best.
+  // A breadth-first traversal grows the net as a star around the root (for a cube — the familiar
+  // cross), a depth-first one as a strip (for a prism — the usual band of lateral faces with
+  // the bases at the edges). Which turns out better is decided by the score, not by a guess about the figure's shape.
   let best: Unfolding | null = null;
   let bestScore = Infinity;
   for (let candidate = 0; candidate < faces.length; candidate += 1) {
@@ -268,10 +269,10 @@ export function unfoldFigure(
 }
 
 /**
- * Чем развёртка хуже: меньше — лучше. Сначала считаются настоящие беды — потерянные
- * грани и наложения. Дальше — размер занятого места с поправкой на вытянутость:
- * развёртку либо печатают на листе, либо показывают на доске, и в обоих случаях
- * длинная лента на весь экран хуже компактного пятна.
+ * How bad a net is: smaller is better. First the real troubles are counted — lost faces and
+ * overlaps. Then the size of the occupied space with a correction for elongation:
+ * a net is either printed on a sheet or shown on the board, and in both cases a long strip
+ * across the whole screen is worse than a compact blob.
  */
 function quality(unfolding: Unfolding, total: number): number {
   const { min, max } = unfolding.bounds;
@@ -297,8 +298,8 @@ function layout(
     hinge: null,
   });
 
-  // Очередной сосед разворачивается вокруг общего ребра. Откуда брать следующую грань —
-  // с начала очереди или с конца — и есть разница между звездой и лентой.
+  // The next neighbour is unfolded about the common edge. Where to take the next face from —
+  // the front of the queue or the end — is the very difference between a star and a strip.
   const queue: number[] = [root];
   while (queue.length > 0) {
     const parent = (order === 'bfs' ? queue.shift() : queue.pop()) as number;
@@ -322,7 +323,7 @@ function layout(
         const hingeTo: [Pt2, Pt2] = [parentPlace.flat[i], parentPlace.flat[(i + 1) % parentIds.length]];
         const hingeFrom: [Pt2, Pt2] = [childLocal[iu], childLocal[iv]];
 
-        // Родитель лежит по одну сторону от сгиба — значит ребёнку на другую.
+        // The parent lies on one side of the fold — so the child goes to the other.
         const parentSide = Math.sign(cross2(hingeTo[0], hingeTo[1], centroid2(parentPlace.flat)));
         let chosen: { motion: Motion; flat: Pt2[] } | null = null;
         for (const flip of [false, true]) {
@@ -350,8 +351,8 @@ function layout(
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  // Грань, до которой не дошли, в результат не попадает, поэтому номера сдвигаются:
-  // `parent` должен указывать в результат, иначе складывание пойдёт не по тому дереву.
+  // A face that was not reached does not enter the result, so the indices shift:
+  // `parent` must point into the result, otherwise folding would go along the wrong tree.
   const renumbered = new Map<number, number>();
   for (let index = 0; index < faces.length; index += 1) {
     if (placed.has(index) && frames[index]) renumbered.set(index, renumbered.size);
@@ -380,7 +381,7 @@ function layout(
   const overlaps: [number, number][] = [];
   for (let i = 0; i < result.length; i += 1) {
     for (let j = i + 1; j < result.length; j += 1) {
-      // Стягиваем к центру: соседние грани касаются по сгибу, и это не наложение.
+      // Contract toward the centre: adjacent faces touch along the fold, and that is not an overlap.
       if (overlap(shrink(result[i].flat, 0.98), shrink(result[j].flat, 0.98))) overlaps.push([i, j]);
     }
   }
@@ -388,9 +389,9 @@ function layout(
   const lost = faces.length - result.length;
   const warning =
     lost > 0
-      ? `Не удалось разложить ${lost} ${lost === 1 ? 'грань' : 'граней'}: они не связаны с остальными общим ребром`
+      ? tr("Не удалось разложить {{0}} {{1}}: они не связаны с остальными общим ребром", [lost, lost === 1 ? tr("грань") : tr("граней")])
       : overlaps.length > 0
-        ? 'Грани развёртки накладываются — попробуйте развернуть от другой грани'
+        ? tr("Грани развёртки накладываются — попробуйте развернуть от другой грани")
         : null;
 
   return {
@@ -402,9 +403,9 @@ function layout(
 }
 
 /**
- * Система координат развёртки в пространстве: где на фигуре окажется точка плоскости.
- * Строится по трём точкам — так не приходится выводить формулу обратного движения,
- * а орты выходят единичными сами, потому что все преобразования по дороге — движения.
+ * The coordinate system of the net in space: where a point of the plane ends up on the figure.
+ * It is built from three points — so no formula for the inverse motion has to be derived,
+ * and the unit vectors come out unit by themselves, because all transformations on the way are motions.
  */
 function netFrame(frame: Frame, motion: Motion): Frame {
   const at = (z: Pt2): Vec => {
@@ -415,23 +416,23 @@ function netFrame(frame: Frame, motion: Motion): Frame {
   return { origin, ex: sub(at([1, 0]), origin), ey: sub(at([0, 1]), origin) };
 }
 
-/** Точка развёртки → точка в пространстве. */
+/** A net point → a point in space. */
 export function flatToSpace(face: UnfoldFace, at: Pt2): Vec {
   return add(face.frame.origin, add(scale(face.frame.ex, at[0]), scale(face.frame.ey, at[1])));
 }
 
-// ─────────────────────────── складывание ───────────────────────────
+// ─────────────────────────── folding ───────────────────────────
 
 /**
- * Положение грани в пространстве: куда уходят начало координат развёртки и три орта.
- * От `Frame` отличается третьим ортом — он нужен, потому что поворот вокруг ребра
- * сгиба выводит точки из плоскости развёртки.
+ * The position of a face in space: where the origin of the net and the three unit vectors go.
+ * It differs from `Frame` by the third unit vector — it is needed because rotation about the
+ * fold edge takes points out of the net plane.
  */
 export interface Placement extends Frame {
   ez: Vec;
 }
 
-/** Точка плоскости развёртки в пространстве при данном положении грани. */
+/** A point of the net plane in space for a given position of the face. */
 export function placeAt(placement: Placement, at: Pt2): Vec {
   return add(placement.origin, add(scale(placement.ex, at[0]), scale(placement.ey, at[1])));
 }
@@ -444,13 +445,13 @@ function applyPlacement(p: Placement, v: Vec): Vec {
   return add(p.origin, add(scale(p.ex, v[0]), add(scale(p.ey, v[1]), scale(p.ez, v[2]))));
 }
 
-/** Обратное движение: орты единичны и попарно перпендикулярны, поэтому это три произведения. */
+/** The inverse motion: the unit vectors are unit and pairwise perpendicular, so it is three dot products. */
 function unapplyPlacement(p: Placement, v: Vec): Vec {
   const leg = sub(v, p.origin);
   return [dot(leg, p.ex), dot(leg, p.ey), dot(leg, p.ez)];
 }
 
-/** Поворот вокруг оси, проходящей через точку, — формула Родрига. */
+/** Rotation about an axis through a point — Rodrigues' formula. */
 function rotateAround(at: Vec, axis: Vec, angle: number, v: Vec): Vec {
   const leg = sub(v, at);
   const c = Math.cos(angle);
@@ -462,8 +463,8 @@ function rotateAround(at: Vec, axis: Vec, angle: number, v: Vec): Vec {
 }
 
 /**
- * Композиция движений через образы четырёх точек. Выводить формулу произведения матриц
- * не нужно: движение однозначно задано тем, куда уходят начало и три орта.
+ * Composition of motions through the images of four points. There is no need to derive the
+ * formula for a product of matrices: a motion is uniquely determined by where the origin and the three unit vectors go.
  */
 function compose(outer: Placement, inner: (v: Vec) => Vec): Placement {
   const origin = applyPlacement(outer, inner([0, 0, 0]));
@@ -476,13 +477,12 @@ function compose(outer: Placement, inner: (v: Vec) => Vec): Placement {
 }
 
 /**
- * Угол сгиба между гранью и её родителем.
+ * The fold angle between a face and its parent.
  *
- * Двугранный угол и разбор его знака писать не приходится. Движение
- * `Q = положение_родителя⁻¹ ∘ положение_ребёнка` оставляет ребро сгиба неподвижным
- * поточечно — обе грани отправляют его в одни и те же точки фигуры, — а движение
- * пространства, оставляющее прямую поточечно неподвижной, есть поворот вокруг неё.
- * Значит угол достаётся из одной точки вне сгиба.
+ * There is no need to write out the dihedral angle and the analysis of its sign. The motion
+ * `Q = parent_position⁻¹ ∘ child_position` leaves the fold edge pointwise fixed — both faces
+ * send it to the same points of the figure — and a motion of space that leaves a line
+ * pointwise fixed is a rotation about it. So the angle is obtained from one point off the fold.
  */
 function hingeAngle(parent: Placement, child: Placement, at: Vec, axis: Vec, probe: Vec): number {
   const moved = unapplyPlacement(parent, applyPlacement(child, probe));
@@ -495,14 +495,14 @@ function hingeAngle(parent: Placement, child: Placement, at: Vec, axis: Vec, pro
 }
 
 /**
- * Положение каждой грани при степени раскрытия `t`: 0 — исходная фигура, 1 — плоская
- * развёртка. Корневая грань стоит на месте, каждая следующая повёрнута вокруг своего
- * ребра сгиба на `(1 − t)` от полного угла, а движения перемножаются вниз по дереву.
+ * The position of each face at the degree of opening `t`: 0 — the original figure, 1 — the flat
+ * net. The root face stays in place, each next one is rotated about its own fold edge
+ * by `(1 − t)` of the full angle, and the motions are multiplied down the tree.
  *
- * При `t = 0` цепочка сворачивается обратно в `frame` каждой грани, то есть в саму фигуру;
- * при `t = 1` все повороты обнуляются, и развёртка ложится в плоскость корневой грани —
- * фигура раскрывается на своём основании, а не улетает в мировую плоскость.
- * Скреплённость по сгибам получается по построению: соседи делят ось поворота.
+ * At `t = 0` the chain collapses back into the `frame` of each face, that is, into the figure
+ * itself; at `t = 1` all rotations vanish, and the net lies in the plane of the root face —
+ * the figure opens out on its base rather than flying off into the world plane.
+ * Being joined along the folds comes by construction: neighbours share the rotation axis.
  */
 export function foldTransforms(unfolding: Unfolding, t: number): Placement[] {
   const base = unfolding.faces.map((face) => placementOf(face.frame));
@@ -512,8 +512,8 @@ export function foldTransforms(unfolding: Unfolding, t: number): Placement[] {
     if (face.parent === null) result[index] = base[index];
   }
 
-  // Родитель должен быть посчитан раньше ребёнка, а в массиве грани лежат в порядке
-  // исходной фигуры — поэтому идём до неподвижной точки, а не одним проходом.
+  // A parent must be computed before its child, while the faces in the array lie in the order
+  // of the original figure — so we iterate to a fixed point rather than in one pass.
   let grown = true;
   while (grown) {
     grown = false;
@@ -547,9 +547,9 @@ export function foldTransforms(unfolding: Unfolding, t: number): Placement[] {
 }
 
 /**
- * Точка пространства → точка развёртки, если она лежит в плоскости этой грани.
- * `null` означает «мимо этой грани»: точка вне её плоскости. Орты единичные
- * и перпендикулярные, поэтому разложение — это два скалярных произведения.
+ * A point of space → a point of the net, if it lies in the plane of this face.
+ * `null` means "past this face": the point is outside its plane. The unit vectors are unit
+ * and perpendicular, so the decomposition is two dot products.
  */
 export function spaceToFlat(face: UnfoldFace, at: Vec, tolerance = 1e-7): Pt2 | null {
   const leg = sub(at, face.frame.origin);
@@ -559,8 +559,8 @@ export function spaceToFlat(face: UnfoldFace, at: Vec, tolerance = 1e-7): Pt2 | 
 }
 
 /**
- * Где точка фигуры оказывается на развёртке. Их может быть несколько: вершина куба
- * попадает на развёртку трижды, и это не ошибка, а суть развёртки.
+ * Where a point of the figure ends up on the net. There may be several: a cube vertex
+ * appears on the net three times, and this is not an error but the essence of a net.
  */
 export function placesOf(unfolding: Unfolding, at: Vec): { face: number; flat: Pt2 }[] {
   const places: { face: number; flat: Pt2 }[] = [];
@@ -571,9 +571,9 @@ export function placesOf(unfolding: Unfolding, at: Vec): { face: number; flat: P
   return places;
 }
 
-// ──────────────── что видно на поверхности: общее для чертежа и сцены ────────────────
+// ──────────────── what is visible on the surface: shared by the drawing and the scene ────────────────
 
-/** Точка модели на конкретной грани развёртки. Одна точка попадает на несколько граней. */
+/** A model point on a particular face of the net. One point lands on several faces. */
 export interface SurfaceMark {
   id: string;
   name: string;
@@ -582,7 +582,7 @@ export interface SurfaceMark {
   at: Pt2;
 }
 
-/** Часть отрезка, лежащая на грани. Диагонали внутри тела сюда не попадают. */
+/** The part of a segment lying on a face. Diagonals inside the solid do not get here. */
 export interface SurfaceSegment {
   id: string;
   /** Stable scene-object id shared by every unfolded copy of the segment. */
@@ -593,8 +593,8 @@ export interface SurfaceSegment {
 }
 
 /**
- * Куда попадают точки модели на развёртке. Вершина куба показывается трижды — по разу
- * на каждой грани, которой принадлежит; так развёртка и устроена.
+ * Where the model's points land on the net. A cube vertex is shown three times — once
+ * on each face it belongs to; that is how a net is built.
  */
 export function surfaceMarks(
   unfolding: Unfolding,
@@ -617,9 +617,9 @@ export function surfaceMarks(
 }
 
 /**
- * Отрезки на поверхности: рисуется та часть, что лежит в грани. Диагональ внутри куба
- * не показывается вовсе — её на поверхности нет; стороны сечения показываются целиком,
- * потому что каждая лежит в своей грани.
+ * Segments on the surface: the part lying in a face is drawn. A diagonal inside a cube
+ * is not shown at all — it is not on the surface; the sides of a section are shown whole,
+ * because each lies in its own face.
  */
 export function surfaceSegments(
   unfolding: Unfolding,
@@ -673,7 +673,7 @@ export function oneSurfaceSegmentPerSource(
   });
 }
 
-/** Окружность грани, положенная на развёртку. */
+/** A face's circle placed on the net. */
 export interface SurfaceCircle {
   id: string;
   face: number;
@@ -682,12 +682,12 @@ export interface SurfaceCircle {
 }
 
 /**
- * Куда попадают окружности граней.
+ * Where the circles of faces land.
  *
- * Развёртка грани — движение, поэтому окружность остаётся окружностью того же радиуса:
- * в плоскость переносится только центр. Отсюда и один источник для обоих показов —
- * плоского чертежа, который рисует её `<circle>`, и складывания, которое ведёт её
- * ломаной вместе с гранью.
+ * The unfolding of a face is a motion, so a circle stays a circle of the same radius: only
+ * the centre is carried onto the plane. Hence one source for both displays — the flat
+ * drawing, which draws it as a `<circle>`, and the folding, which carries it as a
+ * polyline together with the face.
  */
 export function surfaceCircles(
   unfolding: Unfolding,
@@ -705,7 +705,7 @@ export function surfaceCircles(
   return result;
 }
 
-/** Замкнутая ломаная по окружности в координатах развёртки её грани. */
+/** A closed polyline along a circle in the net coordinates of its face. */
 export function surfaceCircleRing(circle: SurfaceCircle, segments = 96): Pt2[] {
   const ring: Pt2[] = [];
   for (let step = 0; step < segments; step += 1) {
@@ -718,7 +718,7 @@ export function surfaceCircleRing(circle: SurfaceCircle, segments = 96): Pt2[] {
   return ring;
 }
 
-/** Лежит ли точка внутри выпуклого многоугольника развёртки (граница — своя). */
+/** Whether a point lies inside a convex net polygon (the boundary counts as its own). */
 export function insideFlat(polygon: readonly Pt2[], at: Pt2): boolean {
   if (polygon.length < 3) return false;
   let scaleOf = 0;
@@ -735,7 +735,7 @@ export function insideFlat(polygon: readonly Pt2[], at: Pt2): boolean {
   return positive === 0 || negative === 0;
 }
 
-/** Какая грань развёртки накрывает точку. Наложились — берём первую, их и так подсвечивают. */
+/** Which net face covers the point. If they overlap — we take the first, they are highlighted anyway. */
 export function faceAt(unfolding: Unfolding, at: Pt2): number | null {
   for (const [index, face] of unfolding.faces.entries()) {
     if (insideFlat(face.flat, at)) return index;

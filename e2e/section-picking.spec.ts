@@ -119,7 +119,7 @@ const THIN = new Set(['point', 'edge', 'segment', 'circle', 'section']);
  */
 async function press(page: Page, at: [number, number], touch: boolean): Promise<void> {
   const box = await canvas(page).boundingBox();
-  if (!box) throw new Error('нет холста');
+  if (!box) throw new Error('no canvas');
   const x = box.x + box.width * at[0];
   const y = box.y + box.height * at[1];
   if (touch) await page.touchscreen.tap(x, y);
@@ -137,7 +137,7 @@ async function pressAt(page: Page, x: number, y: number, touch: boolean): Promis
 /**
  * Sweep a set of places and report what each press named.
  *
- * «Ничего» is a legitimate answer here — a press may land on empty space — so the reading
+ * “Nothing” is a legitimate answer here — a press may land on empty space — so the reading
  * cannot be waited for by its value. It is waited for by standing still instead: the
  * column is read repeatedly, spaced in the frames the scene answers in, until the answer
  * repeats (`steadyReading`). A fixed sleep would be calibrated to this machine.
@@ -146,7 +146,7 @@ async function sweep(page: Page, spots: [number, number][], touch: boolean): Pro
   const named: string[] = [];
   for (const spot of spots) {
     await press(page, spot, touch);
-    named.push(await steadyReading(page, async () => (await chosen(page)) ?? 'ничего', 'the column settled'));
+    named.push(await steadyReading(page, async () => (await chosen(page)) ?? 'nothing', 'the column settled'));
     await page.keyboard.press('Escape');
     await nextFrames(page);
   }
@@ -156,13 +156,13 @@ async function sweep(page: Page, spots: [number, number][], touch: boolean): Pro
 /** The one sentence the whole spec is about, applied to a sweep. */
 function expectReachable(named: string[], where: string): void {
   const surfaces = named.filter((kind) => !THIN.has(kind));
-  expect(surfaces, `${where}: пресс внутри сечения назвал ${surfaces.join(', ')}`).toEqual([]);
+  expect(surfaces, `${where}: a press inside the section named ${surfaces.join(', ')}`).toEqual([]);
   const reached = named.filter((kind) => kind === 'section').length;
-  expect(reached, `${where}: сечение поймано ${reached} раз из ${named.length}`)
+  expect(reached, `${where}: the section was caught ${reached} times out of ${named.length}`)
     .toBeGreaterThanOrEqual(Math.ceil(named.length / 2));
 }
 
-test('сечение выбирается по всей своей площади — при любой заливке', async ({ page }, testInfo) => {
+test('a section is picked over its whole area — with any fill', async ({ page }, testInfo) => {
   const touch = testInfo.project.name === 'board';
   await buildSection(page);
   const corners = await cornerSpots(page);
@@ -171,7 +171,7 @@ test('сечение выбирается по всей своей площад�
 
   const grid = insideGrid(corners);
   expect(grid.length).toBeGreaterThanOrEqual(16);
-  expectReachable(await sweep(page, grid, touch), 'заливка включена');
+  expectReachable(await sweep(page, grid, touch), 'fill on');
 
   // Without the surface fill the face is not a target at all, so the answer must not
   // change: the rule is «построение поверх фигуры», not «пока грань не мешает».
@@ -179,10 +179,10 @@ test('сечение выбирается по всей своей площад�
   await page.locator('.popover__panel').getByRole('button', { name: 'Каркас', exact: true }).click();
   await page.keyboard.press('Escape');
   await nextFrames(page);
-  expectReachable(await sweep(page, grid, touch), 'каркас');
+  expectReachable(await sweep(page, grid, touch), 'wireframe');
 });
 
-test('и остаётся выбираемым после того, как его стороны стали отрезками', async ({ page }, testInfo) => {
+test('and stays pickable after its sides have become segments', async ({ page }, testInfo) => {
   const touch = testInfo.project.name === 'board';
   await buildSection(page);
   const corners = await cornerSpots(page);
@@ -199,12 +199,12 @@ test('и остаётся выбираемым после того, как ег�
   await page.keyboard.press('Escape');
   await nextFrames(page);
 
-  expectReachable(await sweep(page, insideGrid(corners), touch), 'стороны построены');
+  expectReachable(await sweep(page, insideGrid(corners), touch), 'sides built');
 
   // A press on a side names the side — its midpoint is a construction a teacher asks for —
   // and the side carries the way back up to the whole it belongs to.
   const named = await sweep(page, sideSpots(corners), touch);
-  for (const kind of named) expect(THIN.has(kind), `сторона назвала ${kind}`).toBe(true);
+  for (const kind of named) expect(THIN.has(kind), `a side named ${kind}`).toBe(true);
 
   const [side] = sideSpots(corners);
   await press(page, side, touch);
@@ -216,7 +216,7 @@ test('и остаётся выбираемым после того, как ег�
   }
 });
 
-test('на выносном чертеже щелчок внутри сечения называет сечение, а не грань под ним', async ({ page }, testInfo) => {
+test('on the detached drawing a click inside the section names the section, not the face under it', async ({ page }, testInfo) => {
   const touch = testInfo.project.name === 'board';
   await buildSection(page);
   await page.locator('.center-tabs').getByRole('button', { name: 'Проекция', exact: true }).click();
@@ -228,12 +228,12 @@ test('на выносном чертеже щелчок внутри сечен�
   // The middle of the drawn polygon, taken from the drawing itself: on a flat drawing the
   // shape is SVG, so its own box is the honest place to press.
   const box = await polygon.boundingBox();
-  if (!box) throw new Error('у сечения на чертеже нет области');
+  if (!box) throw new Error('the section on the drawing has no region');
   await pressAt(page, box.x + box.width / 2, box.y + box.height / 2, touch);
   expect(await chosen(page)).toBe('section');
 });
 
-test('пустая сцена ничего не ломает: щелчок по грани без сечения по-прежнему грань', async ({ page }, testInfo) => {
+test('an empty scene breaks nothing: a click on a face with no section is still a face', async ({ page }, testInfo) => {
   const touch = testInfo.project.name === 'board';
   // The counterweight to everything above: with no section in the scene a press on a face
   // must name that face exactly as before. The new order changes what wins, not what is

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /** Exact intersection of a complete spatial line with a face circle. */
 import { radAdd, radDiv, radEq, radIsZero, radMul, radNeg, radSign, radSqrt, radSub } from '../math/rad';
 import { type V3, vAdd, vDot, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
@@ -12,12 +13,12 @@ export type CircleIntersectionOutcome =
 export function intersectLineCircle(
   circle: NonNullable<ResolvedCircle['geometry']>, a: V3, b: V3,
 ): CircleIntersectionOutcome {
-  const fail = (): CircleIntersectionOutcome => ({ ok: false, reason: 'Точки пересечения прямой с окружностью не выражаются точно' });
+  const fail = (): CircleIntersectionOutcome => ({ ok: false, reason: tr("Точки пересечения прямой с окружностью не выражаются точно") });
   try {
     const direction = vSub(b, a);
-    if (vIsZero(direction)) return { ok: false, reason: 'Для прямой нужны две различные точки' };
+    if (vIsZero(direction)) return { ok: false, reason: tr("Для прямой нужны две различные точки") };
     if (vIsZero(circle.normal) || radSign(circle.radiusSq) <= 0) {
-      return { ok: false, reason: 'Окружность вырождена' };
+      return { ok: false, reason: tr("Окружность вырождена") };
     }
     const offset = vSub(a, circle.center);
     const planeDirection = vDot(circle.normal, direction);

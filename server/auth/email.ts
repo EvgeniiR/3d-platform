@@ -1,19 +1,19 @@
 /**
- * Адрес почты: нормализация и проверка.
+ * An email address: normalization and validation.
  *
- * Проверка намеренно грубая — наличие одного `@`, непустые части, точка в домене и предел
- * длины. Полная проверка по RFC 5322 не нужна и вредна: она принимает адреса, которых не
- * бывает у людей, отвергает те, что бывают, и всё равно ничего не доказывает. Единственное
- * настоящее доказательство — письмо, которое дошло, и оно у нас есть (`email_verified`).
+ * The validation is deliberately coarse — one `@`, non-empty parts, a dot in the domain and a
+ * length limit. Full RFC 5322 validation is neither needed nor harmless: it accepts addresses
+ * that people do not have, rejects ones that they do, and still proves nothing. The only real
+ * proof is a letter that arrived, and we have that (`email_verified`).
  */
 
-/** Предел из схемы (`users.email`): столько же разрешает и почтовый протокол. */
+/** The limit from the schema (`users.email`): the mail protocol allows the same. */
 export const EMAIL_MAX_LENGTH = 254;
 
 /**
- * Вид для хранения и сравнения. Регистр снимается целиком, включая локальную часть: по
- * стандарту она чувствительна к регистру, но ни один почтовый провайдер этим не
- * пользуется, а вот учитель, набравший адрес с заглавной буквы, встречается постоянно.
+ * The form for storage and comparison. The case is folded entirely, the local part included:
+ * by the standard it is case-sensitive, but no mail provider relies on that, whereas a
+ * teacher who typed the address with a capital letter is met constantly.
  */
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
@@ -26,6 +26,6 @@ export function isEmail(value: string): boolean {
   if (parts.length !== 2) return false;
   const [local, domain] = parts;
   if (local.length === 0 || domain.length < 3) return false;
-  // Домен без точки — это внутреннее имя сети, а не адрес, куда дойдёт письмо снаружи.
+  // A domain without a dot is an internal network name, not an address a letter can reach from outside.
   return domain.includes('.') && !domain.startsWith('.') && !domain.endsWith('.');
 }

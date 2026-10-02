@@ -44,7 +44,7 @@ function cubeCut(): { state: AppState; id: string } {
 function polygonOf(state: AppState, id: string): SectionPolygonGeometry {
   const resolved = resolveScene(state.scene);
   const found = resolveSections(state.scene, resolved, facesOf(state.scene)).find((item) => item.id === id);
-  if (found?.geometry?.kind !== 'polygon') throw new Error(found?.error ?? 'нет многоугольника');
+  if (found?.geometry?.kind !== 'polygon') throw new Error(found?.error ?? 'no polygon');
   return found.geometry;
 }
 
@@ -152,7 +152,7 @@ describe('moving a section with the reducer', () => {
     expect(onwards.history.past.length).toBe(past + 1);
   });
 
-  it('puts the plane back with «Вернуть» in one step', () => {
+  it('puts the plane back with “Reset” in one step', () => {
     const { state, id } = cubeCut();
     const moved = run(state, { type: 'set-section-shift', id, shift: '1/6', gesture: 'g1' });
     const back = run(moved, { type: 'set-section-shift', id, shift: '0' });
@@ -203,7 +203,7 @@ describe('a moved section and its task', () => {
     expect(sectionOfTaskField(back.scene, back.taskKind, back.slots, 'plane')?.id).toBe(id);
   });
 
-  it('offers «Найти площадь этого сечения» only at 0, and says why not elsewhere', () => {
+  it('offers “Find the area of this section” only at 0, and says why not elsewhere', () => {
     const { state, id } = cubeCut();
     const moved = run(state, { type: 'set-section-shift', id, shift: '1/6' });
     const entry = objectActions({ state: moved, faces: facesOf(moved.scene), projectionBase: null }, { kind: 'section', id })

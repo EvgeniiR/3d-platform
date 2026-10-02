@@ -199,7 +199,7 @@ test('work the draft has not caught up with is handed over as a file first', asy
   await expect(titleField(page)).toHaveValue('Урок о конусе');
 });
 
-test('a clean board moves the work into «Восстановление» and says so once', async ({ page }) => {
+test('a clean board moves the work into “Recovery” and says so once', async ({ page }) => {
   await storedLesson(page, 'Урок о пирамиде');
   await armRenderCrash(page);
   await titleField(page).fill(`Урок о пирамиде ${MARKER}`);

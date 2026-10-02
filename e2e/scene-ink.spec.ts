@@ -6,6 +6,7 @@ import {
   findPointSpot,
   nextFrames,
   touchDrag,
+  touchFinger,
   vertexInputs,
   waitForScene,
   waitForSavedDraft,
@@ -86,6 +87,43 @@ async function sceneLabelPosition(page: Page): Promise<{ x: number; y: number }>
   const box = await label.boundingBox();
   if (!box) throw new Error('Scene label has no bounds');
   return { x: box.x, y: box.y };
+}
+
+for (const lang of ['ru', 'en'] as const) {
+  test(`pencil and marker grow visibly before pointer release in ${lang}`, async ({ page }, info) => {
+    await page.goto(`/?lang=${lang}`);
+    await waitForScene(page);
+    await press(page, info, lang === 'en' ? 'Annotations' : 'Пометки');
+    await expect(page.locator('.scene-ink--editing')).toBeVisible();
+    const rail = page.locator('.scene-notes-rail');
+    const undo = rail.getByRole('button', { name: lang === 'en' ? 'Undo' : 'Отменить', exact: true });
+    const finger = info.project.name === 'board' ? await touchFinger(page) : null;
+    for (const tool of ['pencil', 'marker'] as const) {
+      await press(page, info, tool === 'pencil' ? (lang === 'en' ? 'Pencil' : 'Карандаш') : (lang === 'en' ? 'Highlighter' : 'Маркер'));
+      const box = await stageBox(page);
+      const from = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.4 };
+      const middle = { x: box.x + box.width * 0.5, y: from.y + 15 };
+      const end = { x: box.x + box.width * 0.65, y: from.y + 35 };
+      if (finger) { await finger.down(from); await finger.moveTo(middle); }
+      else {
+        await page.mouse.move(from.x, from.y); await page.mouse.down();
+        await page.mouse.move(middle.x, middle.y, { steps: 8 });
+      }
+      const path = page.locator(`[data-ink-kind="${tool}"] path`);
+      await expect(path).toBeVisible();
+      const before = await path.getAttribute('d');
+      await expect(undo).toBeDisabled();
+      if (finger) await finger.moveTo(end);
+      else await page.mouse.move(end.x, end.y, { steps: 8 });
+      await expect.poll(() => path.getAttribute('d')).not.toBe(before);
+      await expect.poll(async () => (await path.boundingBox())?.width ?? 0).toBeGreaterThan(box.width * 0.3);
+      if (finger) await finger.up(); else await page.mouse.up();
+      await expect(page.locator(`[data-ink-kind="${tool}"]`)).toHaveCount(1);
+      await expect(undo).toBeEnabled();
+      if (finger) await undo.tap(); else await undo.click();
+      await expect(page.locator('[data-ink-kind]')).toHaveCount(0);
+    }
+  });
 }
 
 test('live notes stay screen-fixed while camera and geometry change', async ({ page }, info) => {

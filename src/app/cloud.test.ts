@@ -32,18 +32,18 @@ function named(title: string): DocumentState {
 }
 
 /**
- * Настоящая модель контракта (`MemoryCloudBackend`) плюс ручки, которыми тест изображает
- * сеть: отказ вызова, задержку в середине отправки и запись, непонятную этой версии.
- * Сама механика `seq`, tombstone и `409` подменой не является — иначе тест проверял бы
- * не то поведение, ради которого затевалась миграция.
+ * A real model of the contract (`MemoryCloudBackend`) plus the handles with which the test
+ * imitates the network: a failing call, a delay in the middle of a send, and a record this
+ * version does not understand. The mechanics of `seq`, tombstone and `409` are not replaced —
+ * otherwise the test would check not the behavior the migration was undertaken for.
  */
 class TestCloud implements CloudBackend {
   readonly account = emptyMemoryCloudAccount();
   readonly shares: MemoryCloudShares = new Map();
-  /** Сколько ещё вызовов должны упасть — так проверяется работа без сети. */
+  /** How many more calls must fail — this is how work without a network is checked. */
   failures = 0;
   listFailures = 0;
-  /** Записи, чей payload эта версия прочитать не может: id виден, документа нет. */
+  /** Records whose payload this version cannot read: the id is visible, the document is not. */
   seenOnly = new Set<string>();
   putSceneStarted: (() => void) | null = null;
   putSceneBarrier: Promise<void> | null = null;
@@ -53,11 +53,11 @@ class TestCloud implements CloudBackend {
     this.inner = new MemoryCloudBackend(accountId, this.account, this.shares, async (call: MemoryCloudCall) => {
       if (call === 'listScenes' && this.listFailures > 0) {
         this.listFailures -= 1;
-        throw new Error('список недоступен');
+        throw new Error('list unavailable');
       }
       if (this.failures > 0) {
         this.failures -= 1;
-        throw new Error('сеть недоступна');
+        throw new Error('network unavailable');
       }
       if (call === 'putScene') {
         this.putSceneStarted?.();
@@ -99,7 +99,7 @@ class TestCloud implements CloudBackend {
     return this.inner.listPublishedShares();
   }
 
-  /** Что лежит в облаке — для утверждений теста. */
+  /** What is in the cloud — for the test's assertions. */
   scenes(): DocumentEnvelope[] {
     return cloudScenes(this.account);
   }
@@ -112,7 +112,7 @@ class TestCloud implements CloudBackend {
     return cloudDraft(this.account);
   }
 
-  /** Запись, сделанная другим устройством. */
+  /** A write made by another device. */
   writeElsewhere(envelope: DocumentEnvelope): number {
     return writeSceneElsewhere(this.account, envelope);
   }
@@ -125,7 +125,7 @@ class TestCloud implements CloudBackend {
     return writeDraftElsewhere(this.account, envelope);
   }
 
-  /** Сцену удалили на другом устройстве, и её tombstone успел собраться. */
+  /** The scene was deleted on another device, and its tombstone has had time to be collected. */
   forgetElsewhere(documentId: string): void {
     forgetSceneElsewhere(this.account, documentId);
   }
@@ -140,8 +140,33 @@ function accountRepository(): MemorySceneRepository {
 }
 
 
-describe('обмен с облаком', () => {
-  it('отправляет сохранённое и сообщает, что всё доехало', async () => {
+describe('cloud sync', () => {
+  it('preserves generated titles when remote edits or deletion require a recovery copy', async () => {
+    for (const deleted of [false, true]) {
+      const repository = accountRepository();
+      const backend = new TestCloud();
+      const engine = sync(repository, backend);
+      const options = { preserveGeneratedTitle: true };
+      const local = await repository.saveScene(toDocumentState(createInitialState()), null, undefined, options);
+      await engine.run();
+      await repository.saveScene({ ...local.payload, revision: local.revision + 1 }, local.revision, undefined, options);
+      backend.putSceneStarted = () => {
+        backend.putSceneStarted = null;
+        if (deleted) backend.deleteElsewhere(local.documentId);
+        else backend.writeElsewhere({
+          ...backend.scene(local.documentId)!,
+          revision: local.revision + 5,
+          payload: { ...local.payload, revision: local.revision + 5 },
+        });
+      };
+      expect((await engine.run()).state).toBe('synced');
+      const scenes = (await repository.listScenes()).items;
+      expect(scenes).toHaveLength(deleted ? 1 : 2);
+      expect(scenes.every(scene => scene.title === '' && scene.payload.scene.title === '')).toBe(true);
+      expect(backend.scenes().every(scene => scene.title === '')).toBe(true);
+    }
+  });
+  it('sends what was saved and reports that everything arrived', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     await repository.saveScene(named('Урок о кубе'), null);
@@ -153,7 +178,7 @@ describe('обмен с облаком', () => {
     expect(await repository.pendingDocumentIds()).toEqual(new Set());
   });
 
-  it('без сети работа остаётся здесь и уходит при следующей попытке', async () => {
+  it('without a network the work stays here and goes out on the next attempt', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -170,7 +195,7 @@ describe('обмен с облаком', () => {
     expect(backend.scenes()).toHaveLength(1);
   });
 
-  it('подхватывает сохранение, чей refresh пришёл во время активной отправки', async () => {
+  it('picks up a save whose refresh came during an active send', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -201,7 +226,7 @@ describe('обмен с облаком', () => {
     expect(await repository.pendingOperations()).toEqual([]);
   });
 
-  it('принимает сцену, появившуюся на другом устройстве', async () => {
+  it('accepts a scene that appeared on another device', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const elsewhere = named('С другого компьютера');
@@ -221,18 +246,18 @@ describe('обмен с облаком', () => {
     expect((await repository.getScene(elsewhere.documentId))?.title).toBe('С другого компьютера');
   });
 
-  it('второй обмен запрашивает только изменения, а не всю библиотеку', async () => {
+  it('the second sync requests only the changes, not the whole library', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
     await repository.saveScene(named('Первая'), null);
     await engine.run();
-    // Первый обмен читает список раньше, чем отправляет очередь, поэтому курсор двигает
-    // только следующий: он и должен увидеть уже отправленное.
+    // The first sync reads the list before it sends the queue, so only the next one moves the
+    // cursor: it is the one that must see what was already sent.
     await engine.run();
 
-    // Курсор двигается только после полного применения ответа, поэтому дальше обмен
-    // спрашивает «что изменилось после него», а не выгружает библиотеку целиком заново.
+    // The cursor moves only after the response has been fully applied, so from here on the sync
+    // asks «what changed after it» instead of downloading the whole library again.
     const since = await repository.cloudCursor();
     expect(since).toBeGreaterThan(0);
     const next = await backend.listScenes(since);
@@ -240,7 +265,7 @@ describe('обмен с облаком', () => {
     expect(next.changes).toEqual([]);
   });
 
-  it('расхождение сохраняет обе работы, а не выбирает одну', async () => {
+  it('a divergence keeps both works instead of choosing one', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -248,17 +273,17 @@ describe('обмен с облаком', () => {
     const local = await repository.saveScene(named('Общая сцена'), null);
     await engine.run();
 
-    // Здесь правим и не успеваем отправить…
+    // Here we edit and do not manage to send…
     const here = { ...local.payload, revision: local.revision + 1 };
     await repository.saveScene(here, local.revision);
-    // …а там та же сцена ушла дальше.
+    // …while there the same scene has moved on.
     backend.writeElsewhere({
       ...backend.scene(local.documentId)!,
       revision: local.revision + 5,
       updatedAt: '2030-01-01T00:00:00.000Z',
       payload: { ...local.payload, revision: local.revision + 5 },
     });
-    backend.failures = 1; // отправка не удалась — местная правка осталась в очереди
+    backend.failures = 1; // the send failed — the local edit stayed in the queue
 
     await engine.run();
     await engine.run();
@@ -268,15 +293,15 @@ describe('обмен с облаком', () => {
     expect(titles.filter((title) => title.startsWith('Общая сцена'))).toHaveLength(2);
   });
 
-  it('гонка pull и push разрешается сервером: чужая запись не затирается', async () => {
+  it('a pull/push race is resolved by the server: someone else\'s write is not overwritten', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
     const local = await repository.saveScene(named('Общая сцена'), null);
     await engine.run();
 
-    // Правим здесь, а чужая запись успевает лечь между нашими pull и push: местная
-    // детекция расхождения о ней ещё не знает, и единственный арбитр — предусловие.
+    // We edit here, and someone else's write gets in between our pull and push: the local
+    // divergence detection does not know about it yet, and the only arbiter is the precondition.
     await repository.saveScene({ ...local.payload, revision: local.revision + 1 }, local.revision);
     backend.putSceneStarted = () => {
       backend.putSceneStarted = null;
@@ -295,11 +320,11 @@ describe('обмен с облаком', () => {
     const titles = (await repository.listScenes()).items.map((item) => item.title);
     expect(titles).toHaveLength(2);
     expect(await repository.pendingOperations()).toEqual([]);
-    // Работа другого устройства осталась в облаке нетронутой.
+    // The other device's work stayed in the cloud untouched.
     expect(backend.scene(local.documentId)?.revision).toBe(local.revision + 7);
   });
 
-  it('удаление на другом устройстве побеждает, но местную правку сохраняет отдельной сценой', async () => {
+  it('a deletion on another device wins, but the local edit is kept as a separate scene', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -315,25 +340,25 @@ describe('обмен с облаком', () => {
     const status = await engine.run();
 
     expect(status.state).toBe('synced');
-    // Прежняя строка осталась tombstone: воскресить её нельзя.
+    // The former row stayed a tombstone: it cannot be resurrected.
     expect(backend.scene(local.documentId)).toBeNull();
     expect(await repository.getScene(local.documentId)).toBeNull();
     const saved = (await repository.listScenes()).items;
     expect(saved).toHaveLength(1);
     expect(saved[0].title).toBe('Спорная сцена');
     expect(saved[0].documentId).not.toBe(local.documentId);
-    // Работа не осталась только на диске: у неё новый documentId и она уехала в облако.
+    // The work did not stay only on disk: it has a new documentId and went to the cloud.
     expect(backend.scenes().map((item) => item.title)).toEqual(['Спорная сцена']);
   });
 
-  it('удаление исполняется, а чужую правку уносит в recovery', async () => {
+  it('a deletion is carried out, and someone else\'s edit is moved to recovery', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
     const local = await repository.saveScene(named('Удаляемая'), null);
     await engine.run();
 
-    // Учитель удалил сцену здесь, а на другом устройстве её в это время правили.
+    // The teacher deleted the scene here, while on another device it was being edited meanwhile.
     await repository.deleteScene(local.documentId);
     backend.writeElsewhere({
       ...backend.scene(local.documentId)!,
@@ -350,7 +375,7 @@ describe('обмен с облаком', () => {
     expect((await repository.listRecovery()).map((item) => item.title)).toContain('Удаляемая');
   });
 
-  it('удаление на другом устройстве убирает сцену и здесь', async () => {
+  it('a deletion on another device removes the scene here too', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -363,7 +388,7 @@ describe('обмен с облаком', () => {
     expect(await repository.pendingDocumentIds()).toEqual(new Set());
   });
 
-  it('офлайн-удаление не воскрешается старым remote перед отправкой tombstone', async () => {
+  it('an offline deletion is not resurrected by the old remote before the tombstone is sent', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -382,14 +407,14 @@ describe('обмен с облаком', () => {
     expect(await repository.listRecovery()).toEqual([]);
   });
 
-  it('повтор той же записи после потерянного ответа не заводит вторую копию', async () => {
+  it('repeating the same write after a lost response does not create a second copy', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
     const saved = await repository.saveScene(named('Потерянный ответ'), null);
 
-    // Запись доехала, а ответ — нет: строка в облаке появилась, а операция осталась в
-    // очереди и предъявит устаревшее предусловие.
+    // The write arrived and the response did not: the row appeared in the cloud, while the
+    // operation stayed in the queue and will present a stale precondition.
     backend.writeElsewhere(saved);
 
     const status = await engine.run();
@@ -398,7 +423,7 @@ describe('обмен с облаком', () => {
     expect(backend.scenes()).toHaveLength(1);
   });
 
-  it('снимок для ссылки кладётся в облако и читается по идентификатору', async () => {
+  it('a snapshot for a link is put into the cloud and read by identifier', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -415,7 +440,7 @@ describe('обмен с облаком', () => {
     expect(await engine.fetchShare('нет-такой')).toEqual({ kind: 'not-found' });
   });
 
-  it('публикация неизменяема и неотзываема, владелец видит её метаданные', async () => {
+  it('a publication is immutable and irrevocable, the owner sees its metadata', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -431,7 +456,7 @@ describe('обмен с облаком', () => {
 
     await engine.publishShare(older);
     await expect(engine.publishShare({ ...older, title: 'Подмена' })).rejects.toThrow('уже занят');
-    // Точный повтор — тот же факт, а не конфликт: запись неизменяема.
+    // An exact repeat is the same fact, not a conflict: the record is immutable.
     await engine.publishShare(older);
     await engine.publishShare(newer);
 
@@ -446,15 +471,15 @@ describe('обмен с облаком', () => {
   });
 });
 
-describe('навсегда отклонённые операции', () => {
-  /** Постоянный отказ сервера: повтор того же тела даст тот же ответ. */
+describe('permanently rejected operations', () => {
+  /** A permanent refusal by the server: repeating the same body gives the same answer. */
   function rejecting(backend: TestCloud, message: string): void {
     backend.putSceneStarted = () => {
       throw new CloudRejectedError(message, 'quota-bytes');
     };
   }
 
-  it('снимает операцию с очереди, оставляет работу на диске и называет причину', async () => {
+  it('removes the operation from the queue, keeps the work on disk and names the reason', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -479,7 +504,7 @@ describe('навсегда отклонённые операции', () => {
     });
   });
 
-  it('не блокирует очередь: следующие сцены уезжают', async () => {
+  it('does not block the queue: the following scenes go out', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -499,7 +524,7 @@ describe('навсегда отклонённые операции', () => {
     expect(await repository.pendingOperations()).toEqual([]);
   });
 
-  it('отправляет заново текущую местную копию после того, как препятствие исчезло', async () => {
+  it('resends the current local copy after the obstacle is gone', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -507,8 +532,8 @@ describe('навсегда отклонённые операции', () => {
     rejecting(backend, 'Место в облаке закончилось.');
     await engine.run();
 
-    // Учитель разобрал библиотеку; сцена с тех пор не менялась, новой операции нет —
-    // единственный путь наружу лежит через явную повторную отправку.
+    // The teacher sorted out the library; the scene has not changed since, there is no new
+    // operation — the only way out is an explicit resend.
     backend.putSceneStarted = null;
     const [entry] = await repository.listRejectedOperations();
     await repository.retryRejectedOperation(entry.id);
@@ -521,7 +546,7 @@ describe('навсегда отклонённые операции', () => {
 });
 
 describe('account draft', () => {
-  it('отправляет account draft отдельно от именованных сцен', async () => {
+  it('sends the account draft separately from the named scenes', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const document = named('Текущая работа');
@@ -534,7 +559,7 @@ describe('account draft', () => {
     expect((await repository.draftSyncedPoint())?.revision).toBe(document.revision);
   });
 
-  it('принимает cloud draft до открытия account scope', async () => {
+  it('accepts the cloud draft before the account scope is opened', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const document = named('С другого устройства');
@@ -550,7 +575,7 @@ describe('account draft', () => {
     expect((await repository.getDraft())?.title).toBe('С другого устройства');
   });
 
-  it('конкурентный cloud draft сохраняет в recovery и не затирает локальную ветку', async () => {
+  it('a concurrent cloud draft is saved to recovery and does not overwrite the local branch', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -575,7 +600,7 @@ describe('account draft', () => {
     expect(backend.draft()?.title).toBe('Здесь');
   });
 
-  it('различает две ветки с одинаковой следующей ревизией', async () => {
+  it('distinguishes two branches with the same next revision', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -606,7 +631,7 @@ describe('account draft', () => {
     expect((await repository.listRecovery()).map((item) => item.title)).toContain('Там');
   });
 
-  it('расхождение draft разрешается один раз за обмен и не встаёт в livelock', async () => {
+  it('a draft divergence is resolved once per sync and does not get into a livelock', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -615,8 +640,8 @@ describe('account draft', () => {
     await engine.run();
 
     await repository.saveDraft({ ...base, revision: base.revision + 1, scene: { ...base.scene, title: 'Здесь' } });
-    // Второе устройство пишет свой draft прямо в момент нашей отправки, и делает это
-    // снова после первого разрешения: без ограничения повторов обмен не закончился бы.
+    // The second device writes its draft right at the moment of our send, and does so again
+    // after the first resolution: without the retry limit the sync would never finish.
     let interruptions = 0;
     const meddle = (): void => {
       if (interruptions >= 2) return;
@@ -642,8 +667,8 @@ describe('account draft', () => {
 
     const first = await engine.run();
 
-    // Один повтор израсходован, второй 409 остался неразрешённым: очередь ждёт следующего
-    // повода, а не крутится в цикле.
+    // One retry is spent, the second 409 stays unresolved: the queue waits for the next
+    // trigger instead of spinning in a loop.
     expect(first.state).toBe('error');
     // One work keeps one recovery slot: the second branch of the same draft row supersedes
     // the first instead of spending another of the five on the same document.
@@ -655,7 +680,7 @@ describe('account draft', () => {
     expect(backend.draft()?.title).toBe('Здесь');
   });
 
-  it('не отправляет локальный draft, пока авторитетный pull недоступен', async () => {
+  it('does not send the local draft while the authoritative pull is unavailable', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -690,7 +715,7 @@ describe('account draft', () => {
     expect(await repository.pendingOperations()).toEqual([]);
   });
 
-  it('начальная гидрация принимает изменившийся cloud draft до открытия документа', async () => {
+  it('the initial hydration accepts a changed cloud draft before the document is opened', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -709,7 +734,7 @@ describe('account draft', () => {
     expect((await repository.getDraft())?.title).toBe('Продолжен на другом устройстве');
   });
 
-  it('фоновый pull не меняет открытый draft за спиной UI и сохраняет remote в recovery', async () => {
+  it('a background pull does not change the open draft behind the UI\'s back and saves the remote to recovery', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
@@ -731,19 +756,19 @@ describe('account draft', () => {
   });
 });
 
-describe('полнота удалённого списка', () => {
+describe('completeness of the remote list', () => {
   async function syncedLocal() {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
     const saved = await repository.saveScene(named('Исправная локальная сцена'), null);
     await engine.run();
-    // Второй обмен доводит курсор до отправленного: дальше список инкрементальный.
+    // The second sync brings the cursor up to what was sent: from then on the list is incremental.
     await engine.run();
     return { repository, backend, engine, saved };
   }
 
-  it('corrupt remote остаётся seen и сохраняет исправную локальную копию', async () => {
+  it('a corrupt remote stays seen and keeps the healthy local copy', async () => {
     const { repository, backend, engine, saved } = await syncedLocal();
     backend.forgetElsewhere(saved.documentId);
     backend.seenOnly.add(saved.documentId);
@@ -751,23 +776,23 @@ describe('полнота удалённого списка', () => {
     expect(await repository.getScene(saved.documentId)).not.toBeNull();
   });
 
-  it('отсутствие в полном списке удаляет подтверждённую локальную копию', async () => {
+  it('absence from a full list removes the confirmed local copy', async () => {
     const { repository, backend, engine, saved } = await syncedLocal();
     backend.forgetElsewhere(saved.documentId);
     await engine.run();
     expect(await repository.getScene(saved.documentId)).toBeNull();
   });
 
-  it('неполный список не удаляет локальную копию', async () => {
+  it('an incomplete list does not remove the local copy', async () => {
     const { repository, backend, engine, saved } = await syncedLocal();
-    // Строка исчезла без tombstone, но ответ инкрементальный: отсутствие в нём не
-    // означает ничего, и подтверждённую копию трогать нельзя.
+    // The row disappeared without a tombstone, but the response is incremental: absence in it
+    // means nothing, and the confirmed copy must not be touched.
     backend.account.scenes.delete(saved.documentId);
     await engine.run();
     expect(await repository.getScene(saved.documentId)).not.toBeNull();
   });
 
-  it('ошибка списка не удаляет локальную копию', async () => {
+  it('a list error does not remove the local copy', async () => {
     const { repository, backend, engine, saved } = await syncedLocal();
     backend.forgetElsewhere(saved.documentId);
     backend.listFailures = 1;
@@ -776,10 +801,10 @@ describe('полнота удалённого списка', () => {
   });
 });
 
-describe('значок синхронизации', () => {
+describe('sync badge', () => {
   const envelope = { documentId: 'one' } as DocumentEnvelope;
 
-  it('различает «только здесь», «ждёт отправки» и «в аккаунте»', () => {
+  it('distinguishes «only here», «waiting to be sent» and «in the account»', () => {
     const pending = new Set(['one']);
     expect(withSyncState([envelope], { connected: false, pending, failed: false })[0].sync).toBe('local');
     expect(withSyncState([envelope], { connected: true, pending, failed: false })[0].sync).toBe('pending');
@@ -788,8 +813,8 @@ describe('значок синхронизации', () => {
   });
 });
 
-describe('смена пользователя на общем компьютере', () => {
-  it('CloudSync отказывается работать с device или чужим account scope', () => {
+describe('user change on a shared computer', () => {
+  it('CloudSync refuses to work with a device or someone else\'s account scope', () => {
     const backend = new TestCloud();
     expect(() => sync(new MemorySceneRepository(), backend)).toThrow('account:teacher');
     expect(() => sync(new MemorySceneRepository({}, 'account:other'), backend)).toThrow('account:teacher');

@@ -1,16 +1,16 @@
 /**
- * Секреты приложений у провайдеров — из окружения.
+ * Application secrets at the providers — from the environment.
  *
- * Почему не в `config.ts`. Общая конфигурация проверяется один раз при старте и валит
- * сервер на первой же неполноте: без `DATABASE_URL` работать нельзя вовсе. С провайдерами
- * входа это правило не совпадает. Их два, каждый настраивается отдельно и в своё время
- * (регистрация приложения у Яндекса — небыстрая внешняя процедура), а сервер без
- * настроенного Google обязан подниматься и обслуживать всё остальное: чтение публикаций,
- * синхронизацию уже вошедших, проверку живости. Поэтому отсутствие секретов — не отказ
- * старта, а отсутствие одного способа входа, и проверяется оно в момент обращения к
- * маршруту, а не в `loadConfig`.
+ * Why not in `config.ts`. The general configuration is checked once at startup and brings
+ * the server down on the first gap: without `DATABASE_URL` it cannot work at all. With the
+ * sign-in providers that rule does not fit. There are two of them, each is configured
+ * separately and in its own time (registering an application with Yandex is a slow external
+ * procedure), and a server without a configured Google must still come up and serve
+ * everything else: reading publications, syncing those already signed in, the liveness check.
+ * So the absence of secrets is not a startup failure but the absence of one way of signing
+ * in, and it is checked at the moment a route is called, not in `loadConfig`.
  *
- * Формат имён: `OAUTH_<PROVIDER>_CLIENT_ID` и `OAUTH_<PROVIDER>_CLIENT_SECRET`.
+ * Name format: `OAUTH_<PROVIDER>_CLIENT_ID` and `OAUTH_<PROVIDER>_CLIENT_SECRET`.
  */
 
 import type { ProviderName } from './oauthProviders';
@@ -25,7 +25,7 @@ function envNames(provider: ProviderName): { id: string; secret: string } {
   return { id: `${prefix}_CLIENT_ID`, secret: `${prefix}_CLIENT_SECRET` };
 }
 
-/** `null` — провайдер не настроен: пары «идентификатор + секрет» в окружении нет. */
+/** `null` — the provider is not configured: the "identifier + secret" pair is not in the environment. */
 export function credentialsFromEnv(
   provider: ProviderName,
   env: NodeJS.ProcessEnv = process.env,
@@ -33,16 +33,16 @@ export function credentialsFromEnv(
   const names = envNames(provider);
   const clientId = env[names.id]?.trim();
   const clientSecret = env[names.secret]?.trim();
-  // Половина настройки — это ошибка настройки, а не полу-настроенный провайдер: обмен
-  // кода без секрета всё равно не состоится, поэтому такой провайдер считается отсутствующим.
+  // Half a setting is a configuration error, not a half-configured provider: exchanging a code
+  // without a secret will not succeed anyway, so such a provider is considered absent.
   if (!clientId || !clientSecret) return null;
   return { clientId, clientSecret };
 }
 
 /**
- * Каких именно переменных не хватает. Нужно журналу: администратор, увидевший отказ
- * входа, должен прочитать имя недостающей переменной, а не догадываться о нём. Наружу эти
- * имена не уходят — в ответе только то, что этот способ входа не настроен.
+ * Exactly which variables are missing. The log needs it: an administrator who sees a sign-in
+ * refusal must read the name of the missing variable rather than guess it. These names do not
+ * go outward — the response says only that this way of signing in is not configured.
  */
 export function missingEnvNames(
   provider: ProviderName,

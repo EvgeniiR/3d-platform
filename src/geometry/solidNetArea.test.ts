@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { unfoldSolid, type NetSolid } from './solidNet';
 
 /**
- * Независимая проверка развёртки круглого тела: через площади.
+ * Independent check of a round solid's net: through areas.
  *
- * Рядом лежит `solidNet.test.ts`, и он проверяет модуль по его собственным понятиям —
- * ширине прямоугольника, углу сектора, касаниям. Здесь оракул другой и внешний: развёртка
- * — это движение, значит площадь каждого куска обязана равняться площади той части
- * поверхности, из которой он получен. Эти формулы (2πrh, πrl, πr²) в модуле не
- * встречаются вовсе, поэтому совпадение ничего не наследует от проверяемого кода.
+ * `solidNet.test.ts` sits next to it and checks the module by its own notions — the width
+ * of the rectangle, the angle of the sector, tangencies. Here the oracle is different and
+ * external: unfolding is a motion, so the area of each piece must equal the area of the part
+ * of the surface it comes from. These formulas (2πrh, πrl, πr²) do not appear in the module
+ * at all, so the agreement inherits nothing from the code under test.
  */
 
 function areaOf(solid: NetSolid): { drawn: number; expected: number } {
@@ -21,7 +21,7 @@ function areaOf(solid: NetSolid): { drawn: number; expected: number } {
     + sectors.reduce((sum, sector) => sum + ((sector.to - sector.from) / 2) * sector.radius ** 2, 0)
     + circles.reduce((sum, circle) => sum + Math.PI * circle.radius ** 2, 0);
 
-  if (solid.kind === 'sphere') throw new Error('у сферы развёртки нет');
+  if (solid.kind === 'sphere') throw new Error('a sphere has no net');
   const { radius, height } = solid;
   const lateral = solid.kind === 'cylinder'
     ? 2 * Math.PI * radius * height
@@ -54,7 +54,7 @@ describe('the net of a round solid keeps its area', () => {
     const span = (outcome: typeof narrow) => outcome.net.sectors[0].to - outcome.net.sectors[0].from;
     expect(span(narrow)).toBeLessThan(span(flat));
     expect(span(flat)).toBeLessThan(2 * Math.PI);
-    // Почти плоский конус разворачивается почти в полный круг.
+    // An almost flat cone unfolds into an almost full disc.
     expect(span(flat)).toBeGreaterThan(2 * Math.PI - 0.01);
   });
 

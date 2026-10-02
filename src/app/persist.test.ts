@@ -10,7 +10,7 @@ function base() {
   return toDocumentState(createInitialState());
 }
 
-/** Минимальный документ в короткой записи — то, что реально пишут руками или моделью. */
+/** A minimal document in short form — what people actually write by hand or get from a model. */
 function authored(extra: Record<string, unknown> = {}) {
   return {
     format: DOCUMENT_FORMAT,
@@ -28,8 +28,8 @@ function errorPaths(raw: unknown): string[] {
   return parsed.ok ? [] : parsed.errors.map((issue) => issue.path);
 }
 
-describe('короткая запись документа', () => {
-  it('строит вершины по заготовке, раздаёт id по именам и собирает условие из строки', () => {
+describe('short document form', () => {
+  it('builds the vertices from the template, hands out ids by name and assembles the statement from a string', () => {
     const parsed = parseDocument(authored());
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -40,12 +40,12 @@ describe('короткая запись документа', () => {
     expect(document.documentId).not.toBe('');
     expect(document.revision).toBe(1);
     expect(document.statement.mode).toBe('scene');
-    // Плейсхолдеры стали типизированными ссылками, а не остались текстом.
+    // The placeholders became typed references instead of staying text.
     const nodes = document.statement.mode === 'scene' ? document.statement.nodes : [];
     expect(nodes.filter((node) => node.kind === 'reference')).toHaveLength(4);
   });
 
-  it('добавляет точки к заготовке, не переписывая её вершины', () => {
+  it('adds points to the template without rewriting its vertices', () => {
     const parsed = parseDocument(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -59,7 +59,7 @@ describe('короткая запись документа', () => {
     if (!parsed.ok) return;
     expect(parsed.document.scene.points).toHaveLength(9);
     expect(parsed.document.scene.points.at(-1)).toMatchObject({ id: 'M', role: 'aux' });
-    // Id отрезка выводится из концов — писать его в документе не нужно.
+    // A segment's id is derived from its ends — there is no need to write it in the document.
     expect(parsed.document.scene.segments[0].id).toBe('s:A|M');
   });
 
@@ -182,10 +182,10 @@ describe('короткая запись документа', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.document.scene.sections[0].target).toBe('body-1');
-    // Одна плоскость через два тела — два объекта, и имя это различает (D-039).
+    // One plane through two bodies makes two objects, and the name tells them apart (D-039).
     expect(parsed.document.scene.sections[0].id).not.toBe(sectionId(['A', 'B', 'C1']));
 
-    // Неизвестное имя не проглатывается молча: документ говорит, где именно ошибка (D-075).
+    // An unknown name is not swallowed silently: the document says where exactly the error is (D-075).
     const broken = parseDocument(withTarget('body-9'));
     expect(broken.ok).toBe(false);
     if (broken.ok) return;
@@ -273,7 +273,7 @@ describe('короткая запись документа', () => {
     if (!parsed.ok) return;
     expect(parsed.document.scene.bodies.map((body) => body.id)).toEqual([
       'b:cone:O|S:in(A|B|C|D)',
-      // Запятая приводится к общей записи на границе документа, как и всякое выражение.
+      // The comma is reduced to the common form at the document boundary, like any expression.
       'b:cylinder:O|S:expr(2.5)',
     ]);
   });
@@ -354,8 +354,8 @@ describe('короткая запись документа', () => {
         nodes: [{ kind: 'reference', reference: { kind: 'body', bodyId: 'b:sphere:O:expr(2)' } }],
       },
     }));
-    // Исчезнувшее тело — состояние, которое площадка создаёт сама: документ обязан
-    // открыться, а ссылка остаётся видимой ошибкой в редакторе (D-012).
+    // A vanished body is a state the platform creates itself: the document must open, and the
+    // reference stays a visible error in the editor (D-012).
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.warnings.some((issue) => issue.message.includes('которого нет в сцене'))).toBe(true);
@@ -386,14 +386,14 @@ describe('короткая запись документа', () => {
     }))).toEqual(['scene.extraPoints[0].def.refs']);
   });
 
-  it('не даёт задать точки дважды', () => {
+  it('does not allow points to be defined twice', () => {
     expect(errorPaths(authored({
       scene: { template: { id: 'cube', params: { a: '4' } }, points: [], extraPoints: [] },
     }))).toEqual(['scene.extraPoints']);
   });
 });
 
-describe('новые виды точек переживают запись документа', () => {
+describe('new kinds of points survive writing the document', () => {
   it('reads projections, symmetries, a rim point, and a semantic centre back', () => {
     const parsed = parseDocument(authored({
       scene: {
@@ -438,7 +438,7 @@ describe('новые виды точек переживают запись до�
     expect(validateDocumentState(canonicalDocument(parsed.document))).not.toBeNull();
   });
 
-  it('неполное определение отклоняется с путём до поля', () => {
+  it('rejects an incomplete definition with a path to the field', () => {
     expect(errorPaths(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -455,7 +455,7 @@ describe('новые виды точек переживают запись до�
   });
 });
 
-describe('набросок в документе', () => {
+describe('sketch in the document', () => {
   it('migrates a version 13 document through the v14 boundary into v15', () => {
     const older = authored({
       version: 13,
@@ -900,9 +900,9 @@ describe('набросок в документе', () => {
   });
 });
 
-describe('скрытые построения в документе', () => {
-  /** Работа прежнего формата поля не имеет: значит, всё видно (D-055). */
-  it('документ без поля читается, и ничего не скрыто', () => {
+describe('hidden constructions in the document', () => {
+  /** A work in the earlier format has no field, which means everything is visible (D-055). */
+  it('a document without the field is read, and nothing is hidden', () => {
     const parsed = parseDocument(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -916,7 +916,7 @@ describe('скрытые построения в документе', () => {
     expect(parsed.document.scene.segments.some((segment) => segment.hidden)).toBe(false);
   });
 
-  it('скрытость точки, отрезка, окружности и тела переживает круг «сохранили → открыли»', () => {
+  it('the hiddenness of a point, segment, circle and body survives the «saved → opened» round trip', () => {
     const parsed = parseDocument(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -943,12 +943,12 @@ describe('скрытые построения в документе', () => {
     expect(scene.segments[0].hidden).toBe(true);
     expect(scene.circles[0].hidden).toBe(true);
     expect(scene.bodies[0].hidden).toBe(true);
-    // Вершины при этом остаются видимыми: скрывать их нечем.
+    // The vertices stay visible: there is nothing to hide them with.
     expect(scene.points.filter((point) => point.role === 'vertex').every((point) => point.hidden === undefined))
       .toBe(true);
   });
 
-  it('вершину многогранника скрыть нельзя, и документ говорит об этом путём до поля', () => {
+  it('a polyhedron vertex cannot be hidden, and the document says so with a path to the field', () => {
     expect(errorPaths(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -1142,18 +1142,18 @@ describe('the plane field of the plane-and-segment kinds', () => {
   });
 });
 
-describe('строгая проверка задачи', () => {
-  it('не подменяет незнакомый тип задачи молча', () => {
+describe('strict task validation', () => {
+  it('does not silently substitute an unknown task type', () => {
     expect(errorPaths(authored({ taskKind: 'circle-area' }))).toEqual(['taskKind']);
   });
 
-  it('ловит повторяющиеся идентификаторы точек', () => {
+  it('catches duplicate point identifiers', () => {
     const document = base();
     const points = [...document.scene.points, { ...document.scene.points[0], name: 'Z' }];
     expect(errorPaths({ ...document, scene: { ...document.scene, points } })[0]).toContain('points[8].id');
   });
 
-  it('ловит ссылку определения на несуществующую точку', () => {
+  it('catches a definition reference to a nonexistent point', () => {
     const document = base();
     const points = [
       ...document.scene.points,
@@ -1162,7 +1162,7 @@ describe('строгая проверка задачи', () => {
     expect(errorPaths({ ...document, scene: { ...document.scene, points } })).toHaveLength(1);
   });
 
-  it('ловит отрезок на несуществующую точку и ребро, выданное за построение', () => {
+  it('catches a segment on a nonexistent point and an edge passed off as a construction', () => {
     expect(errorPaths(authored({
       scene: { template: { id: 'cube', params: { a: '4' } }, segments: [{ a: 'A', b: 'Q' }] },
     }))).toHaveLength(1);
@@ -1171,24 +1171,23 @@ describe('строгая проверка задачи', () => {
     }))).toEqual(['scene.segments[0].kind']);
   });
 
-  it('ловит переполненное и чужое поле задачи', () => {
+  it('catches an overfull and a foreign task field', () => {
     expect(errorPaths(authored({ slots: { l1: ['A', 'B', 'C'], l2: ['B', 'D'] } }))).toEqual(['slots.l1']);
     expect(errorPaths(authored({ slots: { plane: ['A', 'B', 'C'] } }))).toEqual(['slots.plane']);
     expect(errorPaths(authored({ slots: { l1: ['A', 'нет'] } }))).toEqual(['slots.l1']);
   });
 
-  it('ловит вырожденную грань', () => {
+  it('catches a degenerate face', () => {
     const document = base();
     const faces = [[document.scene.points[0].id, document.scene.points[1].id]];
     expect(errorPaths({ ...document, scene: { ...document.scene, faces } })).toEqual(['scene.faces[0]']);
   });
-
   /**
-   * Грани прежнего формата ничего не задают: фигура строится по вершинам. Файл с ними
-   * читается, а поле просто исчезает — отвергнуть чужую задачу из-за него значило бы
-   * потерять её целиком.
+   * Faces of the earlier format define nothing: the figure is built from the vertices. A file
+   * with them is read and the field simply disappears — rejecting someone's task because of it
+   * would mean losing it entirely.
    */
-  it('грани из файла не сохраняются обратно и разбор молчит', () => {
+  it('faces from a file are not saved back and parsing stays silent', () => {
     const document = base();
     const ids = document.scene.points.map((point) => point.id);
     const faces = [[ids[0], ids[1], ids[2], ids[3]]];
@@ -1196,17 +1195,17 @@ describe('строгая проверка задачи', () => {
     const parsed = parseDocument({ ...document, scene: { ...document.scene, faces } });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    // Разбор идёт и на сервере, и при чтении хранилища: сверять там грани с оболочкой
-    // некому и незачем — замечание живёт на импорте файла.
+    // Parsing happens both on the server and when reading storage: there is nobody there to
+    // reconcile faces with the hull and no reason to — the warning lives on file import.
     expect(parsed.warnings).toEqual([]);
     expect('faces' in parsed.document.scene).toBe(false);
   });
 
   /**
-   * Незаконченное выражение площадка создаёт сама: поле подсвечено красным, пока учитель
-   * его дописывает. Отвергать такой документ значило бы терять черновик при перезагрузке.
+   * The platform creates an unfinished expression itself: the field is highlighted in red while
+   * the teacher is finishing it. Rejecting such a document would mean losing a draft on reload.
    */
-  it('незаконченное выражение — замечание, а не потеря работы', () => {
+  it('an unfinished expression is a warning, not a loss of work', () => {
     const document = base();
     const points = document.scene.points.map((point, index) =>
       index === 0 ? { ...point, def: { kind: 'coords', x: '2+', y: '0', z: '0' } } : point,
@@ -1218,13 +1217,13 @@ describe('строгая проверка задачи', () => {
     expect(parsed.document.scene.points[0].def).toMatchObject({ x: '2+' });
   });
 
-  it('отвергает документ другой версии целиком', () => {
+  it('rejects a document of another version as a whole', () => {
     expect(validateDocumentState({ ...base(), version: 4 })).toBeNull();
   });
 
   it('opens a version 6 document by migrating it, circles and all', () => {
-    // v6 знал сцену без окружностей. Такой документ сохранён у живого пользователя,
-    // и «формат вырос» — не причина перестать его открывать.
+    // v6 knew a scene without circles. Such a document is saved with a live user,
+    // and "the format has grown" is no reason to stop opening it.
     const older = { ...base(), version: 6, scene: { ...base().scene, circles: undefined } };
     const parsed = parseDocument(older);
     expect(parsed.ok).toBe(true);
@@ -1234,12 +1233,12 @@ describe('строгая проверка задачи', () => {
   });
 });
 
-describe('импорт файла', () => {
+describe('file import', () => {
   function file(value: unknown): File {
     return new File([JSON.stringify(value)], 'scene.json', { type: 'application/json' });
   }
 
-  it('грани, разошедшиеся с оболочкой, становятся замечанием', async () => {
+  it('faces that diverge from the hull become a warning', async () => {
     const document = base();
     const ids = document.scene.points.map((point) => point.id);
     const faces = [[ids[0], ids[1], ids[2], ids[3]]];
@@ -1250,7 +1249,7 @@ describe('импорт файла', () => {
     expect(imported.warnings[0].message).toContain('не совпадают');
   });
 
-  it('грани, совпавшие с оболочкой, проходят молча', async () => {
+  it('faces that match the hull pass silently', async () => {
     const document = base();
     const faces = [
       ['A', 'B', 'B1', 'A1'],
@@ -1264,15 +1263,15 @@ describe('импорт файла', () => {
     expect(imported.warnings).toEqual([]);
   });
 
-  it('файл без граней читается как прежде', async () => {
+  it('a file without faces is read as before', async () => {
     const imported = await readDocumentFile(file(base()));
     expect(imported.kind).toBe('document');
     expect(imported.warnings).toEqual([]);
   });
 });
 
-describe('языконезависимая запись', () => {
-  it('приводит запятую и русское имя функции к общей форме', () => {
+describe('language-independent writing', () => {
+  it('reduces a comma and a Russian function name to the common form', () => {
     const parsed = parseDocument(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -1284,20 +1283,20 @@ describe('языконезависимая запись', () => {
     expect(parsed.document.scene.points.at(-1)?.def).toMatchObject({ x: '2.5', y: 'sqrt(3)', z: '-1' });
   });
 
-  it('название по умолчанию в документ не попадает', () => {
+  it('the default title does not get into the document', () => {
     expect(base().scene.title).toBe('');
   });
 });
 
-describe('величина и контракт результата', () => {
-  it('читает три вида величины и отвергает чужую единицу', () => {
+describe('quantity and the result contract', () => {
+  it('reads the three kinds of quantity and rejects a foreign unit', () => {
     expect(parseDocument(authored()).ok && validateDocumentState(authored())?.scale).toEqual({ kind: 'plain' });
     expect(validateDocumentState(authored({ scale: { kind: 'symbol' } }))?.scale).toEqual({ kind: 'symbol', symbol: 'a' });
     expect(validateDocumentState(authored({ scale: { kind: 'unit', unit: 'cm' } }))?.scale).toEqual({ kind: 'unit', unit: 'cm' });
     expect(errorPaths(authored({ scale: { kind: 'unit', unit: 'см' } }))).toEqual(['scale.unit']);
   });
 
-  it('не переносит oracle задачника и видимость ответа в документ', () => {
+  it('does not carry the taskbook oracle and answer visibility into the document', () => {
     const document = validateDocumentState(authored({ expected: '\\varphi = 90^\\circ' }));
     expect(document).not.toBeNull();
     expect(document).not.toHaveProperty('expected');
@@ -1307,8 +1306,8 @@ describe('величина и контракт результата', () => {
   });
 });
 
-describe('подготовка показа', () => {
-  it('испорченные поля показа заменяются значениями по умолчанию, а задача остаётся', () => {
+describe('presentation setup', () => {
+  it('corrupted presentation fields are replaced by defaults, and the task stays', () => {
     const parsed = parseDocument({
       ...base(),
       presentation: {
@@ -1326,16 +1325,17 @@ describe('подготовка показа', () => {
     expect(parsed.document.presentation.projectionBase).toBeNull();
     expect(parsed.document.presentation.flags.coords).toBe(false);
     expect(parsed.document.presentation.flags.grid).toBe(false);
-    // О каждой починке сказано — это не повод потерять задачу, но и не повод молчать.
+    // Each repair is reported — it is no reason to lose the task, but no reason to stay silent
+    // either.
     expect(parsed.warnings.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('документ без блока показа читается со значениями по умолчанию', () => {
+  it('a document without a presentation block is read with the defaults', () => {
     const { presentation: _presentation, ...withoutPresentation } = base();
     expect(validateDocumentState(withoutPresentation)?.presentation).toEqual(DEFAULT_PRESENTATION);
   });
 
-  it('размер чертежа переживает сохранение и открытие', () => {
+  it('the drawing size survives saving and opening', () => {
     const prepared = { ...base(), presentation: { ...DEFAULT_PRESENTATION, labelScale: 'huge' as const } };
     const written = JSON.parse(JSON.stringify(canonicalDocument(prepared)));
     expect(written.presentation.labelScale).toBe('huge');
@@ -1344,7 +1344,7 @@ describe('подготовка показа', () => {
     if (parsed.ok) expect(parsed.document.presentation.labelScale).toBe('huge');
   });
 
-  it('отсутствующий размер чертежа означает обычный', () => {
+  it('an absent drawing size means the ordinary one', () => {
     const { labelScale: _labelScale, ...presentation } = base().presentation;
     const parsed = parseDocument({ ...base(), presentation });
     expect(parsed.ok).toBe(true);
@@ -1353,7 +1353,7 @@ describe('подготовка показа', () => {
     expect(parsed.warnings.map((issue) => issue.path)).not.toContain('presentation.labelScale');
   });
 
-  it('незнакомый размер чертежа назван путём, а задача открывается обычным размером', () => {
+  it('an unfamiliar drawing size is named with a path, and the task opens at the ordinary size', () => {
     const parsed = parseDocument({
       ...base(),
       presentation: { ...base().presentation, labelScale: 'гигантский' },
@@ -1424,7 +1424,7 @@ describe('подготовка показа', () => {
    * vector towards one of them. Neither turns the edge into a construction (D-030) — both
    * are stored beside the colour and the thickness that were already there.
    */
-  it('продолжение ребра и его стрелка переживают сохранение и открытие', () => {
+  it('an edge continuation and its arrow survive saving and opening', () => {
     const prepared = parseDocument(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -1447,7 +1447,7 @@ describe('подготовка показа', () => {
     if (again.ok) expect(again.document.scene.edgeStyles).toEqual(prepared.document.scene.edgeStyles);
   });
 
-  it('стрелка ребра обязана стоять на его конце', () => {
+  it('an edge arrow must stand at its end', () => {
     expect(errorPaths(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -1456,7 +1456,7 @@ describe('подготовка показа', () => {
     }))).toEqual(['scene.edgeStyles[0].arrowTo']);
   });
 
-  it('вектор по ребру не продолжается за свой конец', () => {
+  it('a vector along an edge does not continue past its end', () => {
     expect(errorPaths(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -1465,7 +1465,7 @@ describe('подготовка показа', () => {
     }))).toEqual(['scene.edgeStyles[0]']);
   });
 
-  it('оформление ребра без новых полей читается как прежде', () => {
+  it('an edge style without the new fields is read as before', () => {
     const parsed = parseDocument(authored({
       scene: {
         template: { id: 'cube', params: { a: '4' } },
@@ -1477,7 +1477,7 @@ describe('подготовка показа', () => {
     expect(parsed.document.scene.edgeStyles).toEqual([{ key: 'A|B', bold: true }]);
   });
 
-  it('документ версии 17 открывается версией 18 и остаётся собой', () => {
+  it('a version 17 document opens with version 18 and stays itself', () => {
     const current = base();
     const { labelScale: _labelScale, stepReveal: _stepReveal, ...presentation } = current.presentation;
     const parsed = parseDocument({ ...current, version: 17, presentation });
@@ -1488,8 +1488,8 @@ describe('подготовка показа', () => {
   });
 });
 
-describe('условие', () => {
-  it('ссылка на удалённую точку читается с замечанием и остаётся для ремонта', () => {
+describe('statement', () => {
+  it('a reference to a deleted point is read with a warning and stays for repair', () => {
     const parsed = parseDocument({
       ...base(),
       statement: {
@@ -1508,7 +1508,7 @@ describe('условие', () => {
     expect(nodes).toHaveLength(2);
   });
 
-  it('неизвестный вид ссылки — ошибка', () => {
+  it('an unknown reference kind is an error', () => {
     expect(validateDocumentState({
       ...base(),
       statement: { mode: 'scene', edited: true, nodes: [{ id: 'x', kind: 'reference', reference: { kind: 'unknown' } }] },
@@ -1516,8 +1516,8 @@ describe('условие', () => {
   });
 });
 
-describe('архив', () => {
-  it('читается без ключа draft', () => {
+describe('archive', () => {
+  it('is read without the draft key', () => {
     const parsed = parseArchive({
       format: 'stereometry-archive',
       version: 1,
@@ -1528,7 +1528,7 @@ describe('архив', () => {
     expect(parsed.ok && parsed.archive.draft).toBeNull();
   });
 
-  it('сообщает, в какой именно сцене архива ошибка', () => {
+  it('reports exactly which scene of the archive has the error', () => {
     const parsed = parseArchive({
       format: 'stereometry-archive',
       version: 1,
@@ -1684,9 +1684,9 @@ describe('a plane given by parallelism in the document', () => {
     expect(errorPaths(task({ target: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } }))).toEqual(['slots.target']);
   });
 
-  it('is written as v19 and refuses a newer version', () => {
-    expect(DOCUMENT_VERSION).toBe(19);
-    const future = parseDocument({ ...base(), version: 20 });
+  it('writes the current version and refuses a newer version', () => {
+    expect(DOCUMENT_VERSION).toBe(20);
+    const future = parseDocument({ ...base(), version: DOCUMENT_VERSION + 1 });
     expect(future.ok).toBe(false);
   });
 
@@ -1729,7 +1729,7 @@ describe('a plane given by parallelism in the document', () => {
       const opened = parseDocument(v18);
       expect(opened.ok, name).toBe(true);
       if (!opened.ok) continue;
-      expect(opened.document.version).toBe(19);
+      expect(opened.document.version).toBe(DOCUMENT_VERSION);
       // The step changes nothing the parser would not change in a v19 file anyway…
       const direct = parseDocument(JSON.parse(JSON.stringify(written)));
       if (!direct.ok) throw new Error(name);
@@ -1751,7 +1751,7 @@ describe('a plane given by parallelism in the document', () => {
   });
 });
 
-describe('заготовки общих тел', () => {
+describe('general body templates', () => {
   const GENERAL: [string, Record<string, string>][] = [
     ['parallelepiped', { a: '4', b: '3', angle: '120', h: '5', foot: 'center' }],
     ['general-prism', { a: '6', b: '4', angle: '45', h: '4', foot: 'circumcenter' }],

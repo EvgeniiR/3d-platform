@@ -110,18 +110,18 @@ function sweep(): { name: string; faces: V3[][]; vertices: V3[]; volume: number 
 
   for (const a of EDGES) {
     const edge = Number(parseExactNumber(a));
-    add(`куб a=${a}`, 'cube', { a }, edge ** 3, 6 * edge ** 2);
+    add(`cube a=${a}`, 'cube', { a }, edge ** 3, 6 * edge ** 2);
     // A regular tetrahedron: V = a³/(6√2), S = √3·a².
-    add(`тетраэдр a=${a}`, 'tetrahedron', { a }, edge ** 3 / (6 * Math.SQRT2), Math.sqrt(3) * edge ** 2);
+    add(`tetrahedron a=${a}`, 'tetrahedron', { a }, edge ** 3 / (6 * Math.SQRT2), Math.sqrt(3) * edge ** 2);
     // A regular octahedron: V = √2·a³/3, S = 2√3·a².
-    add(`октаэдр a=${a}`, 'octahedron', { a }, (Math.SQRT2 * edge ** 3) / 3, 2 * Math.sqrt(3) * edge ** 2);
+    add(`octahedron a=${a}`, 'octahedron', { a }, (Math.SQRT2 * edge ** 3) / 3, 2 * Math.sqrt(3) * edge ** 2);
   }
 
   for (const a of ['1', '2', '5', '3/2']) {
     for (const b of ['1', '3', '7']) {
       for (const c of ['2', '4', '1/2']) {
         const [x, y, z] = [a, b, c].map(parseExactNumber);
-        add(`параллелепипед ${a}×${b}×${c}`, 'box', { a, b, c }, x * y * z, 2 * (x * y + y * z + z * x));
+        add(`box ${a}×${b}×${c}`, 'box', { a, b, c }, x * y * z, 2 * (x * y + y * z + z * x));
       }
     }
   }
@@ -134,11 +134,11 @@ function sweep(): { name: string; faces: V3[][]; vertices: V3[]; volume: number 
         const [side, height] = [a, h].map(parseExactNumber);
         // A regular n-gon of side `a` has area n·a²/(4·tan(π/n)).
         const base = (sides * side ** 2) / (4 * Math.tan(Math.PI / sides));
-        add(`призма n=${n} a=${a} h=${h}`, 'prism', { n, a, h }, base * height, 2 * base + sides * side * height);
+        add(`prism n=${n} a=${a} h=${h}`, 'prism', { n, a, h }, base * height, 2 * base + sides * side * height);
         // The apothem gives the slant height of a regular pyramid's lateral face.
         const apothem = side / (2 * Math.tan(Math.PI / sides));
         const slant = Math.hypot(apothem, height);
-        add(`пирамида n=${n} a=${a} h=${h}`, 'pyramid', { n, a, h },
+        add(`pyramid n=${n} a=${a} h=${h}`, 'pyramid', { n, a, h },
           (base * height) / 3, base + (sides * side * slant) / 2);
       }
     }
@@ -242,19 +242,19 @@ describe('the measurements do not depend on where the figure stands', () => {
 
       const moved = measuresOfPolyhedron(hullFaces(move(figure.vertices, point('7', '-3', '11/2'))));
       expect(moved, figure.name).not.toBeNull();
-      expect(radToNumber(moved!.volume) / radToNumber(base.volume), `перенос ${figure.name}`).toBeCloseTo(1, 12);
-      expect(moved!.surface.approx / base.surface.approx, `перенос ${figure.name}`).toBeCloseTo(1, 12);
+      expect(radToNumber(moved!.volume) / radToNumber(base.volume), `translation ${figure.name}`).toBeCloseTo(1, 12);
+      expect(moved!.surface.approx / base.surface.approx, `translation ${figure.name}`).toBeCloseTo(1, 12);
 
       // Swapping two axes reverses orientation: an unguarded signed sum would answer
       // with a negative volume here.
       const reflected = measuresOfPolyhedron(hullFaces(mirror(figure.vertices)));
-      expect(radSign(reflected!.volume), `отражение ${figure.name}`).toBe(1);
-      expect(radToNumber(reflected!.volume) / radToNumber(base.volume), `отражение ${figure.name}`).toBeCloseTo(1, 12);
-      expect(reflected!.surface.approx / base.surface.approx, `отражение ${figure.name}`).toBeCloseTo(1, 12);
+      expect(radSign(reflected!.volume), `reflection ${figure.name}`).toBe(1);
+      expect(radToNumber(reflected!.volume) / radToNumber(base.volume), `reflection ${figure.name}`).toBeCloseTo(1, 12);
+      expect(reflected!.surface.approx / base.surface.approx, `reflection ${figure.name}`).toBeCloseTo(1, 12);
 
       const bigger = measuresOfPolyhedron(hullFaces(scaleBy(figure.vertices, exact('3/2'))));
-      expect(radToNumber(bigger!.volume) / (radToNumber(base.volume) * 3.375), `подобие ${figure.name}`).toBeCloseTo(1, 12);
-      expect(bigger!.surface.approx / (base.surface.approx * 2.25), `подобие ${figure.name}`).toBeCloseTo(1, 12);
+      expect(radToNumber(bigger!.volume) / (radToNumber(base.volume) * 3.375), `similarity ${figure.name}`).toBeCloseTo(1, 12);
+      expect(bigger!.surface.approx / (base.surface.approx * 2.25), `similarity ${figure.name}`).toBeCloseTo(1, 12);
     }
   }, 60_000);
 });

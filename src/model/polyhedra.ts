@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * A polyhedron on chosen points of the scene (D-001): the object stores the points it is
  * spanned by, and its faces are recomputed from the current coordinates by the same exact
@@ -136,22 +137,22 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     const positions = new Map<string, V3>();
     for (const ref of polyhedron.refs) {
       const point = resolved.byId.get(ref);
-      if (!point) return failure(`Точка ${name(ref)} не найдена в сцене`);
-      if (!point.position) return failure(`У точки ${name(ref)} нет координат${point.error ? `: ${point.error}` : ''}`);
+      if (!point) return failure(tr("Точка {{0}} не найдена в сцене", [name(ref)]));
+      if (!point.position) return failure(tr("У точки {{0}} нет координат{{1}}", [name(ref), point.error ? `: ${point.error}` : '']));
       positions.set(ref, point.position);
     }
-    if (polyhedron.refs.length < LEAST_POINTS) return failure('Для многогранника нужно не меньше четырёх точек');
+    if (polyhedron.refs.length < LEAST_POINTS) return failure(tr("Для многогранника нужно не меньше четырёх точек"));
 
     const hull = convexHullFaces(polyhedron.refs.map((id) => ({ id, position: positions.get(id) as V3 })));
     if (hull.coincident.length > 0) {
       const { id, with: twin } = hull.coincident[0];
-      return failure(`Точки ${name(twin)} и ${name(id)} совпадают`);
+      return failure(tr("Точки {{0}} и {{1}} совпадают", [name(twin), name(id)]));
     }
     if (hull.warning) {
-      return failure(hull.warning.includes('одной плоскости')
-        ? 'Точки лежат в одной плоскости: многогранника нет'
-        : hull.warning.includes('одной прямой')
-          ? 'Точки лежат на одной прямой: многогранника нет'
+      return failure(hull.warning.includes(tr("одной плоскости"))
+        ? tr("Точки лежат в одной плоскости: многогранника нет")
+        : hull.warning.includes(tr("одной прямой"))
+          ? tr("Точки лежат на одной прямой: многогранника нет")
           : hull.warning);
     }
 
@@ -159,7 +160,7 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     const corners = properCorners(faces);
     const inner = polyhedron.refs.find((ref) => !corners.has(ref));
     if (inner !== undefined) {
-      return failure(`Точка ${name(inner)} лежит внутри многогранника (на его грани): вершиной она не будет`);
+      return failure(tr("Точка {{0}} лежит внутри многогранника (на его грани): вершиной она не будет", [name(inner)]));
     }
     return { id: polyhedron.id, faces, error: null };
   });

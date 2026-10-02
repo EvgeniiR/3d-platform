@@ -11,12 +11,12 @@ import { describe, expect, it } from 'vitest';
 import { displayName } from '../math/format';
 import { planeFromPoints } from '../geometry/section';
 import { type V3, vEq } from '../math/vec3';
-import { computeFigure, toSolvePoints } from '../model/figure';
+import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import type { PlaneForm } from '../model/planeRef';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import type { PointDef, Scene } from '../model/types';
-import { LIBRARY } from '../tasks/library';
-import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { LIBRARY, loadLibraryTask } from '../tasks/library';
+import { givenPlanes, libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { givenPlane } from './givenPlane';
 import { segmentMeetsPlane } from './segmentPlane';
 import { solve, type SolveInput } from './solvers';
@@ -174,7 +174,7 @@ describe('the task book examples of the geometric plane-and-segment argument', (
     return { entry, data, solution: result.solution };
   };
 
-  it('§8 пр. 4: BD₁ lies in a diagonal section; the sections are routes, the cheapest is the default', () => {
+  it('§8, example 4: BD₁ lies in a diagonal section; the sections are routes, the cheapest is the default', () => {
     const { data, solution, entry } = solved('supplement1-box-plane-a1dc1');
     expect(solution.answerTex).toBe('BK:KD_{1} = 2:1');
     expect(solution.routes?.map((route) => `${route.label}: ${route.cost}`)).toEqual([
@@ -256,12 +256,12 @@ describe('the textbook routes beside the default (stage 7, E)', () => {
   };
   const titles = (solution: { steps: { title: string }[] }) => solution.steps.map((step) => step.title);
 
-  it('§8 пр. 4: the projection onto AA₁D₁D along A₁C₁ takes B to E, a vertex of the attached parallelepiped', () => {
+  it('§8, example 4: the projection onto AA₁D₁D along A₁C₁ takes B to E, a vertex of the attached parallelepiped', () => {
     const solution = solved('supplement1-box-plane-a1dc1', { kind: 'projection', points: ['A', 'A1', 'D1', 'D'], along: ['A1', 'C1'] });
     expect(solution.answerTex).toBe('BK:KD_{1} = 2:1');
     expect(titles(solution)).toEqual([
       'Проектируем на грань AA₁D₁D вдоль A₁C₁', 'Проекция точки B — точка E', 'Проекция точки D₁ — она сама', 'След на грани AA₁D₁D',
-      'Параллелограмм AEBC', 'Песочные часы: треугольники EOD и D₁OA₁', 'Отношение BK : KD₁',
+      'Пересечение проекции отрезка со следом — O', 'Параллелограмм AEBC', 'Песочные часы: треугольники EOD и D₁OA₁', 'Отношение BK : KD₁',
     ]);
     const image = solution.steps[1];
     expect(image.note).toContain('Пристроим такой же параллелепипед: E — его вершина');
@@ -270,7 +270,7 @@ describe('the textbook routes beside the default (stage 7, E)', () => {
     expect(solution.steps.at(-1)?.lines.at(-1)).toBe('\\dfrac{BK}{KD_{1}}=\\dfrac{EO}{OD_{1}}=2');
   });
 
-  it('§7 пр. 5: the textbook trace through ABC₁D₁ reaches the base beyond B, then a parallelogram and the hourglass', () => {
+  it('§7, example 5: the textbook trace through ABC₁D₁ reaches the base beyond B, then a parallelogram and the hourglass', () => {
     const solution = solved('supplement1-cube-plane-c1m-bd1', { kind: 'plane', points: ['A', 'B', 'C', 'D'], via: [['A', 'B', 'C1', 'D1']] });
     expect(titles(solution)).toEqual([
       'След на диагональном сечении ABC₁D₁ параллелен BD₁', 'След на грани ABCD', 'Параллелограмм BXC₁D₁',
@@ -281,7 +281,7 @@ describe('the textbook routes beside the default (stage 7, E)', () => {
     expect(listed.map((route) => `${route.label}: ${route.cost}`)).toContain('через грань ABCD и диагональное сечение ABC₁D₁: 7');
   });
 
-  it('§9 пр. 4: B₁ lands two edges beyond B by similar triangles with parallel sides, and the trace through D₁\'s image is parallel to CE', () => {
+  it('§9, example 4: B₁ lands two edges beyond B by similar triangles with parallel sides, and the trace through D₁\'s image is parallel to CE', () => {
     const solution = solved('supplement1-cube-plane-d1-parallel-cek');
     expect(solution.answerTex).toBe('DL:LB_{1} = 4:3');
     expect(titles(solution).slice(0, 5)).toEqual([
@@ -291,11 +291,102 @@ describe('the textbook routes beside the default (stage 7, E)', () => {
     expect(solution.steps[2].lines).toContain('\\triangle B_{1}BF\\sim\\triangle KDC');
   });
 
-  it('§10 пр. 1: the plane through AN parallel to DM is a route beside the cheaper trace', () => {
+  it('§10, example 1: the plane through AN parallel to DM is a route beside the cheaper trace', () => {
     const solution = solved('supplement1-tetrahedron-plane-dm-parallel-an', { kind: 'parallel-plane', along: ['A', 'N'] });
     expect(titles(solution).slice(0, 4)).toEqual([
       'Плоскость через AN параллельно DM', 'След β на грани BCD параллелен DM', 'След β на грани ABC', 'След α на грани ABC параллелен AP',
     ]);
     expect(solution.answerTex).toBe('AK:KC = 1:2');
+  });
+});
+
+
+describe('projection proof prerequisites', () => {
+  it('defines the projected intersection before every use over scales, renamings and offered projection routes', () => {
+    for (const id of ['supplement1-cube-plane-d1-parallel-cek', 'supplement1-box-plane-a1dc1']) {
+      const task = LIBRARY.find(entry => entry.id === id)!;
+      for (const side of ['1/3', '2', '7']) for (const renamed of [false, true]) {
+        const loaded = loadLibraryTask({ ...task, template: { ...task.template!, params: { ...task.template!.params, a: side } } });
+        if (!loaded.ok) throw Error(loaded.error);
+        const scene = { ...loaded.loaded.scene, points: loaded.loaded.scene.points.map(point => ({ ...point, name: renamed ? `${point.name}2` : point.name })) };
+        const figure = computeFigure(scene, resolveScene(scene)), points = toSolvePoints(figure);
+        const fields = slotsToPoints(loaded.loaded.slots, points);
+        const data: SolveInput = { scene, allPoints: points, faces: figure.faces.map(face => face.positions), slots: fields.slots, planes: givenPlanes(fields.planes), method: 'synthetic' };
+        const initial = solve(task.kind, data); if (!initial.ok) throw Error(initial.error);
+        const routes = initial.solution.routes?.filter(route => route.code.kind === 'projection').map(route => route.code) ?? [undefined];
+        expect(routes.length).toBeGreaterThan(0);
+        for (const route of routes) {
+          const solved = route ? solve(task.kind, { ...data, route }) : initial;
+          if (!solved.ok) throw Error(solved.error);
+          const steps = solved.solution.steps;
+          const index = steps.findIndex(step => step.id === 'segment-plane-projected-intersection');
+          expect(index).toBeGreaterThan(0);
+          const definition = steps[index];
+          expect(definition.defines).toBeTruthy();
+          expect(definition.lines[0]).toContain('\\cap ');
+          expect(definition.cues.filter(cue => cue.kind === 'segment')).toHaveLength(2);
+          expect(definition.cues.some(cue => cue.kind === 'polygon' && cue.points.length >= 3)).toBe(true);
+          const point = definition.cues.find(cue => cue.kind === 'point');
+          expect(point?.kind).toBe('point');
+          if (point?.kind !== 'point') throw Error('missing intersection cue');
+          expect(steps.slice(0, index).some(step => step.cues.some(cue => cue.kind === 'point' && cue.label === point.label))).toBe(false);
+          const byId = new Map(steps.map((step, at) => [step.id, at]));
+          for (const [at, step] of steps.entries()) for (const dependency of step.dependsOn ?? []) {
+            expect(byId.has(dependency), `${step.title}: ${dependency}`).toBe(true);
+            expect(byId.get(dependency), `${step.title}: ${dependency}`).toBeLessThan(at);
+          }
+          const exact = solve(task.kind, { ...data, method: 'coordinate' });
+          if (!exact.ok) throw Error(exact.error);
+          expect(answerKey(solved.solution)).toBe(answerKey(exact.solution));
+        }
+      }
+    }
+  }, 30000);
+
+  it('keeps prerequisites ordered on every advertised projection route and does not redefine known intersections', () => {
+    let projections = 0, known = 0;
+    for (const task of LIBRARY.filter(entry => ['segment-plane-ratio', 'segment-plane-length'].includes(entry.kind) && entry.methods?.includes('synthetic'))) {
+      const data = { ...libraryInput(task).input, method: 'synthetic' as const };
+      const initial = solve(task.kind, data); if (!initial.ok) throw Error(initial.error);
+      const variants = [initial.solution];
+      for (const route of initial.solution.routes ?? []) {
+        if (route.code.kind !== 'projection') continue;
+        const selected = solve(task.kind, { ...data, route: route.code });
+        if (!selected.ok) throw Error(selected.error);
+        variants.push(selected.solution);
+      }
+      for (const solution of variants) {
+        const intersection = solution.steps.find(step => step.id === 'segment-plane-projected-intersection');
+        if (!intersection) continue;
+        projections++;
+        const seen = new Set<string>();
+        for (const step of solution.steps) {
+          for (const dependency of step.dependsOn ?? []) expect(seen.has(dependency), `${task.id}: ${step.id} before ${dependency}`).toBe(true);
+          seen.add(step.id);
+        }
+        const cue = intersection.cues.find(cue => cue.kind === 'point');
+        if (cue?.kind === 'point' && data.allPoints?.some(point => vEq(point.position, cue.at))) {
+          known++;
+          expect(intersection.defines).toBeUndefined();
+        }
+      }
+    }
+    expect(projections).toBeGreaterThan(2);
+    expect(known).toBeGreaterThanOrEqual(2);
+  }, 30000);
+
+  it('separates side arithmetic from hourglass similarity and retains the supporting drawing', () => {
+    const task = LIBRARY.find(entry => entry.id === 'supplement1-cube-plane-d1-parallel-cek')!;
+    const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+    if (!result.ok) throw Error(result.error);
+    const arithmetic = result.solution.steps.find(step => step.id.startsWith('planar-lengths-'))!;
+    const similarity = result.solution.steps.find(step => step.dependsOn?.includes(arithmetic.id))!;
+    expect(arithmetic.lines.some(line => line.includes('HF=AF-AH'))).toBe(true);
+    expect(arithmetic.lines.some(line => line.includes('\\sim'))).toBe(false);
+    expect(arithmetic.cues.some(cue => cue.kind === 'segment')).toBe(true);
+    expect(arithmetic.cues.some(cue => cue.kind === 'polygon')).toBe(true);
+    expect(similarity.lines.some(line => line.includes('\\sim'))).toBe(true);
+    expect(similarity.lines).toHaveLength(3);
+    expect(similarity.cues.some(cue => cue.kind === 'point' && cue.label === 'O')).toBe(true);
   });
 });

@@ -26,7 +26,7 @@ function cube(edge = '4') {
   return { scene: built.scene, faces: figure.faces.map((face) => [...face.positions]), points, at };
 }
 
-describe('«Вид сечения» on a cube', () => {
+describe('“Shape of the section” on a cube', () => {
   const { faces, points, at } = cube();
   const run = (plane: Pt[], method?: 'coordinate' | 'traces' | 'synthetic') =>
     solve('section-kind', { slots: { plane }, faces, allPoints: points, method });
@@ -37,7 +37,7 @@ describe('«Вид сечения» on a cube', () => {
     if (!triangle.ok) return;
     expect(triangle.solution.answerText).toBe('Сечение DBA₁ — равносторонний треугольник');
     expect(triangle.solution.answerTex).toMatch(/^DB=/);
-    expect(triangle.solution.steps.map((step) => step.id)).toEqual(['coords', 'cutting-plane', 'section-polygon', 'section-sides', 'section-kind']);
+    expect(triangle.solution.steps.map((step) => step.id)).toEqual(['coords', 'coords-2', 'cutting-plane-normal', 'cutting-plane', 'section-signs', 'section-on-plane', 'section-polygon', 'section-sides', 'section-kind']);
     for (const step of triangle.solution.steps) expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
     expect(triangle.solution.method).toBe('coordinate');
 
@@ -59,13 +59,16 @@ describe('«Вид сечения» on a cube', () => {
     }
   });
 
-  it('refuses the geometric method, pointing at the two that work', () => {
-    const outcome = run([at('B'), at('D'), at('A1')], 'synthetic');
-    expect(outcome.ok).toBe(false);
-    if (outcome.ok) return;
-    expect(outcome.error).toContain('Геометрический метод не определяет вид сечения');
-    expect(outcome.error).toMatch(/Выберите метод следов или координатно-векторный\.$/);
-    expect(KIND_METHODS['section-kind']).toEqual(['coordinate', 'traces']);
+  it('proves a standard section geometrically from the template premises', () => {
+    const { scene } = cube();
+    const plane = [at('B'), at('D'), at('A1')];
+    const outcome = solve('section-kind', { slots: { plane }, scene, faces, allPoints: points, method: 'synthetic' });
+    const reference = run(plane);
+    expect(outcome.ok, outcome.ok ? '' : outcome.error).toBe(true);
+    if (!outcome.ok || !reference.ok) return;
+    expect(answerKey(outcome.solution)).toBe(answerKey(reference.solution));
+    expect(outcome.solution.steps.flatMap(step => step.lines).join(' ')).not.toMatch(/\\vec|\\overrightarrow/);
+    expect(KIND_METHODS['section-kind']).toEqual(['coordinate', 'synthetic', 'traces']);
   });
 
   it('is built by the trace method too, with the same answer', () => {

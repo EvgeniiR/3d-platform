@@ -1,15 +1,16 @@
+import { tr } from '../i18n/messages';
 /**
- * Рациональные числа на BigInt — основание всей точной арифметики площадки.
+ * Rational numbers on BigInt — the basis of all exact arithmetic of the platform.
  *
- * Координаты вершин, скалярные и векторные произведения, определители —
- * всё считается без потери точности, поэтому ответ «90°» получается как ровно 90°,
- * а не как 89.99999999.
+ * Vertex coordinates, dot and cross products, determinants —
+ * everything is computed without loss of precision, so the answer «90°» comes out as exactly 90°,
+ * not as 89.99999999.
  */
 
 export interface Rat {
-  /** Числитель, знак хранится здесь. */
+  /** The numerator; the sign is stored here. */
   readonly n: bigint;
-  /** Знаменатель, всегда > 0. Дробь всегда несократима. */
+  /** The denominator, always > 0. The fraction is always in lowest terms. */
   readonly d: bigint;
 }
 
@@ -34,14 +35,14 @@ export function bigLcm(a: bigint, b: bigint): bigint {
 }
 
 /**
- * Целая часть квадратного корня (метод Ньютона на BigInt).
+ * The integer part of a square root (Newton's method on BigInt).
  *
- * Начальное приближение берётся заведомо не меньше √n (по числу двоичных разрядов),
- * а итерации ведутся строго на убывание — иначе Ньютон зацикливается,
- * перескакивая между двумя соседними значениями.
+ * The initial approximation is taken to be certainly not less than √n (by the number of binary digits),
+ * and the iterations strictly decrease — otherwise Newton's method loops,
+ * jumping between two neighbouring values.
  */
 export function bigISqrt(n: bigint): bigint {
-  if (n < 0n) throw new Error('Квадратный корень из отрицательного числа');
+  if (n < 0n) throw new Error(tr("Квадратный корень из отрицательного числа"));
   if (n < 2n) return n;
   let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
   for (;;) {
@@ -66,7 +67,7 @@ export const RAT_ONE: Rat = { n: 1n, d: 1n };
 export function rat(n: bigint | number, d: bigint | number = 1n): Rat {
   let nn = typeof n === 'bigint' ? n : BigInt(Math.trunc(n));
   let dd = typeof d === 'bigint' ? d : BigInt(Math.trunc(d));
-  if (dd === 0n) throw new Error('Деление на нуль');
+  if (dd === 0n) throw new Error(tr("Деление на нуль"));
   if (dd < 0n) {
     nn = -nn;
     dd = -dd;
@@ -97,7 +98,7 @@ export function ratMul(a: Rat, b: Rat): Rat {
 }
 
 export function ratDiv(a: Rat, b: Rat): Rat {
-  if (ratIsZero(b)) throw new Error('Деление на нуль');
+  if (ratIsZero(b)) throw new Error(tr("Деление на нуль"));
   return rat(a.n * b.d, a.d * b.n);
 }
 
@@ -120,7 +121,7 @@ export function ratEq(a: Rat, b: Rat): boolean {
 }
 
 export function ratPow(a: Rat, k: number): Rat {
-  if (!Number.isInteger(k)) throw new Error('Поддерживается только целая степень');
+  if (!Number.isInteger(k)) throw new Error(tr("Поддерживается только целая степень"));
   if (k < 0) return ratDiv(RAT_ONE, ratPow(a, -k));
   let result = RAT_ONE;
   for (let i = 0; i < k; i += 1) result = ratMul(result, a);
@@ -133,19 +134,19 @@ export function ratIsInt(a: Rat): boolean {
 
 export function ratToNumber(a: Rat): number {
   if (a.d === 1n) return Number(a.n);
-  // Прямое Number(n)/Number(d) ломается на очень больших числах — снижаем разрядность.
+  // A direct Number(n)/Number(d) breaks on very large numbers — reduce the bit length.
   const digits = (x: bigint) => bigAbs(x).toString().length;
   if (digits(a.n) < 15 && digits(a.d) < 15) return Number(a.n) / Number(a.d);
   const scale = 10n ** 18n;
   return Number((a.n * scale) / a.d) / 1e18;
 }
 
-/** Разбор «−2», «2.5», «2,5», «7/2» в точную дробь. */
+/** Parsing «−2», «2.5», «2,5», «7/2» into an exact fraction. */
 export function ratFromDecimalString(s: string): Rat {
   const t = s.trim().replace(',', '.');
   const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(t);
   if (!m || (m[2] === '' && (m[3] ?? '') === '')) {
-    throw new Error(`Не удалось прочитать число «${s}»`);
+    throw new Error(tr("Не удалось прочитать число «{{0}}»", [s]));
   }
   const sign = m[1] === '-' ? -1n : 1n;
   const whole = m[2] === '' ? '0' : m[2];
@@ -156,12 +157,12 @@ export function ratFromDecimalString(s: string): Rat {
 }
 
 /**
- * Разложение √n = out·√in, где in свободно от квадратов.
- * Пробное деление ограничено (радиканды в школьных задачах невелики), а крупный
- * полный квадрат дополнительно отлавливается извлечением целого корня.
+ * Decomposition √n = out·√in, where in is free of square factors.
+ * Trial division is bounded (radicands in school problems are small), and a large
+ * perfect square is additionally caught by extracting the integer root.
  */
 export function simplifySqrtInt(n: bigint): { out: bigint; in: bigint } {
-  if (n < 0n) throw new Error('Квадратный корень из отрицательного числа');
+  if (n < 0n) throw new Error(tr("Квадратный корень из отрицательного числа"));
   if (n === 0n) return { out: 0n, in: 1n };
   let out = 1n;
   let rem = n;

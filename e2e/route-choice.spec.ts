@@ -1,9 +1,9 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, pointLabelAnchors, steadyReading, waitForScene, waitForStoredWork } from './helpers';
+import { nextFrames, pointLabelAnchors, steadyReading, waitForScene, waitForStoredWork, expectOpenedTask } from './helpers';
 
 /**
- * The route of a school solution (stage 7, R2): §8 пр. 4, the diagonal BD₁ against the plane
+ * The route of a school solution (stage 7, R2): §8, example 4, the diagonal BD₁ against the plane
  * A₁DC₁. The default argument goes through a diagonal section; the textbook's own is a parallel
  * projection. The choice lives inside the one-line method disclosure, as a native list.
  */
@@ -18,7 +18,7 @@ async function openTask(page: Page): Promise<void> {
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(TASK);
   await library.locator('.library-item').filter({ hasText: TASK }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue(TASK);
+  await expectOpenedTask(page, TASK);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
   await openPanel(page);
@@ -51,7 +51,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the route list sits inside the method disclosure, names the default and is a full-size target', async ({ page }) => {
-  // Before «Решить» there are no routes to choose between.
+  // Before “Solve” there are no routes to choose between.
   await expect(routeList(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
   // The line says the method and the route; the list is folded away with the rest of the choice.
@@ -157,7 +157,7 @@ test('a route that draws beyond the figure widens the frame, so the dashed copy 
   await chooseProjection(page);
   await page.getByRole('button', { name: 'Готово', exact: true }).click();
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  // The second step attaches «такой же параллелепипед» by an edge: the figure now stands
+  // The second step attaches “a congruent parallelepiped” by an edge: the figure now stands
   // smaller in the frame, to leave room for the copy.
   await expect.poll(() => steadyReading(page, span), { message: 'the frame widened for the copy' }).toBeLessThan(before * 0.8);
 });

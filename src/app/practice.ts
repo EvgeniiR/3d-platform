@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The route of the fixed introduction, and the gate that keeps it on that route.
  *
@@ -60,7 +61,7 @@ const segmentBetween = (state: AppState, a: string, b: string): Segment | undefi
 export function practiceDiagonal(state: AppState): Segment | undefined {
   return segmentBetween(state, DIAGONAL[0], DIAGONAL[1]);
 }
-/** The midpoint of BB₁, by the definition «Добавить середину» writes. */
+/** The midpoint of BB₁, by the definition “Add midpoint” writes. */
 export function practiceMidpoint(state: AppState): ScenePoint | null {
   return findPointByDefinition(state.scene, { kind: 'midpoint', a: MIDPOINT_EDGE[0], b: MIDPOINT_EDGE[1] });
 }
@@ -91,7 +92,7 @@ export function practiceSection(state: AppState): SceneSection | undefined {
 
 /**
  * What the lesson's own objects are called on the drawing: the two letters, the cut in the
- * accusative ready to follow «нажмите», and the face the last drawing is built from —
+ * accusative ready to follow “press”, and the face the last drawing is built from —
  * under the one traversal the whole platform names that face by.
  */
 export interface PracticeNames { midpoint: string; trace: string; cut: string; face: string }
@@ -100,7 +101,7 @@ export interface PracticeNames { midpoint: string; trace: string; cut: string; f
  * The letters the lesson's two built points carry.
  *
  * The platform names an auxiliary point itself, and the copy speaks about those points
- * before they exist — «поставит точку N» is said while the request is still collecting. So
+ * before they exist — “will place point N” is said while the request is still collecting. So
  * a name that is already on the drawing is read from the drawing, and a name that is not
  * yet there is asked of the very function that will choose it, against a scene that
  * already holds the point before it. A lesson promising a letter the drawing then failed
@@ -112,14 +113,14 @@ export function practiceNames(state: AppState): PracticeNames {
   const used = new Set(state.scene.points.map((point) => point.name));
   const midpointName = displayName(midpoint ? pointName(state.scene, midpoint.id) : nextAuxName(used));
   // The cut is called what the interface calls it, and that changes under the teacher's
-  // hands: continuing it to the trace turns «отрезок AM» into «прямую AM», and the step
+  // hands: continuing it to the trace turns “segment AM” into “line AM”, and the step
   // that asks them to press it again may not go on using the old word.
   const drawn = practiceCut(state);
   const named = drawn ? lineNaming(state.scene, drawn) : null;
   return {
     midpoint: midpointName,
     trace: displayName(trace ? pointName(state.scene, trace.id) : nextAuxName(new Set([...used, midpointName]))),
-    cut: named ? `${named.noun.it} ${named.name}` : `отрезок A${midpointName}`,
+    cut: named ? `${named.noun.it} ${named.name}` : tr("отрезок A{{0}}", [midpointName]),
     face: faceName(state.scene, VIEW_FACE),
   };
 }

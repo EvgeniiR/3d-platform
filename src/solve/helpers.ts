@@ -1,4 +1,5 @@
-/** Оформление выкладок: подстановки чисел в формулы так, как их пишут в решении. */
+import { tr } from '../i18n/messages';
+/** Formatting of the derivations: numbers substituted into formulas the way a solution writes them. */
 
 import {
   type Rad,
@@ -35,12 +36,12 @@ import {
 } from '../math/format';
 import { type V3, vCross, vEq, vLenSq, vSub } from '../math/vec3';
 import { polygonAreaVector } from '../geometry/section';
-import type { Pt } from './types';
+import type { Pt, SolutionStep } from './types';
 
-/** Величина, известная точно, либо только символьно (когда корень не извлекается). */
+/** A quantity known exactly, or only symbolically (when a root cannot be extracted). */
 export interface ExactOrApprox {
   exact: Rad | null;
-  /** Как показать в выкладках. */
+  /** How to show it in the derivations. */
   tex: string;
   approx: number;
 }
@@ -75,12 +76,12 @@ export function dotSubstitutionLines(nameTex: string, u: V3, v: V3, result: Rad)
   return [alignedSumTex(nameTex, terms, widest > 8 ? 1 : SUMMANDS_PER_LINE), `${nameTex}=${radToTex(result)}`];
 }
 
-/** Подстановка в квадрат длины: 4²+4²+6² */
+/** Substitution into a squared length: 4²+4²+6² */
 export function squaresSubstitutionTex(v: V3): string {
   return [v.x, v.y, v.z].map((c) => `${valueInContextTex(c, 'power-base')}^2`).join('+');
 }
 
-/** Векторное произведение в виде определителя. */
+/** The cross product written as a determinant. */
 export function crossDeterminantTex(u: V3, v: V3): string {
   return [
     '\\begin{vmatrix}',
@@ -91,7 +92,7 @@ export function crossDeterminantTex(u: V3, v: V3): string {
   ].join('');
 }
 
-/** Смешанное произведение в виде определителя третьего порядка. */
+/** The scalar triple product written as a third-order determinant. */
 export function tripleDeterminantTex(a: V3, b: V3, c: V3): string {
   return [
     '\\begin{vmatrix}',
@@ -102,7 +103,7 @@ export function tripleDeterminantTex(a: V3, b: V3, c: V3): string {
   ].join('');
 }
 
-/** Длина вектора: √(4²+4²+6²) = √68 = 2√17 — со всеми промежуточными равенствами. */
+/** The length of a vector: √(4²+4²+6²) = √68 = 2√17 — with every intermediate equality. */
 export interface LengthDerivation {
   /** Squared components and the resulting positive norm, on separate complete lines. */
   lines: string[];
@@ -122,16 +123,16 @@ export function lengthDerivation(nameTex: string, v: V3): LengthDerivation {
   ], value, lengthSquared};
 }
 
-/** Произведение двух длин: |a|·|b| = √(|a|²·|b|²). */
+/** The product of two lengths: |a|·|b| = √(|a|²·|b|²). */
 export function productOfLengths(lengthSquaredA: Rad, lengthSquaredB: Rad): RootValue {
   return rootValue(radMul(lengthSquaredA, lengthSquaredB));
 }
 
 /**
- * Деление точного числа на длину: даёт точное значение, если корень извлекается.
+ * Division of an exact number by a length: gives an exact value when the root can be extracted.
  *
- * Если сама длина иррациональна (например, √(4+2√3)), пробуем второй путь:
- * x/√U = ±√(x²/U) — так, например, косинус выходит ровно √2⁄3, а не десятичной дробью.
+ * If the length itself is irrational (for example, √(4+2√3)), a second route is tried:
+ * x/√U = ±√(x²/U) — this is how a cosine comes out as exactly √2⁄3 rather than a decimal fraction.
  */
 export function divideByRoot(numerator: Rad, denominator: RootValue): ExactOrApprox {
   if (radIsZero(numerator)) return { exact: RAD_ZERO, tex: '0', approx: 0 };
@@ -158,7 +159,7 @@ export function divideByRoot(numerator: Rad, denominator: RootValue): ExactOrApp
   };
 }
 
-/** Деление длины на длину: √U/√V = √(U/V) — сразу в простейшем виде. */
+/** Division of a length by a length: √U/√V = √(U/V) — straight to the simplest form. */
 export function divideRoots(numerator: RootValue, denominator: RootValue): ExactOrApprox {
   const ratio = radDiv(numerator.underRoot, denominator.underRoot);
   if (ratio) {
@@ -172,19 +173,19 @@ export function divideRoots(numerator: RootValue, denominator: RootValue): Exact
   };
 }
 
-/** Умножение точной величины на рациональный множитель (например, ½ или ⅙). */
+/** Multiplication of an exact quantity by a rational factor (for example, ½ or ⅙). */
 export function scaleExact(value: Rad, factor: Rat): ExactOrApprox {
   const exact = radMulRat(value, factor);
   return { exact, tex: radToTex(exact), approx: radToNumber(exact) };
 }
 
-/** Итоговая запись величины: точно и, если нужно, с приближением. */
+/** The final form of a quantity: exact and, where needed, with an approximation. */
 export function valueAnswerTex(value: ExactOrApprox, digits = 4): string {
   if (value.exact && !needsApprox(value.exact)) return value.tex;
   return `${value.tex} \\approx ${formatNumber(value.approx, digits)}`;
 }
 
-/** Ответ-угол по значению функции: точные градусы либо arccos(…) ≈ …°…′. */
+/** An angle answer from the value of a function: exact degrees or arccos(…) ≈ …°…′. */
 export function angleFromValue(fn: AngleFunction, value: ExactOrApprox): { tex: string; degrees: number } {
   if (value.exact) {
     const answer = angleAnswer(fn, value.exact);
@@ -201,7 +202,7 @@ export function angleFromValue(fn: AngleFunction, value: ExactOrApprox): { tex: 
   return { tex: `\\operatorname{${fn}}\\left(${value.tex}\\right) \\approx ${degMinTex(degrees)}`, degrees };
 }
 
-/** Модуль числа с оформлением: |x| = значение. */
+/** The absolute value of a number, formatted: |x| = value. */
 export function absTex(x: Rad): string {
   return radToTex(radAbs(x));
 }
@@ -339,6 +340,24 @@ export function approximateWidth(tex: string): number {
     .replace(/\\cdot/g, '·')
     .replace(/[{}^_]/g, '')
     .length;
+}
+
+/**
+ * A chain of equal expressions, `A=B=C`, broken under its first sign when it is wider than
+ * the explanation column.
+ *
+ * The parts are the already-written expressions between the equality signs. A short chain
+ * stays on one line, as a teacher writes it; a longer one becomes an `aligned` block with
+ * one equality per row, so each row carries a single expression and the mathematics is the
+ * same text. The bound is in glyphs (`approximateWidth`) because the solver has no layout;
+ * it is set so that a coordinate triple with a root or a fraction in every place still fits
+ * the narrowest panel on a row of its own.
+ */
+export const CHAIN_GLYPHS = 30;
+export function equalityChainTex(parts: readonly string[], glyphs = CHAIN_GLYPHS): string {
+  if (parts.length < 3 || approximateWidth(parts.join('=')) <= glyphs) return parts.join('=');
+  const [first, second, ...rest] = parts;
+  return `\\begin{aligned}${first}&=${second}${rest.map(part => `\\\\&=${part}`).join('')}\\end{aligned}`;
 }
 
 /**
@@ -491,7 +510,7 @@ export function multipleTex(count: number, value: DisplayValue): string {
  *
  * Two rules keep the sum readable from the back row of a classroom rather than merely
  * correct. Equal summands are collected into a multiple — a regular prism's six identical
- * lateral faces are written `6·10`, the way a teacher writes S = 2S_осн + S_бок, not as
+ * lateral faces are written `6·10`, the way a teacher writes S = 2S_base + S_lat, not as
  * six copies of the same number. And the number of terms on one line is bounded by
  * construction, the result moving to a line of its own as soon as there is a sum to carry
  * out: a formula the class can only read by scrolling it sideways is not readable.
@@ -580,6 +599,32 @@ export function polygonAreaLines(names: readonly string[], polygon: readonly V3[
   return { lines, area: closing.area };
 }
 
+/** Triangulation, accumulation, and conversion to area are distinct mathematical actions. */
+export function polygonAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[], namedTriangle?: (triangle: readonly V3[]) => string | null): SolutionStep[] {
+  const cue = { kind: 'polygon' as const, points: [...polygon], color: 'result' as const, filled: true };
+  const sum = polygonAreaVector(polygon);
+  const steps: SolutionStep[] = [];
+  for (let corner = 1; corner + 1 < polygon.length; corner += 1) {
+    const u = vSub(polygon[corner], polygon[0]);
+    const v = vSub(polygon[corner + 1], polygon[0]);
+    const piece = polygon.length === 3 ? '\\vec{u}' : `\\vec{u_{${corner}}}`;
+    const triangle = [polygon[0], polygon[corner], polygon[corner + 1]];
+    const name = namedTriangle?.(triangle) ?? `${labels[0].display}${labels[corner].display}${labels[corner + 1].display}`;
+    steps.push({ id: `section-area-triangle-${corner}`, title: tr('Вектор площади треугольника {{0}}', [name]),
+      lines: [`${piece}=\\overrightarrow{${labels[0].tex}${labels[corner].tex}}\\times\\overrightarrow{${labels[0].tex}${labels[corner + 1].tex}}`, equalityChainTex([piece, crossDeterminantTex(u, v), vecToTex(vCross(u, v))])],
+      note: tr('Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.'),
+      cues: [{ kind: 'polygon', points: triangle, color: 'a', filled: true }],
+    });
+  }
+  if (polygon.length > 3) steps.push({ id: 'section-area-sum', title: tr('Сумма векторов площадей'),
+    lines: [...sumLines('\\vec{u}', Array.from({ length: polygon.length - 2 }, (_, index) => `\\vec{u_{${index + 1}}}`), null), `\\vec{u}=${vecToTex(sum)}`],
+    note: tr('Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.'), cues: [cue],
+  });
+  steps.push({ id: 'section-area', title: tr('Площадь сечения'), lines: areaFromVectorLines('u', 'S', sum).lines,
+    note: tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.'), cues: [cue] });
+  return steps;
+}
+
 /**
  * Why half the length of the summed cross products is the area, said once.
  *
@@ -590,11 +635,11 @@ export function polygonAreaLines(names: readonly string[], polygon: readonly V3[
  */
 export function sectionAreaNote(firstCornerDisplay: string, corners: number): string {
   return corners === 3
-    ? 'Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть '
-      + 'удвоенной площади треугольника. Половина этой длины и есть ответ.'
-    : `Сечение разбиваем на треугольники с общей вершиной ${firstCornerDisplay}. Векторное произведение сторон одного `
-      + 'треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые '
-      + 'направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.';
+    ? tr("Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть ")
+      + tr("удвоенной площади треугольника. Половина этой длины и есть ответ.")
+    : tr("Сечение разбиваем на треугольники с общей вершиной {{0}}. Векторное произведение сторон одного ", [firstCornerDisplay])
+      + tr("треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые ")
+      + tr("направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.");
 }
 
 /**

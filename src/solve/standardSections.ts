@@ -1,3 +1,4 @@
+import { tr } from '../i18n/messages';
 /**
  * The diagonal sections of a template figure: the auxiliary planes a school argument may
  * draw (owner's decision, stage 7: no arbitrary auxiliary planes).
@@ -120,14 +121,14 @@ export function standardSections(
         const same = radSign(vDot(vSub(at[b], at[a]), vSub(at[d], at[c]))) > 0;
         const cycle = same ? [a, b, d, c] : [a, b, c, d];
         const [first, second] = [pool[i], pool[j]].sort((p, q) => p[0] - q[0]);
-        add(cycle, (name) => `Рёбра ${edgeName(first)} и ${edgeName(second)} параллельны и равны, поэтому ${name.display} — параллелограмм — диагональное сечение.`);
+        add(cycle, (name) => tr("Рёбра {{0}} и {{1}} параллельны и равны, поэтому {{2}} — параллелограмм — диагональное сечение.", [edgeName(first), edgeName(second), name.display]));
       }
     }
   } else if (isPyramidLike(templateId) && n >= 4) {
     for (let i = 0; i < n; i += 1) {
       for (let j = i + 2; j < n; j += 1) {
         if (i === 0 && j === n - 1) continue;
-        add([n, i, j], (name) => `Плоскость ${name.display} проходит через вершину и диагональ ${names(i).display}${names(j).display} основания — диагональное сечение.`, true);
+        add([n, i, j], (name) => tr("Плоскость {{0}} проходит через вершину и диагональ {{1}}{{2}} основания — диагональное сечение.", [name.display, names(i).display, names(j).display]), true);
       }
     }
   }

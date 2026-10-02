@@ -3,20 +3,20 @@ import { PGlite, types, type Transaction } from '@electric-sql/pglite';
 import type { Database, Queryable, QueryResult } from '../db/database';
 
 /**
- * Тот же разбор `bigint`, что и в боевой реализации (`server/db/pgDatabase.ts`): `int8`
- * приходит наружу числом. PGlite и так отдаёт число, но правило объявлено явно и здесь —
- * совпадение типов между тестом и боем не должно держаться на умолчании библиотеки,
- * которое может измениться с её версией.
+ * The same `bigint` parsing as in the production implementation (`server/db/pgDatabase.ts`):
+ * `int8` comes out as a number. PGlite returns a number anyway, but the rule is declared
+ * explicitly here too — the match of types between test and production must not rest on a
+ * library default that may change with its version.
  */
 const PARSERS = { [types.INT8]: Number };
 
 /**
- * Реализация `Database` поверх PGlite — того же PostgreSQL, собранного в WASM.
+ * An implementation of `Database` over PGlite — the same PostgreSQL built to WASM.
  *
- * Это не эмуляция: ограничения `CHECK`, частичные уникальные индексы, триггеры и
- * транзакции работают по-настоящему, поэтому интеграционный тест проверяет ровно ту
- * схему, которая поедет в бой. Реализация живёт в `testing/`, потому что нужна только
- * тестам и не должна попасть в боевую сборку.
+ * This is not an emulation: `CHECK` constraints, partial unique indexes, triggers and
+ * transactions work for real, so an integration test checks exactly the schema that will go
+ * to production. The implementation lives in `testing/` because only the tests need it and it
+ * must not get into the production build.
  */
 export class PgliteDatabase implements Database {
   readonly #db: PGlite;
@@ -25,7 +25,7 @@ export class PgliteDatabase implements Database {
     this.#db = db;
   }
 
-  /** Поднимает базу в памяти: каждый вызов — независимый экземпляр. */
+  /** Starts an in-memory database: every call is an independent instance. */
   static async createInMemory(): Promise<PgliteDatabase> {
     return new PgliteDatabase(await PGlite.create({ parsers: PARSERS }));
   }
@@ -43,8 +43,8 @@ export class PgliteDatabase implements Database {
 
   async transaction<T>(run: (tx: Queryable) => Promise<T>): Promise<T> {
     let result!: T;
-    // PGlite сам откатывает транзакцию при броске; свой `rollback` здесь только
-    // продублировал бы это и мог бы подменить исходную причину сбоя.
+    // PGlite rolls the transaction back by itself on a throw; our own `rollback` here would
+    // only duplicate that and could replace the original cause of the failure.
     await this.#db.transaction(async (tx) => {
       result = await run(wrap(tx));
     });
@@ -75,8 +75,8 @@ async function runQuery<Row extends object>(
   params?: readonly unknown[],
 ): Promise<QueryResult<Row>> {
   const result = await executor.query<Row>(sql, params ? [...params] : undefined);
-  // PGlite отдаёт `affectedRows` только для DML, а для `select` оставляет ноль; `pg`
-  // наоборот считает `rowCount` длиной выборки. Максимум сводит обе реализации к одному
-  // числу — иначе `rowCount === 0` значило бы разное в тестах и в бою.
+  // PGlite returns `affectedRows` only for DML and leaves zero for `select`; `pg` on the
+  // contrary counts `rowCount` as the length of the selection. The maximum brings both
+  // implementations to one number — otherwise `rowCount === 0` would mean different things in tests and in production.
   return { rows: result.rows, rowCount: Math.max(result.rows.length, result.affectedRows ?? 0) };
 }

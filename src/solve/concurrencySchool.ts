@@ -1,5 +1,6 @@
+import { tr } from '../i18n/messages';
 /**
- * «Докажите, что отрезки … пересекаются в одной точке» in the geometric method (J).
+ * “Prove that the segments … meet at one point” in the geometric method (J).
  *
  * The textbook's argument for the medians of a tetrahedron, made general: two of the segments
  * meet in a point K, and the ratio in which K divides the first of them is found in a plane;
@@ -63,13 +64,13 @@ export function concurrencySolution(proof: SchoolProof, input: SolveInput): Solu
   const found = concurrency(input);
   const ends = (['s1', 's2', 's3'] as const).map((key): Seg => [proof.point(input.slots[key][0].id), proof.point(input.slots[key][1].id)]);
   const labels = ends.map(label);
-  if (!found) refuse(`Отрезки ${labels.join(', ')} не пересекаются в одной точке.`);
+  if (!found) refuse(tr("Отрезки {{0}} не пересекаются в одной точке.", [labels.join(', ')]));
   const { name, fromScene } = concurrencyPointName(input, found.point);
   const exact = found.ts.map((t) => radDiv(t, radSub(RAD_ONE, t)));
   // A point of the task at the meeting is that point only by its definition: the crossing of the lines of two of the segments.
   const given = fromScene ? givenMeeting(input, ends, found.point) : null;
   if (fromScene && !given) {
-    refuse(`Общая точка отрезков — точка ${displayName(name)} задачи, заданная не как пересечение двух из них: что это одна и та же точка, геометрический метод не доказывает.`);
+    refuse(tr("Общая точка отрезков — точка {{0}} задачи, заданная не как пересечение двух из них: что это одна и та же точка, геометрический метод не доказывает.", [displayName(name)]));
   }
 
   let best: { steps: SolutionStep[]; values: Rad[] } | null = null;
@@ -102,11 +103,11 @@ export function concurrencySolution(proof: SchoolProof, input: SolveInput): Solu
     }
   }
   if (!best) {
-    refuse(`Геометрический метод не нашёл, как доказать, что отрезки ${labels.slice(0, 2).join(', ')} и ${labels[2]} пересекаются в одной точке. Он сводит это к двум парам отрезков с общим отрезком, где отрезки каждой пары лежат в одной грани, диагональном сечении или сечении через ребро и середину противоположного ребра либо соединяют середины противоположных рёбер тетраэдра; таких пар здесь нет.`);
+    refuse(tr("Геометрический метод не нашёл, как доказать, что отрезки {{0}} и {{1}} пересекаются в одной точке. Он сводит это к двум парам отрезков с общим отрезком, где отрезки каждой пары лежат в одной грани, диагональном сечении или сечении через ребро и середину противоположного ребра либо соединяют середины противоположных рёбер тетраэдра; таких пар здесь нет.", [labels.slice(0, 2).join(', '), labels[2]]));
   }
   const cues: Cue[] = [...ends.map(([from, to], i) => segmentCue(from, to, (['a', 'b', 'aux'] as const)[i])), { kind: 'point', at: found.point, label: displayName(name), color: 'result' }];
   return {
-    question: `Доказательство: отрезки ${labels.join(', ')} пересекаются в одной точке`,
+    question: tr("Доказательство: отрезки {{0}} пересекаются в одной точке", [labels.join(', ')]),
     steps: best.steps,
     ...concurrencyAnswer(ends, name, best.values),
     cues,
@@ -156,10 +157,10 @@ function meetingOf(proof: SchoolProof, input: SolveInput, hub: Seg, other: Seg, 
 /** The step that names the meeting point in the plane the argument draws in. */
 function meetingStep(proof: SchoolProof, carrier: CarrierRef, hub: Seg, other: Seg, point: Pt, why: string, given: boolean): SolutionStep {
   const name = displayName(point.name);
-  const which = given ? `${name} — точка пересечения их прямых по условию` : `Обозначим точку пересечения их прямых ${name}`;
+  const which = given ? tr("{{0}} — точка пересечения их прямых по условию", [name]) : tr("Обозначим точку пересечения их прямых {{0}}", [name]);
   return {
-    ...proof.step(`Точка пересечения ${label(hub)} и ${label(other)}`, [`${texPoint(point)}=${texSegment(...hub)}\\cap ${texSegment(...other)}`],
-      fit(`${why} ${which}; отношения ниже покажут, что ${name} лежит внутри обоих отрезков.`),
+    ...proof.step(tr("Точка пересечения {{0}} и {{1}}", [label(hub), label(other)]), [`${texPoint(point)}=${texSegment(...hub)}\\cap ${texSegment(...other)}`],
+      fit(tr("{{0}} {{1}}; отношения ниже покажут, что {{2}} лежит внутри обоих отрезков.", [why, which, name])),
       [{ kind: 'polygon', points: carrier.points.map((p) => p.position), color: 'aux' }, segmentCue(hub[0], hub[1], 'a'), segmentCue(other[0], other[1], 'b'), { kind: 'point', at: point.position, label: name, color: 'result' }], given ? {} : { defines: point }),
     view: carrierView(carrier),
   };
@@ -175,7 +176,7 @@ function inPlane(proof: SchoolProof, input: SolveInput, hub: Seg, other: Seg, me
   for (const plane of planes) {
     const derivation = both(proof, { carrier: plane.carrier, figure: null, points: plane.known, names: plane.names }, hub, other, point);
     if (!derivation) continue;
-    const why = `Отрезки ${label(hub)} и ${label(other)} лежат в плоскости ${carrierName(plane.carrier)}.`;
+    const why = tr("Отрезки {{0}} и {{1}} лежат в плоскости {{2}}.", [label(hub), label(other), carrierName(plane.carrier)]);
     return {
       steps: [...(plane.opening ? [plane.opening()] : []), meetingStep(proof, plane.carrier, hub, other, point, why, given), ...derivation.steps],
       values: derivation.values,
@@ -241,7 +242,7 @@ function bimedians(proof: SchoolProof, input: SolveInput, hub: Seg, other: Seg, 
     if (common.length !== 1) return null;
     const [v] = common;
     const x = e.find((p2) => p2.id !== v.id)!, y = f.find((p2) => p2.id !== v.id)!;
-    if (!vParallel(vSub(q.position, p.position), vSub(y.position, x.position))) throw new SchoolProofError('Средняя линия не подтвердилась в точной модели.');
+    if (!vParallel(vSub(q.position, p.position), vSub(y.position, x.position))) throw new SchoolProofError(tr("Средняя линия не подтвердилась в точной модели."));
     return { from: p, to: q, triangle: [v, x, y], parallel: [x, y] } as Side;
   });
   if (sides.some((side) => side === null)) return null;
@@ -251,11 +252,11 @@ function bimedians(proof: SchoolProof, input: SolveInput, hub: Seg, other: Seg, 
   const carrier: CarrierRef = { kind: 'section', points: quad };
   // Written as the lines read them: KM ∥ BC ∥ NL, ML ∥ AD ∥ KN.
   const shown = [s0, reverse(s2), s1, reverse(s3)];
-  const list = (items: readonly string[]): string => items.join(', ').replace(/, ([^,]*)$/, ' и $1');
-  const midlines: SolutionStep = proof.step(`Стороны ${quadName} — средние линии граней`, [
+  const list = (items: readonly string[]): string => items.join(', ').replace(/, ([^,]*)$/, tr(" и $1"));
+  const midlines: SolutionStep = proof.step(tr("Стороны {{0}} — средние линии граней", [quadName]), [
     `${texSegment(s0.from, s0.to)}\\parallel ${texSegment(...s0.parallel)}\\parallel ${texSegment(shown[1].from, shown[1].to)}`,
     `${texSegment(s1.from, s1.to)}\\parallel ${texSegment(...s1.parallel)}\\parallel ${texSegment(shown[3].from, shown[3].to)}`,
-  ], fit(`${list(shown.map((s) => label([s.from, s.to])))} — средние линии треугольников ${list(shown.map((s) => planeLabel(s.triangle.map((p) => p.position), input)?.display ?? label(s.triangle)))}: каждая параллельна третьей стороне своего треугольника. Две прямые, параллельные третьей, параллельны.`),
+  ], fit(tr("{{0}} — средние линии треугольников {{1}}: каждая параллельна третьей стороне своего треугольника. Две прямые, параллельные третьей, параллельны.", [list(shown.map((s) => label([s.from, s.to]))), list(shown.map((s) => planeLabel(s.triangle.map((p) => p.position), input)?.display ?? label(s.triangle)))])),
   [...shown.map((s) => segmentCue(s.from, s.to, 'a')), segmentCue(s0.parallel[0], s0.parallel[1], 'b'), segmentCue(s1.parallel[0], s1.parallel[1], 'b')]);
   const known: KnownPoint[] = [
     ...proof.vertices.map((p): KnownPoint => ({ point: p, how: { kind: 'vertex' } })),
@@ -263,13 +264,13 @@ function bimedians(proof: SchoolProof, input: SolveInput, hub: Seg, other: Seg, 
     { point, how: { kind: 'join', through: [m, n], on: [k, l], carrier } },
   ];
   const parallels = [
-    { first: [s0.from, s0.to] as [Pt, Pt], second: [s2.to, s2.from] as [Pt, Pt], reason: `обе параллельны ${label(s0.parallel)}` },
-    { first: [s1.from, s1.to] as [Pt, Pt], second: [s3.to, s3.from] as [Pt, Pt], reason: `обе параллельны ${label(s1.parallel)}` },
+    { first: [s0.from, s0.to] as [Pt, Pt], second: [s2.to, s2.from] as [Pt, Pt], reason: tr("обе параллельны {{0}}", [label(s0.parallel)]) },
+    { first: [s1.from, s1.to] as [Pt, Pt], second: [s3.to, s3.from] as [Pt, Pt], reason: tr("обе параллельны {{0}}", [label(s1.parallel)]) },
   ];
   const names = [...proof.points, ...reserved, point];
   const derivation = both(proof, { carrier, figure: null, points: known, parallels, names }, hub, other, point);
   if (!derivation) return null;
-  const why = `Отрезки ${label(hub)} и ${label(other)} — диагонали четырёхугольника ${quadName}.`;
+  const why = tr("Отрезки {{0}} и {{1}} — диагонали четырёхугольника {{2}}.", [label(hub), label(other), quadName]);
   return {
     steps: [midlines, meetingStep(proof, carrier, hub, other, point, why, given), ...derivation.steps],
     values: derivation.values,
@@ -293,8 +294,8 @@ function commonPoint(proof: SchoolProof, ends: readonly Seg[], hub: number, thir
     `${texPoint(k1)}=${texPoint(k)}`,
     ends.map((seg, i) => `${part(seg, k)}=${radToTex(values[i])}`).join(',\\quad '),
   ];
-  const others = ends.filter((_, i) => i !== hub).map(label).join(' и ');
-  const note = fit(`Точки ${name} и ${again} лежат на отрезке ${label([from, to])} и делят его в одном и том же отношении, считая от ${displayName(from.name)}, — значит, совпадают. Поэтому ${others} проходят через ${name}: все три отрезка пересекаются в одной точке. Отрезок ${label(ends[third])} делится ею так же, как точкой ${again}.`);
-  return proof.step(`Три отрезка проходят через точку ${name}`, lines, note,
+  const others = ends.filter((_, i) => i !== hub).map(label).join(tr(" и "));
+  const note = fit(tr("Точки {{0}} и {{1}} лежат на отрезке {{2}} и делят его в одном и том же отношении, считая от {{3}}, — значит, совпадают. Поэтому {{4}} проходят через {{5}}: все три отрезка пересекаются в одной точке. Отрезок {{6}} делится ею так же, как точкой {{7}}.", [name, again, label([from, to]), displayName(from.name), others, name, label(ends[third]), again]));
+  return proof.step(tr("Три отрезка проходят через точку {{0}}", [name]), lines, note,
     [...ends.map(([p, q], i) => segmentCue(p, q, (['a', 'b', 'aux'] as const)[i])), { kind: 'point', at: k.position, label: name, color: 'result' }]);
 }

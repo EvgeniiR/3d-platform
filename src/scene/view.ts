@@ -1,26 +1,26 @@
 /**
- * Описание вида сцены — без самой сцены.
+ * The description of the scene view — without the scene itself.
  *
- * Эти типы входят в сохраняемый документ, а `viewport.ts` тянет за собой three.js:
- * держать их там значило бы затаскивать WebGL в тесты сохранения. Здесь их читают
- * и документ, и состояние, и сам viewport, который их же и реэкспортирует.
+ * These types belong to the saved document, while `viewport.ts` drags three.js along with it:
+ * keeping them there would pull WebGL into the save tests. Here they are read by the document,
+ * by the state and by the viewport itself, which re-exports them.
  */
 
-/** Выключатели чертежа: что именно нарисовано в сцене. */
+/** Drawing switches: what exactly is drawn in the scene. */
 export interface ViewportFlags {
   labels: boolean;
   axes: boolean;
   grid: boolean;
   faces: boolean;
-  /** Показывать ли координаты прямо в подписи точки. */
+  /** Whether to show the coordinates right in the point's label. */
   coords: boolean;
-  /** Рисовать ли закрытые телом линии штриховыми, как на чертеже. */
+  /** Whether to draw lines hidden by the body dashed, as on a drawing. */
   dashed: boolean;
 }
 
 export type StandardView = 'iso' | 'top' | 'bottom' | 'front' | 'side';
 
-/** Куда ведёт перенос свободной точки: по горизонтали или по высоте. */
+/** Where dragging a free point leads: horizontally or in height. */
 export type DragAxis = 'plane' | 'vertical';
 
 /**
@@ -32,13 +32,13 @@ export type Projection = 'perspective' | 'parallel';
 export const PROJECTIONS: readonly Projection[] = ['perspective', 'parallel'];
 
 /**
- * Что перехватывает щелчок. Круглое тело стоит последним: точка, ребро и грань на нём
- * или рядом с ним должны выигрывать — тело крупное и иначе съело бы всё под собой.
+ * What intercepts a click. The round body comes last: a point, an edge and a face on it or next
+ * to it must win — the body is large and would otherwise swallow everything under it.
  *
- * У сечения две нарисованные части и потому два вида цели под одним именем: контур —
- * тонкая цель с приоритетом линии, заливка — область, соревнующаяся глубиной. Внутри
- * замкнутого тела щелчок по заливке достаётся поэтому ближней грани, и это верно
- * (D-073): до самого сечения ведёт каталог объектов.
+ * A section has two drawn parts and therefore two kinds of target under one name: the outline is
+ * a thin target with line priority, the fill is an area competing by depth. Inside a closed body
+ * a click on the fill therefore goes to the nearest face, and that is correct (D-073): the
+ * object catalogue leads to the section itself.
  */
 export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'face' | 'body';
 
@@ -46,8 +46,8 @@ export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'face' | 'bo
  * How large the readable parts of a drawing are: the letters, the point markers, the
  * line widths and the arrowheads.
  *
- * One setting rather than three, because the cause is one — «не видно с последней
- * парты». Enlarging only the letters would leave them standing over hairlines, so the
+ * One setting rather than three, because the cause is one — «not visible from the back
+ * desk». Enlarging only the letters would leave them standing over hairlines, so the
  * step multiplies everything a person reads from a distance. It is a presentation
  * choice like the switches beside it: saved with the lesson, never applied on its own
  * when presentation starts, because a teacher who prepared one drawing must not meet

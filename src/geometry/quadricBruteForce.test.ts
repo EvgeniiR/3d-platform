@@ -3,12 +3,13 @@ import { occludedBySolid, silhouetteCuts, solidSilhouette, solidSpan, type Solid
 import { add, dot, length, scale, sub, unit, type Eye, type Vec } from './vec';
 
 /**
- * Независимая проверка ядра круглых тел: перебор вместо формул.
+ * Independent check of the round-solid kernel: brute force instead of formulas.
  *
- * Рядом лежит `quadric.test.ts`, и он проверяет модуль по его собственным понятиям.
- * Здесь оракул другой: «внутри ли точка тела» написано прямо по определению, без единой
- * формулы из проверяемого модуля, а нормаль образующей выведена отдельно. Совпадение
- * двух независимых счётов — это то, чего один набор тестов дать не может.
+ * `quadric.test.ts` sits next to it and checks the module by its own notions. Here the
+ * oracle is different: "is the point inside the solid" is written straight from the
+ * definition, without a single formula from the module under test, and the normal of the
+ * generatrix is derived separately. The agreement of two independent computations is what
+ * a single test suite cannot give.
  */
 
 function rng(seed: number): () => number {
@@ -19,7 +20,7 @@ function rng(seed: number): () => number {
   };
 }
 
-/** Внутри ли точка тела — прямым определением, без единой формулы из модуля. */
+/** Whether a point is inside the solid — by the direct definition, without a single formula from the module. */
 function inside(solid: Solid, at: Vec): boolean {
   if (solid.kind === 'sphere') return length(sub(at, solid.center)) <= solid.radius;
   const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
@@ -56,7 +57,7 @@ describe('quadric kernel against brute force', () => {
         if (length(direction) < 1e-6) continue;
         const span = solidSpan(solid, from, direction);
 
-        // Перебор по той же прямой: где пробы внутри, там и должен лежать span.
+        // Brute force along the same line: wherever the probes are inside, the span must lie.
         let first = Infinity;
         let last = -Infinity;
         for (let step = 0; step <= 2000; step += 1) {
@@ -68,8 +69,8 @@ describe('quadric kernel against brute force', () => {
         }
         checked += 1;
         if (first === Infinity) {
-          // Перебор ничего не нашёл. Либо span пуст, либо он лежит вне окна перебора,
-          // либо тоньше его шага — прямая задевает тело по касательной.
+          // Brute force found nothing. Either the span is empty, or it lies outside the search window,
+          // or is thinner than its step — the line grazes the solid tangentially.
           if (span && span[0] < 2 && span[1] > -1) {
             expect(Math.min(span[1], 2) - Math.max(span[0], -1)).toBeLessThan(0.01);
           }
@@ -97,7 +98,7 @@ describe('quadric kernel against brute force', () => {
         const eye: Eye = { kind: 'point', at: [random() * 20 - 10, random() * 20 - 10, random() * 20 - 10] };
 
         for (const [start] of solidSilhouette(solid, eye).segments) {
-          // Наружная нормаль вдоль образующей: у цилиндра радиальная, у конуса с наклоном.
+          // Outward normal along the generatrix: radial for a cylinder, tilted for a cone.
           const radial = unit(sub(start, solid.base));
           if (!radial) continue;
           const normal = solid.kind === 'cylinder'
@@ -105,7 +106,7 @@ describe('quadric kernel against brute force', () => {
             : unit(add(scale(radial, height), scale(axis, solid.radius)));
           if (!normal) continue;
           touched += 1;
-          // Ребром к зрителю: нормаль перпендикулярна лучу взгляда на любую точку образующей.
+          // Edge-on to the viewer: the normal is perpendicular to the line of sight at any point of the generatrix.
           expect(Math.abs(dot(normal, sub(start, eye.at))) / length(sub(start, eye.at))).toBeLessThan(1e-9);
         }
       }
@@ -143,7 +144,7 @@ describe('quadric kernel against brute force', () => {
         }
       }
     }
-    // Проверка не должна быть пустой: закрытые куски обязаны встречаться.
+    // The check must not be vacuous: occluded pieces must occur.
     expect(hidden).toBeGreaterThan(200);
     expect(mixed).toBe(0);
   });
