@@ -218,7 +218,7 @@ The product rule itself never changed: **on a conflict, both pieces of work are 
 |---|---|
 | the scene was changed on another device | the cloud version is placed alongside as a separate scene with a free title (`acceptAsCopy`), the local one stays in place |
 | the scene was deleted there while it is being edited here | deletion wins; the local edit is saved as a separate scene with a new `documentId` |
-| the draft was changed by another device | the other branch goes to recovery (`preserveDraftRecovery`), then **one** retry per exchange |
+| the draft was changed by another device | the other branch goes to recovery (`preserveDraftRecovery`), then **one** retry per exchange; when the pull or the `409` sets it aside (once per cloud draft), the teacher is told and offered the other version (“Open the other version”), which opens through the ordinary replace confirmation |
 | the scene was changed there while it is deleted here | the cloud version goes to recovery (`preserveSceneRecovery`), the deletion is carried out, **one** retry per exchange |
 
 Both deletion rows follow one rule: **an explicit confirmed deletion is the teacher's

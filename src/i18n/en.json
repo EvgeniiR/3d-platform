@@ -222,6 +222,8 @@
   "Скрыть": "Hide",
   "Доска открыта чистой. Прежняя работа сохранена в «Библиотека» → «Сохранённые сцены» → «Восстановление», оттуда её можно открыть.": "The board opened with a clean scene. Your previous work is saved under “Library” → “Saved scenes” → “Recovery”, where you can reopen it.",
   "Открыть «Восстановление»": "Open \"Recovery\"",
+  "Черновик изменён на другом устройстве. Открытая работа осталась на месте, а другая версия сохранена в «Библиотека» → «Сохранённые сцены» → «Восстановление».": "The draft was changed on another device. The work you have open has stayed in place, and the other version is saved under “Library” → “Saved scenes” → “Recovery”.",
+  "Открыть другую версию": "Open the other version",
   "Хранилище заполнено примерно на 80%. Экспортируйте важные сцены.": "Storage is about 80% full. Export your important scenes.",
   "Панели": "Panels",
   "Сначала решите задачу": "Solve the problem first",

@@ -226,11 +226,24 @@ export class CloudSync {
    */
   private startWindow: { open: boolean; replacement: Promise<void> | null } | null = null;
   private status: CloudStatus = { state: 'pending', pending: 0, lastSyncedAt: null, error: null };
+  /**
+   * The cloud draft (its `seq`) that was last reported through `onRemoteDraftSetAside`. A draft
+   * that stays in the cloud while the local one is not allowed to give way is met again by every
+   * exchange; without this mark the teacher would be told about the same version each time, and
+   * «Скрыть» would not last until the next autosave.
+   */
+  private reportedDraftSeq: number | null = null;
 
+  /**
+   * `onRemoteDraftSetAside` hears about every other device's draft that an exchange put into
+   * recovery instead of letting it replace the open one (D-078), so that the interface can say so
+   * and offer it. The engine itself stays free of interface.
+   */
   constructor(
     private readonly repository: SceneRepository,
     private readonly backend: CloudBackend,
     private readonly onStatus: (status: CloudStatus) => void,
+    private readonly onRemoteDraftSetAside: (envelope: DocumentEnvelope) => void = () => {},
   ) {
     const expectedScope = accountPersistenceScope(backend.accountId);
     if (repository.scope !== expectedScope) {
@@ -460,7 +473,7 @@ export class CloudSync {
       } catch (error) {
         if (!(error instanceof CloudConflictError)) throw error;
         const current = error.current;
-        if (current?.document) await this.repository.preserveDraftRecovery(current.document);
+        if (current?.document) await this.setAsideRemoteDraft(current.document, current.seq);
         if (!retries.spend()) throw error;
         precondition = current === null || current.deleted ? null : current.seq;
       }
@@ -574,7 +587,7 @@ export class CloudSync {
       // under it either: it waits in recovery.
       const write = this.replaceCachedDraft(incoming, remote.seq);
       if (write) await write;
-      else await this.repository.preserveDraftRecovery(incoming);
+      else await this.setAsideRemoteDraft(incoming, remote.seq);
       return;
     }
     // Our own draft that arrived before its response: it is not someone else's branch and has
@@ -599,7 +612,21 @@ export class CloudSync {
     // may replace a clean cache in place.
     const write = pending ? null : this.replaceCachedDraft(incoming, remote.seq);
     if (write) await write;
-    else await this.repository.preserveDraftRecovery(incoming);
+    else await this.setAsideRemoteDraft(incoming, remote.seq);
+  }
+
+  /**
+   * Another device's draft goes to recovery and the teacher is told. Both `pullDraft` and a
+   * `409` on our own send come here: after the latter the cloud no longer holds that version
+   * (this device's retry overwrites it), so recovery is the only place it lives. The pull that
+   * precedes every push has normally reported the same `seq` already; the mark keeps it to one
+   * notice.
+   */
+  private async setAsideRemoteDraft(incoming: DocumentEnvelope, seq: number): Promise<void> {
+    await this.repository.preserveDraftRecovery(incoming);
+    if (this.reportedDraftSeq === seq) return;
+    this.reportedDraftSeq = seq;
+    this.onRemoteDraftSetAside(incoming);
   }
 
   /**

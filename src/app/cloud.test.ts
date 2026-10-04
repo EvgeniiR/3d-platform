@@ -995,6 +995,157 @@ describe('account draft', () => {
   });
 });
 
+describe('telling the teacher about another device\'s draft', () => {
+  /** A synced draft; the other device then writes `title` as its own branch of it. */
+  async function movedElsewhere(title = 'Изменён там', stamp = '2030-01-01T00:00:00.000Z') {
+    const repository = accountRepository();
+    const backend = new TestCloud();
+    const heard: DocumentEnvelope[] = [];
+    const engine = new CloudSync(repository, backend, () => {}, (envelope) => heard.push(envelope));
+    const base = named('Открыт здесь');
+    await repository.saveDraft(base);
+    await engine.run();
+    const writeThere = (next: string, at: string, revision: number) => backend.writeDraftElsewhere({
+      ...backend.draft()!,
+      revision,
+      updatedAt: at,
+      title: next,
+      payload: { ...base, revision, scene: { ...base.scene, title: next } },
+    });
+    writeThere(title, stamp, base.revision + 1);
+    return { repository, backend, engine, heard, base, writeThere };
+  }
+
+  it('a background pull that keeps the open draft reports the cloud version it set aside', async () => {
+    const { engine, heard } = await movedElsewhere();
+
+    await engine.run();
+
+    expect(heard.map((item) => item.title)).toEqual(['Изменён там']);
+  });
+
+  it('reports the same cloud draft once however many exchanges meet it', async () => {
+    const { engine, heard } = await movedElsewhere();
+
+    await engine.run();
+    await engine.run();
+    await engine.run();
+
+    expect(heard).toHaveLength(1);
+  });
+
+  it('a newer cloud draft is reported again, so the notice can point to the newest', async () => {
+    const { engine, heard, writeThere, base } = await movedElsewhere('Первая версия', '2030-01-01T00:00:00.000Z');
+    await engine.run();
+
+    writeThere('Вторая версия', '2031-01-01T00:00:00.000Z', base.revision + 2);
+    await engine.run();
+
+    expect(heard.map((item) => item.title)).toEqual(['Первая версия', 'Вторая версия']);
+  });
+
+  it('pending local edits do not hide the cloud draft: it is reported before the local one is sent', async () => {
+    const { repository, engine, heard, base } = await movedElsewhere();
+    await repository.saveDraft({ ...base, revision: base.revision + 1, scene: { ...base.scene, title: 'Здесь' } });
+
+    await engine.run();
+
+    expect(heard.map((item) => item.title)).toEqual(['Изменён там']);
+    expect((await repository.getDraft())?.title).toBe('Здесь');
+  });
+
+  it('no local draft and no starting window: the cloud draft goes to recovery and is reported', async () => {
+    const repository = accountRepository();
+    const backend = new TestCloud();
+    const heard: DocumentEnvelope[] = [];
+    const document = named('С другого устройства');
+    backend.writeDraftElsewhere({
+      envelope: 'stereometry-envelope', version: 1,
+      documentId: document.documentId, revision: document.revision,
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      source: 'user', title: document.scene.title, payload: document,
+    });
+
+    await new CloudSync(repository, backend, () => {}, (envelope) => heard.push(envelope)).run();
+
+    expect(heard.map((item) => item.title)).toEqual(['С другого устройства']);
+    expect((await repository.listRecovery()).map((item) => item.title)).toContain('С другого устройства');
+  });
+
+  it('an answer that arrives after the starting patience is reported', async () => {
+    const { repository, backend, heard, base } = await movedElsewhere();
+    const engine = new CloudSync(repository, backend, () => {}, (envelope) => heard.push(envelope));
+    let release: () => void = () => {};
+    backend.getDraftBarrier = new Promise<void>((resolve) => { release = resolve; });
+
+    const start = await engine.runAtStart(20);
+    expect(heard).toEqual([]);
+    release();
+    await start.done;
+
+    expect(heard.map((item) => item.title)).toEqual(['Изменён там']);
+    expect((await repository.getDraft())?.payload.scene.title).toBe(base.scene.title);
+  });
+
+  it('a draft that replaced the clean cache inside the starting window is not reported', async () => {
+    const { repository, backend, heard } = await movedElsewhere();
+    const engine = new CloudSync(repository, backend, () => {}, (envelope) => heard.push(envelope));
+
+    const start = await engine.runAtStart(5_000);
+    await start.done;
+
+    expect(start.inTime).toBe(true);
+    expect((await repository.getDraft())?.title).toBe('Изменён там');
+    expect(heard).toEqual([]);
+  });
+
+  it('our own draft that arrived before its response is not reported', async () => {
+    const repository = accountRepository();
+    const backend = new TestCloud();
+    const heard: DocumentEnvelope[] = [];
+    const engine = new CloudSync(repository, backend, () => {}, (envelope) => heard.push(envelope));
+    await repository.saveDraft(named('Моя работа'));
+    // The write reached the server, the response did not reach us: the queue still holds it.
+    const lost = (await repository.getDraft())!;
+    backend.writeDraftElsewhere(lost);
+
+    await engine.run();
+
+    expect(heard).toEqual([]);
+    expect(await repository.listRecovery()).toEqual([]);
+  });
+
+  it('a 409 on our own send shelves the cloud draft and reports it: the retry overwrites it in the cloud', async () => {
+    const repository = accountRepository();
+    const backend = new TestCloud();
+    const heard: DocumentEnvelope[] = [];
+    const engine = new CloudSync(repository, backend, () => {}, (envelope) => heard.push(envelope));
+    const base = named('Открыт здесь');
+    await repository.saveDraft(base);
+    await engine.run();
+    await repository.saveDraft({ ...base, revision: base.revision + 1, scene: { ...base.scene, title: 'Здесь' } });
+    // The pull finds the cloud where we left it; the other device wins the race before our send, so only the 409 meets its draft.
+    const original = backend.putDraft.bind(backend);
+    backend.putDraft = async (envelope, precondition) => {
+      backend.putDraft = original;
+      backend.writeDraftElsewhere({
+        ...backend.draft()!,
+        revision: base.revision + 5,
+        updatedAt: '2030-01-01T00:00:00.000Z',
+        title: 'Гонка',
+        payload: { ...base, revision: base.revision + 5, scene: { ...base.scene, title: 'Гонка' } },
+      });
+      return original(envelope, precondition);
+    };
+
+    await engine.run();
+
+    expect(heard.map((item) => item.title)).toEqual(['Гонка']);
+    expect((await repository.listRecovery()).map((item) => item.title)).toContain('Гонка');
+    expect(backend.draft()?.title).toBe('Здесь');
+  });
+});
+
 describe('completeness of the remote list', () => {
   async function syncedLocal() {
     const repository = accountRepository();

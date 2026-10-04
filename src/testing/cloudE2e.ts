@@ -24,6 +24,7 @@ import {
   cloudScenes,
   emptyMemoryCloudAccount,
   readMemoryCloudShare,
+  writeDraftElsewhere,
   type MemoryCloudAccount,
   type MemoryCloudShares,
 } from './memoryCloud';
@@ -126,10 +127,33 @@ export function inspectCloudE2eAccount(uid: string): { scenes: Map<string, unkno
   };
 }
 
+/**
+ * Another device saves its own version of the account draft: the cloud's current draft with a
+ * new title, one revision on. Nothing tells the open board — it learns at its next exchange.
+ */
+export function writeCloudE2eDraftFromAnotherDevice(uid: string, title: string): void {
+  assertEnabled();
+  const data = account(uid);
+  const current = cloudDraft(data);
+  if (!current) throw new Error('The account has no draft to continue from another device');
+  writeDraftElsewhere(data, {
+    ...current,
+    revision: current.revision + 1,
+    updatedAt: new Date().toISOString(),
+    title,
+    payload: {
+      ...current.payload,
+      revision: current.revision + 1,
+      scene: { ...current.payload.scene, title },
+    },
+  });
+}
+
 if (cloudE2eEnabled && typeof window !== 'undefined') {
-  (window as typeof window & {
-    __inspectCloudE2eAccount?: typeof inspectCloudE2eAccount;
-  }).__inspectCloudE2eAccount = inspectCloudE2eAccount;
+  Object.assign(window, {
+    __inspectCloudE2eAccount: inspectCloudE2eAccount,
+    __writeCloudE2eDraftFromAnotherDevice: writeCloudE2eDraftFromAnotherDevice,
+  });
 }
 
 /** Public share read remains available without an authenticated CloudSync. */

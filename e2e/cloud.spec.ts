@@ -295,3 +295,56 @@ test('a uid change switches the namespace without a foreign library or draft; th
   await expect(accountCards).toContainText('Только устройство');
   await expect(accountCards).not.toContainText('Задача Боба');
 });
+
+test('a draft changed on another device is offered explicitly and opens through the replace confirmation', async ({ page }) => {
+  const identity = 'draft-offer@example.test';
+  await signIn(page, identity);
+  await page.getByLabel('Название задачи').fill('Работа дома');
+  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
+
+  // The school computer saves its own version of the account draft; this board is not told.
+  await page.evaluate((uid) => {
+    (window as typeof window & {
+      __writeCloudE2eDraftFromAnotherDevice?: (uid: string, title: string) => void;
+    }).__writeCloudE2eDraftFromAnotherDevice?.(uid, 'Работа в школе');
+  }, `cloud-e2e:${identity}`);
+  const account = await openAccount(page);
+  await account.getByRole('button', { name: 'Синхронизировать сейчас' }).click();
+  await account.getByRole('button', { name: 'Закрыть' }).click();
+
+  const notice = page.locator('.storage-warning').filter({ hasText: 'Черновик изменён на другом устройстве' });
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveAttribute('role', 'status');
+  // The open work stays where it was.
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Работа дома');
+  // «Скрыть» only hides the notice; the version stays in Recovery.
+  await notice.getByRole('button', { name: 'Скрыть' }).click();
+  await expect(notice).toHaveCount(0);
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const library = page.getByRole('dialog', { name: 'Библиотека' });
+  await library.getByRole('tab', { name: /Восстановление/ }).click();
+  await expect(library.locator('.scene-card').filter({ hasText: 'Работа в школе' })).toHaveCount(1);
+  await library.getByRole('button', { name: 'Закрыть' }).click();
+
+  // A newer cloud draft is announced again; the notice then points to the newest version.
+  await page.evaluate((uid) => {
+    (window as typeof window & {
+      __writeCloudE2eDraftFromAnotherDevice?: (uid: string, title: string) => void;
+    }).__writeCloudE2eDraftFromAnotherDevice?.(uid, 'Работа в школе, вторая версия');
+  }, `cloud-e2e:${identity}`);
+  const again = await openAccount(page);
+  await again.getByRole('button', { name: 'Синхронизировать сейчас' }).click();
+  await again.getByRole('button', { name: 'Закрыть' }).click();
+  await expect(notice).toBeVisible();
+
+  // Opening it goes through the ordinary confirmation: the current work is not dropped silently.
+  await notice.getByRole('button', { name: 'Открыть другую версию' }).click();
+  await confirmDocumentReplacement(page);
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Работа в школе, вторая версия');
+  await expect(notice).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const recovery = page.getByRole('dialog', { name: 'Библиотека' });
+  await recovery.getByRole('tab', { name: /Восстановление/ }).click();
+  await expect(recovery.locator('.scene-card').filter({ hasText: 'Работа дома' })).toHaveCount(1);
+});

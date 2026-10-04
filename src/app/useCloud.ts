@@ -10,6 +10,7 @@ import { tr } from '../i18n/messages';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cloudConfigured } from '../cloud/config';
+import type { DocumentEnvelope } from './document';
 import { HttpBackend } from '../cloud/httpBackend';
 import type { AuthState } from '../auth/useAuth';
 import { CloudSync, OFFLINE_STATUS, type CloudStatus } from './cloud';
@@ -45,19 +46,27 @@ function isOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine !== false;
 }
 
-export function useCloud(repository: SceneRepository, auth: AuthState, onExchanged: () => void): CloudSession {
+export function useCloud(
+  repository: SceneRepository,
+  auth: AuthState,
+  onExchanged: () => void,
+  /** Another device's draft that an exchange put into recovery instead of replacing the open work. */
+  onRemoteDraftSetAside: (envelope: DocumentEnvelope) => void = () => {},
+): CloudSession {
   const [status, setStatus] = useState<CloudStatus>(OFFLINE_STATUS);
   const [online, setOnline] = useState(isOnline);
   const exchanged = useRef(onExchanged);
   exchanged.current = onExchanged;
+  const setAside = useRef(onRemoteDraftSetAside);
+  setAside.current = onRemoteDraftSetAside;
 
   const sync = useMemo(() => {
     if (auth.status !== 'signed-in' || !auth.user) return null;
     if (cloudE2eEnabled) {
-      return new CloudSync(repository, createCloudE2eBackend(auth.user.uid), setStatus);
+      return new CloudSync(repository, createCloudE2eBackend(auth.user.uid), setStatus, (envelope) => setAside.current(envelope));
     }
     if (!cloudConfigured) return null;
-    return new CloudSync(repository, new HttpBackend(auth.user.uid), setStatus);
+    return new CloudSync(repository, new HttpBackend(auth.user.uid), setStatus, (envelope) => setAside.current(envelope));
   }, [auth.status, auth.user, repository]);
 
   const refresh = useCallback(() => {

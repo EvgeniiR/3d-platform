@@ -1169,7 +1169,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }
   }, [deviceRepository, repository]);
 
-  const cloud = useCloud(repository, auth, () => { void refreshLibrary(); });
+  /**
+   * Another device's draft that the exchange set aside into recovery instead of replacing the
+   * open work (D-078). The newest one wins the notice; the scope's remount (sign-out) drops it
+   * with the rest of this component's state. `offerCopyId` names the copy made when the teacher
+   * pressed «Открыть другую версию»: the notice goes away only when that copy really replaces
+   * the board, not when the replace confirmation is cancelled.
+   */
+  const [cloudDraftOffer, setCloudDraftOffer] = useState<DocumentEnvelope | null>(null);
+  const offerCopyId = useRef<string | null>(null);
+  const cloud = useCloud(repository, auth, () => { void refreshLibrary(); }, setCloudDraftOffer);
   // The taskbook window is what reads the marks, so it is what turns their account
   // exchange on: a lesson that never opens the library asks the account for nothing.
   const favorites = useFavorites(scope, catalog, auth.status === 'signed-in', cloud.online, persistenceModal?.kind === 'scenes');
@@ -3168,6 +3177,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       setNamedRevision(named ? document.revision : null);
       setSaveStatus('saved');
       setStoredToken((token) => token + 1);
+      if (document.documentId === offerCopyId.current) setCloudDraftOffer(null);
       await refreshLibrary();
       return true;
     } catch (error) {
@@ -3226,6 +3236,18 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   ): void => {
     if (meaningfulWork()) setPendingDocument({ document, named, kind });
     else void replaceDocument(document, named, false);
+  };
+
+  /**
+   * What «Восстановить» in Recovery does, and what the cloud-draft notice does with the version it
+   * names: a copy with a new identity goes through the ordinary replace confirmation, so the
+   * current work is never dropped silently.
+   */
+  const restoreFromRecovery = (document: DocumentState, fromCloudOffer = false): void => {
+    setPersistenceModal(null);
+    const copy = copyDocument(document, 'recovery');
+    if (fromCloudOffer) offerCopyId.current = copy.documentId;
+    requestDocument(copy);
   };
 
   const finishIncomingShare = (acceptedHash?: string): void => {
@@ -4398,6 +4420,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           </span>
         </div>
       ) : null}
+      {cloudDraftOffer ? (
+        <div className="storage-warning storage-warning--actions storage-warning--note" role="status" aria-live="polite">
+          <span className="storage-warning__text">{tr("Черновик изменён на другом устройстве. Открытая работа осталась на месте, а другая версия сохранена в «Библиотека» → «Сохранённые сцены» → «Восстановление».")}</span>
+          <span className="storage-warning__actions">
+            <Button variant="primary" onClick={() => restoreFromRecovery(cloudDraftOffer.payload, true)}>{tr("Открыть другую версию")}</Button>
+            <Button variant="ghost" onClick={() => setCloudDraftOffer(null)}>{tr("Скрыть")}</Button>
+          </span>
+        </div>
+      ) : null}
       {!practice ? <SiteUpdateNotice
         canReload={workStored}
         storageUnavailable={saveStatus === 'unavailable'}
@@ -5360,7 +5391,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           onSignIn={() => { rememberTaskbookReturn(tasksView?.selectedTask ?? 'publications'); setPersistenceModal({ kind: 'account' }); }}
           onPublish={(document) => setPersistenceModal({ kind: 'publish', document: structuredClone(document) })}
           onOpenPublication={requestPublication}
-          onRestore={(document) => { setPersistenceModal(null); requestDocument(copyDocument(document, 'recovery')); }}
+          onRestore={(document) => restoreFromRecovery(document)}
           currentNamed={namedRevision !== null}
           currentStatus={`${saveView.label} · ${saveView.detail}`}
           scenes={scenes}
