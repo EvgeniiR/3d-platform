@@ -23,7 +23,7 @@ live in `.env` on the machine itself and in the owner's working notes.
 | File | Purpose |
 |---|---|
 | `yc-provision.sh` | Creating the cloud resources: address, machine, registry, bucket, DNS zone, service accounts |
-| `bootstrap.sh` | Initial setup of the machine: `deploy`, `ufw`, `fail2ban`, automatic updates, Docker, swap, `cr-login` |
+| `bootstrap.sh` | Initial setup of the machine: `deploy`, `ufw`, `fail2ban`, automatic updates, journal retention, Docker, swap, `cr-login` |
 | `Dockerfile` | The image: the client and the server are built together and ship as one artifact |
 | `entrypoint.sh` | Puts the image's static files into the shared volume, then starts the server |
 | `docker-compose.yml` | Caddy + api + PostgreSQL |
@@ -120,15 +120,21 @@ query, so an external monitor must check both it and `https://mathplatform.app/s
 The endpoint must be monitored from outside the VPS: a container health check cannot see a
 DNS, TLS, Caddy, or public-network failure.
 
-The Compose services use Docker's `local` log driver with a 10 MiB file and three retained
-files per container. This bounds their total log use to 120 MiB. The deployment workflow
+The `api` service logs to the host's journald, tagged `mathplatform-api`, so its log
+survives the container re-creation of every deploy. `bootstrap.sh` bounds the journal with
+`/etc/systemd/journald.conf.d/mathplatform.conf` (200 MB, 30 days); on a machine set up
+earlier, install that drop-in by hand and restart `systemd-journald`. The other Compose
+services use Docker's `local` log driver with a 10 MiB file and three retained files per
+container, which bounds their log use to 90 MiB. The deployment workflow
 also removes dangling release images and builder cache older than seven days only after the
 new API has passed its health check. Neither operation touches named volumes, databases,
 or a running image.
 
 Set a disk alert below the point at which PostgreSQL or Docker cannot write. Inspect the
 actual allocation, not only `df`: `docker system df -v` reports release images and builder
-cache separately, while `docker compose logs` retains the bounded recent history.
+cache separately, while `docker compose logs` retains the bounded recent history. The API
+journal is read on the host with `journalctl CONTAINER_NAME=mathplatform-api-1` (see
+`docs/backend.md`).
 
 ## Restore check
 

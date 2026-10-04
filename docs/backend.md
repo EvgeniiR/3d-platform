@@ -26,7 +26,7 @@ of, why it is built this way, and where things live.
 | API | Node 22 + Fastify + TypeScript, a single build file (`tsup`) |
 | Database | PostgreSQL 17, migrations applied on server start |
 | Sign-in | password by email address, Google, or Yandex ID — one account per address |
-| Logging | pino JSON |
+| Logging | pino JSON; the API journal is kept by the host's journald |
 
 The server and the client live in one package and import the same code: `parseDocument`
 (`src/app/persist.ts`) and the limits (`src/app/cloudLimits.ts`). This is the main argument
@@ -477,6 +477,10 @@ interface language. It returns only the country code, bypasses account/session c
 sets no cookie, and does not write telemetry. Its contract and fallback behavior are in
 [backend-api.md](backend-api.md#anonymous-language-bootstrap).
 
+Every application load also calls `GET /api/locale` and `GET /api/auth/me`, so the API
+journal (see "Logs") separates a day on which nobody came from one on which only the
+telemetry write failed.
+
 The endpoint is best effort: the client sends each event once per loaded page and UTC day
 and ignores a network failure. The offline build makes no request, and neither does an
 automated browser or the operator's browser once it has shown the dashboard. The server
@@ -495,6 +499,28 @@ session of the one normalized address in `ADMIN_EMAIL`; leave that setting empty
 the route. The server returns `404` to every other account, and the client immediately
 returns such a visitor to the ordinary application without rendering a dashboard page. The
 service never exposes a public analytics endpoint. See D-095 and D-096.
+
+## Logs
+
+Fastify logs each request as JSON lines with the time, method, path and status. The `req`
+serializer in `server/app.ts` keeps only the method and path, so an ordinary line carries no
+client address, port or host, which D-095 would not allow in a journal kept for weeks.
+`GET /api/health` has `logLevel: 'silent'`: the pinger and the container health check make
+nearly all requests, and they would bury the rest. The only addresses in the log are the
+explicit `ip` field of three rare security events in `server/routes/auth.ts` — the overall
+sign-in limit being exceeded, a failed password sign-in, and an OAuth state mismatch — kept
+because investigating abuse needs the source.
+
+The `api` container writes to the host's journald (`tag: mathplatform-api`), not to a file
+that Docker deletes with the container, so the log survives the re-creation that every deploy
+performs. `infra/bootstrap.sh` installs a drop-in that bounds the journal at 200 MB and 30
+days. To read a period, on the host (it may need `sudo`):
+
+```
+journalctl CONTAINER_NAME=mathplatform-api-1 --since '2026-10-01' --until '2026-10-02'
+```
+
+`docker logs mathplatform-api-1` shows the same lines.
 
 ## Database maintenance
 

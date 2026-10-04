@@ -139,6 +139,22 @@ describe('application', () => {
     expect(logged.join('\n')).toContain('qwerty');
   });
 
+  it('logs a request by method and path only, and does not log the liveness check', async () => {
+    const logged: string[] = [];
+    const app = await createTestApp(database.db, {
+      logger: { level: 'info', stream: { write: (line: string) => void logged.push(line) } },
+    });
+
+    await app.inject({ method: 'GET', url: '/api/health', remoteAddress: '203.0.113.7' });
+    expect(logged).toEqual([]);
+
+    await app.inject({ method: 'GET', url: '/api/locale', remoteAddress: '203.0.113.7' });
+    const lines = logged.map((line) => JSON.parse(line) as { req?: Record<string, unknown> });
+    const incoming = lines.find((line) => line.req !== undefined);
+    expect(incoming?.req).toEqual({ method: 'GET', url: '/api/locale' });
+    expect(logged.join('\n')).not.toContain('203.0.113.7');
+  });
+
   /**
    * The origin header in these three requests is not decoration: the check stands on
    * `onRequest`, that is **before** the body is parsed, and a request without it does not reach

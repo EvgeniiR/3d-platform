@@ -145,6 +145,18 @@ Unattended-Upgrade::Automatic-Reboot-Time "04:30";
 EOF
 systemctl enable --now unattended-upgrades >/dev/null
 
+log "Journal retention"
+# The API container logs to the host's journal (infra/docker-compose.yml) so that its log
+# survives the re-creation of the container on every deploy. Without a drop-in the journal may
+# take up to 10% of the disk, and on a deliberately small disk that is not a bound we chose.
+install -d /etc/systemd/journald.conf.d
+cat >/etc/systemd/journald.conf.d/mathplatform.conf <<'EOF'
+[Journal]
+SystemMaxUse=200M
+MaxRetentionSec=30day
+EOF
+systemctl restart systemd-journald
+
 log "Docker"
 if ! command -v docker >/dev/null; then
   install -m 0755 -d /etc/apt/keyrings

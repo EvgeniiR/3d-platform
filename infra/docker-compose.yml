@@ -60,7 +60,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    logging: *bounded-logs
+    # The API journal is what answers "was that day a failure or did nobody come", so it must
+    # outlive a deploy: the `local` driver's files are deleted with the container that a new
+    # release re-creates. journald keeps them on the host, bounded by the drop-in that
+    # `bootstrap.sh` installs. `docker logs` still reads them.
+    logging:
+      driver: journald
+      options:
+        tag: mathplatform-api
     # Migrations are applied at startup (`server/index.ts`); there is no separate deploy step.
 
   caddy:
