@@ -1168,6 +1168,36 @@ same lifetime as an ordinary reload. Existing temporary annotations require conf
 before a manual switch. The selector’s hint
 explains the reload, and the control waits for a durable save when storage is unavailable.
 
+### The page before the application starts
+
+A crawler that barely runs scripts, and the preview a messenger builds for a shared link,
+see only the served document, so it is not an empty `#root`. `src/i18n/sitePage.ts` holds
+the texts of that document in both languages and renders its two pieces: the head (title,
+description, canonical and `hreflang` links, Open Graph and structured data, icons) and a
+visible introduction inside `#root` — heading, lead, features — which React replaces when
+the application mounts. The same texts set the tab title and description after start-up
+(`initializeLocale`). The module imports nothing from `messages.ts`, because the Vite
+configuration, which also loads it, cannot evaluate that module's top-level `await`.
+
+Each language has its own address, because Googlebot renders from an English-speaking
+connection and would read the bare address as English: `/stereometry/` is the Russian
+page and the automatically detecting `x-default`; `?lang=ru` and `?lang=en` are served from
+`index.ru.html` and `index.en.html`, each canonical for itself, all three listing the same
+alternates. The build (`vite.config.ts`) writes the two extra documents from the finished
+`index.html` by swapping the fenced head block, the fenced introduction and the `<html>`
+tag, and fails unless each swap hits exactly once; `infra/Caddyfile` selects the file by
+the `lang` query. The preview and development servers have no such rule and serve the
+Russian document at every address. `public/` carries `robots.txt`, `sitemap.xml`,
+the favicons and `og-image.png`; the host also answers the first, the second and the two
+favicons that crawlers ask for at the domain root. The self-contained `app.html`
+(`scripts/pack.mjs`) drops the search block and the introduction: its canonical and icon
+links point at the website, not at a flash drive.
+
+A `?lang=` address is the one query that does not suppress the first-visit welcome
+(`app/welcomeEntry.ts`): its visitor is a newcomer from a search result. The service
+worker stores a response as the offline copy only when its final path is the application
+page, so the privacy policy and the terms, which share its origin-wide scope, never replace it.
+
 Translation applies only to product-owned source messages. Interpolation preserves object
 names and expressions; complete built-in statement templates are translated before typed
 reference compilation. Authored statements, scene names, publication text and comments

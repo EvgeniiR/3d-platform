@@ -16,7 +16,9 @@ const sourcePath = resolve(outDir, 'index.html');
 const targetPath = resolve(outDir, 'app.html');
 
 const source = readFileSync(sourcePath, 'utf8');
-const style = tagBlock(source, /<style[^>]*>/, '</style>');
+// The application's own style: the search metadata block carries a small `<style>` of its
+// own (the introduction), which is dropped below and must not be taken for it.
+const style = tagBlock(source, /<style rel="stylesheet"[^>]*>/, '</style>');
 const script = tagBlock(source, /<script type="module"[^>]*>/, '</script>');
 
 const payload = gzipSync(Buffer.from(JSON.stringify({ css: style.inner, js: script.inner }), 'utf8'), { level: 9 });
@@ -60,9 +62,23 @@ const loader = `<div id="loading" style="font:14px system-ui;padding:24px;color:
 })();
 </script>`;
 
+/**
+ * The page that travels on a flash drive carries no search metadata: its canonical address,
+ * favicon links and preview picture point at the website, and the introduction would sit
+ * next to the loader's own message. The fences are written by `src/i18n/sitePage.ts`; the
+ * tab title is kept.
+ */
+function withoutSiteMetadata(text) {
+  const head = /<!--site-head:begin-->[\s\S]*?<!--site-head:end-->/.exec(text);
+  const intro = /<!--site-intro:begin-->[\s\S]*?<!--site-intro:end-->/.exec(text);
+  const title = head && /<title>[\s\S]*?<\/title>/.exec(head[0]);
+  if (!head || !intro || !title) throw new Error('The search metadata fences were not found in the build');
+  return text.replace(head[0], () => title[0]).replace(intro[0], () => '');
+}
+
 // Keep the doctype, metadata and root element; the loader restores styles and the module.
 const [first, second] = [style, script].sort((a, b) => a.start - b.start);
-const page = source.slice(0, first.start) + source.slice(first.end, second.start) + loader + source.slice(second.end);
+const page = withoutSiteMetadata(source.slice(0, first.start) + source.slice(first.end, second.start) + loader + source.slice(second.end));
 
 assertSelfContained(page);
 writeFileSync(targetPath, page);

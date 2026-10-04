@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <!-- One entry per language address, each listing all three alternates, itself included
+       (the format Google and Yandex require). The addresses match the canonical and
+       alternate links of `src/i18n/sitePage.ts`. -->
+  <url>
+    <loc>https://mathplatform.app/stereometry/</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://mathplatform.app/stereometry/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mathplatform.app/stereometry/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mathplatform.app/stereometry/"/>
+  </url>
+  <url>
+    <loc>https://mathplatform.app/stereometry/?lang=ru</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://mathplatform.app/stereometry/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mathplatform.app/stereometry/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mathplatform.app/stereometry/"/>
+  </url>
+  <url>
+    <loc>https://mathplatform.app/stereometry/?lang=en</loc>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://mathplatform.app/stereometry/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://mathplatform.app/stereometry/?lang=en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://mathplatform.app/stereometry/"/>
+  </url>
+</urlset>

@@ -33,6 +33,12 @@ test.skip(!existsSync(resolve(DIST, 'index.html')), `no ${DIST}/index.html — b
 test.beforeAll(async () => {
   server = createServer((request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://127.0.0.1');
+    // A static page of the platform at the domain root, outside the application.
+    if (pathname === '/privacy') {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end('<!doctype html><title>Privacy</title><p>the privacy policy</p>');
+      return;
+    }
     if (!pathname.startsWith(APP_PATH)) {
       response.writeHead(308, { Location: APP_PATH });
       response.end();
@@ -55,6 +61,11 @@ test.beforeAll(async () => {
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('The host did not start');
   base = `http://127.0.0.1:${address.port}`;
+});
+
+// The failing-host test leaves the switch on; every test starts with a healthy host.
+test.beforeEach(() => {
+  failing = false;
 });
 
 test.afterAll(async () => {
@@ -125,4 +136,22 @@ test('a failing host does not replace the stored page', async ({ page }) => {
   await page.goto(base);
 
   await waitForScene(page);
+});
+
+/**
+ * The worker's scope is the whole origin, so the privacy policy and the terms also pass
+ * through it. Only the application page is the offline copy: a policy stored in its place
+ * would open instead of the platform the next time the network is gone.
+ */
+test('another page of the domain does not replace the stored application', async ({ page }) => {
+  await visitAndStore(page);
+
+  await page.goto(`${base}/privacy`);
+  await expect(page.locator('body')).toContainText('the privacy policy');
+
+  await page.context().setOffline(true);
+  await page.goto(base);
+
+  await waitForScene(page);
+  expect(new URL(page.url()).pathname).toBe(APP_PATH);
 });

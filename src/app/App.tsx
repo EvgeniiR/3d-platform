@@ -144,6 +144,7 @@ import {
 import { useCloud } from './useCloud';
 import { reportTelemetry } from './telemetry';
 import { consumeCleanStart, sessionStore } from './crashRecovery';
+import { mayShowWelcome } from './welcomeEntry';
 import { publishShownWork } from './lastGoodWork';
 import { CloudConflictError } from './cloud';
 import { useCatalogBackend } from './useCatalog';
@@ -768,7 +769,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [welcomeEligible, setWelcomeEligible] = useState(false);
   const [welcomeDismissed, dismissWelcome] = useHelpWelcome();
   // A link or account-return visit has its own purpose, even after its URL is consumed.
-  const [welcomeEntryAllowed] = useState(() => !location.hash && !location.search);
+  const [welcomeEntryAllowed] = useState(() => mayShowWelcome(location.hash, location.search));
   const shareAttempt = useRef<ReturnType<typeof shareRecord> | null>(null);
   useEffect(() => { if (persistenceModal?.kind !== 'share') shareAttempt.current = null; }, [persistenceModal?.kind]);
   const [tasksView, setTasksView] = useState<TasksViewState | undefined>(() => taskbookReturn

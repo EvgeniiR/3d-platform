@@ -37,9 +37,14 @@ self.addEventListener('activate', (event) => {
 async function answer(request) {
   try {
     const response = await fetch(request);
-    // Only a page worth returning to is kept. A 502 from a deploy in progress, or the
-    // opaque answer of a redirect, must not replace the copy that still works offline.
-    if (response.ok) {
+    // Only the application page itself is kept, and only when it is a page worth returning
+    // to. The scope is the whole origin, so the privacy policy and the terms pass through
+    // here too, and storing them would make the offline application open as a policy. The
+    // final address decides: it also admits the bare domain, which the host redirected to
+    // the application, and the `?lang=` addresses, whose path is the same. A 502 from a
+    // deploy in progress, or the opaque answer of a redirect, must not replace the copy
+    // that still works offline either.
+    if (response.ok && new URL(response.url).pathname === APP_SHELL_PATH) {
       const copy = response.clone();
       const cache = await caches.open(CACHE_NAME);
       await cache.put(APP_SHELL_URL, copy);

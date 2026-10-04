@@ -27,7 +27,7 @@ live in `.env` on the machine itself and in the owner's working notes.
 | `Dockerfile` | The image: the client and the server are built together and ship as one artifact |
 | `entrypoint.sh` | Puts the image's static files into the shared volume, then starts the server |
 | `docker-compose.yml` | Caddy + api + PostgreSQL |
-| `Caddyfile` | TLS, static files at `/stereometry/`, proxying of `/api`, service worker scope |
+| `Caddyfile` | TLS, static files at `/stereometry/` (the language pages by `?lang=`), crawler files at the domain root, proxying of `/api`, service worker scope |
 | `env.example` | A template of `.env`; the filled-in file lives only on the machine |
 | `backup.sh` | Dump -> encryption -> upload off the machine |
 | `restore.sh` | The drill and the real restore |

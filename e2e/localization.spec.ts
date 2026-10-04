@@ -29,8 +29,8 @@ test('opens directly in English, including help and built-in problems, and resum
   const api: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) api.push(request.url()); });
   await openEnglish(page);
-  await expect(page).toHaveTitle('Solid geometry: drawing and solution');
-  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /secondary school teachers/);
+  await expect(page).toHaveTitle('Solid geometry: drawing and solution for teachers');
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /mathematics teachers/);
   await expect(page.locator('meta[name="description"]')).not.toHaveAttribute('content', /[А-Яа-яЁё]|\bEGE\b|Unified State Exam/i);
   await expect(page.getByLabel(/^(Language|Язык)$/)).toHaveValue('en');
   await expect(page.getByRole('dialog')).toHaveCount(0);

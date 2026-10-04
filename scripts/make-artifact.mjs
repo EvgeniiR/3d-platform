@@ -16,7 +16,8 @@ const source = readFileSync(resolve(root, 'dist/index.html'), 'utf8');
 const target = resolve(root, 'dist/artifact.html');
 
 const title = tagContent(source, /<title[^>]*>/, '</title>').trim();
-const style = tagContent(source, /<style[^>]*>/, '</style>');
+// Not the introduction's own `<style>` in the search metadata block.
+const style = tagContent(source, /<style rel="stylesheet"[^>]*>/, '</style>');
 const script = tagContent(source, /<script type="module"[^>]*>/, '</script>');
 
 const page = [

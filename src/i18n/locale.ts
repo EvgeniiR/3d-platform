@@ -1,3 +1,5 @@
+import { SITE_PAGE } from './sitePage';
+
 /** The interface language is a browser preference, never part of a lesson. */
 export type AppLocale = 'ru' | 'en';
 export type LengthUnit = 'mm' | 'cm' | 'dm' | 'm';
@@ -66,10 +68,8 @@ export async function initializeLocale(cloudEnabled: boolean): Promise<void> {
   });
   setAppLocale(locale);
   document.documentElement.lang = locale;
-  document.title = locale === 'ru' ? 'Стереометрия: чертёж и решение' : 'Solid geometry: drawing and solution';
-  document.querySelector('meta[name="description"]')?.setAttribute('content', locale === 'ru'
-    ? 'Чертежи и точные пошаговые решения задач по стереометрии для 10–11 класса.'
-    : 'Interactive solid geometry for secondary school teachers: 3D drawings, nets, projections, and exact step-by-step solutions.');
+  document.title = SITE_PAGE[locale].title;
+  document.querySelector('meta[name="description"]')?.setAttribute('content', SITE_PAGE[locale].description);
 }
 /** Called only once the ordinary workspace has confirmed its local save. */
 export function changeLocale(locale: AppLocale): void {

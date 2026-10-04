@@ -35,6 +35,25 @@
 	# handle_path strips the prefix, so the volume holds an ordinary build: /srv/index.html.
 	handle_path /stereometry/* {
 		root * /srv
+		# Each interface language has an address of its own, so that a search engine indexes
+		# both: Googlebot renders the page from an English-speaking connection, and the
+		# bare address would be English for it whatever the page says. The build writes the
+		# three documents (`vite.config.ts`, `src/i18n/sitePage.ts`); the bare address and
+		# `?lang=ru` need no rule here — `index.html` is already the Russian page, and
+		# `?lang=ru` differs from it only in its canonical address, which is why it has a
+		# file of its own. `rewrite` and `try_files` are both rewrites and `rewrite` runs
+		# first, so the fallback below finds the file this one points at. A named matcher
+		# keeps the query out of the way of every other request.
+		@russian {
+			path / /index.html
+			query lang=ru
+		}
+		rewrite @russian /index.ru.html
+		@english {
+			path / /index.html
+			query lang=en
+		}
+		rewrite @english /index.en.html
 		# Without an explicit lifetime a browser is free to invent one from the file's age,
 		# and a teacher keeps the build they first opened for hours after a deploy — the
 		# service worker does not save them, because its own network-first `fetch` reads
@@ -75,6 +94,16 @@
 	handle /terms {
 		root * /srv
 		rewrite * /legal/terms.html
+		file_server
+	}
+
+	# Crawlers ask for these at the domain root and nowhere else; without a rule the root
+	# redirect below would answer each of them with the application page, and a search
+	# engine would read the page as its robots file and its sitemap. The files live in
+	# `public/` and are built into the same volume as everything else.
+	@rootFiles path /robots.txt /sitemap.xml /favicon.ico /apple-touch-icon.png
+	handle @rootFiles {
+		root * /srv
 		file_server
 	}
 
