@@ -77,6 +77,7 @@ import { stepPlaneLabel } from '../solve/stepViews';
 import { reconcileProgress } from '../solve/steps';
 import { FIGURE_TARGET, getTaskSpec, isSectionTask, slotFilled, slotIds, slotPlaneRef, slotTakes, targetTakes, type Cue, type SolutionStep, type StepView } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
+import { OpeningGate } from '../ui/OpeningGate';
 import { PanelResizeHandle, usePanelWidth } from '../ui/PanelResizeHandle';
 import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
@@ -617,7 +618,7 @@ async function listAllScenes(repository: SceneRepository | null): Promise<Docume
 export function App(): ReactNode {
   const auth = useAuth();
   if (auth.status === 'loading') {
-    return <div className="app"><p role="status">{tr("Открываем ваши задачи…")}</p></div>;
+    return <OpeningGate />;
   }
   const scope = auth.status === 'signed-in' && auth.user
     ? accountPersistenceScope(auth.user.uid)
@@ -1268,7 +1269,16 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         // For an account namespace the cloud cache is accepted first and only then is the
         // document chosen. Auth has already been hydrated outside, so a device or someone
         // else's uid cannot win this startup race.
-        if (cloud.sync) await cloud.sync.run({ replaceRemoteDraft: true });
+        // The wait is bounded: on a network that hangs, the cached library opens and the exchange
+        // finishes behind it (`CloudSync.runAtStart`, D-098).
+        if (cloud.sync) {
+          const start = await cloud.sync.runAtStart();
+          if (!start.inTime) {
+            void start.done.then((status) => {
+              if (active && status.state !== 'error') void refreshLibrary().catch(() => {});
+            });
+          }
+        }
         if (!active) return;
         const draft = await repository.getDraft();
         if (!active) return;
@@ -4041,7 +4051,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     dispatch({ type: 'set-flags', flags });
   };
   if (!hydrated) {
-    return <div className="app"><p role="status">{tr("Открываем ваши задачи…")}</p></div>;
+    return <OpeningGate />;
   }
   // Two independent things: what is saved and how far it has got. The decision is in a pure function.
   const saveView = describeSaveState({ local: saveStatus, durability, queued: queuedRevision, documentId: state.documentId, revision: state.revision, namedRevision });

@@ -90,7 +90,8 @@ server’s local database cannot resolve the connection. The response contains n
 address, visitor marker or account information, sets no cookie and carries
 `Cache-Control: private, no-store`. The lookup does not record a visit or call an external
 service. The client performs it only for the cloud build when an explicit choice and
-Russian browser preferences have not already decided the language. A lookup failure or
+Russian browser preferences have not already decided the language. It keeps the result and
+uses it on the next open without waiting, repeating the request after the page has loaded. A lookup failure or
 startup timeout falls back to browser preferences. The country-selection rule lives in
 `src/i18n/locale.ts`, not in the API.
 
@@ -306,7 +307,7 @@ never returns `401`. The client does not touch the account's local data on sign-
 ### `GET /api/auth/me`
 
 `200` with a body in exactly the shape the `AuthUser` type expects
-(`src/auth/authService.ts`):
+(`src/auth/authRequest.ts`):
 
 ```json
 { "uid": "6a1c…", "email": "ivanova@example.com", "emailVerified": true, "hasPassword": true, "providers": ["google"] }

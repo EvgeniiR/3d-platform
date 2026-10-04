@@ -389,6 +389,28 @@ kbd {
   flex: 1;
 }
 
+/* The surface shown while the application is not ready (`ui/OpeningGate.tsx`): the application's
+   own background, and a sentence that appears only if the wait is long. The text is in the
+   document from the start for assistive technology; only its visibility waits. */
+.opening {
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.opening__status {
+  margin: 0;
+  color: var(--text-secondary);
+  opacity: 0;
+  animation: opening-reveal 0s 0.5s forwards;
+}
+
+@keyframes opening-reveal {
+  to {
+    opacity: 1;
+  }
+}
+
 /* The current document owns the visual center; navigation and workspace controls frame it. */
 .topbar {
   display: grid;

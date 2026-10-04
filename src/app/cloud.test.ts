@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CloudRejectedError,
   CloudSync,
+  CloudUnauthenticatedError,
   withSyncState,
   type CloudBackend,
   type CloudDraftSnapshot,
@@ -43,10 +44,14 @@ class TestCloud implements CloudBackend {
   /** How many more calls must fail — this is how work without a network is checked. */
   failures = 0;
   listFailures = 0;
+  /** The session has expired: every call is refused with 401, as the HTTP backend reports it. */
+  sessionExpired = false;
   /** Records whose payload this version cannot read: the id is visible, the document is not. */
   seenOnly = new Set<string>();
   putSceneStarted: (() => void) | null = null;
   putSceneBarrier: Promise<void> | null = null;
+  /** A network that hangs: the draft request neither answers nor fails until this is released. */
+  getDraftBarrier: Promise<void> | null = null;
   private readonly inner: MemoryCloudBackend;
 
   constructor(readonly accountId = 'teacher') {
@@ -59,6 +64,8 @@ class TestCloud implements CloudBackend {
         this.failures -= 1;
         throw new Error('network unavailable');
       }
+      if (this.sessionExpired) throw new CloudUnauthenticatedError('session expired');
+      if (call === 'getDraft' && this.getDraftBarrier) await this.getDraftBarrier;
       if (call === 'putScene') {
         this.putSceneStarted?.();
         if (this.putSceneBarrier) await this.putSceneBarrier;
@@ -130,6 +137,38 @@ class TestCloud implements CloudBackend {
     forgetSceneElsewhere(this.account, documentId);
   }
 }
+
+/** A repository whose reads and whose draft write can be held, to place the deadline between them. */
+class GatedRepository extends MemorySceneRepository {
+  syncedPointGate: Promise<void> | null = null;
+  getDraftGate: Promise<void> | null = null;
+  acceptGate: Promise<void> | null = null;
+  acceptStarted = 0;
+
+  override async getDraft(...args: Parameters<MemorySceneRepository['getDraft']>) {
+    if (this.getDraftGate) await this.getDraftGate;
+    return super.getDraft(...args);
+  }
+
+  override async draftSyncedPoint(...args: Parameters<MemorySceneRepository['draftSyncedPoint']>) {
+    if (this.syncedPointGate) await this.syncedPointGate;
+    return super.draftSyncedPoint(...args);
+  }
+
+  override async acceptRemoteDraft(...args: Parameters<MemorySceneRepository['acceptRemoteDraft']>) {
+    this.acceptStarted += 1;
+    if (this.acceptGate) await this.acceptGate;
+    return super.acceptRemoteDraft(...args);
+  }
+}
+
+function gate(): { held: Promise<void>; release: () => void } {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  return { held, release };
+}
+
+const later = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function sync(repository: MemorySceneRepository, backend: CloudBackend): CloudSync {
   return new CloudSync(repository, backend, () => {});
@@ -570,7 +609,7 @@ describe('account draft', () => {
       source: 'user', title: document.scene.title, payload: document,
     });
 
-    await sync(repository, backend).run();
+    await sync(repository, backend).runAtStart();
 
     expect((await repository.getDraft())?.title).toBe('С другого устройства');
   });
@@ -729,9 +768,209 @@ describe('account draft', () => {
       payload: { ...base, revision: base.revision + 1, scene: { ...base.scene, title: 'Продолжен на другом устройстве' } },
     });
 
-    await engine.run({ replaceRemoteDraft: true });
+    await engine.runAtStart();
 
     expect((await repository.getDraft())?.title).toBe('Продолжен на другом устройстве');
+  });
+
+  describe('the opening of an account library on a network that does not answer', () => {
+    /** One cloud draft written elsewhere on top of a synced local one, behind a request that hangs. */
+    async function hangingStart() {
+      const repository = accountRepository();
+      const backend = new TestCloud();
+      const engine = sync(repository, backend);
+      const base = named('Открыт здесь');
+      await repository.saveDraft(base);
+      await engine.run();
+      backend.writeDraftElsewhere({
+        ...backend.draft()!,
+        revision: base.revision + 1,
+        title: 'Изменён там',
+        payload: { ...base, revision: base.revision + 1, scene: { ...base.scene, title: 'Изменён там' } },
+      });
+      let release: () => void = () => {};
+      backend.getDraftBarrier = new Promise<void>((resolve) => { release = resolve; });
+      return { repository, backend, engine, release };
+    }
+
+    it('does not hold the opening: the cached draft is shown once the patience is over', async () => {
+      const { repository, engine, release } = await hangingStart();
+
+      const start = await engine.runAtStart(20);
+
+      expect(start.inTime).toBe(false);
+      expect((await repository.getDraft())?.title).toBe('Открыт здесь');
+      release();
+      await start.done;
+    });
+
+    it('an answer that arrives late no longer replaces the draft on screen: it goes to recovery', async () => {
+      const { repository, backend, engine, release } = await hangingStart();
+
+      const start = await engine.runAtStart(20);
+      // The teacher is already looking at the cached document when the network wakes up.
+      release();
+      await start.done;
+
+      expect((await repository.getDraft())?.title).toBe('Открыт здесь');
+      expect((await repository.listRecovery()).map((item) => item.title)).toContain('Изменён там');
+      // The other device's draft is untouched in the cloud; nothing was overwritten.
+      expect(backend.draft()?.title).toBe('Изменён там');
+    });
+
+    it('an answer within the patience still replaces the cached draft before the document opens', async () => {
+      const { repository, engine, release } = await hangingStart();
+
+      const starting = engine.runAtStart(5_000);
+      release();
+      const start = await starting;
+
+      expect(start.inTime).toBe(true);
+      expect((await repository.getDraft())?.title).toBe('Изменён там');
+    });
+
+    describe('the deadline falls between the answer and the write', () => {
+      /** A synced local draft, and a newer one written by another device. */
+      async function movedElsewhere() {
+        const repository = new GatedRepository({}, 'account:teacher');
+        const backend = new TestCloud();
+        const engine = sync(repository, backend);
+        const base = named('Открыт здесь');
+        await repository.saveDraft(base);
+        await engine.run();
+        backend.writeDraftElsewhere({
+          ...backend.draft()!,
+          revision: base.revision + 1,
+          title: 'Изменён там',
+          payload: { ...base, revision: base.revision + 1, scene: { ...base.scene, title: 'Изменён там' } },
+        });
+        return { repository, backend, engine };
+      }
+
+      it('the answer arrives in time and the local reads straddle the deadline: recovery, never a replacement after "not in time"', async () => {
+        const { repository, backend, engine } = await movedElsewhere();
+        const reads = gate();
+        repository.syncedPointGate = reads.held;
+
+        const starting = engine.runAtStart(30);
+        // The answer is in hand long before the deadline; the reads that follow are still held.
+        await later(60);
+        const settled = starting.then((start) => start);
+        reads.release();
+        const start = await settled;
+        const shown = (await repository.getDraft())?.title;
+        await start.done;
+
+        expect(start.inTime).toBe(false);
+        expect(repository.acceptStarted).toBe(0);
+        // What the teacher was shown is what stays, and the other device's branch is kept.
+        expect(shown).toBe('Открыт здесь');
+        expect((await repository.getDraft())?.title).toBe('Открыт здесь');
+        expect((await repository.listRecovery()).map((item) => item.title)).toContain('Изменён там');
+        expect(backend.draft()?.title).toBe('Изменён там');
+      });
+
+      it('the write has begun when the patience runs out: it is waited for, then the document is read', async () => {
+        const { repository, engine } = await movedElsewhere();
+        const write = gate();
+        repository.acceptGate = write.held;
+
+        const starting = engine.runAtStart(30);
+        await later(60);
+        // Past the deadline, but the write began inside the window and holds the opening.
+        expect(repository.acceptStarted).toBe(1);
+        let resolved = false;
+        void starting.then(() => { resolved = true; });
+        await later(20);
+        expect(resolved).toBe(false);
+        write.release();
+        const start = await starting;
+
+        expect(start.inTime).toBe(false);
+        // Whatever App reads after `inTime: false` is final: the replacement had finished.
+        expect((await repository.getDraft())?.title).toBe('Изменён там');
+        await start.done;
+        expect((await repository.getDraft())?.title).toBe('Изменён там');
+      });
+
+      it('no local draft: an answer after the deadline waits in recovery instead of appearing under a new document', async () => {
+        const repository = new GatedRepository({}, 'account:teacher');
+        const backend = new TestCloud();
+        const engine = sync(repository, backend);
+        const document = named('С другого устройства');
+        backend.writeDraftElsewhere({
+          envelope: 'stereometry-envelope', version: 1,
+          documentId: document.documentId, revision: document.revision,
+          createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+          source: 'user', title: document.scene.title, payload: document,
+        });
+        const reads = gate();
+        repository.getDraftGate = reads.held;
+
+        const starting = engine.runAtStart(30);
+        await later(60);
+        const start = await (async () => { reads.release(); return starting; })();
+        await start.done;
+
+        expect(start.inTime).toBe(false);
+        expect(repository.acceptStarted).toBe(0);
+        expect(await repository.getDraft()).toBeNull();
+        expect((await repository.listRecovery()).map((item) => item.title)).toContain('С другого устройства');
+      });
+
+      it('a sync that is not the starting one never replaces the cached draft', async () => {
+        const { repository, engine } = await movedElsewhere();
+
+        await engine.run();
+
+        expect(repository.acceptStarted).toBe(0);
+        expect((await repository.getDraft())?.title).toBe('Открыт здесь');
+      });
+    });
+
+    it('an expired session ends the exchange with the queue and the cache untouched', async () => {
+      const repository = accountRepository();
+      const backend = new TestCloud();
+      const engine = sync(repository, backend);
+      await repository.saveDraft(named('Черновик'));
+      await repository.saveScene(named('Сцена'), null);
+      const queued = (await repository.pendingOperations()).map((operation) => operation.id);
+      backend.sessionExpired = true;
+
+      const start = await engine.runAtStart(5_000);
+      const status = await start.done;
+
+      expect(status.state).toBe('error');
+      expect((await repository.pendingOperations()).map((operation) => operation.id)).toEqual(queued);
+      expect((await repository.getDraft())?.title).toBe('Черновик');
+      expect((await repository.listScenes()).items.map((scene) => scene.title)).toContain('Сцена');
+      expect(backend.scenes()).toEqual([]);
+      // Signing in again sends everything, from the same queue.
+      backend.sessionExpired = false;
+      await engine.run();
+      expect(await repository.pendingOperations()).toEqual([]);
+      expect(backend.scenes().map((scene) => scene.title)).toEqual(['Сцена']);
+    });
+
+    it('with no network at all the queue stays whole and the opening is not held', async () => {
+      const repository = accountRepository();
+      const backend = new TestCloud();
+      const engine = sync(repository, backend);
+      await repository.saveDraft(named('Не отправлено'));
+      await repository.saveScene(named('Сцена без сети'), null);
+      const queued = await repository.pendingOperations();
+      expect(queued.length).toBeGreaterThan(0);
+      backend.failures = 10;
+
+      const start = await engine.runAtStart(5_000);
+      const status = await start.done;
+
+      expect(start.inTime).toBe(true);
+      expect(status.state).toBe('error');
+      expect(await repository.pendingOperations()).toEqual(queued);
+      expect((await repository.getDraft())?.title).toBe('Не отправлено');
+      expect(backend.scenes()).toEqual([]);
+    });
   });
 
   it('a background pull does not change the open draft behind the UI\'s back and saves the remote to recovery', async () => {

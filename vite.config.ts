@@ -6,14 +6,16 @@ import {
   HEAD_FENCE, HEAD_PLACEHOLDER, INTRO_FENCE, INTRO_PLACEHOLDER,
   renderHtmlOpen, renderSiteHead, renderSiteIntro, siteVariantLocale,
 } from './src/i18n/sitePage';
+import { renderThemeBoot, THEME_BOOT_PLACEHOLDER } from './src/app/themeStorage';
 
 const buildId = randomUUID();
 
 /**
  * Search and link-preview metadata of the page, from one source (`src/i18n/sitePage.ts`).
  *
- * `index.html` holds two placeholders; the first hook fills them with the bare address's
- * variant — in `npm run dev` too. The second hook runs after the single-file plugin has
+ * `index.html` holds three placeholders; the first hook fills them — the head block and the
+ * introduction with the bare address's variant, and the stored-theme script (`themeStorage.ts`) —
+ * in `npm run dev` too. The second hook runs after the single-file plugin has
  * inlined everything, takes the finished page and emits the two explicit-language
  * documents from it, by swapping the fenced head block, the fenced introduction and the
  * `<html>` tag. Each swap must hit exactly once: a page that silently kept the wrong
@@ -26,10 +28,13 @@ function sitePages(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html) {
-        for (const placeholder of [HEAD_PLACEHOLDER, INTRO_PLACEHOLDER]) {
+        for (const placeholder of [THEME_BOOT_PLACEHOLDER, HEAD_PLACEHOLDER, INTRO_PLACEHOLDER]) {
           if (html.split(placeholder).length !== 2) throw new Error(`index.html must hold ${placeholder} exactly once`);
         }
-        return html.replace(HEAD_PLACEHOLDER, () => renderSiteHead('bare'))
+        // The theme script stays outside the fenced head block on purpose: the packed offline
+        // page (`scripts/pack.mjs`) drops that block but keeps the rest of the head.
+        return html.replace(THEME_BOOT_PLACEHOLDER, () => renderThemeBoot())
+          .replace(HEAD_PLACEHOLDER, () => renderSiteHead('bare'))
           .replace(INTRO_PLACEHOLDER, () => renderSiteIntro('ru'));
       },
     },

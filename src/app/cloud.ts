@@ -209,10 +209,22 @@ class RetryBudget {
   }
 }
 
+/**
+ * How long the opening of an account library waits for the cloud before it shows what the
+ * device already holds. The cache is the library's durable offline copy (D-022, D-098): a
+ * network that neither answers nor fails must not hold the teacher at the loading surface.
+ */
+export const START_SYNC_PATIENCE_MS = 3000;
+
 export class CloudSync {
   private running: Promise<CloudStatus> | null = null;
   private rerunRequested = false;
-  private replaceRemoteDraftRequested = false;
+  /**
+   * The window in which a starting sync may still put the cloud's draft into the cache; see
+   * `runAtStart`. Absent, or closed, means the cache is never replaced: an incoming draft goes
+   * to recovery. Only `runAtStart` ever opens it.
+   */
+  private startWindow: { open: boolean; replacement: Promise<void> | null } | null = null;
   private status: CloudStatus = { state: 'pending', pending: 0, lastSyncedAt: null, error: null };
 
   constructor(
@@ -245,32 +257,60 @@ export class CloudSync {
    * active pass is repeated after them. An error ends the drain so that the offline queue does
    * not turn into an endless loop with no external retry event.
    */
-  run(options: { replaceRemoteDraft?: boolean } = {}): Promise<CloudStatus> {
-    const replaceRemoteDraft = options.replaceRemoteDraft === true;
+  run(): Promise<CloudStatus> {
     if (this.running) {
       this.rerunRequested = true;
-      this.replaceRemoteDraftRequested ||= replaceRemoteDraft;
       return this.running;
     }
-    this.running = this.drain(replaceRemoteDraft).finally(() => {
+    this.running = this.drain().finally(() => {
       this.running = null;
     });
     return this.running;
   }
 
-  private async drain(initialReplaceRemoteDraft: boolean): Promise<CloudStatus> {
-    let replaceRemoteDraft = initialReplaceRemoteDraft;
+  /**
+   * The sync that opens an account library, before any document is chosen. It may replace a clean
+   * cached draft with the cloud's, and it is waited for — but only for `patienceMs`. On a network
+   * that hangs, the library opens from the cache and the sync keeps going behind it, no longer
+   * allowed to replace the draft: an answer that arrives after the teacher has been shown the
+   * cached document goes to recovery like any other branch, so nothing under their hands changes
+   * and nothing of the other device's is lost. `done` settles when the sync does.
+   *
+   * The permission is an explicit window, not a clock. `pullDraft` reads the cache, the queue and
+   * the confirmed point between receiving the answer and writing it, so a deadline checked at
+   * the answer could expire before the write. Instead the window is closed synchronously when
+   * the patience runs out, `pullDraft` consults it in the very tick in which it starts the write
+   * (and records that write), and this method waits for a write that had already started before
+   * it reports "not in time". After `inTime: false` has resolved, nothing replaces the draft.
+   */
+  async runAtStart(patienceMs: number = START_SYNC_PATIENCE_MS): Promise<{ inTime: boolean; done: Promise<CloudStatus> }> {
+    const window = { open: true, replacement: null as Promise<void> | null };
+    this.startWindow = window;
+    const done = this.run();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const patience = new Promise<false>((resolve) => {
+      timer = setTimeout(() => {
+        window.open = false;
+        resolve(false);
+      }, patienceMs);
+    });
+    const inTime = await Promise.race([done.then(() => true as const), patience]);
+    clearTimeout(timer);
+    window.open = false;
+    // A write that began inside the window finishes before the document is read.
+    if (window.replacement) await window.replacement.catch(() => {});
+    return { inTime, done };
+  }
+
+  private async drain(): Promise<CloudStatus> {
     for (;;) {
       this.rerunRequested = false;
-      replaceRemoteDraft ||= this.replaceRemoteDraftRequested;
-      this.replaceRemoteDraftRequested = false;
-      const status = await this.exchange(replaceRemoteDraft);
+      const status = await this.exchange();
       if (status.state === 'error' || !this.rerunRequested) return status;
-      replaceRemoteDraft = false;
     }
   }
 
-  private async exchange(replaceRemoteDraft: boolean): Promise<CloudStatus> {
+  private async exchange(): Promise<CloudStatus> {
     this.emit({ state: 'syncing', error: null });
     // «One retry per sync» is counted for the whole sync, not per operation, and the counter
     // lives here: without this limit two open devices get into a livelock on draft
@@ -279,7 +319,7 @@ export class CloudSync {
     try {
       // Receive first, then send. In the opposite order a local edit could overwrite someone
       // else's before we learn about it, and the divergence would go unnoticed.
-      await this.pull(replaceRemoteDraft);
+      await this.pull();
       await this.push(retries);
       const pending = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER);
       return this.emit({
@@ -428,8 +468,8 @@ export class CloudSync {
   }
 
   /** Receiving what appeared or changed on another device. */
-  private async pull(replaceRemoteDraft: boolean): Promise<void> {
-    await this.pullDraft(replaceRemoteDraft);
+  private async pull(): Promise<void> {
+    await this.pullDraft();
     const remote = await this.backend.listScenes(await this.repository.cloudCursor());
     const pendingOperations = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER);
     const pending = new Set(
@@ -509,7 +549,20 @@ export class CloudSync {
     await this.repository.setCloudCursor(remote.seq);
   }
 
-  private async pullDraft(replaceRemoteDraft: boolean): Promise<void> {
+  /**
+   * Putting the cloud's draft into the cache. The permission is asked at the last synchronous
+   * moment before the write and the write is recorded in the same tick (`runAtStart`): no
+   * `await` may separate the check from the call.
+   */
+  private replaceCachedDraft(incoming: DocumentEnvelope, seq: number): Promise<void> | null {
+    const window = this.startWindow;
+    if (!window || !window.open) return null;
+    const write = this.repository.acceptRemoteDraft(incoming, seq);
+    window.replacement = write;
+    return write;
+  }
+
+  private async pullDraft(): Promise<void> {
     const remote = await this.backend.getDraft();
     // A missing or unparseable draft does not prove that a healthy local draft must be
     // deleted. Deleting a draft is not part of the current product contract.
@@ -517,7 +570,11 @@ export class CloudSync {
     const incoming = remote.document;
     const local = await this.repository.getDraft();
     if (!local) {
-      await this.repository.acceptRemoteDraft(incoming, remote.seq);
+      // After the teacher has been shown a new document, an incoming draft must not appear
+      // under it either: it waits in recovery.
+      const write = this.replaceCachedDraft(incoming, remote.seq);
+      if (write) await write;
+      else await this.repository.preserveDraftRecovery(incoming);
       return;
     }
     // Our own draft that arrived before its response: it is not someone else's branch and has
@@ -537,14 +594,12 @@ export class CloudSync {
     // the revision number: from a common ancestor both sides give the same number.
     const movedThere = synced === null || synced.seq !== remote.seq;
     if (!movedThere) return;
-    if (pending || !replaceRemoteDraft) {
-      // The active local draft and its queue stay in place, and the remote branch is kept
-      // available in recovery. Only the starting hydration, before a React document is chosen,
-      // may replace a clean cache in place.
-      await this.repository.preserveDraftRecovery(incoming);
-    } else {
-      await this.repository.acceptRemoteDraft(incoming, remote.seq);
-    }
+    // The active local draft and its queue stay in place, and the remote branch is kept
+    // available in recovery. Only the starting hydration, before a React document is chosen,
+    // may replace a clean cache in place.
+    const write = pending ? null : this.replaceCachedDraft(incoming, remote.seq);
+    if (write) await write;
+    else await this.repository.preserveDraftRecovery(incoming);
   }
 
   /**

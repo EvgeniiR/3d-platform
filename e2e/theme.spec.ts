@@ -25,6 +25,23 @@ async function legible(page: Page, screen: string, scope = 'body'): Promise<void
   expect(await illegibleText(page, scope), screen).toEqual([]);
 }
 
+test('the stored theme is painted by the page itself, before any application script has run', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+  // The document as served, with its module script taken out: what the page shows then is
+  // only what the head and the inlined stylesheet do on their own.
+  await page.route('**/', async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace(/<script type="module"[\s\S]*?<\/script>/, '');
+    await route.fulfill({ response, body: html });
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // The dark `--bg` token, not the white of an unpainted page.
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 18, 32)');
+  await expect(page.locator('.site-intro')).toHaveCount(1);
+});
+
 test('a first visit opens light even when the system prefers dark, and a chosen theme is kept', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');

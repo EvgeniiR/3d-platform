@@ -42,7 +42,9 @@ the megabytes travel only after a deploy. Without that header a browser is free 
 lifetime from the file's age, and a teacher keeps the build they first opened until a hard
 reload — the service worker does not rescue them, because its own network-first `fetch`
 reads through the same HTTP cache. Opening without a network is unaffected: that copy lives
-in Cache Storage (`public/sw.js`), which no cache header governs.
+in Cache Storage (`public/sw.js`), which no cache header governs. The worker gives the
+network three seconds and then serves that copy, if there is one, while the request keeps
+running to refresh it (D-089).
 
 Already-open pages check the build's adjacent `version.json` with `cache: no-store` and
 offer an explicit reload when its build ID differs from the embedded one. Vite generates
@@ -148,8 +150,34 @@ count against the rate limit, nor reach body parsing.
 The client side of sign-in is `src/auth/authService.ts` (the only place that knows how
 sign-in works on the outside) and the `useAuth()` hook (`src/auth/useAuth.ts`), which
 returns `{ user, status }` with statuses `unavailable | loading | signed-in | signed-out`.
-The initial state arrives from a single `GET /api/auth/me`; there is no subscription to an
-external sign-in event, because sign-in is a redirect.
+There is no subscription to an external sign-in event, because a provider sign-in is a redirect.
+A form sign-in — a password, or the password set by the emailed link — has no page load to carry
+its result, so those functions re-read `GET /api/auth/me` themselves after the server accepts
+the form and announce the answer to the hook (`refreshAuthUser`); a failed re-read is reported
+as an error, not left as a quiet "signed out".
+
+The server's answer is the only authority on the session, and it is asked for at once:
+`src/main.tsx` starts `GET /api/auth/me` at module start (`src/auth/authRequest.ts`, the
+single implementation of the request, free of `messages.ts` so that it does not wait for the
+interface language), and the hook takes that answer when React mounts. The initial state
+does not wait for it, though (D-098). After every authoritative answer, and on sign-out and
+on a lost session, the device records the outcome — the `AuthUser` fields, or "signed out" —
+in `localStorage` (`src/auth/rememberedAuth.ts`). A start with a record opens with it, with
+no loading status; the answer then reconciles it: the same uid refreshes the user object, a
+`401` becomes `signed-out`, another or a newly signed-in uid switches the workspace by its
+scope key (D-077), and a failure keeps the record. `loading` therefore remains only for a
+first visit on the device and for the return from a sign-in redirect (the address carries
+`?auth=`, or a mark kept in `sessionStorage` before the redirect says a provider round trip is
+under way), where the record is deliberately not trusted. With no record a failure means
+`signed-out`.
+
+Opening an account library never waits for the cloud longer than three seconds
+(`CloudSync.runAtStart`): offline the exchange fails at once and leaves the outbox whole; on a
+network that hangs, the cached draft is shown and the exchange continues behind it. Replacing
+the cached draft with the cloud's is allowed only inside an explicit window that the start
+opens and closes when the patience runs out; a write already begun is waited for, and any later
+answer goes to recovery like any other branch (D-078). A `401` during the exchange ends it with the queue intact and reports the
+lost session, which moves the workspace to the device namespace until the next sign-in.
 
 ## Exchange: `seq` and conditional writes
 
@@ -477,9 +505,10 @@ interface language. It returns only the country code, bypasses account/session c
 sets no cookie, and does not write telemetry. Its contract and fallback behavior are in
 [backend-api.md](backend-api.md#anonymous-language-bootstrap).
 
-Every application load also calls `GET /api/locale` and `GET /api/auth/me`, so the API
-journal (see "Logs") separates a day on which nobody came from one on which only the
-telemetry write failed.
+Every application load of the cloud build calls `GET /api/auth/me`. A non-Russian browser
+without an explicit language choice also calls `GET /api/locale` — before the start on the
+first visit, after the page has loaded on later ones. So the API journal (see "Logs")
+separates a day on which nobody came from one on which only the telemetry write failed.
 
 The endpoint is best effort: the client sends each event once per loaded page and UTC day
 and ignores a network failure. The offline build makes no request, and neither does an
@@ -546,7 +575,9 @@ to wait for all of it.
 | `.env.example` | the only client build variable: `VITE_CLOUD_ENABLED` |
 | `src/cloud/config.ts` | the offline-build safeguard and the API address |
 | `src/cloud/httpBackend.ts` | `CloudBackend` over `fetch`: conditional headers and code parsing |
-| `src/auth/authService.ts` | `AuthUser`, sign-in with three providers, sign-out |
+| `src/auth/authService.ts` | sign-in with three providers, sign-out, change notifications |
+| `src/auth/authRequest.ts` | `AuthUser`, `GET /api/auth/me`, and the early request started at module start |
+| `src/auth/rememberedAuth.ts` | the remembered outcome on the device and the pure decisions on it (D-098) |
 | `src/auth/useAuth.ts` | the `useAuth()` hook → `{ user, status }` |
 | `src/app/cloud.ts` | the `CloudBackend` interface, the `CloudSync` exchange, `409` resolution |
 | `src/app/cloudLimits.ts` | cloud write limits, shared by the client, the server, and `CHECK` |

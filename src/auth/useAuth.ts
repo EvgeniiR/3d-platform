@@ -5,52 +5,80 @@
  *
  * status:
  * 'unavailable' — there is no cloud in this build (offline variant); the sign-in UI is hidden;
- * 'loading'     — waiting for the initial `GET /api/auth/me` response;
+ * 'loading'     — nothing is remembered on this device and the first `GET /api/auth/me` answer
+ *                 has not arrived yet (the very first visit, or the return from a sign-in);
  * 'signed-in'   — user is filled in;
  * 'signed-out'  — the cloud exists, but there is no session.
+ *
+ * Where the initial state comes from (D-098): the outcome the device remembered after the last
+ * authoritative answer, so that a start with a slow or absent network opens the library the
+ * teacher left (`rememberedAuth.ts`); the request itself was started at module start
+ * (`authRequest.ts`) and reconciles that state when it answers.
  *
  * There is no provider subscription here and there cannot be: sign-in happens by redirect, so
  * its result arrives with a fresh page load. Only what happens without a reload remains to be
  * listened to: sign-out and a lost session.
  */
 import { useEffect, useState } from 'react';
-import { authAvailable, fetchAuthUser, subscribeAuthUser, type AuthUser } from './authService';
+import { authAvailable, subscribeAuthUser } from './authService';
+import { requestAuthUser, takeAuthCheck } from './authRequest';
+import {
+  answerOfUser,
+  clearSignInAttempt,
+  readRemembered,
+  rememberedAfter,
+  returningFromSignIn,
+  settleAuth,
+  startingAuthState,
+  writeRemembered,
+  type AuthAnswer,
+  type AuthState,
+  type RememberedAuth,
+} from './rememberedAuth';
 import { cloudE2eEnabled, subscribeCloudE2eAuth } from '../testing/cloudE2e';
 
-export type AuthStatus = 'unavailable' | 'loading' | 'signed-in' | 'signed-out';
-
-export interface AuthState {
-  user: AuthUser | null;
-  status: AuthStatus;
-}
-
-function stateOf(user: AuthUser | null): AuthState {
-  return user ? { user, status: 'signed-in' } : { user: null, status: 'signed-out' };
-}
+export type { AuthState, AuthStatus } from './rememberedAuth';
 
 export function useAuth(): AuthState {
-  const [state, setState] = useState<AuthState>(() => ({
-    user: null,
-    status: authAvailable ? 'loading' : 'unavailable',
-  }));
+  const [state, setState] = useState<AuthState>(() => cloudE2eEnabled
+    // The test seam answers by itself and is not remembered between page loads.
+    ? { user: null, status: 'loading' }
+    : startingAuthState({
+      available: authAvailable,
+      remembered: readRemembered(),
+      returningFromSignIn: returningFromSignIn(location.search),
+    }));
 
   useEffect(() => {
+    const apply = (answer: AuthAnswer, remembered: RememberedAuth | null) =>
+      setState((current) => settleAuth(current, answer, remembered));
     if (cloudE2eEnabled) {
-      return subscribeCloudE2eAuth((user) => setState(stateOf(user)));
+      return subscribeCloudE2eAuth((user) => apply(answerOfUser(user), null));
     }
     if (!authAvailable) return; // offline mode: nobody to ask
     let active = true;
+    // What the device remembered, as of the start: a failed answer falls back to it.
+    const remembered = readRemembered();
+    // A change without a reload (sign-out, a lost session) is newer than any answer still on
+    // its way: a `/me` sent before the sign-out must not bring the account back.
+    let changedSinceStart = false;
     const unsubscribe = subscribeAuthUser((user) => {
-      if (active) setState(stateOf(user));
+      changedSinceStart = true;
+      if (active) apply(answerOfUser(user), remembered);
     });
-    void fetchAuthUser()
-      .then((user) => {
-        if (active) setState(stateOf(user));
-      })
-      // A missing response and a missing session are the same thing for the interface: working with
-      // the cloud is impossible right now, while work continues locally. Sign-in stays available.
-      .catch(() => {
-        if (active) setState({ user: null, status: 'signed-out' });
+    const early = takeAuthCheck();
+    void (early ?? requestAuthUser())
+      .then<AuthAnswer, AuthAnswer>(
+        (user) => answerOfUser(user),
+        // A missing response and a missing session are different things (D-098): the first
+        // keeps whatever was remembered, the second ends the session.
+        () => ({ kind: 'failed' }),
+      )
+      .then((answer) => {
+        clearSignInAttempt();
+        if (!active || changedSinceStart) return;
+        writeRemembered(rememberedAfter(answer, remembered));
+        apply(answer, remembered);
       });
     return () => {
       active = false;

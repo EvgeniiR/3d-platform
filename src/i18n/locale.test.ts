@@ -38,6 +38,67 @@ describe('automatic interface language', () => {
     expect(country).not.toHaveBeenCalled();
   });
 
+  describe('the remembered detection', () => {
+    /** Lets the background refresh run to its end; it is not awaited by the opening itself. */
+    const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+    it('stores the first lookup under the detected result and waits for it', async () => {
+      const onDetected = vi.fn();
+      const locale = await resolveLocale({ preference: null, languages: ['en-US'], country: async () => 'KZ', detected: null, onDetected });
+      expect(locale).toBe('ru');
+      expect(onDetected).toHaveBeenCalledExactlyOnceWith('ru');
+    });
+
+    it('opens with the remembered language without waiting for the lookup', async () => {
+      // A lookup that never answers: if the opening waited for it, this test would time out.
+      const country = vi.fn(() => new Promise<string | null>(() => {}));
+      expect(await resolveLocale({ preference: null, languages: ['en-US'], country, detected: 'ru' })).toBe('ru');
+    });
+
+    it('refreshes in the background after start, for the next open, and never changes this session', async () => {
+      let released: () => void = () => {};
+      const afterStart = vi.fn(() => new Promise<void>(resolve => { released = resolve; }));
+      const country = vi.fn(async () => 'US');
+      const onDetected = vi.fn();
+      const locale = await resolveLocale({ preference: null, languages: ['en-US'], country, detected: 'ru', onDetected, afterStart });
+      expect(locale).toBe('ru');
+      // Not before the start has finished: the lookup must not compete with the opening.
+      await settle();
+      expect(country).not.toHaveBeenCalled();
+      released();
+      await settle();
+      expect(country).toHaveBeenCalledTimes(1);
+      expect(onDetected).toHaveBeenCalledExactlyOnceWith('en');
+    });
+
+    it('keeps the remembered language when the refresh fails or has no answer', async () => {
+      for (const country of [async () => { throw new Error('offline'); }, async () => null]) {
+        const onDetected = vi.fn();
+        const locale = await resolveLocale({ preference: null, languages: ['en-US'], country, detected: 'ru', onDetected });
+        expect(locale).toBe('ru');
+        await settle();
+        expect(onDetected).not.toHaveBeenCalled();
+      }
+    });
+
+    it('does not remember a guess made without any answer', async () => {
+      const onDetected = vi.fn();
+      expect(await resolveLocale({ preference: null, languages: ['en-US'], country: async () => null, detected: null, onDetected })).toBe('en');
+      expect(onDetected).not.toHaveBeenCalled();
+    });
+
+    it('lets an explicit choice and a Russian browser win without touching the remembered result', async () => {
+      const country = vi.fn(async () => 'US');
+      const onDetected = vi.fn();
+      expect(await resolveLocale({ preference: 'en', languages: ['ru'], country, detected: 'ru', onDetected })).toBe('en');
+      expect(await resolveLocale({ preference: 'ru', languages: ['en'], country, detected: 'en', onDetected })).toBe('ru');
+      expect(await resolveLocale({ preference: null, languages: ['ru-RU'], country, detected: 'en', onDetected })).toBe('ru');
+      await settle();
+      expect(country).not.toHaveBeenCalled();
+      expect(onDetected).not.toHaveBeenCalled();
+    });
+  });
+
   it('displays units in the current interface language', () => {
     setAppLocale('en');
     expect(appLocale()).toBe('en');

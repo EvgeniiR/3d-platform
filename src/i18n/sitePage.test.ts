@@ -104,10 +104,20 @@ describe('the crawlable introduction', () => {
       for (const feature of text.features) expect(intro).toContain(`<li>${feature}</li>`);
       expect(intro).toContain(text.loading);
       expect(intro).toContain(`<noscript><p>${text.noscript}</p></noscript>`);
-      // Hidden text shown to a crawler only is cloaking.
+      // Text withheld from visitors for good and shown to a crawler only is cloaking.
       expect(intro).not.toMatch(/hidden|display:\s*none|aria-hidden/i);
     });
   }
+
+  it('is transparent at first and revealed after three seconds, never removed from the page', () => {
+    // A visitor whose application starts never sees it; one whose application has failed does.
+    const css = /<style>([\s\S]*?)<\/style>/.exec(renderSiteHead('bare'))![1];
+    const rule = /\.site-intro \{([^}]*)\}/.exec(css)![1];
+    expect(rule).toMatch(/opacity:\s*0;/);
+    expect(rule).toMatch(/animation:\s*site-intro-reveal 0s 3s forwards/);
+    expect(css).toMatch(/@keyframes site-intro-reveal \{ to \{ opacity: 1; \} \}/);
+    expect(css).not.toMatch(/display:\s*none|visibility:\s*hidden/i);
+  });
 });
 
 describe('escaping', () => {

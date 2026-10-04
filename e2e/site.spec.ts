@@ -90,6 +90,23 @@ test.describe('the files crawlers ask for', () => {
   });
 });
 
+test.describe('the introduction without an application', () => {
+  // A visitor with no JavaScript, or one whose bundle never arrives, is the person the
+  // introduction is for: it is hidden at first and revealed once the application has had its
+  // three seconds. Everybody else is gone from it before it appears.
+  test.use({ javaScriptEnabled: false });
+
+  test('stays transparent at first and is shown after three seconds', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'commit' });
+    const intro = page.locator('.site-intro');
+    await expect(intro).toHaveCount(1);
+    await expect(intro).toHaveCSS('opacity', '0');
+    // Playwright retries until the animation has run its three-second delay.
+    await expect(intro).toHaveCSS('opacity', '1', { timeout: 15_000 });
+    await expect(intro.getByRole('heading', { level: 1 })).toHaveText('Стереометрия: чертёж и решение задач');
+  });
+});
+
 test.describe('the page in a browser', () => {
   test('the introduction gives way to the application', async ({ page }) => {
     await page.goto('/');

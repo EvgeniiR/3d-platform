@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { notePageStart, sessionStore } from './app/crashRecovery';
+import { startAuthCheck } from './auth/authRequest';
 import { localeReady } from './i18n/locale';
 // KaTeX fonts are inlined as data URIs for offline formulas.
 import './vendor/katex-inlined.css';
@@ -26,6 +27,11 @@ function Root({ App, AnalyticsPage }: {
 
 // Before anything renders: a crash on this page is measured from here (`crashRecovery.ts`).
 notePageStart(sessionStore(), Date.now());
+
+// The question of who is signed in goes out now, beside the language lookup that
+// `localeReady` has just started, instead of after the interface has mounted: the two round
+// trips overlap, and `useAuth` finds the answer waiting (`authRequest.ts`).
+startAuthCheck();
 
 async function start() {
   await localeReady;

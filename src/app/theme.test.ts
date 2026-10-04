@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PALETTE, setPaletteTheme } from '../scene/palette';
 import { applyTheme, readStoredTheme, storeTheme } from './theme';
+import { THEME_BOOT_SCRIPT, THEME_STORAGE_KEY, renderThemeBoot } from './themeStorage';
 
 describe('theme', () => {
   beforeEach(() => {
@@ -52,5 +53,50 @@ describe('theme', () => {
     expect(() => storeTheme('dark')).not.toThrow();
     expect(document.documentElement.dataset.theme).toBe('dark');
     vi.unstubAllGlobals();
+  });
+
+  describe('the inline script of the page head', () => {
+    /** What the head script paints for a given storage, with nothing of the application loaded. */
+    function bootedTheme(storage: Pick<Storage, 'getItem'>): string | undefined {
+      delete document.documentElement.dataset.theme;
+      vi.stubGlobal('localStorage', storage);
+      try {
+        new Function(THEME_BOOT_SCRIPT)();
+        return document.documentElement.dataset.theme;
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+
+    // The head script is a second copy of the rule that `readStoredTheme` states, so both run
+    // over the same cases and must agree on every one of them.
+    const cases: [string, Pick<Storage, 'getItem'>][] = [
+      ['a stored dark choice', { getItem: () => 'dark' }],
+      ['a stored light choice', { getItem: () => 'light' }],
+      ['no choice', { getItem: () => null }],
+      ['an unknown value', { getItem: () => 'sepia' }],
+      ['a denied storage', { getItem() { throw new Error('denied'); } }],
+    ];
+    for (const [name, storage] of cases) {
+      it(`paints what readStoredTheme returns for ${name}`, () => {
+        vi.stubGlobal('localStorage', storage);
+        const expected = readStoredTheme();
+        vi.unstubAllGlobals();
+        expect(bootedTheme(storage)).toBe(expected);
+      });
+    }
+
+    it('reads the key the application writes', () => {
+      storeTheme('dark');
+      delete document.documentElement.dataset.theme;
+      new Function(THEME_BOOT_SCRIPT)();
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(THEME_BOOT_SCRIPT).toContain(`"${THEME_STORAGE_KEY}"`);
+    });
+
+    it('is one classic script element, so that it runs before the first paint', () => {
+      expect(renderThemeBoot()).toBe(`<script>${THEME_BOOT_SCRIPT}</script>`);
+      expect(THEME_BOOT_SCRIPT).not.toContain('</script');
+    });
   });
 });

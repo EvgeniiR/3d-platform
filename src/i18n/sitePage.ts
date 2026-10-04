@@ -120,19 +120,29 @@ function jsonForScript(value: unknown): string {
 }
 
 /**
- * The introduction is real, visible content, never hidden: text shown to a crawler and
- * withheld from a visitor is cloaking. It is quiet, centred, and does not try to look like
- * the application, which replaces it when it mounts. It is light whatever the system scheme
- * says, because the application opens light without a stored choice (`src/app/theme.ts`):
- * a dark introduction would flash before a light board.
+ * The introduction is a crawler's text and a fallback, not a loading screen. It stays in the
+ * document, as ordinary text a crawler reads in full, but it is transparent for the first
+ * three seconds: a visitor whose browser runs the application replaces it within a fraction
+ * of that, and a page flashing a brochure for a few frames before the board is worse than
+ * nothing. When the application has failed to start — no JavaScript, a crashed bundle, a
+ * script that never arrives — the animation reveals the text after those three seconds, so
+ * that person still gets a page that explains what this is. It is not cloaking: nothing is
+ * removed from the document, no crawler is shown anything a visitor could not eventually
+ * see, and the text is the same for both. A crawler that renders scripts, such as Google's,
+ * reads the application; the raw text is for those that do not, such as Yandex's indexer.
+ *
+ * It follows the theme tokens of the application stylesheet, which is inlined in the same
+ * head, so that a revealed introduction is legible on the stored dark background too; the
+ * fallbacks are the light values for the case that stylesheet is the very thing that failed.
  */
 const INTRO_CSS = `
-.site-intro { box-sizing: border-box; max-width: 40rem; margin: 0 auto; padding: 40px 16px; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0f172a; }
+.site-intro { box-sizing: border-box; max-width: 40rem; margin: 0 auto; padding: 40px 16px; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text, #0f172a); opacity: 0; animation: site-intro-reveal 0s 3s forwards; }
+@keyframes site-intro-reveal { to { opacity: 1; } }
 .site-intro h1 { margin: 0 0 16px; font-size: 1.75rem; line-height: 1.2; }
 .site-intro p { margin: 0 0 16px; }
 .site-intro ul { margin: 0 0 24px; padding-left: 1.25rem; }
 .site-intro li { margin-bottom: 8px; }
-.site-intro .site-intro__loading { margin: 0; color: #475569; font-size: 0.9rem; }`;
+.site-intro .site-intro__loading { margin: 0; color: var(--text-secondary, #475569); font-size: 0.9rem; }`;
 
 /** The head block of one variant: title, description, canonical, alternates, previews, data. */
 /** `pages` is a parameter only so that a test can feed hostile text through the escaping. */

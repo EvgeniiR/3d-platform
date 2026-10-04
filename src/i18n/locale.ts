@@ -5,6 +5,13 @@ export type AppLocale = 'ru' | 'en';
 export type LengthUnit = 'mm' | 'cm' | 'dm' | 'm';
 export const LENGTH_UNITS: readonly LengthUnit[] = ['mm', 'cm', 'dm', 'm'];
 export const LOCALE_STORAGE_KEY = 'stereometry.locale';
+/**
+ * The language the country lookup last arrived at. It is a cache of a measurement, not a
+ * choice, so it lives under its own key: the explicit preference above stays the only thing
+ * the language switch writes and the only thing that always wins, and forgetting this one
+ * costs a single lookup.
+ */
+export const DETECTED_LOCALE_STORAGE_KEY = 'stereometry.locale.detected';
 
 /** All fifteen former Soviet republics, including the Baltic states. */
 export const RUSSIAN_DEFAULT_COUNTRIES = new Set([
@@ -35,6 +42,16 @@ export function storeLocale(locale: AppLocale): boolean {
   }
   return stored;
 }
+export function storedDetectedLocale(): AppLocale | null {
+  try {
+    const value = window.localStorage.getItem(DETECTED_LOCALE_STORAGE_KEY);
+    return isAppLocale(value) ? value : null;
+  } catch { return null; }
+}
+export function storeDetectedLocale(locale: AppLocale): void {
+  try { window.localStorage.setItem(DETECTED_LOCALE_STORAGE_KEY, locale); }
+  catch { /* Without storage the lookup simply runs again on the next open. */ }
+}
 let current: AppLocale = 'ru';
 export function appLocale(): AppLocale { return current; }
 export function setAppLocale(locale: AppLocale): void { current = locale; }
@@ -42,19 +59,52 @@ export interface LocaleEnvironment {
   preference: AppLocale | null;
   languages: readonly string[];
   country: () => Promise<string | null>;
+  /** The result of an earlier lookup, if this device has one. */
+  detected?: AppLocale | null;
+  /** Receives every successful lookup, to be kept for the next open. */
+  onDetected?: (locale: AppLocale) => void;
+  /** When the refreshing lookup may start, so that it does not compete with the opening. */
+  afterStart?: () => Promise<void>;
 }
-/** Resolve before loading UI modules, so their static labels use the selected language. */
+/**
+ * Resolve before loading UI modules, so their static labels use the selected language.
+ *
+ * A Russian-speaking browser and an explicit choice need no lookup. For everybody else the
+ * country decides, and asking for it costs a round trip to the server before anything can be
+ * drawn — on every open, although the answer almost never changes. So the answer is kept:
+ * a device that has one opens in that language at once, and asks again only after the start,
+ * for the next open. The language of a session never changes under the teacher's hands, even
+ * if the lookup disagrees with what was kept (a trip, a changed address): the next open
+ * follows it. A lookup that fails or has no answer is not kept, so an offline moment cannot
+ * overwrite a good result with a guess from the browser's own languages.
+ */
 export async function resolveLocale(environment: LocaleEnvironment): Promise<AppLocale> {
   if (environment.preference) return environment.preference;
   if (defaultLocale(null, environment.languages) === 'ru') return 'ru';
-  let country: string | null = null;
-  try { country = await environment.country(); } catch { /* Offline uses browser preferences. */ }
-  return defaultLocale(country, environment.languages);
+  const lookup = async (): Promise<AppLocale | null> => {
+    let country: string | null = null;
+    try { country = await environment.country(); } catch { /* Offline uses what is kept or the browser preferences. */ }
+    if (country === null) return null;
+    const found = defaultLocale(country, environment.languages);
+    environment.onDetected?.(found);
+    return found;
+  };
+  if (environment.detected) {
+    void (async () => { await environment.afterStart?.(); await lookup(); })().catch(() => { /* Only a refresh. */ });
+    return environment.detected;
+  }
+  return (await lookup()) ?? defaultLocale(null, environment.languages);
+}
+function pageLoaded(): Promise<void> {
+  return document.readyState === 'complete'
+    ? Promise.resolve()
+    : new Promise(resolve => window.addEventListener('load', () => resolve(), { once: true }));
 }
 export async function initializeLocale(cloudEnabled: boolean): Promise<void> {
   const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
   const locale = await resolveLocale({
     preference: storedLocale(), languages,
+    detected: storedDetectedLocale(), onDetected: storeDetectedLocale, afterStart: pageLoaded,
     country: async () => {
       if (!cloudEnabled || !/^https?:$/.test(location.protocol) || !navigator.onLine) return null;
       const response = await fetch('/api/locale', {

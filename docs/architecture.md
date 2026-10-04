@@ -1156,7 +1156,10 @@ open directly in English, without a language dialog.
 The cloud build can request `/api/locale` without credentials. Fastify uses its existing
 local country database, returns only the country code, and does not record the lookup.
 Browser preferences decide when the lookup is unavailable or exceeds the startup timeout;
-the offline build makes no country request. IP-based country reflects the connection and
+the offline build makes no country request. A successful lookup is kept on the device under
+its own key, separate from the explicit choice, and the next open uses it without waiting;
+the lookup is repeated after the page has loaded, for the open after that, and never
+changes the language of a session that has already started. A failed lookup is not kept. IP-based country reflects the connection and
 can be affected by a VPN. Browser language reflects configured preferences, not nationality.
 
 `localeReady` resolves before translated static metadata is evaluated. Both dynamic entry
@@ -1173,11 +1176,26 @@ explains the reload, and the control waits for a durable save when storage is un
 A crawler that barely runs scripts, and the preview a messenger builds for a shared link,
 see only the served document, so it is not an empty `#root`. `src/i18n/sitePage.ts` holds
 the texts of that document in both languages and renders its two pieces: the head (title,
-description, canonical and `hreflang` links, Open Graph and structured data, icons) and a
-visible introduction inside `#root` — heading, lead, features — which React replaces when
-the application mounts. The same texts set the tab title and description after start-up
+description, canonical and `hreflang` links, Open Graph and structured data, icons) and an
+introduction inside `#root` — heading, lead, features — which React replaces when the
+application mounts. The same texts set the tab title and description after start-up
 (`initializeLocale`). The module imports nothing from `messages.ts`, because the Vite
 configuration, which also loads it, cannot evaluate that module's top-level `await`.
+
+The introduction is a crawler's text and a fallback, never a loading screen. It sits in the
+document as ordinary text, but it is transparent for three seconds (`opacity: 0`, then a
+zero-length animation that reveals it): a visitor whose application starts never sees it,
+and one with no JavaScript or a bundle that did not arrive sees it after those three
+seconds. What a visitor sees while the application starts is the application's own
+background, painted by the stylesheet inlined in the head. Before that stylesheet's first
+paint a small inline script in the head applies the stored theme, by the same rule as
+`readStoredTheme()` (`app/themeStorage.ts` holds the storage key and the script text, and
+`theme.test.ts` runs both against the same cases), so a stored dark theme does not open as a
+white page. The inline script sits outside the fenced head block, so the self-contained
+`app.html` keeps it. Both waits inside the application — for the first answer about the
+account and for the stored work to be read — show one surface (`ui/OpeningGate.tsx`): the
+full-size background, with its `role="status"` sentence made visible only after half a
+second, so a normal start shows no text at all.
 
 Each language has its own address, because Googlebot renders from an English-speaking
 connection and would read the bare address as English: `/stereometry/` is the Russian

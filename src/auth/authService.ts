@@ -25,28 +25,18 @@ import {
   cloudE2eSignIn,
   cloudE2eSignOut,
 } from '../testing/cloudE2e';
+import { requestAuthUser, type AuthProvider, type AuthUser } from './authRequest';
+import { markSignInAttempt, writeRemembered } from './rememberedAuth';
+
+// The types live next to the request that produces them (`authRequest.ts`), which must stay
+// free of this module's imports; everything else keeps importing them from here.
+export type { AuthProvider, AuthUser };
 
 /** Sign-in providers. Yandex ID is the working path for networks where Google is unavailable. */
-export type AuthProvider = 'google' | 'yandex';
-
 export const AUTH_PROVIDER_TITLES: Record<AuthProvider, string> = {
   google: 'Google',
   yandex: tr("Яндекс ID"),
 };
-
-/**
- * Our "flat" user: exactly what `GET /api/auth/me` returns. The email address is the identity
- * of the account, not a profile decoration: all sign-in methods lead to the account with this
- * address. The platform stores no name or avatar and does not request them from providers.
- */
-export interface AuthUser {
-  uid: string;
-  email: string;
-  emailVerified: boolean;
-  /** Whether a password has been set: what the account window shows depends on it. */
-  hasPassword: boolean;
-  providers: AuthProvider[];
-}
 
 export class AuthUnavailableError extends Error {
   constructor() {
@@ -73,6 +63,10 @@ export function subscribeAuthUser(listener: AuthListener): () => void {
 }
 
 function emit(user: AuthUser | null): void {
+  // The device remembers the outcome so that the next start opens with it even if the network
+  // does not answer (`rememberedAuth.ts`, D-098). Written here, where every change without a
+  // reload passes, and not in the hook: the analytics page learns of a lost session too.
+  writeRemembered({ user });
   for (const listener of listeners) listener(user);
 }
 
@@ -84,48 +78,6 @@ function emit(user: AuthUser | null): void {
  */
 export function reportSignedOut(): void {
   emit(null);
-}
-
-function isAuthProvider(value: unknown): value is AuthProvider {
-  return typeof value === 'string' && Object.hasOwn(AUTH_PROVIDER_TITLES, value);
-}
-
-/**
- * Identifier and address are mandatory: without them neither the library namespace nor the
- * "signed in as" line can be built. An unknown provider in the list is simply dropped — that is
- * no reason to reject the whole response, unlike a missing address.
- */
-function toAuthUser(raw: unknown): AuthUser | null {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const value = raw as Record<string, unknown>;
-  if (typeof value.uid !== 'string' || value.uid === '') return null;
-  if (typeof value.email !== 'string' || value.email === '') return null;
-  return {
-    uid: value.uid,
-    email: value.email,
-    emailVerified: value.emailVerified === true,
-    hasPassword: value.hasPassword === true,
-    providers: Array.isArray(value.providers) ? value.providers.filter(isAuthProvider) : [],
-  };
-}
-
-/**
- * The current user. `401` is an expected answer at startup, not an error: it means "not
- * signed in". A network failure is deliberately different from it: it throws, because "we do not
- * know" and "not signed in" are different states.
- */
-export async function fetchAuthUser(): Promise<AuthUser | null> {
-  if (!authAvailable) throw new AuthUnavailableError();
-  const response = await fetch(`${CLOUD_API_BASE}/auth/me`, {
-    method: 'GET',
-    credentials: 'same-origin',
-    headers: { accept: 'application/json', 'accept-language': appLocale() },
-  });
-  if (response.status === 401) return null;
-  if (!response.ok) throw new Error(tr("Не удалось проверить вход в аккаунт. Попробуйте позже."));
-  const user = toAuthUser(await response.json().catch(() => null));
-  if (!user) throw new Error(tr("Не удалось проверить вход в аккаунт. Попробуйте позже."));
-  return user;
 }
 
 /**
@@ -182,14 +134,40 @@ export async function requestSignInLink(email: string): Promise<void> {
   await postAuthForm('send-link', { email });
 }
 
-/** Sign in with a password. After success the caller re-reads the sign-in state. */
-export async function signInWithPassword(email: string, password: string): Promise<void> {
-  await postAuthForm('login', { email, password });
+/**
+ * Re-reads who is signed in and tells everyone who listens (`useAuth`, and through it the
+ * workspace scope and the remembered outcome, D-098). Sign-in by a form happens without a page
+ * load, so this is how its result reaches the interface; the redirect flows get theirs from
+ * the first `GET /api/auth/me` of the page that follows. A failed re-read is an error, not a
+ * quiet "still signed out": the form has just succeeded, and the teacher must be told that the
+ * state could not be confirmed rather than left looking at a signed-out board.
+ */
+export async function refreshAuthUser(): Promise<void> {
+  if (!authAvailable) throw new AuthUnavailableError();
+  let user: AuthUser | null;
+  try {
+    user = await requestAuthUser();
+  } catch {
+    throw new AuthFormError(tr("Не удалось проверить вход в аккаунт. Попробуйте позже."), 'check-failed');
+  }
+  emit(user);
 }
 
-/** A password set by the emailed link: it is also a sign-in, the session is issued right away. */
+/** Sign in with a password. The session is issued, so the sign-in state is re-read before returning. */
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  await postAuthForm('login', { email, password });
+  await refreshAuthUser();
+}
+
+/**
+ * A password set by the emailed link: it is also a sign-in, the session is issued right away.
+ * The token is spent, so it leaves the address before the state changes: the workspace remounts
+ * into the account, and a remounted page must not read the used token and open the window again.
+ */
 export async function resetPassword(token: string, password: string): Promise<void> {
   await postAuthForm('reset', { token, password });
+  history.replaceState(null, '', `${location.pathname}${location.search}`);
+  await refreshAuthUser();
 }
 
 /**
@@ -228,6 +206,8 @@ export async function signInWithProvider(provider: AuthProvider): Promise<void> 
     return;
   }
   if (!cloudConfigured) throw new AuthUnavailableError();
+  // The page that comes back must not trust what the device remembered: see `returningFromSignIn`.
+  markSignInAttempt();
   const next = `${location.pathname}${location.search}`;
   location.assign(`${CLOUD_API_BASE}/auth/${provider}?next=${encodeURIComponent(next)}`);
 }

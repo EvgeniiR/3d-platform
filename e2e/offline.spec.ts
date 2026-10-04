@@ -27,6 +27,18 @@ const APP_PATH = '/stereometry/';
 let server: Server;
 let base: string;
 let failing = false;
+/** The host accepts the page request and then says nothing: a network that is up but leads nowhere. */
+let hanging = false;
+/** Marks the copy of the build the host serves, so that the test can tell a refreshed copy from the old one. */
+let build = 'one';
+/** Answers the host is still holding back; they are let go when the test is over. */
+let held: Array<() => void> = [];
+
+function releaseHeld(): void {
+  const release = held;
+  held = [];
+  for (const answer of release) answer();
+}
 
 test.skip(!existsSync(resolve(DIST, 'index.html')), `no ${DIST}/index.html — build the project`);
 
@@ -50,12 +62,21 @@ test.beforeAll(async () => {
       response.end('<!doctype html><title>Bad gateway</title>the deploy is broken');
       return;
     }
-    response.writeHead(200, {
-      'Content-Type': file.endsWith('.js') ? 'text/javascript' : 'text/html',
-      // The worker lies in the application folder and serves the whole domain.
-      ...(file === 'sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
-    });
-    response.end(readFileSync(resolve(DIST, file)));
+    const serve = () => {
+      response.writeHead(200, {
+        'Content-Type': file.endsWith('.js') ? 'text/javascript' : 'text/html',
+        // The worker lies in the application folder and serves the whole domain.
+        ...(file === 'sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
+      });
+      response.end(file === 'index.html'
+        ? `${readFileSync(resolve(DIST, file), 'utf8')}<!--build:${build}-->`
+        : readFileSync(resolve(DIST, file)));
+    };
+    if (hanging && file === 'index.html') {
+      held.push(() => { if (!response.destroyed) serve(); });
+      return;
+    }
+    serve();
   });
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
   const address = server.address();
@@ -66,10 +87,20 @@ test.beforeAll(async () => {
 // The failing-host test leaves the switch on; every test starts with a healthy host.
 test.beforeEach(() => {
   failing = false;
+  hanging = false;
+  build = 'one';
+});
+
+test.afterEach(() => {
+  hanging = false;
+  releaseHeld();
 });
 
 test.afterAll(async () => {
   failing = false;
+  hanging = false;
+  releaseHeld();
+  server.closeAllConnections();
   await new Promise<void>((closed) => server.close(() => closed()));
 });
 
@@ -136,6 +167,51 @@ test('a failing host does not replace the stored page', async ({ page }) => {
   await page.goto(base);
 
   await waitForScene(page);
+});
+
+/**
+ * A connection that is up and leads nowhere — a school Wi-Fi without internet, a captive
+ * portal — neither answers nor fails, and a browser may wait on it for minutes. The stored
+ * page must open anyway, within the worker's patience, and the request that is still
+ * pending must refresh the copy once it completes.
+ */
+test('a host that does not answer opens the stored page, and the late answer refreshes it', async ({ page }) => {
+  await visitAndStore(page);
+  const storedBuild = () => page.evaluate(async () => {
+    const stored = await (await caches.open('stereometry-shell-v1')).match(`${location.origin}/stereometry/`);
+    const text = stored ? await stored.text() : '';
+    return /<!--build:(\w+)-->/.exec(text)?.[1] ?? null;
+  });
+  expect(await storedBuild()).toBe('one');
+
+  hanging = true;
+  build = 'two';
+  const started = Date.now();
+  await page.goto(`${base}${APP_PATH}`, { waitUntil: 'domcontentloaded' });
+  // The patience is three seconds; the rest is the page loading, with a wide margin for a slow machine.
+  expect(Date.now() - started).toBeLessThan(15_000);
+  await waitForScene(page);
+  // What opened is the old copy: the host has still not answered.
+  expect(await storedBuild()).toBe('one');
+
+  // The host recovers: the request that was left running completes and refreshes the store
+  // for the next open.
+  releaseHeld();
+  await expect.poll(storedBuild).toBe('two');
+});
+
+/**
+ * The same, from the bare domain a teacher types: the root answers with its redirect at once,
+ * and the application page the redirect leads to is what hangs.
+ */
+test('a host that does not answer the bare domain still opens the platform at its own address', async ({ page }) => {
+  await visitAndStore(page);
+
+  hanging = true;
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+
+  await waitForScene(page);
+  expect(new URL(page.url()).pathname).toBe(APP_PATH);
 });
 
 /**

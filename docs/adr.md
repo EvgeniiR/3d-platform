@@ -522,6 +522,32 @@ Device work moves into an account only by an explicit copy with a new document i
 the original intact. Silent adoption on sign-in could assign one person's work to another
 person who later uses the same device.
 
+## D-098. The application opens with the last known account state
+
+The device remembers the outcome of the last authoritative answer about the session: the
+signed-in user, or "signed out". The next start opens at once with that outcome, so a
+teacher who last worked in their account opens the account's library (its durable cache on
+this device) even when `GET /api/auth/me` cannot be answered; the request, started at
+module start, then confirms or corrects the state. The same user changes nothing on
+screen, `401` or a lost session moves to the device namespace, another or newly signed-in
+user switches namespace (D-077: nothing is deleted or revealed), and a network failure
+keeps what was remembered. The first visit on a device has no record and waits for the
+answer, as before; so does the return from a sign-in redirect, which must not open the
+device library first and remount a moment later.
+
+The rejected alternative treats "no answer" as "signed out", which is what the client did.
+It made the account's own library, sitting in IndexedDB on the same disk, invisible
+exactly when the network was gone, which contradicts D-022: the network may delay exchange
+but must not delay or hide the teacher's work. Waiting for the answer on every start was
+rejected for the same reason on a network that hangs.
+
+The accepted cost is that the account library is shown before the session is confirmed.
+On a shared computer, a teacher who closes the browser without signing out leaves the
+account open, as with a live session cookie today — and, while the device cannot reach the
+server, even after that session has expired. The record holds no secret, and every request
+to the server is still authorized by the cookie alone. The decision logic lives in
+`src/auth/rememberedAuth.ts`.
+
 ## D-078. A conflict preserves both versions
 
 When a document changed independently on two devices, neither branch is chosen for the
@@ -812,13 +838,22 @@ scoped to its own folder would still leave the teacher at an error page at the a
 they actually type. Only an answer that arrived whole replaces the stored copy, so a
 deploy in progress does not overwrite the page that still works.
 
+A network that neither answers nor fails counts as no network. The worker waits three
+seconds for the page and, when a stored copy exists, serves that copy instead; the request
+is not abandoned, and if it completes it refreshes the store for the next open. Without a
+stored copy it keeps waiting, as the browser would. A school Wi-Fi without internet or a
+captive portal leaves a request hanging for as long as the browser's own timeout, which
+can be minutes, and a page that can open offline must not be held hostage by a network
+that gives it no answer to act on.
+
 The rejected alternative is cache first — serve the stored page and revalidate behind it.
-It paints sooner, but it shows a lesson on yesterday's build for one visit, and a class
-watching a projector is the wrong place to learn that. The accepted cost is the widened
-scope: `Service-Worker-Allowed` has to survive every rewrite of the host configuration,
-and a page stored before an outage can be one deploy old. This is what makes D-028's
-promise true for a teacher who reaches the platform over the web rather than from a
-file on disk (D-022, D-028).
+It paints sooner, but it shows a lesson on yesterday's build for one visit even on a good
+network, and a class watching a projector is the wrong place to learn that. The accepted
+costs are the widened scope — `Service-Worker-Allowed` has to survive every rewrite of the
+host configuration — and a stored page that can be one deploy old: after an outage, and on
+a very slow network, where the teacher may get the previous build for one visit. This is
+what makes D-028's promise true for a teacher who reaches the platform over the web rather
+than from a file on disk (D-022, D-028).
 
 ## D-029. Authentication offers a password and external providers
 
