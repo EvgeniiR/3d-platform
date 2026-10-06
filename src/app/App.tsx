@@ -40,13 +40,12 @@ import { bodyClickToPointDef, bodyDefChart, bodyNetToPointDef, isBodySurfaceDef 
 import { measuresOfSolid } from '../model/solidMeasures';
 import { segmentLength } from '../model/measures';
 import { resolveCircles } from '../model/circles';
-import { resolveSections, type SectionGeometry } from '../model/sections';
+import { resolveSections } from '../model/sections';
 import { polyhedronEdges, resolvePolyhedra } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { pointsProgress } from './polyhedronConstructions';
-import { sectionOfTaskField, sectionOwnSides } from './sectionConstructions';
-import { planeFieldCues } from './planeFieldCues';
-import { readPlaneRef } from '../model/planeRef';
+import { sectionOwnSides } from './sectionConstructions';
+import { sectionCue, statementFocus } from './statementFocus';
 import { circlePointFrame } from '../model/onCircle';
 import { collectCrossings } from '../model/crossings';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../model/onFace';
@@ -75,7 +74,7 @@ import { planeNamingSources } from '../tasks/planeNaming';
 import { getMethodOptions } from '../solve/methods';
 import { stepPlaneLabel } from '../solve/stepViews';
 import { reconcileProgress } from '../solve/steps';
-import { FIGURE_TARGET, getTaskSpec, isSectionTask, slotFilled, slotIds, slotPlaneRef, slotTakes, targetTakes, type Cue, type SolutionStep, type StepView } from '../solve/types';
+import { FIGURE_TARGET, getTaskSpec, isSectionTask, slotFilled, slotIds, slotTakes, targetTakes, type Cue, type SolutionStep, type StepView } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { OpeningGate } from '../ui/OpeningGate';
 import { PanelResizeHandle, usePanelWidth } from '../ui/PanelResizeHandle';
@@ -269,29 +268,6 @@ function parseBaseKey(value: string): ProjectionBase | null {
   if (value.startsWith('ba:')) return { kind: 'body-axis', id: value.slice(3) };
   if (value.startsWith('bs:')) return { kind: 'body-side', id: value.slice(3) };
   return null;
-}
-
-/**
- * The highlight that points at one section, whatever shape it turned out to be.
- *
- * A polygon is outlined and filled; a circular cut of a round solid is a circle cue, which
- * the drawings already know how to draw for a solution step. One function, so the catalogue
- * row and a statement reference cannot light two different shapes for one object.
- */
-function sectionCue(geometry: SectionGeometry | null | undefined): Cue[] {
-  if (!geometry) return [];
-  if (geometry.kind === 'circle') {
-    return [{
-      kind: 'circle',
-      center: geometry.center,
-      normal: geometry.normal,
-      radiusSq: geometry.radiusSq,
-      color: 'focus',
-    }];
-  }
-  return geometry.polygon.length >= 3
-    ? [{ kind: 'polygon', points: geometry.polygon, color: 'focus', filled: true }]
-    : [];
 }
 
 /** The same exact body converted to the numeric geometry used for net layout. */
@@ -2426,104 +2402,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [solution]);
 
-  const statementReferenceResolved = useMemo(
-    () =>
-      statementReference
-        ? resolveStatementReference(state, statementReference, geometry.faces.map((face) => face.ids))
-        : null,
-    [geometry.faces, state, statementReference],
+  const { resolved: statementReferenceResolved, cues: statementCues, flat: statementFlatFocus } = useMemo(
+    () => statementFocus(state, statementReference, geometry, polyhedra, sections, hidden),
+    [state, statementReference, geometry, polyhedra, sections, hidden],
   );
-
-  /** A tap or hover on a variable shows the same object directly on the figure. */
-  const statementCues = useMemo<Cue[]>(() => {
-    if (!statementReferenceResolved?.valid || !statementReference) return [];
-    const bodyId = statementReference.kind === 'body'
-      ? statementReference.bodyId
-      : statementReference.kind === 'taskField'
-        ? slotIds(state.slots[statementReference.key]).find((value) => state.scene.bodies.some((body) => body.id === value))
-        : undefined;
-    if (bodyId) return [{ kind: 'body', id: bodyId, color: 'focus' }];
-    /*
-     * A plane field names a plane, and the drawing may already hold the cut it makes.
-     *
-     * Then *that* is what the reference points at. The three points fix the plane, but the
-     * triangle on them is not the section: hovering «плоскостью MNK» over a five-sided cut
-     * used to light a filled triangle inside it — a shape the figure does not have. The
-     * object is recognised, never stored twice (D-061), by `sectionOfTaskField`, and the
-     * polygon comes from the same `resolveSections` all three drawings read.
-     *
-     * A section taken off the drawing stays off it. Hiding one is the teacher's «постройте
-     * сами» (D-055 and `visibility.ts`), and a highlight that flashed the answer when a
-     * reference is tapped at the board would undo exactly that; the three points keep their
-     * ordinary treatment instead.
-     */
-    if (statementReference.kind === 'taskField') {
-      const named = sectionOfTaskField(state.scene, state.taskKind, state.slots, statementReference.key);
-      const shown = named && !hidden.sections.has(named.id)
-        ? sections.find((candidate) => candidate.id === named.id)?.geometry
-        : undefined;
-      const cue = sectionCue(shown);
-      if (cue.length > 0) return cue;
-      // A plane given by parallelism has no triangle to light: its through points, its
-      // direction lines and the plane it is parallel to, each as what it is.
-      const held = slotPlaneRef(state.slots[statementReference.key]);
-      if (held?.form !== undefined) {
-        return planeFieldCues(held, (id) => geometry.points.find((point) => point.id === id)?.position);
-      }
-    }
-    const positions = statementReferenceResolved.pointIds
-      .map((id) => geometry.points.find((point) => point.id === id)?.position)
-      .filter((position): position is V3 => position !== undefined);
-    if (positions.length === 1 && (statementReference.kind === 'point' || statementReference.kind === 'taskField')) {
-      return [{ kind: 'point', at: positions[0], color: 'focus' }];
-    }
-    if (positions.length === 2 && (statementReference.kind === 'line' || statementReference.kind === 'taskField')) {
-      return [{ kind: 'segment', from: positions[0], to: positions[1], color: 'focus' }];
-    }
-    if (positions.length >= 3 && (statementReference.kind === 'face' || statementReference.kind === 'taskField')) {
-      return [{ kind: 'polygon', points: positions, color: 'focus', filled: true }];
-    }
-    if (statementReference.kind === 'figure' || statementReference.kind === 'parameter') {
-      return geometry.faces.map((face) => ({
-        kind: 'polygon' as const,
-        points: face.positions,
-        color: 'focus' as const,
-      }));
-    }
-    return [];
-  }, [geometry.faces, geometry.points, hidden, sections, state.scene, state.taskKind, state.slots, statementReference, statementReferenceResolved]);
-
-  const statementFlatFocus = useMemo(() => {
-    if (!statementReferenceResolved?.valid || !statementReference) {
-      return { pointIds: [] as string[], lineIds: undefined, faceIds: undefined, bodyId: null, figure: false };
-    }
-    const pointIds = statementReferenceResolved.pointIds;
-    const bodyId = statementReference.kind === 'body'
-      ? statementReference.bodyId
-      : statementReference.kind === 'taskField'
-        ? slotIds(state.slots[statementReference.key]).find((value) => state.scene.bodies.some((body) => body.id === value)) ?? null
-        : null;
-    const held = statementReference.kind === 'taskField' ? slotPlaneRef(state.slots[statementReference.key]) : null;
-    const heldDef = held?.form !== undefined ? readPlaneRef(held) : null;
-    const lineIds = statementReference.kind === 'line'
-      ? [statementReference.a, statementReference.b]
-      : heldDef && typeof heldDef !== 'string'
-        // A plane given by parallelism lights its points; the one line it names, when it names one.
-        ? heldDef.form === 'parallel-line' ? [...heldDef.line] : undefined
-        : statementReference.kind === 'taskField' && pointIds.length === 2 ? pointIds : undefined;
-    const explicitFaceIds = statementReference.kind === 'face' ? statementReference.refs : undefined;
-    const taskFaceIds = statementReference.kind === 'taskField' && pointIds.length >= 3
-      && geometry.faces.some((face) => [...face.ids].sort().join('|') === [...pointIds].sort().join('|'))
-      ? pointIds
-      : undefined;
-    return {
-      pointIds,
-      lineIds,
-      faceIds: explicitFaceIds ?? taskFaceIds,
-      bodyId,
-      figure: statementReference.kind === 'figure' || statementReference.kind === 'parameter',
-    };
-  }, [geometry.faces, state.scene.bodies, state.slots, statementReference, statementReferenceResolved]);
 
   /**
    * The object under the cursor in the list — on the drawing.

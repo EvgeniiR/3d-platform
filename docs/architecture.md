@@ -2949,7 +2949,12 @@ gets an editable scene template of the chosen kind; there is no separate automat
 A reference's label is rebuilt from the current model every time, so renaming or changing a
 parameter never requires rewriting the statement. A deleted reference remains a visible
 error for replacement or deletion, but does not block computation. Hover and focus highlight
-the same semantic object across every visible drawing. Converting to plain text replaces
+the same semantic object across every visible drawing. `app/statementFocus.ts` classifies
+the reference once for spatial/projection cues and net focus: a body target uses the
+figure's or constructed polyhedron's hull faces, a round body uses its surface, and a
+tetrahedron field uses the hull of its four points. Naming order never defines a body
+surface. Plane fields use an existing visible section when available, otherwise their
+defining objects; a hidden section is not revealed by focus. Converting to plain text replaces
 tokens with their current labels and is undone in one history step.
 
 A line is named by the object, never by the click that reached it. The hit test answers the

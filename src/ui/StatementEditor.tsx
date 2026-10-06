@@ -719,6 +719,13 @@ function SceneStatementEditor({
     return { id: pendingRemoveId, part, slot };
   })();
 
+  // Token markup is inserted as HTML, so pointer and keyboard events both delegate here.
+  const referenceAt = (target: EventTarget | null): StatementReference | null => {
+    const id = target instanceof Element ? target.closest<HTMLElement>('[data-reference-id]')?.dataset.referenceId : undefined;
+    const part = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === id);
+    return part?.kind === 'reference' ? part.reference : null;
+  };
+
   return (
     <div className="statement-editor">
       {pendingRemove?.part ? (
@@ -744,15 +751,15 @@ function SceneStatementEditor({
         aria-multiline="true"
         aria-label={tr("Условие, связанное с фигурой")}
         data-placeholder={tr("Введите условие задачи")}
-        onFocus={rememberCaret}
-        onMouseUp={rememberCaret}
-        onMouseOver={(event) => {
-          const id = (event.target as Element).closest<HTMLElement>('[data-reference-id]')?.dataset.referenceId;
-          const part = parts.find((candidate) => candidate.kind === 'reference' && candidate.id === id);
-          if (part?.kind === 'reference') onReferenceFocus(part.reference);
+        onFocus={(event) => {
+          rememberCaret();
+          onReferenceFocus(referenceAt(event.target));
         }}
+        onBlur={(event) => onReferenceFocus(referenceAt(event.relatedTarget))}
+        onMouseUp={rememberCaret}
+        onMouseOver={(event) => onReferenceFocus(referenceAt(event.target))}
         onMouseOut={(event) => {
-          if ((event.relatedTarget as Element | null)?.closest?.('[data-reference-id]')) return;
+          if (referenceAt(event.relatedTarget)) return;
           onReferenceFocus(null);
         }}
         onClick={(event) => {
