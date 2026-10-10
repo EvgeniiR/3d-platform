@@ -38,6 +38,15 @@ describe('angles', () => {
     expect(tex).toContain('\\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)');
   });
 
+  it('parallel lines end the cosine step with the conclusion φ = 0°, not with cos φ = 1', () => {
+    const result = solve('angle-lines', { slots: { l1: [A1, B1], l2: [A, B] }, method: 'coordinate' });
+    if (!result.ok) throw new Error(result.error);
+    const step = result.solution.steps.find((s) => s.id === 'cos-angle')!;
+    expect(step.lines.at(-1)).toBe('\\varphi = \\arccos 1 = 0^\\circ');
+    expect(step.note).toContain('параллельны или совпадают');
+    expect(result.solution.answerTex).toBe('\\varphi = 0^\\circ');
+  });
+
   it('the angle between the cube edges AB₁ and BC₁ is 60°', () => {
     // AB₁ = (4;0;4), BC₁ = (0;4;4) → cos φ = 16/(4√2·4√2) = 1/2
     expect(answer('angle-lines', { l1: [A, B1], l2: [B, C1] })).toBe('\\varphi = 60^\\circ');

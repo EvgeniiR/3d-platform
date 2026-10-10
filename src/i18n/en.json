@@ -2596,6 +2596,7 @@
   "Скалярное произведение в координатах — сумма произведений одноимённых координат. ": "In coordinates, the dot product is the sum of the products of corresponding coordinates. ",
   "Оно же равно произведению длин на косинус угла, поэтому и даёт числитель формулы косинуса.": "It also equals the product of the magnitudes and the cosine of the angle, giving the numerator of the cosine formula.",
   " Здесь оно равно нулю — значит, прямые перпендикулярны.": " Here it is zero, so the lines are perpendicular.",
+  "Косинус равен 1, значит, направляющие векторы сонаправлены или противоположны, то есть коллинеарны: прямые параллельны или совпадают. Угол между такими прямыми по определению равен 0°. ": "The cosine equals 1, so the direction vectors point the same way or opposite ways, that is, they are collinear: the lines are parallel or coincide. By definition the angle between such lines is 0°. ",
   "Длины векторов": "Vector magnitudes",
   "Длина вектора — корень из суммы квадратов его координат: это теорема Пифагора, применённая дважды. ": "A vector's magnitude is the square root of the sum of its squared coordinates, by applying the Pythagorean theorem twice. ",
   "Обе длины понадобятся в знаменателе формулы косинуса.": "Both magnitudes are needed in the denominator of the cosine formula.",

@@ -898,6 +898,7 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
       ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthB.value, 'factor')}`
       : denominator.tex;
 
+  const collinear = cos.exact !== null && radIsOne(cos.exact);
   const chosen = nonObtuseDirection(a, b);
   const translated = vAdd(a1.position, chosen.direction);
   const transferredName = chosen.reversed
@@ -911,9 +912,13 @@ function solveAngleLines(input: SolveInput): SolveOutcome {
         a1,
         a2,
       )}\\right| \\cdot \\left|${vectorTex(b1, b2)}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
+      ...(collinear ? ['\\varphi = \\arccos 1 = 0^\\circ'] : []),
     ],
     note:
       tr("Модуль в числителе нужен потому, что угол между прямыми не превышает 90°. ") +
+      (collinear
+        ? tr("Косинус равен 1, значит, направляющие векторы сонаправлены или противоположны, то есть коллинеарны: прямые параллельны или совпадают. Угол между такими прямыми по определению равен 0°. ")
+        : '') +
       (chosen.reversed
         ? tr("Скалярное произведение отрицательно: берём противоположный вектор {{0}} той же прямой и той же длины. Его переносим к началу первого, чтобы отметить угол φ, не превышающий 90°.", [transferredName])
         : tr("Вектор {{0}} переносим к началу первого. Его направление сохраняется, а исходная прямая показана пунктиром.", [transferredName])),
