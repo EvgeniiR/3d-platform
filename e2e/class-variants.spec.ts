@@ -1,38 +1,26 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { waitForScene, waitForStoredWork } from './helpers';
+import { openTaskbookPreview, openTaskbookTask, waitForScene, waitForStoredWork } from './helpers';
 
 /**
- * «Variants for the class»: from the button in the task panel to the sheets the printer gets.
+ * «Варианты задачи» (problem variants): from the button in the task panel to the sheets the printer gets.
  *
  * The engine decides which tasks have variants and has its own tests; this spec follows one task whose
- * variants are known to cover a whole class (a regular pyramid with two lengths) through the dialog, and
- * checks the print layout by emulating the printer's media rather than by opening the browser's dialog.
+ * variants are plentiful (a regular pyramid with two lengths) through the dialog, one task that falls short
+ * of thirty variants, and checks the print layout by emulating the printer's media rather than by opening
+ * the browser's dialog.
  */
 
 const PYRAMID = 'Правильная четырёхугольная пирамида: объём';
+const SHORT_OF_THIRTY = 'Куб: расстояние от A до плоскости BDC₁';
 const CUBE_ANGLE = 'Куб: угол между AC₁ и BD';
 
-async function openFromTaskbook(page: Page, title: string) {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Все задачи' }).click();
-  await dialog.locator('.library-item', { hasText: title }).first().click();
-  const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
-  await expect(preview).toContainText(title);
-  return { dialog, preview };
-}
-
-async function openTask(page: Page, title: string) {
-  const { dialog, preview } = await openFromTaskbook(page, title);
-  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
-  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
-  await expect(dialog).not.toBeVisible();
-}
-
-const variantsButton = (page: Page) => page.getByRole('button', { name: 'Варианты для класса', exact: true });
+const variantsButton = (page: Page) => page.getByRole('button', { name: 'Варианты задачи', exact: true });
+const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Варианты задачи', exact: true });
+const countField = (page: Page) => dialogOf(page).getByLabel('Вариантов', { exact: true });
+const printedCards = (page: Page) => page.locator('.print-root .class-card');
+const printedNumbers = (page: Page) => printedCards(page).evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute('data-variant'))));
+const statements = (page: Page) => dialogOf(page).locator('.class-variant .class-card__statement').allTextContents();
 
 test.beforeEach(async ({ page }) => {
   // The browser's print dialog is not under test (and a headless one has no window): count the calls instead.
@@ -44,24 +32,29 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('a teacher gets a card for each student and prints only the cards and the answer key', async ({ page }) => {
-  await openTask(page, PYRAMID);
+async function openDialog(page: Page) {
+  await variantsButton(page).click();
+  return dialogOf(page);
+}
+
+test('a teacher asks for variants and prints a card for each, then the answer key', async ({ page }) => {
+  await openTaskbookTask(page, PYRAMID);
   await expect(variantsButton(page)).toBeVisible();
   const box = await variantsButton(page).boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
 
-  await variantsButton(page).click();
-  const dialog = page.getByRole('dialog', { name: 'Варианты для класса', exact: true });
-  await expect(dialog.getByText('Найдено вариантов: 30. Каждому ученику достанется свой.')).toBeVisible();
+  const dialog = await openDialog(page);
+  await expect(countField(page)).toHaveValue('4');
+  await expect(dialog.getByText('Подобрано вариантов: 4.')).toBeVisible();
   await expect(dialog.getByRole('progressbar')).toHaveCount(0);
+  // Nothing in the dialog speaks of a class or of students, and there is no choice of how many cards.
+  await expect(dialog).not.toContainText(/класс|ученик|парт/i);
+  await expect(dialog.getByRole('button', { name: 'Карточек' })).toHaveCount(0);
 
-  // Thirty seats, thirty different variants in the order the search accepted them.
-  const cards = page.locator('.print-root .class-card');
-  await expect(cards).toHaveCount(30);
-  const numbers = await cards.evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute('data-variant'))));
-  expect(numbers).toEqual(Array.from({ length: 30 }, (_, seat) => seat + 1));
-  // The preview in the dialog holds the same cards.
-  await expect(dialog.locator('.class-variants__preview .class-card')).toHaveCount(30);
+  const cards = printedCards(page);
+  await expect(cards).toHaveCount(4);
+  expect(await printedNumbers(page)).toEqual([1, 2, 3, 4]);
+  await expect(dialog.locator('.class-variants__preview .class-card')).toHaveCount(4);
   await expect(dialog.locator('.class-card').first()).toContainText('Вариант 1');
   await expect(dialog.locator('.class-card__figure').first()).toBeVisible();
   const print = dialog.getByRole('button', { name: 'Печать', exact: true });
@@ -71,14 +64,14 @@ test('a teacher gets a card for each student and prints only the cards and the a
   // The sheets are not on the screen, whatever the dialog shows.
   await expect(page.locator('.print-root')).toBeHidden();
 
-  // A smaller class asks for a new search and fewer cards.
-  await dialog.getByLabel('Учеников в классе', { exact: true }).fill('12');
+  // Another number asks for a new search and as many cards.
+  await countField(page).fill('12');
   await expect(cards).toHaveCount(12);
-  await dialog.getByLabel('Учеников в классе', { exact: true }).fill('30');
-  await expect(cards).toHaveCount(30);
+  await countField(page).fill('4');
+  await expect(cards).toHaveCount(4);
 
   await dialog.getByRole('button', { name: '4 карточки', exact: true }).click();
-  await expect(page.locator('.print-root .class-sheet--4')).toHaveCount(8);
+  await expect(page.locator('.print-root .class-sheet--4')).toHaveCount(1);
 
   // On paper: the application is gone, the cards and the answer key remain.
   await page.emulateMedia({ media: 'print' });
@@ -88,24 +81,23 @@ test('a teacher gets a card for each student and prints only the cards and the a
   await expect(cards.first()).toBeVisible();
   await expect(cards.last()).toBeVisible();
   await expect(page.locator('.print-root .class-answers')).toBeVisible();
-  await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(30);
+  await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(4);
   await expect(page.locator('.print-root .class-answers .formula').first()).toBeVisible();
   await page.emulateMedia({ media: 'screen' });
   await expect(dialog).toBeVisible();
 });
 
 test('closing the dialog takes the sheets off the page', async ({ page }) => {
-  await openTask(page, PYRAMID);
-  await variantsButton(page).click();
-  const dialog = page.getByRole('dialog', { name: 'Варианты для класса', exact: true });
-  await expect(page.locator('.print-root .class-card')).toHaveCount(30);
+  await openTaskbookTask(page, PYRAMID);
+  const dialog = await openDialog(page);
+  await expect(printedCards(page)).toHaveCount(4);
   await dialog.locator('.class-variants__footer').getByRole('button', { name: 'Закрыть', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('.print-root')).toHaveCount(0);
 });
 
 test('the button is offered for a task with variants and not in presentation mode', async ({ page }) => {
-  await openTask(page, PYRAMID);
+  await openTaskbookTask(page, PYRAMID);
   await expect(variantsButton(page)).toBeVisible();
   await page.getByRole('button', { name: 'Решить', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Показать ответ', exact: true })).toBeVisible();
@@ -117,30 +109,22 @@ test('the button is offered for a task with variants and not in presentation mod
 });
 
 test('a task whose answer does not depend on the size has no button', async ({ page }) => {
-  await openTask(page, CUBE_ANGLE);
+  await openTaskbookTask(page, CUBE_ANGLE);
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE_ANGLE);
   await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeVisible();
   await expect(variantsButton(page)).toHaveCount(0);
 });
 
 test('the task book no longer offers other numbers', async ({ page }) => {
-  const { preview } = await openFromTaskbook(page, PYRAMID);
+  const { preview } = await openTaskbookPreview(page, PYRAMID);
   await expect(preview.getByRole('button', { name: 'Открыть задачу', exact: true })).toBeVisible();
   await expect(preview.getByText('Другие числа')).toHaveCount(0);
 });
 
-const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Варианты для класса', exact: true });
-const statements = (page: Page) => dialogOf(page).locator('.class-variant .class-card__statement').allTextContents();
-
-async function openDialog(page: Page) {
-  await variantsButton(page).click();
-  return dialogOf(page);
-}
-
 test('a printed set is stored with the task: after a reload the dialog shows the same variants without searching', async ({ page }) => {
-  await openTask(page, PYRAMID);
+  await openTaskbookTask(page, PYRAMID);
   const dialog = await openDialog(page);
-  await expect(dialog.locator('.class-variant')).toHaveCount(30);
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
   const before = await statements(page);
   await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
   expect(await page.evaluate(() => Reflect.get(window, '__prints'))).toBe(1);
@@ -152,18 +136,20 @@ test('a printed set is stored with the task: after a reload the dialog shows the
   await page.waitForSelector('.viewport canvas');
   await expect(variantsButton(page)).toBeVisible();
   const reopened = await openDialog(page);
-  await expect(reopened.locator('.class-variant')).toHaveCount(30);
+  await expect(reopened.locator('.class-variant')).toHaveCount(4);
   // A stored set is checked, not searched for: the search's progress bar never appears.
   expect(await reopened.getByRole('progressbar').count()).toBe(0);
   expect(await statements(page)).toEqual(before);
-  await expect(page.locator('.print-root .class-card')).toHaveCount(30);
+  await expect(printedCards(page)).toHaveCount(4);
   await expect(reopened.getByRole('button', { name: 'Печать', exact: true })).toBeEnabled();
+  // The one way to search again is a stale set's: a set of the task as it is has no such button.
+  await expect(reopened.getByRole('button', { name: /Подобрать/ })).toHaveCount(0);
 });
 
 test('replacing a variant is an edit of the document: the undo on the board brings the variant back', async ({ page }) => {
-  await openTask(page, PYRAMID);
+  await openTaskbookTask(page, PYRAMID);
   let dialog = await openDialog(page);
-  await expect(dialog.locator('.class-variant')).toHaveCount(30);
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
   // Printing stores the set; the replacement after it is the step the undo takes back.
   await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
   const before = await statements(page);
@@ -171,18 +157,21 @@ test('replacing a variant is an edit of the document: the undo on the board brin
   await expect.poll(async () => (await statements(page))[1]).not.toBe(before[1]);
   const replaced = await statements(page);
   expect(replaced.filter((_, at) => at !== 1)).toEqual(before.filter((_, at) => at !== 1));
+  await expect(countField(page)).toHaveValue('4');
   await dialog.locator('.class-variants__footer').getByRole('button', { name: 'Закрыть', exact: true }).click();
 
   await page.getByLabel('История изменений').getByRole('button', { name: 'Отменить' }).click();
   dialog = await openDialog(page);
-  await expect(dialog.locator('.class-variant')).toHaveCount(30);
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
   expect(await statements(page)).toEqual(before);
 });
 
-test('a teacher adds a variant of their own; numbers already in the set are refused', async ({ page }) => {
-  await openTask(page, PYRAMID);
+test('a teacher adds a variant of their own: the number follows the list, and the variant is printed and in the key', async ({ page }) => {
+  await openTaskbookTask(page, PYRAMID);
   const dialog = await openDialog(page);
+  await countField(page).fill('30');
   await expect(dialog.locator('.class-variant')).toHaveCount(30);
+  await expect(dialog.getByText('Подобрано вариантов: 30.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Добавить свой вариант', exact: true }).click();
   const form = dialog.getByRole('form', { name: 'Свой вариант' });
   const fields = form.getByRole('textbox');
@@ -195,37 +184,117 @@ test('a teacher adds a variant of their own; numbers already in the set are refu
   await expect(form).toContainText('Вариант с такими размерами уже есть');
   await expect(dialog.locator('.class-variant')).toHaveCount(30);
 
-  // Seven times the original numbers: far outside what the search tries, so it is added with a warning.
+  // Seven times the original numbers: far outside what the search tries, so it is added with warnings.
   for (let index = 0; index < count; index += 1) {
     await fields.nth(index).fill(String(Number(await fields.nth(index).inputValue()) * 7));
   }
   await form.getByRole('button', { name: 'Проверить и добавить', exact: true }).click();
+  const added = dialog.locator('.class-variant').nth(30);
   await expect(dialog.locator('.class-variant')).toHaveCount(31);
-  await expect(dialog.locator('.class-variant').last()).toContainText('свой');
-  await expect(dialog).toContainText('Свой вариант добавлен. Обратите внимание:');
+  await expect(added).toContainText('свой');
+
+  // The number in the field follows the list, so the 31st variant is not a spare one.
+  await expect(countField(page)).toHaveValue('31');
+  await expect(printedCards(page)).toHaveCount(31);
+  expect((await printedNumbers(page)).at(-1)).toBe(31);
+  await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(31);
   await expect(dialog.getByRole('button', { name: 'Печать', exact: true })).toBeEnabled();
+
+  // The remarks stand on the variant's card and name the numbers; the top of the dialog only says where to look.
+  const cautions = added.locator('.class-variant__cautions');
+  await expect(cautions).toContainText('Замечания к варианту 31');
+  await expect(cautions).toContainText('в исходной задаче');
+  await expect(added).toBeFocused();
+  const status = dialog.getByRole('button', { name: 'Вариант 31 добавлен — есть замечания', exact: true });
+  await expect(status).toBeVisible();
+  await expect(dialog).not.toContainText('Размеры выходят за пределы');
+  await dialog.locator('.class-variant').first().focus();
+  await status.click();
+  await expect(added).toBeFocused();
+  await expect(added).toBeInViewport();
 });
 
-test('«Только ответы» prints the answer key alone, and one card per variant prints each variant once', async ({ page }) => {
-  await openTask(page, PYRAMID);
+test('prints only the answer key, or only the cards, with one card for each variant', async ({ page }) => {
+  await openTaskbookTask(page, PYRAMID);
   const dialog = await openDialog(page);
-  await expect(dialog.locator('.class-variant')).toHaveCount(30);
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
   await dialog.getByRole('button', { name: 'Только ответы', exact: true }).click();
-  await expect(page.locator('.print-root .class-card')).toHaveCount(0);
+  await expect(printedCards(page)).toHaveCount(0);
 
   await page.emulateMedia({ media: 'print' });
   await expect(page.locator('.print-root')).toBeVisible();
   await expect(page.locator('.print-root .class-answers')).toBeVisible();
-  await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(30);
-  await expect(page.locator('.print-root .class-card')).toHaveCount(0);
+  await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(4);
+  await expect(printedCards(page)).toHaveCount(0);
   await expect(page.locator('.app')).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
 
+  await dialog.getByRole('button', { name: 'Только карточки', exact: true }).click();
+  await expect(page.locator('.print-root .class-answers')).toHaveCount(0);
+  await expect(printedCards(page)).toHaveCount(4);
   await dialog.getByRole('button', { name: 'Карточки и ответы', exact: true }).click();
-  await dialog.getByRole('button', { name: 'По одной на вариант', exact: true }).click();
   await dialog.getByRole('button', { name: '4 карточки', exact: true }).click();
-  await dialog.getByLabel('Учеников в классе', { exact: true }).fill('12');
-  await expect(page.locator('.print-root .class-card')).toHaveCount(30);
-  await expect(page.locator('.print-root .class-sheet--4')).toHaveCount(8);
+  await countField(page).fill('12');
+  await expect(printedCards(page)).toHaveCount(12);
+  await expect(page.locator('.print-root .class-sheet--4')).toHaveCount(3);
   await expect(dialog.getByRole('button', { name: /Добрать до/ })).toHaveCount(0);
+});
+
+test('when fewer variants exist than asked for, the gap is filled by repeating the found ones, with their own numbers', async ({ page }) => {
+  await openTaskbookTask(page, SHORT_OF_THIRTY);
+  const dialog = await openDialog(page);
+  await countField(page).fill('30');
+  const outcome = dialog.getByText(/Равноценных вариантов нашлось \d+ из 30\./);
+  await expect(outcome).toBeVisible();
+  const found = Number(/нашлось (\d+) из 30/.exec(await outcome.innerText())![1]);
+  expect(found).toBeGreaterThanOrEqual(2);
+  expect(found).toBeLessThan(30);
+  await expect(dialog.locator('.class-variant')).toHaveCount(found);
+  // One row of actions under the outcome, and nothing else to fill the gap with.
+  const row = dialog.locator('.class-variants__toolbar').getByRole('button');
+  await expect(row).toHaveText([`Повторить найденные (ещё ${30 - found})`, 'Добавить свой вариант']);
+  for (const name of await row.allInnerTexts()) expect(name).not.toBe('');
+  expect((await row.first().boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+  await expect(printedCards(page)).toHaveCount(found);
+
+  await row.first().click();
+  await expect(printedCards(page)).toHaveCount(30);
+  expect(await printedNumbers(page)).toEqual(Array.from({ length: 30 }, (_, card) => (card % found) + 1));
+  await expect(dialog).toContainText(`Повторяющихся карточек: ${30 - found}.`);
+  // The key keeps one row for each variant, so a repeated card finds its answer there by its number.
+  await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(found);
+
+  // An own variant takes one of the places: the number stays, one repeat less.
+  await dialog.getByRole('button', { name: 'Добавить свой вариант', exact: true }).click();
+  const form = dialog.getByRole('form', { name: 'Свой вариант' });
+  const fields = form.getByRole('textbox');
+  for (let index = 0; index < await fields.count(); index += 1) {
+    await fields.nth(index).fill(String(Number(await fields.nth(index).inputValue()) + 0.5));
+  }
+  await form.getByRole('button', { name: 'Проверить и добавить', exact: true }).click();
+  await expect(dialog.locator('.class-variant')).toHaveCount(found + 1);
+  await expect(countField(page)).toHaveValue('30');
+  await expect(printedCards(page)).toHaveCount(30);
+  await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(found + 1);
+});
+
+test('a stored set raises the number by continuing the search and lowers it by taking the last variants out', async ({ page }) => {
+  await openTaskbookTask(page, PYRAMID);
+  const dialog = await openDialog(page);
+  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
+  const first = await statements(page);
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
+
+  await countField(page).fill('7');
+  await expect(dialog.locator('.class-variant')).toHaveCount(7);
+  await expect(dialog.getByRole('progressbar')).toHaveCount(0);
+  expect((await statements(page)).slice(0, 4)).toEqual(first);
+  await expect(printedCards(page)).toHaveCount(7);
+
+  await countField(page).fill('5');
+  await expect(dialog.locator('.class-variant')).toHaveCount(5);
+  await expect(printedCards(page)).toHaveCount(5);
+  await dialog.getByRole('button', { name: 'Отменить последнее изменение набора', exact: true }).click();
+  await expect(dialog.locator('.class-variant')).toHaveCount(7);
+  await expect(countField(page)).toHaveValue('7');
 });

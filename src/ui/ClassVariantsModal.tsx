@@ -1,18 +1,27 @@
 import { tr } from '../i18n/messages';
 /**
- * «Варианты для класса»: the dialog that finds equally hard variants of the task on the board, lets the teacher
+ * «Варианты задачи»: the dialog that finds equally hard variants of the task on the board, lets the teacher
  * correct them, and prepares them for the printer.
  *
  * Two sources feed one list of variants:
  *  - No stored set (`stored === null`): the search, `generateClassVariants` (engine and criteria:
  *    `src/tasks/classVariants.ts`). It starts when the dialog opens and again, a moment after the teacher stops
- *    typing, when the class size changes; closing the dialog aborts it. «Stop and take what is found» aborts too, but
+ *    typing, when the number of variants changes; closing the dialog aborts it. «Stop and take what is found» aborts too, but
  *    keeps the variants accepted so far: the engine accepts in a fixed order, so they are a prefix of what the full
  *    search would give. Searching alone does not touch the document.
  *  - A stored set (`DocumentState.classVariants`): shown at once, with no search, once it is checked — its basis must
  *    be the task's own and every variant must still be solved. Otherwise the set is stale: the dialog says so, does
- *    not print it, and offers «Search again». The class size then does not restart anything: «Fill up to N» asks the
- *    engine for the missing variants.
+ *    not print it, and offers one action, to find the variants for the changed task. The number of variants then does
+ *    not restart anything: raising it asks the engine for the next variants of the same sequence and appends them,
+ *    lowering it takes the last ones out (one step, undoable).
+ *
+ * Every variant on the list is printed — there are no spare ones — and the number of variants follows the list
+ * (`classVariantsSet.ts`: an own variant, a removed one, a lowered number). When fewer equally hard variants exist than
+ * the number asked for, the teacher fills the gap their way: the found variants repeat in order on the free cards
+ * (the card keeps its variant's number), or an own variant takes a place.
+ *
+ * An own variant is judged when it is added, and its warnings stay on its card while the dialog is open and are worked
+ * out again when a stored set is opened (they are derived from the numbers, never stored).
  *
  * The set is written to the document by the first print or the first edit (replace, remove, add, fill up, search
  * again), together with the choices of the moment; from then on a change of the choices is stored too. Edits go
@@ -28,7 +37,7 @@ import { tr } from '../i18n/messages';
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CLASS_SIZE, CLASS_VARIANTS_LIMITS, type ClassVariantsSet } from '../app/document';
+import { CLASS_VARIANTS_LIMITS, VARIANTS_COUNT, type ClassVariantsSet } from '../app/document';
 import { hasLabel, scaleLabelPlain } from '../math/dimension';
 import {
   checkTeacherVariant,
@@ -37,22 +46,25 @@ import {
   classVariantsEligibility,
   classVariantsLengths,
   classVariantsRefusalText,
-  classVariantsTierText,
   generateClassVariants,
-  MIN_CLASS_VARIANTS,
+  MIN_VARIANTS,
   nextClassVariants,
+  looseAnswerText,
   solveVariant,
-  teacherVariantWarningText,
-  tierOf,
+  teacherVariantWarningParts,
   variantGivens,
   variantStatementParts,
+  variantsCountText,
+  variantsFewReasonText,
   type ClassVariant,
   type ClassVariantsRefusal,
   type ClassVariantsTask,
-  type ClassVariantsTier,
+  type TeacherVariantWarning,
+  type WarningPart,
 } from '../tasks/classVariants';
 import {
   DEFAULT_CLASS_VARIANTS_SETTINGS,
+  cardPlan,
   checkMissing,
   createVariantCache,
   excludedParams,
@@ -60,38 +72,40 @@ import {
   newSet,
   paramsKey,
   settingsOf,
+  shortfall,
   storedSetStatus,
   storedVariant,
-  withAddedVariants,
+  warningKey,
+  withCount,
+  withOwnVariant,
   withReplacedVariant,
   withSettings,
   withoutVariant,
   type ClassVariantsSettings,
   type SetEntry,
 } from '../tasks/classVariantsSet';
-import { Button, Callout, Field, Segmented, Switch } from './atoms';
+import { Button, Callout, Field, Formula, Segmented, Switch } from './atoms';
 import { AnswerCell, ClassCard, ClassVariantSheets, type CardsPerPage, type SheetEntry } from './ClassVariantSheets';
 import { ClassVariantAddForm } from './ClassVariantAddForm';
 import { Modal } from './Modals';
 import { sceneFigureProjection } from './TaskFigurePreview';
 import './classVariants.css';
 
-export { CLASS_SIZE };
-/** The search restarts this long after the last keystroke in the class-size field. */
+/** The search restarts this long after the last keystroke in the number-of-variants field. */
 const RESTART_DELAY_MS = 400;
 
 type Search =
   | { phase: 'running'; accepted: number; target: number }
-  | { phase: 'done'; tier: ClassVariantsTier; variants: ClassVariant[]; count: number; task: ClassVariantsTask }
+  | { phase: 'done'; variants: ClassVariant[]; count: number; task: ClassVariantsTask }
   /** Fewer than the minimum were found (`too-few`): shown, so that the teacher can add their own. */
   | { phase: 'few'; variants: ClassVariant[]; task: ClassVariantsTask }
   | { phase: 'refused'; code: ClassVariantsRefusal };
 
-/** A class size typed into the field, or `null` when it is not a whole number in range. */
-function parseClassSize(text: string): number | null {
+/** A number of variants typed into the field, or `null` when it is not a whole number in range. */
+function parseCount(text: string): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
   const value = Number(text);
-  return value >= CLASS_SIZE.min && value <= CLASS_SIZE.max ? value : null;
+  return value >= VARIANTS_COUNT.min && value <= VARIANTS_COUNT.max ? value : null;
 }
 
 /** What a card and the key show of a variant. Solving costs up to a tenth of a second a method, so it is done once per built task. */
@@ -112,8 +126,18 @@ function resolve(variant: ClassVariant): Resolved {
   return resolved;
 }
 
-/** The notice under the toolbar: what the last edit did, or why it did nothing. */
-type Notice = { tone: 'info' | 'warning'; lines: string[] };
+/**
+ * The notice under the toolbar: what the last edit did, or why it did nothing. `jump` makes the first line a button
+ * that goes to the card the notice is about (an own variant that was added with warnings).
+ */
+type Notice = { tone: 'info' | 'warning'; lines: string[]; jump?: string };
+
+/** A warning of an own variant: the words, and the answers and values of its steps set as formulas. */
+function WarningLine({ parts }: { parts: readonly WarningPart[] }): ReactNode {
+  return <p>{parts.map((part, index) => (typeof part === 'string'
+    ? <span key={index}>{part}</span>
+    : <span key={index}>{part.text !== undefined ? `${part.text} ` : ''}<Formula tex={part.tex} /></span>))}</p>;
+}
 
 /**
  * What makes the task a different task for the dialog: the question's basis, and the values of the lengths and the
@@ -138,8 +162,8 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
   // Choices before there is a stored set; once there is one, the set holds them.
   const [local, setLocal] = useState<ClassVariantsSettings>(DEFAULT_CLASS_VARIANTS_SETTINGS);
   const settings = stored ? settingsOf(stored) : local;
-  const [sizeText, setSizeText] = useState(String(settings.classSize));
-  const [search, setSearch] = useState<Search>({ phase: 'running', accepted: 0, target: settings.classSize });
+  const [countText, setCountText] = useState(String(settings.count));
+  const [search, setSearch] = useState<Search>({ phase: 'running', accepted: 0, target: settings.count });
   const [again, setAgain] = useState<{ accepted: number; target: number } | null>(null);
   const [busy, setBusy] = useState<'replace' | 'fill' | 'add' | null>(null);
   const [adding, setAdding] = useState(false);
@@ -149,6 +173,9 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
   const stopRef = useRef<(() => void) | null>(null);
   const operation = useRef<AbortController | null>(null);
   const searched = useRef<{ task: ClassVariantsTask; count: number } | null>(null);
+  // The card an own variant was added as: the dialog goes to it and keeps its warnings in view.
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const cardRefs = useRef(new Map<string, HTMLLIElement>());
 
   // The task the dialog works on is the board's, held steady while it means the same (`taskKey`): a search restarts,
   // and the checked variants are forgotten, only when the task really changed — an undo on the board included.
@@ -170,24 +197,22 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     else setLocal((current) => ({ ...current, ...patch }));
   };
 
-  // The class-size field: typing settles after a moment; an undo that changes the stored size writes it back.
-  const sizeError = parseClassSize(sizeText) === null;
+  // The number-of-variants field: typing settles after a moment; an undo that changes the stored number writes it back.
+  // What the number does is decided when the timer fires, with the set that is current then (`applyCount`, below).
+  const applyCount = useRef<(count: number) => void>(() => undefined);
+  const countError = parseCount(countText) === null;
   useEffect(() => {
-    const parsed = parseClassSize(sizeText);
-    if (parsed === null || parsed === settings.classSize) return undefined;
-    const timer = setTimeout(() => {
-      if (stored) onStore(withSettings(stored, { classSize: parsed }), { settings: true });
-      else setLocal((current) => ({ ...current, classSize: parsed }));
-    }, RESTART_DELAY_MS);
+    const parsed = parseCount(countText);
+    if (parsed === null || parsed === settings.count) return undefined;
+    const timer = setTimeout(() => applyCount.current(parsed), RESTART_DELAY_MS);
     return () => clearTimeout(timer);
-    // `onStore` is the parent's closure over the same state; the timer needs the set that is current when it fires.
-  }, [sizeText, settings.classSize, stored, onStore]);
+  }, [countText, settings.count]);
   useEffect(() => {
-    setSizeText((current) => (parseClassSize(current) === settings.classSize ? current : String(settings.classSize)));
-  }, [settings.classSize]);
+    setCountText((current) => (parseCount(current) === settings.count ? current : String(settings.count)));
+  }, [settings.count]);
 
-  // The search runs while nothing is stored. Having searched for this task and this size, it does not run again.
-  const count = local.classSize;
+  // The search runs while nothing is stored. Having searched for this task and this count, it does not run again.
+  const count = local.count;
   const searching = stored === null;
   useEffect(() => {
     if (!searching) return undefined;
@@ -214,14 +239,13 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     }).then((result) => {
       if (run.dropped) return;
       if (result.ok) {
-        finish({ phase: 'done', tier: result.tier, variants: result.variants, count, task });
+        finish({ phase: 'done', variants: result.variants, count, task });
         return;
       }
       if (result.code === 'aborted') {
         if (!run.stopped) return;
         const variants = result.variants ?? [];
-        const tier = tierOf(variants.length, count);
-        finish(tier ? { phase: 'done', tier, variants, count, task } : { phase: 'few', variants, task });
+        finish(variants.length >= MIN_VARIANTS ? { phase: 'done', variants, count, task } : { phase: 'few', variants, task });
         return;
       }
       finish(result.code === 'too-few' ? { phase: 'few', variants: result.variants ?? [], task } : { phase: 'refused', code: result.code });
@@ -286,7 +310,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     const controller = begin();
     setBusy('replace');
     setNotice(null);
-    void nextClassVariants(task, { count: 1, exclude: excludedParams(set), signal: controller.signal }).then((result) => {
+    void nextClassVariants(task, { count: 1, setSize: set.count, exclude: excludedParams(set), signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       setBusy(null);
       if (!result.ok) {
@@ -310,15 +334,27 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     commit(withoutVariant(set, index));
   };
 
-  const fillUp = () => {
-    const set = current();
-    if (!set || busy || !entries) return;
-    const missing = Math.min(settings.classSize, CLASS_VARIANTS_LIMITS.variants) - set.variants.length;
-    if (missing <= 0) return;
+  /**
+   * The number of variants typed with a stored set. Not above the number the set is for: the last variants go if there
+   * are more than that, and the gap shrinks or grows otherwise. Above it: the next variants of the same sequence are
+   * found and appended (as many as exist), and the number is set either way.
+   */
+  applyCount.current = (wanted: number) => {
+    const set = stored;
+    if (!set) {
+      setLocal((current) => ({ ...current, count: wanted }));
+      return;
+    }
+    if (busy || !entries || wanted === set.count) return;
+    if (wanted < set.count) {
+      setNotice(null);
+      commit(withCount(set, wanted));
+      return;
+    }
     const controller = begin();
     setBusy('fill');
     setNotice(null);
-    void nextClassVariants(task, { count: missing, exclude: excludedParams(set), signal: controller.signal }).then((result) => {
+    void nextClassVariants(task, { count: wanted - set.variants.length, setSize: wanted, exclude: excludedParams(set), signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       setBusy(null);
       if (!result.ok) {
@@ -326,18 +362,16 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
         return;
       }
       for (const variant of result.variants) cache.checked.set(paramsKey(variant.params), variant);
-      const next = withAddedVariants(set, result.variants.map((variant) => storedVariant(variant, 'generated')));
-      if (next !== set) commit(next);
-      if (result.exhausted) {
-        setNotice({ tone: 'info', lines: [tr("Подходящих вариантов больше нет: в наборе {{0}}.", [next.variants.length])] });
-      }
+      const next = withCount(set, wanted, result.variants.map((variant) => storedVariant(variant, 'generated')));
+      commit(next);
+      if (result.exhausted) setNotice({ tone: 'info', lines: [tr("Подходящих вариантов больше нет: в наборе {{0}}.", [next.variants.length])] });
     });
   };
 
   const searchAgain = () => {
     if (busy || again) return;
     const controller = begin();
-    const target = settings.classSize;
+    const target = settings.count;
     setAgain({ accepted: 0, target });
     setNotice(null);
     void generateClassVariants(task, {
@@ -365,12 +399,17 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     // The answers of the variants on the screen were solved to draw their cards: they are handed over, not solved again.
     const checked = checkTeacherVariant(task, params, set.variants.map((variant) => variant.params), entries.map((entry) => entry.variant));
     if (!checked.ok) return classVariantCheckText(checked.code, checked.reason);
-    cache.checked.set(paramsKey(checked.variant.params), checked.variant);
-    commit(withAddedVariants(set, [storedVariant(checked.variant, 'teacher')]));
+    const key = paramsKey(checked.variant.params);
+    cache.checked.set(key, checked.variant);
+    // The card shows these warnings at once; they are worked out again from the numbers whenever the set is opened.
+    cache.warnings.set(warningKey(key, set.variants.map((variant) => paramsKey(variant.params))), checked.warnings);
+    commit(withOwnVariant(set, storedVariant(checked.variant, 'teacher')));
     setAdding(false);
+    const number = set.variants.length + 1;
     setNotice(checked.warnings.length > 0
-      ? { tone: 'warning', lines: [tr("Свой вариант добавлен. Обратите внимание:"), ...checked.warnings.map(teacherVariantWarningText)] }
-      : { tone: 'info', lines: [tr("Свой вариант добавлен.")] });
+      ? { tone: 'warning', lines: [tr("Вариант {{0}} добавлен — есть замечания", [number])], jump: key }
+      : { tone: 'info', lines: [tr("Вариант {{0}} добавлен.", [number])] });
+    setFocusKey(key);
     return null;
   };
 
@@ -381,7 +420,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     setNotice(null);
   };
 
-  const printable = entries !== null && entries.length >= MIN_CLASS_VARIANTS && busy === null && again === null;
+  const printable = entries !== null && entries.length >= MIN_VARIANTS && busy === null && again === null;
   const printNow = () => {
     // The first print stores the set it prints, so that the answer key can be printed again later.
     if (!stored) {
@@ -395,43 +434,75 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
   const running = again ?? searchProgress;
   const progressText = running ? tr("Подбираем варианты: найдено {{0}} из {{1}}", [running.accepted, running.target]) : '';
   const found = entries?.length ?? 0;
-  const pages = Math.ceil(settings.cards === 'variants' ? found / settings.perPage : settings.classSize / settings.perPage);
-  const cardsCount = settings.cards === 'variants' ? found : settings.classSize;
+  const viewSet = entries ? current() : null;
+  const gap = viewSet ? shortfall(viewSet) : 0;
+  const plan = useMemo(() => (viewSet ? cardPlan(viewSet) : []), [viewSet]);
+  const pages = Math.ceil(plan.length / settings.perPage);
   const stale = stored !== null && status?.kind === 'stale';
+
+  // The warnings of the teacher's own variants, derived from their numbers: worked out once for the numbers and the
+  // other answers of the set, kept for the life of the dialog.
+  const warningsByCard = useMemo(() => {
+    const byCard = new Map<string, TeacherVariantWarning[]>();
+    for (const entry of entries ?? []) {
+      if (entry.source !== 'teacher') continue;
+      const key = paramsKey(entry.variant.params);
+      const others = (entries ?? []).filter((other) => other !== entry);
+      const signature = warningKey(key, others.map((other) => paramsKey(other.variant.params)));
+      let warnings = cache.warnings.get(signature);
+      if (!warnings) {
+        const checked = checkTeacherVariant(task, entry.variant.params, others.map((other) => other.variant.params), others.map((other) => other.variant));
+        warnings = checked.ok ? checked.warnings : [];
+        cache.warnings.set(signature, warnings);
+      }
+      byCard.set(key, warnings);
+    }
+    return byCard;
+  }, [entries, task, cache]);
+
+  // Goes to the card an own variant was added as, and leaves the focus on it.
+  const goTo = (key: string) => {
+    const card = cardRefs.current.get(key);
+    card?.scrollIntoView?.({ block: 'center' });
+    card?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (focusKey === null || !entries) return;
+    const card = cardRefs.current.get(focusKey);
+    if (!card) return;
+    goTo(focusKey);
+    setFocusKey(null);
+  }, [focusKey, entries]);
 
   const summary = (() => {
     if (!entries) return null;
-    if (found < MIN_CLASS_VARIANTS) {
+    if (found < MIN_VARIANTS) {
       return <Callout kind="warning" live="polite">
-        {tr("Найдено вариантов: {{0}}. Добавьте свои, чтобы набралось хотя бы четыре.", [found])}
+        {tr("Найдено вариантов: {{0}}. Добавьте свои, чтобы набралось хотя бы два.", [found])}
         {!stored && search.phase === 'few' ? <> {classVariantsRefusalText('too-few')}</> : null}
       </Callout>;
     }
-    if (settings.cards === 'variants') return <Callout kind="success" live="polite">{tr("Вариантов в наборе: {{0}}. Печатается по одной карточке на каждый.", [found])}</Callout>;
-    const tier = tierOf(found, settings.classSize);
-    const text = tier ? classVariantsTierText(tier, found, settings.classSize) : '';
-    return <Callout kind="success" live="polite">
-      {text}
-      {found > settings.classSize ? <> {tr("Карточки получат первые {{0}} вариантов из {{1}}, остальные запасные.", [settings.classSize, found])}</> : null}
+    if (gap === 0) return <Callout kind="success" live="polite">{variantsCountText(found, settings.count)}</Callout>;
+    return <Callout kind="info" live="polite">
+      {variantsCountText(found, settings.count)} {variantsFewReasonText()}
+      {settings.repeat ? <> {tr("Повторяющихся карточек: {{0}}.", [gap])}</> : null}
     </Callout>;
   })();
 
-  const canFill = stored !== null && entries !== null && settings.cards === 'students' && found < settings.classSize && hasRoom(stored);
-
   return (
-    <Modal title={tr("Варианты для класса")} onClose={onClose} wide className="class-variants">
+    <Modal title={tr("Варианты задачи")} onClose={onClose} wide className="class-variants">
       <div className="class-variants__options">
         <div className="class-variants__count">
-          <Field label={tr("Учеников в классе")} error={sizeError ? tr("Число от {{0}} до {{1}}", [CLASS_SIZE.min, CLASS_SIZE.max]) : null}>
+          <Field label={tr("Вариантов")} error={countError ? tr("Число от {{0}} до {{1}}", [VARIANTS_COUNT.min, VARIANTS_COUNT.max]) : null}>
             <input
               type="number"
               inputMode="numeric"
-              className={`text-input${sizeError ? ' is-invalid' : ''}`}
-              min={CLASS_SIZE.min}
-              max={CLASS_SIZE.max}
+              className={`text-input${countError ? ' is-invalid' : ''}`}
+              min={VARIANTS_COUNT.min}
+              max={VARIANTS_COUNT.max}
               step={1}
-              value={sizeText}
-              onChange={(event) => setSizeText(event.target.value)}
+              value={countText}
+              onChange={(event) => setCountText(event.target.value)}
             />
           </Field>
         </div>
@@ -461,18 +532,6 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
             ]}
           />
         </div>
-        <div className="class-variants__layout">
-          <span className="field__label">{tr("Карточек")}</span>
-          <Segmented
-            value={settings.cards}
-            onChange={(cards) => applySettings({ cards })}
-            ariaLabel={tr("Карточек")}
-            options={[
-              { value: 'students', label: tr("На каждого ученика") },
-              { value: 'variants', label: tr("По одной на вариант") },
-            ]}
-          />
-        </div>
       </div>
 
       {manualNumbers ? (
@@ -495,7 +554,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
             <span className="class-variants__progress-bar" style={{ width: `${Math.round((100 * running.accepted) / Math.max(1, running.target))}%` }} />
           </div>
           <p aria-live="polite">{progressText}</p>
-          {!again && running.accepted >= MIN_CLASS_VARIANTS ? (
+          {!again && running.accepted >= MIN_VARIANTS ? (
             <Button onClick={() => stopRef.current?.()}>{tr("Остановить и взять найденные")}</Button>
           ) : null}
         </div>
@@ -525,13 +584,17 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
 
       {entries || stale ? (
         <div className="class-variants__toolbar">
+          {entries && gap > 0 ? (
+            <Button active={settings.repeat} disabled={found === 0 || busy !== null} onClick={() => applySettings({ repeat: !settings.repeat })}>
+              {tr("Повторить найденные (ещё {{0}})", [gap])}
+            </Button>
+          ) : null}
           {entries ? (
-            <Button disabled={found >= CLASS_VARIANTS_LIMITS.variants || busy !== null || lengths.length === 0} onClick={() => setAdding((open) => !open)} ariaExpanded={adding}>
+            <Button disabled={!viewSet || !hasRoom(viewSet) || busy !== null || lengths.length === 0} onClick={() => setAdding((open) => !open)} ariaExpanded={adding}>
               {tr("Добавить свой вариант")}
             </Button>
           ) : null}
-          {canFill ? <Button disabled={busy !== null} onClick={fillUp}>{tr("Добрать до {{0}}", [settings.classSize])}</Button> : null}
-          {stored ? <Button variant={stale ? "primary" : "default"} disabled={busy !== null || again !== null} onClick={searchAgain}>{tr("Подобрать заново")}</Button> : null}
+          {stale ? <Button variant="primary" disabled={busy !== null || again !== null} onClick={searchAgain}>{tr("Подобрать варианты для изменённой задачи")}</Button> : null}
           {lastEdit && stored === lastEdit.result ? <Button onClick={undoLast}>{tr("Отменить последнее изменение набора")}</Button> : null}
           {busy ? <span className="class-variants__busy" aria-live="polite">{tr("Подбираем…")}</span> : null}
         </div>
@@ -544,7 +607,9 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
       {notice ? (
         <div className="class-variants__status">
           <Callout kind={notice.tone === 'warning' ? 'warning' : 'info'} live="polite">
-            {notice.lines.map((line, index) => <p key={index}>{line}</p>)}
+            {notice.lines.map((line, index) => (index === 0 && notice.jump !== undefined
+              ? <p key={index}><Button size="sm" onClick={() => goTo(notice.jump!)}>{line}</Button></p>
+              : <p key={index}>{line}</p>))}
           </Callout>
         </div>
       ) : null}
@@ -556,12 +621,20 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
               const sheet = sheetEntries[index];
               const number = entry.variant.number;
               const loose = entry.variant.balance === 'loose';
+              const key = paramsKey(entry.variant.params);
+              const cautions = warningsByCard.get(key) ?? [];
               return (
-                <li key={`${number}-${paramsKey(entry.variant.params)}`} className="class-variant">
+                <li
+                  key={`${number}-${key}`}
+                  className="class-variant"
+                  tabIndex={-1}
+                  aria-label={tr("Вариант {{0}}", [number])}
+                  ref={(element) => { if (element) cardRefs.current.set(key, element); else cardRefs.current.delete(key); }}
+                >
                   <div className="class-variant__bar">
                     <span className="class-variant__tags">
                       {entry.source === 'teacher' ? <span className="class-variant__chip">{tr("свой")}</span> : null}
-                      {loose ? <span className="class-variant__chip class-variant__chip--loose">{tr("другой вид ответа")}</span> : null}
+                      {loose ? <span className="class-variant__chip class-variant__chip--loose">{looseAnswerText(entry.variant)}</span> : null}
                     </span>
                     <span className="class-variant__actions">
                       <Button disabled={busy !== null} ariaLabel={tr("Заменить вариант {{0}}", [number])} onClick={() => replaceVariant(index)}>{tr("Заменить")}</Button>
@@ -570,7 +643,14 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
                   </div>
                   <div className="class-sheets class-variant__paper"><ClassCard entry={sheet} withFigure={settings.drawing} /></div>
                   <p className="class-variant__answer"><span className="class-variant__answer-label">{tr("Ответ")}: </span><AnswerCell answer={sheet.answer} /></p>
-                  {loose ? <p className="class-variant__note">{tr("Ответ записывается не так, как в исходной задаче: целым числом вместо дроби, дробью вместо целого и т. п. По сложности задача равноценна, но у класса будут ответы разного вида. Если это мешает, замените вариант.")}</p> : null}
+                  {cautions.length > 0 ? (
+                    <div className="class-variant__cautions">
+                      <Callout kind="warning">
+                        <p><strong>{tr("Замечания к варианту {{0}}", [number])}</strong></p>
+                        {cautions.map((caution, at) => <WarningLine key={at} parts={teacherVariantWarningParts(caution)} />)}
+                      </Callout>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
@@ -580,7 +660,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
 
       <div className="modal__footer class-variants__footer">
         {printable && settings.print !== 'answers'
-          ? <p className="class-variants__sum">{tr("На печать: карточек — {{0}}, листов A4 — {{1}}.", [cardsCount, pages])}</p>
+          ? <p className="class-variants__sum">{tr("На печать: карточек — {{0}}, листов A4 — {{1}}.", [plan.length, pages])}</p>
           : null}
         <Button variant="primary" disabled={!printable} onClick={printNow}>{tr("Печать")}</Button>
         <Button onClick={onClose}>{tr("Закрыть")}</Button>
@@ -591,11 +671,10 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
           <div className="print-root">
             <ClassVariantSheets
               entries={sheetEntries}
-              count={settings.classSize}
+              plan={plan}
               perPage={settings.perPage}
               withFigure={settings.drawing}
               title={title}
-              cards={settings.cards}
               print={settings.print}
             />
           </div>,

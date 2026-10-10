@@ -2,7 +2,7 @@
  * The difficulty of the solution itself, not only of its answer: a variant whose intermediate values are
  * harder than the original's is not an equal task, though the answer has the same shape. A box 3 × 4 × 12 has
  * the diagonal `AC₁ = 13` and a box 3 × 4 × 10 has `AC₁ = 5√5`: both answers may be «a multiple of a root», but
- * the second student works with roots from the first line.
+ * the second one works with roots from the first line.
  *
  * The solutions of the original and of a candidate are compared step by step. The steps of one method of one
  * task kind carry stable ids (`SolutionStep.id`), so they are matched by id; the formula lines of a step are
@@ -31,6 +31,12 @@ export interface StepComparison {
   heavier: boolean;
   /** Which rule fired, for the first value found. */
   reason?: 'rational-became-irrational' | 'longer-number';
+  /**
+   * The first value that made the candidate heavier, as the two formula lines write it: `fact` is the candidate's
+   * equality up to that value («AC_1 = 5\sqrt{5}»), `original` the original's value at the same place («13»).
+   * Both are TeX.
+   */
+  first?: { fact: string; original: string };
   /** Values read on both sides and compared. */
   compared: number;
   /** Pieces read by one side only, lines of several rows, and lines that could not be aligned: not looked at. */
@@ -110,12 +116,11 @@ export function compareSolutionSteps(original: readonly StepLines[], candidate: 
         }
         result.compared += 1;
         if (result.heavier) return;
-        if (before.rational && !after.rational) {
+        const reason = before.rational && !after.rational ? 'rational-became-irrational' : after.height > before.height + 1 ? 'longer-number' : null;
+        if (reason) {
           result.heavier = true;
-          result.reason = 'rational-became-irrational';
-        } else if (after.height > before.height + 1) {
-          result.heavier = true;
-          result.reason = 'longer-number';
+          result.reason = reason;
+          result.first = { fact: right[at].slice(0, position + 1).map((part) => part.trim()).join(' = '), original: piece.trim() };
         }
       }));
     });

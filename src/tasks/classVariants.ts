@@ -1,5 +1,5 @@
 /**
- * Class variants: other numbers for the task that is open on the board, one set per student.
+ * Problem variants: other numbers for the task that is open on the board, as many variants as the teacher asks for.
  *
  * A variant of a document is the same document with other values of the figure's lengths. The
  * figure comes from a template, so changing a length is `rebuildFromTemplate(…, { keepWork })`: the
@@ -19,15 +19,17 @@
  *  - `classVariantsLengths(task)` — the lengths a teacher is asked for when typing a variant of their own: the
  *    template's keys and names, and the values in the document.
  *  - `generateClassVariants(task, { count, signal, onProgress })` — the search itself; asynchronous,
- *    abortable, it yields to the event loop between candidates. Resolves with the variants and the tier
- *    reached (`class`, `half`, `pairs`), or with a refusal (`too-few`, or a code of the checks that need
- *    the solver). An aborted search resolves with the code `aborted` and the variants accepted so far
- *    (`variants`): the dialog's «stop and take what is found» keeps them, closing it drops them. `too-few`
- *    carries what was found too (fewer than `MIN_CLASS_VARIANTS`), so that the teacher can add numbers of
- *    their own to it. Every variant says whether it is `strict` or `loose` (`balance`, below).
- *  - Editing a set: `nextClassVariants(task, { exclude, count, … })` is the next variants of the very
+ *    abortable, it yields to the event loop between candidates. Resolves with the variants found (at most
+ *    `count`, and fewer when equally hard ones run out: `requested` says how many were asked for), or with a
+ *    refusal (`too-few`, or a code of the checks that need the solver). An aborted search resolves with the
+ *    code `aborted` and the variants accepted so far (`variants`): the dialog's «stop and take what is found»
+ *    keeps them, closing it drops them. `too-few` carries what was found too (fewer than `MIN_VARIANTS`), so
+ *    that the teacher can add numbers of their own to it. Every variant says whether it is `strict` or `loose`
+ *    (`balance`, below).
+ *  - Editing a set: `nextClassVariants(task, { exclude, count, setSize, … })` is the next variants of the very
  *    sequence the search walks, leaving out the lengths in `exclude` (the variants the set holds and those
- *    the teacher removed) — «Replace» asks for one, «Fill up to N» for the rest. `checkTeacherVariant(task,
+ *    the teacher removed) — «Replace» asks for one, «Fill up to N» for the rest; `setSize` is the number of
+ *    variants the whole set is meant to have, which the balance rule below is judged by. `checkTeacherVariant(task,
  *    params, existing)` judges numbers the teacher typed: they may lie outside the generator's profile and
  *    balance, or give an answer another variant of the set has (warnings), never where the figure does not
  *    build, a method the board offers refuses the task (D-069), or the lengths are not positive numbers or are
@@ -36,8 +38,8 @@
  *    method solves it) and gives the variant with its answer back; no balance rule is applied, since the
  *    set may hold the teacher's own. `classVariantsBasis(task)` is a language-free fingerprint of everything
  *    that defines the question except the varied lengths; a stored set is stale when it differs.
- *  - `classVariantsRefusalText(code)`, `classVariantsTierText(tier, found, count)`, `classVariantCheckText(code,
- *    reason)`, `teacherVariantWarningText(warning)` — the sentences for the teacher, in the interface
+ *  - `classVariantsRefusalText(code)`, `variantsCountText(found, requested)`, `variantsFewReasonText()`,
+ *    `classVariantCheckText(code, reason)`, `teacherVariantWarningText(warning)` — the sentences for the teacher, in the interface
  *    language at the moment of the call.
  *  - `variantStatementParts(variant)`, `variantStatementText(variant)`, `variantGivens(variant)`,
  *    `solveVariant(variant)` — what a card shows, resolved at display time (a language switch after the
@@ -45,7 +47,7 @@
  *
  * ## What counts as an equally hard variant
  *
- * Candidates are values of the template's lengths that the statement states (a length the student is
+ * Candidates are values of the template's lengths that the statement states (a length the solver is
  * never told cannot be changed), tried in the order of their closeness to the original numbers. A
  * candidate is kept when all of these hold:
  *  - the profile of the lengths is the original's: lengths that were different keep their order (two
@@ -70,25 +72,25 @@
  *  - the answer differs from the original's and from every variant already kept;
  *  - the solution of the method of the document is no harder than the original's step by step
  *    (`compareSolutionSteps`, `classVariantSteps.ts`). A box 3 × 4 × 12 has the diagonal `AC₁ = 13`, a box
- *    3 × 4 × 10 has `5√5`: both answers can be «a root», but the second student works with roots from the first
+ *    3 × 4 × 10 has `5√5`: both answers can be «a root», but the second one works with roots from the first
  *    line. Every exact value of a formula line is compared with the value at the same place of the original: a
  *    rational one may not become irrational (a root, π), and its numbers may be at most one digit longer.
  *    A whole number that becomes a fraction and `k√m` that becomes `p√m/q` are effects of an odd number and
  *    are allowed. A line that cannot be aligned or read is not judged; `stats` counts them.
  *
  * The search runs until it has `count` strict variants or the candidates run out. When there are at least
- * `MIN_CLASS_VARIANTS` strict ones, the set is the strict ones alone, in the order of acceptance, up to
- * `count`; otherwise it is everything accepted, strict and loose, in that order. Balance beats coverage:
- * a half class whose answers are all whole numbers is preferred to a whole class that mixes «60» with
- * «845/3». The loose class is the fallback that keeps a task with few strict variants usable.
+ * `min(count, STRICT_ONLY_FROM)` strict ones, the set is the strict ones alone, in the order of acceptance, up
+ * to `count`; otherwise it is everything accepted, strict and loose, in that order. Balance beats count: six
+ * variants whose answers are all whole numbers are preferred to ten that mix «60» with «845/3». The loose
+ * variants are the fallback that keeps a task with few strict variants usable.
  *
- * When the first sweep ends before the class is covered by strict variants, a figure of several lengths gets a
+ * When the first sweep ends before `count` strict variants are found, a figure of several lengths gets a
  * second sweep after it: whole numbers up to 30, values up to three times the original, the same ratio and
  * aspect bounds, in the same order of closeness. It is what finds variants of an original whose sides are a
  * Pythagorean set (a box 3 × 4 × 12, whose diagonal is 13, has 4 × 6 × 12 and 6 × 10 × 15 with a whole diagonal
  * of their own), and its cost is bounded by counts and not by a clock — at most 400 candidates and 30 solves by
  * the method of the document — so that the set does not depend on the speed of the machine. The sweeps
- * make one sequence: the set for a smaller class is the front of the set for a larger one.
+ * make one sequence: the set for a smaller count is the front of the set for a larger one.
  *
  * ## When a task has no variants
  *
@@ -105,12 +107,13 @@ import { tr } from '../i18n/messages';
 import { storedStatement, type StatementState } from '../app/document';
 import type { AppState } from '../app/store';
 import { PLAIN_SCALE, dimensionalPlain } from '../math/dimension';
+import { decimalLabel } from '../i18n/numbers';
 import { radIsSimpleRational } from '../math/format';
 import { tryParseExact } from '../math/parse';
 import { radEq, radToNumber } from '../math/rad';
 import { mapBodyRefs } from '../model/bodies';
 import { rebuildFromTemplate, sceneFromTemplate } from '../model/scene';
-import { defaultParams, getTemplate } from '../model/templates';
+import { defaultParams, getTemplate, lowerFirstWord } from '../model/templates';
 import type { PointDef, Scene, SceneBody } from '../model/types';
 import { answerShape, type AnswerShape } from '../solve/answerShape';
 import { answerFollowsScale } from '../solve/dimensions';
@@ -126,8 +129,17 @@ export type ClassVariantsTask = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 
   statement: StatementState;
 };
 
-/** The fewest variants worth handing out: two neighbouring desks get different ones. */
-export const MIN_CLASS_VARIANTS = 4;
+/** The fewest variants that make a set: a single one is the task itself with other numbers, not a choice between variants. */
+export const MIN_VARIANTS = 2;
+
+/**
+ * From this many strict variants the set holds strict ones alone; asking for fewer makes the bar the count itself
+ * (`strictBar`), since a set of three cannot be required to have four strict variants.
+ */
+export const STRICT_ONLY_FROM = 4;
+
+/** How many strict variants make the set strict alone, for a set meant to have `size` variants. */
+const strictBar = (size: number): number => Math.min(size, STRICT_ONLY_FROM);
 
 /**
  * Why a task has no variants. Stable codes: the words are chosen at display time
@@ -152,11 +164,8 @@ export type ClassVariantsRefusal =
   | 'not-solved'
   /** The answer is written in a form `answerShape` does not read, so equal difficulty cannot be checked. */
   | 'unrecognised-answer'
-  /** Fewer than `MIN_CLASS_VARIANTS` equally hard variants exist. */
+  /** Fewer than `MIN_VARIANTS` equally hard variants exist. */
   | 'too-few';
-
-/** How far the class is covered: a variant for everyone, for half the class, for neighbouring desks. */
-export type ClassVariantsTier = 'class' | 'half' | 'pairs';
 
 /**
  * Kinds whose answer is unchanged by every affine map of the figure, which is all that a template's
@@ -294,7 +303,7 @@ function followsTemplate(scene: Scene): boolean {
 type PlanOutcome = { ok: true; plan: Plan } | { ok: false; code: ClassVariantsRefusal };
 
 /**
- * The lengths of the template that the statement states, and the profile of every length. A length the student
+ * The lengths of the template that the statement states, and the profile of every length. A length the solver
  * is not told is not a number of the task: it is held as written. The statement is asked, not its nodes: a round
  * body states its radius through the body, not through the parameter.
  */
@@ -558,6 +567,51 @@ function withinProfile(plan: Plan, values: readonly Frac[]): boolean {
   return inRange && profileHolds(plan, (entry) => (entry.group < 0 ? entry.original : fracValue(values[entry.group])));
 }
 
+/** The name of a length in the middle of a sentence: «высота», «AB». */
+function lengthName(plan: Plan, key: string): string {
+  const label = getTemplate(plan.templateId)?.params.find((param) => param.key === key)?.label ?? key;
+  return lowerFirstWord(label);
+}
+
+/** Why `withinProfile` says no, in the order of its checks: the first length or pair that breaks the original's profile. */
+function profileProblem(plan: Plan, values: readonly Frac[]): ProfileProblem | null {
+  const single = plan.groups.length === 1;
+  for (const [index, group] of plan.groups.entries()) {
+    const { low, high } = rangeOf(group.original, single, SECOND_SWEEP);
+    const scaled = fracValue(values[index]) * group.original.d;
+    const length = lengthName(plan, group.keys[0]);
+    if (scaled < low - EPSILON || scaled > high + EPSILON) {
+      return { kind: 'range', length, value: fracText(values[index]), original: fracText(group.original), ratio: fracValue(values[index]) / fracValue(group.original) };
+    }
+    if (group.original.d === 1 && values[index].d !== 1) return { kind: 'whole', length, value: fracText(values[index]), original: fracText(group.original) };
+  }
+  const valueOf = (entry: ProfileEntry): number => (entry.group < 0 ? entry.original : fracValue(values[entry.group]));
+  const shown = (entry: ProfileEntry): string => (entry.group < 0 ? `${entry.original}` : fracText(values[entry.group]));
+  for (let i = 0; i < plan.profile.length; i += 1) {
+    const a = plan.profile[i];
+    for (let j = i + 1; j < plan.profile.length; j += 1) {
+      const b = plan.profile[j];
+      if (a.group >= 0 && a.group === b.group) continue;
+      const va = valueOf(a);
+      const vb = valueOf(b);
+      const first = lengthName(plan, a.key);
+      const second = lengthName(plan, b.key);
+      const order = Math.sign(a.original - b.original);
+      const now = Math.abs(va - vb) < EPSILON ? 0 : Math.sign(va - vb);
+      if (order !== 0 && order !== now) {
+        return { kind: 'order', first, second, firstValue: shown(a), secondValue: shown(b), was: order > 0 ? '>' : '<', now: now > 0 ? '>' : now < 0 ? '<' : '=' };
+      }
+      const shift = (va / vb) / (a.original / b.original);
+      if (shift > SPREAD + EPSILON || shift < 1 / SPREAD - EPSILON) return { kind: 'ratio', first, second, was: a.original / b.original, now: va / vb };
+      const spread = (x: number, y: number) => Math.max(x / y, y / x);
+      if (spread(va, vb) > Math.max(ASPECT_CAP, spread(a.original, b.original)) + EPSILON) {
+        return { kind: 'aspect', first, second, firstValue: shown(a), secondValue: shown(b) };
+      }
+    }
+  }
+  return null;
+}
+
 function paramsFor(plan: Plan, values: readonly Frac[]): Record<string, string> {
   const params = { ...plan.base };
   plan.groups.forEach((group, index) => {
@@ -732,6 +786,11 @@ export interface ClassVariant {
   answerTex: string;
   answerText?: string;
   balance: ClassVariantBalance;
+  /**
+   * The finer class of the answer (`AnswerShape.fine`) of the variant and of the original, taken from the method
+   * that tells them apart: language-free, for `looseAnswerText`.
+   */
+  answerFine: { variant: string; original: string };
 }
 
 interface Built {
@@ -749,13 +808,25 @@ function balanceOf(context: Context, quick: Evaluation, main: Evaluation): Class
   return sameFineClass(context.originalCheap.shape, quick.shape) && sameFineClass(context.originalPrimary.shape, main.shape) ? 'strict' : 'loose';
 }
 
-/** The variant of a candidate that cleared its checks. */
-function makeVariant(context: Context, built: Built, params: Record<string, string>, main: Evaluation, balance: ClassVariantBalance): ClassVariant {
-  const { task, plan } = context;
-  // The answer a card prints is written in the document's quantity; the checks ran on bare coefficients.
+/** The answer of a task as a card prints it: in the document's quantity, while the checks ran on bare coefficients. */
+function writtenAnswer(context: Context, built: Built, main: Evaluation): { tex: string; text?: string } {
+  const { task } = context;
   const written = task.scale.kind === 'plain' ? null : solveTaskWith(built.task, built.input, context.primary, { scale: task.scale, route: task.solutionRoute });
   const solution = written && written.ok ? written.solution : null;
-  const answerText = solution ? solution.answerText : main.text;
+  const text = solution ? solution.answerText : main.text;
+  return { tex: solution ? solution.answerTex : main.tex, ...(text !== undefined ? { text } : {}) };
+}
+
+/** The variant of a candidate that cleared its checks. */
+function makeVariant(context: Context, built: Built, params: Record<string, string>, quick: Evaluation, main: Evaluation): ClassVariant {
+  const { plan } = context;
+  const answer = writtenAnswer(context, built, main);
+  const answerText = answer.text;
+  // Where the finer classes differ, that is what the teacher is told: the method of the document first.
+  const primaryDiffers = !sameFineClass(context.originalPrimary.shape, main.shape);
+  const answerFine = primaryDiffers || sameFineClass(context.originalCheap.shape, quick.shape)
+    ? { variant: main.shape.fine, original: context.originalPrimary.shape.fine }
+    : { variant: quick.shape.fine, original: context.originalCheap.shape.fine };
   const lengths: Record<string, string> = {};
   for (const group of plan.groups) for (const key of group.keys) lengths[key] = params[key];
   return {
@@ -763,9 +834,10 @@ function makeVariant(context: Context, built: Built, params: Record<string, stri
     params,
     lengths,
     task: built.task,
-    answerTex: solution ? solution.answerTex : main.tex,
+    answerTex: answer.tex,
     ...(answerText !== undefined ? { answerText } : {}),
-    balance,
+    balance: balanceOf(context, quick, main),
+    answerFine,
   };
 }
 
@@ -790,9 +862,8 @@ const noStats = (): ClassVariantsStats => ({ rejectedByStepGate: 0, stepValuesCo
 export type ClassVariantsResult =
   | {
     ok: true;
-    tier: ClassVariantsTier;
     variants: ClassVariant[];
-    /** The size of the class asked for. */
+    /** How many variants were asked for; `variants` is shorter when equally hard ones ran out. */
     requested: number;
     /** Candidates examined. */
     tried: number;
@@ -808,7 +879,7 @@ export type ClassVariantsResult =
      * What the search had when it stopped. An aborted search keeps what it had accepted. The order of acceptance
      * does not depend on when the search stops, so these are the first `found` variants of the very sequence a full
      * search gives: stopping early is taking a prefix. `too-few` carries what was found too, fewer than
-     * `MIN_CLASS_VARIANTS`, so that the teacher can complete the set with numbers of their own.
+     * `MIN_VARIANTS`, so that the teacher can complete the set with numbers of their own.
      */
     variants?: ClassVariant[];
   };
@@ -820,31 +891,29 @@ export interface ClassVariantsProgress {
 }
 
 export interface ClassVariantsOptions {
-  /** The size of the class: how many different variants to look for. */
+  /** How many different variants to look for. */
   count: number;
   /** Closing the dialog aborts the search; the promise then resolves with `code: 'aborted'`. */
   signal?: AbortSignal;
   /**
    * Called at the start, whenever a variant is kept, and whenever the search yields. `tried` only grows;
    * `accepted` is the size of the set that stopping now would give (`chooseSet`), which drops once, when the
-   * strict variants reach the minimum and the loose ones leave the set.
+   * strict variants reach the bar and the loose ones leave the set.
    */
   onProgress?: (progress: ClassVariantsProgress) => void;
 }
 
 export interface NextClassVariantsOptions extends ClassVariantsOptions {
   /**
+   * How many variants the whole set is meant to have (`count` is only how many more to find). The balance rule is
+   * judged by it, so that the next variants continue the sequence `generateClassVariants` walks for that size.
+   */
+  setSize: number;
+  /**
    * The lengths of variants the set holds already, or that the teacher removed (`ClassVariant.params`; the stated
    * lengths are all that is read): they are not returned again, and their answers are not given to another variant.
    */
   exclude: readonly Record<string, string>[];
-}
-
-/** The tier the number of variants found reaches for a class of this size, or `null` below the minimum. */
-export function tierOf(found: number, count: number): ClassVariantsTier | null {
-  if (found >= count) return 'class';
-  if (found < MIN_CLASS_VARIANTS) return null;
-  return found >= Math.ceil(count / 2) ? 'half' : 'pairs';
 }
 
 /** The search gives the event loop a turn this often, in milliseconds, so the page stays responsive. */
@@ -867,15 +936,15 @@ function strictCount(accepted: readonly Accepted[], withExcluded: boolean): numb
 
 /**
  * The set the search stands for at this moment, in the order of acceptance and numbered from 1: the strict
- * variants alone when there are `MIN_CLASS_VARIANTS` of them (balance beats coverage: a half class of one
- * kind of answer is better than a whole class of mixed ones), otherwise every variant accepted, strict
- * and loose, which is the fallback that keeps a task with few strict variants usable. At most `target`.
- * The rule changes once on the way, when the strict variants reach the minimum, and the set can shrink
+ * variants alone when there are `bar` of them (balance beats count: six variants of one kind of answer are
+ * better than ten mixed ones), otherwise every variant accepted, strict and loose, which is the fallback that
+ * keeps a task with few strict variants usable. At most `target`.
+ * The rule changes once on the way, when the strict variants reach the bar, and the set can shrink
  * then; from there on it only grows, and it is a prefix of what the full search ends with. Variants the
  * caller excluded count towards the rule, since they are part of the sequence, and are not in the set.
  */
-function chooseSet(accepted: readonly Accepted[], target: number): ClassVariant[] {
-  const strict = strictCount(accepted, true) >= MIN_CLASS_VARIANTS;
+function chooseSet(accepted: readonly Accepted[], target: number, bar: number): ClassVariant[] {
+  const strict = strictCount(accepted, true) >= bar;
   return accepted
     .filter((entry) => !entry.excluded && (!strict || isStrict(entry)))
     .slice(0, target)
@@ -891,21 +960,23 @@ interface SearchOutcome {
 
 /**
  * The deterministic sequence of equally hard variants: the candidates of the first sweep in the order of their
- * closeness to the original and, when the first sweep ends before the class is covered by strict variants, the
+ * closeness to the original and, when the first sweep ends before `target` strict variants are found, the
  * candidates of the second sweep after them. Each is kept when it clears every check, in this order:
  * the cheap method solves it with an answer of the original's shape; the answer is new (read off the cheap
  * method's, which prints the same, so that a repeated answer costs no solve of the method of the document); the
  * method of the document does the same with as many steps; the steps of its solution are no harder than the original's
  * (`compareSolutionSteps`); every other method of the board solves it too (D-069).
- * Stops at `target` variants outside `exclude` (once the strict ones reach the minimum), or when the
+ * Stops at `target` variants outside `exclude` (once the strict ones reach the bar), or when the
  * candidates run out.
  */
 async function search(
   context: Context,
   target: number,
+  size: number,
   exclude: readonly Record<string, string>[],
   options: Pick<ClassVariantsOptions, 'signal' | 'onProgress'>,
 ): Promise<SearchOutcome> {
+  const bar = strictBar(size);
   const { plan, cheap, primary, others, originalCheap, originalPrimary } = context;
   const accepted: Accepted[] = [];
   const stats = noStats();
@@ -930,11 +1001,11 @@ async function search(
   let tried = 0;
   let secondSolves = 0;
   let lastBreath = now();
-  const report = () => options.onProgress?.({ accepted: chooseSet(accepted, target).length, target, tried });
+  const report = () => options.onProgress?.({ accepted: chooseSet(accepted, target, bar).length, target, tried });
   report();
 
   const finished = (aborted: boolean): SearchOutcome => ({ accepted, tried, stats, aborted });
-  const covered = (): boolean => strictCount(accepted, true) >= MIN_CLASS_VARIANTS && strictCount(accepted, false) >= target;
+  const covered = (): boolean => strictCount(accepted, true) >= bar && strictCount(accepted, false) >= target;
 
   const first = enumerateCandidates(plan, FIRST_SWEEP, new Set());
   const firstKeys = new Set(first.map((candidate) => candidate.key));
@@ -990,7 +1061,7 @@ async function search(
 
       seen.set(main.key, candidate.key);
       accepted.push({
-        variant: makeVariant(context, built, params, main, balanceOf(context, quick, main)),
+        variant: makeVariant(context, built, params, quick, main),
         excluded: excluded.has(candidate.key),
       });
       report();
@@ -1004,13 +1075,12 @@ export async function generateClassVariants(task: ClassVariantsTask, options: Cl
   const target = Math.max(1, Math.floor(options.count));
   const prepared = prepare(task, true);
   if (!prepared.ok) return { ok: false, code: prepared.code, found: 0, tried: 0, stats: noStats() };
-  const outcome = await search(prepared.context, target, [], options);
-  const variants = chooseSet(outcome.accepted, target);
+  const outcome = await search(prepared.context, target, target, [], options);
+  const variants = chooseSet(outcome.accepted, target, strictBar(target));
   const { tried, stats } = outcome;
   if (outcome.aborted) return { ok: false, code: 'aborted', found: variants.length, tried, stats, variants };
-  const tier = tierOf(variants.length, target);
-  if (!tier) return { ok: false, code: 'too-few', found: variants.length, tried, stats, variants };
-  return { ok: true, tier, variants, requested: target, tried, stats };
+  if (variants.length < MIN_VARIANTS) return { ok: false, code: 'too-few', found: variants.length, tried, stats, variants };
+  return { ok: true, variants, requested: target, tried, stats };
 }
 
 export type NextClassVariantsResult =
@@ -1028,8 +1098,8 @@ export type NextClassVariantsResult =
 
 /**
  * The next variants of the very sequence `generateClassVariants` walks, leaving out those in `exclude`: a set the
- * teacher edited asks for one more instead of a removed variant («Replace», count 1) or for the rest of a class
- * («Fill up to N»). The excluded variants still take part in the sequence — they decide, for instance, whether the
+ * teacher edited asks for one more instead of a removed variant («Replace», count 1) or for the rest of the
+ * requested number («Fill up to N»). The excluded variants still take part in the sequence — they decide, for instance, whether the
  * set holds strict variants alone — and their answers are not given again. A task that cannot have variants is refused
  * with the code of the checks, as by `generateClassVariants`; a task with fewer left than asked for returns what is
  * left (`exhausted`).
@@ -1038,8 +1108,8 @@ export async function nextClassVariants(task: ClassVariantsTask, options: NextCl
   const target = Math.max(1, Math.floor(options.count));
   const prepared = prepare(task, true);
   if (!prepared.ok) return { ok: false, code: prepared.code, found: 0, tried: 0, stats: noStats() };
-  const outcome = await search(prepared.context, target, options.exclude, options);
-  const variants = chooseSet(outcome.accepted, target);
+  const outcome = await search(prepared.context, target, options.setSize, options.exclude, options);
+  const variants = chooseSet(outcome.accepted, target, strictBar(options.setSize));
   const { tried, stats } = outcome;
   if (outcome.aborted) return { ok: false, code: 'aborted', found: variants.length, tried, stats, variants };
   return { ok: true, variants, requested: target, exhausted: variants.length < target, tried, stats };
@@ -1064,23 +1134,48 @@ export type ClassVariantCheckCode =
 
 export type ClassVariantCheckFailure = { ok: false; code: ClassVariantCheckCode; reason?: ClassVariantsRefusal };
 
+/** An answer as a warning quotes it: TeX, and the words that go before it when the answer is a statement of facts. */
+export interface WarningValue {
+  tex: string;
+  text?: string;
+}
+
 /**
- * What the teacher's own numbers have that the generator would not accept. These are warnings: the teacher may keep
- * such a variant knowingly.
+ * Which part of a variant's lengths the generator would not try, and how: `value` and `original` are numbers as
+ * written (`5/2`), `length` the template's name of the length, in the middle of a sentence («высота», «AB»).
+ */
+export type ProfileProblem =
+  /** The value is `ratio` times the original, outside what the sweeps try (from one half up to three times, or 2 to 30 for a lone length). */
+  | { kind: 'range'; length: string; value: string; original: string; ratio: number }
+  /** The original is a whole number and the value is not. */
+  | { kind: 'whole'; length: string; value: string; original: string }
+  /** Two lengths of different size in the original are not in that order now (`was`, `now`: the sign between them). */
+  | { kind: 'order'; first: string; second: string; firstValue: string; secondValue: string; was: '<' | '>'; now: '<' | '=' | '>' }
+  /** The ratio of two lengths moved by more than a factor of two. */
+  | { kind: 'ratio'; first: string; second: string; was: number; now: number }
+  /** Two lengths are more than 6 : 1 apart and were not in the original. */
+  | { kind: 'aspect'; first: string; second: string; firstValue: string; secondValue: string };
+
+/**
+ * What the teacher's own numbers have that the generator would not accept, with what is needed to say it
+ * concretely (the answers, the value of the step, the length). These are warnings: the teacher may keep such a
+ * variant knowingly. They are derived from the variant and the task, never stored.
  */
 export type TeacherVariantWarning =
   /** The numbers of the answer are longer than the original's allow. */
-  | 'heavier-answer'
-  /** The solution has more steps, or harder intermediate values (a root where the original has a whole number). */
-  | 'heavier-steps'
+  | { kind: 'heavier-answer'; answer: WarningValue; original: WarningValue }
   /** The answer is of another kind than the original's (a root instead of a fraction, an angle that is no longer a table one …). */
-  | 'other-answer-kind'
-  /** The lengths are outside what the generator tries: their ratios, their order, the range. */
-  | 'outside-profile'
-  /** The answer is the original's: the variant tells nothing new to the class. */
-  | 'same-answer-as-original'
-  /** Another variant of the set has this answer: neighbours who get the two would be given the same answer. */
-  | 'same-answer-as-other';
+  | { kind: 'other-answer-kind'; answer: WarningValue; original: WarningValue; fine: { variant: string; original: string } }
+  /** The solution has more steps than the original's. */
+  | { kind: 'more-steps'; steps: number; original: number }
+  /** A value of the solution is harder than the original's at the same place: a root where there was a rational number, or longer numbers. */
+  | { kind: 'heavier-value'; reason: 'rational-became-irrational' | 'longer-number'; fact: string; original: string }
+  /** The lengths are outside what the generator tries: their ratios, their order, the range; `null`: not told apart. */
+  | { kind: 'outside-profile'; problem: ProfileProblem | null }
+  /** The answer is the original's: the variant tells nothing new. */
+  | { kind: 'same-answer-as-original' }
+  /** Another variant of the set has this answer. */
+  | { kind: 'same-answer-as-other' };
 
 export type TeacherVariantCheck =
   | { ok: true; variant: ClassVariant; warnings: TeacherVariantWarning[] }
@@ -1115,7 +1210,7 @@ export function classVariantFromParams(task: ClassVariantsTask, params: Record<s
   const solved = solveParams(task, params, false);
   if (!solved.ok) return solved;
   const { context, built, quick, main } = solved;
-  return { ok: true, variant: makeVariant(context, built, solved.params, main, balanceOf(context, quick, main)) };
+  return { ok: true, variant: makeVariant(context, built, solved.params, quick, main) };
 }
 
 /**
@@ -1145,14 +1240,22 @@ export function checkTeacherVariant(
   if (taken || sameAsOriginal) return { ok: false, code: 'duplicate' };
 
   const warnings: TeacherVariantWarning[] = [];
+  const variant = makeVariant(context, built, solved.params, quick, main);
   const pairs = [[originalCheap.shape, quick.shape], [originalPrimary.shape, main.shape]] as const;
-  if (pairs.some(([original, candidate]) => candidate.kind !== original.kind || candidate.kind === 'unknown')) warnings.push('other-answer-kind');
-  else if (pairs.some(([original, candidate]) => heightExceeds(original, candidate))) warnings.push('heavier-answer');
+  const answer: WarningValue = { tex: variant.answerTex, ...(variant.answerText !== undefined ? { text: variant.answerText } : {}) };
+  const original = (): WarningValue => writtenAnswer(context, { task: context.task, input: taskSolveInput(context.task)! }, originalPrimary);
+  if (pairs.some(([before, after]) => after.kind !== before.kind || after.kind === 'unknown')) {
+    warnings.push({ kind: 'other-answer-kind', answer, original: original(), fine: variant.answerFine });
+  } else if (pairs.some(([before, after]) => heightExceeds(before, after))) {
+    warnings.push({ kind: 'heavier-answer', answer, original: original() });
+  }
+  if (main.steps > originalPrimary.steps) warnings.push({ kind: 'more-steps', steps: main.steps, original: originalPrimary.steps });
   const comparison = compareSolutionSteps(originalPrimary.stepLines, main.stepLines);
-  if (comparison.heavier || main.steps > originalPrimary.steps) warnings.push('heavier-steps');
-  if (!withinProfile(plan, values)) warnings.push('outside-profile');
-  if (main.key === originalPrimary.key) warnings.push('same-answer-as-original');
-  const variant = makeVariant(context, built, solved.params, main, balanceOf(context, quick, main));
+  if (comparison.heavier && comparison.reason && comparison.first) {
+    warnings.push({ kind: 'heavier-value', reason: comparison.reason, fact: comparison.first.fact, original: comparison.first.original });
+  }
+  if (!withinProfile(plan, values)) warnings.push({ kind: 'outside-profile', problem: profileProblem(plan, values) });
+  if (main.key === originalPrimary.key) warnings.push({ kind: 'same-answer-as-original' });
   // The answers of the set. A caller that has them already (the dialog solved every variant to draw its card) passes
   // them in, in the document's quantity as `ClassVariant` holds them; otherwise they are solved again here, by the
   // method of the document, because a variant stores its numbers and not its answer.
@@ -1164,7 +1267,7 @@ export function checkTeacherVariant(
       const otherAnswer = otherBuilt && evaluate(otherBuilt.task, otherBuilt.input, context.primary);
       return otherAnswer !== null && otherAnswer.key === main.key;
     });
-  if (sameAsOther) warnings.push('same-answer-as-other');
+  if (sameAsOther) warnings.push({ kind: 'same-answer-as-other' });
   return { ok: true, variant, warnings };
 }
 
@@ -1314,7 +1417,7 @@ export function classVariantsRefusalText(code: ClassVariantsRefusal | 'aborted')
     case 'unrecognised-answer':
       return tr("Платформа не умеет сравнивать ответы этой задачи по сложности, а неравноценные варианты раздавать нельзя.");
     case 'too-few':
-      return tr("Равноценных вариантов меньше четырёх. Берутся только размеры, при которых ответ записывается так же, как в исходной задаче, а решение не длиннее и не сложнее.");
+      return `${tr("Равноценных вариантов меньше двух.")} ${variantsFewReasonText()}`;
     case 'aborted':
       return tr("Подбор прерван.");
   }
@@ -1339,32 +1442,122 @@ export function classVariantCheckText(code: ClassVariantCheckCode, reason?: Clas
   }
 }
 
-/** The caution about a teacher's own numbers, in the interface language at the moment of the call. */
-export function teacherVariantWarningText(warning: TeacherVariantWarning): string {
-  switch (warning) {
+/** A piece of a warning: words, or an answer to set in a formula. */
+export type WarningPart = string | WarningValue;
+
+/**
+ * A sentence with values in it, as parts: `sentence` is the translated text with a stand-in for every value, which is
+ * cut out again, so that a formula stays a formula and the words stay words in whichever language is in force.
+ */
+function composed(sentence: (marks: string[]) => string, values: readonly WarningPart[]): WarningPart[] {
+  const marks = values.map((_, index) => `\u0001${index}\u0001`);
+  const parts: WarningPart[] = [];
+  for (const piece of sentence(marks).split(/(\u0001\d+\u0001)/)) {
+    const mark = /^\u0001(\d+)\u0001$/.exec(piece);
+    if (mark) parts.push(values[Number(mark[1])]);
+    else if (piece !== '') parts.push(piece);
+  }
+  return parts;
+}
+
+/** A number for a sentence: one decimal below ten, whole above, in the decimal mark of the language. */
+function roughly(value: number): string {
+  return decimalLabel(`${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10}`);
+}
+
+/** The finer class of an answer in the teacher's words, or `null` when the classes are not told apart in words. */
+function answerKindText(fine: string): string | null {
+  const bare = fine.replace(/^neg:/, '');
+  if (bare === 'integer') return tr("целое число");
+  if (bare === 'fraction') return tr("дробь");
+  if (bare === 'pi') return tr("число с π");
+  if (bare.includes('radical')) return bare.includes('fraction') ? tr("дробь с корнем") : tr("число с корнем");
+  return null;
+}
+
+/**
+ * What differs in the answer of a `loose` variant, for the label on its card: «ответ — дробь, в исходной задаче —
+ * целое число». The classes that `loose` merges are told apart in words; anything else gets the general label.
+ */
+export function looseAnswerText(variant: Pick<ClassVariant, 'answerFine'>): string {
+  const own = answerKindText(variant.answerFine.variant);
+  const original = answerKindText(variant.answerFine.original);
+  return own && original && own !== original ? tr("ответ — {{0}}, в исходной задаче — {{1}}", [own, original]) : tr("другой вид ответа");
+}
+
+/** The caution about a teacher's own numbers as parts, in the interface language at the moment of the call. */
+export function teacherVariantWarningParts(warning: TeacherVariantWarning): WarningPart[] {
+  switch (warning.kind) {
     case 'heavier-answer':
-      return tr("Числа в ответе длиннее, чем в исходной задаче.");
-    case 'heavier-steps':
-      return tr("Решение тяжелее исходного: в нём больше шагов или в промежуточных значениях появляются корни либо более длинные числа, которых в исходном решении нет.");
-    case 'other-answer-kind':
-      return tr("Ответ другого вида, чем в исходной задаче (например, корень вместо дроби).");
-    case 'outside-profile':
-      return tr("Размеры выходят за пределы, в которых платформа подбирает варианты: их порядок, соотношения или диапазон отличаются от исходных.");
+      return composed(([a, b]) => tr("Числа в ответе {{0}} длиннее, чем в ответе исходной задачи {{1}}.", [a, b]), [warning.answer, warning.original]);
+    case 'other-answer-kind': {
+      const own = answerKindText(warning.fine.variant);
+      const original = answerKindText(warning.fine.original);
+      return own && original && own !== original
+        ? composed(([a, b]) => tr("Ответ {{0}} — {{1}}, в исходной задаче {{2}} — {{3}}.", [a, own, b, original]), [warning.answer, warning.original])
+        : composed(([a, b]) => tr("Ответ {{0}} другого вида, чем в исходной задаче: {{1}}.", [a, b]), [warning.answer, warning.original]);
+    }
+    case 'more-steps':
+      return [tr("Шагов в решении: {{0}}, в исходной задаче: {{1}}.", [warning.steps, warning.original])];
+    case 'heavier-value': {
+      const fact = { tex: warning.fact };
+      const original = { tex: warning.original };
+      return warning.reason === 'rational-became-irrational'
+        ? composed(([a, b]) => tr("На шаге {{0}} появляется корень или π, а в исходной задаче там {{1}}.", [a, b]), [fact, original])
+        : composed(([a, b]) => tr("На шаге {{0}} числа длиннее, чем в исходной задаче: там {{1}}.", [a, b]), [fact, original]);
+    }
+    case 'outside-profile': {
+      const problem = warning.problem;
+      if (!problem) return [tr("Размеры выходят за пределы, в которых платформа подбирает варианты: их порядок, соотношения или диапазон отличаются от исходных.")];
+      switch (problem.kind) {
+        case 'range':
+          return [tr("{{0}} = {{1}}: это ×{{2}} к значению {{3}} в исходной задаче.", [problem.length, problem.value, roughly(problem.ratio), problem.original])];
+        case 'whole':
+          return [tr("{{0}} = {{1}} — не целое число, а в исходной задаче {{2}} — целое.", [problem.length, problem.value, problem.original])];
+        case 'order':
+          return [tr("Теперь {{0}} = {{1}} {{2}} {{3}} = {{4}}, а в исходной задаче {{0}} {{5}} {{3}}.", [problem.first, problem.firstValue, problem.now, problem.second, problem.secondValue, problem.was])];
+        case 'ratio':
+          return [tr("Отношение «{{0}} : {{1}}» было {{2}}, стало {{3}}: оно изменилось больше чем вдвое.", [problem.first, problem.second, roughly(problem.was), roughly(problem.now)])];
+        case 'aspect':
+          return [tr("{{0}} = {{1}} и {{2}} = {{3}} различаются больше чем в 6 раз, а в исходной задаче — нет.", [problem.first, problem.firstValue, problem.second, problem.secondValue])];
+      }
+      return [];
+    }
     case 'same-answer-as-original':
-      return tr("Ответ совпадает с ответом исходной задачи.");
+      return [tr("Ответ совпадает с ответом исходной задачи.")];
     case 'same-answer-as-other':
-      return tr("Ответ совпадает с ответом другого варианта набора: ученики, севшие рядом, получили бы один и тот же ответ.");
+      return [tr("Ответ совпадает с ответом другого варианта набора: у двух вариантов был бы один и тот же ответ.")];
   }
 }
 
-/** The sentence over the cards: how far the class is covered, and how to hand the variants out. */
-export function classVariantsTierText(tier: ClassVariantsTier, found: number, count: number): string {
-  switch (tier) {
-    case 'class':
-      return tr("Найдено вариантов: {{0}}. Каждому ученику достанется свой.", [found]);
-    case 'half':
-      return tr("Найдено вариантов: {{0}} из {{1}}. Раздавайте их по порядку: одинаковые варианты не окажутся рядом.", [found, count]);
-    case 'pairs':
-      return tr("Найдено вариантов: {{0}}. Раздавайте их по порядку: соседние парты получат разные варианты.", [found]);
-  }
+/** TeX written as plain text, for a line that is not set in a formula (a test, a label). */
+function plainTex(tex: string): string {
+  return tex
+    .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2')
+    .replace(/\\sqrt\{([^{}]*)\}/g, '√$1')
+    .replace(/\\pi/g, 'π')
+    .replace(/\\approx/g, '≈')
+    .replace(/\{,\}/g, ',')
+    .replace(/\^\\circ/g, '°')
+    .replace(/_\{?(\d)\}?/g, (_, digit: string) => String.fromCharCode(0x2080 + Number(digit)))
+    .replace(/[{}\\]/g, '');
+}
+
+/** The caution about a teacher's own numbers as one line of plain text. */
+export function teacherVariantWarningText(warning: TeacherVariantWarning): string {
+  return teacherVariantWarningParts(warning)
+    .map((part) => (typeof part === 'string' ? part : `${part.text !== undefined ? `${part.text} ` : ''}${plainTex(part.tex)}`))
+    .join('');
+}
+
+/** The sentence over the variants: all that was asked for were found, or how many equally hard ones there are. */
+export function variantsCountText(found: number, requested: number): string {
+  return found >= requested
+    ? tr("Подобрано вариантов: {{0}}.", [found])
+    : tr("Равноценных вариантов нашлось {{0}} из {{1}}.", [found, requested]);
+}
+
+/** Why a search can come up short; follows `variantsCountText` when fewer variants were found than asked for. */
+export function variantsFewReasonText(): string {
+  return tr("Берутся только размеры, при которых ответ записывается так же, как в исходной задаче, а решение не длиннее и не сложнее.");
 }

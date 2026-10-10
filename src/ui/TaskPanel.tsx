@@ -57,7 +57,7 @@ export interface TaskPanelProps {
   /** “Show in a plane”: stand the flat drawing on a step's own plane. */
   onFlatten?: (step: SolutionStep) => void;
   /**
-   * Asks for «Варианты для класса». The dialog itself is not drawn here: this panel sits in a column that
+   * Asks for «Варианты задачи». The dialog itself is not drawn here: this panel sits in a column that
    * can be folded away (and is inert while it is), and a dialog kept in it would fold with it and come
    * back when the column does. The app draws it above the columns.
    */
@@ -136,7 +136,7 @@ export function TaskPanel({
   const [editing, setEditing] = useState(true);
   const [pendingKind, setPendingKind] = useState<TaskKind | null>(null);
   /*
-   * «Варианты для класса» is offered while the task on the board can have variants at all; the finer
+   * «Варианты задачи» is offered while the task on the board can have variants at all; the finer
    * refusals are explained in the dialog itself. The check rebuilds the figure a few times (a couple of
    * milliseconds), and this panel renders on every keystroke in the statement, so it is memoised on what it
    * reads. The dialog follows the task live: when it changes while the dialog is open (an undo, any edit) the
@@ -241,7 +241,7 @@ export function TaskPanel({
       <Section
         title={tr("Задача")}
         actions={classVariantsOffered || (!readOnly && state.solved && !editing) ? <>
-          {classVariantsOffered && onOpenClassVariants ? <Button size="sm" onClick={onOpenClassVariants}>{tr("Варианты для класса")}</Button> : null}
+          {classVariantsOffered && onOpenClassVariants ? <Button size="sm" onClick={onOpenClassVariants}>{tr("Варианты задачи")}</Button> : null}
           {!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
         </> : null}
       >

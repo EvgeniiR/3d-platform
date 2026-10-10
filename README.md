@@ -72,16 +72,18 @@ along the edge of a dihedral angle, face on to a triangle.
   limitations remain visible before disclosure. Once the answer is shown, **Update answer as
   you edit** keeps it on the board and recomputes it exactly while the teacher moves a point
   or types a dimension; any other change of the task hides it again.
-- **A variant for every student.** **Variants for the class** in the **Task** section takes the
-  task on the board and finds as many equally hard versions with other dimensions as the class
-  needs — the same figure and question, an answer of the same kind, a solution of the same length
-  and the same kind of numbers at every step. It prints them as cards, two or four to an A4 page,
-  with the figure if you like, and an answer key for the teacher — both, the cards alone or the
-  key alone, one card per student or one per variant; the browser's print dialog can also save a
-  PDF. Each variant can be replaced or removed, and the teacher can add variants of their own
-  dimensions. The set is saved with the task when it is printed or first edited, so the answers
-  can be printed again later; if the task changes, the set is marked out of date. A task whose
-  answer does not depend on the dimensions has no variants, and the dialog says why.
+- **Other numbers for the same problem.** **Problem variants** in the **Problem** section takes the
+  task on the board and finds as many equally hard versions with other dimensions as you ask for
+  (2 to 40) — the same figure and question, an answer of the same kind, a solution of the same length
+  and the same kind of numbers at every step. It prints one card for each variant, two or four to an A4
+  page, with the figure if you like, and an answer key — both, the cards alone or the key alone; the
+  browser's print dialog sets the number of copies and can also save a PDF. Each variant can be
+  replaced or removed, and you can add variants of your own dimensions; the dialog names the numbers
+  it warns about on the variant's card. When fewer equally hard variants exist than you asked for,
+  the dialog says how many it found and the found ones can repeat on the free cards. The set is saved
+  with the task when it is printed or first edited, so the answers can be printed again later; if the
+  task changes, the set is marked out of date. A task whose answer does not depend on the dimensions
+  has no variants, and the dialog says why.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
   while view navigation, drawings, method selection, solution steps, and answer reveal
   remain available. Entering presentation prepares a reopened lesson from its saved data;

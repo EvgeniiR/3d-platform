@@ -17,10 +17,10 @@ import {
 
 const SET: ClassVariantsSet = {
   basis: 'cv1:0123456789abcd',
-  classSize: 24,
+  count: 24,
   perPage: 4,
   drawing: false,
-  cards: 'variants',
+  repeat: true,
   print: 'answers',
   variants: [
     { params: { a: '3', b: '4', c: '6' }, source: 'generated' },
@@ -35,7 +35,7 @@ function withSet(set: ClassVariantsSet | null = SET): AppState {
   return reducer(createInitialState(), store(set));
 }
 
-describe('the stored set of class variants in the document', () => {
+describe('the stored set of problem variants in the document', () => {
   it('is written by the state, read back unchanged, and kept out of a document that has none', () => {
     const document = toDocumentState(withSet());
     expect(document.classVariants).toEqual(SET);
@@ -74,12 +74,14 @@ describe('the stored set of class variants in the document', () => {
     const broken: unknown[] = [
       { ...SET, variants: tooMany },
       { ...SET, excluded: Array.from({ length: CLASS_VARIANTS_LIMITS.excluded + 1 }, () => ({ a: '3' })) },
-      { ...SET, classSize: 3 },
-      { ...SET, classSize: 41 },
-      { ...SET, classSize: 12.5 },
+      { ...SET, count: 1 },
+      { ...SET, count: 41 },
+      { ...SET, count: 12.5 },
+      { ...SET, count: undefined },
       { ...SET, perPage: 3 },
       { ...SET, drawing: 'yes' },
-      { ...SET, cards: 'all' },
+      { ...SET, repeat: 'yes' },
+      { ...SET, repeat: undefined },
       { ...SET, print: 'nothing' },
       { ...SET, basis: '' },
       { ...SET, variants: [{ params: { a: longValue }, source: 'generated' }] },
@@ -98,8 +100,12 @@ describe('the stored set of class variants in the document', () => {
       expect(parsed.document.classVariants).toBeUndefined();
       expect(parsed.warnings.map((issue) => issue.path)).toEqual(['classVariants']);
     }
+    // Every variant is printed, so a set whose count is below the number of its variants is read with the count raised to it.
+    const crowded = JSON.parse(JSON.stringify({ ...SET, count: 2, variants: [...SET.variants, { params: { a: '6', b: '7', c: '8' }, source: 'generated' }] }));
+    const raised = parseDocument({ ...plain, classVariants: crowded });
+    expect(raised.ok && raised.document.classVariants?.count).toBe(3);
     // The limits themselves are allowed.
-    const edge = { ...SET, variants: Array.from({ length: CLASS_VARIANTS_LIMITS.variants }, () => SET.variants[0]), classSize: 40 };
+    const edge = { ...SET, variants: Array.from({ length: CLASS_VARIANTS_LIMITS.variants }, () => SET.variants[0]), count: 40 };
     const parsed = parseDocument({ ...plain, classVariants: edge });
     expect(parsed.ok && parsed.document.classVariants).toEqual(edge);
   });

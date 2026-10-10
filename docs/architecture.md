@@ -48,7 +48,7 @@ which is then shown as an approximation or refused by the solver that needs it (
 projection point is likewise a closed list (a vertex, an edge midpoint, the centre of a
 parallelogram, the centroid or circumcentre of a triangle), each option being a sentence a
 statement can say; a figure outside these lists is entered by coordinates. The angle is a
-choice and not a second symbolic parameter (D-004), so the class variants (`src/tasks/classVariants.ts`) vary lengths only.
+choice and not a second symbolic parameter (D-004), so the problem variants (`src/tasks/classVariants.ts`) vary lengths only.
 The vertex order (base ring, then top ring or apex) is shared with the solvers that index it.
 
 The current exact section workflow supports planes perpendicular to a cylinder or cone
@@ -2160,7 +2160,7 @@ nobody types it and a section drawn on another plane would change the mathematic
 `DocumentState v21` has two layers. Lesson content contains the UUID, monotonic content
 revision, mathematical scene, structured task fields, statement mode, length scale,
 provenance, the marker for a manually edited figure and, when the teacher printed or edited
-one, the set of class variants (see «Class variants»; it lives in the lesson layer but is not
+one, the set of problem variants (see «Problem variants»; it lives in the lesson layer but is not
 part of the task, so a publication leaves it out). A task field holds point ids (a body
 id in a target field); a plane field that accepts it (`SlotSpec.planeDefinitions`) may hold
 `{ refs, form }` instead — a plane given by parallelism (D-097) — while a plane through three
@@ -3476,7 +3476,7 @@ bodies keeps its refusal.
 plane” are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
 not one kind with a form field: the solver reads only the kind and the structured fields
 (D-012), and everything that differs between the questions — the dimension of the answer, which
-configurations are refused, the statement clause, whether the class variants apply — is per
+configurations are refused, the statement clause, whether the problem variants apply — is per
 kind. The plane field is the section's (`planeDefinitions`, three points or a construction by
 parallelism); the segment is two single-point fields, `from` and `to`, so that the clause can
 say “measured from point {from}” live. The line of the segment meets the plane at the parameter
@@ -4124,8 +4124,8 @@ restarts the deliberate reveal flow. A fallback to the default route (`Solution.
 is a flag of the preparation, never a line of `warnings`, which are shown over the answer in
 front of the class.
 
-Class variants (`src/tasks/classVariants.ts`) give one task other numbers for each student. They
-work on the task open on the board — a library task or a teacher's own — and need nothing of the
+Problem variants (`src/tasks/classVariants.ts`) give one task other numbers, as many variants as the
+teacher asks for. They work on the task open on the board — a library task or a teacher's own — and need nothing of the
 catalogue: a variant is the same document with other values of the figure's lengths, that is,
 `rebuildFromTemplate(…, { keepWork })`, after which the points built on the figure follow, the task
 fields keep their points, and the statement, whose numbers are live references to the template's
@@ -4170,11 +4170,14 @@ a fraction are one «rational», `k√m` and `p√m/q` one «multiple of a root�
 class beside it (`fine`). A candidate whose answer is also of the original's own fine class — a whole
 answer stays whole, a fraction a fraction — is strict (`ClassVariant.balance`, `'strict'` or `'loose'`),
 and the search goes on until it has as many strict
-variants as the class needs or the candidates run out. With four or more strict variants the set is the
-strict ones alone, even if that covers only half the class; with fewer, every accepted variant is
-taken, strict and loose, so that a task with few strict variants stays usable. Balance beats coverage,
-and the reported progress and the result of stopping early follow the same rule, so the displayed
-count can drop once, when the strict variants reach four and the loose ones leave the set; the method of the document solves it with
+variants as were asked for or the candidates run out. When the strict variants reach the bar — four,
+or the number asked for when that is smaller (`STRICT_ONLY_FROM`) — the set is the strict ones alone,
+even if there are fewer than were asked for; with fewer, every accepted variant is taken, strict and
+loose, so that a task with few strict variants stays usable. Balance beats the count, and the
+reported progress and the result of stopping early follow the same rule, so the displayed count can
+drop once, when the strict variants reach the bar and the loose ones leave the set. A loose variant
+says in the teacher's words what differs («the answer is a fraction, in the original problem a whole number»,
+`looseAnswerText`), from the fine classes of the two answers (`ClassVariant.answerFine`). The method of the document solves it with
 as many steps as the original, which a degenerate special case does not; its answer differs from the
 original's and from every variant already kept; its solution is no harder than the original's
 (`src/tasks/classVariantSteps.ts`); and every other method the board offers for the original solves it
@@ -4193,42 +4196,49 @@ its numbers may be at most one digit longer. A whole number that becomes a fract
 judged; the search counts those (`stats`), so that a test can show how much of the solutions the gate
 looks at.
 
-When the first sweep ends before the class is covered by strict variants, a figure of several lengths
+When the first sweep ends before the asked-for number of strict variants is found, a figure of several lengths
 gets a second sweep after it: whole numbers up to 30, values up to three times the original, the same
 ratio and aspect bounds and the same order. It is what finds variants of an original whose sides are a
 Pythagorean set, which the step comparison leaves few of in the first sweep. Its cost is bounded by
 counts and not by a clock (at most 400 candidates and 30 solves by the method of the document), so that
 the set does not depend on the speed of the machine. The two sweeps are one sequence, and the set for a
-smaller class is the front of the set for a larger one.
+smaller number is the front of the set for a larger one.
 
 That sequence is what an edited set continues. `nextClassVariants` walks it leaving out the lengths the
 caller excludes (the variants a set holds and those the teacher removed), which are still part of the
-sequence — they count towards the rule above — and whose answers are not given to another variant.
+sequence — they count towards the rule above, which is judged by the size of the whole set (`setSize`),
+not by how many more are asked for — and whose answers are not given to another variant.
 `checkTeacherVariant` judges numbers the teacher typed: a figure that does not build, a method of the
 board that refuses the task (D-069), a length that is not a positive number and lengths already in the
 set are refusals; a profile outside the generator's, an answer of another kind or with longer numbers, a
-heavier solution and the original's own answer are warnings, since the teacher may mean them.
+heavier solution and the original's own answer are warnings, since the teacher may mean them. A warning
+is a value that carries what is needed to name the numbers it is about: both answers (the variant's and
+the original's, in the document's quantity), the first step value that is heavier than the original's at
+the same place (`StepComparison.first`) with the original's value, and for a profile the length that
+leaves the range or the pair of lengths that changed order, ratio or aspect (`ProfileProblem`).
+`teacherVariantWarningParts` turns it into words and values, so that the answers and step values can be
+set as formulas.
 `classVariantFromParams` re-validates a stored variant by the same two checks and no balance rule.
 `classVariantsBasis` is a language-free fingerprint of what defines the question except the varied
 lengths — the template and its parameters that are not varied, the kind, the task fields by the names of
 their points, the points and solids built on the figure, the structure of the statement without the
 values of its parameters, the method and the route — and a stored set is stale when it differs.
 A teacher's variant whose answer another variant of the set already has is a warning too
-(`same-answer-as-other`): neighbours who get the two would get the same answer.
+(`same-answer-as-other`).
 
 The search is asynchronous: it yields to the event loop between candidates, can be aborted with an
-`AbortSignal`, and reports its progress. It stops at the class size or when the candidates run out,
-and the result is a tier — a variant for everyone (`class`), for at least half the class (`half`),
-for at least four so that neighbouring desks differ (`pairs`) — or the refusal `too-few` below four,
-which carries the variants that were found so that the teacher can add numbers of their own.
+`AbortSignal`, and reports its progress. It stops at the number asked for or when the candidates run out;
+the result is the variants found and the number requested, or the refusal `too-few` below two
+(`MIN_VARIANTS`), which carries the variants that were found so that the teacher can add numbers of
+their own.
 `src/tasks/classVariants.test.ts` sweeps the library: each task is either refused with the expected
-code and the reason in the test, or gives four variants that an independent solution confirms by every
-method it advertises.
+code and the reason in the test, or gives four variants (a few give two or three) that an independent
+solution confirms by every method it advertises.
 
-The dialog (`ClassVariantsModal`) is the engine's one consumer. «Variants for the class» is a text
+The dialog (`ClassVariantsModal`) is the engine's one consumer. «Problem variants» is a text
 button in the header of the «Task» section, beside «Change», in the editing and the solved state
 alike, and only while `classVariantsEligibility` says the task can have variants (memoised on what it
-reads: it rebuilds the figure a few times); it is not offered in presentation. The finer refusals
+reads: it rebuilds the figure a few times); it is not offered in presentation. `App` draws the dialog above the columns, so a print or the folding of the task column neither closes it nor brings it back. The finer refusals
 (`too-few`, a method that does not solve the original, an answer the shape check does not read) are
 explained in the dialog itself, with the engine's own sentences. The dialog follows the board live,
 the task as well as the stored set: when the task changes while it is open (an undo, any edit) the
@@ -4237,17 +4247,17 @@ stored starts over, while a change of the document object that means nothing (a 
 nothing. What was under way for the former task is dropped.
 
 Two sources feed the one list of variants the dialog shows. With no stored set it searches at once and
-again, a moment after typing stops, when the class size (4 to 40, 30 by default) changes; closing aborts
-the search. While it runs a progress bar reports the variants found, and from four of them «Stop and
+again, a moment after typing stops, when the number of variants (2 to 40, 4 by default) changes; closing
+aborts the search. While it runs a progress bar reports the variants found, and from two of them «Stop and
 take what is found» aborts it and keeps what was accepted (the aborted result carries `variants`):
 acceptance order is fixed, so they are the first of the very sequence a full search gives. A search
-alone does not touch the document. With fewer than four found (`too-few`) the dialog shows what there
+alone does not touch the document. With fewer than two found (`too-few`) the dialog shows what there
 is and asks the teacher to add their own. The second source is the stored set,
-`DocumentState.classVariants` (`ClassVariantsSet`, `src/tasks/classVariantsSet.ts`): the class size,
-the print choices, `basis`, the variants as `{ params, source }` (`generated` or `teacher`) and the
+`DocumentState.classVariants` (`ClassVariantsSet`, `src/tasks/classVariantsSet.ts`): `count`, the print
+choices (including `repeat`), `basis`, the variants as `{ params, source }` (`generated` or `teacher`) and the
 numbers the teacher replaced or removed (`excluded`) — numbers and codes, no answers and no words;
 the statement, figure and answer are made again when the set is shown. It is written by the first
-print or the first edit (replace, remove, add, fill up, search again), together with the choices of
+print or the first edit (replace, remove, add, a changed number, search again), together with the choices of
 the moment, and from then on a change of the choices is stored too (`set-class-variants`; a run of
 choices is one undo step). It is an ordinary document edit — undo, save status, draft and cloud — and
 the file and the share link carry it, while a publication to the shared task book leaves it out
@@ -4255,27 +4265,44 @@ the file and the share link carry it, while a publication to the shared task boo
 with no search, once it is checked: its `basis` must equal `classVariantsBasis` of the task now and
 every variant must still pass `classVariantFromParams` (checked in turns, and remembered for the life
 of the dialog, so an edit does not solve the whole set again). Otherwise the set is stale — the task
-changed since — and the dialog says so, does not print it and offers «Search again», which replaces it
-(an undoable edit). The class size of a stored set restarts nothing: when it exceeds the variants,
-the distribution of the cards is explained and «Fill up to N» asks `nextClassVariants` for the rest.
+changed since — and the dialog says so, does not print it and offers one action, «Find variants for the
+changed problem», which replaces the set (an undoable edit); no other state has a button to search again.
 
-Each distinct variant is one block of the list: its card, its answer, a «own» chip for the teacher's and
-an «another kind of answer» chip, with a sentence under the card, for a loose one; «Replace» takes the
+Every variant of the list is printed: there are no spare variants, and the number in the field
+(`count`, the number of cards) follows the list. The rules live in `classVariantsSet.ts`: an own variant
+takes a free place when the variants fall short of the count and otherwise raises the count by one;
+removing a variant lowers the count by one when none was missing and leaves it when a place was missing
+(the freed place is filled by a repeat if repeating is on, otherwise the shortfall grows); replacing
+changes nothing; a number typed into the field below the number of variants takes the last variants out
+(`withCount`, one undoable step), and above it continues the engine's sequence with `nextClassVariants`
+(`setSize` is the typed number) and appends what it finds, setting the number either way. The parser raises
+a stored count that is below the number of variants, so the list and the printout always agree.
+
+When fewer equally hard variants exist than were asked for, the outcome line says how many there are
+(«Equally hard variants found: K of N») with the short reason, and one row of two actions stands under
+it: «Repeat the found variants (N−K more)» (the stored `repeat`) and «Add your own variant». With repeating
+on the free cards are the variants again from the first (`cardPlan`: card `i` holds variant `i mod K`), and a
+repeated card carries its variant's own number, so the answer key, one row for each variant, stays the same.
+
+Each distinct variant is one block of the list: its card, its answer, a «own» chip for the teacher's and,
+for a loose one, a chip that names what differs in the answer; «Replace» takes the
 next variant of the engine's sequence that is neither in the set nor excluded, «Remove» takes the
 variant out, and both leave its numbers in `excluded`. «Add your own variant» asks for each stated
 length (`classVariantsLengths`, prefilled with the original) and judges the numbers by
 `checkTeacherVariant`: a refusal blocks with its sentence, warnings are shown and the variant is added
-all the same. Printing needs four variants, the teacher's own included. These controls are on the
-screen only; nothing of them prints. The dialog's own «Undo the last change to the set» steps back only
-what was done in the dialog, never the board's earlier work, which the board's undo reaches as well.
+all the same. The warnings of an own variant stand on its card (a callout under the answer) with the
+numbers they are about; the dialog scrolls to the card, moves the focus to it, and keeps at the top only the
+line «Variant N added — there are remarks», which leads back to the card. They are derived from the
+variant's numbers and the other answers of the set, never stored: opening a stored set works them out
+again (`VariantCache.warnings`). Printing needs two variants, the teacher's own included. These controls
+are on the screen only; nothing of them prints. The dialog's own «Undo the last change to the set» steps
+back only what was done in the dialog, never the board's earlier work, which the board's undo reaches as well.
 
 The cards are laid out by one component, `ClassVariantSheets`, used in `.print-root`, a portal on
 `document.body` that exists only while there is a printable set; the dialog's list draws the same
 `ClassCard`. «Print» chooses what goes on paper — the cards and the key, the cards alone, or the key
-alone — and «Cards» how many: one for each student, where the seat `i` of the class holds variant
-`i mod k` of the `k` found, so every variant is dealt out evenly and neighbours differ (with a class
-smaller than the set only the first variants are dealt and the key lists those), or one for each
-variant. A card is the variant's number, a line for the student's name, the statement — the resolved
+alone; the cards are one for each variant (`cardPlan`), and more copies are the browser print dialog's
+«Copies». A card is the variant's number, a line for a name, the statement — the resolved
 parts of the variant's own document, so names with indices, units and the scale are the board's —
 and, by a switch, the figure: the task book's orthographic drawing (`FigureDrawing`, taking a `Scene`
 and an explicit size) at a fixed 70 × 55 mm, no numbers, hidden edges dashed. Two or four cards stand

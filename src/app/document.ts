@@ -99,22 +99,20 @@ export function statementReferenceNode(reference: StatementReference): Statement
   return { id: createStatementNodeId(), kind: 'reference', reference };
 }
 
-/** The size of a class the variants are made for: the dialog's field and the stored set both obey it. */
-export const CLASS_SIZE = { default: 30, min: 4, max: 40 } as const;
+/** How many variants of a task are asked for: the dialog's field and the stored set both obey it. */
+export const VARIANTS_COUNT = { default: 4, min: 2, max: 40 } as const;
 
 /**
- * What bounds a stored set of class variants, enforced by `parseDocument`. The dialog never builds a set beyond
- * them: the 60 variants are room for the largest class and the teacher's own besides; `excluded` is longer because
- * every replacement leaves one set of numbers behind.
+ * What bounds a stored set of problem variants, enforced by `parseDocument`. The dialog never builds a set beyond
+ * them: the variants are never more than the largest count (`VARIANTS_COUNT.max`), the teacher's own included;
+ * `excluded` is longer because every replacement leaves one set of numbers behind.
  */
-export const CLASS_VARIANTS_LIMITS = { variants: 60, excluded: 200, params: 16, keyLength: 32, valueLength: 64 } as const;
+export const CLASS_VARIANTS_LIMITS = { variants: VARIANTS_COUNT.max, excluded: 200, params: 16, keyLength: 32, valueLength: 64 } as const;
 
 /** Where a variant of a stored set came from: the generator's search or numbers the teacher typed. */
 export type ClassVariantSource = 'generated' | 'teacher';
 /** What «Print» puts on paper: the cards and the answer key, the cards alone, or the key alone. */
 export type ClassVariantsPrint = 'both' | 'cards' | 'answers';
-/** One card for each student (dealt round the set) or one card for each variant. */
-export type ClassVariantsCards = 'students' | 'variants';
 
 /** One variant of a stored set: the values of the template's parameters and nothing else. The statement, figure and answer are made from them when shown. */
 export interface StoredClassVariant {
@@ -123,7 +121,7 @@ export interface StoredClassVariant {
 }
 
 /**
- * The set of class variants a teacher printed or edited (see `src/tasks/classVariants.ts`), kept with the task so
+ * The set of problem variants a teacher printed or edited (see `src/tasks/classVariants.ts`), kept with the task so
  * that the answer key can be printed again later.
  *
  * Only numbers and codes: the answers are solved again when the set is shown, the words follow the interface
@@ -132,11 +130,16 @@ export interface StoredClassVariant {
  */
 export interface ClassVariantsSet {
   basis: string;
-  classSize: number;
+  /**
+   * How many cards the set is for. The variants are never more than that (the dialog raises the count with an own
+   * variant and parses a set that has more by raising it); they are fewer when equally hard ones ran out.
+   */
+  count: number;
   perPage: 2 | 4;
   /** Whether the figure stands in each statement. */
   drawing: boolean;
-  cards: ClassVariantsCards;
+  /** Whether the cards the variants do not fill are the variants again, in order (1, 2 … K, 1, 2 …). */
+  repeat: boolean;
   print: ClassVariantsPrint;
   variants: StoredClassVariant[];
   /** The numbers of variants the teacher replaced or removed: a search never offers them again. */
@@ -245,7 +248,7 @@ export interface DocumentState {
   figureEdited: boolean;
   presentation: PresentationState;
   /**
-   * The set of class variants of this task, when the teacher printed or edited one. Absent means none.
+   * The set of problem variants of this task, when the teacher printed or edited one. Absent means none.
    * It is a document edit like any other (undo, save, cloud, file, link), except that publication to the
    * shared task book leaves it out (`publicationPayload`).
    */

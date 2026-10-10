@@ -8,7 +8,7 @@ import { CLASS_VARIANTS_LIMITS, type ClassVariantsSet } from '../app/document';
 import { createInitialState, reducer, type AppState } from '../app/store';
 import { classVariantsBasis } from '../tasks/classVariants';
 import { newSet, paramsKey, settingsOf, DEFAULT_CLASS_VARIANTS_SETTINGS } from '../tasks/classVariantsSet';
-import { classVariantsRefusalText, classVariantsTierText, type ClassVariantsOptions, type ClassVariantsResult } from '../tasks/classVariants';
+import { classVariantsRefusalText, variantsCountText, variantsFewReasonText, type ClassVariantsOptions, type ClassVariantsResult } from '../tasks/classVariants';
 import * as engine from '../tasks/classVariants';
 import { LIBRARY } from '../tasks/library';
 import { ClassVariantsModal } from './ClassVariantsModal';
@@ -113,21 +113,21 @@ describe('ClassVariantsModal', () => {
     });
     await open();
     expect(attr(progressbar(), 'aria-valuenow')).toBe('0');
-    expect(attr(progressbar(), 'aria-valuemax')).toBe('30');
+    expect(attr(progressbar(), 'aria-valuemax')).toBe('4');
     expect(button('Остановить и взять найденные')).toBeUndefined();
     expect(button('Печать')?.disabled).toBe(true);
 
-    await act(async () => report!(3));
+    await act(async () => report!(1));
     expect(button('Остановить и взять найденные')).toBeUndefined();
-    await act(async () => report!(12));
-    expect(attr(progressbar(), 'aria-valuenow')).toBe('12');
-    expect(progressbar().getAttribute('aria-valuetext')).toBe('Подбираем варианты: найдено 12 из 30');
+    await act(async () => report!(3));
+    expect(attr(progressbar(), 'aria-valuenow')).toBe('3');
+    expect(progressbar().getAttribute('aria-valuetext')).toBe('Подбираем варианты: найдено 3 из 4');
     expect(button('Остановить и взять найденные')).toBeDefined();
     expect(query('.print-root')).toHaveLength(0);
   });
 
-  it('takes the variants found so far when stopped, and deals them round the class', async () => {
-    const found = (await realVariants(30)).slice(0, 6);
+  it('takes the variants found so far when stopped, prints a card for each, and repeats them on request with their own numbers', async () => {
+    const found = (await realVariants(4)).slice(0, 3);
     let aborted = false;
     override = (_task, options) => new Promise((resolve) => {
       options.onProgress?.({ accepted: found.length, target: options.count, tried: 12 });
@@ -141,49 +141,57 @@ describe('ClassVariantsModal', () => {
 
     expect(aborted).toBe(true);
     expect(query('[role="progressbar"]')).toHaveLength(0);
-    expect(document.body.textContent).toContain(classVariantsTierText('pairs', 6, 30));
-    // Thirty cards, seat i holds variant (i mod 6) + 1, so no two neighbours share one.
-    const cards = query('.print-root .class-card');
-    expect(cards).toHaveLength(30);
-    const numbers = cards.map((card) => Number(card.getAttribute('data-variant')));
-    expect(numbers).toEqual(Array.from({ length: 30 }, (_, seat) => (seat % 6) + 1));
-    for (let seat = 1; seat < numbers.length; seat += 1) expect(numbers[seat]).not.toBe(numbers[seat - 1]);
-    // Two cards to a page.
-    expect(query('.print-root .class-sheet--2')).toHaveLength(15);
-    // The key has a row for each variant, in order, each with its answer.
+    expect(document.body.textContent).toContain(`${variantsCountText(3, 4)} ${variantsFewReasonText()}`);
+    // One card for each variant, and a row of the key for each.
+    const numbersOnCards = () => query('.print-root .class-card').map((card) => Number(card.getAttribute('data-variant')));
+    expect(numbersOnCards()).toEqual([1, 2, 3]);
+    expect(query('.print-root .class-sheet--2')).toHaveLength(2);
     const rows = query('.print-root .class-answers tbody tr');
-    expect(rows.map((row) => row.querySelector('th')?.textContent)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(rows.map((row) => row.querySelector('th')?.textContent)).toEqual(['1', '2', '3']);
     for (const row of rows) {
       expect(row.querySelectorAll('td')[0].textContent).toMatch(/=/);
       expect(row.querySelector('.formula')).not.toBeNull();
     }
     expect(query('.print-root .class-answers__task')[0].textContent).toBe('Заголовок задачи');
     // Each card says its number, asks for a name, and states the task with the figure.
-    expect(cards[6].querySelector('.class-card__number')?.textContent).toBe('Вариант 1');
+    const cards = query('.print-root .class-card');
+    expect(cards[0].querySelector('.class-card__number')?.textContent).toBe('Вариант 1');
     expect(cards[0].querySelector('.class-card__name')?.textContent).toContain('Фамилия, имя');
     expect(cards[0].querySelector('.class-card__statement')?.textContent?.length).toBeGreaterThan(20);
     expect(cards[0].querySelector('svg.class-card__figure')).not.toBeNull();
-    // The preview in the dialog is the same cards.
-    expect(query('.class-variants__preview .class-card')).toHaveLength(6);
+    expect(query('.class-variants__preview .class-card')).toHaveLength(3);
     expect(button('Печать')?.disabled).toBe(false);
     // Searching alone does not touch the document.
     expect(board.classVariants).toBeNull();
+
+    // The gap is filled the teacher's way: the found variants go round again, each card with its own number.
+    const repeat = button('Повторить найденные (ещё 1)')!;
+    expect(repeat.getAttribute('aria-pressed')).toBe('false');
+    await click(repeat);
+    expect(numbersOnCards()).toEqual([1, 2, 3, 1]);
+    expect(query('.print-root .class-answers tbody tr')).toHaveLength(3);
+    expect(document.body.textContent).toContain('Повторяющихся карточек: 1.');
+    expect(button('Повторить найденные (ещё 1)')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).toContain('На печать: карточек — 4, листов A4 — 2.');
+    await click(button('Повторить найденные (ещё 1)')!);
+    expect(numbersOnCards()).toEqual([1, 2, 3]);
   });
 
   it('prints with the browser, deals four to a page on request and drops the figure on request', async () => {
     const found = await realVariants(8);
-    override = async () => ({ ok: true, tier: 'half', variants: found, requested: 30, tried: 40, stats: NO_STATS });
+    override = async () => ({ ok: true, variants: found, requested: 8, tried: 40, stats: NO_STATS });
     await open();
     expect(board.classVariants).toBeNull();
     await click(button('Печать')!);
     expect(print).toHaveBeenCalledTimes(1);
-    // The first print stores the set it prints, with the choices of the moment.
+    // The first print stores the set it prints, with the choices of the moment; the count follows the variants.
     expect(board.classVariants?.variants).toHaveLength(8);
+    expect(board.classVariants?.count).toBe(8);
     expect(board.classVariants?.perPage).toBe(2);
 
     await click(button('4 карточки')!);
     expect(board.classVariants?.perPage).toBe(4);
-    expect(query('.print-root .class-sheet--4')).toHaveLength(8);
+    expect(query('.print-root .class-sheet--4')).toHaveLength(2);
     expect(query('.print-root .class-sheet--2')).toHaveLength(0);
 
     const figureSwitch = query('.class-variants__options input[type="checkbox"]')[0] as HTMLInputElement;
@@ -193,7 +201,7 @@ describe('ClassVariantsModal', () => {
   });
 
   it('explains a refusal instead of offering a printout', async () => {
-    override = async () => ({ ok: false, code: 'too-few', found: 2, tried: 60, stats: NO_STATS });
+    override = async () => ({ ok: false, code: 'too-few', found: 0, tried: 60, stats: NO_STATS });
     await open();
     expect(document.body.textContent).toContain(classVariantsRefusalText('too-few'));
     expect(button('Печать')?.disabled).toBe(true);
@@ -201,7 +209,7 @@ describe('ClassVariantsModal', () => {
     expect(query('.class-variants__preview')).toHaveLength(0);
   });
 
-  it('restarts the search for the new class size after the typing stops, and rejects a size out of range', async () => {
+  it('restarts the search for the new number of variants after the typing stops, and rejects a number out of range', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const asked: number[] = [];
     override = (_task, options) => {
@@ -209,9 +217,11 @@ describe('ClassVariantsModal', () => {
       return new Promise(() => undefined);
     };
     await open();
-    expect(asked).toEqual([30]);
+    expect(asked).toEqual([4]);
+    expect(document.body.textContent).toContain('Вариантов');
 
     const input = query('.class-variants__count input')[0] as HTMLInputElement;
+    expect(input.value).toBe('4');
     const type = async (value: string) => {
       await act(async () => {
         input.focus();
@@ -220,15 +230,15 @@ describe('ClassVariantsModal', () => {
         input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
       });
     };
-    await type('3');
+    await type('1');
     await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(asked).toEqual([30]);
-    expect(query('.field__error')[0]?.textContent).toBe('Число от 4 до 40');
+    expect(asked).toEqual([4]);
+    expect(query('.field__error')[0]?.textContent).toBe('Число от 2 до 40');
 
     await type('12');
-    expect(asked).toEqual([30]);
+    expect(asked).toEqual([4]);
     await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(asked).toEqual([30, 12]);
+    expect(asked).toEqual([4, 12]);
     expect(attr(progressbar(), 'aria-valuemax')).toBe('12');
   });
 
@@ -248,7 +258,7 @@ describe('ClassVariantsModal', () => {
     /** A stored set of the first `count` real variants, as the first print would have written it. */
     async function storedSet(count: number, patch: Partial<ClassVariantsSet> = {}): Promise<ClassVariantsSet> {
       const variants = await realVariants(count);
-      return { ...newSet(task, DEFAULT_CLASS_VARIANTS_SETTINGS, variants.map((variant) => ({ variant, source: 'generated' as const }))), ...patch };
+      return { ...newSet(task, { ...DEFAULT_CLASS_VARIANTS_SETTINGS, count }, variants.map((variant) => ({ variant, source: 'generated' as const }))), ...patch };
     }
     const generate = vi.fn<Generate>();
     beforeEach(() => {
@@ -265,6 +275,11 @@ describe('ClassVariantsModal', () => {
         input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }));
       });
     }
+    const cardNumbers = () => query('.print-root .class-card').map((card) => Number(card.getAttribute('data-variant')));
+    const countInput = () => query('.class-variants__count input')[0] as HTMLInputElement;
+    const toolbar = () => (query('.class-variants__toolbar button') as HTMLButtonElement[]).map((candidate) => candidate.textContent?.trim() ?? '');
+    const buttons = () => (query('.class-variants button') as HTMLButtonElement[])
+    .map((candidate) => candidate.getAttribute('aria-label') ?? candidate.textContent?.trim() ?? '');
 
     it('opens at once without a search, and prints the stored sheets', async () => {
       const set = await storedSet(8);
@@ -272,7 +287,7 @@ describe('ClassVariantsModal', () => {
       await vi.waitFor(() => expect(query('.class-variants__preview .class-variant')).toHaveLength(8));
       expect(generate).not.toHaveBeenCalled();
       expect(query('[role="progressbar"]')).toHaveLength(0);
-      expect(query('.print-root .class-card')).toHaveLength(30);
+      expect(query('.print-root .class-card')).toHaveLength(8);
       expect(button('Печать')?.disabled).toBe(false);
       await click(button('Печать')!);
       expect(print).toHaveBeenCalledTimes(1);
@@ -280,23 +295,40 @@ describe('ClassVariantsModal', () => {
       expect(board.classVariants).toEqual(set);
     });
 
+    it('has no way to search again outside the stale state, and no «fill up»', async () => {
+      const set = await storedSet(6, { count: 9 });
+      await open(set);
+      await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(6));
+      const names = buttons();
+      expect(names).not.toContain('Подобрать заново');
+      expect(names).not.toContain('Подобрать варианты для изменённой задачи');
+      expect(names.some((name) => name.startsWith('Добрать'))).toBe(false);
+      // The buttons of a set with a shortfall: the row under the outcome, then the edits of each variant, then print.
+      expect(toolbar()).toEqual(['Повторить найденные (ещё 3)', 'Добавить свой вариант']);
+    });
+
     it('takes a set made for another question as stale, does not print it and replaces it on request', async () => {
       const set = await storedSet(8, { basis: 'cv1:00000000000000' });
       const found = await realVariants(5);
-      generate.mockImplementation(async () => ({ ok: true, tier: 'half', variants: found, requested: 30, tried: 9, stats: NO_STATS }));
+      generate.mockImplementation(async () => ({ ok: true, variants: found, requested: 8, tried: 9, stats: NO_STATS }));
       await open(set);
       expect(document.body.textContent).toContain('Задача изменилась с тех пор, как был подобран этот набор');
       expect(button('Печать')?.disabled).toBe(true);
       expect(query('.print-root')).toHaveLength(0);
       expect(query('.class-variants__preview')).toHaveLength(0);
       expect(generate).not.toHaveBeenCalled();
+      // The one action of a stale set.
+      expect(buttons()).toContain('Подобрать варианты для изменённой задачи');
+      expect(buttons()).not.toContain('Добавить свой вариант');
+      expect(button('Подобрать варианты для изменённой задачи')?.className).toContain('btn--primary');
 
-      await click(button('Подобрать заново')!);
+      await click(button('Подобрать варианты для изменённой задачи')!);
       await vi.waitFor(() => expect(board.classVariants?.variants).toHaveLength(5));
       expect(generate).toHaveBeenCalledTimes(1);
       expect(board.classVariants?.basis).toBe(classVariantsBasis(task));
       expect(query('.class-variants__preview .class-variant')).toHaveLength(5);
       expect(button('Печать')?.disabled).toBe(false);
+      expect(buttons()).not.toContain('Подобрать варианты для изменённой задачи');
       // The replacement is an ordinary document edit: undo brings the old set back.
       await act(async () => dispatchBoard({ type: 'undo' }));
       expect(board.classVariants).toEqual(set);
@@ -311,7 +343,7 @@ describe('ClassVariantsModal', () => {
       expect(button('Печать')?.disabled).toBe(true);
     });
 
-    it('replaces a variant in its place and remembers the old numbers; an undo on the board shows at once', async () => {
+    it('replaces a variant in its place, keeps the number of variants, and an undo on the board shows at once', async () => {
       const set = await storedSet(6);
       await open(set);
       await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(6));
@@ -319,6 +351,7 @@ describe('ClassVariantsModal', () => {
       await vi.waitFor(() => expect(board.classVariants?.variants[1].params).not.toEqual(set.variants[1].params));
       const edited = board.classVariants!;
       expect(edited.variants).toHaveLength(6);
+      expect(edited.count).toBe(6);
       expect(edited.variants.map((variant) => variant.params).filter((_, at) => at !== 1)).toEqual(set.variants.map((variant) => variant.params).filter((_, at) => at !== 1));
       expect(edited.excluded.map(paramsKey)).toContain(paramsKey(set.variants[1].params));
       // A search never offers the replaced numbers or the others in the set again.
@@ -332,12 +365,14 @@ describe('ClassVariantsModal', () => {
       expect(board.classVariants).toEqual(edited);
     });
 
-    it('removes a variant, keeps its numbers out of later searches, and undoes in the dialog', async () => {
+    it('removes a variant together with its place when there is no shortfall, and undoes in the dialog', async () => {
       const set = await storedSet(6);
       await open(set);
       await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(6));
       await click(button('Убрать вариант 3')!);
       expect(board.classVariants?.variants).toHaveLength(5);
+      expect(board.classVariants?.count).toBe(5);
+      expect(countInput().value).toBe('5');
       expect(board.classVariants?.excluded.map(paramsKey)).toEqual([paramsKey(set.variants[2].params)]);
       // The cards are renumbered in order.
       expect(query('.class-variant .class-card__number').map((node) => node.textContent)).toEqual(['Вариант 1', 'Вариант 2', 'Вариант 3', 'Вариант 4', 'Вариант 5']);
@@ -346,7 +381,19 @@ describe('ClassVariantsModal', () => {
       expect(button('Отменить последнее изменение набора')).toBeUndefined();
     });
 
-    it('adds a variant of the teacher\'s own, with a chip, and refuses numbers that are already there or are not numbers', async () => {
+    it('removes a variant from a set with a shortfall without changing the number, and a repeat fills the place', async () => {
+      const set = await storedSet(4, { count: 6, repeat: true });
+      await open(set);
+      await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(4));
+      expect(cardNumbers()).toEqual([1, 2, 3, 4, 1, 2]);
+      await click(button('Убрать вариант 4')!);
+      expect(board.classVariants?.count).toBe(6);
+      expect(board.classVariants?.variants).toHaveLength(3);
+      expect(cardNumbers()).toEqual([1, 2, 3, 1, 2, 3]);
+      expect(countInput().value).toBe('6');
+    });
+
+    it("adds a variant of the teacher's own, which is printed with the key, and refuses numbers that are already there or are not numbers", async () => {
       const found = await realVariants(8);
       const first = found[0];
       const spare = found[7];
@@ -376,12 +423,19 @@ describe('ClassVariantsModal', () => {
       expect(board.classVariants?.variants[6]).toEqual({ params: spare.params, source: 'teacher' });
       expect(query('.class-variants__add')).toHaveLength(0);
       expect(query('.class-variant')[6].textContent).toContain('свой');
+      // The 31st of thirty: the number follows the list, and the variant is on a card and in the key.
+      expect(board.classVariants?.count).toBe(7);
+      expect(countInput().value).toBe('7');
+      expect(cardNumbers()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(query('.print-root .class-answers tbody tr').map((row) => row.querySelector('th')?.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+      expect(document.body.textContent).toContain('Вариант 7 добавлен.');
     });
 
-    it('adds a variant with a warning when its numbers are outside what the search tries, and says so', async () => {
+    it('puts the warnings of an own variant on its card, names the numbers, goes to the card and keeps them when the set is opened again', async () => {
       const set = await storedSet(6);
       await open(set);
       await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(6));
+      expect(query('.class-variant__cautions')).toHaveLength(0);
       await click(button('Добавить свой вариант')!);
       const fields = query('.class-variants__add input') as HTMLInputElement[];
       // Seven times the original lengths: outside the range of the search, but a figure that builds and is solved.
@@ -389,18 +443,36 @@ describe('ClassVariantsModal', () => {
       await click(button('Проверить и добавить')!);
       expect(board.classVariants?.variants).toHaveLength(7);
       expect(board.classVariants?.variants[6].source).toBe('teacher');
-      expect(document.body.textContent).toContain('Свой вариант добавлен. Обратите внимание:');
-      expect(document.body.textContent).toContain('Размеры выходят за пределы');
+
+      // The status line at the top is short, names the variant, and leads to its card.
+      const jump = button('Вариант 7 добавлен — есть замечания');
+      expect(jump).toBeDefined();
+      expect(document.body.textContent).not.toContain('Размеры выходят за пределы');
+      const cards = query('.class-variant');
+      const card = cards[6];
+      expect(card.querySelector('.class-variant__cautions')?.textContent).toContain('Замечания к варианту 7');
+      expect(card.querySelector('.class-variant__cautions')?.textContent).toMatch(/= \d+: это ×7 к значению \d+ в исходной задаче/);
+      expect(cards.slice(0, 6).every((other) => other.querySelector('.class-variant__cautions') === null)).toBe(true);
+      expect(document.activeElement).toBe(card);
+      await act(async () => { (cards[0] as HTMLElement).focus(); });
+      await click(jump!);
+      expect(document.activeElement).toBe(card);
+
+      // Opened again from the document, the warnings are worked out again and stand on the same card.
+      await act(async () => root.render(<></>));
+      await open(board.classVariants);
+      await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(7));
+      expect(query('.class-variant')[6].querySelector('.class-variant__cautions')?.textContent).toContain('это ×7 к значению');
     });
 
-    it('shows what was found when there are too few, and prints from four once the teacher has added their own', async () => {
+    it('shows what was found when there is one, and prints once the teacher has added their own', async () => {
       const found = await realVariants(8);
-      const [a, b, c] = found;
+      const [a] = found;
       const own = found[3];
-      generate.mockImplementation(async () => ({ ok: false, code: 'too-few', found: 3, tried: 40, stats: NO_STATS, variants: [a, b, c] }));
+      generate.mockImplementation(async () => ({ ok: false, code: 'too-few', found: 1, tried: 40, stats: NO_STATS, variants: [a] }));
       await open();
-      await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(3));
-      expect(document.body.textContent).toContain('Найдено вариантов: 3. Добавьте свои, чтобы набралось хотя бы четыре.');
+      await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(1));
+      expect(document.body.textContent).toContain('Найдено вариантов: 1. Добавьте свои, чтобы набралось хотя бы два.');
       expect(button('Печать')?.disabled).toBe(true);
       expect(query('.print-root')).toHaveLength(0);
       // Searching alone has written nothing.
@@ -410,40 +482,83 @@ describe('ClassVariantsModal', () => {
       const fields = query('.class-variants__add input') as HTMLInputElement[];
       for (const [at, key] of Object.keys(own.lengths).entries()) await typeInto(fields[at], own.lengths[key]);
       await click(button('Проверить и добавить')!);
-      // The first edit stores the three found and the teacher's own.
-      expect(board.classVariants?.variants.map((variant) => variant.source)).toEqual(['generated', 'generated', 'generated', 'teacher']);
+      // The first edit stores the one found and the teacher's own; the own variant took a free place of the four.
+      expect(board.classVariants?.variants.map((variant) => variant.source)).toEqual(['generated', 'teacher']);
+      expect(board.classVariants?.count).toBe(4);
       expect(button('Печать')?.disabled).toBe(false);
-      expect(query('.print-root .class-card')).toHaveLength(30);
+      expect(cardNumbers()).toEqual([1, 2]);
     });
 
-    it('does not restart the search when the class size changes, and fills up to it on request', async () => {
-      const set = await storedSet(6, { classSize: 6 });
+    it('offers a row of two actions under a shortfall: repeat the found variants, or add an own one that takes a place', async () => {
+      const set = await storedSet(3, { count: 6 });
+      await open(set);
+      await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(3));
+      expect(document.body.textContent).toContain(`${variantsCountText(3, 6)} ${variantsFewReasonText()}`);
+      expect(toolbar()).toEqual(['Повторить найденные (ещё 3)', 'Добавить свой вариант']);
+      expect(cardNumbers()).toEqual([1, 2, 3]);
+
+      await click(button('Повторить найденные (ещё 3)')!);
+      expect(board.classVariants?.repeat).toBe(true);
+      expect(cardNumbers()).toEqual([1, 2, 3, 1, 2, 3]);
+      expect(query('.print-root .class-answers tbody tr')).toHaveLength(3);
+      expect(document.body.textContent).toContain('Повторяющихся карточек: 3.');
+
+      // An own variant takes a free place: the number stays, a repeat less.
+      const own = (await realVariants(8))[7];
+      await click(button('Добавить свой вариант')!);
+      const fields = query('.class-variants__add input') as HTMLInputElement[];
+      for (const [at, key] of Object.keys(own.lengths).entries()) await typeInto(fields[at], own.lengths[key]);
+      await click(button('Проверить и добавить')!);
+      expect(board.classVariants?.count).toBe(6);
+      expect(board.classVariants?.variants).toHaveLength(4);
+      expect(cardNumbers()).toEqual([1, 2, 3, 4, 1, 2]);
+      expect(document.body.textContent).toContain('Повторяющихся карточек: 2.');
+      expect(query('.print-root .class-answers tbody tr')).toHaveLength(4);
+    });
+
+    it('does not restart the search when the number changes with a stored set: it appends the next variants, or takes the last ones out in one step', async () => {
+      const set = await storedSet(6);
       await open(set);
       await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(6));
-      expect(button(/Добрать до/)).toBeUndefined();
 
-      const input = query('.class-variants__count input')[0] as HTMLInputElement;
-      await typeInto(input, '10');
-      await vi.waitFor(() => expect(board.classVariants?.classSize).toBe(10));
+      await typeInto(countInput(), '10');
+      await vi.waitFor(() => expect(board.classVariants?.variants).toHaveLength(10), { timeout: 20000 });
+      expect(board.classVariants?.count).toBe(10);
       expect(generate).not.toHaveBeenCalled();
       expect(query('[role="progressbar"]')).toHaveLength(0);
-      // Six variants dealt round ten seats: the distribution is explained.
-      expect(document.body.textContent).toContain('Найдено вариантов: 6 из 10. Раздавайте их по порядку');
-      expect(query('.print-root .class-card')).toHaveLength(10);
-
-      await click(button('Добрать до 10')!);
-      await vi.waitFor(() => expect(board.classVariants?.variants).toHaveLength(10));
       expect(new Set(board.classVariants!.variants.map((variant) => paramsKey(variant.params))).size).toBe(10);
       expect(board.classVariants!.variants.slice(0, 6)).toEqual(set.variants);
       expect(board.classVariants!.variants.every((variant) => variant.source === 'generated')).toBe(true);
-      expect(generate).not.toHaveBeenCalled();
-    }, 30000);
+      expect(cardNumbers()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      const grown = board.classVariants!;
 
-    it('prints only the answers, only the cards, or one card for each variant; the choices are stored with the set', async () => {
+      // Lowered below the variants: the last ones go, in one undoable step.
+      const stepsBefore = board.history.past.length;
+      await act(async () => undefined);
+      expect(countInput().value).toBe('10');
+      await typeInto(countInput(), '7');
+      await vi.waitFor(() => expect(board.classVariants?.variants).toHaveLength(7), { timeout: 5000 });
+      expect(board.classVariants?.count).toBe(7);
+      expect(board.classVariants?.variants).toEqual(grown.variants.slice(0, 7));
+      expect(board.history.past.length).toBe(stepsBefore + 1);
+      expect(cardNumbers()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      await click(button('Отменить последнее изменение набора')!);
+      expect(board.classVariants).toEqual(grown);
+      // The board's own undo steps back through the same edits: the lowering, then the growth.
+      await act(async () => dispatchBoard({ type: 'undo' }));
+      expect(board.classVariants).toEqual({ ...grown, count: 7, variants: grown.variants.slice(0, 7) });
+      await act(async () => dispatchBoard({ type: 'undo' }));
+      expect(board.classVariants).toEqual(grown);
+    }, 40000);
+
+    it('prints only the answers or only the cards; the choices are stored with the set and fold into one undo step', async () => {
       const set = await storedSet(6);
       await open(set);
-      await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(30));
+      await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(6));
       expect(query('.print-root .class-answers')).toHaveLength(1);
+      // The old choice of cards is gone: the buttons are the ones of the print and the layout.
+      expect(buttons()).not.toContain('На каждого ученика');
+      expect(buttons()).not.toContain('По одной на вариант');
 
       await click(button('Только ответы')!);
       expect(board.classVariants?.print).toBe('answers');
@@ -453,17 +568,10 @@ describe('ClassVariantsModal', () => {
 
       await click(button('Только карточки')!);
       expect(query('.print-root .class-answers')).toHaveLength(0);
-      expect(query('.print-root .class-card')).toHaveLength(30);
-
-      await click(button('По одной на вариант')!);
-      expect(board.classVariants?.cards).toBe('variants');
       expect(query('.print-root .class-card')).toHaveLength(6);
-      expect(query('.print-root .class-card').map((card) => card.getAttribute('data-variant'))).toEqual(['1', '2', '3', '4', '5', '6']);
       await click(button('Карточки и ответы')!);
       expect(query('.print-root .class-answers tbody tr')).toHaveLength(6);
-      await click(button('На каждого ученика')!);
-      expect(query('.print-root .class-card')).toHaveLength(30);
-      expect(settingsOf(board.classVariants!)).toEqual({ ...settingsOf(set), print: 'both', cards: 'students' });
+      expect(settingsOf(board.classVariants!)).toEqual({ ...settingsOf(set), print: 'both' });
       // Clicking through the choices folds into one undo step.
       expect(board.history.past).toHaveLength(1);
     });
@@ -474,7 +582,7 @@ describe('ClassVariantsModal', () => {
     it('turns stale at once when the task changes on the board while the dialog is open, and fresh again on undo', async () => {
       const set = await storedSet(6);
       await open(set);
-      await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(30));
+      await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(6));
       expect(button('Печать')?.disabled).toBe(false);
 
       await act(async () => dispatchBoard({ type: 'set-solution-method', method: otherMethod() }));
@@ -488,7 +596,7 @@ describe('ClassVariantsModal', () => {
       // Putting the task back makes the set the task's own again.
       await act(async () => dispatchBoard({ type: 'set-solution-method', method: otherMethod() }));
       await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(6));
-      expect(query('.print-root .class-card')).toHaveLength(30);
+      expect(query('.print-root .class-card')).toHaveLength(6);
     });
 
     it('takes a change of the document object that means nothing as no change', async () => {
@@ -503,9 +611,9 @@ describe('ClassVariantsModal', () => {
 
     it('starts the search over when the task changes under a set that was not stored', async () => {
       const found = await realVariants(8);
-      generate.mockImplementation(async () => ({ ok: true, tier: 'half', variants: found, requested: 30, tried: 9, stats: NO_STATS }));
+      generate.mockImplementation(async () => ({ ok: true, variants: found, requested: 8, tried: 9, stats: NO_STATS }));
       await open();
-      await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(30));
+      await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(8));
       expect(generate).toHaveBeenCalledTimes(1);
       const before = generate.mock.calls[0][0];
 
@@ -529,6 +637,7 @@ describe('ClassVariantsModal', () => {
       const fields = query('.class-variants__add input') as HTMLInputElement[];
       for (const field of fields) await typeInto(field, String(Number(field.value) * 7));
       await click(button('Проверить и добавить')!);
+      // The warnings the card shows are the ones the check returned: judged once.
       expect(checkSpy).toHaveBeenCalledTimes(1);
       const known = checkSpy.mock.calls[0][3];
       expect(known).toHaveLength(6);
@@ -537,21 +646,21 @@ describe('ClassVariantsModal', () => {
 
     it('does not let a set grow beyond what the document accepts', async () => {
       const set = await storedSet(4);
-      const full = { ...set, variants: Array.from({ length: CLASS_VARIANTS_LIMITS.variants }, () => set.variants[0]) };
+      const full = { ...set, count: CLASS_VARIANTS_LIMITS.variants, variants: Array.from({ length: CLASS_VARIANTS_LIMITS.variants }, () => set.variants[0]) };
       await open(full);
       await vi.waitFor(() => expect(query('.class-variant')).toHaveLength(CLASS_VARIANTS_LIMITS.variants));
       expect(button('Добавить свой вариант')?.disabled).toBe(true);
     });
   });
 
-  it('finds a real set for a task of the task book and fills the class with it', async () => {
+  it('finds a real set for a task of the task book', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     // The search reports on the timers of the real clock, outside any act scope: React renders when it is ready.
     Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', false);
     await open();
-    await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(30), { timeout: 20000 });
-    expect(document.body.textContent).toContain(classVariantsTierText('class', 30, 30));
+    await vi.waitFor(() => expect(query('.print-root .class-card')).toHaveLength(4), { timeout: 20000 });
+    expect(document.body.textContent).toContain(variantsCountText(4, 4));
     const numbers = new Set(query('.print-root .class-card').map((card) => card.getAttribute('data-variant')));
-    expect(numbers.size).toBe(30);
+    expect(numbers.size).toBe(4);
   }, 30000);
 });

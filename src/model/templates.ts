@@ -210,7 +210,7 @@ function roundFigure(names: readonly string[], positions: readonly V3[], body: N
 /**
  * Angles between the two given base sides. cos and sin of these lie in the radical
  * field, so every coordinate stays exact (D-003). The angle is a choice, not a second
- * symbolic parameter (D-004): the class variants vary lengths only.
+ * symbolic parameter (D-004): the problem variants vary lengths only.
  */
 export const BASE_ANGLES = ['30', '45', '60', '90', '120', '135', '150'];
 

@@ -12,7 +12,7 @@ export interface DraftSnapshot {
   scale: MeasureScale;
   figureEdited: boolean;
   /**
-   * The stored set of class variants as it stood (`null`: none). Absent in a history record written before the
+   * The stored set of problem variants as it stood (`null`: none). Absent in a history record written before the
    * field existed, which undo reads as «leave the set as it is».
    */
   classVariants?: ClassVariantsSet | null;

@@ -962,3 +962,24 @@ export async function openMethodChoice(page: Page): Promise<Locator> {
 export async function chooseMethod(page: Page, value: string): Promise<void> {
   await (await openMethodChoice(page)).selectOption(value);
 }
+
+/** Opens the task book on a task by its title and shows its preview; returns the library dialog and the preview. */
+export async function openTaskbookPreview(page: Page, title: string) {
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Все задачи' }).click();
+  await dialog.locator('.library-item', { hasText: title }).first().click();
+  const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
+  await expect(preview).toContainText(title);
+  return { dialog, preview };
+}
+
+/** Puts a task of the task book on the board, confirming the replacement of the scene that is there. */
+export async function openTaskbookTask(page: Page, title: string): Promise<void> {
+  const { dialog, preview } = await openTaskbookPreview(page, title);
+  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+}

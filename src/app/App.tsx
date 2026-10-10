@@ -866,7 +866,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   const [drawerOpenedByPress, setDrawerOpenedByPress] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
   /*
-   * «Варианты для класса» is drawn here, above the columns, not inside the task column: that column is
+   * «Варианты задачи» is drawn here, above the columns, not inside the task column: that column is
    * folded away (and inert) on a narrow window and by its own «Скрыть» button, and a dialog kept in it
    * disappeared with it and came back, unasked, when the column was opened again.
    */

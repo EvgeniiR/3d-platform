@@ -1,30 +1,16 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { nextFrames, waitForScene } from './helpers';
+import { nextFrames, openTaskbookTask, waitForScene } from './helpers';
 
 /**
- * «Варианты для класса» is drawn above the columns: a print (the page laid out at the paper's width) and the
+ * «Варианты задачи» is drawn above the columns: a print (the page laid out at the paper's width) and the
  * folding of the task column must neither close it nor bring it back unasked.
  */
 
 const PYRAMID = 'Правильная четырёхугольная пирамида: объём';
 
-async function openTask(page: Page, title: string) {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Все задачи' }).click();
-  await dialog.locator('.library-item', { hasText: title }).first().click();
-  const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
-  await expect(preview).toContainText(title);
-  await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
-  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
-  await expect(dialog).not.toBeVisible();
-}
-
-const variantsButton = (page: Page) => page.getByRole('button', { name: 'Варианты для класса', exact: true });
-const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Варианты для класса', exact: true });
+const variantsButton = (page: Page) => page.getByRole('button', { name: 'Варианты задачи', exact: true });
+const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Варианты задачи', exact: true });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1680, height: 1000 });
@@ -33,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a print leaves the dialog open, and a closed dialog does not come back with the task column', async ({ page }) => {
-  await openTask(page, PYRAMID);
+  await openTaskbookTask(page, PYRAMID);
   await variantsButton(page).click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
@@ -60,7 +46,7 @@ test('a print leaves the dialog open, and a closed dialog does not come back wit
 });
 
 test('an open dialog does not depend on the task column being on screen', async ({ page }) => {
-  await openTask(page, PYRAMID);
+  await openTaskbookTask(page, PYRAMID);
   await variantsButton(page).click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();

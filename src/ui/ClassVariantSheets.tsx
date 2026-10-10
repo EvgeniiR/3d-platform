@@ -1,10 +1,11 @@
 import { tr } from '../i18n/messages';
 /**
- * The printed sheets of the class variants: cards, four or two to an A4 page, and the teacher's answer key.
+ * The printed sheets of the problem variants: cards, four or two to an A4 page, and the teacher's answer key.
  *
  * What goes on paper is the teacher's choice (`print`): the cards and the answer key, the cards alone, or the key
- * alone. The cards are either dealt out to the students (`cards: 'students'`, round the variants) or one for each
- * variant. The sheets exist in `.print-root` (a portal on `document.body`, see `ClassVariantsModal`), laid out
+ * alone. The cards are one for each variant in the order of the set, then the variants again when the teacher
+ * repeats them to fill the count (`cardPlan`); a card always carries its variant's own number, so the answer key
+ * (one row for each variant) matches it. More copies are the browser print dialog's «Copies». The sheets exist in `.print-root` (a portal on `document.body`, see `ClassVariantsModal`), laid out
  * by `classVariants.css` into pages. The dialog's own preview is not these sheets but the distinct variants, each
  * drawn by the same `ClassCard` with the controls that edit it, so a card looks on the screen as it does on paper.
  *
@@ -14,7 +15,7 @@ import { tr } from '../i18n/messages';
  */
 
 import { Fragment, type ReactNode } from 'react';
-import type { ClassVariantsCards, ClassVariantsPrint } from '../app/document';
+import type { ClassVariantsPrint } from '../app/document';
 import type { Projection } from '../geometry/project';
 import type { StatementPart } from '../tasks/statement';
 import type { ClassVariant } from '../tasks/classVariants';
@@ -35,29 +36,6 @@ export type CardsPerPage = 2 | 4;
 
 /** The figure's box on a card, in CSS pixels at 96 dpi: 70 × 55 mm. The stylesheet sizes the SVG to the same millimetres. */
 const FIGURE_BOX = { width: 265, height: 208 };
-
-/**
- * Who gets which variant. Seat `i` (0-based) takes variant `i mod k`, so every variant is dealt out evenly
- * and neighbours (seat `i`, `i + 1`) never share one while there are at least two.
- */
-export function variantOfSeat(seat: number, found: number): number {
-  return seat % found;
-}
-
-/** The cards of a printout in the order of the seats: each student's variant, or each variant once. */
-export function cardsOf(entries: readonly SheetEntry[], count: number, cards: ClassVariantsCards): SheetEntry[] {
-  if (entries.length === 0) return [];
-  if (cards === 'variants') return [...entries];
-  return Array.from({ length: count }, (_, seat) => entries[variantOfSeat(seat, entries.length)]);
-}
-
-/**
- * The variants that reach a student. With a class smaller than the set only the first ones are dealt; the rest are
- * spare and stay out of the key, which lists what the cards hold.
- */
-export function dealtVariants(entries: readonly SheetEntry[], count: number, cards: ClassVariantsCards): SheetEntry[] {
-  return cards === 'variants' ? [...entries] : entries.slice(0, count);
-}
 
 /** One card: the number, a line for the name, the statement and, when asked, the figure. */
 export function ClassCard({ entry, withFigure }: { entry: SheetEntry; withFigure: boolean }): ReactNode {
@@ -96,26 +74,24 @@ export function AnswerCell({ answer }: { answer: SheetEntry['answer'] }): ReactN
   </>;
 }
 
-export function ClassVariantSheets({ entries, count, perPage, withFigure, title, cards, print }: {
+export function ClassVariantSheets({ entries, plan, perPage, withFigure, title, print }: {
   entries: readonly SheetEntry[];
-  /** The size of the class: how many cards when they are dealt to the students. */
-  count: number;
+  /** The variant on each card (`cardPlan`): indexes into `entries`. */
+  plan: readonly number[];
   perPage: CardsPerPage;
   withFigure: boolean;
   /** The task's own title, over the answer key. */
   title: string;
-  cards: ClassVariantsCards;
   print: ClassVariantsPrint;
 }): ReactNode {
-  const seats = print === 'answers' ? [] : cardsOf(entries, count, cards);
+  const cards = print === 'answers' ? [] : plan.map((index) => entries[index]);
   const pages: SheetEntry[][] = [];
-  for (let start = 0; start < seats.length; start += perPage) pages.push(seats.slice(start, start + perPage));
-  const key = dealtVariants(entries, count, cards);
+  for (let start = 0; start < cards.length; start += perPage) pages.push(cards.slice(start, start + perPage));
   return (
     <div className="class-sheets">
       {pages.map((page, index) => (
         <section key={index} className={`class-sheet class-sheet--${perPage}`}>
-          {page.map((entry, seat) => <ClassCard key={seat} entry={entry} withFigure={withFigure} />)}
+          {page.map((entry, at) => <ClassCard key={at} entry={entry} withFigure={withFigure} />)}
         </section>
       ))}
       {print === 'cards' ? null : (
@@ -131,7 +107,7 @@ export function ClassVariantSheets({ entries, count, perPage, withFigure, title,
               </tr>
             </thead>
             <tbody>
-              {key.map((entry) => (
+              {entries.map((entry) => (
                 <tr key={entry.variant.number}>
                   <th scope="row">{entry.variant.number}</th>
                   <td>{entry.givens.map((given) => `${given.label} = ${given.text}`).join('; ')}</td>

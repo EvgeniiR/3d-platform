@@ -1,5 +1,5 @@
 /*
- * Class variants: the dialog, the sheets in its preview, and the same sheets laid out for the printer.
+ * Problem variants: the dialog, the sheets in its preview, and the same sheets laid out for the printer.
  *
  * The sheets (`.class-sheets`) are paper wherever they appear: they take the print inks instead of the
  * interface's tokens, so a dark theme previews exactly what a black-on-white printout will be. Only the
@@ -195,11 +195,19 @@
   font-weight: 650;
 }
 
-.class-variant__note {
-  margin: 0;
-  font-size: 13px;
+/* The warnings of an own variant stand on its card; the card is a focus target the dialog moves to. */
+.class-variant__cautions {
+  font-size: 14px;
   line-height: 1.5;
-  color: var(--text-secondary);
+}
+
+.class-variant__cautions p {
+  margin: 0 0 4px;
+}
+
+.class-variant:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .class-variants__sum {

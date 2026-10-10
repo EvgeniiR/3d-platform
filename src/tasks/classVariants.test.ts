@@ -17,15 +17,18 @@ import {
   classVariantsBasis,
   classVariantsEligibility,
   classVariantsRefusalText,
-  classVariantsTierText,
   generateClassVariants,
-  MIN_CLASS_VARIANTS,
+  looseAnswerText,
+  MIN_VARIANTS,
+  STRICT_ONLY_FROM,
   nextClassVariants,
   solveVariant,
+  teacherVariantWarningParts,
   teacherVariantWarningText,
-  tierOf,
   variantGivens,
   variantStatementText,
+  variantsCountText,
+  variantsFewReasonText,
   type ClassVariantCheckCode,
   type ClassVariantsProgress,
   type ClassVariantsRefusal,
@@ -174,20 +177,27 @@ const REFUSED_BY_ID: Record<string, Expected> = Object.fromEntries([
   // within one more digit.
   ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arctg(…)', ['pyramid-lateral-edge-angle']),
   ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arccos(…)', ['pyramid-dihedral-base']),
-  ...refuse('too-few', 'a whole multiple of π only when the radius is a multiple of 3, and the cube of the radius outgrows the digit limit after 9', ['sphere-volume']),
-  ...refuse('too-few', 'the surface is a whole multiple of π only for a Pythagorean slant height, which few radii and heights give', ['cone-surface-area']),
-  ...refuse('too-few', 'a bare root times a whole number only when the edge is a multiple of 3, and the cube of the edge outgrows the digit limit after 6', ['school-octahedron-volume']),
   // The comparison of the solution steps: an integer side of the original (a Pythagorean pair) becomes a root for nearly every
-  // other length, and the few Pythagorean pairs within three times the original (5 × 12, 8 × 15) do not make four.
+  // other length, and the few Pythagorean pairs within three times the original (5 × 12, 8 × 15) do not make two.
   ...refuse('too-few', 'the face diagonals are whole only for a Pythagorean pair of the side and the height (6, 8 → 10); the others give a root where the original has a whole number', [
-    'school-prism3-skew-diagonals-angle', 'school-prism3-quarter-edge',
-  ]),
-  ...refuse('too-few', 'the lateral edge and the slant height are whole only for a Pythagorean pair of the side and the height; the others give a root where the original has a whole number', [
-    'school-prism6-triangle-altitude', 'school-pyramid6-centre-side-face',
+    'school-prism3-quarter-edge',
   ]),
   ...refuse('too-few', 'the cosine is rational (or a table angle) only for special proportions; the others give arccos of a root', [
-    'school-prism3-diagonal-base-edge', 'school-prism3-face-diagonal-inclination', 'school-pyramid4-base-dihedral',
+    'school-pyramid4-base-dihedral',
   ]),
+]);
+
+/**
+ * Tasks that have variants, but fewer than the four a sweep over the task book asks for: the search ends with the
+ * equally hard ones it has (two or three), which the dialog reports as «found K of N».
+ */
+const FEWER_THAN_FOUR: Record<string, string> = Object.fromEntries([
+  ...['sphere-volume'].map((id) => [id, 'a whole multiple of π only when the radius is a multiple of 3, and the cube of the radius outgrows the digit limit after 9']),
+  ...['cone-surface-area'].map((id) => [id, 'the surface is a whole multiple of π only for a Pythagorean slant height, which few radii and heights give']),
+  ...['school-octahedron-volume'].map((id) => [id, 'a bare root times a whole number only when the edge is a multiple of 3, and the cube of the edge outgrows the digit limit after 6']),
+  ...['school-prism3-skew-diagonals-angle'].map((id) => [id, 'the face diagonals are whole only for a Pythagorean pair of the side and the height']),
+  ...['school-prism6-triangle-altitude', 'school-pyramid6-centre-side-face'].map((id) => [id, 'the lateral edge and the slant height are whole only for a Pythagorean pair of the side and the height']),
+  ...['school-prism3-diagonal-base-edge', 'school-prism3-face-diagonal-inclination'].map((id) => [id, 'the cosine is rational (or a table angle) only for special proportions']),
 ]);
 
 /**
@@ -209,8 +219,11 @@ const REFUSED_BY_KIND: Partial<Record<TaskKind, string>> = {
   'construct-section': 'the answer names the polygon built, and a length parameter is an affine map of the figure: the number of its corners does not change',
 };
 
+/** The number of variants most tests ask for: the bar of the strict-only rule, and a size the sweeps over the task book can afford. */
+const SAMPLE_COUNT = STRICT_ONLY_FROM;
+
 /** The code a task is refused by, from the cheap checks and then from the search; `null` for a task that has variants. */
-async function refusalOf(state: AppState, count = MIN_CLASS_VARIANTS): Promise<ClassVariantsRefusal | null> {
+async function refusalOf(state: AppState, count = SAMPLE_COUNT): Promise<ClassVariantsRefusal | null> {
   const eligibility = classVariantsEligibility(state);
   if (!eligibility.ok) return eligibility.code;
   const result = await generateClassVariants(state, { count });
@@ -294,10 +307,10 @@ function expectWholeValuesStayRational(original: { id: string; lines: string[] }
   return checked;
 }
 
-describe('class variants over the task book', () => {
+describe('problem variants over the task book', () => {
   it('names only tasks that exist', () => {
     const ids = new Set(LIBRARY.map((task) => task.id));
-    for (const id of Object.keys(REFUSED_BY_ID)) expect(ids.has(id), id).toBe(true);
+    for (const id of [...Object.keys(REFUSED_BY_ID), ...Object.keys(FEWER_THAN_FOUR)]) expect(ids.has(id), id).toBe(true);
   });
 
   it.each(LIBRARY.map((task) => [task.id, task] as const))('%s', async (id, task) => {
@@ -310,11 +323,17 @@ describe('class variants over the task book', () => {
       return;
     }
     expect(eligibility.ok, eligibility.ok ? '' : `refused by ${eligibility.code}`).toBe(true);
-    const result = await generateClassVariants(state, { count: MIN_CLASS_VARIANTS });
+    const result = await generateClassVariants(state, { count: SAMPLE_COUNT });
     expect(result.ok, result.ok ? '' : `refused by ${result.code} with ${result.found} found`).toBe(true);
     if (!result.ok) return;
-    expect(result.tier).toBe('class');
-    expect(result.variants).toHaveLength(MIN_CLASS_VARIANTS);
+    expect(result.requested).toBe(SAMPLE_COUNT);
+    const short = FEWER_THAN_FOUR[id];
+    if (short !== undefined) {
+      expect(result.variants.length, short).toBeGreaterThanOrEqual(MIN_VARIANTS);
+      expect(result.variants.length, short).toBeLessThan(SAMPLE_COUNT);
+    } else {
+      expect(result.variants).toHaveLength(SAMPLE_COUNT);
+    }
 
     const primary = task.method ?? 'coordinate';
     const methods = new Set<SolutionMethod>([primary, ...(task.methods ?? [primary])]);
@@ -362,7 +381,28 @@ describe('class variants over the task book', () => {
   }, 60000);
 });
 
-describe('refusal and tier texts', () => {
+const WARNING_FIXTURES: TeacherVariantWarning[] = (() => {
+  const answer = { tex: '\\dfrac{845}{3}' };
+  const original = { tex: '48' };
+  return [
+    { kind: 'heavier-answer', answer, original },
+    { kind: 'other-answer-kind', answer, original, fine: { variant: 'fraction', original: 'integer' } },
+    { kind: 'other-answer-kind', answer, original, fine: { variant: 'pi', original: 'pi' } },
+    { kind: 'more-steps', steps: 6, original: 4 },
+    { kind: 'heavier-value', reason: 'rational-became-irrational', fact: 'AC_1 = 5\\sqrt{5}', original: '13' },
+    { kind: 'heavier-value', reason: 'longer-number', fact: 'S = 12345', original: '12' },
+    { kind: 'outside-profile', problem: null },
+    { kind: 'outside-profile', problem: { kind: 'range', length: 'AB', value: '40', original: '5', ratio: 8 } },
+    { kind: 'outside-profile', problem: { kind: 'whole', length: 'AB', value: '5/2', original: '3' } },
+    { kind: 'outside-profile', problem: { kind: 'order', first: 'AB', second: 'AD', firstValue: '5', secondValue: '4', was: '<', now: '>' } },
+    { kind: 'outside-profile', problem: { kind: 'ratio', first: 'AB', second: 'AD', was: 0.75, now: 2.5 } },
+    { kind: 'outside-profile', problem: { kind: 'aspect', first: 'AB', second: 'AD', firstValue: '40', secondValue: '4' } },
+    { kind: 'same-answer-as-original' },
+    { kind: 'same-answer-as-other' },
+  ];
+})();
+
+describe('refusal and count texts', () => {
   const codes: ClassVariantsRefusal[] = ['no-template', 'no-length', 'plain-statement', 'literal-points', 'no-stated-lengths', 'answer-independent', 'scale-only', 'not-solved', 'unrecognised-answer', 'too-few'];
 
   it('has a sentence for every code, and another one in English', () => {
@@ -374,21 +414,37 @@ describe('refusal and tier texts', () => {
       setAppLocale('ru');
       expect(en, code).not.toBe(ru);
     }
-    expect(classVariantsTierText('class', 30, 30)).toContain('30');
-    expect(classVariantsTierText('half', 20, 30)).toContain('20');
-    expect(classVariantsTierText('pairs', 5, 30)).toContain('5');
   });
 
-  it('reaches the tier by how much of the class is covered', () => {
-    expect(tierOf(30, 30)).toBe('class');
-    expect(tierOf(15, 30)).toBe('half');
-    expect(tierOf(14, 30)).toBe('pairs');
-    expect(tierOf(4, 30)).toBe('pairs');
-    expect(tierOf(3, 30)).toBeNull();
-    expect(tierOf(0, 30)).toBeNull();
-    // A small class is covered whole or not at all below the minimum.
-    expect(tierOf(4, 4)).toBe('class');
-    expect(tierOf(2, 2)).toBe('class');
+  it('says how many variants were found, and how many of the requested when fewer', () => {
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      expect(variantsCountText(12, 12)).toContain('12');
+      const fewer = variantsCountText(7, 12);
+      expect(fewer).toContain('7');
+      expect(fewer).toContain('12');
+      expect(fewer).not.toBe(variantsCountText(12, 12));
+      expect(variantsFewReasonText()).not.toBe('');
+    }
+    setAppLocale('ru');
+    expect(variantsCountText(12, 12)).toBe('Подобрано вариантов: 12.');
+    expect(variantsCountText(7, 12)).toBe('Равноценных вариантов нашлось 7 из 12.');
+  });
+
+  it('never speaks of a class, students or desks', () => {
+    const sentences = (): string[] => [
+      ...codes.map(classVariantsRefusalText),
+      ...(['invalid-number', 'does-not-build', 'not-solved', 'duplicate', 'no-variants'] as const).map((code) => classVariantCheckText(code)),
+      ...WARNING_FIXTURES.map(teacherVariantWarningText),
+      variantsCountText(3, 3),
+      variantsCountText(2, 3),
+      variantsFewReasonText(),
+    ];
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      for (const text of sentences()) expect(text, text).not.toMatch(/класс|ученик|учени|парт|student|class\b|desk|pupil/i);
+    }
+    setAppLocale('ru');
   });
 });
 
@@ -476,13 +532,13 @@ describe('a search in progress', () => {
     const stopped = await generateClassVariants(task(), {
       count: 30,
       signal: controller.signal,
-      onProgress: (progress) => { if (progress.accepted >= MIN_CLASS_VARIANTS) controller.abort(); },
+      onProgress: (progress) => { if (progress.accepted >= SAMPLE_COUNT) controller.abort(); },
     });
     const full = await generateClassVariants(task(), { count: 30 });
     expect(stopped.ok).toBe(false);
     if (stopped.ok || !full.ok) throw new Error('unexpected outcome');
     expect(stopped.variants).toHaveLength(stopped.found);
-    expect(stopped.found).toBeGreaterThanOrEqual(MIN_CLASS_VARIANTS);
+    expect(stopped.found).toBeGreaterThanOrEqual(SAMPLE_COUNT);
     expect(stopped.variants!.map((variant) => variant.params)).toEqual(full.variants.slice(0, stopped.found).map((variant) => variant.params));
     // Two searches of thirty variants: about five seconds alone, which is the default limit, so a loaded machine needs room.
   }, 60000);
@@ -496,13 +552,13 @@ describe('a search in progress', () => {
   });
 });
 
-/** A box 3 × 4 × 6 and the length of its space diagonal, built from the board's own actions. */
-function ownTask(): AppState {
+/** A box 3 × 4 × `c` (6 unless told) and the length of its space diagonal, built from the board's own actions. */
+function ownTask(c = '6'): AppState {
   let state = run(createInitialState(),
     { type: 'set-template', id: 'box' },
     { type: 'set-template-param', key: 'a', value: '3' },
     { type: 'set-template-param', key: 'b', value: '4' },
-    { type: 'set-template-param', key: 'c', value: '6' },
+    { type: 'set-template-param', key: 'c', value: c },
     { type: 'set-task-kind', kind: 'segment-length' },
   );
   const named = (name: string) => state.scene.points.find((point) => point.name === name)!.id;
@@ -612,18 +668,18 @@ describe('balance of the answers', () => {
     if (!original.ok) throw new Error(original.error);
     expect(answerShape(original.answerTex).fine).toBe('integer');
     const result = await generateClassVariants(task, { count: 30 });
-    expect(result.ok && result.tier).toBe('class');
+    expect(result.ok && result.variants.length === result.requested).toBe(true);
     if (!result.ok) return;
     expect(result.variants).toHaveLength(30);
     expect(new Set(result.variants.map(fineOf))).toEqual(new Set(['integer']));
   });
 
-  it('keeps a fraction a fraction, and prefers a half class of one kind to a whole class of mixed ones', async () => {
+  it('keeps a fraction a fraction, and prefers fewer variants of one kind to the requested number of mixed ones', async () => {
     const task = boardTask(LIBRARY.find((t) => t.id === 'cube-tetra-volume')!);
     const result = await generateClassVariants(task, { count: 30 });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.variants.length).toBeGreaterThanOrEqual(MIN_CLASS_VARIANTS);
+    expect(result.variants.length).toBeGreaterThanOrEqual(STRICT_ONLY_FROM);
     expect(result.variants.length).toBeLessThan(30);
     expect(new Set(result.variants.map(fineOf))).toEqual(new Set(['fraction']));
   });
@@ -637,12 +693,45 @@ describe('balance of the answers', () => {
     if (!result.ok) return;
     const own = answerShape(original.answerTex).fine;
     const classes = result.variants.map(fineOf);
-    expect(result.variants.length).toBeGreaterThanOrEqual(MIN_CLASS_VARIANTS);
-    expect(classes.filter((fine) => fine === own).length).toBeLessThan(MIN_CLASS_VARIANTS);
+    expect(result.variants.length).toBeGreaterThanOrEqual(STRICT_ONLY_FROM);
+    expect(classes.filter((fine) => fine === own).length).toBeLessThan(STRICT_ONLY_FROM);
     expect(new Set(classes).size).toBeGreaterThan(1);
     // The flag says which are which: strict ones are of the original's own class, loose ones only of the merged class.
     expect(result.variants.map((variant) => variant.balance === 'strict')).toEqual(classes.map((fine) => fine === own));
     expect(result.variants.some((variant) => variant.balance === 'loose')).toBe(true);
+    // A loose variant says in words what differs: its answer's class and the original's.
+    for (const variant of result.variants.filter((candidate) => candidate.balance === 'loose')) {
+      expect(variant.answerFine.variant).not.toBe(variant.answerFine.original);
+      expect(looseAnswerText(variant), JSON.stringify(variant.answerFine)).toMatch(/^ответ — .+, в исходной задаче — .+$/);
+      setAppLocale('en');
+      expect(looseAnswerText(variant)).toMatch(/^the answer is .+, in the original problem .+$/);
+      setAppLocale('ru');
+    }
+    expect(looseAnswerText({ answerFine: { variant: 'ratio', original: 'pi' } })).toBe('другой вид ответа');
+  });
+
+  it('judges the balance by the count asked for when that is below four, and keeps the prefix', async () => {
+    // A fraction answer: strict variants are plentiful. Whatever the count, the set is strict alone and a front of the longer one.
+    const task = boardTask(LIBRARY.find((t) => t.id === 'cube-tetra-volume')!);
+    const two = await generateClassVariants(task, { count: 2 });
+    const three = await generateClassVariants(task, { count: 3 });
+    const six = await generateClassVariants(task, { count: 6 });
+    if (!two.ok || !three.ok || !six.ok) throw new Error('no variants');
+    expect(two.variants.every((variant) => variant.balance === 'strict')).toBe(true);
+    expect(three.variants.map((variant) => variant.params)).toEqual(six.variants.slice(0, 3).map((variant) => variant.params));
+    expect(two.variants.map((variant) => variant.params)).toEqual(six.variants.slice(0, 2).map((variant) => variant.params));
+  });
+
+  it('is strict alone as soon as a request for fewer than four has that many strict variants, mixed otherwise', async () => {
+    const task = boardTask(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
+    for (const count of [2, 3, 4]) {
+      const result = await generateClassVariants(task, { count });
+      if (!result.ok) throw new Error('no variants');
+      const strict = result.variants.filter((variant) => variant.balance === 'strict').length;
+      // Either the set is all strict (the bar was reached) or it holds loose ones because fewer strict than the bar exist.
+      if (strict < Math.min(count, STRICT_ONLY_FROM)) expect(result.variants.some((variant) => variant.balance === 'loose') || result.variants.length < count).toBe(true);
+      else expect(result.variants.every((variant) => variant.balance === 'strict')).toBe(true);
+    }
   });
 
   it('marks every variant of a set of one kind strict', async () => {
@@ -718,10 +807,10 @@ describe('the difficulty of the solution, not only of the answer', () => {
     expect(result.stats.secondSweepTried).toBeGreaterThan(0);
     // Whole numbers go up to 20 in the first sweep and to 30 in the second.
     expect(Math.max(...result.variants.map((variant) => Number(variant.params.c)))).toBeGreaterThan(20);
-    // A figure whose first sweep covers the class does not search again.
+    // A figure whose first sweep covers the requested number does not search again.
     const cone = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'school-cone-volume')!), { count: 4 });
     expect(cone.stats.secondSweepTried).toBe(0);
-    // The sequence is one: a smaller class takes the front of it.
+    // The sequence is one: a smaller count takes the front of it.
     const few = await generateClassVariants(state, { count: 6 });
     const params = (r: typeof few) => (r.ok ? r.variants : r.variants ?? []).map((variant) => variant.params);
     expect(params(result).slice(0, params(few).length)).toEqual(params(few));
@@ -773,15 +862,15 @@ describe('the lengths of the figure keep their aspect', () => {
 });
 
 describe('too few variants', () => {
-  it('carries the variants that were found, with their numbers and answers', async () => {
-    const result = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'cone-surface-area')!), { count: 30 });
+  it('carries the variants that were found when there is one, with their numbers and answers', async () => {
+    const result = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'school-prism3-quarter-edge')!), { count: 30 });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe('too-few');
     expect(result.variants).toBeDefined();
     expect(result.variants!.length).toBe(result.found);
-    expect(result.found).toBeGreaterThan(0);
-    expect(result.found).toBeLessThan(MIN_CLASS_VARIANTS);
+    expect(result.found).toBe(1);
+    expect(result.found).toBeLessThan(MIN_VARIANTS);
     expect(result.variants!.map((variant) => variant.number)).toEqual(result.variants!.map((_, index) => index + 1));
     for (const variant of result.variants!) expect(variant.answerTex).not.toBe('');
   });
@@ -790,6 +879,15 @@ describe('too few variants', () => {
     const result = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'pyramid-lateral-edge-angle')!), { count: 30 });
     expect(!result.ok && result.code).toBe('too-few');
     expect(!result.ok && result.variants).toEqual([]);
+  });
+
+  it('is a result, not a refusal, from two variants: fewer than asked for, with the count that was asked', async () => {
+    const result = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'cone-surface-area')!), { count: 30 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.requested).toBe(30);
+    expect(result.variants.length).toBeGreaterThanOrEqual(MIN_VARIANTS);
+    expect(result.variants.length).toBeLessThan(30);
   });
 });
 
@@ -800,7 +898,7 @@ describe('editing a set', () => {
   it('continues the same sequence without the variants excluded', async () => {
     const full = await generateClassVariants(cone(), { count: 12 });
     if (!full.ok) throw new Error('no variants');
-    const next = await nextClassVariants(cone(), { count: 3, exclude: paramsOf(full.variants.slice(0, 3)) });
+    const next = await nextClassVariants(cone(), { count: 3, setSize: 12, exclude: paramsOf(full.variants.slice(0, 3)) });
     expect(next.ok).toBe(true);
     if (!next.ok) return;
     expect(paramsOf(next.variants)).toEqual(paramsOf(full.variants.slice(3, 6)));
@@ -814,15 +912,15 @@ describe('editing a set', () => {
     // The set holds the first five (the teacher removed none of them but asks for a replacement of the second):
     // the replacement is the sixth, never the second again, since the removed one stays excluded.
     const held = full.variants.slice(0, 5);
-    const next = await nextClassVariants(cone(), { count: 1, exclude: paramsOf(held) });
+    const next = await nextClassVariants(cone(), { count: 1, setSize: 12, exclude: paramsOf(held) });
     expect(next.ok && paramsOf(next.variants)).toEqual([full.variants[5].params]);
-    const again = await nextClassVariants(cone(), { count: 1, exclude: paramsOf([...held, full.variants[5]]) });
+    const again = await nextClassVariants(cone(), { count: 1, setSize: 12, exclude: paramsOf([...held, full.variants[5]]) });
     expect(again.ok && paramsOf(again.variants)).toEqual([full.variants[6].params]);
   });
 
   it('excludes nothing by default: the front of the sequence', async () => {
     const full = await generateClassVariants(cone(), { count: 6 });
-    const next = await nextClassVariants(cone(), { count: 6, exclude: [] });
+    const next = await nextClassVariants(cone(), { count: 6, setSize: 6, exclude: [] });
     expect(full.ok && next.ok && paramsOf(next.variants)).toEqual(full.ok ? paramsOf(full.variants) : []);
   });
 
@@ -830,7 +928,7 @@ describe('editing a set', () => {
     const task = boardTask(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
     const full = await generateClassVariants(task, { count: 30 });
     if (!full.ok) throw new Error('no variants');
-    const next = await nextClassVariants(task, { count: 1, exclude: paramsOf(full.variants.slice(0, 1)) });
+    const next = await nextClassVariants(task, { count: 1, setSize: 30, exclude: paramsOf(full.variants.slice(0, 1)) });
     expect(next.ok && paramsOf(next.variants)).toEqual([full.variants[1].params]);
   });
 
@@ -838,7 +936,7 @@ describe('editing a set', () => {
     const full = await generateClassVariants(cone(), { count: 200 });
     if (!full.ok) throw new Error('no variants');
     const held = full.variants.slice(0, full.variants.length - 2);
-    const next = await nextClassVariants(cone(), { count: 10, exclude: paramsOf(held) });
+    const next = await nextClassVariants(cone(), { count: 10, setSize: 200, exclude: paramsOf(held) });
     expect(next.ok && next.exhausted).toBe(true);
     expect(next.ok && paramsOf(next.variants)).toEqual(paramsOf(full.variants.slice(-2)));
   });
@@ -847,32 +945,42 @@ describe('editing a set', () => {
     const full = await generateClassVariants(cone(), { count: 12 });
     if (!full.ok) throw new Error('no variants');
     const taken = full.variants[0];
-    const next = await nextClassVariants(cone(), { count: 12, exclude: [taken.params] });
+    const next = await nextClassVariants(cone(), { count: 12, setSize: 12, exclude: [taken.params] });
     expect(next.ok).toBe(true);
     if (!next.ok) return;
     expect(next.variants.map((variant) => variant.answerTex)).not.toContain(taken.answerTex);
   });
 
+  it('judges the balance by the size of the whole set, not by how many more are asked for', async () => {
+    const task = boardTask(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
+    const full = await generateClassVariants(task, { count: 6 });
+    if (!full.ok) throw new Error('no variants');
+    const one = await nextClassVariants(task, { count: 1, setSize: 6, exclude: paramsOf(full.variants.slice(0, 2)) });
+    expect(one.ok && paramsOf(one.variants)).toEqual([full.variants[2].params]);
+  });
+
   it('refuses a task that cannot have variants, with the code of the checks', async () => {
-    const result = await nextClassVariants(boardTask(LIBRARY.find((t) => t.id === 'cube-diagonals-perpendicular')!), { count: 1, exclude: [] });
+    const result = await nextClassVariants(boardTask(LIBRARY.find((t) => t.id === 'cube-diagonals-perpendicular')!), { count: 1, setSize: 4, exclude: [] });
     expect(!result.ok && result.code).toBe('scale-only');
   });
 
   it('stops when aborted', async () => {
     const controller = new AbortController();
     controller.abort();
-    const result = await nextClassVariants(cone(), { count: 3, exclude: [], signal: controller.signal });
+    const result = await nextClassVariants(cone(), { count: 3, setSize: 3, exclude: [], signal: controller.signal });
     expect(!result.ok && result.code).toBe('aborted');
   });
 });
 
 describe("a teacher's own numbers", () => {
   const check = (params: Record<string, string>, existing: Record<string, string>[] = [], state: AppState = ownTask()) => checkTeacherVariant(state, params, existing);
-  const warningsOf = (params: Record<string, string>) => {
-    const result = check(params);
+  const rawWarnings = (params: Record<string, string>, state: AppState = ownTask()) => {
+    const result = check(params, [], state);
     if (!result.ok) throw new Error(`refused by ${result.code}`);
     return result.warnings;
   };
+  const warningsOf = (params: Record<string, string>) => rawWarnings(params).map((warning) => warning.kind);
+  const textsOf = (params: Record<string, string>, state: AppState = ownTask()) => rawWarnings(params, state).map(teacherVariantWarningText);
 
   it("takes numbers inside the generator's range without a word", () => {
     const result = check({ a: '4', b: '5', c: '7' });
@@ -916,6 +1024,56 @@ describe("a teacher's own numbers", () => {
     expect(warningsOf({ a: '5', b: '4', c: '6' })).toContain('outside-profile');
   });
 
+  it('names both answers when the kind of the answer differs', () => {
+    // The diagonal of 3 × 4 × 6 is √61; of 3 × 4 × 12 it is 13.
+    const texts = textsOf({ a: '3', b: '4', c: '12' });
+    expect(texts).toContain('Ответ AC₁ = 13 — целое число, в исходной задаче AC₁ = √61 ≈ 7,8102 — число с корнем.');
+    setAppLocale('en');
+    expect(textsOf({ a: '3', b: '4', c: '12' })).toContain('Answer AC₁ = 13 is a whole number, in the original problem AC₁ = √61 ≈ 7.8102 is a number with a root.');
+  });
+
+  it('hands the answers over as formulas, with the words of an answer in words before them', () => {
+    const warning = rawWarnings({ a: '3', b: '4', c: '12' }).find((candidate) => candidate.kind === 'other-answer-kind');
+    if (!warning) throw new Error('a warning about the kind');
+    const parts = teacherVariantWarningParts(warning);
+    expect(parts.filter((part) => typeof part !== 'string')).toEqual([{ tex: expect.stringContaining('13') }, { tex: expect.stringContaining('\\sqrt') }]);
+    expect(parts.filter((part) => typeof part === 'string').join('')).not.toMatch(/\u0001/);
+  });
+
+  it('names the first step that is harder than the original and what stood there', () => {
+    // The diagonal of 3 × 4 × 12 is a whole 13; a box 3 × 4 × 10 has 5√5 from the first line on.
+    const warnings = rawWarnings({ a: '3', b: '4', c: '10' }, ownTask('12'));
+    const step = warnings.find((warning) => warning.kind === 'heavier-value');
+    expect(step, JSON.stringify(warnings)).toBeDefined();
+    if (step?.kind !== 'heavier-value') return;
+    expect(step.reason).toBe('rational-became-irrational');
+    expect(step.original).toMatch(/13/);
+    expect(step.fact).toMatch(/\\sqrt/);
+    const text = teacherVariantWarningText(step);
+    expect(text).toContain('13');
+    expect(text).toMatch(/корень/);
+  });
+
+  it('says which length leaves the range, and by how much', () => {
+    const [range] = rawWarnings({ a: '3', b: '4', c: '100' }).filter((warning) => warning.kind === 'outside-profile');
+    expect(range).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'range', length: 'AA₁', value: '100', original: '6' }) });
+    expect(teacherVariantWarningText(range)).toBe('AA₁ = 100: это ×17 к значению 6 в исходной задаче.');
+  });
+
+  it('says that two lengths changed places', () => {
+    const [order] = rawWarnings({ a: '5', b: '4', c: '6' }).filter((warning) => warning.kind === 'outside-profile');
+    expect(order).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'order', first: 'AB', second: 'AD', was: '<', now: '>' }) });
+    expect(teacherVariantWarningText(order)).toBe('Теперь AB = 5 > AD = 4, а в исходной задаче AB < AD.');
+  });
+
+  it('says that a whole length became a fraction, and that a ratio moved more than twice', () => {
+    const whole = rawWarnings({ a: '5/2', b: '4', c: '6' }).find((warning) => warning.kind === 'outside-profile');
+    expect(whole).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'whole', length: 'AB', value: '5/2', original: '3' }) });
+    const ratio = rawWarnings({ a: '3', b: '4', c: '18' }).find((warning) => warning.kind === 'outside-profile');
+    expect(ratio).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'ratio', first: 'AB', second: 'AA₁' }) });
+    expect(teacherVariantWarningText(ratio!)).toMatch(/изменилось больше чем вдвое/);
+  });
+
   it("warns about an answer that is the original's own", () => {
     expect(warningsOf({ a: '6', b: '3', c: '4' })).toContain('same-answer-as-original');
   });
@@ -923,11 +1081,11 @@ describe("a teacher's own numbers", () => {
   it('warns about an answer another variant of the set already has, and only then', () => {
     // Two lengths exchanged: the figure is the same box turned, and the answer is the same number.
     const withNeighbour = check({ a: '5', b: '4', c: '7' }, [{ a: '4', b: '5', c: '7' }]);
-    expect(withNeighbour.ok && withNeighbour.warnings).toContain('same-answer-as-other');
+    expect(withNeighbour.ok && withNeighbour.warnings.map((warning) => warning.kind)).toContain('same-answer-as-other');
     const alone = check({ a: '5', b: '4', c: '7' });
-    expect(alone.ok && alone.warnings).not.toContain('same-answer-as-other');
+    expect(alone.ok && alone.warnings.map((warning) => warning.kind)).not.toContain('same-answer-as-other');
     const other = check({ a: '4', b: '5', c: '8' }, [{ a: '4', b: '5', c: '7' }]);
-    expect(other.ok && other.warnings).not.toContain('same-answer-as-other');
+    expect(other.ok && other.warnings.map((warning) => warning.kind)).not.toContain('same-answer-as-other');
   });
 
   it('compares with the answers it is handed instead of solving the set again', () => {
@@ -935,24 +1093,24 @@ describe("a teacher's own numbers", () => {
     if (!neighbour.ok) throw new Error('the neighbour is a variant');
     const turned = { a: '5', b: '4', c: '7' };
     const same = checkTeacherVariant(ownTask(), turned, [{ a: '4', b: '5', c: '7' }], [neighbour.variant]);
-    expect(same.ok && same.warnings).toContain('same-answer-as-other');
+    expect(same.ok && same.warnings.map((warning) => warning.kind)).toContain('same-answer-as-other');
     // Only the answers decide: numbers of the set whose answer is another one give no warning, and an answer that
     // is handed over without its numbers still does.
     const other = checkTeacherVariant(ownTask(), turned, [{ a: '4', b: '5', c: '7' }], [{ answerTex: 'AC_1 = 1' }]);
-    expect(other.ok && other.warnings).not.toContain('same-answer-as-other');
+    expect(other.ok && other.warnings.map((warning) => warning.kind)).not.toContain('same-answer-as-other');
     const bare = checkTeacherVariant(ownTask(), turned, [], [neighbour.variant]);
-    expect(bare.ok && bare.warnings).toContain('same-answer-as-other');
+    expect(bare.ok && bare.warnings.map((warning) => warning.kind)).toContain('same-answer-as-other');
     // Nothing handed over: the set is solved again, with the same outcome.
     const solved = checkTeacherVariant(ownTask(), turned, [{ a: '4', b: '5', c: '7' }]);
-    expect(solved.ok && solved.warnings).toContain('same-answer-as-other');
+    expect(solved.ok && solved.warnings.map((warning) => warning.kind)).toContain('same-answer-as-other');
   });
 
   it('warns about a heavier solution: a root where the original has a whole number', () => {
     const state = boardTask(LIBRARY.find((t) => t.id === 'school-box-altitude-space-triangle')!);
     const result = check({ a: '3', b: '4', c: '10' }, [], state);
-    expect(result.ok && result.warnings).toContain('heavier-steps');
+    expect(result.ok && result.warnings.map((warning) => warning.kind)).toContain('heavier-value');
     const same = check({ a: '4', b: '6', c: '12' }, [], state);
-    expect(same.ok && same.warnings).not.toContain('heavier-steps');
+    expect(same.ok && same.warnings.map((warning) => warning.kind)).not.toContain('heavier-value');
   });
 
   it("refuses the lengths of the set, and the original's own", () => {
@@ -1093,7 +1251,7 @@ describe('the basis of a set', () => {
 
 describe('words for the editing of a set', () => {
   const checkCodes: ClassVariantCheckCode[] = ['invalid-number', 'does-not-build', 'not-solved', 'duplicate', 'no-variants'];
-  const warnings: TeacherVariantWarning[] = ['heavier-answer', 'heavier-steps', 'other-answer-kind', 'outside-profile', 'same-answer-as-original', 'same-answer-as-other'];
+  const warnings = WARNING_FIXTURES;
 
   it('has a sentence in each language for every code and every warning', () => {
     const texts = (locale: 'ru' | 'en') => {

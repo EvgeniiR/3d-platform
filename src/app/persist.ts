@@ -43,9 +43,9 @@ import { TASK_SPECS, getTaskSpec, targetObjectOf, targetTakes, threePointPlaneOn
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
-  CLASS_SIZE,
   CLASS_VARIANTS_LIMITS,
   DOCUMENT_VERSION,
+  VARIANTS_COUNT,
   STEP_REVEALS,
   createDocumentId,
   envelopeDocument,
@@ -2245,7 +2245,7 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // field by field, so it would open a v21 lesson and erase the field below on its next save (D-076).
   //
   // What v21 carries:
-  //   · `classVariants` — the set of class variants a teacher printed or edited: numbers and codes only.
+  //   · `classVariants` — the set of problem variants a teacher printed or edited: numbers and codes only.
   //     Absent means none, which is every older document.
   //
   // A field added to this release joins that list, as with v18.
@@ -2365,14 +2365,14 @@ export function parseDocument(input: unknown): ParseOutcome {
 }
 
 /**
- * The set of class variants. Everything in it can be made again by the search except the numbers a teacher typed,
+ * The set of problem variants. Everything in it can be made again by the search except the numbers a teacher typed,
  * so a field that does not read is dropped with a warning instead of making the whole lesson unopenable: the
  * lesson is the task, and the set only a printing of it. Absent and `null` both mean none.
  */
 function parseClassVariants(value: unknown, path: string, issues: Issues): ClassVariantsSet | undefined {
   if (value === undefined || value === null) return undefined;
   const dropped = (message: string): undefined => {
-    issues.warn(path, tr("набор вариантов для класса не прочитан и не сохранён: {{0}}", [message]));
+    issues.warn(path, tr("набор вариантов задачи не прочитан и не сохранён: {{0}}", [message]));
     return undefined;
   };
   if (!isRecord(value)) return dropped(tr("нужен объект"));
@@ -2388,12 +2388,11 @@ function parseClassVariants(value: unknown, path: string, issues: Issues): Class
     }
     return params;
   };
-  const { basis, classSize, perPage, drawing, cards, print, variants, excluded } = value;
+  const { basis, count, perPage, drawing, repeat, print, variants, excluded } = value;
   if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr("не распознана основа набора"));
-  if (typeof classSize !== 'number' || !Number.isInteger(classSize) || classSize < CLASS_SIZE.min || classSize > CLASS_SIZE.max) return dropped(tr("размер класса вне допустимых пределов"));
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < VARIANTS_COUNT.min || count > VARIANTS_COUNT.max) return dropped(tr("число вариантов вне допустимых пределов"));
   if (perPage !== 2 && perPage !== 4) return dropped(tr("карточек на листе может быть 2 или 4"));
-  if (typeof drawing !== 'boolean') return dropped(tr("нужно true или false"));
-  if (cards !== 'students' && cards !== 'variants') return dropped(tr("не распознано число карточек"));
+  if (typeof drawing !== 'boolean' || typeof repeat !== 'boolean') return dropped(tr("нужно true или false"));
   if (print !== 'both' && print !== 'cards' && print !== 'answers') return dropped(tr("не распознано, что печатать"));
   if (!Array.isArray(variants) || variants.length > limits.variants) return dropped(tr("слишком много вариантов или список повреждён"));
   if (!Array.isArray(excluded) || excluded.length > limits.excluded) return dropped(tr("слишком много исключённых вариантов или список повреждён"));
@@ -2409,7 +2408,8 @@ function parseClassVariants(value: unknown, path: string, issues: Issues): Class
     if (!params) return dropped(tr("исключённый вариант записан неверно"));
     left.push(params);
   }
-  return { basis, classSize, perPage, drawing, cards, print, variants: stored, excluded: left };
+  // Every variant of the list is printed, so the count is never below their number.
+  return { basis, count: Math.max(count, stored.length), perPage, drawing, repeat, print, variants: stored, excluded: left };
 }
 
 /**

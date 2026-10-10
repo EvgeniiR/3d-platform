@@ -411,7 +411,7 @@ export interface AppState {
   /** The teacher's route of that method (`DocumentState.solutionRoute`); absent means the default. */
   solutionRoute?: RouteCode;
   /**
-   * The set of class variants the teacher printed or edited (`DocumentState.classVariants`); `null` while
+   * The set of problem variants the teacher printed or edited (`DocumentState.classVariants`); `null` while
    * there is none. A search in the dialog does not write it: a set is stored by the first print or edit.
    */
   classVariants: ClassVariantsSet | null;
@@ -859,7 +859,7 @@ export type Action =
   | { type: 'set-step-reveal'; value: StepReveal }
   | { type: 'set-scale'; scale: MeasureScale }
   /**
-   * Stores, replaces or (with `null`) forgets the set of class variants. An ordinary document edit: undoable,
+   * Stores, replaces or (with `null`) forgets the set of problem variants. An ordinary document edit: undoable,
    * saved and synchronised. `settings` marks a change of the print choices alone, which folds into one undo step
    * while the teacher clicks through them.
    */
