@@ -893,8 +893,9 @@ interface SearchOutcome {
  * The deterministic sequence of equally hard variants: the candidates of the first sweep in the order of their
  * closeness to the original and, when the first sweep ends before the class is covered by strict variants, the
  * candidates of the second sweep after them. Each is kept when it clears every check, in this order:
- * the cheap method solves it with an answer of the original's shape; the method of the document does the same
- * with as many steps; the answer is new; the steps of its solution are no harder than the original's
+ * the cheap method solves it with an answer of the original's shape; the answer is new (read off the cheap
+ * method's, which prints the same, so that a repeated answer costs no solve of the method of the document); the
+ * method of the document does the same with as many steps; the steps of its solution are no harder than the original's
  * (`compareSolutionSteps`); every other method of the board solves it too (D-069).
  * Stops at `target` variants outside `exclude` (once the strict ones reach the minimum), or when the
  * candidates run out.
@@ -922,6 +923,10 @@ async function search(
     const answer = built && evaluate(built.task, built.input, primary);
     if (answer && !seen.has(answer.key)) seen.set(answer.key, key);
   }
+  const isTaken = (answer: string, lengths: string): boolean => {
+    const owner = seen.get(answer);
+    return owner !== undefined && owner !== lengths;
+  };
   let tried = 0;
   let secondSolves = 0;
   let lastBreath = now();
@@ -962,11 +967,17 @@ async function search(
         if (secondSolves >= SECOND_SWEEP_SOLVES) break;
         secondSolves += 1;
       }
+      // Every method of the board prints the same answer word for word (coreMethods.test.ts), so the cheap method
+      // already tells whether the answer is taken. The primary solve can cost a hundred times the cheap one, and a
+      // figure whose answer depends on fewer lengths than it has repeats answers in most of its candidates: they
+      // are turned away here, before it. The same check after the primary solve stays, it is the only one when the
+      // two methods are the same. This sits after the second sweep's count of solves on purpose: a turned-away
+      // candidate is counted as before, so the sequence of variants does not change.
+      if (cheap !== primary && isTaken(quick.key, candidate.key)) continue;
       const main = cheap === primary ? quick : evaluate(built.task, built.input, primary);
       if (!main || !sameDifficulty(originalPrimary.shape, main.shape)) continue;
       if (main.steps !== originalPrimary.steps) continue;
-      const owner = seen.get(main.key);
-      if (owner !== undefined && owner !== candidate.key) continue;
+      if (isTaken(main.key, candidate.key)) continue;
       const comparison = compareSolutionSteps(originalPrimary.stepLines, main.stepLines);
       stats.stepValuesCompared += comparison.compared;
       stats.stepValuesSkipped += comparison.skipped;
