@@ -38,6 +38,7 @@ export interface ClassVariantsSettings {
   count: number;
   perPage: 2 | 4;
   drawing: boolean;
+  nameLine: boolean;
   repeat: boolean;
   print: ClassVariantsPrint;
 }
@@ -46,13 +47,14 @@ export const DEFAULT_CLASS_VARIANTS_SETTINGS: ClassVariantsSettings = {
   count: VARIANTS_COUNT.default,
   perPage: 2,
   drawing: true,
+  nameLine: true,
   repeat: false,
   print: 'both',
 };
 
 export function settingsOf(set: ClassVariantsSet): ClassVariantsSettings {
-  const { count, perPage, drawing, repeat, print } = set;
-  return { count, perPage, drawing, repeat, print };
+  const { count, perPage, drawing, nameLine, repeat, print } = set;
+  return { count, perPage, drawing, nameLine, repeat, print };
 }
 
 /** A variant of a set with the origin it is stored with. */

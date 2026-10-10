@@ -198,6 +198,16 @@ describe('ClassVariantsModal', () => {
     expect(figureSwitch.checked).toBe(true);
     await click(figureSwitch);
     expect(query('.print-root svg.class-card__figure')).toHaveLength(0);
+
+    // The line for the name is on by default; turning it off clears it from the preview and the print, and the choice is stored.
+    const nameSwitch = query('.class-variants__options input[type="checkbox"]')[1] as HTMLInputElement;
+    expect(nameSwitch.checked).toBe(true);
+    expect(query('.print-root .class-card__name')).toHaveLength(8);
+    await click(nameSwitch);
+    expect(board.classVariants?.nameLine).toBe(false);
+    expect(query('.print-root .class-card__name')).toHaveLength(0);
+    expect(query('.class-variants__preview .class-card__name')).toHaveLength(0);
+    expect(query('.print-root .class-card__number')).toHaveLength(8);
   });
 
   it('explains a refusal instead of offering a printout', async () => {

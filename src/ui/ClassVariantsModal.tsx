@@ -507,6 +507,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
           </Field>
         </div>
         <Switch checked={settings.drawing} onChange={(drawing) => applySettings({ drawing })} label={tr("Чертёж в условии")} />
+        <Switch checked={settings.nameLine} onChange={(nameLine) => applySettings({ nameLine })} label={tr("Строка для фамилии")} />
         <div className="class-variants__layout">
           <span className="field__label">{tr("На листе A4")}</span>
           <Segmented
@@ -641,7 +642,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
                       <Button disabled={busy !== null} ariaLabel={tr("Убрать вариант {{0}}", [number])} onClick={() => removeVariant(index)}>{tr("Убрать")}</Button>
                     </span>
                   </div>
-                  <div className="class-sheets class-variant__paper"><ClassCard entry={sheet} withFigure={settings.drawing} /></div>
+                  <div className="class-sheets class-variant__paper"><ClassCard entry={sheet} withFigure={settings.drawing} nameLine={settings.nameLine} /></div>
                   <p className="class-variant__answer"><span className="class-variant__answer-label">{tr("Ответ")}: </span><AnswerCell answer={sheet.answer} /></p>
                   {cautions.length > 0 ? (
                     <div className="class-variant__cautions">
@@ -674,6 +675,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
               plan={plan}
               perPage={settings.perPage}
               withFigure={settings.drawing}
+              nameLine={settings.nameLine}
               title={title}
               print={settings.print}
             />

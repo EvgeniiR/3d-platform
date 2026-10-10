@@ -38,13 +38,13 @@ export type CardsPerPage = 2 | 4;
 const FIGURE_BOX = { width: 265, height: 208 };
 
 /** One card: the number, a line for the name, the statement and, when asked, the figure. */
-export function ClassCard({ entry, withFigure }: { entry: SheetEntry; withFigure: boolean }): ReactNode {
+export function ClassCard({ entry, withFigure, nameLine = true }: { entry: SheetEntry; withFigure: boolean; nameLine?: boolean }): ReactNode {
   const figure = withFigure ? entry.drawing : null;
   return (
     <article className="class-card" data-variant={entry.variant.number}>
       <header className="class-card__head">
         <h3 className="class-card__number">{tr("Вариант {{0}}", [entry.variant.number])}</h3>
-        <p className="class-card__name">{tr("Фамилия, имя")}<span className="class-card__rule" /></p>
+        {nameLine ? <p className="class-card__name">{tr("Фамилия, имя")}<span className="class-card__rule" /></p> : null}
       </header>
       <div className="class-card__body">
         <p className="class-card__statement">
@@ -74,12 +74,13 @@ export function AnswerCell({ answer }: { answer: SheetEntry['answer'] }): ReactN
   </>;
 }
 
-export function ClassVariantSheets({ entries, plan, perPage, withFigure, title, print }: {
+export function ClassVariantSheets({ entries, plan, perPage, withFigure, nameLine, title, print }: {
   entries: readonly SheetEntry[];
   /** The variant on each card (`cardPlan`): indexes into `entries`. */
   plan: readonly number[];
   perPage: CardsPerPage;
   withFigure: boolean;
+  nameLine: boolean;
   /** The task's own title, over the answer key. */
   title: string;
   print: ClassVariantsPrint;
@@ -91,7 +92,7 @@ export function ClassVariantSheets({ entries, plan, perPage, withFigure, title, 
     <div className="class-sheets">
       {pages.map((page, index) => (
         <section key={index} className={`class-sheet class-sheet--${perPage}`}>
-          {page.map((entry, at) => <ClassCard key={at} entry={entry} withFigure={withFigure} />)}
+          {page.map((entry, at) => <ClassCard key={at} entry={entry} withFigure={withFigure} nameLine={nameLine} />)}
         </section>
       ))}
       {print === 'cards' ? null : (

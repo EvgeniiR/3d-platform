@@ -20,6 +20,7 @@ const SET: ClassVariantsSet = {
   count: 24,
   perPage: 4,
   drawing: false,
+  nameLine: false,
   repeat: true,
   print: 'answers',
   variants: [
@@ -58,6 +59,14 @@ describe('the stored set of problem variants in the document', () => {
     expect(nulled.ok && nulled.warnings).toEqual([]);
   });
 
+  it('reads a set stored without the name line as having it', () => {
+    const plain = JSON.parse(JSON.stringify(toDocumentState(createInitialState())));
+    const { nameLine: _omitted, ...older } = SET;
+    const parsed = parseDocument({ ...plain, classVariants: older });
+    expect(parsed.ok && parsed.document.classVariants).toEqual({ ...SET, nameLine: true });
+    expect(parsed.ok && parsed.warnings).toEqual([]);
+  });
+
   it('opens a document of the previous version unchanged: the step to this one is the identity', () => {
     const previous = { ...JSON.parse(JSON.stringify(toDocumentState(createInitialState()))), version: 20 };
     const parsed = parseDocument(previous);
@@ -80,6 +89,7 @@ describe('the stored set of problem variants in the document', () => {
       { ...SET, count: undefined },
       { ...SET, perPage: 3 },
       { ...SET, drawing: 'yes' },
+      { ...SET, nameLine: 'yes' },
       { ...SET, repeat: 'yes' },
       { ...SET, repeat: undefined },
       { ...SET, print: 'nothing' },

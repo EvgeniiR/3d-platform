@@ -2389,10 +2389,12 @@ function parseClassVariants(value: unknown, path: string, issues: Issues): Class
     return params;
   };
   const { basis, count, perPage, drawing, repeat, print, variants, excluded } = value;
+  // Added to the unreleased version 21 in place: a set stored without the line keeps it.
+  const nameLine = value.nameLine ?? true;
   if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr("не распознана основа набора"));
   if (typeof count !== 'number' || !Number.isInteger(count) || count < VARIANTS_COUNT.min || count > VARIANTS_COUNT.max) return dropped(tr("число вариантов вне допустимых пределов"));
   if (perPage !== 2 && perPage !== 4) return dropped(tr("карточек на листе может быть 2 или 4"));
-  if (typeof drawing !== 'boolean' || typeof repeat !== 'boolean') return dropped(tr("нужно true или false"));
+  if (typeof drawing !== 'boolean' || typeof repeat !== 'boolean' || typeof nameLine !== 'boolean') return dropped(tr("нужно true или false"));
   if (print !== 'both' && print !== 'cards' && print !== 'answers') return dropped(tr("не распознано, что печатать"));
   if (!Array.isArray(variants) || variants.length > limits.variants) return dropped(tr("слишком много вариантов или список повреждён"));
   if (!Array.isArray(excluded) || excluded.length > limits.excluded) return dropped(tr("слишком много исключённых вариантов или список повреждён"));
@@ -2409,7 +2411,7 @@ function parseClassVariants(value: unknown, path: string, issues: Issues): Class
     left.push(params);
   }
   // Every variant of the list is printed, so the count is never below their number.
-  return { basis, count: Math.max(count, stored.length), perPage, drawing, repeat, print, variants: stored, excluded: left };
+  return { basis, count: Math.max(count, stored.length), perPage, drawing, nameLine, repeat, print, variants: stored, excluded: left };
 }
 
 /**

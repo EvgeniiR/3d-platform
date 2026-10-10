@@ -138,6 +138,8 @@ export interface ClassVariantsSet {
   perPage: 2 | 4;
   /** Whether the figure stands in each statement. */
   drawing: boolean;
+  /** Whether each card header carries the «Surname, first name» line; a set stored without the field has it. */
+  nameLine: boolean;
   /** Whether the cards the variants do not fill are the variants again, in order (1, 2 … K, 1, 2 …). */
   repeat: boolean;
   print: ClassVariantsPrint;

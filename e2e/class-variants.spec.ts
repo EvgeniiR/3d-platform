@@ -70,6 +70,14 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
   await countField(page).fill('4');
   await expect(cards).toHaveCount(4);
 
+  // The line for the name goes with its switch, in the preview and in the print root alike.
+  await expect(page.locator('.print-root .class-card__name')).toHaveCount(4);
+  await dialog.locator('label.switch', { hasText: 'Строка для фамилии' }).click();
+  await expect(page.locator('.print-root .class-card__name')).toHaveCount(0);
+  await expect(page.locator('.print-root .class-card__number')).toHaveCount(4);
+  await dialog.locator('label.switch', { hasText: 'Строка для фамилии' }).click();
+  await expect(page.locator('.print-root .class-card__name')).toHaveCount(4);
+
   await dialog.getByRole('button', { name: '4 карточки', exact: true }).click();
   await expect(page.locator('.print-root .class-sheet--4')).toHaveCount(1);
 

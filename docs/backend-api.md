@@ -388,7 +388,7 @@ and immutable-snapshot rules. Legacy documents migrate to `coordinate`; the shar
 rejects an unknown code before any write. Version 18 adds `presentation.labelScale`:
 `normal`, `large`, or `huge`. Version 21 adds the optional `classVariants`, the set of problem
 variants a teacher printed or edited: numbers and codes only — `count` (an integer from 2 to 40,
-never below the number of variants), `perPage`, `drawing`, `repeat`, `print`, `basis`, the
+never below the number of variants), `perPage`, `drawing`, `nameLine` (absent means true), `repeat`, `print`, `basis`, the
 variants and the excluded numbers — at most 40 variants, and a malformed one is dropped with a
 warning rather than failing the document. All of these are
 payload fields only — no endpoint or envelope field is added, and the server stores the payload
