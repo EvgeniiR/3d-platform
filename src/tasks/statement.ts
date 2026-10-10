@@ -16,6 +16,14 @@ import { choiceLabel, getTemplate, statedClause, statedParams, statedPrefix } fr
 import type { CueColor, TaskKind } from '../solve/types';
 import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, isPolyhedronId, slotIds, targetTakes, taskTarget } from '../solve/types';
 
+/**
+ * What a statement is read from: the scene, the task and the quantity of the document. The
+ * board's state satisfies it, and so does a task that was never loaded onto the board (a
+ * class variant); without the solution's progress no object wears an accent.
+ */
+export type StatementSource = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'slots' | 'statement'>
+  & Partial<Pick<AppState, 'solved' | 'revealed'>>;
+
 export interface ResolvedStatementReference {
   text: string;
   label: string;
@@ -118,8 +126,8 @@ export function taskFieldAccent(kind: TaskKind, key: string, target?: string | n
  * the task or undoing clears `solved` in the reducer, so the accent leaves with the
  * solution rather than outliving it.
  */
-function accentOf(state: AppState, key: string): FieldAccent | undefined {
-  if (!state.solved || state.revealed === 0) return undefined;
+function accentOf(state: StatementSource, key: string): FieldAccent | undefined {
+  if (!state.solved || !state.revealed) return undefined;
   return taskFieldAccent(state.taskKind, key, taskTarget(state.taskKind, state.slots));
 }
 
@@ -138,7 +146,7 @@ function sameFace(a: readonly string[], b: readonly string[]): boolean {
 
 /** A reference's display is always built from the current model; the Russian text is not analysed. */
 export function resolveStatementReference(
-  state: AppState,
+  state: StatementSource,
   reference: StatementReference,
   validFaces?: readonly (readonly string[])[],
 ): ResolvedStatementReference {
@@ -520,7 +528,7 @@ export function createSceneStatement(state: AppState, kind: TaskKind = state.tas
 }
 
 export function statementParts(
-  state: AppState,
+  state: StatementSource,
   validFaces?: readonly (readonly string[])[],
 ): StatementPart[] {
   if (state.statement.mode === 'plain') {
@@ -533,7 +541,7 @@ export function statementParts(
   );
 }
 
-export function statementText(state: AppState): string {
+export function statementText(state: StatementSource): string {
   return statementParts(state).map((part) => part.text).join('');
 }
 

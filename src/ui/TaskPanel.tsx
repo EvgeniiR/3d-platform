@@ -3,6 +3,7 @@ import { tr } from '../i18n/messages';
 
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
+import { documentDisplayTitle } from '../app/displayTitle';
 import { taskReplacementConfirmation } from '../app/taskChange';
 import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
@@ -18,9 +19,11 @@ import type { Scene } from '../model/types';
 import type { ResolvedScene } from '../model/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
+import { classVariantsEligibility, type ClassVariantsTask } from '../tasks/classVariants';
 import { stepProgress } from './stepProgress';
 import { Button, Callout, Chip, Field, Formula, Section, Select, Switch } from './atoms';
 import { ConfirmModal } from './Modals';
+import { ClassVariantsModal } from './ClassVariantsModal';
 import { StatementEditor, StatementView } from './StatementEditor';
 
 export interface TaskPanelProps {
@@ -126,6 +129,20 @@ export function TaskPanel({
   const hasTaskData = Object.values(state.slots).some(slotHasValue);
   const [editing, setEditing] = useState(true);
   const [pendingKind, setPendingKind] = useState<TaskKind | null>(null);
+  /*
+   * «Варианты для класса» is offered while the task on the board can have variants at all; the finer
+   * refusals are explained in the dialog itself. The check rebuilds the figure a few times (a couple of
+   * milliseconds), and this panel renders on every keystroke in the statement, so it is memoised on what it
+   * reads. The dialog gets a snapshot of the task taken when it opens: a search must not restart because
+   * the document object around it changed identity.
+   */
+  const { scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute } = state;
+  const classVariantsTask = useMemo<ClassVariantsTask>(
+    () => ({ scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute }),
+    [scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute],
+  );
+  const classVariantsOffered = useMemo(() => !readOnly && classVariantsEligibility(classVariantsTask).ok, [readOnly, classVariantsTask]);
+  const [classVariantsOpen, setClassVariantsOpen] = useState<{ task: ClassVariantsTask; title: string } | null>(null);
 
   useEffect(() => {
     if (solution) setEditing(false);
@@ -136,6 +153,7 @@ export function TaskPanel({
     if (!readOnly) return;
     setEditing(false);
     setPendingKind(null);
+    setClassVariantsOpen(null);
   }, [readOnly]);
 
   const chooseKind = (kind: TaskKind) => {
@@ -219,9 +237,14 @@ export function TaskPanel({
         />
       ) : null}
 
+      {classVariantsOpen ? <ClassVariantsModal task={classVariantsOpen.task} title={classVariantsOpen.title} onClose={() => setClassVariantsOpen(null)} /> : null}
+
       <Section
         title={tr("Задача")}
-        actions={!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
+        actions={classVariantsOffered || (!readOnly && state.solved && !editing) ? <>
+          {classVariantsOffered ? <Button size="sm" onClick={() => setClassVariantsOpen({ task: classVariantsTask, title: documentDisplayTitle(state) })}>{tr("Варианты для класса")}</Button> : null}
+          {!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
+        </> : null}
       >
         {readOnly || (state.solved && !editing) ? (
           <div className="task-summary">

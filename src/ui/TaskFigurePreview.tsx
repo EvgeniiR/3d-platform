@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 /**
- * A static drawing of a taskbook entry's figure, for the library preview panel.
+ * A static drawing of a figure: the taskbook's preview panel and the class-variants sheets.
  *
  * A teacher scanning the taskbook chooses by the shape as much as by the words — “a pyramid is given” reads the same for a lot of different exercises. The drawing reuses the exact
  * orthographic layout the workspace's own “Projection” panel is built on
@@ -9,16 +9,21 @@ import { tr } from '../i18n/messages';
  * reuse `ProjectionPanel` — that component drives picking, dragging and overlay cues the
  * catalogue has no use for, and pulling it in would pull in that machinery too.
  *
+ * The drawing itself (`FigureDrawing`) takes the projection of a `Scene` and an explicit size, so a
+ * printed sheet draws at a fixed size with nothing to measure; `TaskFigurePreview` is the thin
+ * wrapper that finds the scene of a `LibraryTask` and fits the drawing to the box the page gives it.
+ *
  * It must never disclose an answer. `libraryProjectionInput` already keeps this drawing to
  * exactly the scene `loadLibraryTask` builds — no section, nothing the solver computed —
  * so this component only has to render what it is given, and a round solid draws exactly
  * as a polyhedron does: `project()` already handles both from one direction.
  */
 
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { project } from '../geometry/project';
+import { type ReactNode, type Ref, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { project, type Projection } from '../geometry/project';
 import { radFromInt } from '../math/rad';
 import { v3, V3_ZERO } from '../math/vec3';
+import type { Scene } from '../model/types';
 import { loadLibraryTask, type LibraryTask } from '../tasks/library';
 import { libraryProjectionInput } from '../tasks/libraryFigure';
 
@@ -71,33 +76,33 @@ function useBoxSize(ref: { readonly current: Element | null }, present: boolean)
   return size;
 }
 
-export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
-  const drawing = useMemo(() => {
-    const loaded = loadLibraryTask(task);
-    if (!loaded.ok) return null;
-    const input = libraryProjectionInput(loaded.loaded.scene);
-    const projection = project(input, { kind: 'direction', direction: PREVIEW_DIRECTION, through: V3_ZERO });
-    return projection.warning ? null : projection;
-  }, [task]);
-  const ref = useRef<SVGSVGElement>(null);
-  const box = useBoxSize(ref, drawing !== null);
+/** The fixed oblique drawing of a scene's figure, or `null` when it has none to draw. */
+export function sceneFigureProjection(scene: Scene): Projection | null {
+  const projection = project(libraryProjectionInput(scene), { kind: 'direction', direction: PREVIEW_DIRECTION, through: V3_ZERO });
+  return projection.warning || (projection.edges.length === 0 && projection.bodies.length === 0) ? null : projection;
+}
 
-  if (!drawing || (drawing.edges.length === 0 && drawing.bodies.length === 0)) return null;
-
-  const label = tr("Чертёж фигуры: {{0}}", [tr(task.title)]);
-  // Until the box has been measured (one layout pass) the SVG is an empty box of its own
-  // CSS size — that size is what gets measured.
-  if (!box) return <svg ref={ref} className="task-figure-preview" role="img" aria-label={label} />;
-
+/**
+ * The drawing at an explicit size. The viewBox is `width × height`, and the fonts and margins above
+ * are in the same unit, so a caller that scales the SVG by CSS scales them with it.
+ */
+export function FigureDrawing({ drawing, width, height, label, className = 'task-figure-preview', svgRef }: {
+  drawing: Projection;
+  width: number;
+  height: number;
+  label: string;
+  className?: string;
+  svgRef?: Ref<SVGSVGElement>;
+}): ReactNode {
   const { min, max } = drawing.bounds;
   const spanX = Math.max(max[0] - min[0], 1e-6);
   const spanY = Math.max(max[1] - min[1], 1e-6);
-  const scale = Math.max(1e-6, Math.min((box.width - 2 * MARGIN_PX.x) / spanX, (box.height - 2 * MARGIN_PX.y) / spanY));
+  const scale = Math.max(1e-6, Math.min((width - 2 * MARGIN_PX.x) / spanX, (height - 2 * MARGIN_PX.y) / spanY));
   const centre: [number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
   // Drawing units → box pixels. The drawing's y grows up and an SVG's grows down.
   const stage = (at: readonly [number, number]): [number, number] => [
-    box.width / 2 + (at[0] - centre[0]) * scale,
-    box.height / 2 - (at[1] - centre[1]) * scale,
+    width / 2 + (at[0] - centre[0]) * scale,
+    height / 2 - (at[1] - centre[1]) * scale,
   ];
   const line = (a: readonly [number, number], b: readonly [number, number], key: string, hidden: boolean) => {
     const from = stage(a);
@@ -105,7 +110,7 @@ export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
     return <line key={key} className={`task-figure-preview__edge${hidden ? ' task-figure-preview__edge--hidden' : ''}`} x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} />;
   };
 
-  return <svg ref={ref} className="task-figure-preview" viewBox={`0 0 ${box.width} ${box.height}`} role="img" aria-label={label}>
+  return <svg ref={svgRef} className={className} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
     {drawing.bodies.map((body) => <g key={body.id}>
       {body.segments.map(([a, b], index) => line(a, b, `s${index}`, false))}
       {body.arcs.map((arc, index) => (
@@ -122,8 +127,8 @@ export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
       // rather than always to the upper right: a fixed direction ran a label on the left or
       // bottom straight back over the outline.
       const [x, y] = stage(point.at);
-      const cx = box.width / 2;
-      const cy = box.height / 2;
+      const cx = width / 2;
+      const cy = height / 2;
       const length = Math.hypot(x - cx, y - cy) || 1;
       const [ux, uy] = [(x - cx) / length, (y - cy) / length];
       const anchor = ux > 0.3 ? 'start' : ux < -0.3 ? 'end' : 'middle';
@@ -140,4 +145,21 @@ export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
       </g>;
     })}
   </svg>;
+}
+
+export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
+  const drawing = useMemo(() => {
+    const loaded = loadLibraryTask(task);
+    return loaded.ok ? sceneFigureProjection(loaded.loaded.scene) : null;
+  }, [task]);
+  const ref = useRef<SVGSVGElement>(null);
+  const box = useBoxSize(ref, drawing !== null);
+
+  if (!drawing) return null;
+
+  const label = tr("Чертёж фигуры: {{0}}", [tr(task.title)]);
+  // Until the box has been measured (one layout pass) the SVG is an empty box of its own
+  // CSS size — that size is what gets measured.
+  if (!box) return <svg ref={ref} className="task-figure-preview" role="img" aria-label={label} />;
+  return <FigureDrawing drawing={drawing} width={box.width} height={box.height} label={label} svgRef={ref} />;
 }

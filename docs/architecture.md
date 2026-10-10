@@ -48,7 +48,7 @@ which is then shown as an approximation or refused by the solver that needs it (
 projection point is likewise a closed list (a vertex, an edge midpoint, the centre of a
 parallelogram, the centroid or circumcentre of a triangle), each option being a sentence a
 statement can say; a figure outside these lists is entered by coordinates. The angle is a
-choice and not a second symbolic parameter (D-004), so “Different values” varies lengths only.
+choice and not a second symbolic parameter (D-004), so the class variants (`src/tasks/classVariants.ts`) vary lengths only.
 The vertex order (base ring, then top ring or apex) is shared with the solvers that index it.
 
 The current exact section workflow supports planes perpendicular to a cylinder or cone
@@ -2567,28 +2567,6 @@ previews. On a narrow screen the window shows either the collection or the task 
 it: with the list hidden, the search and filters that steer it are hidden too, and the
 statement, its discussion and the open action keep the full height.
 
-A built-in preview with a length parameter also offers “Different values”, beside “Open problem”:
-it cycles the previewed statement through `variantsOf` (`src/tasks/taskVariants.ts`),
-a deterministic, per-task-id cached list of alternative dimensions for the same template,
-the same points, extras and question. No randomness enters it: a fixed pool of small
-integers and simple fractions is tried in a fixed order, offset per parameter so two
-parameters never move by the same factor, and pressing the button cycles forward through
-the list and back to the original numbers after the last entry. Only a template's `'expr'`
-parameters (a length) are varied — a `'choice'` parameter, such as an n-gon's side count or
-the coordinate origin, is not a dimension and stays exactly as the task wrote it (D-004: no
-second parameter is introduced). A candidate is accepted only once it clears D-069's own
-gates: the template accepts it and the scene resolves, and the task's own method and every
-method it advertises solve it without refusal, through the same `SolveInput` assembly the
-corpus test in `src/tasks/library.test.ts` uses. It is rejected if its answer does not
-differ from the original's — merely rescaling the figure's one shared parameter leaves an
-angle or a dihedral angle unchanged, so a cube's, a regular tetrahedron's or a regular
-octahedron's own angle exercises correctly have no variant at all
-(`src/tasks/taskVariants.test.ts` names the current exceptions and why). A variant is not a
-catalogue entry of its own: it keeps the original task's id, so favourites, votes,
-discussion and opening counts keep referring to the checked built-in exercise, and only
-“Open problem” turns the previewed variant into an independent document, same as opening
-the original.
-
 A built-in entry (`src/tasks/library.ts`) defines its extra points with any point
 definition of the model, written by names: every reference is a vertex or an extra listed
 earlier, and `mapDefinitionRefs` (`src/model/scene.ts`) turns the names into point ids. The
@@ -3494,7 +3472,7 @@ bodies keeps its refusal.
 plane” are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
 not one kind with a form field: the solver reads only the kind and the structured fields
 (D-012), and everything that differs between the questions — the dimension of the answer, which
-configurations are refused, the statement clause, whether “Different values” applies — is per
+configurations are refused, the statement clause, whether the class variants apply — is per
 kind. The plane field is the section's (`planeDefinitions`, three points or a construction by
 parallelism); the segment is two single-point fields, `from` and `to`, so that the clause can
 say “measured from point {from}” live. The line of the segment meets the plane at the parameter
@@ -4141,6 +4119,95 @@ changing the method while retaining the same statement, construction and camera.
 restarts the deliberate reveal flow. A fallback to the default route (`Solution.routeFallback`)
 is a flag of the preparation, never a line of `warnings`, which are shown over the answer in
 front of the class.
+
+Class variants (`src/tasks/classVariants.ts`) give one task other numbers for each student. They
+work on the task open on the board — a library task or a teacher's own — and need nothing of the
+catalogue: a variant is the same document with other values of the figure's lengths, that is,
+`rebuildFromTemplate(…, { keepWork })`, after which the points built on the figure follow, the task
+fields keep their points, and the statement, whose numbers are live references to the template's
+parameters, says the new ones. Nothing is stored. The search is deterministic — no randomness, no
+dependence on the interface language — so the same document and the same class size always give the
+same set, and a sheet of answers can be printed again from the document alone.
+
+A task has variants only if its numbers belong to the figure. `classVariantsEligibility` refuses it,
+with a stable code whose words are chosen at display time, when the figure is not a template's or has
+no length; when the statement is plain text; when the scene holds points or solids set by numbers that
+do not follow the template (a vertex the teacher retyped, a point by coordinates, a body with a
+numeric radius; the template's own vertices are compared as numbers, so the typographic and the
+plain minus sign are one figure); when the statement states none of the lengths (a length is varied only if changing
+it changes the statement, so a round body's radius counts although it is not a parameter node); and
+when the answer cannot depend on the lengths: the kinds that are affine-invariant by definition
+(parallelism, incidence, the ratio in which a point divides a segment) are refused without a solve,
+and the search begins by solving the original again with each stated length multiplied by two
+and by three, one length at a time and all together: an answer that never moves does not depend on the
+lengths, or, when the figure has a single scale and the kind is dimensionless (`answerFollowsScale`),
+is an angle or a ratio that similarity cannot change. Digits typed by hand into a statement are reported (`manualNumbers`), not refused:
+no variant changes them.
+
+Candidates are values of the stated lengths, tried in the order of their closeness to the original
+numbers. The profile of the lengths is the original's: lengths that were different keep their order
+(two that were written with the same number are a coincidence, not a property of the figure, and may
+part), every ratio of two lengths is within a factor of two of the original one, values lie between half
+and two and a half times the original (whole numbers up to 20), and a whole number stays whole. A figure
+with exactly one stated length has no ratio to keep, so it takes any whole number from 2 to 30. A `'choice'` parameter — an n-gon's side count, an angle, the coordinate
+origin — is not a dimension and stays as written (D-004: no second parameter is introduced). A
+candidate is kept only when it clears the gates in the order of their cost: the figure builds and the
+scene resolves; the cheapest method (coordinates, when the board offers it) solves it; the answer has
+the original's shape and numbers no more than one digit longer (`src/solve/answerShape.ts` reads the
+class — a rational number (whole or fractional), a rational multiple of one root, a sum, a multiple of
+π, arccos/arcsin/arctg of …, degrees, ratio, plane equation, an answer in words — back from the TeX our
+own formatters write, and
+returns `unknown` outside that grammar, which is a refusal). That is the loose class: a whole number and
+a fraction are one «rational», `k√m` and `p√m/q` one «multiple of a root», and the shape keeps the finer
+class beside it (`fine`). A candidate whose answer is also of the original's own fine class — a whole
+answer stays whole, a fraction a fraction — is strict, and the search goes on until it has as many strict
+variants as the class needs or the candidates run out. With four or more strict variants the set is the
+strict ones alone, even if that covers only half the class; with fewer, every accepted variant is
+taken, strict and loose, so that a task with few strict variants stays usable. Balance beats coverage,
+and the reported progress and the result of stopping early follow the same rule, so the displayed
+count can drop once, when the strict variants reach four and the loose ones leave the set; the method of the document solves it with
+as many steps as the original, which a degenerate special case does not; its answer differs from the
+original's and from every variant already kept; and every other method the board offers for the
+original solves it too (D-069: a variant is never offered for a method that would refuse it). The
+checks run on bare coefficients, so the language and the quantity do not enter them; the answer a
+card prints is written once more in the document's quantity.
+
+The search is asynchronous: it yields to the event loop between candidates, can be aborted with an
+`AbortSignal`, and reports its progress. It stops at the class size or when the candidates run out,
+and the result is a tier — a variant for everyone (`class`), for at least half the class (`half`),
+for at least four so that neighbouring desks differ (`pairs`) — or the refusal `too-few` below four.
+`src/tasks/classVariants.test.ts` sweeps the library: each task is either refused with the expected
+code and the reason in the test, or gives four variants that an independent solution confirms by every
+method it advertises.
+
+The dialog (`ClassVariantsModal`) is the engine's one consumer. «Variants for the class» is a text
+button in the header of the «Task» section, beside «Change», in the editing and the solved state
+alike, and only while `classVariantsEligibility` says the task can have variants (memoised on what it
+reads: it rebuilds the figure a few times); it is not offered in presentation. The finer refusals
+(`too-few`, a method that does not solve the original, an answer the shape check does not read) are
+explained in the dialog itself, with the engine's own sentences. The dialog takes a snapshot of the
+task when it opens, so a search never restarts because the document object around it changed
+identity. It searches at once and again, a moment after typing stops, when the class size (4 to 40,
+30 by default) changes; closing aborts the search. While it runs a progress bar reports the variants
+found, and from four of them «Stop and take what is found» aborts it and keeps what was accepted
+(the aborted result carries `variants`): acceptance order is fixed, so they are the first of the
+very sequence a full search gives. The sentence over the result is the tier's, and a statement with
+hand-typed digits is flagged above the preview.
+
+The cards are laid out by one component, `ClassVariantSheets`, used twice: in the dialog's
+scrolling preview and in `.print-root`, a portal on `document.body` that exists only while there is
+a printable set. The seat `i` of the class holds variant `i mod k` of the `k` found, so every
+variant is dealt out evenly and neighbours differ. A card is the variant's number, a line for the
+student's name, the statement — the resolved parts of the variant's own document, so names with
+indices, units and the scale are the board's — and, by a switch, the figure: the task book's
+orthographic drawing (`FigureDrawing`, taking a `Scene` and an explicit size) at a fixed 70 × 55 mm,
+no numbers, hidden edges dashed. Two or four cards stand on an A4 page, separated by dashed cut
+lines; the last pages are the teacher's answer key, one row per variant: the given lengths and the
+answer, set in KaTeX. On the screen `.print-root` is not displayed; under `@media print` it is the
+only thing displayed (`@page` is A4 with 10 mm margins), and «Print» is `window.print()`, whose
+browser dialog also saves a PDF. The sheets are black on white in either theme: they read the
+`--print-ink` and `--print-paper` tokens instead of the interface's, which is also why the preview
+stays white on the dark theme.
 
 The text of a solution step stands on the type scale: `--fs-step-title` and `--fs-step-note`
 (the body and secondary steps, so never below the 13 px floor and raised with a coarse

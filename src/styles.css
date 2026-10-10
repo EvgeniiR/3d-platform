@@ -57,6 +57,10 @@
      active segment. White on the light theme's deep blue; the dark theme's accent is light,
      so it takes dark text instead (see there). */
   --on-accent: #fff;
+  /* The printer's ink and paper (class-variants sheets): black on white in either theme, so the
+     dark theme has no override of its own. */
+  --print-ink: #000;
+  --print-paper: #fff;
   --accent-hover: #1d4fd8;
   /* Text on `--danger-soft`: `--danger` itself falls just short of AA there. */
   --danger-strong: #91231f;
@@ -1360,8 +1364,10 @@ kbd {
 
 .section__header {
   display: flex;
+  /* A narrow panel with two buttons in the header puts them under the title instead of over it. */
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 11px 12px 6px;
 }
 
@@ -1391,6 +1397,8 @@ kbd {
 .section__actions {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   align-items: center;
 }

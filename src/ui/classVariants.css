@@ -1,0 +1,331 @@
+/*
+ * Class variants: the dialog, the sheets in its preview, and the same sheets laid out for the printer.
+ *
+ * The sheets (`.class-sheets`) are paper wherever they appear: they take the print inks instead of the
+ * interface's tokens, so a dark theme previews exactly what a black-on-white printout will be. Only the
+ * layout differs: a scrolling column of bordered pages in the dialog, A4 pages in `.print-root`.
+ */
+
+.class-variants__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+  margin-bottom: 12px;
+}
+
+.class-variants__count {
+  width: 160px;
+}
+
+.class-variants__count .text-input {
+  font-size: 16px;
+}
+
+.class-variants__layout {
+  display: grid;
+  gap: 4px;
+}
+
+.class-variants__progress {
+  flex: 1 1 240px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel-soft);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+}
+
+.class-variants__progress-bar {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.class-variants__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 8px 0 12px;
+}
+
+.class-variants__status > .callout {
+  flex: 1 1 auto;
+}
+
+.class-variants__status p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.class-variants__notice {
+  margin-bottom: 12px;
+}
+
+.class-variants__preview {
+  min-width: 0;
+  max-height: min(48vh, 460px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+/* «Print» stays in reach on a short screen, where the body of the dialog scrolls: the footer sticks to its bottom edge. */
+.class-variants__footer {
+  position: sticky;
+  bottom: -20px;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px -18px -20px;
+  padding: 12px 18px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+/* ----- The sheets: paper, in the preview and in print ----- */
+
+.class-sheets {
+  /* Ink and paper do not follow the theme. */
+  --text: var(--print-ink);
+  --text-secondary: var(--print-ink);
+  --text-decorative: var(--print-ink);
+  --panel: var(--print-paper);
+  color: var(--print-ink);
+  background: var(--print-paper);
+  font-family: var(--sans);
+}
+
+.class-sheet {
+  display: grid;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  border: 1px solid var(--border-strong);
+}
+
+.class-sheet--2 {
+  grid-template-rows: 1fr 1fr;
+}
+
+.class-sheet--4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+
+.class-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow: hidden;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* Dashed cut lines between the cards of a page. */
+.class-sheet--2 .class-card:nth-child(1) {
+  border-bottom: 1px dashed var(--print-ink);
+}
+
+.class-sheet--4 .class-card:nth-child(odd) {
+  border-right: 1px dashed var(--print-ink);
+}
+
+.class-sheet--4 .class-card:nth-child(-n + 2) {
+  border-bottom: 1px dashed var(--print-ink);
+}
+
+.class-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.class-card__number {
+  margin: 0;
+  font-size: 15pt;
+  font-weight: 700;
+}
+
+.class-card__name {
+  display: flex;
+  flex: 1 1 60mm;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: 11pt;
+}
+
+.class-card__rule {
+  flex: 1;
+  min-width: 20mm;
+  border-bottom: 1px solid var(--print-ink);
+}
+
+.class-card__body {
+  display: flex;
+  /* A narrow preview puts the figure under the statement instead of squeezing the statement to a column of letters. */
+  flex-wrap: wrap;
+  flex: 1;
+  gap: 10px 16px;
+  min-height: 0;
+}
+
+.class-sheet--4 .class-card__body {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+/* The figure follows the statement instead of sinking to the bottom of the quarter page. */
+.class-sheet--4 .class-card__statement {
+  flex: none;
+}
+
+.class-card__statement {
+  flex: 1 1 14em;
+  min-width: 0;
+  margin: 0;
+  font-size: 12pt;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.class-card__figure {
+  flex: none;
+  display: block;
+  width: 70mm;
+  height: 55mm;
+  max-width: 100%;
+  align-self: flex-start;
+}
+
+.class-card__figure .task-figure-preview__edge {
+  stroke: var(--print-ink);
+  stroke-width: 1.6;
+}
+
+.class-card__figure .task-figure-preview__edge--hidden {
+  stroke-dasharray: 5 4;
+}
+
+.class-card__figure .task-figure-preview__point {
+  fill: var(--print-ink);
+}
+
+.class-card__figure .task-figure-preview__label {
+  fill: var(--print-ink);
+  stroke: var(--print-paper);
+}
+
+/* In the dialog a card is a block on a column of pages, not an A4 half. */
+.class-variants__preview .class-card {
+  min-height: 150px;
+}
+
+.class-answers {
+  overflow-x: auto;
+  margin: 0 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+}
+
+.class-answers__heading {
+  margin: 0 0 4px;
+  font-size: 15pt;
+}
+
+.class-answers__task {
+  margin: 0 0 10px;
+  font-size: 11pt;
+}
+
+.class-answers__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5pt;
+}
+
+.class-answers__table th,
+.class-answers__table td {
+  padding: 1px 8px;
+  border: 1px solid var(--print-ink);
+  text-align: left;
+  vertical-align: middle;
+}
+
+/* Compact fractions keep a row of the key to one line of text, so that thirty fit on a page. */
+.class-answers__table .formula {
+  font-size: 1em;
+}
+
+.class-answers__table thead {
+  display: table-header-group;
+}
+
+.class-answers__table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* ----- Print ----- */
+
+/* The sheets exist on the page only for the printer. */
+.print-root {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  body > :not(.print-root) {
+    display: none !important;
+  }
+
+  /* The dark theme's `color-scheme` paints the whole page canvas dark, margins included. */
+  :root,
+  :root[data-theme] {
+    color-scheme: light !important;
+  }
+
+  /* Paper is white whatever the theme: the dark page background must not leak into the margins. */
+  html,
+  body,
+  #root {
+    height: auto;
+    overflow: visible;
+    background: var(--print-paper) !important;
+    color: var(--print-ink);
+  }
+
+  .print-root {
+    display: block;
+  }
+
+  /* 277 mm of an A4 page between the margins, less a hair so that rounding never opens a blank page. */
+  .print-root .class-sheet {
+    height: 275mm;
+    margin: 0;
+    border: 0;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .print-root .class-answers {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}

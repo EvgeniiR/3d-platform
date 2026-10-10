@@ -25,6 +25,17 @@ const RESULT_DIMENSION: Partial<Record<TaskKind, DimensionPower>> = {
   section: 2,
 };
 
+/**
+ * Whether the answer to a question of this kind changes when the whole figure is scaled.
+ *
+ * A length, an area and a volume do. An angle, a ratio of lengths and a statement of position or
+ * construction do not. A plane equation has no dimension to label (see `applyMeasureScale`), but its
+ * constant term scales with the figure all the same, so it is not in the second group.
+ */
+export function answerFollowsScale(kind: TaskKind): boolean {
+  return (RESULT_DIMENSION[kind] ?? 0) > 0 || kind === 'plane-equation';
+}
+
 const RESULT_NAME: Partial<Record<TaskKind, string>> = {
   'distance-point-plane': 'd',
   'distance-point-line': 'd',

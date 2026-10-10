@@ -72,6 +72,12 @@ along the edge of a dihedral angle, face on to a triangle.
   limitations remain visible before disclosure. Once the answer is shown, **Update answer as
   you edit** keeps it on the board and recomputes it exactly while the teacher moves a point
   or types a dimension; any other change of the task hides it again.
+- **A variant for every student.** **Variants for the class** in the **Task** section takes the
+  task on the board and finds as many equally hard versions with other dimensions as the class
+  needs — the same figure and question, an answer of the same kind, a solution of the same length.
+  It prints them as cards, two or four to an A4 page, with the figure if you like, and ends with
+  an answer key for the teacher; the browser's print dialog can also save a PDF. A task whose
+  answer does not depend on the dimensions has no variants, and the dialog says why.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
   while view navigation, drawings, method selection, solution steps, and answer reveal
   remain available. Entering presentation prepares a reopened lesson from its saved data;
@@ -347,11 +353,7 @@ creates a separate scene. Autosave continues to protect the current draft.
 
 - **Task book:** choose between ready-made exercises and teacher-published tasks, narrow
   them by task type, figure, solution method and level, read a preview, and then open an
-  independent editable copy. Built-in tasks remain available offline. When an exercise has
-  a numeric dimension, its preview also offers **Different values**: it cycles through a fixed
-  list of prepared variants with other numbers — same figure, same question, a checked
-  answer for every method the task advertises — for a quick set of homework variants.
-  **Favorites** on a card
+  independent editable copy. Built-in tasks remain available offline. **Favorites** on a card
   or in its preview marks an exercise you teach from: marked tasks are starred, lead the
   list the next time it opens, and have a filter of their own beside the other filters.
   Without an account the marks stay on the device; signing in offers to carry them into the
