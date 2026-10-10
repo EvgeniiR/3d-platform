@@ -1,11 +1,10 @@
 import { tr } from '../i18n/messages';
 /** The right column: a single statement of the task and a controlled reveal of the solution. */
 
-import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
-import { documentDisplayTitle } from '../app/displayTitle';
 import { taskReplacementConfirmation } from '../app/taskChange';
-import type { ClassVariantsSet, StatementReference } from '../app/document';
+import type { StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
@@ -19,11 +18,11 @@ import type { Scene } from '../model/types';
 import type { ResolvedScene } from '../model/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
-import { classVariantsEligibility, type ClassVariantsTask } from '../tasks/classVariants';
+import { classVariantsEligibility } from '../tasks/classVariants';
 import { stepProgress } from './stepProgress';
 import { Button, Callout, Chip, Field, Formula, Section, Select, Switch } from './atoms';
 import { ConfirmModal } from './Modals';
-import { ClassVariantsModal } from './ClassVariantsModal';
+import { useClassVariantsTask } from './useClassVariantsTask';
 import { StatementEditor, StatementView } from './StatementEditor';
 
 export interface TaskPanelProps {
@@ -57,6 +56,12 @@ export interface TaskPanelProps {
   onLookAlong?: (step: SolutionStep) => void;
   /** “Show in a plane”: stand the flat drawing on a step's own plane. */
   onFlatten?: (step: SolutionStep) => void;
+  /**
+   * Asks for «Варианты для класса». The dialog itself is not drawn here: this panel sits in a column that
+   * can be folded away (and is inert while it is), and a dialog kept in it would fold with it and come
+   * back when the column does. The app draws it above the columns.
+   */
+  onOpenClassVariants?: () => void;
   dispatch: (action: Action) => void;
 }
 
@@ -80,6 +85,7 @@ export function TaskPanel({
   onEditStatement,
   onLookAlong,
   onFlatten,
+  onOpenClassVariants,
   dispatch,
 }: TaskPanelProps): ReactNode {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -137,17 +143,8 @@ export function TaskPanel({
    * dialog compares it with the question the set was made for; the dialog itself holds a change of the
    * document object that means nothing (a title saved) from restarting anything.
    */
-  const { scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute } = state;
-  const classVariantsTask = useMemo<ClassVariantsTask>(
-    () => ({ scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute }),
-    [scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute],
-  );
+  const classVariantsTask = useClassVariantsTask(state);
   const classVariantsOffered = useMemo(() => !readOnly && classVariantsEligibility(classVariantsTask).ok, [readOnly, classVariantsTask]);
-  const storeClassVariants = useCallback(
-    (set: ClassVariantsSet | null, options?: { settings?: true }) => dispatch({ type: 'set-class-variants', set, ...(options?.settings ? { settings: true as const } : {}) }),
-    [dispatch],
-  );
-  const [classVariantsOpen, setClassVariantsOpen] = useState(false);
 
   useEffect(() => {
     if (solution) setEditing(false);
@@ -158,7 +155,6 @@ export function TaskPanel({
     if (!readOnly) return;
     setEditing(false);
     setPendingKind(null);
-    setClassVariantsOpen(false);
   }, [readOnly]);
 
   const chooseKind = (kind: TaskKind) => {
@@ -242,20 +238,10 @@ export function TaskPanel({
         />
       ) : null}
 
-      {classVariantsOpen ? (
-        <ClassVariantsModal
-          task={classVariantsTask}
-          title={documentDisplayTitle(state)}
-          stored={state.classVariants}
-          onStore={storeClassVariants}
-          onClose={() => setClassVariantsOpen(false)}
-        />
-      ) : null}
-
       <Section
         title={tr("Задача")}
         actions={classVariantsOffered || (!readOnly && state.solved && !editing) ? <>
-          {classVariantsOffered ? <Button size="sm" onClick={() => setClassVariantsOpen(true)}>{tr("Варианты для класса")}</Button> : null}
+          {classVariantsOffered && onOpenClassVariants ? <Button size="sm" onClick={onOpenClassVariants}>{tr("Варианты для класса")}</Button> : null}
           {!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
         </> : null}
       >

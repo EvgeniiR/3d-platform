@@ -166,10 +166,13 @@ import {
   readResetToken,
 } from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
+import { ClassVariantsModal } from '../ui/ClassVariantsModal';
+import { useClassVariantsTask } from '../ui/useClassVariantsTask';
 import { LONG_LINK_LIMIT } from './share';
 import { documentDisplayTitle } from './displayTitle';
+import { isPrinting, watchPrinting } from './printing';
 import { copyDocument, type DocumentEnvelope, type DocumentState } from './document';
-import type { StatementReference } from './document';
+import type { ClassVariantsSet, StatementReference } from './document';
 import {
   accountPersistenceScope,
   cleanSceneTitle,
@@ -862,6 +865,19 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    */
   const [drawerOpenedByPress, setDrawerOpenedByPress] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
+  /*
+   * «Варианты для класса» is drawn here, above the columns, not inside the task column: that column is
+   * folded away (and inert) on a narrow window and by its own «Скрыть» button, and a dialog kept in it
+   * disappeared with it and came back, unasked, when the column was opened again.
+   */
+  const classVariantsTask = useClassVariantsTask(state);
+  const [classVariantsOpen, setClassVariantsOpen] = useState(false);
+  const storeClassVariants = useCallback(
+    (set: ClassVariantsSet | null, options?: { settings?: true }) => dispatch({ type: 'set-class-variants', set, ...(options?.settings ? { settings: true as const } : {}) }),
+    [dispatch],
+  );
+  // Presentation shows the prepared task and never offers the dialog.
+  useEffect(() => { if (presentationMode) setClassVariantsOpen(false); }, [presentationMode]);
   // “Walkthrough”, the presentation's third layout. Which layout the class is looking at is the
   // lesson's moment, not its content: nothing of it is saved, and it ends with the
   // presentation (see `razborShown` for the one condition that makes it real).
@@ -1099,18 +1115,30 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     };
   }, [contextMenu]);
 
+  const compactShellNow = useRef(compactShell);
+  compactShellNow.current = compactShell;
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1400px)');
-    const onChange = (event: MediaQueryListEvent) => {
-      setCompactShell(event.matches);
+    const narrowTo = (compact: boolean) => {
+      setCompactShell(compact);
       // On narrowing, the two wide columns must not suddenly cover the drawing.
-      if (event.matches) {
+      if (compact && !compactShellNow.current) {
         setLeftOpen(false);
         setRightOpen(false);
       }
     };
+    const onChange = () => {
+      // The paper is about 800 px wide: a print lays the page out narrower than the window is, and the
+      // columns would stay closed after it. Nothing is read from a width that belongs to the paper.
+      // The query is read live, not from the event: an event that reaches us after the print has
+      // ended must not bring the paper's width back.
+      if (isPrinting()) return;
+      narrowTo(query.matches);
+    };
     query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
+    // After a print the real window is looked at once more, in case it was resized during it.
+    const stopWatching = watchPrinting(() => narrowTo(query.matches));
+    return () => { query.removeEventListener('change', onChange); stopWatching(); };
   }, []);
 
   const refreshLibrary = useCallback(async () => {
@@ -4207,6 +4235,15 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
+      {classVariantsOpen && !presentationMode ? (
+        <ClassVariantsModal
+          task={classVariantsTask}
+          title={documentDisplayTitle(state)}
+          stored={state.classVariants}
+          onStore={storeClassVariants}
+          onClose={() => setClassVariantsOpen(false)}
+        />
+      ) : null}
       {/* The link from the recovery email: the window opens by itself, with no press at all. */}
       {resetToken ? (
         <PasswordResetModal
@@ -5237,6 +5274,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 // The guided first drawing walks a fixed route and has no step views in it.
                 onLookAlong={practice ? undefined : lookAlong}
                 onFlatten={practice ? undefined : flatten}
+                onOpenClassVariants={() => setClassVariantsOpen(true)}
                 onEditStatement={() => {
                   setPresentationMode(false);
                   setRightOpen(true);

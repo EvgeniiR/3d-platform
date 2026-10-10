@@ -1068,3 +1068,44 @@ test('solve stays visible while task fields and method comparisons scroll', asyn
     await page.getByRole('button', { name: 'Скрыть поля', exact: true }).click();
   }
 });
+
+/**
+ * Printing lays the page out at the paper's width, and the layout reacts to a window that is not
+ * there. The browser's own print dialog cannot be driven here, so its sequence is replayed: the
+ * events, the narrow layout and the return.
+ */
+async function printSequence(page: Page, width: number, height: number): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await page.setViewportSize({ width: 800, height: 1100 });
+  await nextFrames(page);
+  await page.setViewportSize({ width, height });
+  await nextFrames(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await nextFrames(page);
+}
+
+test('a print leaves both columns as they were, but a real narrowing still closes them', async ({ page }) => {
+  await open(page, 1680, 1000);
+  await expect(page.locator('.column--left')).toBeVisible();
+  await expect(page.locator('.column--right')).toBeVisible();
+
+  await printSequence(page, 1680, 1000);
+  await expect(page.locator('.column--left')).toBeVisible();
+  await expect(page.locator('.column--right')).toBeVisible();
+  await expect(page.locator('.column--right')).not.toHaveAttribute('inert', /.*/);
+
+  // The control: without a print, the same narrowing folds the columns away.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('.column--left')).not.toBeInViewport();
+  await expect(page.locator('.column--right')).not.toBeInViewport();
+});
+
+test('a column the teacher folded stays folded through a print', async ({ page }) => {
+  await open(page, 1680, 1000);
+  await page.getByRole('button', { name: 'Скрыть колонку «Задача и решение»' }).click();
+  await expect(page.locator('.column--right')).toBeHidden();
+
+  await printSequence(page, 1680, 1000);
+  await expect(page.locator('.column--right')).toBeHidden();
+  await expect(page.locator('.column--left')).toBeVisible();
+});
