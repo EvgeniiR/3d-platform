@@ -47,6 +47,46 @@ describe('angles', () => {
     expect(result.solution.answerTex).toBe('\\varphi = 0^\\circ');
   });
 
+  describe('degenerate angles state their conclusion in the last step', () => {
+    const lastStep = (kind: Parameters<typeof solve>[0], slots: Record<string, Pt[]>) => {
+      const result = solve(kind, { slots, method: 'coordinate' });
+      if (!result.ok) throw new Error(result.error);
+      return { step: result.solution.steps.at(-1)!, answerTex: result.solution.answerTex };
+    };
+
+    it('parallel planes: cos φ = 1 gives φ = 0°', () => {
+      const { step, answerTex } = lastStep('angle-planes', { plane1: [A, B, C], plane2: [A1, B1, C1] });
+      expect(step.lines.at(-1)).toBe('\\varphi = \\arccos 1 = 0^\\circ');
+      expect(step.note).toContain('параллельны или совпадают');
+      expect(answerTex).toBe('\\varphi = 0^\\circ');
+    });
+
+    it('a line parallel to the plane: sin φ = 0 gives φ = 0°', () => {
+      const { step, answerTex } = lastStep('angle-line-plane', { line: [A, B], plane: [A1, B1, C1] });
+      expect(step.lines.at(-1)).toBe('\\varphi = \\arcsin 0 = 0^\\circ');
+      expect(step.note).toContain('параллельна плоскости или лежит в ней');
+      expect(answerTex).toBe('\\varphi = 0^\\circ');
+    });
+
+    it('a line perpendicular to the plane: sin φ = 1 gives φ = 90°', () => {
+      const { step, answerTex } = lastStep('angle-line-plane', { line: [A, A1], plane: [A, B, C] });
+      expect(step.lines.at(-1)).toBe('\\varphi = \\arcsin 1 = 90^\\circ');
+      expect(answerTex).toBe('\\varphi = 90^\\circ');
+    });
+
+    it('faces in one half-plane: cos φ = 1 gives φ = 0°', () => {
+      const { step, answerTex } = lastStep('dihedral-edge', { edge: [A, B], p1: [C], p2: [D] });
+      expect(step.lines.at(-1)).toBe('\\varphi = \\arccos 1 = 0^\\circ');
+      expect(answerTex).toBe('\\varphi = 0^\\circ');
+    });
+
+    it('faces in one plane on both sides of the edge: cos φ = −1 gives φ = 180°', () => {
+      const { step, answerTex } = lastStep('dihedral-edge', { edge: [A, B], p1: [C], p2: [P('X', '2', '-3', '0')] });
+      expect(step.lines.at(-1)).toBe('\\varphi = \\arccos(-1) = 180^\\circ');
+      expect(answerTex).toBe('\\varphi = 180^\\circ');
+    });
+  });
+
   it('the angle between the cube edges AB₁ and BC₁ is 60°', () => {
     // AB₁ = (4;0;4), BC₁ = (0;4;4) → cos φ = 16/(4√2·4√2) = 1/2
     expect(answer('angle-lines', { l1: [A, B1], l2: [B, C1] })).toBe('\\varphi = 60^\\circ');

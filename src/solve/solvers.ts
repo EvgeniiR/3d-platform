@@ -1017,6 +1017,8 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   const productTex =
     lengthA.value.exact && lengthN.value.exact ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthN.value, 'factor')}` : denominator.tex;
 
+  const parallelToPlane = sin.exact !== null && radIsZero(sin.exact);
+  const perpendicularToPlane = sin.exact !== null && radIsOne(sin.exact);
   const footB = footOnPlane(a2.position, plane);
   const footA = footOnPlane(a1.position, plane);
   const projectionCues: Cue[] = [];
@@ -1047,9 +1049,14 @@ function solveAngleLinePlane(input: SolveInput): SolveOutcome {
         a2,
       )}\\right| \\cdot \\left|\\vec{n}\\right|}`,
       `\\sin\\varphi = ${dividedTex(absTex(dot), productTex)} = ${sin.tex}`,
+      ...(parallelToPlane ? ['\\varphi = \\arcsin 0 = 0^\\circ'] : []),
+      ...(perpendicularToPlane ? ['\\varphi = \\arcsin 1 = 90^\\circ'] : []),
     ],
     note:
       tr("Нормаль перпендикулярна плоскости, поэтому угол между прямой и нормалью, взятый от 0° до 90°, дополняет искомый до 90°. ") +
+      (parallelToPlane
+        ? tr("Синус равен 0: направляющий вектор перпендикулярен нормали, значит, прямая параллельна плоскости или лежит в ней. Угол между такой прямой и плоскостью по определению равен 0°. ")
+        : '') +
       (footA && footB && vEq(footA, footB)
         ? tr("Проекция прямой — одна точка: прямая перпендикулярна плоскости. В этой точке переносим направление {{0}}{{1}} внутри плоскости и отмечаем прямой угол φ.", [displayName(p.name), displayName(q.name)])
         : tr("На чертеже φ — угол между направляющим вектором и его ненулевой проекцией на плоскость.")),
@@ -1145,6 +1152,7 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const productTex =
     lengthA.value.exact && lengthB.value.exact ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthB.value, 'factor')}` : denominator.tex;
 
+  const parallelPlanes = cos.exact !== null && radIsOne(cos.exact);
   const anchor = vCentroid([p1.position, q1.position, r1.position]);
   const tip1 = arrowTip(anchor, first.normal, input.allPoints);
   const chosen = nonObtuseDirection(first.normal, second.normal);
@@ -1155,9 +1163,13 @@ function solveAnglePlanes(input: SolveInput): SolveOutcome {
     title: tr("Косинус угла между плоскостями"),
     lines: [
       `\\cos\\varphi = \\dfrac{\\left|\\vec{n_1} \\cdot \\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right| \\cdot \\left|\\vec{n_2}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
+      ...(parallelPlanes ? ['\\varphi = \\arccos 1 = 0^\\circ'] : []),
     ],
     note:
       tr("Угол между плоскостями лежит от 0° до 90°. ") +
+      (parallelPlanes
+        ? tr("Косинус равен 1, значит, нормали коллинеарны: плоскости параллельны или совпадают. Угол между такими плоскостями по определению равен 0°. ")
+        : '') +
       (chosen.reversed
         ? tr("Скалярное произведение отрицательно: вместо n₂ выбираем противоположную нормаль −n₂. Она перпендикулярна той же плоскости и имеет ту же длину; показанный угол φ между n₁ и −n₂ соответствует модулю в формуле.")
         : tr("Нормали переносим к общему началу, сохраняя их направления. Показанный угол φ совпадает с углом между плоскостями.")),
@@ -1278,6 +1290,8 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
   const productTex =
     lengthU.value.exact && lengthV.value.exact ? `${valueInContextTex(lengthU.value, 'factor')}\\cdot${valueInContextTex(lengthV.value, 'factor')}` : denominator.tex;
 
+  const coincidentFaces = cos.exact !== null && radIsOne(cos.exact);
+  const straightAngle = cos.exact !== null && radIsOne(radNeg(cos.exact));
   steps.push({
     id: 'cos-dihedral',
     title: tr("Косинус двугранного угла"),
@@ -1286,10 +1300,16 @@ function solveDihedralEdge(input: SolveInput): SolveOutcome {
       ...lengthU.lines,
       ...lengthV.lines,
       `\\cos\\varphi = \\dfrac{\\vec{u} \\cdot \\vec{v}}{\\left|\\vec{u}\\right| \\cdot \\left|\\vec{v}\\right|} = ${dividedTex(radToTex(dot), productTex)} = ${cos.tex}`,
+      ...(coincidentFaces ? ['\\varphi = \\arccos 1 = 0^\\circ'] : []),
+      ...(straightAngle ? ['\\varphi = \\arccos(-1) = 180^\\circ'] : []),
     ],
     note:
       tr("Здесь модуль не ставим: знак косинуса и должен показать, тупой угол или острый. ") +
-      (radIsZero(dot) ? tr("Косинус равен нулю — двугранный угол прямой.") : radSign(dot) < 0 ? tr("Косинус отрицательный — двугранный угол тупой.") : tr("Косинус положительный — угол острый.")),
+      (coincidentFaces
+        ? tr("Косинус равен 1: перпендикуляры к ребру сонаправлены, обе точки лежат в одной полуплоскости с границей на ребре, и угол между гранями равен 0°.")
+        : straightAngle
+          ? tr("Косинус равен −1: перпендикуляры к ребру противоположны, грани лежат в одной плоскости по разные стороны от ребра, и двугранный угол развёрнутый, 180°.")
+          : radIsZero(dot) ? tr("Косинус равен нулю — двугранный угол прямой.") : radSign(dot) < 0 ? tr("Косинус отрицательный — двугранный угол тупой.") : tr("Косинус положительный — угол острый.")),
     cues: [
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
