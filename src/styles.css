@@ -1756,6 +1756,21 @@ kbd {
   color: var(--text-secondary);
 }
 
+/* The switch between signing in and registering: two equal halves of the window's width,
+   each at least the touch target tall, the active one filled like any other segmented control. */
+.segmented.account__mode {
+  display: flex;
+  width: 100%;
+  margin: 4px 0 8px;
+}
+
+.account__mode .segmented__item {
+  flex: 1 1 0;
+  min-height: var(--target);
+  padding: 8px 14px;
+  font-size: var(--fs-body);
+}
+
 /* The sign-in form: fields in a column, actions below them. The divider before the providers is drawn
    by the button strip itself with a margin — an extra line in a window of two fields only adds noise. */
 .account__form {
@@ -1766,9 +1781,9 @@ kbd {
 }
 
 /* A secondary action as text: reveal the password change, unlink a provider. Not for
-   sign-in/registration — there the “Email me a link” button stands next to “Sign in” and of the same
-   size, otherwise a teacher seeing the window for the first time does not notice the action (AGENTS.md: at least
-   40 px for a primary element, do not hide important things behind text that does not look clickable). */
+   sign-in/registration — there “Forgot password?” is a button of the same size beside “Sign in”,
+   otherwise a teacher seeing the window for the first time does not notice the action (AGENTS.md: at
+   least 40 px for a primary element, do not hide important things behind text that does not look clickable). */
 .link-button {
   border: 0;
   padding: 0;
@@ -7309,6 +7324,20 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /* Direct account navigation is also a primary touch action. */
 .account > .btn { min-height: 44px; }
+
+/* The buttons of the account forms and of the "letter sent" screens are the window's primary
+   actions: the visible button itself is at least the touch target tall, not only its invisible
+   extension (`.hit-target`). */
+.account__form .btn,
+.account .confirm__actions .btn { min-height: var(--target); }
+
+.account .field-error + .modal__lead { margin-top: 10px; }
+
+/* A borderless ghost button reads as a caption, and "Forgot password?" must be seen as an
+   action by someone opening the window for the first time. */
+.account__form .btn--ghost,
+.account .confirm__actions .btn--ghost,
+.account__providers .btn--ghost { border-color: var(--border-strong); }
 
 .catalog-publish-form textarea,
 .task-comment-form textarea {

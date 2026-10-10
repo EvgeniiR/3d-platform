@@ -93,3 +93,61 @@ describe('a sign-in by form reaches the interface without a reload', () => {
     expect(heard).toHaveBeenCalledExactlyOnceWith(null);
   });
 });
+
+describe('registration', () => {
+  it('sends the address and the password to the register route and signs nobody in', async () => {
+    const bodies: unknown[] = [];
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(url);
+      bodies.push(JSON.parse(String(init?.body)));
+      return reply(204);
+    }));
+    const { registerWithPassword, subscribeAuthUser } = await load();
+    const heard = vi.fn();
+    subscribeAuthUser(heard);
+
+    await registerWithPassword('anna@example.test', 'secret6');
+
+    expect(calls).toEqual(['/api/auth/register']);
+    expect(bodies).toEqual([{ email: 'anna@example.test', password: 'secret6' }]);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('a confirmed link signs in, and the spent token leaves the address before the state changes', async () => {
+    const calls = host(() => reply(204), () => reply(200, USER));
+    const { confirmRegistration, subscribeAuthUser, replaceState } = await load();
+    const order: string[] = [];
+    replaceState.mockImplementation(() => order.push('address'));
+    subscribeAuthUser(() => order.push('state'));
+
+    await expect(confirmRegistration('abc')).resolves.toBe('confirmed');
+
+    expect(calls).toEqual(['/api/auth/confirm', '/api/auth/me']);
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/stereometry/?lang=ru');
+    expect(order).toEqual(['address', 'state']);
+  });
+
+  it('a link opened elsewhere asks for a password: nothing is read, the address keeps the token', async () => {
+    const calls = host(
+      () => reply(409, { error: { code: 'confirm-elsewhere', message: 'Другой браузер.' } }),
+      () => reply(200, USER),
+    );
+    const { confirmRegistration, subscribeAuthUser, replaceState } = await load();
+    const heard = vi.fn();
+    subscribeAuthUser(heard);
+
+    await expect(confirmRegistration('abc')).resolves.toBe('needs-password');
+
+    expect(calls).toEqual(['/api/auth/confirm']);
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('an invalid link is an error with the server text', async () => {
+    host(() => reply(400, { error: { code: 'reset-token', message: 'Ссылка недействительна.' } }), () => reply(200, USER));
+    const { confirmRegistration } = await load();
+
+    await expect(confirmRegistration('abc')).rejects.toMatchObject({ code: 'reset-token', message: 'Ссылка недействительна.' });
+  });
+});

@@ -348,3 +348,157 @@ test('a draft changed on another device is offered explicitly and opens through 
   await recovery.getByRole('tab', { name: /Восстановление/ }).click();
   await expect(recovery.locator('.scene-card').filter({ hasText: 'Работа дома' })).toHaveCount(1);
 });
+
+/**
+ * The password forms of the sign-in window.
+ *
+ * The cloud-e2e build has no server behind `/api/auth/*`, and its auth seam is driven by the
+ * provider buttons only, so these tests answer the form requests themselves and check what the
+ * window asks for, shows and sends. The server side of the same flows is in
+ * `server/routes/auth.test.ts`.
+ */
+const SIGNED_IN_USER = { uid: 'u1', email: 'anna@example.test', emailVerified: true, hasPassword: true, providers: [] };
+
+/** Answers `/api/auth/<path>` and records the JSON bodies it received. */
+async function answerAuth(
+  page: Page,
+  answers: Record<string, { status: number; body?: unknown }>,
+): Promise<Record<string, unknown[]>> {
+  const received: Record<string, unknown[]> = {};
+  await page.route('**/api/auth/*', async (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    const answer = answers[path];
+    if (!answer) return route.fallback();
+    (received[path] ??= []).push(route.request().postDataJSON() ?? null);
+    return route.fulfill({
+      status: answer.status,
+      contentType: 'application/json',
+      body: answer.body === undefined ? '' : JSON.stringify(answer.body),
+    });
+  });
+  return received;
+}
+
+test('the sign-in window offers Sign in and Register as tabs, and an error does not follow the switch', async ({ page }) => {
+  await answerAuth(page, { login: { status: 401, body: { error: { code: 'bad-credentials', message: 'Неверный адрес или пароль.' } } } });
+  const dialog = await openAccount(page);
+
+  const signInTab = dialog.getByRole('tab', { name: 'Вход' });
+  const registerTab = dialog.getByRole('tab', { name: 'Регистрация' });
+  await expect(signInTab).toHaveAttribute('aria-selected', 'true');
+  await expect(registerTab).toHaveAttribute('aria-selected', 'false');
+  for (const tab of [signInTab, registerTab]) {
+    expect((await tab.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+  }
+  // The providers stay under both tabs.
+  await expect(dialog.getByRole('button', { name: 'Через Google' })).toBeVisible();
+
+  await dialog.getByLabel('Почта').fill('anna@example.test');
+  await dialog.getByLabel('Пароль').fill('wrong');
+  await dialog.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(dialog.getByText('Неверный адрес или пароль.')).toBeVisible();
+
+  await registerTab.click();
+  await expect(registerTab).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByText('Неверный адрес или пароль.')).toHaveCount(0);
+  await expect(dialog.getByLabel('Пароль')).toHaveAttribute('autocomplete', 'new-password');
+  await expect(dialog.getByText('Не короче 6 символов')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Через Google' })).toBeVisible();
+  // The address typed on one tab is still there on the other.
+  await expect(dialog.getByLabel('Почта')).toHaveValue('anna@example.test');
+});
+
+test('registration checks the length, sends the form and shows the same letter-sent screen', async ({ page }) => {
+  const received = await answerAuth(page, { register: { status: 204 } });
+  const dialog = await openAccount(page);
+  await dialog.getByRole('tab', { name: 'Регистрация' }).click();
+
+  await dialog.getByLabel('Почта').fill('anna@example.test');
+  await dialog.getByLabel('Пароль').fill('12345');
+  await dialog.getByRole('button', { name: 'Зарегистрироваться' }).click();
+  await expect(dialog.getByText('Пароль должен быть не короче 6 символов.')).toBeVisible();
+  expect(received.register ?? []).toHaveLength(0);
+
+  await dialog.getByLabel('Пароль').fill('123456');
+  await dialog.getByRole('button', { name: 'Зарегистрироваться' }).click();
+  await expect(dialog).toContainText('Письмо ушло на anna@example.test');
+  await expect(dialog).toContainText('подтвердить адрес');
+  expect(received.register).toEqual([{ email: 'anna@example.test', password: '123456' }]);
+
+  await dialog.getByRole('button', { name: 'Назад ко входу' }).click();
+  await expect(dialog.getByRole('tab', { name: 'Вход' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('forgotten password has its own view that keeps the address and asks for no password', async ({ page }) => {
+  const received = await answerAuth(page, { 'send-link': { status: 204 } });
+  const dialog = await openAccount(page);
+
+  await dialog.getByLabel('Почта').fill('anna@example.test');
+  const forgot = dialog.getByRole('button', { name: 'Забыли пароль?' });
+  expect((await forgot.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+  await forgot.click();
+  await expect(dialog.getByLabel('Почта')).toHaveValue('anna@example.test');
+  await expect(dialog.getByLabel('Пароль')).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Прислать ссылку для нового пароля' }).click();
+  await expect(dialog).toContainText('Письмо ушло на anna@example.test');
+  await expect(dialog).toContainText('задайте новый пароль');
+  expect(received['send-link']).toEqual([{ email: 'anna@example.test' }]);
+
+  await dialog.getByRole('button', { name: 'Назад ко входу' }).click();
+  await expect(dialog.getByRole('tab', { name: 'Вход' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('the registration link opened in the registering browser confirms the address and leaves the address bar', async ({ page }) => {
+  const received = await answerAuth(page, {
+    confirm: { status: 204 },
+    me: { status: 200, body: SIGNED_IN_USER },
+  });
+  await page.goto('/?lang=ru#confirm=tok-123');
+  await waitForScene(page);
+
+  const dialog = page.getByRole('dialog', { name: 'Подтверждение адреса' });
+  await expect(dialog).toContainText('Адрес подтверждён, вы вошли.');
+  // Exactly one confirmation, even though development builds run effects twice.
+  expect(received.confirm).toEqual([{ token: 'tok-123' }]);
+  await dialog.getByRole('button', { name: 'Продолжить' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe('');
+});
+
+test('the registration link opened in another browser asks for a password instead', async ({ page }) => {
+  const received = await answerAuth(page, {
+    confirm: { status: 409, body: { error: { code: 'confirm-elsewhere', message: 'Другой браузер.' } } },
+    reset: { status: 204 },
+    me: { status: 200, body: SIGNED_IN_USER },
+  });
+  await page.goto('/?lang=ru#confirm=tok-456');
+  await waitForScene(page);
+
+  const dialog = page.getByRole('dialog', { name: 'Задайте пароль' });
+  await expect(dialog).toContainText('Чтобы завершить регистрацию, задайте пароль.');
+  await expect(dialog.getByText('Не короче 6 символов')).toBeVisible();
+  await dialog.getByLabel('Пароль').fill('12345');
+  await dialog.getByRole('button', { name: 'Сохранить и войти' }).click();
+  await expect(dialog.getByText('Пароль должен быть не короче 6 символов.')).toBeVisible();
+  expect(received.reset ?? []).toHaveLength(0);
+
+  await dialog.getByLabel('Пароль').fill('123456');
+  await dialog.getByRole('button', { name: 'Сохранить и войти' }).click();
+  await expect(dialog).toContainText('Пароль сохранён, и вы уже вошли.');
+  expect(received.reset).toEqual([{ token: 'tok-456', password: '123456' }]);
+});
+
+test('an invalid registration link says so and points to the way forward', async ({ page }) => {
+  await answerAuth(page, {
+    confirm: { status: 400, body: { error: { code: 'reset-token', message: 'Ссылка недействительна или устарела. Запросите её заново.' } } },
+  });
+  await page.goto('/?lang=ru#confirm=stale');
+  await waitForScene(page);
+
+  const dialog = page.getByRole('dialog', { name: 'Подтверждение адреса' });
+  await expect(dialog).toContainText('Ссылка недействительна или устарела.');
+  await expect(dialog).toContainText('Забыли пароль?');
+  await dialog.getByRole('button', { name: 'Закрыть' }).last().click();
+  await expect(dialog).toHaveCount(0);
+});

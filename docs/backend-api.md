@@ -240,32 +240,69 @@ avatar is requested. The address is needed because it is the account's identity.
 
 | Route | Body | Response |
 |---|---|---|
+| `POST /api/auth/register` | `{ email, password }` | `204` + `register_binding` cookie |
+| `POST /api/auth/confirm` | `{ token }` | `204` + session cookie, or `409 confirm-elsewhere` |
 | `POST /api/auth/send-link` | `{ email }` | `204` |
 | `POST /api/auth/login` | `{ email, password }` | `204` + session cookie |
 | `POST /api/auth/reset` | `{ token, password }` | `204` + session cookie |
 | `POST /api/auth/password` | `{ current, next }` | `204` |
 | `DELETE /api/auth/:provider` | — | `204`, or `409 last-way-in` |
 
-**`send-link` is one action for both creating an account and a forgotten password.** There
-are no separate routes: in both cases the person names an address and receives a link that
-lets them set a password. An unfamiliar address creates an account (with no password and
-unverified), a familiar one receives a recovery link.
+**Password rule.** A new password is at least 6 and at most 200 characters, counted in
+characters rather than UTF-16 units; nothing else is required. It is checked on `register`,
+`reset` and `password`, and never on `login`, so that a change of the rule cannot lock anyone
+out. A shorter or longer password is `400 weak-password`.
 
-**A password is not accepted here.** If whoever filled in the form could set it, then the
-real owner following the link would **legitimize** someone else's password: the server
-cannot tell the address's owner apart from whoever entered someone else's address (D-065).
+**`register` creates an account whose password waits for the address to be confirmed.** The
+address and the password are validated (`400 bad-email`, `400 weak-password`), and then the
+answer is always `204` whatever the state of the address, with the same cookie. For a new
+address, or one held by an account that has not verified it, the server creates the account
+row if needed, stores the `scrypt` hash of the typed password **in the one-time token, not in
+the account**, together with the `sha256` of a random secret, and sets that secret as the
+cookie `register_binding` (`HttpOnly`, `SameSite=Lax`, `Secure` over https, `Path=/api/auth`,
+`Max-Age` equal to the token's hour). The letter “confirm your address” carries the link
+`#confirm=<token>`. For an address whose account is already verified nothing is stored: the
+password typed into the form is never applied to an existing account, a random secret is set
+in the cookie all the same, and the letter says an account already exists and carries an
+ordinary recovery link `#reset=<token>`. Issuing a token replaces the account's earlier ones.
 
-**The response is always `204`** — whatever the address's state. Otherwise the form turns
-into a way to find out whether a given person has an account here. The difference travels
-in the email, seen only by the mailbox owner: the subject line, after the fixed brand prefix
-`MathPlatform · Solid geometry:`, is either “set your password” or “recover your account”.
+**`confirm` applies the pending password in the browser that registered.** It needs three
+things: a valid token that carries a pending password, the `register_binding` cookie whose
+`sha256` equals the stored binding, and an account that is still unverified. Then, in one
+transaction, the token is spent, the address is taken over (any earlier password and provider
+links of the unverified account disappear) and the pending hash becomes the password; every
+session of the account is invalidated, a new one is issued, and the binding cookie is
+cleared. An unknown or expired token is `400 reset-token`. A valid token that cannot be
+confirmed here — no cookie, another browser's cookie, a plain recovery token, or an address
+that became verified in the meantime — is `409 confirm-elsewhere`, and the token is **not**
+spent: the client shows a password form and sends the new password to `reset` with the same
+token. The pending password is then discarded, so a password typed by whoever filled in the
+form is activated only for someone who controls the mailbox and used that browser (D-029).
 
-**`reset` is one link for both cases** — account creation and recovery: it is the same
-action. The token is spent in the same request that checks it, so following the link again
-does nothing. Password strength is checked **before** the token is spent, so a failed
+**`send-link` is the entry point of password recovery.** The person names an address and
+receives a link that lets them set a password; no password is accepted. An unfamiliar address
+still creates an account (with no password and unverified) and receives the same kind of
+letter, a familiar one receives a recovery link.
+
+**A password is not accepted at `send-link`.** If whoever filled in the form could set it,
+then the real owner following the link would **legitimize** someone else's password: the
+server cannot tell the address's owner apart from whoever entered someone else's address
+(D-065). `register` takes a password only because of the browser binding above.
+
+**The response of `send-link` and `register` is always `204`** — whatever the address's
+state. Otherwise the form turns into a way to find out whether a given person has an account
+here. The difference travels in the email, seen only by the mailbox owner: the subject line,
+after the fixed brand prefix `MathPlatform · Solid geometry:`, is “set your password”,
+“recover your account” (`send-link`), “confirm your email address” or “you already have an
+account” (`register`).
+
+**`reset` is one link for every letter that carries `#reset=`** — recovery, the first
+password of an account created by `send-link`, and registration opened outside the browser
+that registered. The token is spent in the same request that checks it, so following the link
+again does nothing. Password strength is checked **before** the token is spent, so a failed
 attempt does not burn the link. It takes the address away from whoever has not proven
 ownership: their password and provider links disappear. It invalidates **every** session on
-the account and issues a new one.
+the account and issues a new one. A pending password on the token is ignored and discarded.
 
 **`DELETE /api/auth/:provider`** unlinks a sign-in method and refuses if none would remain
 afterward (`409 last-way-in`). What is counted is exactly what remains: an account can have
@@ -283,16 +320,16 @@ created through a provider has no password — `current` is not asked there.
 address, no password set, an unverified address. Telling them apart would tell an attacker
 where to continue; for the same reason, the hash comparison runs even when there is nothing
 to compare against — otherwise response time would give the difference away. `400
-bad-email`, `400 weak-password`, `400 reset-token` are input-form errors. `403
+bad-email`, `400 weak-password`, `400 reset-token` and `409 confirm-elsewhere` are input-form errors. `403
 bad-credentials` on `password` means the previous password did not match.
 
 **There are two rate limits, and each closes what the other does not.** The per-account
-limit (10 per 10 minutes, keyed by the pair "email address + network") cuts off password
+limit (10 per 10 minutes, keyed by the pair "email address + network", or by the network alone where the body has no address, as for `confirm` and `reset`) cuts off password
 guessing against one account without affecting a neighbor on the same school NAT. On top of
 it, an overall ceiling (60 per 10 minutes, keyed by the requesting address) exists because
 without it, working through a list of other people's addresses would get a fresh counter for
 every address, while every attempt costs the server one `scrypt` call. The ceiling counts
-only `send-link`, `login`, and `reset`: the client requests `GET /me` on every page open, and
+only `send-link`, `register`, `confirm`, `login`, and `reset`: the client requests `GET /me` on every page open, and
 a class behind a shared NAT would exhaust such a counter in one recess. What is checked is
 the matched route, not the address text: the router decodes the path, and
 `/api/auth/%6Cogin` would reach sign-in past the counter otherwise.

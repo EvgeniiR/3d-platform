@@ -13,9 +13,21 @@ import {
   unlinkProvider,
 } from '../auth/accounts';
 import { isEmail, normalizeEmail } from '../auth/email';
-import { consumeEmailToken, issueEmailToken } from '../auth/emailTokens';
+import {
+  consumeEmailToken,
+  consumeRegistrationToken,
+  issueEmailToken,
+  issueRegistrationToken,
+  newBindingSecret,
+  peekEmailToken,
+} from '../auth/emailTokens';
 import { dummyPasswordHash, hashPassword, passwordProblem, verifyPassword } from '../auth/password';
-import { setPasswordLetter } from '../mail/letters';
+import {
+  clearRegistrationBinding,
+  readRegistrationBinding,
+  setRegistrationBinding,
+} from '../auth/registrationBinding';
+import { accountExistsLetter, registrationLetter, setPasswordLetter } from '../mail/letters';
 import { requestLocale } from '../requestLocale';
 import type { Letter } from '../mail/mailer';
 import {
@@ -56,7 +68,13 @@ import { passwordFormRateKey, sessionRateKey } from '../rateLimit';
  * sign-in cleared, and none of these branches leaves a single row in the database behind.
  */
 /** Routes under the common ceiling: only those where guessing happens and `scrypt` is computed. */
-const CEILING_PATHS = new Set(['/api/auth/send-link', '/api/auth/login', '/api/auth/reset']);
+const CEILING_PATHS = new Set([
+  '/api/auth/send-link',
+  '/api/auth/register',
+  '/api/auth/confirm',
+  '/api/auth/login',
+  '/api/auth/reset',
+]);
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   // Cookies are marked `Secure` if the platform runs over https. Local development goes over
@@ -93,8 +111,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
    * The value is chosen so that a classroom behind a shared NAT does not meet it: sixty requests
    * in ten minutes is a dozen teachers, each with a few misses.
    *
-   * It counts only those three routes where there is something to guess and where `scrypt` is
-   * spent. The sign-in check and sign-out deliberately fall outside it: the client calls `/me`
+   * It counts only those routes where there is something to guess and where `scrypt` is
+   * spent (registration hashes the typed password). The sign-in check and sign-out deliberately fall outside it: the client calls `/me`
    * on every page open, and a class behind a shared NAT would exhaust such a counter in a
    * break — and a `429` there would mean "could not check the sign-in" to the teacher with a
    * live session. Both have their own limit per session, the provider return has its own per address.
@@ -122,24 +140,114 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * "Send me a sign-in link" — one action both for creating an account and for a forgotten
-   * password.
+   * Registration: an address and the password the person chose.
    *
-   * There are deliberately no separate buttons. On the server these cases are almost
-   * indistinguishable: in both a person names an address and receives a link by which they set
-   * a password. Making them first decide who they are here — new or already seen — means
-   * demanding an answer to a question the platform does not care about, and which is easy to
-   * get wrong: a teacher who forgot they registered a year ago would press "create an account"
-   * and get a refusal.
+   * The response is **the same** for any state of the address: `204` and the same cookie, no
+   * matter whether the address is new, held by an unverified account, or already verified.
+   * Otherwise the form turns into a way to learn whether a person has an account here. The
+   * difference goes into the letter, which only the mailbox owner sees.
    *
-   * The response is **the same** for any state of the address: `204` and silence. Otherwise the
-   * form turns into a way to learn whether a person has an account here. The difference goes
-   * into the letter, which only the mailbox owner sees: an account is created or recovered.
+   * The typed password must not take effect merely because it was typed (D-029, D-065): the
+   * server cannot tell the owner of an address from someone who named another's. So it waits
+   * in the email token, together with a binding to this browser: a random secret whose hash is
+   * stored with the token and whose value goes out in an `HttpOnly` cookie. `/confirm` applies
+   * the password only if the link is opened in the browser holding that secret, that is, by
+   * someone who controls the mailbox **and** filled in this form.
    *
-   * A password is not accepted here, and this is the main decision of the whole subsystem. Were
-   * it set by whoever filled in the form, the real owner's following the link would
-   * **legitimize** someone else's password: the server does not tell the owner of an address
-   * from someone who named another's (D-065).
+   * For an address that is already verified nothing is stored: the password typed here is
+   * never applied to an existing account, and the letter offers the ordinary recovery. The
+   * password is hashed and the cookie is set in this case too — the response time and headers
+   * must not give away that the account exists.
+   */
+  app.post<{ Body: { email?: unknown; password?: unknown } }>('/register', passwordLimit, async (request, reply) => {
+    const email = readEmail(request.body?.email);
+    const password = readPassword(request.body?.password);
+    const account = await findByEmail(app.db, email);
+
+    // Hashed before the branch for the reason above: `scrypt` takes tens of milliseconds.
+    const passwordHash = await hashPassword(password);
+    const bindingSecret = newBindingSecret();
+    const locale = requestLocale(request);
+
+    if (account?.emailVerified) {
+      const token = await issueEmailToken(app.db, account.id);
+      await sendQuietly(app, accountExistsLetter(email, app.config.publicOrigin, token, locale), request);
+    } else {
+      // An unknown address is the creation of an account; a taken but unverified one is no
+      // obstacle: such a record has no rights to the address, and the letter simply goes to
+      // the mailbox owner. `null` — a parallel request created the row first; its letter stands.
+      const userId = account?.id ?? await createPasswordAccount(app.db, email);
+      if (userId !== null) {
+        const token = await issueRegistrationToken(app.db, userId, passwordHash, bindingSecret);
+        await sendQuietly(app, registrationLetter(email, app.config.publicOrigin, token, locale), request);
+      }
+    }
+    // In the verified case the secret matches no token: it only makes the response look alike.
+    setRegistrationBinding(reply, bindingSecret, secureCookies);
+    return reply.status(204).send();
+  });
+
+  /**
+   * The link of the registration letter: confirms the address and signs in with the password
+   * typed at registration.
+   *
+   * Only the browser that submitted the registration form holds the binding cookie. Anything
+   * else — another device, or the real owner of an address someone else registered — gets
+   * `409 confirm-elsewhere` and **no token is consumed**: the client then asks for a password
+   * and sends it to `/reset` with the same token, which supersedes the pending one.
+   *
+   * The account is locked and re-read inside the transaction: if the address became verified
+   * between the registration and now (a provider sign-in), the pending password must not be
+   * applied to a verified account, so the answer is the same `409`.
+   */
+  app.post<{ Body: { token?: unknown } }>('/confirm', passwordLimit, async (request, reply) => {
+    const token = typeof request.body?.token === 'string' ? request.body.token : '';
+    const peeked = token ? await peekEmailToken(app.db, token) : null;
+    if (peeked === null) {
+      throw new ApiError(400, 'reset-token', 'Ссылка недействительна или устарела. Запросите её заново.');
+    }
+    const elsewhere = new ApiError(
+      409,
+      'confirm-elsewhere',
+      'Ссылка открыта не в том браузере, где вы регистрировались. Задайте пароль, чтобы завершить регистрацию.',
+    );
+
+    const binding = readRegistrationBinding(request);
+    if (!peeked.registration || binding === null) throw elsewhere;
+
+    const userId = await app.db.transaction(async (tx) => {
+      await tx.query('select id from users where id = $1 for update', [peeked.userId]);
+      const account = await findById(tx, peeked.userId);
+      if (!account || account.emailVerified) return null;
+      const consumed = await consumeRegistrationToken(tx, token, binding);
+      if (consumed === null) return null;
+      // As in `/reset`: first take the address (that removes any previous password), then
+      // set the new one.
+      await claimUnverifiedAccount(tx, consumed.userId);
+      await setPassword(tx, consumed.userId, consumed.passwordHash);
+      return consumed.userId;
+    });
+    if (userId === null) throw elsewhere;
+
+    await destroyAllSessions(app.db, userId);
+    await rotateSession(app.db, request, reply, userId, secureCookies);
+    clearRegistrationBinding(reply);
+    return reply.status(204).send();
+  });
+
+  /**
+   * "Send me a link" — the entry point of password recovery.
+   *
+   * No password is accepted here, and that is the point of D-065: were it set by whoever
+   * filled in the form, the real owner's following the link would **legitimize** someone
+   * else's password. Registration, which does take a password, has its own route and its own
+   * browser binding.
+   *
+   * An address unknown to the platform still gets an account stub and a letter, so a person
+   * who tries recovery with an address they never registered can finish by setting a password.
+   *
+   * The response is **the same** for any state of the address: `204` and silence. The
+   * difference goes into the letter, which only the mailbox owner sees.
    */
   app.post<{ Body: { email?: unknown } }>('/send-link', passwordLimit, async (request, reply) => {
     const email = readEmail(request.body?.email);

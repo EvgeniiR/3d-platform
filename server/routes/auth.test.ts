@@ -697,7 +697,7 @@ describe('password sign-in', () => {
 
     await post(app, '/api/auth/send-link', { email: EMAIL });
     const token = tokenFrom(mail);
-    expect((await post(app, '/api/auth/reset', { token, password: 'короткий' })).json().error.code)
+    expect((await post(app, '/api/auth/reset', { token, password: 'слово' })).json().error.code)
       .toBe('weak-password');
     // The link did not burn from a failed attempt: the password is checked before the token is consumed.
     expect((await post(app, '/api/auth/reset', { token, password: PASSWORD })).statusCode).toBe(204);
@@ -772,6 +772,241 @@ describe('password sign-in', () => {
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session: renewed } })).statusCode)
       .toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } })).statusCode).toBe(401);
+  });
+});
+
+/**
+ * Registration with a password: the typed password waits in the token and takes effect only in
+ * the browser that submitted the form (D-029, D-065).
+ */
+describe('registration', () => {
+  const PASSWORD = 'сорок два кузнечика';
+  const EMAIL = 'novikova@example.com';
+  const CONFIRM_SUBJECT = 'MathPlatform · Стереометрия: подтвердите адрес';
+  const EXISTS_SUBJECT = 'MathPlatform · Стереометрия: аккаунт уже существует';
+
+  async function appWithMail(): Promise<{ app: FastifyInstance; mail: ReturnType<typeof collectingMailer> }> {
+    const mail = collectingMailer();
+    return { app: await createTestApp(database.db, { mailer: mail }), mail };
+  }
+
+  function post(
+    app: FastifyInstance,
+    url: string,
+    payload: unknown,
+    cookies: Record<string, string> = {},
+    headers: Record<string, string> = {},
+  ): Promise<LightMyRequestResponse> {
+    return app.inject({ method: 'POST', url, payload: payload as object, headers: { ...SAME_ORIGIN, ...headers }, cookies });
+  }
+
+  function tokenFrom(mail: ReturnType<typeof collectingMailer>, marker: '#confirm=' | '#reset=', email = EMAIL): string {
+    return decodeURIComponent((mail.linkTo(email) ?? '').split(marker)[1] ?? '');
+  }
+
+  function bindingOf(response: LightMyRequestResponse): string {
+    return cookieMap(response).get('register_binding')?.value ?? '';
+  }
+
+  async function pendingRows(): Promise<number> {
+    const result = await database.db.query<{ n: number }>(
+      'select count(*)::int as n from email_tokens where pending_password_hash is not null',
+    );
+    return result.rows[0].n;
+  }
+
+  it('sends a confirmation letter, sets the browser binding and leaves the account without a password', async () => {
+    const { app, mail } = await appWithMail();
+
+    const response = await post(app, '/api/auth/register', { email: EMAIL, password: PASSWORD });
+    expect(response.statusCode).toBe(204);
+    expect(mail.lastTo(EMAIL)?.subject).toBe(CONFIRM_SUBJECT);
+    expect(mail.linkTo(EMAIL)).toContain('#confirm=');
+
+    const binding = cookieMap(response).get('register_binding');
+    expect(binding).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/api/auth', maxAge: 3600 });
+    expect(binding?.value.length).toBeGreaterThanOrEqual(43);
+
+    // Until the link is opened the typed password works nowhere, and the account row holds no hash.
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
+    const stored = await database.db.query<{ password_hash: string | null; email_verified: boolean }>(
+      'select password_hash, email_verified from users',
+    );
+    expect(stored.rows).toEqual([{ password_hash: null, email_verified: false }]);
+  });
+
+  it('English requests get the English confirmation letter with the language in the link', async () => {
+    const { app, mail } = await appWithMail();
+    await post(app, '/api/auth/register', { email: EMAIL, password: PASSWORD }, {}, { 'accept-language': 'en' });
+    expect(mail.lastTo(EMAIL)?.subject).toBe('MathPlatform · Solid geometry: confirm your email address');
+    expect(mail.linkTo(EMAIL)).toContain('?lang=en#confirm=');
+  });
+
+  it('the link in the same browser verifies the address and signs in with the typed password', async () => {
+    const { app, mail } = await appWithMail();
+    const registered = await post(app, '/api/auth/register', { email: EMAIL, password: PASSWORD });
+    const token = tokenFrom(mail, '#confirm=');
+
+    const confirmed = await post(app, '/api/auth/confirm', { token }, { register_binding: bindingOf(registered) });
+    expect(confirmed.statusCode).toBe(204);
+    const session = cookieMap(confirmed).get('session')?.value ?? '';
+    expect(session).toBeTruthy();
+    // The binding is spent with the token.
+    expect(cookieMap(confirmed).get('register_binding')?.value).toBe('');
+
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } });
+    expect(me.json()).toMatchObject({ email: EMAIL, emailVerified: true, hasPassword: true });
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(204);
+    expect(await pendingRows()).toBe(0);
+  });
+
+  it('the confirmation link is one-time', async () => {
+    const { app, mail } = await appWithMail();
+    const registered = await post(app, '/api/auth/register', { email: EMAIL, password: PASSWORD });
+    const token = tokenFrom(mail, '#confirm=');
+    const cookies = { register_binding: bindingOf(registered) };
+
+    expect((await post(app, '/api/auth/confirm', { token }, cookies)).statusCode).toBe(204);
+    const again = await post(app, '/api/auth/confirm', { token }, cookies);
+    expect(again.statusCode).toBe(400);
+    expect(again.json().error.code).toBe('reset-token');
+  });
+
+  it('rejects an unknown token and a request without one', async () => {
+    const { app } = await appWithMail();
+    for (const payload of [{ token: 'unknown' }, {}, { token: 7 }]) {
+      const response = await post(app, '/api/auth/confirm', payload, { register_binding: 'whatever' });
+      expect([response.statusCode, response.json().error.code]).toEqual([400, 'reset-token']);
+    }
+  });
+
+  it('opened elsewhere it keeps the token and the typed password is never applied; a password set by the link wins', async () => {
+    const { app, mail } = await appWithMail();
+    await post(app, '/api/auth/register', { email: EMAIL, password: PASSWORD });
+    const token = tokenFrom(mail, '#confirm=');
+
+    // Another browser: no cookie at all, and a cookie that does not match.
+    for (const cookies of [{}, { register_binding: 'a-secret-of-some-other-browser' }] as Record<string, string>[]) {
+      const elsewhere = await post(app, '/api/auth/confirm', { token }, cookies);
+      expect([elsewhere.statusCode, elsewhere.json().error.code]).toEqual([409, 'confirm-elsewhere']);
+      expect(cookieMap(elsewhere).get('session')).toBeUndefined();
+    }
+    // Nothing was consumed or applied.
+    expect(await pendingRows()).toBe(1);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
+
+    // The mailbox owner sets their own password by the same token.
+    const reset = await post(app, '/api/auth/reset', { token, password: 'пароль владельца ящика' });
+    expect(reset.statusCode).toBe(204);
+    expect(await pendingRows()).toBe(0);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: 'пароль владельца ящика' })).statusCode).toBe(204);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
+  });
+
+  it('an address that is already verified: same answer, no pending password, a letter that offers recovery', async () => {
+    const { app, mail } = await appWithMail();
+    const fresh = await post(app, '/api/auth/register', { email: 'fresh@example.com', password: PASSWORD });
+
+    // An account with a password and a verified address.
+    await post(app, '/api/auth/send-link', { email: EMAIL });
+    await post(app, '/api/auth/reset', { token: tokenFrom(mail, '#reset='), password: 'прежний пароль хозяина' });
+
+    const again = await post(app, '/api/auth/register', { email: EMAIL, password: PASSWORD });
+    expect(mail.lastTo(EMAIL)?.subject).toBe(EXISTS_SUBJECT);
+    expect(mail.linkTo(EMAIL)).toContain('#reset=');
+
+    // The response for an existing address is indistinguishable from that for a new one.
+    expect(again.statusCode).toBe(fresh.statusCode);
+    expect(again.body).toBe(fresh.body);
+    const shape = (response: LightMyRequestResponse) => {
+      const cookie = cookieMap(response).get('register_binding');
+      return [cookie?.httpOnly, cookie?.sameSite, cookie?.path, cookie?.maxAge, cookie?.value.length];
+    };
+    expect(shape(again)).toEqual(shape(fresh));
+
+    // The typed password is nowhere: not applied and not stored. Only the unverified fresh
+    // address keeps a pending hash.
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: 'прежний пароль хозяина' })).statusCode).toBe(204);
+    expect(await pendingRows()).toBe(1);
+
+    // Even with the cookie it came with, the letter's token does not confirm anything.
+    const token = tokenFrom(mail, '#reset=');
+    const confirm = await post(app, '/api/auth/confirm', { token }, { register_binding: bindingOf(again) });
+    expect([confirm.statusCode, confirm.json().error.code]).toEqual([409, 'confirm-elsewhere']);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(401);
+  });
+
+  it('an address held by an unverified account is registered again with a new token', async () => {
+    const { app, mail } = await appWithMail();
+    const first = await post(app, '/api/auth/register', { email: EMAIL, password: 'первый пароль' });
+    const firstToken = tokenFrom(mail, '#confirm=');
+    const second = await post(app, '/api/auth/register', { email: EMAIL, password: PASSWORD });
+    const secondToken = tokenFrom(mail, '#confirm=');
+
+    expect(await countRows('users')).toBe(1);
+    // Issuing a token replaces the earlier one.
+    expect((await post(app, '/api/auth/confirm', { token: firstToken }, { register_binding: bindingOf(first) })).statusCode)
+      .toBe(400);
+    expect((await post(app, '/api/auth/confirm', { token: secondToken }, { register_binding: bindingOf(second) })).statusCode)
+      .toBe(204);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(204);
+  });
+
+  it('the pending password is not applied if the address became verified in the meantime', async () => {
+    const { app, mail } = await appWithMail();
+    const registered = await post(app, '/api/auth/register', { email: TEACHER_EMAIL, password: PASSWORD });
+    const token = tokenFrom(mail, '#confirm=', TEACHER_EMAIL);
+
+    // The real owner signs in with a provider that verified the address and takes it over.
+    expect((await signIn(app)).session).toBeTruthy();
+
+    const confirm = await post(app, '/api/auth/confirm', { token }, { register_binding: bindingOf(registered) });
+    expect([confirm.statusCode, confirm.json().error.code]).toEqual([409, 'confirm-elsewhere']);
+    expect((await post(app, '/api/auth/login', { email: TEACHER_EMAIL, password: PASSWORD })).statusCode).toBe(401);
+  });
+
+  it('checks the address and the length of the password before any account or letter', async () => {
+    const { app, mail } = await appWithMail();
+
+    expect((await post(app, '/api/auth/register', { email: 'не адрес', password: PASSWORD })).json().error.code)
+      .toBe('bad-email');
+    const short = await post(app, '/api/auth/register', { email: EMAIL, password: 'пять5' });
+    expect([short.statusCode, short.json().error.code]).toEqual([400, 'weak-password']);
+    expect(short.json().error.message).toBe('Пароль должен быть не короче 6 символов.');
+    const english = await post(app, '/api/auth/register', { email: EMAIL, password: 'пять5' }, {}, { 'accept-language': 'en' });
+    expect(english.json().error.message).toBe('Use a password of 6 to 200 characters.');
+    expect(mail.letters).toHaveLength(0);
+    expect(await countRows('users')).toBe(0);
+
+    // Six characters of any kind are enough.
+    expect((await post(app, '/api/auth/register', { email: EMAIL, password: 'шесть6' })).statusCode).toBe(204);
+  });
+
+  it('sign-in never checks the strength: an old long password works and a short wrong one is just wrong', async () => {
+    const { app, mail } = await appWithMail();
+    await post(app, '/api/auth/send-link', { email: EMAIL });
+    await post(app, '/api/auth/reset', { token: tokenFrom(mail, '#reset='), password: 'старый пароль из десяти и более знаков' });
+
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: 'старый пароль из десяти и более знаков' })).statusCode)
+      .toBe(204);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: 'ab' })).statusCode).toBe(401);
+  });
+
+  it('registration and confirmation are under the common ceiling', async () => {
+    const { app } = await appWithMail();
+    const codes: number[] = [];
+    // A weak password is refused before `scrypt`, so many requests fit into an ordinary test; the
+    // ceiling counts them all the same, since it stands before the body is read.
+    for (let i = 0; i < 59; i += 1) {
+      codes.push((await post(app, '/api/auth/register', { email: `teacher-${i}@example.com`, password: 'x' })).statusCode);
+    }
+    expect(new Set(codes)).toEqual(new Set([400]));
+    // The 60th still passes, the 61st meets the ceiling — counted over both paths together.
+    expect((await post(app, '/api/auth/confirm', { token: 'unknown' })).statusCode).toBe(400);
+    const refused = await post(app, '/api/auth/confirm', { token: 'unknown' });
+    expect([refused.statusCode, refused.json().error.code]).toEqual([429, 'rate-limited']);
+    expect(refused.json().error.message).toBe('Слишком много попыток входа. Попробуйте через несколько минут.');
   });
 });
 

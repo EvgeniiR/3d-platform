@@ -863,9 +863,11 @@ only decision.
 
 External-only authentication can lock a teacher out when available providers change.
 Password authentication adds password hashing and email delivery, but it supplies a route
-independent of an identity provider. A password is established only through a link sent
-to the address, so the person who merely typed another person's address cannot set its
-password.
+independent of an identity provider. A password chosen at registration takes effect only
+when the address is confirmed by a link opened in the browser that submitted the
+registration; the link opened anywhere else makes the mailbox owner set the password
+instead. Either way the person who merely typed another person's address cannot give it a
+password. A registration form never changes the password of an already verified account.
 
 Current providers and mail delivery belong in `backend.md`, not in this decision.
 

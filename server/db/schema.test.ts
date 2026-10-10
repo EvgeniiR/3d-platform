@@ -71,7 +71,7 @@ describe('migrations', () => {
       '0001_initial.sql', '0002_share_payloads.sql', '0003_shares_outlive_accounts.sql',
       '0004_tombstone_horizon.sql', '0005_catalog.sql', '0006_taskbook_discussion.sql',
       '0007_taskbook_favorites.sql', '0008_telemetry.sql', '0009_active_browsers.sql',
-      '0010_telemetry_visitors.sql',
+      '0010_telemetry_visitors.sql', '0011_registration_tokens.sql',
     ]);
     expect(await migrate(database.db)).toEqual([]);
   });
@@ -93,6 +93,21 @@ describe('migrations', () => {
     }
     // A separate PostgreSQL instance in WASM starts in seconds — the vitest default is too little.
   }, 30_000);
+});
+
+describe('email tokens', () => {
+  it('keep a pending password only together with its browser binding', async () => {
+    const userId = await createUser();
+    const insert = (pending: string | null, binding: string | null) => database.db.query(
+      'insert into email_tokens (token_hash, user_id, expires_at, pending_password_hash, binding_hash)'
+      + " values (sha256(gen_random_uuid()::text::bytea), $1, now() + interval '1 hour', $2, decode($3, 'hex'))",
+      [userId, pending, binding],
+    );
+    await expect(insert('scrypt$hash', null)).rejects.toThrow();
+    await expect(insert(null, '00')).rejects.toThrow();
+    await insert(null, null);
+    await insert('scrypt$hash', '00');
+  });
 });
 
 describe('anonymous telemetry schema', () => {

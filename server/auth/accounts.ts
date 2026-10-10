@@ -180,8 +180,9 @@ export async function findOrCreateOAuthUser(
  *
  * For an already verified account it does nothing: the proof of ownership is there and there
  * is nothing to take away. There is deliberately no separate function "just mark the address
- * verified": the confirmation appears exactly at this moment — when the mailbox owner sets a
- * password.
+ * verified": the confirmation appears exactly at this moment — when the mailbox owner follows
+ * a link and a password takes effect, whether typed after the link or, in the browser that
+ * registered, before it.
  */
 export async function claimUnverifiedAccount(db: Queryable, userId: string): Promise<void> {
   const claimed = await db.query<{ id: string }>(
@@ -205,8 +206,8 @@ export async function setPassword(db: Queryable, userId: string, passwordHash: s
 /**
  * Removes abandoned account stubs.
  *
- * "Send me the link" to an unfamiliar address creates a `users` row in advance — without a
- * password, without verification and without links. If the link is never followed it remains
+ * Registering, or asking for a link, with an unfamiliar address creates a `users` row in
+ * advance — without a password, without verification and without links. If the link is never followed it remains
  * forever, and anyone who knows someone else's address can create such rows. After a day the
  * stub loses its meaning: the link lives an hour, and later it can no longer be used to sign in.
  *

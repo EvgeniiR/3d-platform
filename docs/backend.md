@@ -118,18 +118,32 @@ that does not verify the address is only possible this way — it is forbidden f
 outside; the last remaining method cannot be removed, or the account and its library would
 become unreachable.
 
-**Only the mailbox owner can set a password.** Creating an account and recovering it are one
-action: name the address and receive a link (`POST /api/auth/send-link`). A password is
-never accepted in the form itself, or the owner following the link would legitimize a
-password set by whoever entered someone else's address.
+**A typed password does not take effect until the mailbox is proven.** The sign-in window
+has two tabs. *Register* sends the address and the chosen password (`POST /api/auth/register`;
+at least 6 characters, a length rule and not character classes, shared with the form hint in
+`src/auth/passwordRule.ts`). The password does not reach the account: its hash waits in the
+`email_tokens` row of the letter, together with the hash of a random secret that the same
+response sets as an `HttpOnly` cookie (`register_binding`, scoped to `/api/auth`, living as
+long as the token). `POST /api/auth/confirm` applies the pending password only when the link
+is opened with that cookie, so it takes both the mailbox and the browser that submitted the
+form. Opened elsewhere — another device, or by the real owner of an address someone else
+registered — it answers `409 confirm-elsewhere` without spending the token, and the client
+asks for a password and sends it to `POST /api/auth/reset` with the same token, which
+discards the pending one. Registering with an address that already has a verified account
+stores nothing: that owner gets a letter saying so, with an ordinary recovery link, and the
+response, including the cookie, is the same as for a new address. *Sign in* has a “Forgot
+password?” view that asks for the address and uses `POST /api/auth/send-link`, which accepts
+no password. Sign-in never checks password length, so a rule change cannot lock anyone out.
 
-**There is one email** — “Set your password”, with a different subject line
-for a new account and for recovery. The sender name is the shared `MathPlatform` brand;
-the subject uses `MathPlatform · Solid geometry:` or `MathPlatform · Стереометрия:` in the
-request language, so the message is recognizable in an inbox (`server/mail/mailer.ts`,
-`server/mail/letters.ts`). One-time links live in `email_tokens`, which stores only
-the token's `sha256`: the email with the working link sits in the mailbox, and a database
-dump must not yield a second one just like it. The link is valid for an hour.
+**There are three emails**: “Set your password” (recovery, and the `send-link` of an address
+the platform has not seen), “Confirm your email address” (registration) and “You already
+have an account” (registration with a verified address). The sender name is the shared
+`MathPlatform` brand; the subject uses `MathPlatform · Solid geometry:` or
+`MathPlatform · Стереометрия:` in the request language, so the message is recognizable in an
+inbox (`server/mail/mailer.ts`, `server/mail/letters.ts`). One-time links live in
+`email_tokens`, which stores only the token's `sha256`: the email with the working link
+sits in the mailbox, and a database dump must not yield a second one just like it. The link
+is valid for an hour, and an account has at most one valid token.
 
 **Signing in through a provider is a redirect, not a popup.** Popups get blocked and work
 poorly in mobile browsers, and there is nothing to lose on navigation: the draft is
@@ -151,7 +165,7 @@ The client side of sign-in is `src/auth/authService.ts` (the only place that kno
 sign-in works on the outside) and the `useAuth()` hook (`src/auth/useAuth.ts`), which
 returns `{ user, status }` with statuses `unavailable | loading | signed-in | signed-out`.
 There is no subscription to an external sign-in event, because a provider sign-in is a redirect.
-A form sign-in — a password, or the password set by the emailed link — has no page load to carry
+A form sign-in — a password, the password set by the emailed link, or a registration link confirmed in this browser — has no page load to carry
 its result, so those functions re-read `GET /api/auth/me` themselves after the server accepts
 the form and announce the answer to the hook (`refreshAuthUser`); a failed re-read is reported
 as an error, not left as a quiet "signed out".
@@ -575,7 +589,8 @@ to wait for all of it.
 | `.env.example` | the only client build variable: `VITE_CLOUD_ENABLED` |
 | `src/cloud/config.ts` | the offline-build safeguard and the API address |
 | `src/cloud/httpBackend.ts` | `CloudBackend` over `fetch`: conditional headers and code parsing |
-| `src/auth/authService.ts` | sign-in with three providers, sign-out, change notifications |
+| `src/auth/authService.ts` | sign-in with three providers, registration and its confirmation, sign-out, change notifications |
+| `src/auth/passwordRule.ts` | the password length rule shared by the forms and the server |
 | `src/auth/authRequest.ts` | `AuthUser`, `GET /api/auth/me`, and the early request started at module start |
 | `src/auth/rememberedAuth.ts` | the remembered outcome on the device and the pure decisions on it (D-098) |
 | `src/auth/useAuth.ts` | the `useAuth()` hook → `{ user, status }` |
@@ -602,6 +617,10 @@ to wait for all of it.
 | `server/auth/providerEnv.ts` | application secrets; an unconfigured provider does not fail startup |
 | `server/auth/loginState.ts` | the `state`/PKCE/`next` cookie and a safe return path |
 | `server/auth/session.ts` | issuing, reading, rotating, and cleaning up sessions |
+| `server/auth/emailTokens.ts` | one-time letter tokens, with the pending password and browser binding of a registration |
+| `server/auth/registrationBinding.ts` | the cookie that ties a registration letter to the browser that submitted the form |
+| `server/auth/password.ts` | `scrypt` hashing and the password length check |
+| `server/mail/letters.ts` | the three letters: set a password, confirm the address, account already exists |
 | `server/auth/accounts.ts` | finding and creating an account by the `(provider, provider_user_id)` pair |
 | `server/routes/auth.ts` | sign-in, callback, sign-out, `GET /api/auth/me` |
 | `server/routes/scenes.ts` | the incremental list, writing and deleting scenes |

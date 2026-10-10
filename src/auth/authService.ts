@@ -7,10 +7,11 @@ import { tr } from '../i18n/messages';
  * There are three ways to sign in: a password for an email address, Google and Yandex ID. They
  * lead to the same account if the address matches and is confirmed by both sides (D-065).
  *
- * The password is sent in exactly two places — signing in and setting it by the link from the
- * email — and is never stored: the session lives in an `HttpOnly` cookie of the same origin, so
- * the browser has neither a token nor token-refresh logic. A password can be set only through
- * the link from the email, so the account-creation form asks for a single address.
+ * A password is sent when signing in, when registering, when setting it by a link from the
+ * email and when changing it — and is never stored: the session lives in an `HttpOnly` cookie
+ * of the same origin, so the browser has neither a token nor token-refresh logic. A password
+ * chosen at registration is activated only by the link from the email, opened in this browser
+ * (D-029).
  *
  * Signing in through a provider is a **redirect**, not a pop-up: pop-ups are blocked and work
  * badly in mobile browsers, and there is nothing to lose on the way — the draft is continuously
@@ -124,7 +125,7 @@ async function postAuthForm(path: string, body: Record<string, string>): Promise
 }
 
 /**
- * "Send me a sign-in link": one action for both account creation and a forgotten password.
+ * "Send me a link": the entry point of password recovery.
  *
  * The password does not take part here — it is set through the link from the email, that is, by
  * whoever holds the mailbox (D-065). The answer is the same for any state of the address, so
@@ -132,6 +133,37 @@ async function postAuthForm(path: string, body: Record<string, string>): Promise
  */
 export async function requestSignInLink(email: string): Promise<void> {
   await postAuthForm('send-link', { email });
+}
+
+/**
+ * Registration: the address and the chosen password. Nothing takes effect yet — the password
+ * waits for the link in the letter, which must be opened in this browser (the server binds the
+ * letter to it with a cookie). The answer is the same for a new and an existing address, so
+ * the interface has nothing to say except "check your mail".
+ */
+export async function registerWithPassword(email: string, password: string): Promise<void> {
+  await postAuthForm('register', { email, password });
+}
+
+/**
+ * The outcome of opening the registration link: `confirmed` — the address is confirmed and the
+ * session is issued; `needs-password` — the link was opened outside the browser that
+ * registered, nothing was applied, and the person sets a password by the same link
+ * (`resetPassword`).
+ */
+export type RegistrationConfirmation = 'confirmed' | 'needs-password';
+
+export async function confirmRegistration(token: string): Promise<RegistrationConfirmation> {
+  try {
+    await postAuthForm('confirm', { token });
+  } catch (failure) {
+    if (failure instanceof AuthFormError && failure.code === 'confirm-elsewhere') return 'needs-password';
+    throw failure;
+  }
+  // Spent: it leaves the address before the state changes, as in `resetPassword`.
+  history.replaceState(null, '', `${location.pathname}${location.search}`);
+  await refreshAuthUser();
+  return 'confirmed';
 }
 
 /**

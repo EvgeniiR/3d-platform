@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PASSWORD_MIN_LENGTH, hashPassword, passwordProblem, verifyPassword } from './password';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, hashPassword, passwordProblem, verifyPassword } from './password';
 
 describe('passwords', () => {
   it('accepts the right password and rejects a wrong one', async () => {
@@ -28,9 +28,18 @@ describe('passwords', () => {
   });
 
   it('a short password is rejected by length, not by character set', () => {
-    expect(passwordProblem('короткий')).toContain(String(PASSWORD_MIN_LENGTH));
-    // No capitals, no digits, no signs — and it is accepted: length matters more.
-    expect(passwordProblem('несколько слов подряд без цифр')).toBeNull();
-    expect(passwordProblem('я'.repeat(201))).toContain('длиннее');
+    const justShort = 'я'.repeat(PASSWORD_MIN_LENGTH - 1);
+    expect(passwordProblem(justShort)).toBe(`Пароль должен быть не короче ${PASSWORD_MIN_LENGTH} символов.`);
+    // Exactly the minimum passes: no capitals, no digits, no signs — length is the whole rule.
+    expect(passwordProblem('я'.repeat(PASSWORD_MIN_LENGTH))).toBeNull();
+    expect(passwordProblem('аааааа')).toBeNull();
+    // Counted in characters, not UTF-16 units: five letters and an emoji are six characters.
+    expect(passwordProblem('слово😀')).toBeNull();
+    expect(passwordProblem('я'.repeat(PASSWORD_MAX_LENGTH + 1))).toContain('длиннее');
+    expect(passwordProblem('я'.repeat(PASSWORD_MAX_LENGTH))).toBeNull();
+  });
+
+  it('the rule is six characters', () => {
+    expect(PASSWORD_MIN_LENGTH).toBe(6);
   });
 });

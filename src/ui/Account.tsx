@@ -8,11 +8,13 @@ import { tr } from '../i18n/messages';
  * becomes the account, and the local IndexedDB serves as its offline cache and queue (D-022).
  */
 
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { AuthState } from '../auth/useAuth';
 import {
   AUTH_PROVIDER_TITLES,
   changePassword,
+  confirmRegistration,
+  registerWithPassword,
   requestSignInLink,
   resetPassword,
   signInWithPassword,
@@ -21,6 +23,7 @@ import {
   unlinkProvider,
   type AuthProvider,
 } from '../auth/authService';
+import { PASSWORD_MIN_LENGTH, passwordLength } from '../auth/passwordRule';
 import { shareUrlById, type PublishedShare } from '../app/share';
 import type { RejectedOperation } from '../app/repository';
 import { Button } from './atoms';
@@ -139,58 +142,200 @@ function AccountPanel({
     );
   }
 
-  return <SignInPanel busy={busy} error={error} notice={notice ?? null} run={run} />;
+  return <SignInPanel busy={busy} error={error} notice={notice ?? null} run={run} onClearError={() => setError(null)} />;
+}
+
+type SignInView = 'sign-in' | 'register' | 'recovery';
+
+/** A letter was sent: after registration or after a request for a recovery link. */
+type SentLetter = 'register' | 'recovery';
+
+/** A password field for a password being chosen: the length rule stays visible beside it. */
+function NewPasswordField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}): ReactNode {
+  const id = useId();
+  return (
+    <div className="field">
+      <label className="field__label" htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        className="text-input"
+        type="password"
+        autoComplete="new-password"
+        aria-describedby={`${id}-hint`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        required
+      />
+      <span id={`${id}-hint`} className="hint">{tr("Не короче {{0}} символов", [PASSWORD_MIN_LENGTH])}</span>
+    </div>
+  );
 }
 
 /**
- * The sign-in screen: a pair of fields and two equal buttons under them.
+ * The refusal shown before the request leaves: the same words as the server's, so the form
+ * says one thing whether the length is checked here or there. The server stays the authority.
+ */
+function checkedNewPassword(password: string): void {
+  if (passwordLength(password) < PASSWORD_MIN_LENGTH) {
+    throw new Error(tr("Пароль должен быть не короче {{0}} символов.", [PASSWORD_MIN_LENGTH]));
+  }
+}
+
+/**
+ * The two ways into the sign-in window, side by side as tabs: «Sign in» for a person who has
+ * an account and «Register» for one who has not. Each option is a full-height button, so a
+ * whiteboard needs no hover and no keyboard to choose.
+ */
+function ModeTabs({
+  value,
+  onChange,
+}: {
+  value: Exclude<SignInView, 'recovery'>;
+  onChange: (value: Exclude<SignInView, 'recovery'>) => void;
+}): ReactNode {
+  const items: readonly { value: Exclude<SignInView, 'recovery'>; label: string }[] = [
+    { value: 'sign-in', label: tr("Вход") },
+    { value: 'register', label: tr("Регистрация") },
+  ];
+  return (
+    <div className="segmented account__mode" role="tablist" aria-label={tr("Вход или регистрация")}>
+      {items.map((item, index) => (
+        <button
+          key={item.value}
+          type="button"
+          role="tab"
+          id={`account-mode-${item.value}`}
+          aria-selected={value === item.value}
+          aria-controls="account-mode-panel"
+          tabIndex={value === item.value ? 0 : -1}
+          className={`segmented__item hit-target${value === item.value ? ' is-active' : ''}`}
+          onClick={() => onChange(item.value)}
+          onKeyDown={(event) => {
+            const next = event.key === 'ArrowRight' ? (index + 1) % items.length
+              : event.key === 'ArrowLeft' ? (index + items.length - 1) % items.length
+                : null;
+            if (next === null) return;
+            event.preventDefault();
+            onChange(items[next].value);
+            event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          }}
+        >{item.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The sign-in window for a person who is not signed in: a switch between «Sign in» and
+ * «Register», and the external providers under both.
  *
- * There is deliberately no separate registration page. «Create an account» and «Forgot the
- * password» are almost the same action on the server (`POST /api/auth/send-link`), and the
- * question «who are you here, new or returning» is of no interest to the platform, while
- * getting it wrong is easy: a teacher who forgot that they registered a year ago would pick
- * «create an account». So there is one choice: if they know the password, they type it and
- * press «Войти»; if they do not (including because there is no account yet), they press
- * «Прислать ссылку на почту».
+ * «Sign in» takes the address and the password. Next to it, as a button of the same weight as
+ * the other secondary actions rather than a link inside a hint, stands «Forgot password?»: it
+ * opens a separate view that asks for the address only and sends a link for a new password
+ * (`POST /api/auth/send-link`).
  *
- * The two buttons stand side by side and are the same size. The second used to be an
- * underlined link inside a hint — a teacher seeing this window for the first time did not
- * notice it and tried to guess a password that does not exist (AGENTS.md forbids hiding an
- * important action behind text that does not look clickable and requires at least 40 px for
- * a primary element — this link had neither).
+ * «Register» takes the address and a new password with its length rule shown beside the
+ * field (`POST /api/auth/register`). The password is not in effect after the form: the letter
+ * carries a link that confirms the address, and opened in this browser it signs in with the
+ * password typed here. Opened anywhere else it asks for a password instead (D-029): the
+ * platform cannot tell the owner of a mailbox from someone who typed another's address.
  *
- * The password in the form is needed only for signing in: creating an account does not
- * accept it at all, because the password must be set by the owner of the mailbox, not by
- * whoever filled in the form (D-065).
- *
- * The «letter sent» screen is the same for a new and an existing address — the answer has
- * to be the same, otherwise the form becomes a way to find out whether a person has an
- * account here.
+ * Both «letter sent» screens are the same for a new and an existing address, so the form is
+ * not a way to find out whether a person has an account here. The address typed on one tab
+ * carries over to the others; an error does not.
  */
 function SignInPanel({
   busy,
   error,
   notice,
   run,
+  onClearError,
 }: {
   busy: boolean;
   error: string | null;
   /** How the return from the provider ended. Not a form failure: cancelling sign-in is not an error. */
   notice: string | null;
   run: (action: () => Promise<unknown>) => Promise<void>;
+  onClearError: () => void;
 }): ReactNode {
+  const [view, setViewState] = useState<SignInView>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [sent, setSent] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [sent, setSent] = useState<SentLetter | null>(null);
+
+  const setView = (next: SignInView): void => {
+    onClearError();
+    setViewState(next);
+  };
 
   if (sent) {
     return (
       <div className="account">
-        <p className="modal__lead">{tr("Письмо ушло на ")}<b>{email}</b>{tr(". Перейдите по ссылке из него и задайте пароль — после этого вы сразу окажетесь в аккаунте.")}</p>
+        <p className="modal__lead">
+          {tr("Письмо ушло на ")}<b>{email}</b>
+          {sent === 'register'
+            ? tr(". Откройте ссылку из него, чтобы подтвердить адрес — после этого вы сразу окажетесь в аккаунте.")
+            : tr(". Откройте ссылку из него и задайте новый пароль — после этого вы сразу окажетесь в аккаунте.")}
+        </p>
         <p className="hint">{tr("Письма нет через несколько минут — загляните в «Спам»: площадка пишет редко, и почтовые службы иногда принимают такие письма за незнакомые.")}</p>
         <div className="confirm__actions">
-          <Button variant="ghost" onClick={() => setSent(false)}>{tr("Вернуться ко входу")}</Button>
+          <Button variant="ghost" onClick={() => { setSent(null); setView('sign-in'); }}>{tr("Назад ко входу")}</Button>
         </div>
+      </div>
+    );
+  }
+
+  const messages = (
+    <div aria-live="polite">
+      {error ? <p className="field-error">{error}</p> : null}
+      {!error && notice ? <p className="hint">{notice}</p> : null}
+    </div>
+  );
+
+  const emailField = (
+    <label className="field">
+      <span className="field__label">{tr("Почта")}</span>
+      <input
+        className="text-input"
+        type="email"
+        autoComplete="email"
+        value={email}
+        onChange={(event) => setEmail(event.target.value)}
+        required
+      />
+    </label>
+  );
+
+  if (view === 'recovery') {
+    return (
+      <div className="account">
+        <p className="modal__lead">{tr("Укажите адрес почты, с которым вы входили, — пришлём ссылку, по которой можно задать новый пароль.")}</p>
+        {messages}
+        <form
+          className="account__form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              await requestSignInLink(email);
+              setSent('recovery');
+            });
+          }}
+        >
+          {emailField}
+          <div className="confirm__actions">
+            <Button type="submit" variant="primary" disabled={busy}>{tr("Прислать ссылку для нового пароля")}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setView('sign-in')}>{tr("Назад ко входу")}</Button>
+          </div>
+        </form>
       </div>
     );
   }
@@ -198,55 +343,56 @@ function SignInPanel({
   return (
     <div className="account">
       <p className="modal__lead">{tr("Без входа библиотека принадлежит этому устройству, и площадка работает полностью локально. После входа основной библиотекой станет аккаунт, а это устройство будет хранить её офлайн-кэш; задачи откроются и на других компьютерах. Локальные задачи переносятся в аккаунт только явно.")}</p>
-      <div aria-live="polite">
-        {error ? <p className="field-error">{error}</p> : null}
-        {!error && notice ? <p className="hint">{notice}</p> : null}
+      <ModeTabs value={view} onChange={setView} />
+      {messages}
+
+      <div role="tabpanel" id="account-mode-panel" aria-labelledby={`account-mode-${view}`}>
+        {view === 'sign-in' ? (
+          <form
+            className="account__form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(() => signInWithPassword(email, password));
+            }}
+          >
+            {emailField}
+            <label className="field">
+              <span className="field__label">{tr("Пароль")}</span>
+              <input
+                className="text-input"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </label>
+            <div className="confirm__actions">
+              <Button type="submit" variant="primary" disabled={busy}>{tr("Войти")}</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => setView('recovery')}>{tr("Забыли пароль?")}</Button>
+            </div>
+          </form>
+        ) : (
+          <form
+            className="account__form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(async () => {
+                checkedNewPassword(newPassword);
+                await registerWithPassword(email, newPassword);
+                setNewPassword('');
+                setSent('register');
+              });
+            }}
+          >
+            {emailField}
+            <NewPasswordField label={tr("Пароль")} value={newPassword} onChange={setNewPassword} />
+            <div className="confirm__actions">
+              <Button type="submit" variant="primary" disabled={busy}>{tr("Зарегистрироваться")}</Button>
+            </div>
+          </form>
+        )}
       </div>
-
-      <form
-        className="account__form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void run(() => signInWithPassword(email, password));
-        }}
-      >
-        <label className="field">
-          <span className="field__label">{tr("Почта")}</span>
-          <input
-            className="text-input"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-        </label>
-        <label className="field">
-          <span className="field__label">{tr("Пароль")}</span>
-          <input
-            className="text-input"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-        </label>
-        <div className="confirm__actions">
-          <Button type="submit" variant="primary" disabled={busy}>{tr("Войти")}</Button>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy || email === ''}
-            onClick={() => void run(async () => {
-              await requestSignInLink(email);
-              setSent(true);
-            })}
-          >{tr("Прислать ссылку на почту")}</Button>
-        </div>
-      </form>
-
-      <p className="hint">{tr("Ещё нет аккаунта или забыли пароль — введите почту и нажмите «Прислать ссылку на почту»: по ней вы зададите пароль и сразу окажетесь внутри. Поле пароля при этом можно оставить пустым.")}</p>
 
       <div className="account__providers">
         {SIGN_IN_PROVIDERS.map((provider) => (
@@ -346,6 +492,7 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
     setBusy(true);
     setError(null);
     try {
+      checkedNewPassword(next);
       await changePassword(current, next);
       setDone(true);
       setCurrent('');
@@ -382,17 +529,7 @@ function PasswordSection({ hasPassword }: { hasPassword: boolean }): ReactNode {
           />
         </label>
       ) : null}
-      <label className="field">
-        <span className="field__label">{tr("Новый пароль")}</span>
-        <input
-          className="text-input"
-          type="password"
-          autoComplete="new-password"
-          value={next}
-          onChange={(event) => setNext(event.target.value)}
-          required
-        />
-      </label>
+      <NewPasswordField label={tr("Новый пароль")} value={next} onChange={setNext} />
       <div className="confirm__actions">
         <Button type="submit" variant="primary" disabled={busy}>{tr("Сохранить")}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>{tr("Отмена")}</Button>
@@ -610,6 +747,12 @@ export function readResetToken(hash: string): string | null {
   return found ? decodeURIComponent(found[1]) : null;
 }
 
+/** The token from the link in the registration letter: `#confirm=...` in the page address. */
+export function readConfirmToken(hash: string): string | null {
+  const found = /[#&]confirm=([^&]+)/.exec(hash);
+  return found ? decodeURIComponent(found[1]) : null;
+}
+
 /**
  * The «set a new password» window, shown by the link from the letter.
  *
@@ -618,8 +761,15 @@ export function readResetToken(hash: string): string | null {
  * find the right button would be a mockery. After success the session has already been
  * issued by the server, so the window simply closes — the person finds themselves inside
  * their account.
+ *
+ * `lead` replaces the default invitation when the window finishes something else, such as a
+ * registration whose link was opened outside the browser that registered.
  */
-export function PasswordResetModal({ token, onClose }: { token: string; onClose: () => void }): ReactNode {
+export function PasswordResetModal({ token, lead, onClose }: {
+  token: string;
+  lead?: string;
+  onClose: () => void;
+}): ReactNode {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -629,6 +779,7 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
     setBusy(true);
     setError(null);
     try {
+      checkedNewPassword(password);
       await resetPassword(token, password);
       setDone(true);
     } catch (failure) {
@@ -649,7 +800,7 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
         </div>
       ) : (
         <div className="account">
-          <p className="modal__lead">{tr("Придумайте пароль. Длина важнее сложности: несколько слов подряд надёжнее короткого набора знаков.")}</p>
+          <p className="modal__lead">{lead ?? tr("Придумайте новый пароль для входа.")}</p>
           <div aria-live="polite">{error ? <p className="field-error">{error}</p> : null}</div>
           <form
             className="account__form"
@@ -658,17 +809,7 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
               void submit();
             }}
           >
-            <label className="field">
-              <span className="field__label">{tr("Пароль")}</span>
-              <input
-                className="text-input"
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </label>
+            <NewPasswordField label={tr("Пароль")} value={password} onChange={setPassword} />
             <div className="confirm__actions">
               <Button type="submit" variant="primary" disabled={busy}>{tr("Сохранить и войти")}</Button>
               <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Отмена")}</Button>
@@ -676,6 +817,72 @@ export function PasswordResetModal({ token, onClose }: { token: string; onClose:
           </form>
         </div>
       )}
+    </Modal>
+  );
+}
+
+type Confirmation =
+  | { state: 'pending' }
+  | { state: 'confirmed' }
+  | { state: 'needs-password' }
+  | { state: 'failed'; message: string };
+
+/**
+ * The window of the registration link. It opens by itself and confirms at once, without a
+ * press: the person has already asked for this by registering.
+ *
+ * Three outcomes. Opened in the browser that registered, the address is confirmed and the
+ * password chosen in the form is already in effect. Opened elsewhere, nothing was applied and
+ * the same window asks for a password (`PasswordResetModal`). An invalid or expired link says
+ * so and points to the two ways to get a new one.
+ */
+export function RegistrationConfirmModal({ token, onClose }: { token: string; onClose: () => void }): ReactNode {
+  const [outcome, setOutcome] = useState<Confirmation>({ state: 'pending' });
+  // One request per link: the effect runs twice in development, and the second request would
+  // find the token already spent and report a broken link over a successful confirmation.
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    confirmRegistration(token).then(
+      (result) => setOutcome({ state: result === 'confirmed' ? 'confirmed' : 'needs-password' }),
+      (failure: unknown) => setOutcome({ state: 'failed', message: messageOf(failure) }),
+    );
+  }, [token]);
+
+  if (outcome.state === 'needs-password') {
+    return (
+      <PasswordResetModal
+        token={token}
+        lead={tr("Чтобы завершить регистрацию, задайте пароль.")}
+        onClose={onClose}
+      />
+    );
+  }
+
+  return (
+    <Modal title={tr("Подтверждение адреса")} onClose={onClose}>
+      <div className="account">
+        {outcome.state === 'pending' ? (
+          <p className="modal__lead" role="status">{tr("Подтверждаем адрес…")}</p>
+        ) : outcome.state === 'confirmed' ? (
+          <>
+            <p className="modal__lead">{tr("Адрес подтверждён, вы вошли.")}</p>
+            <div className="confirm__actions">
+              <Button variant="primary" onClick={onClose}>{tr("Продолжить")}</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="field-error" role="alert">{outcome.message}</p>
+            <p className="modal__lead">{tr("Зарегистрируйтесь ещё раз или, если аккаунт уже есть, запросите новую ссылку через «Забыли пароль?» в окне входа.")}</p>
+            <div className="confirm__actions">
+              <Button variant="primary" onClick={onClose}>{tr("Закрыть")}</Button>
+            </div>
+          </>
+        )}
+      </div>
     </Modal>
   );
 }

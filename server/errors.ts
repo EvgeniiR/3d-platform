@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { requestLocale } from './requestLocale';
 import { tr } from '../src/i18n/messages';
 import type { AppLocale } from '../src/i18n/locale';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../src/auth/passwordRule';
 
 /**
  * The single error shape from `docs/backend-api.md` and its only way out.
@@ -38,6 +39,9 @@ export type ApiErrorCode =
   | 'last-way-in'
   | 'weak-password'
   | 'reset-token'
+  // The registration link was opened outside the browser that submitted the form: the pending
+  // password is not applied, the person sets one by the same link instead.
+  | 'confirm-elsewhere'
   | 'unauthenticated'
   | 'forbidden-origin'
   | 'quota-scenes'
@@ -78,8 +82,9 @@ const ENGLISH_ERROR_FALLBACKS: Record<ApiErrorCode, string> = {
   'bad-credentials': 'The email address or password is incorrect.',
   'bad-email': 'Enter a valid email address.',
   'last-way-in': 'Add another sign-in method before removing the only one available for your account.',
-  'weak-password': 'Choose a password that meets the requirements shown in the form.',
+  'weak-password': `Use a password of ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters.`,
   'reset-token': 'This link is invalid or has expired. Request a new one.',
+  'confirm-elsewhere': 'This link was opened in a different browser than the one used to register. Set a password to finish.',
   unauthenticated: 'Sign in to use cloud storage.',
   'forbidden-origin': 'Open the application on its own website and try again.',
   'quota-scenes': 'Your cloud library is full. Your work is saved locally; remove an old lesson and try again.',

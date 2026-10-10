@@ -157,7 +157,14 @@ import { TasksModal, initialTasksView, unreadableDraftTitle, type TasksViewState
 import { describeSaveState, workKey, type LocalStage } from './saveState';
 import { Icon, Topbar } from '../ui/Topbar';
 import { SiteUpdateNotice } from '../ui/SiteUpdateNotice';
-import { AccountModal, PasswordResetModal, readAuthOutcome, readResetToken } from '../ui/Account';
+import {
+  AccountModal,
+  PasswordResetModal,
+  RegistrationConfirmModal,
+  readAuthOutcome,
+  readConfirmToken,
+  readResetToken,
+} from '../ui/Account';
 import { ShareModal, type ShareOutcome } from '../ui/Modals';
 import { LONG_LINK_LIMIT } from './share';
 import { documentDisplayTitle } from './displayTitle';
@@ -1036,6 +1043,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   // Read once at startup, like the incoming publication link: afterwards the address is
   // changed by us, and a repeated read would pick up an already erased token.
   const [resetToken, setResetToken] = useState<string | null>(() => practice ? null : readResetToken(location.hash));
+  // The same for the registration letter's link; in practice mode neither window opens.
+  const [confirmToken, setConfirmToken] = useState<string | null>(() => practice ? null : readConfirmToken(location.hash));
   // How the return from the provider ended. Read once and erased from the address at once: the
   // mark describes a transition that took place, not a page, and has no place in a bookmark.
   const [authOutcome, setAuthOutcome] = useState<string | null>(() => practice ? null : readAuthOutcome(location.search));
@@ -4206,6 +4215,17 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             setResetToken(null);
             // The token leaves the address: it is one-time, and there is no need to leave it
             // in the browser history and in bookmarks.
+            history.replaceState(null, '', `${location.pathname}${location.search}`);
+          }}
+        />
+      ) : null}
+      {/* The link from the registration letter: confirms the address at once, with no press. */}
+      {confirmToken ? (
+        <RegistrationConfirmModal
+          token={confirmToken}
+          onClose={() => {
+            setConfirmToken(null);
+            // Spent or useless: either way it does not belong in history and bookmarks.
             history.replaceState(null, '', `${location.pathname}${location.search}`);
           }}
         />

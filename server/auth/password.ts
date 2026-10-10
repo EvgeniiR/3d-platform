@@ -16,6 +16,8 @@
 
 import { type ScryptOptions, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordLength } from '../../src/auth/passwordRule';
+
 // Our own wrapper instead of `promisify`: that picks the overload without the cost parameters,
 // and the hash would silently be computed with the defaults, not with those set below.
 function scrypt(password: string, salt: Buffer, keyLength: number, options: ScryptOptions): Promise<Buffer> {
@@ -35,20 +37,13 @@ const SALT_BYTES = 16;
 /** Twice the required `128 * N * r`: without headroom Node refuses on `maxmem`. */
 const MAX_MEMORY = 2 * 128 * COST * BLOCK_SIZE;
 
-/**
- * The lower bound is a length, not a set of characters. A requirement of "a capital, a digit
- * and a sign" makes people write `Password1!` and put passwords on a slip of paper, while
- * adding almost no strength. The upper bound is needed not for strength but so that a
- * megabyte string does not occupy the processor on a function that is slow by design.
- */
-export const PASSWORD_MIN_LENGTH = 10;
-export const PASSWORD_MAX_LENGTH = 200;
+// The rule itself (a length, not character classes) is in `src/auth/passwordRule.ts`: the
+// forms show the same number.
+export { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH };
 
 export function passwordProblem(password: string): string | null {
-  const length = [...password].length;
-  if (length < PASSWORD_MIN_LENGTH) {
-    return `Пароль короче ${PASSWORD_MIN_LENGTH} символов. Длина здесь важнее сложности: возьмите несколько слов подряд.`;
-  }
+  const length = passwordLength(password);
+  if (length < PASSWORD_MIN_LENGTH) return `Пароль должен быть не короче ${PASSWORD_MIN_LENGTH} символов.`;
   if (length > PASSWORD_MAX_LENGTH) return `Пароль длиннее ${PASSWORD_MAX_LENGTH} символов.`;
   return null;
 }
