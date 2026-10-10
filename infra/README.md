@@ -1,7 +1,7 @@
 # Deployment
 
-One virtual machine in Yandex Cloud (`ru-central1-b`, 2 vCPU with a 100% share and 4 GB),
-Ubuntu 24.04 LTS, running under an unprivileged user. The application is served at the path
+One virtual machine in Yandex Cloud (`ru-central1-e`, 2 vCPU with a 100% share and 4 GB),
+Ubuntu 26.04 LTS, running under an unprivileged user. The application is served at the path
 `/stereometry/`; the root is left for a showcase.
 
 A page that has been opened once opens without the internet too: the service worker keeps the
