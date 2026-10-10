@@ -6,6 +6,11 @@
  * layout differs: a scrolling column of bordered pages in the dialog, A4 pages in `.print-root`.
  */
 
+/* Wider than the other dialogs: the print choices stand in two rows and the cards read at their paper size. */
+.modal.class-variants {
+  width: min(900px, 100%);
+}
+
 .class-variants__options {
   display: flex;
   flex-wrap: wrap;
@@ -68,12 +73,140 @@
 
 .class-variants__preview {
   min-width: 0;
-  max-height: min(48vh, 460px);
-  overflow: auto;
   padding: 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--panel-soft);
+}
+
+/* Every button of the dialog is a primary target: at least 40 px, on a PC and at the board. */
+.class-variants .btn {
+  min-height: 40px;
+}
+
+.class-variants__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.class-variants__busy {
+  font-size: 14px;
+}
+
+.class-variants__add {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.class-variants__add-hint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.class-variants__add-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.class-variants__add-fields .field {
+  width: 160px;
+}
+
+.class-variants__add-fields .text-input {
+  font-size: 16px;
+}
+
+.class-variants__add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.class-variants__status .callout p {
+  margin: 0 0 4px;
+}
+
+.class-variants__list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.class-variant {
+  display: grid;
+  gap: 6px;
+}
+
+.class-variant__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.class-variant__tags,
+.class-variant__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The state of a variant is written, not coloured only: a chip says «own» or «another kind of answer». */
+.class-variant__chip {
+  padding: 2px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.class-variant__chip--loose {
+  border-color: var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.class-variant__paper {
+  border: 1px solid var(--border-strong);
+}
+
+.class-variant__answer {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.class-variant__answer-label {
+  font-weight: 650;
+}
+
+.class-variant__note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.class-variants__sum {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 14px;
+  text-align: right;
 }
 
 /* «Print» stays in reach on a short screen, where the body of the dialog scrolls: the footer sticks to its bottom edge. */
@@ -227,7 +360,7 @@
   stroke: var(--print-paper);
 }
 
-/* In the dialog a card is a block on a column of pages, not an A4 half. */
+/* In the dialog a card is a block of the list, not an A4 half. */
 .class-variants__preview .class-card {
   min-height: 150px;
 }

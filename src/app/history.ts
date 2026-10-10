@@ -1,7 +1,7 @@
 import type { MeasureScale } from '../math/dimension';
 import type { Scene } from '../model/types';
 import type { SlotValue, TaskKind } from '../solve/types';
-import type { StatementState, StoredStatementState } from './document';
+import type { ClassVariantsSet, StatementState, StoredStatementState } from './document';
 
 /** One undoable mathematical state. Presentation-only state never enters undo. */
 export interface DraftSnapshot {
@@ -11,6 +11,11 @@ export interface DraftSnapshot {
   statement: StatementState;
   scale: MeasureScale;
   figureEdited: boolean;
+  /**
+   * The stored set of class variants as it stood (`null`: none). Absent in a history record written before the
+   * field existed, which undo reads as «leave the set as it is».
+   */
+  classVariants?: ClassVariantsSet | null;
 }
 
 export interface DraftHistory {

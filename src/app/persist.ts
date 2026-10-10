@@ -43,11 +43,14 @@ import { TASK_SPECS, getTaskSpec, targetObjectOf, targetTakes, threePointPlaneOn
 import {
   DEFAULT_PRESENTATION,
   DOCUMENT_FORMAT,
+  CLASS_SIZE,
+  CLASS_VARIANTS_LIMITS,
   DOCUMENT_VERSION,
   STEP_REVEALS,
   createDocumentId,
   envelopeDocument,
   type CenterView,
+  type ClassVariantsSet,
   type DocumentEnvelope,
   type DocumentState,
   type PresentationState,
@@ -2238,6 +2241,15 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   18: (raw) => ({ ...raw, version: 19 }),
   // Old authored/linked text is preserved verbatim; only new generated statements use codes.
   19: (raw) => ({ ...raw, version: 20 }),
+  // v21 is an identity rewrite for the reason v19 was: v20 has shipped, and a v20 client reads a document
+  // field by field, so it would open a v21 lesson and erase the field below on its next save (D-076).
+  //
+  // What v21 carries:
+  //   · `classVariants` — the set of class variants a teacher printed or edited: numbers and codes only.
+  //     Absent means none, which is every older document.
+  //
+  // A field added to this release joins that list, as with v18.
+  20: (raw) => ({ ...raw, version: 21 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -2325,6 +2337,7 @@ export function parseDocument(input: unknown): ParseOutcome {
     issues.error('figureEdited', tr("нужно true или false"));
   }
   const presentation = parsePresentation(raw.presentation, 'presentation', issues);
+  const classVariants = parseClassVariants(raw.classVariants, 'classVariants', issues);
 
   if (issues.failed || !slots || !statement || !scale) return { ok: false, errors: issues.errors };
 
@@ -2346,8 +2359,57 @@ export function parseDocument(input: unknown): ParseOutcome {
       provenance,
       figureEdited: raw.figureEdited === true,
       presentation,
+      ...(classVariants ? { classVariants } : {}),
     },
   };
+}
+
+/**
+ * The set of class variants. Everything in it can be made again by the search except the numbers a teacher typed,
+ * so a field that does not read is dropped with a warning instead of making the whole lesson unopenable: the
+ * lesson is the task, and the set only a printing of it. Absent and `null` both mean none.
+ */
+function parseClassVariants(value: unknown, path: string, issues: Issues): ClassVariantsSet | undefined {
+  if (value === undefined || value === null) return undefined;
+  const dropped = (message: string): undefined => {
+    issues.warn(path, tr("набор вариантов для класса не прочитан и не сохранён: {{0}}", [message]));
+    return undefined;
+  };
+  if (!isRecord(value)) return dropped(tr("нужен объект"));
+  const limits = CLASS_VARIANTS_LIMITS;
+  const paramsOf = (item: unknown): Record<string, string> | null => {
+    if (!isRecord(item)) return null;
+    const entries = Object.entries(item);
+    if (entries.length > limits.params) return null;
+    const params: Record<string, string> = {};
+    for (const [key, text] of entries) {
+      if (!/^[A-Za-z0-9_]+$/.test(key) || key.length > limits.keyLength || !isString(text) || text.length < 1 || text.length > limits.valueLength || /[\u0000-\u001f\u007f]/.test(text)) return null;
+      params[key] = text;
+    }
+    return params;
+  };
+  const { basis, classSize, perPage, drawing, cards, print, variants, excluded } = value;
+  if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr("не распознана основа набора"));
+  if (typeof classSize !== 'number' || !Number.isInteger(classSize) || classSize < CLASS_SIZE.min || classSize > CLASS_SIZE.max) return dropped(tr("размер класса вне допустимых пределов"));
+  if (perPage !== 2 && perPage !== 4) return dropped(tr("карточек на листе может быть 2 или 4"));
+  if (typeof drawing !== 'boolean') return dropped(tr("нужно true или false"));
+  if (cards !== 'students' && cards !== 'variants') return dropped(tr("не распознано число карточек"));
+  if (print !== 'both' && print !== 'cards' && print !== 'answers') return dropped(tr("не распознано, что печатать"));
+  if (!Array.isArray(variants) || variants.length > limits.variants) return dropped(tr("слишком много вариантов или список повреждён"));
+  if (!Array.isArray(excluded) || excluded.length > limits.excluded) return dropped(tr("слишком много исключённых вариантов или список повреждён"));
+  const stored: ClassVariantsSet['variants'] = [];
+  for (const item of variants) {
+    const params = isRecord(item) ? paramsOf(item.params) : null;
+    if (!params || !isRecord(item) || (item.source !== 'generated' && item.source !== 'teacher')) return dropped(tr("вариант записан неверно"));
+    stored.push({ params, source: item.source });
+  }
+  const left: ClassVariantsSet['excluded'] = [];
+  for (const item of excluded) {
+    const params = paramsOf(item);
+    if (!params) return dropped(tr("исключённый вариант записан неверно"));
+    left.push(params);
+  }
+  return { basis, classSize, perPage, drawing, cards, print, variants: stored, excluded: left };
 }
 
 /**

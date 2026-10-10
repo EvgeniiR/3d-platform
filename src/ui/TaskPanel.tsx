@@ -1,11 +1,11 @@
 import { tr } from '../i18n/messages';
 /** The right column: a single statement of the task and a controlled reveal of the solution. */
 
-import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
 import { documentDisplayTitle } from '../app/displayTitle';
 import { taskReplacementConfirmation } from '../app/taskChange';
-import type { StatementReference } from '../app/document';
+import type { ClassVariantsSet, StatementReference } from '../app/document';
 import { displayName } from '../math/format';
 import type { Pt, Solution, SolutionMethod, SolutionStep, SolveOutcome, StepPlane, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
@@ -133,8 +133,9 @@ export function TaskPanel({
    * «Варианты для класса» is offered while the task on the board can have variants at all; the finer
    * refusals are explained in the dialog itself. The check rebuilds the figure a few times (a couple of
    * milliseconds), and this panel renders on every keystroke in the statement, so it is memoised on what it
-   * reads. The dialog gets a snapshot of the task taken when it opens: a search must not restart because
-   * the document object around it changed identity.
+   * reads. The dialog follows the task live: when it changes while the dialog is open (an undo, any edit) the
+   * dialog compares it with the question the set was made for; the dialog itself holds a change of the
+   * document object that means nothing (a title saved) from restarting anything.
    */
   const { scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute } = state;
   const classVariantsTask = useMemo<ClassVariantsTask>(
@@ -142,7 +143,11 @@ export function TaskPanel({
     [scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute],
   );
   const classVariantsOffered = useMemo(() => !readOnly && classVariantsEligibility(classVariantsTask).ok, [readOnly, classVariantsTask]);
-  const [classVariantsOpen, setClassVariantsOpen] = useState<{ task: ClassVariantsTask; title: string } | null>(null);
+  const storeClassVariants = useCallback(
+    (set: ClassVariantsSet | null, options?: { settings?: true }) => dispatch({ type: 'set-class-variants', set, ...(options?.settings ? { settings: true as const } : {}) }),
+    [dispatch],
+  );
+  const [classVariantsOpen, setClassVariantsOpen] = useState(false);
 
   useEffect(() => {
     if (solution) setEditing(false);
@@ -153,7 +158,7 @@ export function TaskPanel({
     if (!readOnly) return;
     setEditing(false);
     setPendingKind(null);
-    setClassVariantsOpen(null);
+    setClassVariantsOpen(false);
   }, [readOnly]);
 
   const chooseKind = (kind: TaskKind) => {
@@ -237,12 +242,20 @@ export function TaskPanel({
         />
       ) : null}
 
-      {classVariantsOpen ? <ClassVariantsModal task={classVariantsOpen.task} title={classVariantsOpen.title} onClose={() => setClassVariantsOpen(null)} /> : null}
+      {classVariantsOpen ? (
+        <ClassVariantsModal
+          task={classVariantsTask}
+          title={documentDisplayTitle(state)}
+          stored={state.classVariants}
+          onStore={storeClassVariants}
+          onClose={() => setClassVariantsOpen(false)}
+        />
+      ) : null}
 
       <Section
         title={tr("Задача")}
         actions={classVariantsOffered || (!readOnly && state.solved && !editing) ? <>
-          {classVariantsOffered ? <Button size="sm" onClick={() => setClassVariantsOpen({ task: classVariantsTask, title: documentDisplayTitle(state) })}>{tr("Варианты для класса")}</Button> : null}
+          {classVariantsOffered ? <Button size="sm" onClick={() => setClassVariantsOpen(true)}>{tr("Варианты для класса")}</Button> : null}
           {!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
         </> : null}
       >

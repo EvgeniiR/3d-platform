@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import type { DocumentState } from '../app/document';
+import { publicationPayload, type DocumentState } from '../app/document';
 import {
   createPublicationId, normalizePublicName, publicationUrl, TASKBOOK_COMMENT_MAX_LENGTH,
   type CatalogBackend, type CatalogDetail, type CatalogSubmission, type TaskbookDiscussion,
@@ -251,7 +251,7 @@ export function PublishCatalogModal({ document, catalog, onClose, onPublished }:
         if (epoch !== generation.current) return;
         setPublicName(profile.publicName);
       }
-      submission.current ??= { publicationId: createPublicationId(), title: title.trim(), description: description.trim(), payload: document };
+      submission.current ??= { publicationId: createPublicationId(), title: title.trim(), description: description.trim(), payload: publicationPayload(document) };
       const detail = await catalog.publish(submission.current);
       if (epoch === generation.current) setResult(detail);
     } catch (failure) { if (epoch === generation.current) setError(catalogError(failure)); }

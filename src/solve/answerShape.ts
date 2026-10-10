@@ -201,6 +201,50 @@ const DEGREES = /^(-?\d+)\^\\circ(?:(\d+)\^\{\\prime\})?$/;
 const RATIO = /^(\d+):(\d+)$/;
 const PLANE_LEFT = /^[-+0-9xyzXYZ]+$/;
 
+/** What a step of a solution needs to know about one numeral value: whether it is rational, and how heavy its numbers are. */
+export interface ValueReading {
+  /** A whole number or a fraction (also a sum or product of them): no root, no π. */
+  rational: boolean;
+  /** The most digits in one numeral of the value. */
+  height: number;
+}
+
+function isRationalNode(node: Node): boolean {
+  switch (node.t) {
+    case 'int':
+      return true;
+    case 'pi':
+    case 'sqrt':
+      return false;
+    case 'frac':
+      return isRationalNode(node.num) && isRationalNode(node.den);
+    case 'mul':
+      return node.factors.every(isRationalNode);
+    case 'sum':
+      return node.terms.every((term) => isRationalNode(term.node));
+  }
+}
+
+/**
+ * Reads one exact value written in a formula line (the text between two equals signs): a whole number, a fraction, a
+ * root, a multiple of π, a sum of these. Anything else — a letter, a power, a product written with a dot, an angle — is
+ * not a value of this grammar and gives `null`, which the caller counts as «not classified» instead of guessing (D-069).
+ * An approximate tail «≈ 4,899» is dropped, as in `answerShape`.
+ */
+export function readValue(tex: string): ValueReading | null {
+  const body = compact(tex);
+  const approx = topLevelIndex(body, '\\approx');
+  const exact = approx >= 0 ? body.slice(0, approx) : body;
+  const parser = new ValueParser(exact);
+  try {
+    const { node } = parser.parseAll();
+    return { rational: isRationalNode(node), height: parser.maxDigits };
+  } catch (error) {
+    if (error instanceof Unreadable) return null;
+    throw error;
+  }
+}
+
 /**
  * Classifies an answer. `words` is the answer in words, when the question has one (`Solution.answerText`):
  * the answer is then a statement of facts, and its shape is that of the sentence with the numbers blanked.

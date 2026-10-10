@@ -74,9 +74,13 @@ along the edge of a dihedral angle, face on to a triangle.
   or types a dimension; any other change of the task hides it again.
 - **A variant for every student.** **Variants for the class** in the **Task** section takes the
   task on the board and finds as many equally hard versions with other dimensions as the class
-  needs — the same figure and question, an answer of the same kind, a solution of the same length.
-  It prints them as cards, two or four to an A4 page, with the figure if you like, and ends with
-  an answer key for the teacher; the browser's print dialog can also save a PDF. A task whose
+  needs — the same figure and question, an answer of the same kind, a solution of the same length
+  and the same kind of numbers at every step. It prints them as cards, two or four to an A4 page,
+  with the figure if you like, and an answer key for the teacher — both, the cards alone or the
+  key alone, one card per student or one per variant; the browser's print dialog can also save a
+  PDF. Each variant can be replaced or removed, and the teacher can add variants of their own
+  dimensions. The set is saved with the task when it is printed or first edited, so the answers
+  can be printed again later; if the task changes, the set is marked out of date. A task whose
   answer does not depend on the dimensions has no variants, and the dialog says why.
 - **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
   while view navigation, drawings, method selection, solution steps, and answer reveal

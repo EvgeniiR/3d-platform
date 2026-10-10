@@ -11,6 +11,7 @@ import {
   isPublicationId, normalizePublicName,
 } from '../app/catalog';
 import { CLOUD_PAYLOAD_MAX_BYTES, utf8ByteSize } from '../app/cloudLimits';
+import { publicationPayload } from '../app/document';
 import { parseDocument } from '../app/persist';
 import { TASK_SPECS } from '../solve/types';
 import { LIBRARY } from '../tasks/library';
@@ -140,7 +141,8 @@ export class MemoryCatalogBackend implements CatalogBackend {
       || /[\p{Cc}\p{Cf}]/u.test(title) || invalidMultiline.test(description)) throw invalidPublication();
     const parsed = parseDocument(input.payload);
     if (!parsed.ok) throw new CatalogError(tr("Содержимое сцены не читается этой версией площадки."), 400, 'invalid-document');
-    if (utf8ByteSize(JSON.stringify(parsed.document)) > CLOUD_PAYLOAD_MAX_BYTES) {
+    const published = publicationPayload(parsed.document);
+    if (utf8ByteSize(JSON.stringify(published)) > CLOUD_PAYLOAD_MAX_BYTES) {
       throw new CatalogError(tr("Сцена слишком большая для публикации. Сохраните её в файл."), 413, 'payload-too-large');
     }
     this.requireName(owner);
@@ -154,8 +156,8 @@ export class MemoryCatalogBackend implements CatalogBackend {
     }
     const stored: StoredPublication = { owner, value: {
       publicationId: input.publicationId, title, description, authorName: this.state.profiles[owner],
-      publishedAt: this.now().toISOString(), views: 0, status: 'published', payload: parsed.document,
-      taskKind: parsed.document.taskKind, templateId: parsed.document.scene.template?.id ?? null,
+      publishedAt: this.now().toISOString(), views: 0, status: 'published', payload: published,
+      taskKind: published.taskKind, templateId: published.scene.template?.id ?? null,
     } };
     this.state.publications[input.publicationId] = stored;
     this.changed();

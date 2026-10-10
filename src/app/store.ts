@@ -181,6 +181,7 @@ import {
   DOCUMENT_FORMAT,
   DOCUMENT_VERSION,
   type CenterView,
+  type ClassVariantsSet,
   createDocumentId,
   statementTextNode,
   type DocumentProvenance,
@@ -409,6 +410,11 @@ export interface AppState {
   solutionMethod: SolutionMethod;
   /** The teacher's route of that method (`DocumentState.solutionRoute`); absent means the default. */
   solutionRoute?: RouteCode;
+  /**
+   * The set of class variants the teacher printed or edited (`DocumentState.classVariants`); `null` while
+   * there is none. A search in the dialog does not write it: a set is stored by the first print or edit.
+   */
+  classVariants: ClassVariantsSet | null;
   slots: Record<string, SlotValue>;
   activeSlot: string | null;
   statement: StatementState;
@@ -852,6 +858,12 @@ export type Action =
   | { type: 'set-projection'; projection: Projection }
   | { type: 'set-step-reveal'; value: StepReveal }
   | { type: 'set-scale'; scale: MeasureScale }
+  /**
+   * Stores, replaces or (with `null`) forgets the set of class variants. An ordinary document edit: undoable,
+   * saved and synchronised. `settings` marks a change of the print choices alone, which folds into one undo step
+   * while the teacher clicks through them.
+   */
+  | { type: 'set-class-variants'; set: ClassVariantsSet | null; settings?: true }
   | { type: 'load-library-task'; task: LibraryTask }
   | { type: 'load-scene'; scene: Scene; title?: string }
   /**
@@ -1013,6 +1025,7 @@ export function createInitialState(): AppState {
     pendingSketchAnglePointIds: [],
     taskKind: kind,
     solutionMethod: 'coordinate',
+    classVariants: null,
     slots: emptySlots(kind),
     // A neutral start: a slot is activated by an explicit user action (choosing a task type,
     // clicking a slot row), not immediately when the board is first opened.
@@ -2065,6 +2078,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...rebuild(state, { keepWork: false, refit: true }),
         documentId: createDocumentId(),
         revision: 1,
+        classVariants: null,
         provenance: { source: 'new', templateId: state.templateId, libraryTaskId: null },
         dragging: false,
         dragTransaction: null,
@@ -3908,6 +3922,9 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-scale':
       return sameScale(action.scale, state.scale) ? state : { ...state, scale: action.scale };
 
+    case 'set-class-variants':
+      return JSON.stringify(action.set) === JSON.stringify(state.classVariants) ? state : { ...state, classVariants: action.set };
+
     case 'load-library-task': {
       const loaded = loadLibraryTask(action.task);
       if (!loaded.ok) return { ...state, message: note(loaded.error) };
@@ -3927,6 +3944,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         solutionMethod: loaded.loaded.method,
         // A task of the book may pin the route its textbook argument takes.
         solutionRoute: loaded.loaded.route,
+        classVariants: null,
         slots,
         activeSlot: firstIncompleteSlot(action.task.kind, slots),
         statement: { mode: 'scene', nodes: loaded.loaded.statement, edited: false, generator: { kind: 'library', taskId: action.task.id } },
@@ -3964,6 +3982,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         scene,
         solutionMethod: 'coordinate',
         solutionRoute: undefined,
+        classVariants: null,
         slots: emptySlots(state.taskKind),
         activeSlot: null,
         // A scene without a template (a polyhedron given by coordinates) is the empty template's
@@ -4143,6 +4162,7 @@ function snapshot(state: AppState): DraftSnapshot {
     statement: state.statement,
     scale: state.scale,
     figureEdited: state.figureEdited,
+    classVariants: state.classVariants,
   };
 }
 
@@ -4201,6 +4221,8 @@ function editKey(action: Action): string | null {
       return `name:${action.id}`;
     case 'set-scene-title':
       return 'title';
+    case 'set-class-variants':
+      return action.settings ? 'class-variants-settings' : null;
     case 'set-plain-statement':
       return 'statement:plain';
     case 'set-scene-statement':
@@ -4894,7 +4916,8 @@ function reduce(state: AppState, action: Action): AppState {
     next.slots !== state.slots ||
     next.statement !== state.statement ||
     next.scale !== state.scale ||
-    next.figureEdited !== state.figureEdited;
+    next.figureEdited !== state.figureEdited ||
+    next.classVariants !== state.classVariants;
   const revised = documentChanged ? { ...next, revision: state.revision + 1 } : next;
   if (!documentChanged) return revised;
 
@@ -4992,6 +5015,8 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     statement: entry.statement,
     scale: entry.scale,
     figureEdited: entry.figureEdited,
+    // A history written before the field existed (`undefined`) has no opinion on it: the set stays.
+    classVariants: entry.classVariants === undefined ? state.classVariants : entry.classVariants,
     history,
     lastEdit: null,
     dragging: false,
@@ -5070,6 +5095,7 @@ export function restoreDraftHistory(
       statement: entry.statement,
       scale: entry.scale,
       figureEdited: entry.figureEdited,
+      classVariants: entry.classVariants,
     });
     return checked ? {
       scene: checked.scene,
@@ -5078,6 +5104,8 @@ export function restoreDraftHistory(
       statement: applyDocumentState(createInitialState(), checked).statement,
       scale: checked.scale,
       figureEdited: checked.figureEdited,
+      // A set that does not read is no set (the document parser dropped it); `undefined` is a record that predates the field.
+      classVariants: entry.classVariants === undefined ? undefined : checked.classVariants ?? null,
     } : null;
   };
 
@@ -5119,6 +5147,7 @@ export function toDocumentState(state: AppState): DocumentState {
     taskKind: settled.taskKind,
     solutionMethod: settled.solutionMethod,
     ...(settled.solutionRoute ? { solutionRoute: settled.solutionRoute } : {}),
+    ...(settled.classVariants ? { classVariants: settled.classVariants } : {}),
     slots: settled.slots,
     statement: storedStatement(settled.statement),
     scale: settled.scale,
@@ -5159,6 +5188,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     taskKind: kind,
     solutionMethod: document.solutionMethod,
     solutionRoute: document.solutionRoute,
+    classVariants: document.classVariants ?? null,
     slots,
     /**
      * An opened document does not switch on the choosing of task data.

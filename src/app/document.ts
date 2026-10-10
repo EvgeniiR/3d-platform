@@ -7,7 +7,7 @@ import type { RouteCode } from '../solve/routes';
 import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 20 as const;
+export const DOCUMENT_VERSION = 21 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.
@@ -97,6 +97,50 @@ export function statementTextNode(text: string): StatementNode {
 
 export function statementReferenceNode(reference: StatementReference): StatementNode {
   return { id: createStatementNodeId(), kind: 'reference', reference };
+}
+
+/** The size of a class the variants are made for: the dialog's field and the stored set both obey it. */
+export const CLASS_SIZE = { default: 30, min: 4, max: 40 } as const;
+
+/**
+ * What bounds a stored set of class variants, enforced by `parseDocument`. The dialog never builds a set beyond
+ * them: the 60 variants are room for the largest class and the teacher's own besides; `excluded` is longer because
+ * every replacement leaves one set of numbers behind.
+ */
+export const CLASS_VARIANTS_LIMITS = { variants: 60, excluded: 200, params: 16, keyLength: 32, valueLength: 64 } as const;
+
+/** Where a variant of a stored set came from: the generator's search or numbers the teacher typed. */
+export type ClassVariantSource = 'generated' | 'teacher';
+/** What «Print» puts on paper: the cards and the answer key, the cards alone, or the key alone. */
+export type ClassVariantsPrint = 'both' | 'cards' | 'answers';
+/** One card for each student (dealt round the set) or one card for each variant. */
+export type ClassVariantsCards = 'students' | 'variants';
+
+/** One variant of a stored set: the values of the template's parameters and nothing else. The statement, figure and answer are made from them when shown. */
+export interface StoredClassVariant {
+  params: Record<string, string>;
+  source: ClassVariantSource;
+}
+
+/**
+ * The set of class variants a teacher printed or edited (see `src/tasks/classVariants.ts`), kept with the task so
+ * that the answer key can be printed again later.
+ *
+ * Only numbers and codes: the answers are solved again when the set is shown, the words follow the interface
+ * language, and `basis` is the engine's language-free fingerprint of the question the set was made for — a set
+ * whose basis differs from the task's own is stale and is not printed.
+ */
+export interface ClassVariantsSet {
+  basis: string;
+  classSize: number;
+  perPage: 2 | 4;
+  /** Whether the figure stands in each statement. */
+  drawing: boolean;
+  cards: ClassVariantsCards;
+  print: ClassVariantsPrint;
+  variants: StoredClassVariant[];
+  /** The numbers of variants the teacher replaced or removed: a search never offers them again. */
+  excluded: Record<string, string>[];
 }
 
 export interface DocumentProvenance {
@@ -200,6 +244,18 @@ export interface DocumentState {
   provenance: DocumentProvenance;
   figureEdited: boolean;
   presentation: PresentationState;
+  /**
+   * The set of class variants of this task, when the teacher printed or edited one. Absent means none.
+   * It is a document edit like any other (undo, save, cloud, file, link), except that publication to the
+   * shared task book leaves it out (`publicationPayload`).
+   */
+  classVariants?: ClassVariantsSet;
+}
+
+/** The document as the shared task book receives it: a teacher's printing of their own class is not part of the task. */
+export function publicationPayload(document: DocumentState): DocumentState {
+  const { classVariants: _own, ...task } = document;
+  return task;
 }
 
 /**

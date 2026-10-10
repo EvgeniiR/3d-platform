@@ -386,8 +386,13 @@ Document version 17 introduced `solutionMethod`: `coordinate`, `synthetic`, or `
 It is part of the canonical payload and follows the existing byte limit, revision, conflict,
 and immutable-snapshot rules. Legacy documents migrate to `coordinate`; the shared validator
 rejects an unknown code before any write. Version 18 adds `presentation.labelScale`:
-`normal`, `large`, or `huge`. Both are payload fields only — no endpoint or envelope field
-is added, and the server stores the payload as it arrives.
+`normal`, `large`, or `huge`. Version 21 adds the optional `classVariants`, the set of class
+variants a teacher printed or edited: numbers and codes only, at most 60 variants, and a
+malformed one is dropped with a warning rather than failing the document. All of these are
+payload fields only — no endpoint or envelope field is added, and the server stores the payload
+as it arrives. The catalog is the exception: `POST /api/catalog` stores the parsed payload
+without `classVariants`, since a teacher's printing of their own class is not part of a task
+that others open.
 
 `payload` is sent as an object. The server parses it with the same `parseDocument`
 (`src/app/persist.ts`) as the client.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
-import { answerShape } from './answerShape';
+import { answerShape, readValue } from './answerShape';
 
 describe('answerShape', () => {
   it('reads the shapes our own formatters write', () => {
@@ -61,6 +61,24 @@ describe('answerShape', () => {
     expect(answerShape('x = \\text{cm}').kind).toBe('unknown');
     expect(answerShape('no equation here').kind).toBe('unknown');
     expect(answerShape('d = \\dfrac{1}{').kind).toBe('unknown');
+  });
+
+  it('reads a value between two equals signs of a formula line, and only a value', () => {
+    const values: [string, boolean, number][] = [
+      ['13', true, 2],
+      ['\\dfrac{75}{2}', true, 2],
+      ['-\\dfrac{1}{3}', true, 1],
+      ['9+160', true, 3],
+      ['5\\sqrt{5}', false, 1],
+      ['\\dfrac{3\\sqrt{6}}{2}', false, 1],
+      ['\\sqrt{\\dfrac{189}{4}}', false, 3],
+      ['12\\pi', false, 2],
+      ['\\left(\\dfrac{9}{2}+\\dfrac{27}{2}\\right)', true, 2],
+      ['6\\sqrt{3} \\approx 10,3923', false, 1],
+    ];
+    for (const [tex, rational, height] of values) expect(readValue(tex), tex).toEqual({ rational, height });
+    // Names, powers, products written with a dot and the angles are not values of this grammar.
+    for (const tex of ['AC_{1}', 'BA^2', '3\\cdot 4\\sqrt{10}', '60^\\circ', '', '\\dfrac12', 't']) expect(readValue(tex), tex).toBeNull();
   });
 
   it('classifies every answer the task book produces, by every method it advertises', () => {

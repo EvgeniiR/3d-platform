@@ -1685,7 +1685,7 @@ describe('a plane given by parallelism in the document', () => {
   });
 
   it('writes the current version and refuses a newer version', () => {
-    expect(DOCUMENT_VERSION).toBe(20);
+    expect(DOCUMENT_VERSION).toBe(21);
     const future = parseDocument({ ...base(), version: DOCUMENT_VERSION + 1 });
     expect(future.ok).toBe(false);
   });
