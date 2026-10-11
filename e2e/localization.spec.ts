@@ -133,6 +133,8 @@ for (const locale of ['ru', 'en'] as const) {
     await useCoarsePointer(page);
     await openLocalizedProblem(page, 'Куб: сечение плоскостью BDA₁');
     await page.getByLabel(label('Метод решения'), { exact: true }).selectOption('traces');
+    // What a method does is read on request, from the "?" beside the method's name.
+    await page.getByRole('button', { name: locale === 'en' ? 'Explanation: Solution method' : 'Пояснение: Метод решения', exact: true }).click();
     const description = page.locator('.solution-method .hint--tight').first();
     await expect(description).toContainText(locale === 'en' ? /cross product/ : /векторного произведения/);
     await expect(description).toContainText(label('Геометрический'));

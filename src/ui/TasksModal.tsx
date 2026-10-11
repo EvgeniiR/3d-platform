@@ -182,6 +182,25 @@ function FavoriteButton({ target, favorites }: { target: TaskbookTarget; favorit
 }
 
 /**
+ * The mark on a list card: a star in the card's top-right corner, beside its chevron, rather
+ * than a labelled button on every one of two hundred cards — the same button repeated down
+ * the list outweighed the problems themselves. The button is a full target (`--target`) with
+ * the star drawn small inside it; it names the problem so that a screen reader and a test can
+ * tell one card's mark from another's. The preview pane keeps the labelled `FavoriteButton`
+ * as the explicit action.
+ */
+function FavoriteStar({ target, title, favorites }: { target: TaskbookTarget; title: string; favorites: FavoritesController }): ReactNode {
+  const marked = favorites.isFavorite(target);
+  return <button
+    type="button"
+    className={`favorite-star${marked ? ' is-marked' : ''}`}
+    aria-pressed={marked}
+    aria-label={marked ? tr("Убрать из избранного: {{0}}", [title]) : tr("Добавить в избранное: {{0}}", [title])}
+    onClick={() => favorites.toggle(target)}
+  ><span aria-hidden="true">{marked ? '★' : '☆'}</span></button>;
+}
+
+/**
  * The title is assembled at display time: the record holds only codes and a time (D-021). And
  * a draft never has a title of its own — the teacher did not give it one.
  */
@@ -214,9 +233,11 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
       {unreadable ? <span>{tr("Записан версией площадки, которая новее этой. Открыть его здесь нельзя — выгрузите файлом.")}</span> : item.incompatible ? <span>{tr("Прежний формат — можно только выгрузить файлом")}</span> : null}
       {kind === 'draft' ? <span>{tr("Не сохранена в задачи")}</span> : null}
     </div>
+    {/* One card among many: its open action is an ordinary button. The modal's one primary
+        is the save of the current work above the list. */}
     <div className="scene-card__actions">
-      {item.incompatible ? <Button variant={unreadable ? 'primary' : undefined} onClick={() => downloadJson(item.payload, unreadable ? unreadableDraftTitle(item) : item.title || 'scene')}>{tr("Выгрузить файл")}</Button> : device ? <Button variant="primary" onClick={() => props.onAddDevice(item)}>{tr("Добавить в аккаунт")}</Button> : <Button variant="primary" onClick={() => kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)}>{kind === 'recovery' ? tr("Восстановить") : tr("Открыть")}</Button>}
-      {!device ? <Button ariaExpanded={actions} onClick={() => setActions(!actions)}>{tr("Действия")}</Button> : null}
+      {item.incompatible ? <Button onClick={() => downloadJson(item.payload, unreadable ? unreadableDraftTitle(item) : item.title || 'scene')}>{tr("Выгрузить файл")}</Button> : device ? <Button onClick={() => props.onAddDevice(item)}>{tr("Добавить в аккаунт")}</Button> : <Button onClick={() => kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)}>{kind === 'recovery' ? tr("Восстановить") : tr("Открыть")}</Button>}
+      {!device ? <Button variant="ghost" ariaExpanded={actions} onClick={() => setActions(!actions)}>{tr("Действия")}</Button> : null}
     </div>
     {actions ? <div className="tasks-card-secondary">
       {!item.incompatible ? <Button onClick={() => props.onCopy(item.payload)}>{tr("Сохранить копию")}</Button> : null}
@@ -420,23 +441,23 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     {rows.map((item) => {
       const target = { source: 'publication' as const, id: item.publicationId };
       const marked = props.favorites.isFavorite(target);
-      return <li className="tasks-publication-card" key={item.publicationId}>
+      return <li className={own ? 'tasks-publication-card' : 'tasks-publication-card tasks-publication-card--starred'} key={item.publicationId}>
         <button type="button" className={`tasks-result${marked ? ' is-favorite' : ''}`} aria-pressed={view.selectedTask === `publication:${item.publicationId}`} onClick={() => select(`publication:${item.publicationId}`)}>
           <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">{tr("В избранном. ")}</span></> : null}{getTaskSpec(item.taskKind).title}{tr(" · Задача учителя")}</span><strong>{item.title}</strong><span className="tasks-excerpt">{item.description}</span>
           <span className="tasks-card-meta">{item.authorName ?? tr("Автор не указан")} · {catalogDate(item.publishedAt)}{tr(" · Просмотры: ")}{item.views.toLocaleString(appLocale())}</span>
           {item.status === 'withdrawn' ? <span className="tasks-status">{tr("Снята с публикации")}</span> : null}
         </button>
         {/* An author's own list is about publishing, not about what they teach from. */}
-        <div className={own ? 'tasks-card-secondary' : 'tasks-card-secondary tasks-card-favorite'}>{own
-          ? <><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? tr("Вернуть в задачник") : tr("Убрать из задачника")}</Button></>
-          : <FavoriteButton target={target} favorites={props.favorites} />}</div>
+        {own
+          ? <div className="tasks-card-secondary"><CopyPublicationLink publicationId={item.publicationId} /><Button disabled={listingBusy || !online} onClick={() => item.status === 'withdrawn' ? void listing(item, true) : setListingConfirm(item)}>{item.status === 'withdrawn' ? tr("Вернуть в задачник") : tr("Убрать из задачника")}</Button></div>
+          : <FavoriteStar target={target} title={item.title} favorites={props.favorites} />}
       </li>;
     })}
   </ul>;
   /** An empty list has to teach the mark: nobody discovers a filter by finding nothing. */
   const favoritesEmpty = <div className="tasks-empty">
     <h3>{tr("Избранных задач здесь нет")}</h3>
-    <p>{tr("Отметьте задачу кнопкой «Избранное» на карточке или в её описании — она встанет в начало списка и найдётся по этому отбору.")}</p>
+    <p>{tr("Отметьте задачу звёздочкой на карточке или кнопкой «Избранное» в её описании — она встанет в начало списка и найдётся по этому отбору.")}</p>
     <Button onClick={() => change({ favoritesOnly: false, selectedTask: null })}>{tr("Показать все задачи")}</Button>
   </div>;
   // The marked publications are their own page from the server, so a card left far down
@@ -474,14 +495,14 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const builtinCard = (task: LibraryTask) => {
     const target = { source: 'builtin' as const, id: task.id };
     const marked = props.favorites.isFavorite(target);
-    return <li key={task.id} className="tasks-publication-card">
+    return <li key={task.id} className="tasks-publication-card tasks-publication-card--starred">
       <button type="button" className={`tasks-result library-item${marked ? ' is-favorite' : ''}`} aria-pressed={view.selectedTask === `builtin:${task.id}`} onClick={() => select(`builtin:${task.id}`)}>
         <span className="tasks-eyebrow">{marked ? <><span className="tasks-mark" aria-hidden="true">★</span><span className="sr-only">{tr("В избранном. ")}</span></> : null}{getTaskSpec(task.kind).title} · {libraryLevelLabel(task)}{libraryCollection(task) !== 'core' ? <span className="tasks-collection-chip">{libraryCollectionLabel(task)}</span> : null}</span>
         <strong className="library-item__title">{tr(task.title)}</strong>
         <span className="tasks-excerpt library-item__statement">{libraryStatementText(task)}</span>
         <span className="school-task-meta">{libraryMethods(task).map((method) => libraryMethodLabel(task, method)).join(' · ')}</span>
       </button>
-      <div className="tasks-card-secondary tasks-card-favorite"><FavoriteButton target={target} favorites={props.favorites} /></div>
+      <FavoriteStar target={target} title={tr(task.title)} favorites={props.favorites} />
     </li>;
   };
   const builtinRest = builtinList.slice(builtinMarked, shown);

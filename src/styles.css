@@ -117,6 +117,9 @@
      from a teaching distance, not at arm's length. */
   --fs-body: 14px;
   --fs-secondary: 13px;
+  /* A section heading inside a panel: the panel has this, the body and the secondary
+     style, and no fourth size. */
+  --fs-heading: 15px;
   /* Dense tables and numeric cells, whose meaning is carried by the column. */
   --fs-caption: 12px;
   /* Section capitalised headers only. */
@@ -274,6 +277,7 @@
   :root {
     --fs-body: 15px;
     --fs-secondary: 14px;
+    --fs-heading: 16px;
     --fs-caption: 13px;
     --fs-micro: 12px;
     --target: 48px;
@@ -821,16 +825,35 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: var(--shadow-sm);
+  padding: 12px 4px;
+}
+
+/* A card is a section of the column, not a box inside it: sections are told apart by a
+   divider and by space, so no border sits inside the column's own. */
+.overview-card + .overview-card {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 .overview-card > .btn,
 .object-inspector[data-read-only="true"] .btn {
   min-height: var(--target);
+}
+
+/* A navigational row: the destination on the left and a chevron at the far end. The
+   chevron is generated, so the button's own text is only its name. */
+.btn.btn--row {
+  width: 100%;
+  justify-content: space-between;
+  padding-inline: 10px;
+  font-size: var(--fs-body);
+}
+
+.btn.btn--row::before {
+  /* The empty alternative keeps the generated chevron out of the button's accessible name. */
+  content: '›' / '';
+  order: 1;
+  color: var(--text-secondary);
 }
 
 .overview-card__head {
@@ -841,16 +864,23 @@ kbd {
 }
 
 .overview-card__head h3 {
-  margin: 2px 0 0;
-  font-size: 16px;
+  margin: 0;
+  font-size: var(--fs-heading);
+  font-weight: 600;
 }
 
+/* The kind of the thing named right below it: a quiet label, not a second heading. */
 .overview-card__eyebrow {
-  color: var(--text-decorative);
-  font-size: var(--fs-micro);
-  font-weight: 750;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  display: block;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+/* A heading with its "?" beside it; the toggle stays on the heading's line. */
+.overview-card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .overview-card__summary {
@@ -894,7 +924,8 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 0 13px;
+  padding: 10px 4px 0;
+  border-top: 1px solid var(--border);
 }
 
 .overview-unit__row {
@@ -920,6 +951,15 @@ kbd {
   flex: 0 1 auto;
 }
 
+/* The label and its select share the row's width; the "?" stands at its end. */
+.overview-unit__select {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .context-panel {
   min-height: 100%;
   display: flex;
@@ -939,7 +979,13 @@ kbd {
 }
 
 .context-panel__head strong {
-  font-size: 14px;
+  font-size: var(--fs-heading);
+  font-weight: 600;
+}
+
+/* The inspector's "?" stands at the far end of its header. */
+.context-panel__head .explain-toggle {
+  margin-left: auto;
 }
 
 /*
@@ -1010,20 +1056,71 @@ kbd {
 .action-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel-soft);
+  gap: 2px;
+  /* A group is told apart by a divider above it and its own caption, not by a frame
+     around every row — the rows inside are no longer boxes either. */
+  margin-top: 4px;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
 }
 
 .action-group__title {
   margin: 0;
+  padding: 0 10px 4px;
   color: var(--text-decorative);
   font-size: var(--fs-micro);
   font-weight: 750;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/*
+ * The object's actions as a list, like the right-click menu: quiet, left-aligned rows the
+ * full width of the column, at least a target tall, with a hover and focus fill instead of a
+ * frame around each one. The constructions the object offers are the content of the
+ * inspector; a column of identical outlined buttons made them read as a form to be filled.
+ * A row that carries its own emphasis (the object's leading action, a destructive one, a
+ * construction already built) keeps it through its variant.
+ */
+.action-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.action-list .object-action-entry {
+  display: flex;
+  flex-direction: column;
+}
+
+.action-list .btn {
+  width: 100%;
+  min-height: var(--target);
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding-inline: 10px;
+}
+
+.action-list .btn--danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--danger);
+}
+
+.action-list .btn--danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger-strong);
+}
+
+.action-list .btn--danger:disabled {
+  color: var(--text-disabled);
+}
+
+/* What the row says or why it is unavailable stands under it, aligned with its label. */
+.action-list .object-action-entry > .hint {
+  padding: 0 10px 6px;
 }
 
 .action-group .object-action-entry > .btn {
@@ -1038,7 +1135,6 @@ kbd {
   gap: 8px;
   margin: 0;
   padding: 10px 12px 10px 32px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-soft);
 }
@@ -1277,14 +1373,19 @@ kbd {
   min-height: var(--target);
   box-sizing: border-box;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  /* A plain disclosure row: it is a control, not a container, so it has no frame. */
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--panel-soft);
+  background: transparent;
   color: var(--accent);
-  font-size: var(--fs-secondary);
-  font-weight: 650;
+  font-size: var(--fs-body);
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
+}
+
+.measure-reveal__toggle:hover {
+  background: var(--panel-soft);
 }
 
 .definition-card {
@@ -1292,7 +1393,6 @@ kbd {
   flex-direction: column;
   gap: 4px;
   padding: 10px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-soft);
   color: var(--text-secondary);
@@ -1373,8 +1473,9 @@ kbd {
 
 .section__title,
 .section__toggle {
-  font-size: 13px;
-  font-weight: 650;
+  /* The one heading style of a panel: sentence case, semibold, a step above the body. */
+  font-size: var(--fs-heading);
+  font-weight: 600;
   color: var(--text);
 }
 
@@ -1433,6 +1534,78 @@ kbd {
 .hint--tight {
   font-size: var(--fs-secondary);
   color: var(--text-secondary);
+}
+
+/*
+ * The "?" of a section heading (`ExplainToggle`): what a control does is read on request, not
+ * under every control. The button itself is a whole target (--target square, so a finger on
+ * a board does not miss it and nothing waits for hover); only a --icon-visual circle is
+ * drawn, and negative margins hand the extra box back to the heading, so the heading keeps
+ * the height and the width it would have with a small icon.
+ */
+.explain-toggle {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target);
+  height: var(--target);
+  margin: calc((var(--icon-visual) - var(--target)) / 2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.explain-toggle::before {
+  content: '';
+  position: absolute;
+  inset: calc((var(--target) - var(--icon-visual)) / 2);
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--panel);
+}
+
+.explain-toggle > span {
+  position: relative;
+}
+
+.explain-toggle:hover::before {
+  border-color: var(--accent);
+}
+
+.explain-toggle:hover {
+  color: var(--accent-strong);
+}
+
+.explain-toggle[aria-expanded='true'] {
+  color: var(--accent-strong);
+}
+
+.explain-toggle[aria-expanded='true']::before {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+/* The revealed text. `hidden` loses to any `display` rule, so it is restated. */
+.explanation[hidden],
+.explanation:empty {
+  display: none;
+}
+
+.explanation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.explanation p {
+  margin: 0;
 }
 
 .empty {
@@ -2146,7 +2319,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--control-h);
   padding: 6px 12px;
   cursor: pointer;
-  font-weight: 550;
+  /* Three levels of emphasis (docs/architecture.md, "UI"): the filled primary, this
+     outlined default, and the borderless ghost. The default is the lightest of the two
+     bordered looks so that the one primary of a region is the heaviest thing in it. */
+  font-weight: 500;
   line-height: 1.2;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
   white-space: nowrap;
@@ -2173,9 +2349,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .btn--primary:disabled {
-  color: var(--text-disabled);
-  background: var(--panel-soft);
-  border-color: var(--border);
+  /* The main action that is not available yet: it keeps the primary's tint, so it still
+     reads as "the main thing here" and not as a disabled secondary button. The label is the
+     disabled grey pulled toward the accent, which keeps it legible on the tint in both themes
+     (the plain disabled grey was 2.8:1 on the dark tint). */
+  color: color-mix(in srgb, var(--accent-strong) 55%, var(--text-disabled));
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .btn--sm {
@@ -2188,6 +2368,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
+  font-weight: 600;
 }
 
 .btn--primary:hover:not(:disabled) {
@@ -2196,15 +2377,23 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--on-accent);
 }
 
+/* Quiet but legible: ordinary text colour, no frame. The keyboard focus ring is the
+   browser's outline, which a transparent border does not hide. */
 .btn--ghost {
   border-color: transparent;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text);
 }
 
 .btn--ghost:hover:not(:disabled) {
   background: var(--panel-soft);
-  border-color: var(--border);
+  border-color: transparent;
+  color: var(--text);
+}
+
+.btn--ghost:disabled {
+  background: transparent;
+  border-color: transparent;
 }
 
 .btn--danger {
@@ -2248,6 +2437,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: var(--fs-secondary);
   color: var(--text-secondary);
   font-weight: 550;
+}
+
+/* A field label with a "?" beside it. */
+.field__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .field__error {
@@ -2515,15 +2711,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   box-shadow: var(--shadow-raised);
 }
 
-.segment-inspector__label {
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
+/* A field label inside the inspector's group: the group's legend is the heading, so the
+   label is the ordinary secondary text rather than a second capitalised caption. */
 .segment-inspector__label {
   color: var(--text-secondary);
-  font-size: var(--fs-caption);
+  font-size: var(--fs-secondary);
+  font-weight: 550;
 }
 
 .segment-inspector__field {
@@ -2549,17 +2742,23 @@ body:has(.modal-backdrop) .storage-warning--actions {
   gap: 8px;
   min-width: 0;
   margin: 0;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
+  /* A plain section of the column: a divider above and a heading, not a frame with a
+     legend cut into its edge. */
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
+/* The legend is the section's heading; floating it takes it out of the border's edge and
+   into the section's own content. */
 .segment-inspector__fieldset legend {
-  padding: 0 5px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 700;
+  float: left;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 0;
+  color: var(--text);
+  font-size: var(--fs-heading);
+  font-weight: 600;
 }
 
 /* “Translation” of a section. The slider is as tall as a touch target, since a
@@ -3628,6 +3827,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.display-settings__heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .display-settings__presets {
@@ -4995,7 +5200,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .task-subsection h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-heading);
+  font-weight: 600;
+}
+
+/* A heading with its "?" on the same line. */
+.task-subsection__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .task-subsection__head {
@@ -5099,7 +5312,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-soft);
 }
@@ -5113,19 +5325,23 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .method-details {
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--panel-soft);
 }
 
+/* A plain disclosure row, like "Show dimensions": no frame of its own. */
 .method-details summary {
   min-height: var(--target);
   box-sizing: border-box;
   padding: 10px;
   color: var(--accent);
-  font-size: var(--fs-secondary);
-  font-weight: 650;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  border-radius: var(--radius-sm);
   cursor: pointer;
+}
+
+.method-details summary:hover {
+  background: var(--panel-soft);
 }
 
 .method-details > :not(summary) {
@@ -6912,27 +7128,44 @@ body:has(.modal-backdrop) .storage-warning--actions {
    under it: that row cost a card a third of its height, and a notebook screen showed two
    cards of the taskbook. It stays a labelled 40 px button beside the card, never inside
    the card's own button. */
-.tasks-publication-card:has(> .tasks-card-favorite) {
+.tasks-publication-card--starred {
   position: relative;
 }
-.tasks-publication-card > .tasks-card-favorite {
+/*
+ * The star sits in the card's top-right corner, to the left of the chevron. It is a whole
+ * target (--target square) with a small glyph in it, laid over the card's own button: the
+ * two are siblings, never nested, and the star is above the card in stacking order, so a
+ * press on it never opens the preview. The first lines of the card keep clear of it.
+ */
+.favorite-star {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  padding: 0;
-}
-.tasks-publication-card > .tasks-card-favorite .btn {
-  min-height: 40px;
-}
-.tasks-publication-card:has(> .tasks-card-favorite) > .tasks-result {
-  padding-bottom: 8px;
-}
-.tasks-publication-card:has(> .tasks-card-favorite) > .tasks-result > :last-child {
-  align-self: stretch;
-  display: flex;
+  top: 4px;
+  right: 30px;
+  z-index: 1;
+  width: var(--target);
+  height: var(--target);
+  display: inline-flex;
   align-items: center;
-  min-height: 40px;
-  padding-right: 140px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.favorite-star:hover {
+  background: var(--panel-soft);
+  color: var(--mark);
+}
+.favorite-star.is-marked {
+  color: var(--mark);
+}
+.tasks-publication-card--starred > .tasks-result > .tasks-eyebrow,
+.tasks-publication-card--starred > .tasks-result > strong {
+  padding-right: 46px;
 }
 .tasks-workspace .device-library {
   border-top: 0;
@@ -7215,13 +7448,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
   .tasks-results {
     gap: 8px;
   }
-  .tasks-publication-card:has(> .tasks-card-favorite) > .tasks-result {
+  .tasks-publication-card--starred > .tasks-result {
     padding-top: 9px;
-    padding-bottom: 6px;
+    padding-bottom: 8px;
     gap: 3px;
   }
-  .tasks-publication-card > .tasks-card-favorite {
-    bottom: 6px;
+  .favorite-star {
+    top: 0;
   }
   .tasks-result::after {
     top: 13px;

@@ -103,7 +103,7 @@ import { EMPTY_INK_SESSION, type InkSession } from '../ui/sceneInk';
 import { TaskPanel } from '../ui/TaskPanel';
 import { StepCaption, StepRemote, StepReview } from '../ui/PresentationSteps';
 import { ToolRail, presentationKeeps, toolOrderFor } from '../ui/ToolRail';
-import { Button, Formula, Popover, Segmented, Switch } from '../ui/atoms';
+import { Button, ExplainedTitle, Formula, Popover, Segmented, Switch } from '../ui/atoms';
 import { placeMenu, type MenuPlacement } from '../ui/menuPlacement';
 import {
   describeIssues,
@@ -5144,7 +5144,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
 
                     {withFigure ? (
                       <div className="display-settings__group">
-                        <span className="display-settings__title">{tr("Изображение фигуры")}</span>
+                        <ExplainedTitle title={tr("Изображение фигуры")}>{tr("Параллельные рёбра остаются параллельными, как на рисунке в учебнике.")}</ExplainedTitle>
                         <Switch
                           checked={state.projection === 'parallel'}
                           onChange={(value) =>
@@ -5152,12 +5152,11 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                           label={tr("Параллельная проекция")}
                           title={tr("Как в учебнике: параллельные прямые изображаются параллельными, середины отрезков — серединами. Выключено — перспектива, как видит глаз")}
                         />
-                        <p className="hint hint--tight">{tr("Параллельные рёбра остаются параллельными, как на рисунке в учебнике.")}</p>
                       </div>
                     ) : null}
 
                     <div className="display-settings__group">
-                      <span className="display-settings__title">{tr("Геометрия")}</span>
+                      <ExplainedTitle title={tr("Геометрия")}>{tr("Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.")}</ExplainedTitle>
                       <Switch
                         checked={state.flags.dashed}
                         onChange={(value) => dispatch({ type: 'set-flag', key: 'dashed', value })}
@@ -5179,7 +5178,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                         label={tr("Заливка поверхностей")}
                         title={tr("Заливать грани и круглые тела: залитая поверхность непрозрачна и принимает щелчок")}
                       />
-                      <p className="hint hint--tight">{tr("Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.")}</p>
                     </div>
 
                     {withFigure ? (
@@ -5203,13 +5201,12 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                         button to the lesson screen: «Следующий шаг» simply takes two presses
                         per step, and says which one comes next. */}
                     <div className="display-settings__group">
-                      <span className="display-settings__title">{tr("Решение")}</span>
+                      <ExplainedTitle title={tr("Решение")}>{tr("Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.")}</ExplainedTitle>
                       <Switch
                         checked={state.stepReveal === 'question'}
                         onChange={(value) => dispatch({ type: 'set-step-reveal', value: value ? 'question' : 'full' })}
                         label={tr("Шаг в два касания")}
                       />
-                      <p className="hint hint--tight">{tr("Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.")}</p>
                     </div>
 
                     {/* The theme is a preference of the device and the teacher, not of the lesson

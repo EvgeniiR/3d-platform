@@ -19,7 +19,7 @@ import {
   type FieldAccent,
   type StatementPart,
 } from '../tasks/statement';
-import { Button, Callout, Segmented } from './atoms';
+import { Button, Callout, Explanation, type ExplanationState, Segmented } from './atoms';
 import { ConfirmModal } from './Modals';
 
 export interface ReferenceOption {
@@ -867,6 +867,7 @@ function SceneStatementEditor({
       <div className="statement-editor__toolbar">
         <Button
           size="sm"
+          variant="ghost"
           ariaExpanded={pickerOpen}
           ariaControls={optionsId}
           onClick={() => {
@@ -994,6 +995,8 @@ function SceneStatementEditor({
 }
 
 export interface StatementEditorProps {
+  /** The "?" of the statement's heading in the panel: what each mode means is read from it. */
+  explanation: ExplanationState;
   state: AppState;
   faces: readonly { ids: readonly string[] }[];
   sceneHoverPointId: string | null;
@@ -1006,7 +1009,7 @@ export interface StatementEditorProps {
 }
 
 export function StatementEditor(props: StatementEditorProps): ReactNode {
-  const { state, dispatch } = props;
+  const { state, dispatch, explanation } = props;
   const [confirmFlatten, setConfirmFlatten] = useState(false);
   const changeMode = (mode: 'plain' | 'scene') => {
     if (mode === state.statement.mode) return;
@@ -1036,6 +1039,12 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
           { value: 'scene', label: tr("Связанное с фигурой") },
         ]}
       />
+      {/* What the chosen mode means is read from the "?" of the statement's heading. */}
+      <Explanation explanation={explanation}>
+        <p className="hint hint--tight">{state.statement.mode === 'plain'
+          ? tr("Этот текст не меняется вместе с фигурой и не используется для вычисления.")
+          : tr("Точки, линии, грани и параметры обновляются вместе с фигурой. Решение строится по блоку «Данные задачи».")}</p>
+      </Explanation>
       {state.statement.mode === 'plain' ? (
         <>
           <textarea
@@ -1045,11 +1054,9 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
             aria-label={tr("Обычный текст условия")}
             placeholder={tr("Введите условие задачи")}
           />
-          <p className="hint hint--tight">{tr("Этот текст не меняется вместе с фигурой и не используется для вычисления.")}</p>
         </>
       ) : (
         <>
-          <p className="hint hint--tight">{tr("Точки, линии, грани и параметры обновляются вместе с фигурой. Решение строится по блоку «Данные задачи».")}</p>
           <SceneStatementEditor {...props} />
         </>
       )}

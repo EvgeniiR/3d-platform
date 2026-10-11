@@ -165,8 +165,14 @@ export interface ObjectAction {
   active?: boolean;
   /** Cannot run right now; `hint` says why. */
   disabled?: boolean;
-  /** Explanation under the inspector button; a tooltip in the menu. */
+  /**
+   * Under the inspector button; a tooltip in the menu. On a disabled action it is the
+   * reason. On an enabled one it describes the action, and the inspector keeps it behind
+   * its "?" unless `hintIsStatus` says it reports a state the teacher must see.
+   */
   hint?: string;
+  /** The hint reports a state of the construction, not what the button does: always shown. */
+  hintIsStatus?: true;
   /** The action takes constructions away: its place is last, behind a separator. */
   danger?: boolean;
   /** The entry appears in the context menu too. */
@@ -1092,6 +1098,7 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
       hint: parts?.moved
         ? tr("Плоскость перенесена: построенные вершины и стороны остались на прежнем месте.")
         : tr("Фигура изменилась: часть построенных вершин больше не лежит на своих рёбрах."),
+      hintIsStatus: true,
       menu: true,
     });
   }

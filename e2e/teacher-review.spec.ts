@@ -74,6 +74,8 @@ for (const profile of [{ width: 1920, height: 1080, coarse: false }, { width: 12
     if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
     await page.getByRole('button', { name: 'Показать поля', exact: true }).click();
     const section = page.locator('[data-practice-target="task-data"]');
+    // The explanation of the block is read on request; opened, it spans the block.
+    await section.getByRole('button', { name: 'Пояснение: Данные задачи', exact: true }).click();
     const block = await section.boundingBox();
     const explanation = await section.locator('.task-data-hint').boundingBox();
     expect(explanation!.width).toBeGreaterThan(block!.width * 0.95);
@@ -81,8 +83,17 @@ for (const profile of [{ width: 1920, height: 1080, coarse: false }, { width: 12
     for (const control of await page.locator('.task-panel button, .task-panel select, .task-panel summary').all()) {
       if (!await control.isVisible()) continue;
       const bounds = await control.boundingBox();
-      expect(bounds!.height, await control.innerText()).toBeGreaterThanOrEqual(40);
-      expect(bounds!.width, await control.innerText()).toBeGreaterThanOrEqual(40);
+      // The small "?" of a heading is drawn at the icon size and takes its press zone from
+      // `.hit-target`: its zone, not its drawing, is what a finger meets.
+      const zone = await control.evaluate((element) => {
+        const after = getComputedStyle(element, '::after');
+        return element.classList.contains('hit-target') && after.content !== 'none'
+          ? { width: Number.parseFloat(after.width) || 0, height: Number.parseFloat(after.height) || 0 }
+          : { width: 0, height: 0 };
+      });
+      const label = await control.innerText() || (await control.getAttribute('aria-label')) || '';
+      expect(Math.max(bounds!.height, zone.height), label).toBeGreaterThanOrEqual(40);
+      expect(Math.max(bounds!.width, zone.width), label).toBeGreaterThanOrEqual(40);
     }
     await page.getByRole('button', { name: 'Скрыть поля', exact: true }).click();
     await page.getByLabel('Метод решения', { exact: true }).scrollIntoViewIfNeeded();

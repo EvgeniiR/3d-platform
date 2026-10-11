@@ -901,7 +901,7 @@ export async function addPointByCoords(page: Page, x: string, y: string, z: stri
 /** The length unit is chosen from a list: «без единицы», «масштаб a», «см» and so on. */
 export async function chooseScale(page: Page, label: string): Promise<void> {
   await openFigureRoute(page, 'overview');
-  await page.getByLabel('Единица длины').selectOption({ label });
+  await page.getByLabel('Единица длины', { exact: true }).selectOption({ label });
 }
 
 /**

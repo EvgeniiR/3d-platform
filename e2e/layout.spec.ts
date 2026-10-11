@@ -640,7 +640,8 @@ test('changing the mode does not shift the drawing', async ({ page }) => {
 });
 
 test("the column's scroll position survives collapsing", async ({ page }) => {
-  await open(page, 900, 1100);
+  // Short enough that the figure editor (its table of vertices) overflows the column.
+  await open(page, 900, 800);
   const tab = page.locator('.workspace__tabs').getByRole('button', { name: 'Построение' });
   await tab.click();
   await openFigureEditor(page);

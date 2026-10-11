@@ -2539,8 +2539,10 @@ Every section is one column: the rails above — destinations, then source and s
 filters — are single rows of fixed height, and the collection below them takes the whole
 remaining height and scrolls on its own. Cards are laid out as a grid, so a wide column
 carries a row of exercises rather than one; on a notebook screen the dialog's chrome and
-the cards are tightened so that four cards are in view, with the favorite mark on the
-card's last line rather than in a row of its own. Saved scenes explicitly separates saved scenes,
+the cards are tightened so that four cards are in view. The favorite mark on a card is a star
+in its top-right corner beside the chevron — a whole target with a small star in it, named
+after the problem and carrying `aria-pressed` — not a labelled button on every card; the
+preview pane keeps the labelled “Favorites” button. Saved scenes explicitly separates saved scenes,
 recovery, and device originals. Meaningful current work selects Saved scenes on entry; a
 clean first use selects the task book. File actions stay in the window footer, reachable
 from every section. Search and filters persist through subordinate dialogs as transient
@@ -4638,6 +4640,36 @@ them.
 
 The interface uses domain terms. Internal model distinctions must not be turned into a
 user-facing action unless a correct geometric operation stands behind it.
+
+Emphasis is a hierarchy, not a decoration. A button is one of three levels (`Button`'s
+`variant`): `primary`, a filled accent, for the one thing a region exists for; `default`, the
+outlined button, for ordinary actions; and `ghost`, borderless text in the primary text colour
+with a fill on hover and focus, for frequent but minor actions, navigation, “show more”,
+cancel and the entry to editing. A region — the top bar, a column, a modal, a popover or a
+menu — shows at most one primary at a time: “Save” in the top bar only while there is
+something to save, “Solve” before a task is solved and “Show answer” after it, the form's own
+submit in the add-object route, the leading action of an inspected object. A disabled primary
+keeps the primary's tint, so it still reads as “the main action, not yet available” rather
+than as a disabled ordinary button. An object's actions are drawn as a quiet list, like the
+context menu — full-width rows with a fill on hover, a divider between groups — and not as a
+column of outlined buttons.
+
+Inside a column a border belongs to inputs, outlined buttons and the column itself; sections
+are told apart by a heading, space and a one-pixel divider, so no bordered box nests inside
+another. The panel text has three styles: a section heading (`--fs-heading`, semibold),
+the body, and the secondary text. Capitalised micro captions remain only for column heads and
+for a label that is the only heading its group has.
+
+Explanations are read on request. Text that says what a control, an option or a mode does,
+or that explains a concept, sits behind a small “?” in the heading of its section
+(`ExplainToggle` and `Explanation`, or `Section`'s `explanation`): one per section, opened by
+a press, never by hover, and its state is local to the mounted section — not persisted, not
+in the document. What stays on screen: why something is disabled, refused or invalid; the
+guidance of an empty state; a status, a count, a value or a result; the only instruction of an
+active mode or capture; a warning about losing data or an irreversible effect; and the format
+of a number or an expression typed into a field. An object's action hints follow the same
+rule — the reason an action is unavailable is shown, what an action does opens with the
+inspector's “?”.
 
 The left column (“Construction”) uses progressive disclosure through one named route state:
 `overview | editor | catalog | add`, exposed as `data-figure-route` and never as a set of

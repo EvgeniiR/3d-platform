@@ -41,7 +41,7 @@ import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } fro
 import { dimensionalPlain, measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS, unitLabel, type LengthUnit } from '../i18n/locale';
 import { bodyColor, cssColor, PALETTE, SEGMENT_COLORS, segmentColor, type SegmentColor } from '../scene/palette';
-import { Button, Callout, Field, IconButton, Section, Segmented, Select, TextInput } from './atoms';
+import { Button, Callout, ExplainToggle, Explanation, Field, IconButton, Section, Segmented, Select, TextInput, useExplanation, type ExplanationState } from './atoms';
 import { ConfirmModal } from './Modals';
 import { selectionKey, type SceneObjectSelection, type SceneObjectSelections } from '../app/selection';
 import { defaultEdgeArrowEnd, edgeLine, lineHeading, lineLabel, lineNaming, lineNoun, type LineFacts } from '../app/segmentNames';
@@ -278,12 +278,15 @@ function ContextPanelHeader({
   backLabel,
   onBack,
   focusTitle = false,
+  help,
 }: {
   title: string;
   backLabel: string;
   onBack: () => void;
   /** The inspector took the whole place of the list — the focus has to move with it. */
   focusTitle?: boolean;
+  /** The "?" of the panel: what its actions do, read on request. Absent when nothing is explained. */
+  help?: ExplanationState;
 }): ReactNode {
   const heading = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -296,6 +299,7 @@ function ContextPanelHeader({
         <span>{backLabel}</span>
       </Button>
       <strong ref={heading} tabIndex={focusTitle ? -1 : undefined}>{title}</strong>
+      {help ? <ExplainToggle explanation={help} subject={title} /> : null}
     </header>
   );
 }
@@ -335,6 +339,15 @@ function FigureOverview({
     { label: tr("точки"), count: scene.points.filter((point) => point.role === 'aux').length },
   ].filter(({ count }) => count > 0);
   const constructed = counts.length > 0;
+  // The list's description is read on request. An empty board keeps its instruction on
+  // screen (it is the only place that says where an object's menu comes from), so there
+  // is nothing to explain yet.
+  const objectsHelp = useExplanation();
+  const objectsExplanation = authoringDisabled
+    ? tr("Откройте список, чтобы посмотреть определения объектов. Размеры раскрываются отдельной кнопкой.")
+    : constructed
+      ? tr("Выберите объект на чертеже или откройте список, чтобы посмотреть его размеры и оформление.")
+      : null;
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
   /*
    * The volume and the total surface of the figure itself — in the same place as its vertices
@@ -395,7 +408,7 @@ function FigureOverview({
             <h3 id="figure-overview-heading">{overviewTitle}</h3>
           </div>
           {!authoringDisabled ? (
-            <Button practiceTarget="figure-editor" size="sm" onClick={() => onRoute('editor')}>{tr("Изменить")}</Button>
+            <Button practiceTarget="figure-editor" size="sm" variant="ghost" onClick={() => onRoute('editor')}>{tr("Изменить")}</Button>
           ) : null}
         </div>
         <p className="overview-card__summary">
@@ -411,14 +424,17 @@ function FigureOverview({
 
       <section className="overview-card" aria-labelledby="objects-overview-heading">
         <div className="overview-card__head">
-          <div>
-            <span className="overview-card__eyebrow">{tr("Сцена")}</span>
+          {/* No eyebrow above the heading: the heading already names the scene. The "?"
+              holds what the list does; the empty-board instruction below stays on screen. */}
+          <div className="overview-card__title">
             <h3 id="objects-overview-heading">{tr("Объекты и построения")}</h3>
+            {objectsExplanation ? <ExplainToggle explanation={objectsHelp} subject={tr("Объекты и построения")} /> : null}
           </div>
           {!authoringDisabled ? (
-            <Button size="sm" variant="primary" onClick={() => onRoute('add')}>{tr("+ Добавить")}</Button>
+            <Button size="sm" onClick={() => onRoute('add')}>{tr("+ Добавить")}</Button>
           ) : null}
         </div>
+        {objectsExplanation ? <Explanation explanation={objectsHelp}><p className="hint">{objectsExplanation}</p></Explanation> : null}
         {constructed ? (
           <div className="object-counts">
             {counts.map(({ label, count }) => <span key={label}>{label}: {count}</span>)}
@@ -432,15 +448,12 @@ function FigureOverview({
           </Callout>
         ) : null}
         {/* The tools stand in the rail beside this column, so an empty board is told the
-            one thing the rail cannot show: where the menu of an object comes from. */}
-        <p className="hint">
-          {authoringDisabled
-            ? tr("Откройте список, чтобы посмотреть определения объектов. Размеры раскрываются отдельной кнопкой.")
-            : constructed
-            ? tr("Выберите объект на чертеже или откройте список, чтобы посмотреть его размеры и оформление.")
-            : tr("Пока ничего не построено. Выберите вершину, ребро или грань на чертеже — правая кнопка мыши, долгое нажатие пальцем или клавиша Menu покажут, что с ними можно построить.")}
-        </p>
-        <Button onClick={() => onRoute('catalog')}>{tr("Все объекты")}</Button>
+            one thing the rail cannot show: where the menu of an object comes from. Once
+            something is built the sentence only described the list, and moved behind "?". */}
+        {!constructed && !authoringDisabled ? (
+          <p className="hint">{tr("Пока ничего не построено. Выберите вершину, ребро или грань на чертеже — правая кнопка мыши, долгое нажатие пальцем или клавиша Menu покажут, что с ними можно построить.")}</p>
+        ) : null}
+        <Button variant="ghost" className="btn--row" onClick={() => onRoute('catalog')}>{tr("Все объекты")}</Button>
       </section>
 
       <LengthUnitRow scale={state.scale} readOnly={authoringDisabled} dispatch={dispatch} />
@@ -477,27 +490,37 @@ function LengthUnitRow({
   readOnly: boolean;
   dispatch: (action: Action) => void;
 }): ReactNode {
+  const explanation = useExplanation();
+  // What the chosen unit means for the numbers is a description, read on request; the unit
+  // itself (the select, or the statement in presentation) is always on screen.
+  const hint = scaleHint(scale);
   if (readOnly) {
     if (scale.kind === 'plain') return null;
     return (
       <div className="overview-unit">
-        <p className="overview-unit__statement">{tr("Единица длины: ")}{scaleSummary(scale)}</p>
-        {scale.kind === 'symbol' ? <ScaleHint scale={scale} /> : null}
+        <div className="overview-unit__row">
+          <p className="overview-unit__statement">{tr("Единица длины: ")}{scaleSummary(scale)}</p>
+          {scale.kind === 'symbol' && hint ? <ExplainToggle explanation={explanation} subject={tr("Единица длины")} /> : null}
+        </div>
+        {scale.kind === 'symbol' && hint ? <Explanation explanation={explanation}><p className="hint hint--tight">{hint}</p></Explanation> : null}
       </div>
     );
   }
   return (
     <div className="overview-unit">
-      <label className="overview-unit__row">
-        <span className="overview-unit__label">{tr("Единица длины")}</span>
-        <Select
-          value={scaleOptionValue(scale)}
-          onChange={(value) => dispatch({ type: 'set-scale', scale: scaleFromOption(value) })}
-          options={SCALE_OPTIONS}
-          ariaLabel={tr("Единица длины")}
-        />
-      </label>
-      <ScaleHint scale={scale} />
+      <div className="overview-unit__row">
+        <label className="overview-unit__label overview-unit__select">
+          <span>{tr("Единица длины")}</span>
+          <Select
+            value={scaleOptionValue(scale)}
+            onChange={(value) => dispatch({ type: 'set-scale', scale: scaleFromOption(value) })}
+            options={SCALE_OPTIONS}
+            ariaLabel={tr("Единица длины")}
+          />
+        </label>
+        {hint ? <ExplainToggle explanation={explanation} subject={tr("Единица длины")} /> : null}
+      </div>
+      {hint ? <Explanation explanation={explanation}><p className="hint hint--tight">{hint}</p></Explanation> : null}
     </div>
   );
 }
@@ -506,18 +529,16 @@ function LengthUnitRow({
  * What the chosen unit means for the numbers on the board. Without a unit there is nothing
  * to explain — Help («Размеры и единицы») says what each choice does.
  */
-function ScaleHint({ scale }: { scale: MeasureScale }): ReactNode {
+function scaleHint(scale: MeasureScale): ReactNode {
   if (scale.kind === 'symbol') {
-    return (
-      <p className="hint hint--tight">{tr("a &gt; 0. Все числа в размерах и координатах — коэффициенты при a: например, координата 2 означает 2a.")}</p>
-    );
+    return tr("a > 0. Все числа в размерах и координатах — коэффициенты при a: например, координата 2 означает 2a.");
   }
   if (scale.kind === 'unit') {
     return (
-      <p className="hint hint--tight">{tr("Размеры и координаты заданы в ")}{unitLabel(scale.unit)}{tr(". Ответ получит")}{' '}
+      <>{tr("Размеры и координаты заданы в ")}{unitLabel(scale.unit)}{tr(". Ответ получит")}{' '}
         {unitLabel(scale.unit)}{tr(", площадь — ")}{unitLabel(scale.unit)}{tr("², объём —")}{' '}
         {unitLabel(scale.unit)}³.
-      </p>
+      </>
     );
   }
   return null;
@@ -630,7 +651,13 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
 
       <Section
         title={roundTemplate ? tr("Параметры круглого тела") : tr("Многогранник")}
-        hint={tr("Выберите заготовку и задайте размеры — фигура перестроится сразу. Примеры записи: 5/2, sqrt(3), корень(3), 2*sqrt(3).")}
+        // What the section does and what the chosen template is stay behind the "?"; only
+        // the format of a number typed into the fields below is kept on screen.
+        explanation={[
+          tr("Выберите заготовку и задайте размеры — фигура перестроится сразу."),
+          template?.note,
+          <>{tr("Единица длины: «")}{scaleSummary(state.scale)}{tr("». Изменить её можно в обзоре «Построения».")}</>,
+        ]}
       >
         <Field label={tr("Заготовка")}>
           <Select
@@ -641,7 +668,6 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
             taught={taughtTemplate}
           />
         </Field>
-        {template ? <p className="hint hint--tight">{template.note}</p> : null}
 
         {template && template.params.length > 0 ? (
           <div className="params">
@@ -677,7 +703,9 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
           </div>
         ) : null}
 
-        <p className="hint hint--tight">{tr("Единица длины: «")}{scaleSummary(state.scale)}{tr("». Изменить её можно в обзоре «Построения».")}</p>
+        {template?.params.some((param) => param.kind !== 'choice')
+          ? <p className="hint hint--tight">{tr("Примеры записи: 5/2, sqrt(3), корень(3), 2*sqrt(3).")}</p>
+          : null}
 
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
         {state.figureEdited && scene.template ? <FigureEditedCallout dispatch={dispatch} /> : null}
@@ -688,9 +716,9 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
         actions={!roundTemplate || vertices.length > 0 ? (
           <Button size="sm" onClick={() => dispatch({ type: 'add-vertex' })}>{tr("+ вершина многогранника")}</Button>
         ) : null}
-        hint={roundTemplate
+        explanation={[roundTemplate
           ? tr("Эти вершины построят отдельный многогранник рядом с круглым телом и не изменят его. Обычную точку добавляйте через «+ Добавить».")
-          : tr("Координаты можно править прямо в таблице — фигура перестроится сразу.")}
+          : tr("Координаты можно править прямо в таблице — фигура перестроится сразу.")]}
       >
         {/* Round-body anchors belong to their bodies; this table starts a separate polyhedron. */}
         {vertices.length === 0 && roundTemplate ? (
@@ -1214,9 +1242,15 @@ function ObjectActionButtons({
   actions,
   armedActionId,
   groupSeveral = true,
+  help,
   onRun,
 }: {
   actions: readonly ObjectAction[];
+  /**
+   * The inspector's "?". An action's hint says either why the action is unavailable (always
+   * on screen) or what it does (shown only while this is open).
+   */
+  help?: ExplanationState;
   /** The action whose request is running: its button stays lit while it waits. */
   armedActionId?: string | null;
   /**
@@ -1230,7 +1264,7 @@ function ObjectActionButtons({
   const entry = (action: ObjectAction): ReactNode => (
     <span className="object-action-entry" key={action.id}>
       <Button
-        variant={action.danger ? 'danger' : action.primary ? 'primary' : 'default'}
+        variant={action.danger ? 'danger' : action.primary ? 'primary' : 'ghost'}
         active={action.active || action.id === armedActionId}
         disabled={action.disabled}
         /* The fixed introduction lights the construction it is teaching, and it names it
@@ -1241,7 +1275,7 @@ function ObjectActionButtons({
       >
         {action.label}
       </Button>
-      {action.hint ? <p className="hint hint--tight">{action.hint}</p> : null}
+      {action.hint && (isActionNote(action) || help?.open) ? <p className="hint hint--tight">{action.hint}</p> : null}
     </span>
   );
   // Consecutive entries of the same kind travel together, so the heading appears wherever
@@ -1254,7 +1288,7 @@ function ObjectActionButtons({
     else runs.push({ several, items: [action] });
   }
   return (
-    <>
+    <div className="action-list">
       {runs.map((run, index) => (run.several ? (
         <section className="action-group" data-action-group="several" key={`several-${index}`}>
           <h4 className="action-group__title">{SEVERAL_OBJECTS_HEADING}</h4>
@@ -1263,8 +1297,22 @@ function ObjectActionButtons({
       ) : (
         <Fragment key={`own-${index}`}>{run.items.map(entry)}</Fragment>
       )))}
-    </>
+    </div>
   );
+}
+
+/**
+ * A hint that is a status and stays on screen: the reason an action is unavailable, or a
+ * state of the construction the teacher has to see. Every other hint describes what the
+ * action does and waits behind the inspector's "?".
+ */
+function isActionNote(action: ObjectAction): boolean {
+  return Boolean(action.disabled || action.hintIsStatus);
+}
+
+/** Whether any action of the list has a description for the inspector's "?" to reveal. */
+function hasActionExplanation(actions: readonly ObjectAction[]): boolean {
+  return actions.some((action) => action.hint && !isActionNote(action));
 }
 
 /**
@@ -1283,6 +1331,7 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
 }): ReactNode {
   const { state, selections, backLabel, onBack, dispatch } = props;
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
+  const help = useExplanation();
   const actions = multiObjectActions(
     { state, faces: props.faces, projectionBase: props.projectionBase },
     selections,
@@ -1323,6 +1372,7 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
         backLabel={backLabel}
         onBack={onBack}
         focusTitle
+        help={hasActionExplanation(actions) ? help : undefined}
       />
       <div className="object-inspector__body">
         <ol className="several-inspector__objects" aria-label={tr("Выбранные объекты")}>
@@ -1336,6 +1386,7 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
                  the button that opened it stays lit here as well. */
               armedActionId={props.collectingActionId}
               groupSeveral={false}
+              help={help}
               onRun={run}
             />
           )
@@ -1364,6 +1415,7 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
 }): ReactNode {
   const { state, selection, backLabel, onBack, resolved } = props;
   const { scene } = state;
+  const help = useExplanation();
   const positionOf = (id: string) => resolved.byId.get(id)?.position ?? null;
   const title = describeSelection(scene, props.faces, selection) ?? tr("Объект");
   let description: string | null = null;
@@ -1444,7 +1496,7 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
     ).filter((action) => action.effect.kind === 'turn')
     : [];
   return <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind} data-read-only="true">
-    <ContextPanelHeader title={title} backLabel={backLabel} onBack={onBack} focusTitle />
+    <ContextPanelHeader title={title} backLabel={backLabel} onBack={onBack} focusTitle help={hasActionExplanation(turns) ? help : undefined} />
     <div className="object-inspector__body">
       {description ? <p className="definition-card">{description}</p> : null}
       {exploration}
@@ -1452,6 +1504,7 @@ function ReadOnlyObjectInspector(props: FigurePanelProps & {
         ? (
           <ObjectActionButtons
             actions={turns}
+            help={help}
             onRun={(action) => {
               if (action.effect.kind === 'turn') props.onTurnToFace?.(action.effect.face);
             }}
@@ -1478,6 +1531,9 @@ function ObjectInspector(props: FigurePanelProps & {
   const { state, selection, backLabel, onBack, onSelect, dispatch } = props;
   const scene = state.scene;
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
+  // One "?" for the whole inspector, in its header: what the object's actions do, and the
+  // sentence about the object itself, are read on request instead of under every button.
+  const help = useExplanation();
 
   /**
    * A deletion that takes someone else's work with it asks first and names the loss. The
@@ -1516,9 +1572,21 @@ function ObjectInspector(props: FigurePanelProps & {
     <ObjectActionButtons
       actions={actions.filter((action) => Boolean(action.danger) === danger)}
       armedActionId={props.collectingActionId}
+      help={help}
       onRun={run}
     />
   );
+  // What is true of the object itself and says nothing about a refusal or a value: it has
+  // no place of its own on the panel, so it opens with the "?".
+  const hostBody = selection.kind === 'body' ? scene.bodies.find((candidate) => candidate.id === selection.id) : undefined;
+  const objectNote: string | null = selection.kind === 'face'
+    ? tr("Выбранная грань подсвечена на всех видимых чертежах.")
+    : hostBody && hostBody.kind !== 'sphere' && !(axialSectionOf(scene, hostBody.id) && transverseSectionOf(scene, hostBody.id))
+      // The sentence explains the two presses of the list, so it goes when they do: once
+      // both cuts are built the list offers to remove them instead.
+      ? tr("Осевое и поперечное сечения становятся объектами чертежа: осевое — многоугольником, поперечное — кругом. У объекта есть площадь, цвет и своё построение: «Построить вершины и стороны» у многоугольника, «Построить центр» у круга.")
+      : null;
+  const helpShown = objectNote !== null || hasActionExplanation(actions);
 
   const nameOf = (id: string) => pointName(scene, id);
   const positionOf = (id: string) => props.resolved.byId.get(id)?.position ?? null;
@@ -1535,8 +1603,11 @@ function ObjectInspector(props: FigurePanelProps & {
           onClose={() => setConfirm(null)}
         />
       ) : null}
-      <ContextPanelHeader title={heading} backLabel={backLabel} onBack={onBack} focusTitle />
-      <div className="object-inspector__body">{body}</div>
+      <ContextPanelHeader title={heading} backLabel={backLabel} onBack={onBack} focusTitle help={helpShown ? help : undefined} />
+      <div className="object-inspector__body">
+        {helpShown ? <Explanation explanation={help}>{objectNote ? <p className="hint">{objectNote}</p> : null}</Explanation> : null}
+        {body}
+      </div>
     </div>
   );
 
@@ -1659,7 +1730,6 @@ function ObjectInspector(props: FigurePanelProps & {
     return shell(title, (
       <>
         <MeasureReveal measurements={faceMeasures(face.positions, state.scale)} />
-        <p className="hint">{tr("Выбранная грань подсвечена на всех видимых чертежах.")}</p>
         {actionButtons(false)}
         {/* The fill is the face's styling, like the colour of an edge: the face itself still comes
             from the hull (D-030). «Обычный» (Normal) removes the fill and restores the general
@@ -1793,17 +1863,6 @@ function ObjectInspector(props: FigurePanelProps & {
       {resolvedBody?.error ? <Callout kind="error">{resolvedBody.error}</Callout> : null}
       <MeasureReveal measurements={resolvedBody?.geometry ? bodyMeasures(resolvedBody.geometry, state.scale) : []} />
       {actionButtons(false)}
-      {/*
-        * The sentence explains the two presses above it, so it goes when they do.
-        *
-        * Once both cuts are built, the list offers «Убрать осевое сечение» and «Убрать
-        * поперечное сечение» instead, and a paragraph describing what the presses would
-        * produce is no longer an instruction — it is a fact about objects the teacher can
-        * now select and read for themselves.
-        */}
-      {body.kind !== 'sphere' && !(axialSectionOf(scene, body.id) && transverseSectionOf(scene, body.id)) ? (
-        <p className="hint hint--tight">{tr("Осевое и поперечное сечения становятся объектами чертежа: осевое — многоугольником, поперечное — кругом. У объекта есть площадь, цвет и своё построение: «Построить вершины и стороны» у многоугольника, «Построить центр» у круга.")}</p>
-      ) : null}
       <ObjectStyleEditor
         current={body.color ?? 'default'}
         label={bodyWord(body.kind)}
@@ -2460,6 +2519,7 @@ function CircleForm({
       ) : null}
       <Button
         size="sm"
+        variant="primary"
         disabled={!chosen}
         onClick={() => {
           if (!chosen) return;
@@ -2610,18 +2670,24 @@ function SectionForm({
         ? plan.reason
         : null;
   const modeHint = SECTION_MODES.find((option) => option.value === mode)?.hint;
+  // What the chosen way of naming a plane means is read on request, beside the choice itself.
+  const modeHelp = useExplanation();
 
   return (
     <div className="derived-form">
-      <Field label={tr("Как задана плоскость")}>
+      <div className="field">
+        <div className="field__head">
+          <span className="field__label">{tr("Как задана плоскость")}</span>
+          <ExplainToggle explanation={modeHelp} subject={tr("Как задана плоскость")} />
+        </div>
         <Select
           value={mode}
           onChange={(next) => { setMode(next); setValues({}); }}
           options={SECTION_MODES.map((option) => ({ value: option.value, label: option.label }))}
           ariaLabel={tr("Как задана плоскость")}
         />
-      </Field>
-      <p className="hint hint--tight">{modeHint}</p>
+        <Explanation explanation={modeHelp}><p className="hint hint--tight">{modeHint}</p></Explanation>
+      </div>
       {bodies.length > 0 ? (
         <Field label={tr("Что сечём")}>
           <Select
@@ -2655,6 +2721,7 @@ function SectionForm({
       <div className="derived-form__submit">
         {reason ? <p className="hint hint--tight" data-testid="section-refusal">{reason}</p> : null}
         <Button
+          variant="primary"
           disabled={!plan?.ok || already}
           onClick={() => {
             if (!plan?.ok) return;
@@ -2862,7 +2929,7 @@ function BodyForm({
                   : tr("Выберите грань, окружность которой задаёт радиус.")}
         </p>
       ) : null}
-      <Button size="sm" disabled={!filled || !distinct || !radiusReady} onClick={add}>{tr("Построить тело")}</Button>
+      <Button size="sm" variant="primary" disabled={!filled || !distinct || !radiusReady} onClick={add}>{tr("Построить тело")}</Button>
     </div>
   );
 }
@@ -3265,7 +3332,7 @@ function DerivedPointForm({
         </p>
       ) : null}
 
-      <Button size="sm" onClick={add} disabled={!canAdd}>{tr("Добавить точку")}</Button>
+      <Button size="sm" variant="primary" onClick={add} disabled={!canAdd}>{tr("Добавить точку")}</Button>
     </div>
   );
 }

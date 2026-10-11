@@ -248,7 +248,7 @@ test('a task marked before signing in is offered to the account and then leads i
   await dialog.getByRole('button', { name: 'Задачи учителей', exact: true }).click();
   const shared = dialog.locator('.tasks-publication-card').filter({ hasText: 'Сечение куба для урока' });
   await expect(shared).toBeVisible();
-  await shared.getByRole('button', { name: 'Избранное', exact: true }).click();
+  await shared.getByRole('button', { name: /^Добавить в избранное: / }).click();
   await expect(shared.locator('.tasks-result')).toHaveClass(/is-favorite/);
   await dialog.getByRole('button', { name: 'Только избранные', exact: true }).click();
   await expect(dialog.getByText('Отмеченные задачи учителей хранятся в аккаунте.')).toBeVisible();

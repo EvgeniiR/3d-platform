@@ -49,7 +49,7 @@ export function ClassVariantAddForm({ lengths, unit, submit, onCancel }: {
       {refusal ? <Callout kind="error" live="assertive">{refusal}</Callout> : null}
       <div className="class-variants__add-actions">
         <Button variant="primary" type="submit">{tr("Проверить и добавить")}</Button>
-        <Button onClick={onCancel}>{tr("Отмена")}</Button>
+        <Button variant="ghost" onClick={onCancel}>{tr("Отмена")}</Button>
       </div>
     </form>
   );

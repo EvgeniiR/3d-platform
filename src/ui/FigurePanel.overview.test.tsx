@@ -89,6 +89,16 @@ function counters(host: HTMLElement): string[] {
   return [...host.querySelectorAll('.object-counts span')].map((node) => (node.textContent ?? '').trim());
 }
 
+/** Presses the "?" of the length unit and returns the row's text with its explanation open. */
+async function unitTextWithExplanation(host: HTMLElement): Promise<string> {
+  const toggle = host.querySelector<HTMLButtonElement>('.overview-unit .explain-toggle');
+  expect(toggle, 'the unit has a "?" for its explanation').not.toBeNull();
+  expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+  await act(async () => toggle!.click());
+  expect(toggle!.getAttribute('aria-expanded')).toBe('true');
+  return host.querySelector('.overview-unit')?.textContent ?? '';
+}
+
 function unitSelect(host: HTMLElement): HTMLSelectElement | null {
   return host.querySelector<HTMLSelectElement>('select[aria-label="Единица длины"]');
 }
@@ -143,11 +153,18 @@ describe('“Construction” overview on a clean board', () => {
     expect(dispatched).toContainEqual({ type: 'set-scale', scale: unitScale('cm') });
   });
 
-  it('explains a chosen unit and the scale a under the row', async () => {
+  it('explains a chosen unit and the scale a on request, from the row\'s "?"', async () => {
     const cm = await renderOverview(withScale(unitScale('cm')));
-    expect(cm.querySelector('.overview-unit')?.textContent).toContain('Ответ получит см');
+    // Closed by default: the explanation is read on request, the unit itself is not.
+    expect(cm.querySelector('.overview-unit')?.textContent).not.toContain('Ответ получит см');
+    expect(await unitTextWithExplanation(cm)).toContain('Ответ получит см');
     const symbol = await renderOverview(withScale(SYMBOL_SCALE));
-    expect(symbol.querySelector('.overview-unit')?.textContent).toContain('коэффициенты при a');
+    expect(await unitTextWithExplanation(symbol)).toContain('коэффициенты при a');
+  });
+
+  it('has no "?" for a document without a unit: there is nothing to explain', async () => {
+    const overview = await renderOverview(createInitialState());
+    expect(overview.querySelector('.overview-unit .explain-toggle')).toBeNull();
   });
 });
 
@@ -161,6 +178,24 @@ describe('“Construction” overview counters', () => {
     expect(counters(await renderOverview(withSegment))).toEqual(['отрезки: 1', 'точки: 1']);
     // Something is built, so the empty-board hint gives way to the ordinary one.
     expect((await renderOverview(withSegment)).textContent).not.toContain('Пока ничего не построено');
+  });
+
+  it('keeps the description of the list behind a "?" once something is built, and the empty-board instruction on screen', async () => {
+    const empty = await renderOverview(createInitialState());
+    // The empty board's instruction is the only place that says where an object's menu comes
+    // from, so it is never folded; there is nothing yet to explain behind a "?".
+    expect(empty.querySelector('#objects-overview-heading')?.parentElement?.querySelector('.explain-toggle')).toBeNull();
+
+    const [a, b] = vertexIds(createInitialState());
+    const built = await renderOverview(reducer(createInitialState(), { type: 'add-derived-point', def: { kind: 'midpoint', a, b } }));
+    const description = 'Выберите объект на чертеже или откройте список';
+    expect(built.textContent).not.toContain(description);
+    const toggle = built.querySelector<HTMLButtonElement>('#objects-overview-heading + .explain-toggle');
+    expect(toggle).not.toBeNull();
+    expect(toggle!.getAttribute('aria-label')).toBe('Пояснение: Объекты и построения');
+    await act(async () => toggle!.click());
+    expect(built.textContent).toContain(description);
+    expect(document.getElementById(toggle!.getAttribute('aria-controls')!)?.textContent).toContain(description);
   });
 });
 
@@ -201,10 +236,9 @@ describe('“Construction” overview in presentation', () => {
     expect(cm.querySelector('.overview-unit')?.textContent).toBe('Единица длины: см');
 
     const symbol = await renderOverview(withScale(SYMBOL_SCALE), { authoringDisabled: true });
-    const statement = symbol.querySelector('.overview-unit')?.textContent ?? '';
-    expect(statement).toContain('Единица длины: масштаб a');
-    // What the numbers on the board mean is news to the class too.
-    expect(statement).toContain('коэффициенты при a');
+    expect(symbol.querySelector('.overview-unit')?.textContent).toContain('Единица длины: масштаб a');
+    // What the numbers on the board mean is news to the class too: one press away.
+    expect(await unitTextWithExplanation(symbol)).toContain('коэффициенты при a');
 
     const plain = await renderOverview(withScale(PLAIN_SCALE), { authoringDisabled: true });
     expect(plain.querySelector('.overview-unit')).toBeNull();

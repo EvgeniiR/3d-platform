@@ -101,6 +101,9 @@ test('round-solid vertices start a separate polyhedron explicitly', async ({ pag
 
   await page.getByRole('button', { name: 'Начать отдельный многогранник' }).click();
   await expect(page.locator('.coords tbody tr')).toHaveCount(1);
+  // What the table does is read on request, from the "?" of its heading.
+  await expect(page.getByText(/Эти вершины построят отдельный многогранник/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Пояснение: Вершины отдельного многогранника', exact: true }).click();
   await expect(page.getByText(/Эти вершины построят отдельный многогранник/)).toBeVisible();
   await expect(page.getByRole('button', { name: '+ вершина многогранника' })).toBeVisible();
 

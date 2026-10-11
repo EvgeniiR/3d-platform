@@ -408,7 +408,7 @@ test('a view from a vertex gives a hexagon with three hidden edges', async ({ pa
 
 test('a positive scale a applies to coordinates and dimension labels', async ({ page }) => {
   await openFigureRoute(page, 'overview');
-  const scale = page.getByLabel('Единица длины');
+  const scale = page.getByLabel('Единица длины', { exact: true });
   await expect(scale).toHaveValue('plain');
   await chooseScale(page, 'масштаб a');
   await expect(scale).toHaveValue('symbol');
@@ -434,7 +434,7 @@ test('a positive scale a applies to coordinates and dimension labels', async ({ 
   await expect(incoming).toHaveCount(0);
   await waitForScene(page);
   await openFigureRoute(page, 'overview');
-  await expect(page.getByLabel('Единица длины')).toHaveValue('symbol');
+  await expect(page.getByLabel('Единица длины', { exact: true })).toHaveValue('symbol');
 });
 
 test('the unit of length labels the dimensions on the drawing', async ({ page }) => {

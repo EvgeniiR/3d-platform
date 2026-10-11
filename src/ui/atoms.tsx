@@ -28,6 +28,8 @@ interface ButtonProps {
   onClick?: () => void;
   variant?: 'primary' | 'default' | 'ghost' | 'danger';
   size?: 'md' | 'sm';
+  /** A layout hook for the surrounding component (a row of a list, a link-like row). */
+  className?: string;
   disabled?: boolean;
   title?: string;
   active?: boolean;
@@ -52,6 +54,7 @@ export function Button({
   onClick,
   variant = 'default',
   size = 'md',
+  className,
   disabled,
   title,
   active,
@@ -68,7 +71,7 @@ export function Button({
       ref={buttonRef}
       data-practice-target={practiceTarget}
       type={type}
-      className={`btn hit-target btn--${variant} btn--${size}${active ? ' is-active' : ''}`}
+      className={`btn hit-target btn--${variant} btn--${size}${active ? ' is-active' : ''}${className ? ` ${className}` : ''}`}
       onClick={onClick}
       disabled={disabled}
       title={title}
@@ -108,22 +111,106 @@ export function IconButton({
   );
 }
 
+/**
+ * The open/closed state of one section's explanation, shared by its "?" toggle and the text
+ * it reveals. The state is local to the mounted section on purpose: it is a reading aid, not
+ * lesson preparation, so it is neither persisted nor part of the document (D-016).
+ */
+export interface ExplanationState {
+  open: boolean;
+  id: string;
+  toggle: () => void;
+}
+
+export function useExplanation(): ExplanationState {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return { open, id, toggle: () => setOpen((current) => !current) };
+}
+
+/**
+ * The small "?" in a section heading. What a control does is explained here, on request,
+ * instead of in a grey paragraph under every control. A press — mouse or finger — opens it and
+ * nothing depends on hovering, because the same page is used on an interactive whiteboard.
+ * The button is a whole `--target` square with a small `--icon-visual` circle drawn in it
+ * (see `.explain-toggle`), so its real box, not only a transparent extension, is touchable.
+ */
+export function ExplainToggle({ explanation, subject }: {
+  explanation: ExplanationState;
+  /** The name of the section the explanation belongs to, for the screen reader. */
+  subject: string;
+}): ReactNode {
+  const label = tr("Пояснение: {{0}}", [subject]);
+  return (
+    <button
+      type="button"
+      className="explain-toggle"
+      aria-expanded={explanation.open}
+      aria-controls={explanation.id}
+      aria-label={label}
+      title={label}
+      onClick={explanation.toggle}
+    >
+      <span aria-hidden="true">?</span>
+    </button>
+  );
+}
+
+/**
+ * The text a "?" reveals. The wrapper stays in the markup, empty and hidden, so that
+ * `aria-controls` always resolves; its content exists only while it is open.
+ */
+export function Explanation({ explanation, children }: {
+  explanation: Pick<ExplanationState, 'open' | 'id'>;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <div id={explanation.id} className="explanation" hidden={!explanation.open}>
+      {explanation.open ? children : null}
+    </div>
+  );
+}
+
+/**
+ * A capitalised group caption of the display settings with a "?" beside it and, under it,
+ * what the group's switches do. The caption is the only heading such a group has, so it keeps
+ * its micro style; the explanation text is the ordinary secondary one.
+ */
+export function ExplainedTitle({ title, children }: { title: string; children: ReactNode }): ReactNode {
+  const explanation = useExplanation();
+  return (
+    <>
+      <span className="display-settings__heading">
+        <span className="display-settings__title">{title}</span>
+        <ExplainToggle explanation={explanation} subject={title} />
+      </span>
+      <Explanation explanation={explanation}><p className="hint hint--tight">{children}</p></Explanation>
+    </>
+  );
+}
+
 export function Section({
   title,
   children,
   hint,
+  explanation: explained,
   actions,
   collapsible = false,
   defaultOpen = true,
 }: {
   title: string;
   children: ReactNode;
+  /** Text that must stay on screen: a status, a refusal, the only instruction of a mode. */
   hint?: string;
+  /** What the section's controls do: kept behind a "?" in the heading, one paragraph each. */
+  explanation?: readonly ReactNode[];
   actions?: ReactNode;
   collapsible?: boolean;
   defaultOpen?: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(defaultOpen);
+  const explanation = useExplanation();
+  const paragraphs = (explained ?? []).filter((paragraph) => paragraph !== null && paragraph !== false && paragraph !== '');
   // A section in which content has appeared expands by itself: otherwise a point placed by a
   // click in the scene left no trace in the panel. We do not collapse it behind the user —
   // closed means closed.
@@ -147,10 +234,16 @@ export function Section({
         ) : (
           <h3 id={headingId} className="section__title">{title}</h3>
         )}
+        {paragraphs.length > 0 && isOpen ? <ExplainToggle explanation={explanation} subject={title} /> : null}
         {actions ? <span className="section__actions">{actions}</span> : null}
       </header>
       {isOpen ? (
         <div className="section__body">
+          {paragraphs.length > 0 ? (
+            <Explanation explanation={explanation}>
+              {paragraphs.map((paragraph, index) => <p className="hint" key={index}>{paragraph}</p>)}
+            </Explanation>
+          ) : null}
           {hint ? <p className="hint">{hint}</p> : null}
           {children}
         </div>

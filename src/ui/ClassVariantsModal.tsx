@@ -489,6 +489,11 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     </Callout>;
   })();
 
+  // One primary in the dialog at a time: the form's own submit while it is open, then the
+  // search for a changed task while the stored set is stale, and otherwise the print.
+  const printIsMain = !stale && !adding;
+  const searchIsMain = !adding;
+
   return (
     <Modal title={tr("Варианты задачи")} onClose={onClose} wide className="class-variants">
       <div className="class-variants__options">
@@ -595,8 +600,8 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
               {tr("Добавить свой вариант")}
             </Button>
           ) : null}
-          {stale ? <Button variant="primary" disabled={busy !== null || again !== null} onClick={searchAgain}>{tr("Подобрать варианты для изменённой задачи")}</Button> : null}
-          {lastEdit && stored === lastEdit.result ? <Button onClick={undoLast}>{tr("Отменить последнее изменение набора")}</Button> : null}
+          {stale ? <Button variant={searchIsMain ? 'primary' : 'default'} disabled={busy !== null || again !== null} onClick={searchAgain}>{tr("Подобрать варианты для изменённой задачи")}</Button> : null}
+          {lastEdit && stored === lastEdit.result ? <Button variant="ghost" onClick={undoLast}>{tr("Отменить последнее изменение набора")}</Button> : null}
           {busy ? <span className="class-variants__busy" aria-live="polite">{tr("Подбираем…")}</span> : null}
         </div>
       ) : null}
@@ -638,8 +643,8 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
                       {loose ? <span className="class-variant__chip class-variant__chip--loose">{looseAnswerText(entry.variant)}</span> : null}
                     </span>
                     <span className="class-variant__actions">
-                      <Button disabled={busy !== null} ariaLabel={tr("Заменить вариант {{0}}", [number])} onClick={() => replaceVariant(index)}>{tr("Заменить")}</Button>
-                      <Button disabled={busy !== null} ariaLabel={tr("Убрать вариант {{0}}", [number])} onClick={() => removeVariant(index)}>{tr("Убрать")}</Button>
+                      <Button size="sm" variant="ghost" disabled={busy !== null} ariaLabel={tr("Заменить вариант {{0}}", [number])} onClick={() => replaceVariant(index)}>{tr("Заменить")}</Button>
+                      <Button size="sm" variant="ghost" disabled={busy !== null} ariaLabel={tr("Убрать вариант {{0}}", [number])} onClick={() => removeVariant(index)}>{tr("Убрать")}</Button>
                     </span>
                   </div>
                   <div className="class-sheets class-variant__paper"><ClassCard entry={sheet} withFigure={settings.drawing} nameLine={settings.nameLine} /></div>
@@ -663,8 +668,8 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
         {printable && settings.print !== 'answers'
           ? <p className="class-variants__sum">{tr("На печать: карточек — {{0}}, листов A4 — {{1}}.", [plan.length, pages])}</p>
           : null}
-        <Button variant="primary" disabled={!printable} onClick={printNow}>{tr("Печать")}</Button>
-        <Button onClick={onClose}>{tr("Закрыть")}</Button>
+        <Button variant={printIsMain ? 'primary' : 'default'} disabled={!printable} onClick={printNow}>{tr("Печать")}</Button>
+        <Button variant="ghost" onClick={onClose}>{tr("Закрыть")}</Button>
       </div>
 
       {printable

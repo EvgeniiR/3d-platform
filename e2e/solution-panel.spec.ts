@@ -67,6 +67,9 @@ test('a solved task shows its method as one line, and “Change” opens the cho
   await expect(change(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(select).toBeVisible();
   const description = 'Координаты точек, направляющие векторы и нормали плоскостей.';
+  // The chosen method's description is read on request, from the "?" beside the label.
+  await expect(page.locator('.task-panel').getByText(description, { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Пояснение: Метод решения', exact: true }).click();
   await expect(page.locator('.task-panel').getByText(description, { exact: true })).toHaveCount(1);
   await expect(page.locator('.solution-method__options li')).toHaveCount(4);
   // The list markers are gone.
@@ -102,6 +105,7 @@ test('the reason a method is unavailable is said once, and the comparison points
   await expect(chosen).not.toContainText(text);
   // The chosen method's description is not repeated in the comparison either.
   const description = 'Планиметрия: теоремы Пифагора, косинусов и Герона, подобие, перпендикуляры и параллельное проектирование.';
+  await page.getByRole('button', { name: 'Пояснение: Метод решения', exact: true }).click();
   await expect(page.locator('.task-panel').getByText(description, { exact: true })).toHaveCount(1);
 });
 

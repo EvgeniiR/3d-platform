@@ -64,6 +64,9 @@ test('the route list sits inside the method disclosure, names the default and is
   expect(labels.length).toBeGreaterThanOrEqual(2);
   expect(labels[0]).toMatch(/ — по умолчанию$/);
   expect(labels.slice(1).some((label) => label.endsWith('по умолчанию'))).toBe(false);
+  // What a route changes is read on request, from the "?" beside the method.
+  await expect(page.locator('.method-body')).not.toContainText('Ответ тот же; меняются вспомогательные построения.');
+  await page.locator('.method-body').getByRole('button', { name: 'Пояснение: Метод решения', exact: true }).click();
   await expect(page.locator('.method-body')).toContainText('Ответ тот же; меняются вспомогательные построения.');
   // The comparison of methods does not list routes.
   await expect(page.locator('.solution-method__options')).not.toContainText('проектированием');

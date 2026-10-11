@@ -98,15 +98,18 @@ export function Topbar(props: TopbarProps) {
     action();
   };
   const saveButton = <Button variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>{tr("Сохранить")}</Button>;
-  const newButton = <Button onClick={run(props.onNew)} title={tr("Оставить заготовку, убрать построенное и очистить условие")}>{tr("Новая задача")}</Button>;
-  const library = <Button onClick={run(props.onLibrary)}><Icon kind="library" />{tr("Библиотека")}</Button>;
-  const share = <Button onClick={run(props.onShare)}>{tr("Поделиться")}</Button>;
+  // One emphasis per region: Save is the top bar's only primary (and only while there is
+  // something to save); navigation and history are quiet ghost buttons, and the show mode
+  // is the one outlined, ordinary button.
+  const newButton = <Button variant="ghost" onClick={run(props.onNew)} title={tr("Оставить заготовку, убрать построенное и очистить условие")}>{tr("Новая задача")}</Button>;
+  const library = <Button variant="ghost" onClick={run(props.onLibrary)}><Icon kind="library" />{tr("Библиотека")}</Button>;
+  const share = <Button variant="ghost" onClick={run(props.onShare)}>{tr("Поделиться")}</Button>;
   const presentation = <Button onClick={run(props.onPresentation)}><Icon kind="presentation" />{tr("Режим показа")}</Button>;
   const history = <div className="topbar__history" role="group" aria-label={tr("История изменений")}>
-    <Button onClick={run(props.onUndo)} disabled={!props.canUndo} title={tr("Отменить последнее изменение (Ctrl+Z)")}><Icon kind="undo" />{tr("Отменить")}</Button>
-    <Button onClick={run(props.onRedo)} disabled={!props.canRedo} title={tr("Вернуть отменённое (Ctrl+Shift+Z)")}><Icon kind="redo" />{tr("Вернуть", [], undefined, 'history.redo')}</Button>
+    <Button variant="ghost" onClick={run(props.onUndo)} disabled={!props.canUndo} title={tr("Отменить последнее изменение (Ctrl+Z)")}><Icon kind="undo" />{tr("Отменить")}</Button>
+    <Button variant="ghost" onClick={run(props.onRedo)} disabled={!props.canRedo} title={tr("Вернуть отменённое (Ctrl+Shift+Z)")}><Icon kind="redo" />{tr("Вернуть", [], undefined, 'history.redo')}</Button>
   </div>;
-  const services = <><Button buttonRef={helpTrigger} onClick={run(props.onHelp)}>{tr("Справка")}</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} />
+  const services = <><Button variant="ghost" buttonRef={helpTrigger} onClick={run(props.onHelp)}>{tr("Справка")}</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} />
     <select className="text-input language-select" aria-label={tr('Язык')} value={appLocale()}
       disabled={props.languageEnabled === false}
       title={props.languageEnabled === false

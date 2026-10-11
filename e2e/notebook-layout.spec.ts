@@ -32,7 +32,7 @@ test('“Appearance” opens whole: every setting is in view and nothing scrolls
   expect(theme.height).toBeGreaterThanOrEqual(40);
 });
 
-test('the taskbook shows at least three cards whole, each with a 40 px “Favorites”', async ({ page }) => {
+test('the taskbook shows at least three cards whole, each with a 40 px favorites star', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
@@ -47,7 +47,7 @@ test('the taskbook shows at least three cards whole, each with a 40 px “Favori
   }));
   const whole = cards.filter((card) => card.top >= frame.y - 1 && card.bottom <= frame.y + frame.height + 1);
   expect(whole.length).toBeGreaterThanOrEqual(3);
-  for (const mark of await library.getByRole('button', { name: 'Избранное' }).all()) {
+  for (const mark of await library.getByRole('button', { name: /^(Добавить в избранное|Убрать из избранного): / }).all()) {
     if (!(await mark.isVisible())) continue;
     expect((await mark.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   }

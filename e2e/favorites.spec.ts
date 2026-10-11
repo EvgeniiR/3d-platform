@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForScene } from './helpers';
 
@@ -20,6 +20,11 @@ function card(page: Page, title: string) {
   return tasks(page).locator('.tasks-publication-card').filter({ hasText: title });
 }
 const titles = (page: Page) => cards(page).locator('.library-item__title').allInnerTexts();
+/**
+ * The mark of a card: a star in its corner, named after the problem. Its name changes with
+ * its state, so it is found by the part that does not.
+ */
+const star = (host: Locator) => host.getByRole('button', { name: /^(Добавить в избранное|Убрать из избранного): / });
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -32,7 +37,7 @@ test('marked exercises lead the taskbook, keep their mark through a reload, and 
   const order = await titles(page);
   const [first, second] = [order[3], order[7]];
   for (const title of [first, second]) {
-    await card(page, title).getByRole('button', { name: 'Избранное', exact: true }).click();
+    await star(card(page, title)).click();
   }
   // The list does not reorder under the hand that is marking it: the star answers now,
   // the order answers the next opening.
@@ -49,7 +54,9 @@ test('marked exercises lead the taskbook, keep their mark through a reload, and 
   await waitForScene(page);
   await openTaskbook(page);
   expect((await titles(page)).slice(0, 2)).toEqual([second, first]);
-  await card(page, second).getByRole('button', { name: 'Избранное', exact: true }).click();
+  await expect(star(card(page, second))).toHaveAttribute('aria-pressed', 'true');
+  await star(card(page, second)).click();
+  await expect(star(card(page, second))).toHaveAttribute('aria-pressed', 'false');
   await expect(card(page, second).locator('.tasks-result')).not.toHaveClass(/is-favorite/);
   await closeTaskbook(page);
   await openTaskbook(page);
@@ -68,10 +75,10 @@ test('the filter shows only marked exercises, obeys the other filters and teache
 
   await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption('cube');
   const cube = (await titles(page))[0];
-  await card(page, cube).getByRole('button', { name: 'Избранное', exact: true }).click();
+  await star(card(page, cube)).click();
   await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption('round');
   const round = (await titles(page))[0];
-  await card(page, round).getByRole('button', { name: 'Избранное', exact: true }).click();
+  await star(card(page, round)).click();
 
   // A mark leads the list the teacher asked for; it does not smuggle other figures into it.
   await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption('cube');
@@ -91,8 +98,12 @@ test('the mark is reachable from the task description and from a narrow board', 
   await page.setViewportSize({ width: 390, height: 844 });
   const dialog = await openTaskbook(page);
   const title = (await titles(page))[0];
-  const mark = card(page, title).getByRole('button', { name: 'Избранное', exact: true });
+  const mark = star(card(page, title));
+  // A star drawn small inside a whole target: the button itself is the 40 px zone.
   expect((await mark.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+  expect((await mark.boundingBox())?.width).toBeGreaterThanOrEqual(40);
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await expect(mark).toHaveAccessibleName(`Добавить в избранное: ${title}`);
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
 
   await cards(page).first().click();

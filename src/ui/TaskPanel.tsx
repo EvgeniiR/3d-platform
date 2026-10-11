@@ -20,7 +20,7 @@ import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/
 import { generatedStatementWarning, statementParts } from '../tasks/statement';
 import { classVariantsEligibility } from '../tasks/classVariants';
 import { stepProgress } from './stepProgress';
-import { Button, Callout, Chip, Field, Formula, Section, Select, Switch } from './atoms';
+import { Button, Callout, Chip, ExplainToggle, Explanation, Field, Formula, Section, Select, Switch, useExplanation } from './atoms';
 import { ConfirmModal } from './Modals';
 import { useClassVariantsTask } from './useClassVariantsTask';
 import { StatementEditor, StatementView } from './StatementEditor';
@@ -145,6 +145,9 @@ export function TaskPanel({
    */
   const classVariantsTask = useClassVariantsTask(state);
   const classVariantsOffered = useMemo(() => !readOnly && classVariantsEligibility(classVariantsTask).ok, [readOnly, classVariantsTask]);
+  // What each block of the setup does is read on request, from a "?" in its heading.
+  const statementHelp = useExplanation();
+  const dataHelp = useExplanation();
 
   useEffect(() => {
     if (solution) setEditing(false);
@@ -241,8 +244,8 @@ export function TaskPanel({
       <Section
         title={tr("Задача")}
         actions={classVariantsOffered || (!readOnly && state.solved && !editing) ? <>
-          {classVariantsOffered && onOpenClassVariants ? <Button size="sm" onClick={onOpenClassVariants}>{tr("Варианты задачи")}</Button> : null}
-          {!readOnly && state.solved && !editing ? <Button size="sm" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
+          {classVariantsOffered && onOpenClassVariants ? <Button size="sm" variant="ghost" onClick={onOpenClassVariants}>{tr("Варианты задачи")}</Button> : null}
+          {!readOnly && state.solved && !editing ? <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{tr("Изменить")}</Button> : null}
         </> : null}
       >
         {readOnly || (state.solved && !editing) ? (
@@ -274,8 +277,14 @@ export function TaskPanel({
             </label>
 
             <div className="task-subsection">
-              <h3>{tr("Условие")}</h3>
+              <div className="task-subsection__head">
+                <div className="task-subsection__title">
+                  <h3>{tr("Условие")}</h3>
+                  <ExplainToggle explanation={statementHelp} subject={tr("Условие")} />
+                </div>
+              </div>
               <StatementEditor
+                explanation={statementHelp}
                 state={state}
                 faces={faces}
                 sceneHoverPointId={sceneHoverPointId}
@@ -293,7 +302,10 @@ export function TaskPanel({
 
             <div className="task-subsection" data-practice-target="task-data">
               <div className="task-subsection__head">
-                <h3>{tr("Данные задачи")}</h3>
+                <div className="task-subsection__title">
+                  <h3>{tr("Данные задачи")}</h3>
+                  <ExplainToggle explanation={dataHelp} subject={tr("Данные задачи")} />
+                </div>
                 <div className="task-subsection__actions">
                   {/*
                     «Очистить данные» clears every field at once, so it belongs to the rows
@@ -308,6 +320,7 @@ export function TaskPanel({
                   {dataFoldable ? (
                     <Button
                       size="sm"
+                      variant="ghost"
                       ariaExpanded={dataOpen}
                       ariaControls="task-data-slots"
                       onClick={() => setDataOpen(!dataOpen)}
@@ -317,11 +330,13 @@ export function TaskPanel({
                   ) : null}
                 </div>
               </div>
-              <p className="hint hint--tight task-data-hint">
-                {dataShown
-                  ? tr("Поля здесь и в условии связаны. Нажмите поле, затем укажите объект на чертеже.")
-                  : tr("Все поля есть в условии. Нажмите нужное поле в тексте, затем укажите объект на чертеже.")}
-              </p>
+              <Explanation explanation={dataHelp}>
+                <p className="hint hint--tight task-data-hint">
+                  {dataShown
+                    ? tr("Поля здесь и в условии связаны. Нажмите поле, затем укажите объект на чертеже.")
+                    : tr("Все поля есть в условии. Нажмите нужное поле в тексте, затем укажите объект на чертеже.")}
+                </p>
+              </Explanation>
               <div className="slots" id="task-data-slots" hidden={!dataShown}>
                 {spec.slots.map((field) => {
                   const named = statementNamesTaskField(state, field.key);
@@ -544,7 +559,7 @@ export function TaskPanel({
 
       {state.solutionStale ? <Callout kind="info" live="polite">{tr("Задача изменилась — решите заново.")}</Callout> : null}
       {outcome && !outcome.ok && !methodBlocked && !followedRefusal ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
-      {solution || followedRefusal ? <SolutionView state={state} solution={solution} refusal={followedRefusal} onLookAlong={onLookAlong} onFlatten={onFlatten} dispatch={dispatch} /> : null}
+      {solution || followedRefusal ? <SolutionView state={state} solution={solution} refusal={followedRefusal} solveIsMain={!readOnly && editing} onLookAlong={onLookAlong} onFlatten={onFlatten} dispatch={dispatch} /> : null}
     </div>
   );
 }
@@ -601,6 +616,9 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
   onRoute: (route: RouteCode | null) => void;
 }): ReactNode {
   const [opened, setOpened] = useState(false);
+  // What the chosen method (and the choice of a route) means is read on request, from the
+  // "?" beside the label; the name of the method is always on screen.
+  const help = useExplanation();
   const bodyId = useId();
   const openerRef = useRef<HTMLButtonElement>(null);
   const selected = options.find((option) => option.method === method);
@@ -611,9 +629,12 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
   if (formulaOnly) {
     const formula = options.find((option) => option.method === 'coordinate');
     return <div className="solution-method" data-practice-target="solution-method">
-      <span className="field__label">{tr("Метод решения")}</span>
+      <div className="field__head">
+        <span className="field__label">{tr("Метод решения")}</span>
+        {formula?.description ? <ExplainToggle explanation={help} subject={tr("Метод решения")} /> : null}
+      </div>
       <p className="solution-method__name">{formula?.label}</p>
-      <p className="hint hint--tight">{formula?.description}</p>
+      <Explanation explanation={help}><p className="hint hint--tight">{formula?.description}</p></Explanation>
       {reason ? <Callout kind="info" live="polite">
         <p className="solution-method__reason">{reason}</p>
         {method !== 'coordinate' && formula?.available
@@ -626,16 +647,22 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
     openerRef.current?.focus({ preventScroll: true });
   };
   const picker = <>
-    <label className="field">
-      <span className="field__label">{tr("Метод решения")}</span>
+    <div className="field">
+      <div className="field__head">
+        <span className="field__label">{tr("Метод решения")}</span>
+        {selected?.description ? <ExplainToggle explanation={help} subject={tr("Метод решения")} /> : null}
+      </div>
       <select className="select select--wide" aria-label={tr("Метод решения")} value={method}
         onChange={(event) => onChange(event.target.value as SolutionMethod)}>
         {options.map((option) => <option key={option.method} value={option.method}>
           {option.label}{ready && !option.available ? tr(" — недоступен") : ''}
         </option>)}
       </select>
-    </label>
-    <p className="hint hint--tight">{selected?.description}</p>
+    </div>
+    <Explanation explanation={help}>
+      <p className="hint hint--tight">{selected?.description}</p>
+      {routes && routes.length >= 2 ? <p className="hint hint--tight">{tr("Ответ тот же; меняются вспомогательные построения.")}</p> : null}
+    </Explanation>
   </>;
   /*
    * The route list is not capped. A task of the book has up to seven routes, but they come best
@@ -661,7 +688,6 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
             </option>)}
           </select>
         </label>
-        <p className="hint hint--tight">{tr("Ответ тот же; меняются вспомогательные построения.")}</p>
       </> : null}
       {routeFallback ? <p className="hint hint--tight route-choice__fallback">{tr("Выбранный ход не подходит к этим данным — показан ход по умолчанию.")}</p> : null}
     </div>
@@ -710,7 +736,7 @@ function MethodChooser({ method, options, ready, formulaOnly, reason, summary, o
           <strong>{selected?.label}</strong>
           {currentRoute ? <span className="method-line__route"> · {currentRoute}</span> : null}
         </span>
-        <Button buttonRef={openerRef} ariaExpanded={opened} ariaControls={bodyId} onClick={() => setOpened(!opened)}>{tr("Сменить ")}{opened ? '▴' : '▾'}
+        <Button variant="ghost" buttonRef={openerRef} ariaExpanded={opened} ariaControls={bodyId} onClick={() => setOpened(!opened)}>{tr("Сменить ")}{opened ? '▴' : '▾'}
         </Button>
       </div>
       {refusal}
@@ -757,11 +783,14 @@ function SolutionView({
   state,
   solution,
   refusal,
+  solveIsMain,
   onLookAlong,
   onFlatten,
   dispatch,
 }: {
   state: AppState;
+  /** The task is being edited again: “Решить” above is the column's one primary action. */
+  solveIsMain: boolean;
   /** Null only while the answer is followed and the solver refuses the current position. */
   solution: Solution | null;
   refusal: string | null;
@@ -852,9 +881,12 @@ function SolutionView({
         )}
         {/* Revealing the answer in front of the class is an explicit primary action with a large
             button, not a switch before the calculation or a link next to the answer itself. Over
-            a refusal there is no answer to hide or show. */}
+            a refusal there is no answer to hide or show. A column has one primary at a time:
+            while the answer is hidden that is this button; once it is shown, hiding it is an
+            ordinary action and the next step takes over; and while the task is being edited
+            again, «Решить» above is the main action. */}
         {refusal === null ? (
-          <Button variant="primary" practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
+          <Button variant={state.hideAnswer && !solveIsMain ? 'primary' : 'default'} practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
             {state.hideAnswer ? tr("Показать ответ") : tr("Скрыть ответ")}
           </Button>
         ) : null}
@@ -957,7 +989,7 @@ function SolutionView({
           */}
           <div className="steps-controls" data-practice-target="solution-next" ref={controlsRef}>
             {!allOpen ? (
-              <Button size="sm" practiceTarget="solution-step" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
+              <Button size="sm" variant={!state.hideAnswer && !solveIsMain ? 'primary' : 'default'} practiceTarget="solution-step" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
                 {nextLabel}
               </Button>
             ) : (
