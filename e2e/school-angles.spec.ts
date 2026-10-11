@@ -1,6 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {test,expect} from './fixtures';
-import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork, expectOpenedTask } from './helpers';
+import { chooseMethod, nextFrames, useCoarsePointer, waitForScene, waitForStoredWork, expectOpenedTask, expectMethod, openWalkthrough, walkthroughEntry, stepRows } from './helpers';
 
 const evidence='walkthrough/2026-09-13-school-kernel3';
 for(const profile of ['desktop','touch-board'] as const){
@@ -26,14 +26,14 @@ for(const profile of ['desktop','touch-board'] as const){
       // it is on the board.
       await expectOpenedTask(page, title);
       await chooseMethod(page, 'synthetic');
-      await page.getByRole('button',{name:'Решить',exact:true}).click();
+      await openWalkthrough(page);
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
       // The step that answers the angle, by either route: where the figure itself gives a
       // right angle at another vertex of the triangle, the cosine rule over three sides is
       // written as the ratio of two of them instead.
-      const angleStep=page.locator('.step').filter({has:page.locator('.step__title',{hasText:/Теорема косинусов|Косинус угла в прямоугольном треугольнике/})}).last();
-      await angleStep.click();
-      await expect(angleStep).toHaveAttribute('aria-pressed','true');
+      const angleStep=stepRows(page, /Теорема косинусов|Косинус угла в прямоугольном треугольнике/).last();
+      await angleStep.locator('button.step').click();
+      await expect(angleStep.locator('button.step')).toHaveAttribute('aria-pressed','true');
       await expect.poll(()=>angleStep.locator('.formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
       await expect(angleStep.locator('.katex-error')).toHaveCount(0);
       await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -54,10 +54,10 @@ for(const profile of ['desktop','touch-board'] as const){
       await waitForStoredWork(page);await page.reload();
       await page.waitForSelector('.viewport canvas');
       await expect.poll(()=>page.locator('.viewport-labels .scene-label__name').count()).toBeGreaterThanOrEqual(label==='obtuse-dihedral'?6:8);
-      await expect(page.getByLabel('Метод решения',{exact:true})).toHaveValue('synthetic');
+      await expectMethod(page, 'synthetic');
       await expect(page.locator('.answer__value')).toHaveCount(0);
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
-      await expect(page.getByRole('button',{name:'Решить',exact:true})).toBeEnabled();
+      await expect(walkthroughEntry(page)).toBeEnabled();
       expect(errors).toEqual([]);
     });
   });

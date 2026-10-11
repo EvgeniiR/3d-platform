@@ -109,7 +109,7 @@ export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
       className={`panel-resize${dragging ? ' panel-resize--dragging' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label={tr("Ширина панели «Задача и решение»")}
+      aria-label={tr("Ширина панели «Задача»")}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}

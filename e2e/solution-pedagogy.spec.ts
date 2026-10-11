@@ -1,10 +1,26 @@
 import type { Locator, Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
-import { nextFrames, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, nextFrames, useCoarsePointer, waitForScene, waitForStoredWork, walkthroughEntry, stepsText } from './helpers';
 
 async function press(target: Locator, touch: boolean): Promise<void> {
   if (touch) await target.tap(); else await target.click();
+}
+
+/**
+ * The formulas that run past their block, over every step in turn: only the step in focus is
+ * written out on the card, so each row is pressed and its formulas are measured.
+ */
+async function overflowOfEveryStep(page: Page, touch: boolean): Promise<(string | null | undefined)[]> {
+  const rows = page.locator('.walkthrough .steps > li > button.step');
+  const overflow: (string | null | undefined)[] = [];
+  for (let at = 0; at < await rows.count(); at += 1) {
+    await press(rows.nth(at), touch);
+    overflow.push(...await page.locator('.walkthrough__lines .formula--block').evaluateAll(nodes => nodes
+      .filter(node => node.scrollWidth > node.clientWidth + 1)
+      .map(node => node.querySelector('annotation')?.textContent)));
+  }
+  return overflow;
 }
 
 async function openTask(page: Page, title: string, touch: boolean): Promise<void> {
@@ -21,11 +37,11 @@ async function openTask(page: Page, title: string, touch: boolean): Promise<void
   }
   await press(task, touch);
   await press(library.getByRole('button', { name: 'Открыть задачу', exact: true }), touch);
-  const confirm = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
+  const confirm = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   await expect.poll(async () => await confirm.isVisible() || !(await library.isVisible())).toBe(true);
-  if (await confirm.isVisible()) await press(confirm.getByRole('button', { name: 'Открыть сцену', exact: true }), touch);
+  if (await confirm.isVisible()) await press(confirm.getByRole('button', { name: 'Открыть задачу', exact: true }), touch);
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', title);
-  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true });
+  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
   if (await drawer.isVisible() && await drawer.getAttribute('aria-expanded') !== 'true') await press(drawer, touch);
   await page.waitForSelector('.viewport canvas');
 }
@@ -55,29 +71,24 @@ for (const profile of [
       ['octahedron', 'Октаэдр: объём двух пирамид', 'synthetic', 'Длина высоты пирамиды'],
     ]) {
       await openTask(page, title, profile.touch);
-      const compare = page.getByText('Сравнить методы', { exact: true });
-      if (await compare.isVisible()) {
-        await press(compare, profile.touch);
-        await press(page.locator('.solution-method__options').getByRole('button', {
-          name: method === 'synthetic' ? 'Геометрический' : 'Координатно-векторный', exact: true,
-        }), profile.touch);
-      } else expect(method).toBe('coordinate');
-      await press(page.getByRole('button', { name: 'Решить', exact: true }), profile.touch);
+      // A task answered by body formulas alone has no choice to open; every other one has the line.
+      if (await page.getByRole('button', { name: /^Сменить/ }).isVisible()) await chooseMethod(page, method);
+      else expect(method).toBe('coordinate');
+      await press(walkthroughEntry(page), profile.touch);
       await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
       await expect(page.locator('.step').first()).toBeVisible();
       await page.evaluate(async () => { await document.fonts.ready; });
       await expect(page.locator('.katex-error')).toHaveCount(0);
-      const overflow = await page.locator('.step .formula--block').evaluateAll(nodes => nodes
-        .filter(node => node.scrollWidth > node.clientWidth + 1)
-        .map(node => node.querySelector('annotation')?.textContent));
-      expect(overflow, title).toEqual([]);
-      if (id === 'midpoint') await expect(page.locator('.steps')).toContainText('середин');
-      if (id === 'section-coordinates') await expect(page.locator('.steps')).toContainText('ребр');
+      expect(await overflowOfEveryStep(page, profile.touch), title).toEqual([]);
+      // Only the focused step writes its text out, so the whole solution is read step by step.
+      const written = await stepsText(page);
+      if (id === 'midpoint') expect(written).toContain('середин');
+      if (id === 'section-coordinates') expect(written).toContain('ребр');
       if (id === 'prism-section') {
-        await expect(page.locator('.steps')).not.toContainText('Коллинеарные лучи A₁E и A₁E');
-        await expect(page.locator('.steps')).not.toContainText('поэтому сечение — параллелограмм');
+        expect(written).not.toContain('Коллинеарные лучи A₁E и A₁E');
+        expect(written).not.toContain('поэтому сечение — параллелограмм');
       }
-      if (id === 'octahedron') await expect(page.locator('.steps')).toContainText('пирамид');
+      if (id === 'octahedron') expect(written).toContain('пирамид');
       await press(page.locator('.step').filter({ has: page.locator('.step__title', { hasText: checkpoint }) }).first(), profile.touch);
       await nextFrames(page);
       if (id === 'octahedron') await expect(page.locator('.scene-label--origin')).toBeHidden();
@@ -89,17 +100,15 @@ for (const profile of [
     await page.waitForSelector('.viewport canvas');
     await expect(page.locator('.viewport-labels .scene-label__name')).toHaveCount(6);
     await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Октаэдр: объём двух пирамид');
-    await press(page.getByRole('button', { name: 'Решить', exact: true }), profile.touch);
+    await press(walkthroughEntry(page), profile.touch);
     await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
     await press(page.locator('.step').filter({ hasText: 'Длина высоты пирамиды' }), profile.touch);
 
-    await press(page.getByRole('button', { name: 'Режим показа', exact: true }), profile.touch);
-    await press(page.getByRole('button', { name: 'Разбор', exact: true }), profile.touch);
-    await expect(page.getByTestId('razbor')).toBeVisible();
+    await expect(page.getByTestId('walkthrough')).toBeVisible();
     await expect(page.locator('.scene-label--origin')).toBeHidden();
     await nextFrames(page);
     await page.screenshot({ path: testInfo.outputPath('review.png') });
-    await press(page.getByRole('button', { name: 'Завершить показ', exact: true }), profile.touch);
+    await press(page.getByRole('button', { name: 'Вернуться к задаче', exact: true }), profile.touch);
     await writeFile(testInfo.outputPath('page-diagnostics.json'), JSON.stringify({ consoleMessages, pageErrors }, null, 2));
     expect(pageErrors).toEqual([]);
   });
@@ -124,28 +133,21 @@ for (const profile of [
       ['sphere-coordinates', 'Шар: сечение на широте 30°', 'coordinate', 'Точка M'],
     ]) {
       await openTask(page, title, profile.touch);
-      const compare = page.getByText('Сравнить методы', { exact: true });
-      if (await compare.isVisible()) {
-        await press(compare, profile.touch);
-        await press(page.locator('.solution-method__options').getByRole('button', {
-          name: method === 'synthetic' ? 'Геометрический' : 'Координатно-векторный', exact: true,
-        }), profile.touch);
-      } else expect(method).toBe('coordinate');
-      await press(page.getByRole('button', { name: 'Решить', exact: true }), profile.touch);
+      // A task answered by body formulas alone has no choice to open; every other one has the line.
+      if (await page.getByRole('button', { name: /^Сменить/ }).isVisible()) await chooseMethod(page, method);
+      else expect(method).toBe('coordinate');
+      await press(walkthroughEntry(page), profile.touch);
       await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
       await page.evaluate(async () => { await document.fonts.ready; });
       await expect(page.locator('.katex-error')).toHaveCount(0);
-      const overflow = await page.locator('.step .formula--block').evaluateAll(nodes => nodes
-        .filter(node => node.scrollWidth > node.clientWidth + 1)
-        .map(node => node.querySelector('annotation')?.textContent));
-      expect(overflow, title).toEqual([]);
+      expect(await overflowOfEveryStep(page, profile.touch), title).toEqual([]);
       const chosen = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: checkpoint }) }).first();
       await press(chosen, profile.touch);
       if (id === 'projection-definition') {
         const headings = await page.locator('.step__title').allTextContents();
         expect(headings.findIndex(text => text.includes(checkpoint))).toBeLessThan(headings.findIndex(text => text.includes('Песочные часы')));
       }
-      if (id === 'section-side-pairs') await expect(chosen.locator('.formula--block')).toHaveCount(4);
+      if (id === 'section-side-pairs') await expect(page.locator('.walkthrough__lines .formula--block')).toHaveCount(4);
       await nextFrames(page);
       await page.screenshot({ path: testInfo.outputPath(`${id}.png`) });
     }
@@ -153,15 +155,13 @@ for (const profile of [
     await page.reload();
     await page.waitForSelector('.viewport canvas');
     await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Шар: сечение на широте 30°');
-    await press(page.getByRole('button', { name: 'Решить', exact: true }), profile.touch);
+    await press(walkthroughEntry(page), profile.touch);
     await press(page.getByRole('button', { name: 'Показать все шаги', exact: true }), profile.touch);
     await press(page.locator('.step').filter({ has: page.locator('.step__title', { hasText: 'Точка M' }) }).first(), profile.touch);
-    await press(page.getByRole('button', { name: 'Режим показа', exact: true }), profile.touch);
-    await press(page.getByRole('button', { name: 'Разбор', exact: true }), profile.touch);
-    await expect(page.getByTestId('razbor')).toBeVisible();
+    await expect(page.getByTestId('walkthrough')).toBeVisible();
     await nextFrames(page);
     await page.screenshot({ path: testInfo.outputPath('round-review.png') });
-    await press(page.getByRole('button', { name: 'Завершить показ', exact: true }), profile.touch);
+    await press(page.getByRole('button', { name: 'Вернуться к задаче', exact: true }), profile.touch);
     await writeFile(testInfo.outputPath('page-diagnostics.json'), JSON.stringify({ consoleMessages, pageErrors }, null, 2));
     expect(pageErrors).toEqual([]);
   });

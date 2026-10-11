@@ -1,15 +1,5 @@
 import { expect, test } from './fixtures';
-import {
-  canvas,
-  clickScene,
-  findPointSpot,
-  openFigureEditor,
-  SPOT,
-  waitForSavedDraft,
-  waitForScene,
-  waitForStoredWork,
-  openTaskFields
-} from './helpers';
+import { canvas, clickScene, findPointSpot, openFigureEditor, SPOT, waitForSavedDraft, waitForScene, waitForStoredWork, openTaskFields, methodLine, openMethodChoice, openWalkthrough, walkthroughCard, walkthroughEntry, exitWalkthrough } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -113,13 +103,12 @@ test('changing the mode and the edited task type is confirmed and cancelled', as
 
   await page.getByLabel('Что найти').selectOption({ label: 'Расстояние от точки до плоскости' });
   await expect(page.getByRole('dialog', { name: 'Изменить тип задачи?' })).toBeVisible();
-  await page.getByRole('button', { name: 'Создать новый шаблон' }).click();
+  await page.getByRole('button', { name: 'Заменить условие и данные' }).click();
   await expect(page.getByLabel('Что найти')).toHaveValue('distance-point-plane');
   await expect(page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first()).toBeVisible();
 
-  await expect(page.getByLabel('Метод решения', { exact: true })).toBeVisible();
-  await page.getByText('Сравнить методы', { exact: true }).click();
-  await expect(page.locator('.solution-method__options')).toContainText('Метод объёмов');
+  await expect(methodLine(page)).toBeVisible();
+  await expect(await openMethodChoice(page)).toContainText('Метод объёмов');
 });
 
 test('an object can be inserted by picking it directly on the figure', async ({ page }) => {
@@ -133,7 +122,7 @@ test('an object can be inserted by picking it directly on the figure', async ({ 
   await expect(page.locator('.statement-token--face')).toBeVisible();
 });
 
-test('the solution starts closed and becomes stale after the data change', async ({ page }) => {
+test('the solution starts closed and leaves with the walkthrough when the data change', async ({ page }) => {
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
@@ -141,10 +130,10 @@ test('the solution starts closed and becomes stale after the data change', async
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
 
-  await expect(page.getByText('скрыт', { exact: true })).toBeVisible();
-  await expect(page.getByText(/шаг 0 из/)).toBeVisible();
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await expect(walkthroughCard(page).locator('.walkthrough__counter')).toHaveText(/^Шагов: \d+$/);
   await expect(page.locator('.step')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать первый шаг' }).click();
   await expect(page.locator('.step')).toHaveCount(1);
@@ -154,9 +143,9 @@ test('the solution starts closed and becomes stale after the data change', async
   await page.keyboard.press('Space');
   await expect(firstStep).toHaveAttribute('aria-pressed', 'true');
 
-  await page.locator('.column--right').getByRole('button', { name: 'Изменить' }).click();
+  await exitWalkthrough(page);
   await page.locator('.task-panel').getByRole('button', { name: /Убрать точку .* из поля/ }).first().click();
-  await expect(page.getByText('Задача изменилась — решите заново.')).toBeVisible();
+  await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.solution__question')).toHaveCount(0);
 });
 
@@ -331,7 +320,7 @@ test('task data stays folded while the statement names every field', async ({ pa
   await expect(data).toContainText('Все поля есть в условии.');
   await expect(page.locator('.slot').first()).toBeHidden();
   // The main action of the product is visible without scrolling the right column.
-  await expect(page.getByRole('button', { name: 'Решить' })).toBeInViewport({ ratio: 1 });
+  await expect(walkthroughEntry(page)).toBeInViewport({ ratio: 1 });
   // “Clear the data” acts on rows that are not on screen, so it arrives with them.
   await expect(data.getByRole('button', { name: 'Очистить данные' })).toHaveCount(0);
 

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from './fixtures';
-import { nextFrames, useCoarsePointer, waitForScene } from './helpers';
+import { nextFrames, useCoarsePointer, viewMenuButton, waitForScene } from './helpers';
 
 const evidence = 'walkthrough/2026-09-13-school-methods-ui/popover-keyboard';
 for (const profile of [
@@ -16,10 +16,11 @@ for (const profile of [
     const actualProfile = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, coarse: matchMedia('(pointer: coarse)').matches, noHover: matchMedia('(hover: none)').matches, touchPoints: navigator.maxTouchPoints, dpr: devicePixelRatio }));
     expect(actualProfile.coarse).toBe(profile.touch); expect(actualProfile.noHover).toBe(profile.touch);
     expect(actualProfile.touchPoints > 0).toBe(profile.touch);
-    if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-    await expect(page.locator('.column--right')).toBeVisible();
+    // The «Вид» button is in the drawing's header, which an open compact drawer covers: the
+    // route is checked with the drawers closed and the wide shell's column on view.
+    if (profile.width > 1400) await expect(page.locator('.column--right')).toBeVisible();
     await nextFrames(page);
-    const trigger = page.locator('.center-status .popover__button');
+    const trigger = viewMenuButton(page);
     const menu = page.locator('.popover__panel');
     // Capture the browser's own successor before opening the portal. Exiting must
     // continue at that same control, regardless of columns or compact drawers.
@@ -27,7 +28,7 @@ for (const profile of [
     const nativeSuccessor = await page.locator(':focus').elementHandle();
     expect(nativeSuccessor).not.toBeNull();
     await trigger.focus(); await page.keyboard.press('Enter');
-    const first = menu.getByRole('button', { name: 'По умолчанию', exact: true });
+    const first = menu.getByRole('button', { name: 'изометрия', exact: true });
     await expect(first).toBeFocused();
     expect(await menu.getAttribute('aria-labelledby')).toBe(await trigger.getAttribute('id'));
     mkdirSync(evidence, { recursive: true });
@@ -53,7 +54,9 @@ for (const profile of [
     await expect(menu).toBeHidden();
     expect(await page.evaluate((node) => node === document.activeElement, nativeSuccessor)).toBe(true);
     expect(sequence).not.toContain('Координаты'); expect(sequence).not.toContain('Длины и площади');
-    expect(sequence).toContain('Сетка');
+    expect(sequence).toContain('Названия вершин');
+    // The rarely changed switches wait behind «Другие настройки»: its button is in the route, they are not.
+    expect(sequence.some((item) => item.includes('Другие настройки'))).toBe(true); expect(sequence).not.toContain('Сетка');
     // Pointer/touch opening does not redirect focus to a setting; controls still
     // apply and outside activation dismisses the disclosure.
     await trigger.focus();
@@ -65,12 +68,13 @@ for (const profile of [
     await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
     if (profile.touch) await trigger.tap(); else await trigger.click();
     await page.keyboard.press('Tab'); await expect(first).toBeFocused();
-    if (profile.touch) await page.locator('.center-status__text').tap(); else await page.locator('.center-status__text').click();
+    // The list hangs below the header, so the header's own corner is the outside place on every profile.
+    if (profile.touch) await page.locator('.center-tabs').tap({ position: { x: 3, y: 3 } }); else await page.locator('.center-tabs').click({ position: { x: 3, y: 3 } });
     await expect(menu).toBeHidden();
     await trigger.focus(); await page.keyboard.press('Space'); await expect(first).toBeFocused();
     await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
     await nextFrames(page);
     await page.screenshot({ path: `${evidence}/${profile.name}-returned.png` });
-    writeFileSync(`${evidence}/${profile.name}.json`, JSON.stringify({ actualProfile, sequence, firstEntry: 'По умолчанию', shiftTabReturn: true, escapeReturn: true, nativeForwardExit: true, pointerAction: true, outsideDismissal: true }, null, 2));
+    writeFileSync(`${evidence}/${profile.name}.json`, JSON.stringify({ actualProfile, sequence, firstEntry: 'изометрия', shiftTabReturn: true, escapeReturn: true, nativeForwardExit: true, pointerAction: true, outsideDismissal: true }, null, 2));
   });
 });

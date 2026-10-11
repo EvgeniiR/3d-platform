@@ -7,14 +7,14 @@
  * board in front of them has: the figure, the constructions that exist, and the document's
  * length unit as one quiet row. The tools belong to the rail beside the column, and an
  * empty board is told how to open an object's menu instead of being shown a second copy
- * of those tools. In presentation nothing that could never be used is drawn at all.
+ * of those tools.
  */
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
-import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
+import { SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { resolveBodies } from '../model/bodies';
 import { resolveCircles } from '../model/circles';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
@@ -23,6 +23,7 @@ import { resolveSections } from '../model/sections';
 import type { MeasureScale } from '../math/dimension';
 import { FigurePanel } from './FigurePanel';
 import { resolvePolyhedra } from '../model/polyhedra';
+import { LIBRARY } from '../tasks/library';
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
@@ -38,7 +39,7 @@ afterEach(() => {
 /** The panel as `App` feeds it: every derived input computed from the state alone. */
 async function renderOverview(
   state: AppState,
-  { authoringDisabled = false, dispatched = [] as Action[], selected = [] as unknown[] } = {},
+  { dispatched = [] as Action[], selected = [] as unknown[] } = {},
 ): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
@@ -67,7 +68,6 @@ async function renderOverview(
         route="overview"
         onRoute={() => undefined}
         brand={null}
-        authoringDisabled={authoringDisabled}
         dispatch={(action) => dispatched.push(action)}
       />,
     );
@@ -85,8 +85,14 @@ function buttonNames(host: HTMLElement): string[] {
   return [...host.querySelectorAll<HTMLButtonElement>('button')].map((button) => (button.textContent ?? '').trim());
 }
 
-function counters(host: HTMLElement): string[] {
-  return [...host.querySelectorAll('.object-counts span')].map((node) => (node.textContent ?? '').trim());
+/** The captions of the Objects list: one per kind the scene has, with its count. */
+function groupCaptions(host: HTMLElement): string[] {
+  return [...host.querySelectorAll('.catalog-group__caption')].map((node) => (node.textContent ?? '').trim());
+}
+
+/** Rows of one group of the list, by the marker the specs and this test share. */
+function rowsOf(host: HTMLElement, group: string): number {
+  return host.querySelectorAll(`[data-catalog-group="${group}"] .object-row`).length;
 }
 
 /** Presses the "?" of the length unit and returns the row's text with its explanation open. */
@@ -107,10 +113,19 @@ function vertexIds(state: AppState): string[] {
   return state.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
 }
 
+describe('the figure summary', () => {
+  it('names the side count of a regular pyramid instead of opening with a bare number', async () => {
+    const overview = await renderOverview(reducer(createInitialState(), { type: 'set-template', id: 'pyramid' }));
+    const summary = overview.textContent ?? '';
+    // The summary opens with the side count, and it is named: not «Изменить4 · …».
+    expect(summary).toContain('Изменитьсторон в основании 4 · ');
+  });
+});
+
 describe('“Construction” overview on a clean board', () => {
   it('lists no counters when nothing is constructed, and says how to open an object menu', async () => {
     const overview = await renderOverview(createInitialState());
-    expect(overview.querySelector('.object-counts')).toBeNull();
+    expect(overview.querySelector('.catalog-group__caption')).toBeNull();
     const text = overview.textContent ?? '';
     expect(text).toContain('Пока ничего не построено');
     expect(text).toContain('правая кнопка мыши');
@@ -124,7 +139,7 @@ describe('“Construction” overview on a clean board', () => {
     const names = buttonNames(overview);
     expect(names).not.toContain('Поставить точку');
     expect(names).not.toContain('Построить отрезок');
-    expect(names).toEqual(expect.arrayContaining(['Изменить', '+ Добавить', 'Все объекты']));
+    expect(names).toEqual(expect.arrayContaining(['Изменить', '+ Добавить']));
   });
 
   it('ends with the length unit as a row, not as a card or a named region', async () => {
@@ -168,14 +183,18 @@ describe('“Construction” overview on a clean board', () => {
   });
 });
 
-describe('“Construction” overview counters', () => {
-  it('shows only the kinds the scene has', async () => {
+describe('“Construction” overview Objects list', () => {
+  it('shows only the kinds the scene has, one row per object', async () => {
     const [a, b, , , , , c] = vertexIds(createInitialState());
     const withPoint = reducer(createInitialState(), { type: 'add-derived-point', def: { kind: 'midpoint', a, b } });
-    expect(counters(await renderOverview(withPoint))).toEqual(['точки: 1']);
+    const onePoint = await renderOverview(withPoint);
+    expect(groupCaptions(onePoint)).toEqual(['Дополнительные точки1']);
+    expect(rowsOf(onePoint, 'aux')).toBe(1);
 
     const withSegment = reducer(withPoint, { type: 'add-segment', a, b: c });
-    expect(counters(await renderOverview(withSegment))).toEqual(['отрезки: 1', 'точки: 1']);
+    const both = await renderOverview(withSegment);
+    expect(groupCaptions(both)).toEqual(['Линии1', 'Дополнительные точки1']);
+    expect(rowsOf(both, 'drawn')).toBe(1);
     // Something is built, so the empty-board hint gives way to the ordinary one.
     expect((await renderOverview(withSegment)).textContent).not.toContain('Пока ничего не построено');
   });
@@ -188,7 +207,7 @@ describe('“Construction” overview counters', () => {
 
     const [a, b] = vertexIds(createInitialState());
     const built = await renderOverview(reducer(createInitialState(), { type: 'add-derived-point', def: { kind: 'midpoint', a, b } }));
-    const description = 'Выберите объект на чертеже или откройте список';
+    const description = 'Выберите объект на чертеже или в списке';
     expect(built.textContent).not.toContain(description);
     const toggle = built.querySelector<HTMLButtonElement>('#objects-overview-heading + .explain-toggle');
     expect(toggle).not.toBeNull();
@@ -199,20 +218,7 @@ describe('“Construction” overview counters', () => {
   });
 });
 
-describe('“Construction” overview in presentation', () => {
-  it('draws no editing entry at all rather than disabled ones', async () => {
-    const overview = await renderOverview(withScale(unitScale('cm')), { authoringDisabled: true });
-    const names = buttonNames(overview);
-    expect(names).not.toContain('Изменить');
-    expect(names).not.toContain('+ Добавить');
-    expect(names).toContain('Все объекты');
-    expect(overview.querySelectorAll('select, input, textarea')).toHaveLength(0);
-    expect(overview.querySelectorAll('button:disabled')).toHaveLength(0);
-    expect(overview.textContent).toContain('доступны только для просмотра');
-    // The guided tour finds the overview by this mark whatever the mode.
-    expect(overview.getAttribute('data-practice-target')).toBe('select-edge');
-  });
-
+describe('“Construction” overview and a figure warning', () => {
   it('keeps the way to a vertex a figure warning names, because opening it is inspection', async () => {
     const cube = createInitialState();
     const vertex = cube.scene.points.find((point) => point.name === 'C1');
@@ -222,26 +228,79 @@ describe('“Construction” overview in presentation', () => {
       moved = reducer(moved, { type: 'set-point-coord', id: vertex!.id, axis, value: '2' });
     }
     const selected: unknown[] = [];
-    const overview = await renderOverview(moved, { authoringDisabled: true, selected });
+    const overview = await renderOverview(moved, { selected });
     const open = [...overview.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Открыть'));
     expect(open).toBeDefined();
     expect(open!.disabled).toBe(false);
-    expect(overview.querySelectorAll('button:disabled')).toHaveLength(0);
     await act(async () => open!.click());
     expect(selected).toEqual([{ kind: 'point', id: vertex!.id }]);
+    // The guided tour finds the overview by this mark whatever the mode.
+    expect(overview.getAttribute('data-practice-target')).toBe('select-edge');
+  });
+});
+
+describe('“Construction” overview lists every object once', () => {
+  it('has exactly one row per built object, and one per vertex, edge and face under “Figure elements”, for every library task', async () => {
+    const kinds = new Set<string>();
+    for (const task of LIBRARY) {
+      const state = reducer(createInitialState(), { type: 'load-library-task', task });
+      const overview = await renderOverview(state);
+      const { scene } = state;
+      const built = {
+        aux: scene.points.filter((point) => point.role === 'aux').length,
+        drawn: scene.segments.filter((segment) => segment.kind === 'drawn').length,
+        circles: scene.circles.length,
+        polyhedra: scene.polyhedra.length,
+        sections: scene.sections.length,
+        bodies: scene.bodies.length,
+      };
+      for (const [group, count] of Object.entries(built)) {
+        expect(rowsOf(overview, group), `${task.title}: ${group}`).toBe(count);
+        if (count > 0) kinds.add(group);
+      }
+      // The figure's own groups stay out of sight until the disclosure is opened, then fold by group.
+      expect(overview.querySelectorAll('[data-catalog-group="vertices"], [data-catalog-group="edges"], [data-catalog-group="faces"]'), task.title).toHaveLength(0);
+      const disclosure = [...overview.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Элементы фигуры');
+      if (!disclosure) continue;
+      await act(async () => disclosure.click());
+      for (const toggle of overview.querySelectorAll<HTMLButtonElement>('.catalog-group__toggle')) await act(async () => toggle.click());
+      const vertices = scene.points.filter((point) => point.role === 'vertex').length;
+      expect(rowsOf(overview, 'vertices'), `${task.title}: vertices`).toBe(vertices);
+      const { faces } = computeFigure(scene, resolveScene(scene));
+      expect(rowsOf(overview, 'faces'), `${task.title}: faces`).toBe(faces.length);
+      expect(rowsOf(overview, 'edges'), `${task.title}: edges`).toBe(topologyEdgeKeys(faces).size);
+    }
+    // The sweep proves something only if the library really exercises most kinds.
+    expect([...kinds].sort()).toEqual(expect.arrayContaining(['aux', 'bodies', 'drawn', 'polyhedra']));
   });
 
-  it('states the unit as text, and states nothing for a document without one', async () => {
-    const cm = await renderOverview(withScale(unitScale('cm')), { authoringDisabled: true });
-    expect(cm.querySelector('.overview-unit')?.textContent).toBe('Единица длины: см');
+  it('lists a section and a polyhedron on points as one row each', async () => {
+    const ids = vertexIds(createInitialState());
+    let state = reducer(createInitialState(), { type: 'add-section', plane: { refs: [ids[0], ids[2], ids[5]] } });
+    state = reducer(state, { type: 'add-polyhedron', refs: [ids[0], ids[1], ids[2], ids[4]] });
+    expect(state.scene.sections).toHaveLength(1);
+    expect(state.scene.polyhedra).toHaveLength(1);
+    const overview = await renderOverview(state);
+    expect(rowsOf(overview, 'sections')).toBe(1);
+    expect(rowsOf(overview, 'polyhedra')).toBe(1);
+    expect(groupCaptions(overview)).toEqual(['Многогранники1', 'Сечения1']);
+  });
+});
 
-    const symbol = await renderOverview(withScale(SYMBOL_SCALE), { authoringDisabled: true });
-    expect(symbol.querySelector('.overview-unit')?.textContent).toContain('Единица длины: масштаб a');
-    // What the numbers on the board mean is news to the class too: one press away.
-    expect(await unitTextWithExplanation(symbol)).toContain('коэффициенты при a');
-
-    const plain = await renderOverview(withScale(PLAIN_SCALE), { authoringDisabled: true });
-    expect(plain.querySelector('.overview-unit')).toBeNull();
-    expect(plain.textContent).not.toContain('Единица длины');
+describe('the overview describes the figure that is built', () => {
+  it('never reads the size of a figure that cannot exist — a refused edge stays an error in the editor, not in the summary', async () => {
+    const built = createInitialState();
+    expect(built.scene.template?.params.a).toBe('4');
+    for (const refused of ['-3', '0', '4+', 'abc']) {
+      const typed = reducer(built, { type: 'set-template-param', key: 'a', value: refused });
+      // The figure kept its last valid size, and the text typed is refused in words.
+      expect(typed.templateError, refused).not.toBeNull();
+      const overview = await renderOverview(typed);
+      const summary = overview.querySelector('.overview-card__summary')?.textContent ?? '';
+      expect(summary, refused).toContain('длина ребра 4');
+      expect(summary, refused).not.toContain(refused);
+      expect(summary, refused).toContain('грани: 6');
+      expect(overview.textContent, refused).toContain(typed.templateError!);
+    }
   });
 });

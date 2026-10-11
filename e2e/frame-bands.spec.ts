@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, nextFrames, pointCentres, pointLabelAnchors, steadyReading, waitForScene, expectOpenedTask } from './helpers';
+import { canvas, clickScene, nextFrames, pointCentres, pointLabelAnchors, steadyReading, waitForScene, expectOpenedTask, openWalkthrough } from './helpers';
 
 /**
  * What stands over the drawing, and what the frame does for it.
@@ -8,7 +8,7 @@ import { canvas, clickScene, nextFrames, pointCentres, pointLabelAnchors, steady
  *  - the opening frame fits the figure and the steps near it, so one far construction does
  *    not shrink the figure for the whole solution; a far step widens an automatic frame when
  *    it is revealed, and never a frame the teacher moved;
- *  - the step caption of a presentation does not cover a vertex: the automatic frame reserves
+ *  - the step caption of the folded walkthrough does not cover a vertex: the automatic frame reserves
  *    the band it stands in;
  *  - the request for the next object of an action over several objects stands in the strip
  *    under the drawing, not over it, and its buttons stay full-size targets;
@@ -26,7 +26,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
-  const toggle = page.getByRole('button', { name: 'Задача и решение', exact: true });
+  const toggle = page.getByRole('button', { name: 'Задача', exact: true });
   if (await toggle.isVisible()) await toggle.click();
 }
 
@@ -47,7 +47,7 @@ test.describe('the frame of a far construction', () => {
     await page.goto('/');
     await waitForScene(page);
     await openTask(page, CM);
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
+    await openWalkthrough(page);
     // The far construction of step 2 is not in the opening frame: the figure stays large.
     const opening = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
     expect(opening.height).toBeGreaterThan(0.3);
@@ -77,7 +77,7 @@ test.describe('the frame of a far construction', () => {
     await page.goto('/');
     await waitForScene(page);
     await openTask(page, CM);
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
+    await openWalkthrough(page);
     await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
     const box = (await canvas(page).boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.8);
@@ -86,7 +86,7 @@ test.describe('the frame of a far construction', () => {
     await page.mouse.up();
     const turned = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
     await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-    await expect(page.getByText('шаг 2 из 8')).toBeVisible();
+    await expect(page.locator('.walkthrough__counter')).toHaveText('Шаг 2 из 8');
     // Orbit damping settles by thousandths of a pixel; a widened frame would move it by a third.
     const after = await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']));
     expect(after.height).toBeCloseTo(turned.height, 3);
@@ -94,16 +94,16 @@ test.describe('the frame of a far construction', () => {
   });
 });
 
-test.describe('the step caption of a presentation', () => {
+test.describe('the step caption of the folded walkthrough', () => {
   for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
     test(`covers no vertex at ${size.width}×${size.height}`, async ({ page }) => {
       await page.setViewportSize(size);
       await page.goto('/');
       await waitForScene(page);
       await openTask(page, 'Параллелепипед: диагональ BD₁ и плоскость A₁DC₁');
-      await page.getByRole('button', { name: 'Решить', exact: true }).click();
-      await page.getByRole('button', { name: 'Режим показа' }).click();
-      await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
+      const card = await openWalkthrough(page);
+      await card.getByRole('button', { name: 'Свернуть', exact: true }).click();
+      await expect(card).toHaveCount(0);
       const remote = page.locator('.step-remote');
       await remote.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
       for (let step = 1; step <= 5; step += 1) {

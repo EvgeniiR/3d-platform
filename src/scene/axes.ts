@@ -77,7 +77,11 @@ export function axisSpan(frame: AxisFrame, axis: 0 | 1 | 2): { forward: number; 
   dir[axis] = 1;
   const back: [number, number, number] = [0, 0, 0];
   back[axis] = -1;
-  const gap = frame.unit * 0.16;
+  // The arrowhead stands clear of the vertex the axis passes through. An axis that ends at the
+  // figure's own corner puts its arrowhead on that vertex, and the edge it runs along then reads
+  // as a vector of the figure (an edge AB of a cube standing on the origin A, with the x axis
+  // along it). A gap of a third of the unit leaves the head clearly beyond the corner.
+  const gap = frame.unit * 0.32;
   const labelGap = frame.unit * 0.1;
 
   const outward = Math.max(frame.max[axis], 0) + gap;

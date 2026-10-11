@@ -48,9 +48,9 @@ export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'face' | 'bo
  *
  * One setting rather than three, because the cause is one — «not visible from the back
  * desk». Enlarging only the letters would leave them standing over hairlines, so the
- * step multiplies everything a person reads from a distance. It is a presentation
+ * step multiplies everything a person reads from a distance. It is a preparation
  * choice like the switches beside it: saved with the lesson, never applied on its own
- * when presentation starts, because a teacher who prepared one drawing must not meet
+ * when the walkthrough starts, because a teacher who prepared one drawing must not meet
  * another in front of the class.
  */
 export type LabelScale = 'normal' | 'large' | 'huge';

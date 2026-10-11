@@ -2,8 +2,9 @@ import { tr } from '../i18n/messages';
 import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AuthState } from '../auth/useAuth';
 import type { LocalStage, SaveView } from '../app/saveState';
-import { AccountButton } from './Account';
-import { Button, TextInput } from './atoms';
+import type { Theme } from '../app/theme';
+import { Button, Segmented, TextInput } from './atoms';
+import { useFullscreen } from './fullscreen';
 import { appLocale, changeLocale, isAppLocale, type AppLocale } from '../i18n/locale';
 
 interface TopbarProps {
@@ -18,32 +19,54 @@ interface TopbarProps {
   canUndo: boolean;
   canRedo: boolean;
   auth: AuthState;
+  theme: Theme;
+  onThemeChange: (theme: Theme) => void;
   onTitle: (title: string) => void;
   onLibrary: () => void;
   onNew: () => void;
+  onOpenFile: () => void;
+  /** Opens the export window, where the file is made and downloaded. */
+  onSaveToFile: () => void;
   onSave: () => void;
   onShare: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onPresentation: () => void;
   onHelp: () => void;
   helpReturnRef?: RefObject<HTMLButtonElement | null>;
   onAccount: () => void;
-  onExport: () => void;
   onRetry: () => void;
   languageEnabled?: boolean;
   onLanguageChange?: (locale: AppLocale) => void;
 }
 
+/**
+ * The theme is a preference of the device, not of the lesson (`theme.ts`), so it has no code in
+ * the document: the words and the values live in one place here.
+ */
+const THEME_OPTIONS: { value: Theme; label: string; title: string }[] = [
+  { value: 'light', label: tr("Светлая"), title: tr("Светлый интерфейс и чертёж") },
+  {
+    value: 'dark',
+    label: tr("Тёмная"),
+    title: tr("Тёмный интерфейс и чертёж — меньше бликов на проекторе и интерактивной доске"),
+  },
+];
+
 const COMPACT_TOOLBAR_QUERY = '(max-width: 600px), (max-width: 1000px) and (pointer: coarse)';
 
 /** The guided lesson shows the same taskbook button, so its icon is shared, not copied. */
-export function Icon({ kind }: { kind: 'library' | 'presentation' | 'undo' | 'redo' }) {
+export function Icon({ kind }: { kind: 'library' | 'undo' | 'redo' }) {
   const paths = { library: 'M2 3h4v14H2zM8 3h4v14H8zM14 4l2-.5 3 12-2 .5z',
-    presentation: 'M2 3h16v10H2zM10 13v4M6 18l4-1 4 1',
     undo: 'M7 5H3V1M3.5 5a7 7 0 1 1-.2 8.5',
     redo: 'M13 5h4V1M16.5 5a7 7 0 1 0 .2 8.5' };
   return <span className="button-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]} /></svg></span>;
+}
+
+/** What the account row says about the sign-in; the window itself opens on press. */
+function accountMeta(auth: AuthState): string {
+  if (auth.status === 'signed-in') return auth.user?.email ?? tr("вход выполнен");
+  if (auth.status === 'loading') return tr("проверка входа…");
+  return tr("вход не выполнен");
 }
 
 export function Topbar(props: TopbarProps) {
@@ -52,11 +75,13 @@ export function Topbar(props: TopbarProps) {
   const header = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const helpTrigger = useRef<HTMLButtonElement>(null);
+  const fullscreen = useFullscreen();
   useLayoutEffect(() => {
     if (props.helpReturnRef) props.helpReturnRef.current = narrow ? trigger.current : helpTrigger.current;
   }, [narrow, props.helpReturnRef]);
   const disclosure = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  const settingsId = useId();
   useLayoutEffect(() => {
     const element = header.current;
     const app = element?.closest<HTMLElement>('.app');
@@ -90,7 +115,7 @@ export function Topbar(props: TopbarProps) {
     return () => document.removeEventListener('pointerdown', outside);
   }, [expanded]);
   const run = (action: () => void) => () => {
-    if (narrow && expanded) {
+    if (expanded) {
       // Modal remembers its opener synchronously. Keep that opener mounted.
       trigger.current?.focus();
       setExpanded(false);
@@ -99,59 +124,88 @@ export function Topbar(props: TopbarProps) {
   };
   const saveButton = <Button variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>{tr("Сохранить")}</Button>;
   // One emphasis per region: Save is the top bar's only primary (and only while there is
-  // something to save); navigation and history are quiet ghost buttons, and the show mode
-  // is the one outlined, ordinary button.
-  const newButton = <Button variant="ghost" onClick={run(props.onNew)} title={tr("Оставить заготовку, убрать построенное и очистить условие")}>{tr("Новая задача")}</Button>;
+  // something to save); navigation and history are quiet ghost buttons.
   const library = <Button variant="ghost" onClick={run(props.onLibrary)}><Icon kind="library" />{tr("Библиотека")}</Button>;
   const share = <Button variant="ghost" onClick={run(props.onShare)}>{tr("Поделиться")}</Button>;
-  const presentation = <Button onClick={run(props.onPresentation)}><Icon kind="presentation" />{tr("Режим показа")}</Button>;
+  const help = <Button variant="ghost" buttonRef={helpTrigger} onClick={run(props.onHelp)}>{tr("Справка")}</Button>;
   const history = <div className="topbar__history" role="group" aria-label={tr("История изменений")}>
     <Button variant="ghost" onClick={run(props.onUndo)} disabled={!props.canUndo} title={tr("Отменить последнее изменение (Ctrl+Z)")}><Icon kind="undo" />{tr("Отменить")}</Button>
     <Button variant="ghost" onClick={run(props.onRedo)} disabled={!props.canRedo} title={tr("Вернуть отменённое (Ctrl+Shift+Z)")}><Icon kind="redo" />{tr("Вернуть", [], undefined, 'history.redo')}</Button>
   </div>;
-  const services = <><Button variant="ghost" buttonRef={helpTrigger} onClick={run(props.onHelp)}>{tr("Справка")}</Button><AccountButton auth={props.auth} onOpen={run(props.onAccount)} />
-    <select className="text-input language-select" aria-label={tr('Язык')} value={appLocale()}
-      disabled={props.languageEnabled === false}
-      title={props.languageEnabled === false
-        ? tr('Дождитесь сохранения работы. Если хранилище недоступно, сначала экспортируйте задачу.')
-        : tr('Язык интерфейса. Работа откроется на выбранном языке; пометки и показ шагов сбросятся.')}
-      onChange={event => { if (isAppLocale(event.target.value) && props.languageEnabled !== false) (props.onLanguageChange ?? changeLocale)(event.target.value); }}>
-      <option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option>
-    </select>
-  </>;
   const title = <div className="topbar__scene"><TextInput value={props.title} onChange={props.onTitle} ariaLabel={tr("Название задачи")} placeholder={props.placeholder} /></div>;
   const status = <span className="save-status" role="status" data-revision={props.revision} data-document={props.documentId} data-stage={props.stage}>
     <span className={`save-status__line save-status__line--${props.save.tone}`}>{props.save.label}</span>
     <span className="save-status__detail">{props.save.detail}</span>
   </span>;
+  const languageLocked = props.languageEnabled === false;
+  const accountShown = props.auth.status !== 'unavailable';
+  // One disclosure at every width: it is the same list of rarely used commands, and on a
+  // narrow bar it also carries the commands the bar has no room for. A disclosure rather than
+  // an ARIA menu, because it holds a select and a segmented control next to the buttons.
+  const more = <div className="topbar__disclosure" ref={disclosure} onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+  }} onKeyDown={(event) => {
+    if (event.key === 'Escape' && expanded) {
+      event.preventDefault(); event.stopPropagation(); setExpanded(false); trigger.current?.focus();
+    }
+  }}>
+    <Button buttonRef={trigger} variant="ghost" ariaExpanded={expanded} ariaControls={panelId} onClick={() => setExpanded(!expanded)}>{tr("Ещё")}<span aria-hidden="true">{expanded ? '▴' : '▾'}</span></Button>
+    <div id={panelId} className="topbar__panel" hidden={!expanded} role="group" aria-label={tr("Дополнительные команды")}>
+      {narrow ? <div className="topbar__panel-group topbar__panel-group--bar">
+        {saveButton}{share}{history}{help}
+      </div> : null}
+      <div className="topbar__panel-group">
+        <Button variant="ghost" className="topbar__item" onClick={run(props.onNew)} title={tr("Оставить заготовку, убрать построенное и очистить условие")}>{tr("Новая задача")}</Button>
+        <Button variant="ghost" className="topbar__item" onClick={run(props.onOpenFile)}>{tr("Открыть файл…")}</Button>
+        <Button variant="ghost" className="topbar__item" onClick={run(props.onSaveToFile)}>{tr("Сохранить в файл…")}</Button>
+      </div>
+      {accountShown || fullscreen.available ? <div className="topbar__panel-group">
+        {accountShown
+          ? <Button variant="ghost" className="topbar__item" onClick={run(props.onAccount)} title={props.auth.status === 'signed-in' ? tr("Аккаунт и синхронизация") : tr("Войти в облачную библиотеку аккаунта")}>
+            <span>{tr("Аккаунт и облако")}</span><span className="topbar__item-meta" data-auth={props.auth.status}>{accountMeta(props.auth)}</span>
+          </Button>
+          : null}
+        {fullscreen.available
+          ? <Button variant="ghost" className="topbar__item" onClick={run(fullscreen.toggle)}>{fullscreen.active ? tr("Выйти из полноэкранного режима") : tr("Во весь экран")}</Button>
+          : null}
+      </div> : null}
+      <div className="topbar__panel-group topbar__settings" role="group" aria-labelledby={settingsId}>
+        <span id={settingsId} className="topbar__settings-title">{tr("Настройки этого устройства")}</span>
+        <label className="topbar__field">
+          <span>{tr('Язык')}</span>
+          <select className="text-input language-select" aria-label={tr('Язык')} value={appLocale()}
+            disabled={languageLocked}
+            title={languageLocked
+              ? tr('Дождитесь сохранения работы. Если хранилище недоступно, сначала экспортируйте задачу.')
+              : tr('Язык интерфейса. Работа откроется на выбранном языке; пометки и показ шагов сбросятся.')}
+            onChange={event => {
+              const value = event.target.value;
+              if (isAppLocale(value) && !languageLocked) run(() => (props.onLanguageChange ?? changeLocale)(value))();
+            }}>
+            <option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option>
+          </select>
+        </label>
+        <div className="topbar__field">
+          <span>{tr("Тема")}</span>
+          <Segmented value={props.theme} onChange={props.onThemeChange} ariaLabel={tr("Тема оформления")} options={THEME_OPTIONS} />
+        </div>
+      </div>
+    </div>
+  </div>;
   return <header className={`topbar${narrow ? ' topbar--narrow' : ''}`} ref={header}>
     <h1 className="sr-only">{props.appTitle}</h1>
     {narrow ? <>
       <div className="topbar__document">{title}{status}</div>
-      <div className="topbar__compact-actions">{library}{presentation}
-        <div className="topbar__disclosure" ref={disclosure} onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
-        }} onKeyDown={(event) => {
-          if (event.key === 'Escape' && expanded) {
-            event.preventDefault(); event.stopPropagation(); setExpanded(false); trigger.current?.focus();
-          }
-        }}>
-          <Button buttonRef={trigger} ariaExpanded={expanded} ariaControls={panelId} onClick={() => setExpanded(!expanded)}>{tr("Действия ")}<span aria-hidden="true">{expanded ? '▴' : '▾'}</span></Button>
-          <div id={panelId} className="topbar__panel" hidden={!expanded} role="group" aria-label={tr("Действия с задачей")}>
-            {newButton}{saveButton}{share}{history}{services}
-          </div>
-        </div>
-      </div>
+      <div className="topbar__compact-actions">{library}{more}</div>
     </> : <>
-      <div className="topbar__navigation" role="group" aria-label={tr("Создание и открытие")}>{library}{newButton}</div>
+      <div className="topbar__navigation">{library}</div>
       <div className="topbar__document" role="group" aria-label={tr("Текущая задача")}>{title}<div className="topbar__save">{saveButton}{status}</div></div>
       {history}
-      <div className="topbar__share">{share}</div>
-      <div className="topbar__workspace" role="group" aria-label={tr("Показ и помощь")}>{presentation}{services}</div>
+      <div className="topbar__workspace" role="group" aria-label={tr("Поделиться и справка")}>{share}{help}{more}</div>
     </>}
     {props.save.issue && <div className={`topbar__issue save-status__line--${props.save.tone}`} role="status">
       <span>{props.save.issue}</span>
-      {props.save.offerExport && <Button onClick={run(props.onExport)}>{tr("Экспортировать")}</Button>}
+      {props.save.offerExport && <Button onClick={run(props.onSaveToFile)}>{tr("Экспортировать")}</Button>}
       {props.save.offerAccount && <Button onClick={run(props.onAccount)}>{tr("Открыть аккаунт")}</Button>}
       {props.save.offerSave && narrow && saveButton}
       {props.save.retryable && <Button onClick={run(props.onRetry)}>{tr("Повторить отправку")}</Button>}

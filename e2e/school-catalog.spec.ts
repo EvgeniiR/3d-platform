@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { waitForScene } from './helpers';
+import { waitForScene, expectMethod, openWalkthrough, stepRows, stepsText } from './helpers';
 
 async function openSchoolBook(page: Page) {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -30,11 +30,11 @@ test('a teacher finds an advanced volume exercise and opens that method with the
   await expect(preview).not.toContainText('24√273');
   await expect(preview.getByRole('button', { name: 'Открыть задачу', exact: true })).toBeInViewport({ ratio: 1 });
   await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByLabel('Метод решения', { exact: true })).toHaveValue('volume');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await expectMethod(page, 'volume');
+  await openWalkthrough(page);
   await expect(page.getByRole('button', { name: 'Показать ответ', exact: true })).toBeVisible();
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
@@ -140,7 +140,7 @@ test('the “Supplement 1” collection lists its tasks and opens one on the boa
   await expect(preview).toContainText('Дополнение 1');
   await expect(preview.locator('.catalog-statement')).toContainText('Постройте сечение пирамиды');
   await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.locator('.viewport canvas')).toBeVisible();
@@ -161,24 +161,25 @@ for (const exercise of [
     await expect(preview.locator('.catalog-statement')).toContainText(`высота равна ${exercise.height}`);
     if (exercise.construction) await expect(preview.locator('.catalog-statement')).toContainText(exercise.construction);
     await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-    const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+    const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
     if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await expect(page.locator('.statement-editor__surface')).toContainText(`высота равна ${exercise.height}`);
     if (exercise.construction) await expect(page.locator('.statement-editor__surface')).toContainText(exercise.construction);
     await expect(page.locator('.answer__value')).toHaveCount(0);
     if (exercise.construction) {
-      await page.getByRole('button', { name: 'Решить', exact: true }).click();
+      await openWalkthrough(page);
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
       await expect(page.locator('.step__title')).toHaveText([
         'Одинаковая высота над основанием', 'Плоскость, параллельная основаниям', 'Сечение — круг', 'Площадь сечения',
       ]);
-      await expect(page.locator('.steps')).not.toContainText('Координаты точек');
-      await expect(page.locator('.steps')).toContainText('O₂ — точка пересечения оси цилиндра');
-      const parallelStep = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: 'Плоскость, параллельная основаниям' }) });
-      await parallelStep.click();
-      await expect(parallelStep).toHaveAttribute('aria-pressed', 'true');
+      const written = await stepsText(page);
+      expect(written).not.toContain('Координаты точек');
+      expect(written).toContain('O₂ — точка пересечения оси цилиндра');
+      const parallelStep = stepRows(page, 'Плоскость, параллельная основаниям');
+      await parallelStep.locator('button.step').click();
+      await expect(parallelStep.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('.scene-label--cue').filter({ hasText: /^α$/ })).toBeVisible();
       await expect(page.locator('.scene-label--cue').filter({ hasText: /^\(MNK\)$/ })).toBeVisible();
       await expect(page.locator('.scene-label--cue').filter({ hasText: 'O₂' })).toHaveCount(0);

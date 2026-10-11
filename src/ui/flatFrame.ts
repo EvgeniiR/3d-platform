@@ -32,7 +32,7 @@
  * made once per drawing and on a frame known in advance, not on whichever one happens to be
  * shown at that moment.
  *
- * An overlay drawer changes what «the canvas» means. In presentation the task column comes
+ * An overlay drawer changes what «the canvas» means. On a narrow screen a side column comes
  * over the drawing without resizing it, and a fit into the whole pane would leave half of a
  * step's triangle under the drawer. So a fit takes the part of the canvas the drawers leave
  * (`drawerCover`): the middle of that strip is the middle of the drawing, and the drawing

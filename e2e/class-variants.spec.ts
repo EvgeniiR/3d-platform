@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { openTaskbookPreview, openTaskbookTask, waitForScene, waitForStoredWork } from './helpers';
+import { openTaskbookPreview, openTaskbookTask, waitForScene, waitForStoredWork, openWalkthrough, walkthroughEntry, exitWalkthrough } from './helpers';
 
 /**
  * «Варианты задачи» (problem variants): from the button in the task panel to the sheets the printer gets.
@@ -104,22 +104,21 @@ test('closing the dialog takes the sheets off the page', async ({ page }) => {
   await expect(page.locator('.print-root')).toHaveCount(0);
 });
 
-test('the button is offered for a task with variants and not in presentation mode', async ({ page }) => {
+test('the button is offered for a task with variants, in the problem column and nowhere in the walkthrough', async ({ page }) => {
   await openTaskbookTask(page, PYRAMID);
   await expect(variantsButton(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Показать ответ', exact: true })).toBeVisible();
+  const card = await openWalkthrough(page);
+  await expect(card.getByRole('button', { name: 'Показать ответ', exact: true })).toBeVisible();
+  // The card poses no dialog: the button belongs to the column it is hidden with.
+  await expect(variantsButton(page)).toBeHidden();
+  await exitWalkthrough(page);
   await expect(variantsButton(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
-  // The prepared solution is on the stage (the answer button stands in the panel and in the step row), the authoring button is not.
-  await expect(page.getByRole('button', { name: 'Показать ответ', exact: true }).first()).toBeVisible();
-  await expect(variantsButton(page)).toHaveCount(0);
 });
 
 test('a task whose answer does not depend on the size has no button', async ({ page }) => {
   await openTaskbookTask(page, CUBE_ANGLE);
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE_ANGLE);
-  await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeVisible();
+  await expect(walkthroughEntry(page)).toBeVisible();
   await expect(variantsButton(page)).toHaveCount(0);
 });
 

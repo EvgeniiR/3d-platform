@@ -1,6 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {test,expect} from './fixtures';
-import { chooseMethod, nextFrames,useCoarsePointer,waitForScene,waitForStoredWork, expectOpenedTask } from './helpers';
+import { chooseMethod, expectMethod, nextFrames, useCoarsePointer, waitForScene, waitForStoredWork, expectOpenedTask, openWalkthrough, stepRows } from './helpers';
 
 const evidence='walkthrough/2026-09-13-school-kernel4';
 for(const profile of ['desktop','touch-board'] as const){
@@ -21,10 +21,10 @@ for(const profile of ['desktop','touch-board'] as const){
       // (see e2e/school-angles.spec.ts): wait for the name before answering the panel.
       await expectOpenedTask(page, /расстояние до диагонали боковой грани/);
       await chooseMethod(page, 'synthetic');
-      await page.getByRole('button',{name:'Решить',exact:true}).click();
+      await openWalkthrough(page);
       await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-      const altitude=page.locator('.step').filter({has:page.locator('.step__title',{hasText:'Высота через площадь равнобедренного треугольника'})});
-      await altitude.click();
+      const altitude=stepRows(page, 'Высота через площадь равнобедренного треугольника');
+      await altitude.locator('button.step').click();
       await expect(page.locator('.scene-label--cue').filter({hasText:/^M$/})).toBeVisible();
       await expect(page.locator('.scene-label--cue').filter({hasText:'C₁M'})).toBeVisible();
       await expect(altitude.locator('.katex-error')).toHaveCount(0);
@@ -37,7 +37,7 @@ for(const profile of ['desktop','touch-board'] as const){
       await nextFrames(page);await page.screenshot({path:`${evidence}/${profile}-isosceles-altitude-answer.png`});
       await page.locator('.step').first().click();
       await expect(page.locator('.scene-label--cue').filter({hasText:/^M$/})).toHaveCount(0);
-      await altitude.click();
+      await altitude.locator('button.step').click();
       await expect(page.locator('.scene-label--cue').filter({hasText:/^M$/})).toBeVisible();
       await page.getByRole('button',{name:'Свернуть шаги',exact:true}).click();
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
@@ -45,7 +45,7 @@ for(const profile of ['desktop','touch-board'] as const){
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await chooseMethod(page, 'synthetic');
       await waitForStoredWork(page);await page.reload();await page.waitForSelector('.viewport canvas');
-      await expect(page.getByLabel('Метод решения',{exact:true})).toHaveValue('synthetic');
+      await expectMethod(page, 'synthetic');
       await expect(page.locator('.answer__value')).toHaveCount(0);
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       expect(errors).toEqual([]);

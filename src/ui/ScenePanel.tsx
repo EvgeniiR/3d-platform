@@ -35,7 +35,7 @@ import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
 import { selectionKey, type OperandKind, type SceneObjectSelection } from '../app/selection';
 import { Button, Segmented, Switch, TextInput } from './atoms';
-import { NotesButton, NotesIcon, SceneInk, type NotesController } from './SceneInk';
+import { NotesButton, SceneInk, type NotesController } from './SceneInk';
 import type { InkSession } from './sceneInk';
 
 /** What the scene reports outwards — to the shared status line under the drawings and to the rail. */
@@ -63,6 +63,8 @@ export interface SceneController {
   turnToFace: (ids: readonly string[]) => void;
   /** Give the keys back to the drawing: after a menu closes, the focus belongs to the canvas. */
   focusCanvas: () => void;
+  /** Starts note editing over this drawing: the frame is measured here, where the host lives. */
+  openNotes: () => void;
 }
 
 export interface ScenePanelProps {
@@ -72,7 +74,7 @@ export interface ScenePanelProps {
   onStopPracticeCapture?: (() => void) | null;
   onPracticeMiss?: () => void;
   active?: boolean;
-  /** Changes whenever a drawer opens or closes, or presentation starts or ends: an untouched automatic frame follows it. */
+  /** Changes whenever a drawer opens or closes, or the walkthrough starts or ends: an untouched automatic frame follows it. */
   drawers?: string;
   /**
    * The width of the task column beside the drawing, 0 where it is a drawer or closed (their
@@ -84,13 +86,12 @@ export interface ScenePanelProps {
   followDrawers?: boolean;
   /** What shape the workspace gives the canvas; a change of it fits an untouched camera once. */
   layout?: string;
-  /** Opens live, screen-fixed temporary notes without changing presentation mode. */
+  /** Opens live, screen-fixed temporary notes; the frame is the size of this drawing's host. */
   onOpenNotes: (frame: { width: number; height: number }) => void;
   /** Notes session is workspace-owned and survives this panel being unmounted. */
   notes: InkSession;
   onNotesChange: (change: (current: InkSession) => InkSession) => void;
   notesController: RefObject<NotesController | null>;
-  onCloseNotes: () => void;
   /** Through it the rail reaches the unfolding without lifting the animation frames to the top. */
   controller: RefObject<SceneController | null>;
   /** The scene's state for the shared status line: it changes rarely, not frame by frame. */
@@ -533,6 +534,10 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       cover: () => sceneCover(hostRef.current),
     }),
     focusCanvas: () => viewportRef.current?.focus(),
+    openNotes: () => {
+      const box = hostRef.current?.getBoundingClientRect();
+      props.onOpenNotes({ width: box?.width ?? 1, height: box?.height ?? 1 });
+    },
   }));
 
   // The status line is shared by the scene and the flat drawings, so what only the scene knows
@@ -566,10 +571,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
               </div>
             ) : null}
           </div>
-        {!props.allowPracticePick ? <div className="overlay-group overlay-group--plain scene-ink-launch">
-          {props.notes.editing ? <NotesButton className="btn hit-target btn--default btn--md" onClick={() => props.onCloseNotes()}>{tr("К фигуре")}</NotesButton> : <NotesButton className="btn hit-target btn--default btn--md" onClick={() => { const box = hostRef.current?.getBoundingClientRect(); props.onOpenNotes({ width: box?.width ?? 1, height: box?.height ?? 1 }); }} aria-pressed={false}><NotesIcon />{tr("Пометки")}</NotesButton>}
-          {props.notes.visible && !props.notes.editing && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: false }))}>{tr("Скрыть пометки")}</NotesButton> : null}
-          {!props.notes.visible && props.notes.history.present.length > 0 ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: true }))}>{tr("Показать пометки")}</NotesButton> : null}
+        {!props.allowPracticePick && !props.notes.editing && props.notes.history.present.length > 0 ? <div className="overlay-group overlay-group--plain scene-ink-launch">
+          {props.notes.visible ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: false }))}>{tr("Скрыть пометки")}</NotesButton> : <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: true }))}>{tr("Показать пометки")}</NotesButton>}
         </div> : null}
         </div>
 

@@ -5,7 +5,17 @@ import katex from 'katex';
 import { createPortal } from 'react-dom';
 import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-export function Formula({ tex, block = false }: { tex: string; block?: boolean }): ReactNode {
+/** The smallest share of its size a line of a proof is drawn at to fit its card (`Formula`'s `fit`). */
+export const FORMULA_FIT_LEAST = 0.5;
+
+/**
+ * `fit`: a block formula is drawn smaller, down to half its size, when it is wider than the room
+ * it stands in, instead of scrolling sideways — the walkthrough card shows a proof to a class,
+ * and a line cut at the card's edge reads as unfinished. The share is written to `--formula-fit`,
+ * which the card's stylesheet multiplies into the formula's size; it is measured again when the
+ * room changes or the fonts arrive.
+ */
+export function Formula({ tex, block = false, fit = false }: { tex: string; block?: boolean; fit?: boolean }): ReactNode {
   const html = useMemo(() => {
     try {
       return katex.renderToString(tex, { throwOnError: false, displayMode: block, strict: false });
@@ -13,8 +23,26 @@ export function Formula({ tex, block = false }: { tex: string; block?: boolean }
       return tex;
     }
   }, [tex, block]);
+  const host = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!fit || !block || !element) return undefined;
+    let alive = true;
+    const measure = (): void => {
+      element.style.removeProperty('--formula-fit');
+      const room = element.clientWidth;
+      const wanted = element.scrollWidth;
+      if (room > 0 && wanted > room) element.style.setProperty('--formula-fit', String(Math.max(FORMULA_FIT_LEAST, (room / wanted) * 0.99)));
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (alive) measure(); });
+    observer?.observe(element);
+    void document.fonts?.ready.then(() => { if (alive) measure(); });
+    return () => { alive = false; observer?.disconnect(); };
+  }, [html, fit, block]);
   return (
     <span
+      ref={host}
       className={block ? 'formula formula--block' : 'formula'}
       // KaTeX returns the ready-made markup of the formula.
       dangerouslySetInnerHTML={{ __html: html }}
@@ -197,8 +225,14 @@ export function Section({
   actions,
   collapsible = false,
   defaultOpen = true,
+  titleHidden = false,
 }: {
   title: string;
+  /**
+   * The title names the section for assistive technology only. For a section whose title the
+   * column's own head already says, so that the same word is not written twice in a row.
+   */
+  titleHidden?: boolean;
   children: ReactNode;
   /** Text that must stay on screen: a status, a refusal, the only instruction of a mode. */
   hint?: string;
@@ -221,7 +255,7 @@ export function Section({
   const headingId = useId();
   return (
     <section className="section" aria-labelledby={headingId}>
-      <header className="section__header">
+      <header className="section__header" hidden={titleHidden && !actions}>
         {collapsible ? (
           // Not section__title: the same class on the toggle button would mean the markup
           // inside the section repeats twice for any locator that goes by this class.
@@ -232,7 +266,7 @@ export function Section({
             </button>
           </h3>
         ) : (
-          <h3 id={headingId} className="section__title">{title}</h3>
+          <h3 id={headingId} className={titleHidden ? 'sr-only' : 'section__title'}>{title}</h3>
         )}
         {paragraphs.length > 0 && isOpen ? <ExplainToggle explanation={explanation} subject={title} /> : null}
         {actions ? <span className="section__actions">{actions}</span> : null}
@@ -671,18 +705,27 @@ function popoverTabStops(container: HTMLElement): HTMLElement[] {
 /** Widest a `wide` popover grows: three columns of the settings list. */
 const WIDE_POPOVER = 960;
 
-/** Settings open above the drawing without changing its size or trapping keyboard focus. */
+/**
+ * Settings open next to the drawing without changing its size or trapping keyboard focus: above
+ * their button by default (a button in the strip under the drawing), below it for a button in
+ * the header above the drawing.
+ */
 export function Popover({
   label,
   title,
   children,
   closeRequested = false,
   wide = false,
+  placement = 'above',
+  practiceTarget,
 }: {
   label: ReactNode;
   title?: string;
   children: ReactNode;
   closeRequested?: boolean;
+  placement?: 'above' | 'below';
+  /** Marks the opener for the guided lesson (`data-practice-target`). */
+  practiceTarget?: string;
   /**
    * A long list of settings flows into up to three columns, where one column would be taller
    * than the room above the trigger (a notebook screen) and the workspace has the width.
@@ -709,7 +752,11 @@ export function Popover({
       const left = Math.max(8, (area?.left ?? 0) + 8);
       const right = Math.min(window.innerWidth - 8, (area?.right ?? window.innerWidth) - 8);
       const top = Math.max(8, area?.top ?? 0, ribbon?.height ? ribbon.bottom + 8 : 0);
-      menu.style.maxHeight = `${Math.max(40, anchor.top - top - 8)}px`;
+      // Below the anchor the room runs to the bottom of the window: the workspace's own box is
+      // not a safe limit (the guided lesson lays its cards out around it).
+      const bottom = window.innerHeight - 8;
+      const room = placement === 'below' ? bottom - anchor.bottom - 8 : anchor.top - top - 8;
+      menu.style.maxHeight = `${Math.max(40, room)}px`;
       // One column while the list fits above the trigger, columns only when it would
       // otherwise scroll: a tall screen keeps the narrow list that covers least of the drawing.
       menu.classList.remove('popover__panel--wide');
@@ -720,7 +767,9 @@ export function Popover({
       }
       const size = menu.getBoundingClientRect();
       menu.style.left = `${Math.max(left, Math.min(anchor.right - size.width, right - size.width))}px`;
-      menu.style.top = `${Math.max(top, anchor.top - size.height - 8)}px`;
+      menu.style.top = placement === 'below'
+        ? `${anchor.bottom + 8}px`
+        : `${Math.max(top, anchor.top - size.height - 8)}px`;
       menu.style.visibility = 'visible';
     };
     position();
@@ -734,7 +783,7 @@ export function Popover({
     if (workspace) observer?.observe(workspace);
     window.addEventListener('resize', position);
     return () => { observer?.disconnect(); window.removeEventListener('resize', position); };
-  }, [open, wide]);
+  }, [open, wide, placement]);
 
   useEffect(() => {
     if (!closeRequested) return;
@@ -831,6 +880,7 @@ export function Popover({
       <button
         type="button"
         className={`btn hit-target btn--sm popover__button${open ? ' is-active' : ''}`}
+        data-practice-target={practiceTarget}
         onClick={(event) => {
           keyboardEntry.current = !open && event.detail === 0;
           setOpen(!open);

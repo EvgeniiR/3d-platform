@@ -16,7 +16,7 @@ the class.
 The interface, built-in help, problem library, and solutions are available in Russian and
 English. The web version opens in Russian in all fifteen former Soviet republics, or when
 Russian is among the browser’s preferred languages; otherwise it opens in English. Use the
-language switch (**Русский** / **English**) in the top bar to remember your preference.
+language switch (**Русский** / **English**) under **More ▾** → **Settings of this device** in the top bar to remember your preference.
 Switching language reopens the saved lesson; temporary annotations and revealed solution
 steps reset. Your own names and problem statements stay as written. Offline, automatic
 selection uses the browser’s language preferences. Repository documentation and source code
@@ -84,26 +84,29 @@ along the edge of a dihedral angle, face on to a triangle.
   with the task when it is printed or first edited, so the answers can be printed again later; if the
   task changes, the set is marked out of date. A task whose answer does not depend on the dimensions
   has no variants, and the dialog says why.
-- **Presentation mode keeps the stage focused.** Authoring controls move out of the way,
-  while view navigation, drawings, method selection, solution steps, and answer reveal
-  remain available. Entering presentation prepares a reopened lesson from its saved data;
-  its answer and steps remain hidden until requested. The construction drawer keeps a
-  read-only object catalogue available; measurements open only when the teacher asks for
-  them. With **Reveal steps in two taps** a step opens its question first — title and cues —
-  and its computation on the next press.
+- **The solution walkthrough explains the solution beside an editable drawing.** The
+  **Solution walkthrough** button of the problem column prepares the solution from the saved
+  data and opens a large card with the statement and the steps next to the drawing; the
+  answer and the steps stay hidden until requested. Nothing is read-only: the tool rail,
+  annotations and the **View** list stay, and a construction drawn during the walkthrough that
+  the task does not name leaves the steps where they are. The card names what was drawn
+  and returns the drawing to the start of the walkthrough in one undoable step; leaving offers
+  to remove or keep it. Folded, the card leaves a step remote under the drawing. With **Reveal
+  steps in two taps** a step opens its question first — title and cues — and its computation on
+  the next press.
 - **Explain directly over the scene.** **Annotations** opens temporary pencil strokes, a
   translucent marker and text over the live figure. Notes stay fixed to the screen while the
   teacher returns to **Back to figure**, changes the camera or builds another object. **Hide
   annotations** and **Show annotations** keep the same notes and history; **Clear** is
   reversible. Notes are temporary: they are not saved, exported, shared or restored after a
   reload or another task. For a drawing that belongs to the lesson, use **Sketch**.
-- **The drawing can be sized for the back row.** **Appearance ▾** → **Labels** → **Size**
+- **The drawing can be sized for the back row.** **View ▾** → **Labels** → **Size**
   offers **normal**, **larger** and **large**, with readable labels from the default size.
   A step enlarges the whole readable drawing —
   vertex names, point markers, line widths and arrowheads — on the spatial scene, the net
   and the orthographic drawing alike. It is saved with the lesson and is never applied on
   its own, so the class sees the drawing the teacher prepared.
-- **A dark theme for work at the computer.** **Appearance ▾** → **Theme** switches the whole
+- **A dark theme for work at the computer.** **More ▾** → **Settings of this device** → **Theme** switches the whole
   interface and every drawing at once. The platform opens light, the theme that holds its
   contrast on a projector; the choice is remembered on this browser and is not part of the
   saved lesson.
@@ -118,9 +121,9 @@ along the edge of a dihedral angle, face on to a triangle.
   on the real workspace. Practice preserves your ordinary lesson and undo history;
   it can be resumed during the same page session but disappears on reload.
 - **Help connects the first drawing to lesson preparation.** Its overview offers direct
-  routes to construction, setting and solving a problem, and saving and presenting a
+  routes to construction, setting and solving a problem, and saving and walking through a
   lesson. Six reference topics cover input, construction, solving, drawings,
-  saving/presentation, and troubleshooting. Illustrations and switchable examples work
+  saving/walkthrough, and troubleshooting. Illustrations and switchable examples work
   offline. Input practice lets you try exact expressions and see errors before using
   them in a construction.
 - **The library separates personal work and ready-made tasks.** A clean start opens the
@@ -180,7 +183,7 @@ along the edge of a dihedral angle, face on to a triangle.
   one edge, says so instead of drawing something plausible. The shading survives **Fill
   surfaces** being switched off — a wireframe figure with a shaded section is how a textbook
   draws it. **Translation** in its properties moves the cutting plane across the whole
-  figure, with a slider or step by step, in presentation too — the cube's cut BDA₁ becomes a
+  figure, with a slider or step by step, in the walkthrough too — the cube's cut BDA₁ becomes a
   hexagon and a triangle again in front of the class — and **Reset** puts it back on its
   three points;
 - one press, **Construct vertices and sides**, gives that section its letters: every corner
@@ -352,8 +355,8 @@ Reload becomes available once the current draft is saved on the device. Lesson c
 survives; temporary drawing notes and solution reveal progress reset. A postponed build
 stays quiet for that page session. Standalone files do not check for updates.
 
-Use Save to name a scene the first time and update it on subsequent saves. Save a copy
-creates a separate scene. Autosave continues to protect the current draft.
+Use Save to name a problem the first time and update it on subsequent saves. Save a copy
+creates a separate problem. Autosave continues to protect the current draft.
 
 **Library** brings together ready-made tasks, saved lessons, and your publications.
 
@@ -364,8 +367,8 @@ creates a separate scene. Autosave continues to protect the current draft.
   list the next time it opens, and have a filter of their own beside the other filters.
   Without an account the marks stay on the device; signing in offers to carry them into the
   account, where they follow you from the desk you prepare at to the board you teach at.
-- **Saved scenes:** continue the current draft, search all saved scenes, restore a recently
-  replaced scene, or explicitly copy device work into the signed-in account. Recovery keeps
+- **Saved problems:** continue the current draft, search all saved problems, restore a recently
+  replaced problem, or explicitly copy device work into the signed-in account. Recovery keeps
   the five most recently replaced works, one slot per work holding its latest state, and
   opens a separate copy. A draft this version cannot read — one written by a newer build,
   which you meet after a rollback or on a second computer — is put aside instead of being
@@ -376,9 +379,9 @@ creates a separate scene. Autosave continues to protect the current draft.
   profile, find its address, and inspect its opening count. Removing a publication from
   discovery keeps its address working; it can later be returned to the task book.
 
-Sharing a scene and publishing to the task book are separate actions. Existing sharing
+Sharing a problem and publishing to the task book are separate actions. Existing sharing
 links never appear in the public catalog automatically. Profile name changes update all
-public author labels; the account email remains private. Views count successful scene
+public author labels; the account email remains private. Views count successful problem
 openings, once per publication and browser per UTC day, excluding the signed-in author.
 They are not a count of unique people.
 
@@ -461,7 +464,7 @@ property-based coverage rules. Visible UI or geometry changes should also go thr
 | `src/solve/` | Task specifications and exact step-by-step solvers |
 | `src/scene/` | Three.js rendering, picking, camera behavior, and dragging |
 | `src/app/` | Document state, actions, persistence, sharing, and cloud synchronization |
-| `src/ui/` | React workspace, inspectors, panels, dialogs, and presentation surfaces |
+| `src/ui/` | React workspace, inspectors, panels, dialogs, and walkthrough surfaces |
 | `server/` | Fastify API, authentication, PostgreSQL storage, and maintenance |
 | `e2e/` | Playwright workflows for desktop and interactive-board input |
 

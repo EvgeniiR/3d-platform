@@ -66,7 +66,7 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
   }, async (request) => {
     const id = checkedPublicationId(request.params.id);
     const token = (request.body as { token?: unknown } | null)?.token;
-    if (!isPublicationId(token)) throw new ApiError(400, 'invalid-publication', 'Не удалось подтвердить просмотр сцены.');
+    if (!isPublicationId(token)) throw new ApiError(400, 'invalid-publication', 'Не удалось подтвердить просмотр задачи.');
     return recordPublicationView(app.db, id, await readSession(app.db, request), token);
   });
 };

@@ -40,7 +40,7 @@ it('every purely arithmetic adjacent equality in the advertised corpus denotes t
   expect(checked).toBeGreaterThan(200);
 },20000);
 /*
- * In presentation mode the title is the class's only navigation: the counter says «шаг 10
+ * In the walkthrough the title is the class's only navigation: the counter says «шаг 10
  * из 14» and the title says what that step is. Two steps of one solution under one title
  * leave the counter as the only difference between them, and a solution states a claim
  * once — a second step repeating an earlier one word for word is not a step to read.

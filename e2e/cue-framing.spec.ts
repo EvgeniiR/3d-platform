@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import { chooseMethod, chooseCameraView,nextFrames,useCoarsePointer,waitForScene,waitForStoredWork, expectOpenedTask } from './helpers';
+import { chooseMethod, chooseCameraView, nextFrames, useCoarsePointer, waitForScene, waitForStoredWork, expectOpenedTask, expectMethod, openWalkthrough, walkthroughEntry, stepRows } from './helpers';
 const evidence='walkthrough/2026-09-13-school-notation-framing';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
@@ -9,11 +9,11 @@ async function openTask(page:Page,title:string,figure:string){
   await modal.getByRole('tab',{name:'Задачник',exact:true}).click();await modal.getByRole('button',{name:'Все задачи'}).click();
   await modal.getByLabel('Фигура в задачнике',{exact:true}).selectOption(figure==='prism'?'triangular-prism':figure);
   await modal.locator('.library-item').filter({hasText:title}).click();await modal.getByRole('button',{name:'Открыть задачу',exact:true}).click();
-  const replacement=page.getByRole('dialog',{name:'Открыть другую сцену?',exact:true});
-  if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть сцену',exact:true}).click();
+  const replacement=page.getByRole('dialog',{name:'Открыть другую задачу?',exact:true});
+  if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть задачу',exact:true}).click();
   await expect(modal).toBeHidden();
   await expectOpenedTask(page, title);
-  await expect(page.getByRole('button',{name:'Решить',exact:true})).toBeVisible();
+  await expect(walkthroughEntry(page)).toBeVisible();
 }
 
 const title='Треугольная призма: диагональ грани и противоположное ребро';
@@ -21,14 +21,14 @@ async function anchors(page:Page){
   await nextFrames(page, 30);
   return page.locator('[data-point-label]').evaluateAll(nodes=>nodes.map(node=>({id:(node as HTMLElement).dataset.pointLabel,transform:(node as HTMLElement).style.transform})));
 }
-function expectSameCamera(actual: Awaited<ReturnType<typeof anchors>>, expected: Awaited<ReturnType<typeof anchors>>) {
+function expectSameCamera(actual: Awaited<ReturnType<typeof anchors>>, expected: Awaited<ReturnType<typeof anchors>>, tolerance = .05) {
   expect(actual.map(point=>point.id)).toEqual(expected.map(point=>point.id));
   for(let i=0;i<actual.length;i++) {
     const coordinates=(text:string)=>[...text.matchAll(/(-?[\d.]+)px/g)].map(match=>Number(match[1]));
     const before=coordinates(expected[i].transform),after=coordinates(actual[i].transform);
     expect(after.length).toBe(before.length);
     // OrbitControls damping can finish by thousandths of a CSS pixel after a gesture.
-    for(let j=0;j<after.length;j++)expect(Math.abs(after[j]-before[j])).toBeLessThan(.05);
+    for(let j=0;j<after.length;j++)expect(Math.abs(after[j]-before[j])).toBeLessThan(tolerance);
   }
 }
 async function capture(page:Page,file:string){
@@ -40,7 +40,7 @@ async function capture(page:Page,file:string){
 }
 async function angleStep(page:Page){
   await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-  await page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:/^Косинус угла$/})}).click();
+  await stepRows(page, /^Косинус угла$/).locator('button.step').click();
   await expect(page.locator('.scene-label--cue').filter({hasText:/^CB$/})).toBeVisible();
 }
 for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()=>{
@@ -51,7 +51,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     await openTask(page,title,'prism');await chooseMethod(page, 'coordinate');
     const untouched=await anchors(page);const initial=await page.locator('.viewport canvas').boundingBox();
     await page.mouse.click(initial!.x+initial!.width*.88,initial!.y+initial!.height*.18);
-    await page.getByRole('button',{name:'Решить',exact:true}).click();await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+    await openWalkthrough(page);await expect(page.locator('.scene-label--cue')).toHaveCount(0);
     expect(await anchors(page)).not.toEqual(untouched);
     const prepared=await anchors(page);await angleStep(page);expectSameCamera(await anchors(page),prepared);
     await expect(page.locator('.answer__value')).toHaveCount(0);await capture(page,`${profile}-default-vector`);
@@ -67,19 +67,19 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     await chooseMethod(page, 'synthetic');expectSameCamera(await anchors(page),fit);
     await chooseMethod(page, 'coordinate');expectSameCamera(await anchors(page),fit);
     await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-    const lengths=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:/^Длины векторов$/})});await lengths.click();
+    const lengths=stepRows(page, /^Длины векторов$/);await lengths.locator('button.step').click();
     await expect.poll(async()=>(await lengths.locator('annotation').allTextContents()).join(' ')).toContain('\\left(3\\sqrt{3}\\right)^2');
     await capture(page,`${profile}-grouped-norm`);
     await waitForStoredWork(page);await page.reload();await page.waitForSelector('.viewport canvas');
-    await expect(page.getByLabel('Метод решения',{exact:true})).toHaveValue('coordinate');await expect(page.locator('.scene-label--cue')).toHaveCount(0);await expect(page.locator('.answer__value')).toHaveCount(0);
+    await expectMethod(page, 'coordinate');await expect(page.locator('.scene-label--cue')).toHaveCount(0);await expect(page.locator('.answer__value')).toHaveCount(0);
     if(profile==='desktop') {
       await page.getByRole('button',{name:'Библиотека',exact:true}).click();await page.getByRole('button',{name:'Скачать архив',exact:true}).click();
-      const downloadEvent=page.waitForEvent('download');await page.getByRole('dialog',{name:'Экспорт файлом'}).getByRole('button',{name:'Текущая сцена',exact:true}).click();
+      const downloadEvent=page.waitForEvent('download');await page.getByRole('dialog',{name:'Экспорт файлом'}).getByRole('button',{name:'Текущая задача',exact:true}).click();
       const path=await(await downloadEvent).path();if(!path)throw new Error('Missing exported lesson');
       const context=await browser.newContext({viewport:{width:1920,height:1080}});const recipient=await context.newPage();await recipient.goto('/');await waitForScene(recipient);
       await recipient.getByRole('button',{name:'Библиотека',exact:true}).click();const chooser=recipient.waitForEvent('filechooser');await recipient.getByRole('button',{name:'Открыть файл',exact:true}).click();await(await chooser).setFiles(path);
       await expectOpenedTask(recipient, title);
-      await expect(recipient.getByLabel('Метод решения',{exact:true})).toHaveValue('coordinate');
+      await expectMethod(recipient, 'coordinate');
       await expect(recipient.locator('.scene-label--cue')).toHaveCount(0);await expect(recipient.locator('.answer__value')).toHaveCount(0);await context.close();
     }
 
@@ -107,10 +107,14 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       }
       await nextFrames(page, 60);
       const chosen = await anchors(page);
-      await page.getByRole('button', { name: 'Решить', exact: true }).click();
-      expectSameCamera(await anchors(page), chosen);
+      await openWalkthrough(page);
+      // The card takes the right side and the canvas changes shape: the teacher's view keeps its
+      // direction and its reach, and a label may stand a few pixels off where the new middle of
+      // the canvas puts it. What follows is exact: no step moves the camera.
+      const entered = await anchors(page);
+      expectSameCamera(entered, chosen, 4);
       await angleStep(page);
-      expectSameCamera(await anchors(page), chosen);
+      expectSameCamera(await anchors(page), entered);
     });
   }
 });

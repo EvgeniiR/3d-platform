@@ -12,7 +12,7 @@ import { equalityChainTex, abbreviatedName, angleFromValue, type ExactOrApprox, 
 import { GENERAL_PROOF_TEMPLATES, SchoolProof, SchoolProofError, combineSteps, segmentCue, segmentTitle, texPoint, texSegment, type LengthFact } from './schoolProof';
 import type { SolveInput } from './solvers';
 import { parallelPlaneSlot, planeOfSlot } from './givenPlane';
-import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './methodSupport';
+import { KIND_METHODS, hasOriginalRefusals, offersOnlyAnswering, otherMethodsSentence } from './methodSupport';
 import { linesPositionSolution } from './linesPositionSchool';
 import { concurrencySolution } from './concurrencySchool';
 import { meetingRatio, type MeetingRatio } from './meetingRatioSchool';
@@ -329,7 +329,7 @@ const BASE:AreaSubject={nominative:tr("основание"),genitive:tr("осн�
  * The polygon's name for a step title.
  *
  * A surface is found face by face, so «Площадь прямоугольника» stands three times in one
- * box, and in presentation mode the counter shows the title alone. Plain letters, shortened
+ * box, and in the walkthrough the counter shows the title alone. Plain letters, shortened
  * the way a formula's name is; a segment is named the same way by `segmentTitle`.
  */
 const polygonTitle=(points:readonly Pt[]):string=>{
@@ -900,8 +900,8 @@ function dropRepeatedSteps(steps:SolutionStep[]):SolutionStep[] {
  *
  * A name is reserved when a point is built, and a construction the proof tries and then
  * abandons keeps its reservation: a solution that introduces a single auxiliary point
- * called it `H₃`, and one showing `M`, `M₂` and `M₃` never showed an `M₁`. In presentation
- * mode the step counter is the class's only navigation, and a gap in the numbering reads
+ * called it `H₃`, and one showing `M`, `M₂` and `M₃` never showed an `M₁`. In the walkthrough
+ * the step counter is the class's only navigation, and a gap in the numbering reads
  * as a step somebody skipped.
  *
  * The finished steps are renumbered rather than the allocator being asked to guess which
@@ -990,7 +990,7 @@ function defineBeforeUse(steps:SolutionStep[]):SolutionStep[] {
 /*
  * No two steps of one solution carry the same title.
  *
- * In presentation mode the counter is the class's only navigation, and «шаг 10 из 14»
+ * In the walkthrough the counter is the class's only navigation, and «шаг 10 из 14»
  * under a title that already stood at step 7 says nothing about where the argument is. Most
  * steps name the object they are about; a step that repeats a title is about a second
  * triangle, perpendicular or section, and what tells the two apart is the object each one
@@ -1830,7 +1830,7 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
     throw new SchoolProofError(kind==='section'
       ?tr("Площадь сечения круглого тела находится по формулам самого тела: школьное построение сечения здесь поддерживает только многогранники. Выберите доступный метод в списке.")
       :tr("Для круглого тела используется его формула объёма или площади поверхности. Выберите доступный метод в списке."));
-  if(method==='volume'&&!KIND_METHODS[kind].includes('volume'))throw new SchoolProofError(tr("Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. ")+(hasOriginalRefusals(kind)&&!KIND_METHODS[kind].includes('traces')?tr("Для этой задачи выберите геометрический или координатно-векторный метод."):otherMethodsSentence(kind,'volume')));
+  if(method==='volume'&&!KIND_METHODS[kind].includes('volume'))throw new SchoolProofError(tr("Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. ")+(hasOriginalRefusals(kind)&&!KIND_METHODS[kind].includes('traces')&&!offersOnlyAnswering()?tr("Для этой задачи выберите геометрический или координатно-векторный метод."):otherMethodsSentence(kind,'volume')));
   /*
    * The synthetic section argument proves each new corner coplanar with three given points
    * by ratios on edges; a premise «α ∥ SC» needs the line–plane criterion and another corner

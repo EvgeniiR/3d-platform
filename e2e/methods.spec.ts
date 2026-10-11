@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, chooseScale, openMethodChoice, nextFrames, openFigureEditor, waitForScene, waitForStoredWork, expectOpenedTask } from './helpers';
+import { chooseMethod, chooseScale, focusStep, expectMethod, expectMethodAvailable, nextFrames, openFigureEditor, showAllSteps, showAnswer, waitForScene, waitForStoredWork, expectOpenedTask, openLibraryTaskWithMethod, openWalkthrough, walkthroughEntry } from './helpers';
 
 async function openTask(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -16,13 +16,11 @@ async function openTask(page: Page, title: string): Promise<void> {
   await nextFrames(page);
 }
 
-const method = (page: Page) => page.getByLabel('Метод решения', { exact: true });
-
+/** The walkthrough opened (if it is not yet), every step and the answer shown. */
 async function showSolution(page: Page): Promise<void> {
-  const solve = page.getByRole('button', { name: 'Решить', exact: true });
-  if (await solve.isVisible()) await solve.click();
-  await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  if (await walkthroughEntry(page).isVisible()) await openWalkthrough(page);
+  await showAllSteps(page);
+  await showAnswer(page);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -46,7 +44,6 @@ test('switching explanations preserves the question and camera while hiding the 
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await expect(page.locator('.step')).toHaveCount(0);
     await expect(page.locator('.scene-label--cue')).toHaveCount(0);
-    await expect(page.getByText('Задача изменилась — решите заново.', { exact: true })).toHaveCount(0);
     await nextFrames(page);
     expect(await page.locator('.viewport canvas').boundingBox()).toEqual(coordinates);
     expect(await marker.boundingBox()).toEqual(vertex);
@@ -65,27 +62,29 @@ test('the chosen volume proof survives storage and reload while class progress r
   await page.reload();
   await waitForScene(page);
   await expectOpenedTask(page, title);
-  await expect(method(page)).toHaveValue('volume');
+  await expectMethod(page, 'volume');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.step')).toHaveCount(0);
   await expect(page.locator('.capture-bar')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeEnabled();
+  await expect(walkthroughEntry(page)).toBeEnabled();
   await showSolution(page);
   await expect(page.locator('.answer__value')).toBeVisible();
 });
 
 test('an unsupported method explains its boundary and changes only by explicit choice', async ({ page }) => {
-  await openTask(page, 'Куб: уравнение плоскости BDC₁');
-  await chooseMethod(page, 'synthetic');
-  await expect(method(page)).toHaveValue('synthetic');
+  // The list offers a method that cannot answer the task only as a disabled radio, so the lesson
+  // arrives with it saved — as a file or an old edit would bring it.
+  await openLibraryTaskWithMethod(page, 'Куб: уравнение плоскости BDC₁', 'synthetic');
+  await expectMethodAvailable(page, 'synthetic', false);
+  await expectMethod(page, 'synthetic');
   await expect(page.locator('.solution-method__reason')).not.toBeEmpty();
   await expect(page.locator('.center-status')).toContainText('Выберите доступный метод');
-  await expect(page.locator('.center-status')).not.toContainText('Задача решена');
-  await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeDisabled();
+  await expect(page.locator('.center-status')).not.toContainText('Решение готово');
+  await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.scene-label--cue')).toHaveCount(0);
   await page.getByRole('button', { name: 'Выбрать: Координатно-векторный', exact: true }).click();
-  await expect(method(page)).toHaveValue('coordinate');
+  await expectMethod(page, 'coordinate');
   await showSolution(page);
   await expect(page.locator('.answer__value')).toBeVisible();
 });
@@ -93,34 +92,32 @@ test('an unsupported method explains its boundary and changes only by explicit c
 test('changing a scale preserves the selected explanation and the steps already discussed', async ({ page }) => {
   await openTask(page, 'Куб: угол между AB₁ и BC₁');
   await chooseMethod(page, 'synthetic');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   const first = await page.locator('.step__title').allTextContents();
   await chooseScale(page, 'масштаб a');
-  await expect(await openMethodChoice(page)).toHaveValue('synthetic');
+  await expectMethod(page, 'synthetic');
   const after = await page.locator('.step__title').allTextContents();
   expect(after).toEqual(['Нормировка масштаба', ...first]);
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
 
-test('an unavailable reopened lesson can recover its explanation inside presentation', async ({ page }) => {
-  await openTask(page, 'Куб: уравнение плоскости BDC₁');
-  await chooseMethod(page, 'synthetic');
+test('an unavailable reopened lesson recovers its explanation from the problem column and opens the walkthrough', async ({ page }) => {
+  await openLibraryTaskWithMethod(page, 'Куб: уравнение плоскости BDC₁', 'synthetic');
   await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
-  await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
   await expect(page.locator('.solution-method__reason')).not.toBeEmpty();
+  await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await page.getByRole('button', { name: 'Выбрать: Координатно-векторный', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
+  const card = await openWalkthrough(page);
+  await expect(card.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.locator('.step')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
+  await card.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await expect(page.locator('.step')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Завершить показ', exact: true })).toBeVisible();
 });
 
 /*
@@ -133,12 +130,12 @@ for (const title of ['Правильная четырёхугольная пир
     await openTask(page, title);
     await expect(page.locator('.solution-method__name')).toHaveCount(0);
     // The task book prepares the argument a teacher teaches from.
-    await expect(method(page)).toHaveValue('synthetic');
-    await expect(method(page).locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
+    await expectMethod(page, 'synthetic');
+    await expectMethodAvailable(page, 'synthetic', true);
     await showSolution(page);
     const geometric = await page.locator('.answer__value').textContent();
     expect(geometric).toBeTruthy();
-    await expect(page.locator('.step').first()).toContainText(/призм|пирамид/);
+    await expect(await focusStep(page, 1)).toContainText(/призм|пирамид/);
 
     await chooseMethod(page, 'coordinate');
     await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -156,7 +153,7 @@ test('an octahedron volume is available to the geometric argument and agrees wit
   await page.getByLabel('Заготовка фигуры').selectOption('octahedron');
   await page.getByLabel('Что найти').selectOption('solid-volume');
   await chooseMethod(page, 'coordinate');
-  await expect(method(page).locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
+  await expectMethodAvailable(page, 'synthetic', true);
   await showSolution(page);
   const coordinate = await page.locator('.answer__value').textContent();
   expect(coordinate).toBeTruthy();
@@ -164,7 +161,7 @@ test('an octahedron volume is available to the geometric argument and agrees wit
   await chooseMethod(page, 'synthetic');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await showSolution(page);
-  await expect(page.locator('.step').first()).toContainText(/пирамид/);
+  await expect(await focusStep(page, 1)).toContainText(/пирамид/);
   expect(await page.locator('.answer__value').textContent()).toBe(coordinate);
 });
 
@@ -172,19 +169,17 @@ for (const title of ['Цилиндр: объём по радиусу и высо
   test(`a formula-only task names its method without an unavailable comparison: ${title}`, async ({ page }) => {
     await openTask(page, title);
     await expect(page.locator('.solution-method__name')).toHaveText('По формулам тела');
-    await expect(method(page)).toHaveCount(0);
-    await expect(page.getByText('Сравнить методы', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Сменить/ })).toHaveCount(0);
     await waitForStoredWork(page);
     await page.reload();
     await page.waitForSelector('.viewport canvas');
     await expectOpenedTask(page, title);
     await nextFrames(page);
-    await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
-    await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-    await expect(page.locator('.solution-method__name')).toHaveText('По формулам тела');
-    await expect(page.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
+    const card = await openWalkthrough(page);
+    await expect(card.locator('.solution-method__name')).toHaveText('По формулам тела');
+    await expect(card.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();
     await expect(page.locator('.answer__value')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+    await card.getByRole('button', { name: 'Показать ответ', exact: true }).click();
     await expect(page.locator('.answer__value')).toBeVisible();
   });
 }

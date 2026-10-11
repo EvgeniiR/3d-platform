@@ -1,8 +1,12 @@
-import { appLocale } from '../i18n/locale';
+import { plural } from '../i18n/plural';
 import { tr } from '../i18n/messages';
+import { hasMeaningfulTaskWork } from './taskChange';
+import { describeRemovalOf, dropMissingFromSlots, lostFieldObjects, removalCount, removalOf, type Removal } from './removal';
 /** The state of the board and every action over it. */
 
 import { questionScene, questionShape } from './questionScene';
+import { questionView } from './lessonAdditions';
+import { describeLessonChanges, sameLessonDocument } from './lessonChanges';
 import { capitalize, displayName } from '../math/format';
 import { constructCircle, ensureCircleCenter, type CircleConstruction } from './circleConstructions';
 import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../model/polyhedra';
@@ -38,7 +42,6 @@ import {
   definitionRefs,
   describeCircle,
   describePolyhedron,
-  describeRemoval,
   describeSection,
   emptyScene,
   findPoint,
@@ -56,9 +59,11 @@ import {
   definitionPlaneRef,
   shareText,
   rebuildFromTemplate,
+  type Rebuilt,
   sceneFromTemplate,
   suggestAuxName,
   suggestVertexName,
+  withReservedPointNames,
   updateBody,
   updateCircle,
   updatePoint,
@@ -279,8 +284,7 @@ export function defaultModeFor(view: CenterView): InteractionMode {
  * Needed wherever the active tool and the drawing on screen change independently — otherwise
  * a state is left in which no rail button is pressed and a click on the drawing does nothing:
  * `PICK_ORDER` is empty for a sketch tool on the 3D scene. There are two such places: the
- * view switch (`set-center-view`) and restoring the tool after presentation (`App.tsx`),
- * during which the view may have been changed while the tool lay stashed.
+ * view switch (`set-center-view`) and an opened document, which may come with another drawing.
  *
  * `from` is the drawing being left, when leaving is the reason for asking. A tool that is
  * merely the page that page opened with (its `defaultModeFor`) was never chosen — it came to
@@ -355,6 +359,11 @@ export interface AppMessage {
    * Hiding loses nothing, so it names itself with its own word.
    */
   label?: string;
+  /**
+   * The take-back stays on the strip until the document changes by another action or the
+   * walkthrough is left (`withLastingNotice`), not for the few seconds an ordinary notice lasts.
+   */
+  lasting?: boolean;
 }
 
 /** Something to read: a refusal, a warning, a result. Nothing to take back. */
@@ -366,17 +375,45 @@ const undoable = (text: string): AppMessage => ({ text, undo: true });
 /** The same, under its own heading: not every undoable change is a loss. */
 const undoableAs = (label: string, text: string): AppMessage => ({ text, undo: true, label });
 
+/** Where the solution walkthrough (D-099) stands: the large card beside the drawing, or only the step remote. */
+export type WalkthroughView = 'card' | 'collapsed';
+
+/** How far the reveal had got: what `reveal-next` and the answer button write, and a return restores. */
+export interface RevealCheckpoint {
+  solved: boolean;
+  solutionStale: boolean;
+  revealed: number;
+  revealedStage: RevealStage;
+  activeStepId: string | null;
+  hideAnswer: boolean;
+}
+
+/**
+ * The start of a walkthrough (D-099): the document as the lesson was prepared, the reveal, and
+ * the method and route that reveal belongs to.
+ *
+ * While the walkthrough lasts `reveal` follows the shown reveal whenever the question is again
+ * the checkpoint's own, so “Return the drawing to the start” brings back the solution and the
+ * step reached even after an edit of the question restarted the steps (`withLessonCheckpoint`).
+ */
+export interface LessonCheckpoint {
+  document: DraftSnapshot;
+  reveal: RevealCheckpoint;
+  method: SolutionMethod;
+  route?: RouteCode;
+}
+
 export interface AppState {
   documentId: string;
   revision: number;
   /**
    * The revision up to which this document's content is still what it was created with.
    *
-   * Presentation preparation — the drawing on show, its switches, the method — is saved, so
-   * it bumps `revision` like any edit (`PRESENTATION_ACTIONS`), and a fresh board somebody
+   * The lesson's preparation — the drawing on show, its switches, the method — is saved, so
+   * it bumps `revision` like any edit (`PREPARATION_ACTIONS`), and a fresh board somebody
    * only looked at stands past its first revision without a single change to the figure,
    * the task, its data, the statement or the scale. This marker keeps that apart: set at
-   * the first revision of a document, carried forward by a presentation-only bump while it
+   * the first revision of a document, carried forward by a preparation-only bump while it
    * still equals the revision, and cleared by any other revision change — an edit, an undo
    * or redo, a drag. `null` means changed or unknown, and `isMeaningfulDocument` then errs
    * towards the board being work. Workspace memory: never part of a document or snapshot.
@@ -423,6 +460,12 @@ export interface AppState {
   solved: boolean;
   /** A solution had been computed, but the mathematical statement has changed since. */
   solutionStale: boolean;
+  /**
+   * What made the solution stale, for the one line the problem column says about it: only the
+   * drawing (objects drawn since — `describeLessonChanges` names nothing else), or the question.
+   * `null` while the solution is not stale.
+   */
+  solutionStaleCause: 'drawing' | 'question' | null;
   /** How many solution steps are revealed. */
   revealed: number;
   /**
@@ -450,6 +493,27 @@ export interface AppState {
    * whose answer is shown — `reducer` ends it the moment either stops being true.
    */
   exploring: boolean;
+  /**
+   * The solution walkthrough (D-099): whether the workspace shows the card beside the drawing,
+   * only the step remote under it, or neither (`null`, the problem column).
+   *
+   * Workspace state like `revealed`: never in the document, the undo history, autosave, a share
+   * or an export (D-016), and gone with every replaced document and every reload.
+   */
+  walkthrough: WalkthroughView | null;
+  /**
+   * What the drawing and the reveal were when the walkthrough began (D-099), kept while the
+   * walkthrough lasts and, if the drawing then differs, after it until the teacher removes or
+   * keeps what was built. Transient exactly like `walkthrough`; see `LessonCheckpoint`.
+   */
+  lessonCheckpoint: LessonCheckpoint | null;
+  /**
+   * The labels of the points the shown solution writes (`solutionPointLabels`), reported by the
+   * workspace whenever the displayed solution changes. A point the teacher creates never takes
+   * one of them while the task is solved, so a point drawn for the class cannot be mistaken for
+   * the point a step names. Workspace memory; never saved or undone.
+   */
+  reservedLabels: readonly string[];
   /**
    * “Show in a plane”: the step whose own plane the orthographic drawing stands on,
    * instead of the base the lesson saved (`projectionBase`).
@@ -842,6 +906,21 @@ export type Action =
   | { type: 'show-step-plane'; stepId: string }
   | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null; stage: RevealStage }
   | { type: 'toggle-hide-answer' }
+  /**
+   * Open the walkthrough (D-099). `solve` computes the solution first, with the answer hidden
+   * (D-024) — the workspace asks for it when nothing is solved yet; a solved task enters at the step it stands on.
+   * The tool becomes Select and any task field waiting for a pick stops waiting.
+   */
+  | { type: 'enter-walkthrough'; solve: boolean }
+  /** Leave the walkthrough keeping the solution and its progress; the checkpoint stays when the drawing differs from it. */
+  | { type: 'exit-walkthrough' }
+  | { type: 'set-walkthrough-view'; view: WalkthroughView }
+  /** One undoable step back to the drawing the walkthrough began with. */
+  | { type: 'return-to-walkthrough-start' }
+  /** Accept what was built during the walkthrough: the offer to remove it ends. */
+  | { type: 'keep-walkthrough-changes' }
+  /** The labels the displayed solution writes — see `AppState.reservedLabels`. */
+  | { type: 'sync-solution-labels'; labels: readonly string[] }
   /** “Update answer as you edit” — see `AppState.exploring`. */
   | { type: 'set-exploring'; value: boolean }
   | { type: 'set-flag'; key: keyof ViewportFlags; value: boolean }
@@ -883,12 +962,14 @@ export type Action =
   /** Put back into the statement text the placeholder of a task field that the statement no longer names. */
   | { type: 'mention-task-field'; key: string }
   | { type: 'set-scene-title'; title: string }
-  | { type: 'set-message'; message: string | null; undo?: boolean }
+  | { type: 'set-message'; message: string | null; undo?: boolean; label?: string }
   | { type: 'drag-start'; id: string }
   | { type: 'drag-move'; id: string; at: [number, number, number] }
   | { type: 'drag-end' }
   | { type: 'drag-cancel' }
   | { type: 'undo' }
+  /** «Вернуть как было» under a broken figure: every consecutive coordinate edit of vertices, taken back together. */
+  | { type: 'undo-figure-edits' }
   | { type: 'redo' }
   /** Remember an object construction for the transient context-menu accelerator. */
   | { type: 'remember-construction'; kind: RepeatableConstructionKind }
@@ -1035,11 +1116,15 @@ export function createInitialState(): AppState {
     libraryTaskId: null,
     solved: false,
     solutionStale: false,
+    solutionStaleCause: null,
     revealed: 0,
     revealedStage: 'full',
     activeStepId: null,
     hideAnswer: true,
     exploring: false,
+    walkthrough: null,
+    lessonCheckpoint: null,
+    reservedLabels: [],
     stepPlaneId: null,
     faceSnap: true,
     sketchAnchorSnap: true,
@@ -1639,17 +1724,6 @@ function continueSegment(state: AppState, scene: Scene, id: string, created = fa
   };
 }
 
-/** Russian declension after a number: 1 зависимая, 2 зависимые, 5 зависимых. */
-function plural(count: number, one: string, few: string, many: string): string {
-  if (appLocale() === 'en') return count === 1 ? one : many;
-  const mod100 = count % 100;
-  const mod10 = count % 10;
-  if (mod100 >= 11 && mod100 <= 14) return many;
-  if (mod10 === 1) return one;
-  if (mod10 >= 2 && mod10 <= 4) return few;
-  return many;
-}
-
 function sketchAreaMoveMessage(issue: SketchAreaIssue): string {
   if (issue === 'self-intersection') {
     return tr("Перемещение отменено: точки области должны идти подряд по границе; иначе граница пересекает сама себя");
@@ -1675,30 +1749,6 @@ function markEdited(state: AppState, role: 'vertex' | 'aux'): boolean {
 /** A section's plane as a task field holds it: three points as a list, a construction whole. */
 function sectionSlotValue(section: SceneSection): SlotValue {
   return section.form === undefined ? [...section.plane] : { refs: [...section.plane], form: section.form };
-}
-
-function dropMissingFromSlots(state: AppState, scene: Scene): Record<string, SlotValue> {
-  const points = new Set(scene.points.map((point) => point.id));
-  const bodies = new Set(scene.bodies.map((body) => body.id));
-  const polyhedra = new Set(scene.polyhedra.map((polyhedron) => polyhedron.id));
-  const slots: Record<string, SlotValue> = {};
-  for (const spec of getTaskSpec(state.taskKind).slots) {
-    const values = state.slots[spec.key] ?? [];
-    // A plane given by parallelism without one of its points is no plane at all — not a
-    // partly named one to finish by clicks — so the field is emptied as a whole.
-    if (isPlaneSlotValue(values)) {
-      slots[spec.key] = values.refs.every((id) => points.has(id)) ? values : [];
-      continue;
-    }
-    slots[spec.key] = spec.target
-      ? values.filter((value) => {
-        const object = targetObjectOf(value);
-        return targetTakes(spec.target, object)
-          && (object === 'figure' || (object === 'body' ? bodies : polyhedra).has(value));
-      })
-      : values.filter((id) => points.has(id));
-  }
-  return slots;
 }
 
 /**
@@ -1883,41 +1933,51 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
   const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
   // The loss is named: one line by its own noun and its own name — “Vector CA deleted”,
   // “Line AC deleted” — and several by their number, where the count is of the objects
-  // and not of any one of them. Points that lived only for them are counted apart: their
-  // disappearance is the easy one to miss.
+  // and not of any one of them. What lived only for them — the points made with them, and
+  // whatever stood on those — is named after it: its disappearance is the easy one to miss.
   const gone = removed.length === 1
     ? `${lineHeading(state.scene, removed[0])} ${lineNoun(removed[0]).removed}`
     : tr("Удалено отрезков: {{0}}", [removed.length]);
-  const withPoints = deletable.length > 0 ? tr("; созданных с ними точек: {{0}}", [deletable.length]) : '';
+  const withThem = describeRemovalOf(removalOf(state, scene, { targets: ids }));
+  const alongside = withThem
+    ? (removed.length === 1 ? tr("; вместе с ним: {{0}}", [withThem]) : tr("; вместе с ними: {{0}}", [withThem]))
+    : '';
   return {
     ...state,
     scene,
     slots: dropMissingFromSlots(state, scene),
-    message: undoable(`${gone}${withPoints}`),
+    message: undoable(`${gone}${alongside}`),
   };
 }
 
 /**
- * Rebuilding the figure from the current template — the common path for changing dimensions,
- * returning to the template and «Новой задачи». There is no need to parse the field values:
- * `rebuildFromTemplate` itself says what cannot be read.
+ * What rebuilding the figure from the current template does — decided once, read by two
+ * callers: `rebuild` applies it, `rebuildLoss` asks what it would take before the press. A
+ * dialog that computed the loss by a rule of its own is how «Будет удалено: 1 точка» came to be
+ * shown over a rebuild that also took an axial section and emptied the task's fields.
  */
-function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean }): AppState {
-  const built = rebuildFromTemplate(state.scene, state.templateId, state.templateParams, options);
-  if (!built.ok) return { ...state, templateError: built.error };
+type RebuildPlan =
+  | { ok: false; error: string }
+  | {
+    ok: true;
+    rebuilt: Rebuilt;
+    /** Whether the work over the figure — task fields, the statement — stays with it. */
+    keepWork: boolean;
+    /** The task fields as they will stand, before a sole body is put back into an emptied one. */
+    slots: Record<string, SlotValue>;
+    removal: Removal;
+    /** The statement names the figure itself and the figure disappears outright. */
+    losesFigureReference: boolean;
+  };
 
-  const { scene, dropped, keptIdentity } = built.rebuilt;
+function planRebuild(state: AppState, options: { keepWork: boolean }): RebuildPlan {
+  const built = rebuildFromTemplate(state.scene, state.templateId, state.templateParams, options);
+  if (!built.ok) return built;
+  const { rebuilt } = built;
   // Work over the figure is kept only if the figure stayed the same. Another template or
   // another number of base sides is already another figure, and a statement assembled about
   // the former vertices does not apply to it, however the letters happen to coincide.
-  const keepWork = options.keepWork && keptIdentity;
-  const parts: string[] = [];
-  if (dropped.points > 0) {
-    parts.push(`${dropped.points} ${plural(dropped.points, tr("точка"), tr("точки"), tr("точек"))}`);
-  }
-  if (dropped.segments > 0) {
-    parts.push(`${dropped.segments} ${plural(dropped.segments, tr("отрезок"), tr("отрезка"), tr("отрезков"))}`);
-  }
+  const keepWork = options.keepWork && rebuilt.keptIdentity;
 
   // The figure disappearing outright (no vertices, no round body left at all — the target
   // `set-template('empty')` reaches through «Пустая сцена» in the template picker) breaks
@@ -1931,29 +1991,47 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   // explicit reset (“New problem”) still wants the ordinary fresh default statement.
   //
   // Gated on `state.statement.edited` too: an untouched default statement (`edited:
-  // false`) is regenerated wholesale below regardless of this flag — the same move
+  // false`) is regenerated wholesale by `rebuild` regardless of this flag — the same move
   // `createSceneStatement` already makes for any other different template — so nothing is
   // actually lost for it. Without this gate, every fresh document's own default statement
   // (which always opens with “For the figure {kind: 'figure'}” or names a body parameter)
-  // read as a "loss" here, and the confirm dialog this flag drives
-  // (`rebuildLoss`/`isLossless` below) fired on the very first click a teacher who has
-  // touched nothing at all makes — exactly the noise AGENTS.md's "silence when there is
-  // nothing to lose" rule exists to prevent.
-  const figureless = !scene.points.some((point) => point.role === 'vertex') && scene.bodies.length === 0;
+  // read as a "loss" here, and the confirm dialog this flag drives fired on the very first
+  // click a teacher who has touched nothing at all makes — exactly the noise AGENTS.md's
+  // "silence when there is nothing to lose" rule exists to prevent.
+  const figureless = !rebuilt.scene.points.some((point) => point.role === 'vertex') && rebuilt.scene.bodies.length === 0;
   const losesFigureReference = options.keepWork && figureless && state.statement.edited
     && statementReferencesFigure(state.statement);
-  if (losesFigureReference) parts.push(tr("упоминание фигуры в условии"));
 
-  // The task statement rests on the same points: the surviving ones stay in place.
+  // The task statement rests on the same points: the surviving ones stay in place; another
+  // figure starts from empty fields, even where a letter happens to coincide.
+  const slots = keepWork ? dropMissingFromSlots(state, rebuilt.scene) : emptySlots(state.taskKind);
+  const removal: Removal = {
+    before: state.scene,
+    scene: rebuilt.removed,
+    taskFields: lostFieldObjects(state.slots, slots),
+    figureReference: losesFigureReference,
+  };
+  return { ok: true, rebuilt, keepWork, slots, removal, losesFigureReference };
+}
+
+/**
+ * Rebuilding the figure from the current template — the common path for changing dimensions,
+ * returning to the template and «Новой задачи». There is no need to parse the field values:
+ * `rebuildFromTemplate` itself says what cannot be read.
+ */
+function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean }): AppState {
+  const plan = planRebuild(state, options);
+  if (!plan.ok) return { ...state, templateError: plan.error };
+
+  const { scene } = plan.rebuilt;
+  const { keepWork, removal } = plan;
+  const losses = describeRemovalOf(removal);
+
   // Replacing a template first removes targets that belonged to the old scene, then
   // applies the same sole-body rule as an explicit task-kind choice. This keeps the
   // rule single-sourced while still refusing to guess between a polyhedron and a body,
   // or between several bodies.
-  const slots = withOnlyBody(
-    keepWork ? dropMissingFromSlots(state, scene) : emptySlots(state.taskKind),
-    state.taskKind,
-    scene,
-  );
+  const slots = withOnlyBody(plan.slots, state.taskKind, scene);
   const next: AppState = {
     ...state,
     scene,
@@ -1980,7 +2058,9 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     // ratio of the radii in `setFigure`.
     refitToken: options.refit ? state.refitToken + 1 : state.refitToken,
     figureEdited: false,
-    message: parts.length > 0 ? note(tr("Фигура заменена: удалено {{0}}. Ctrl+Z вернёт", [parts.join(tr(" и "))])) : null,
+    // The take-back stands under the drawing beside the loss, as for a deleted object: the
+    // question before the press promised it, and a board has no Ctrl+Z.
+    message: losses === null ? null : undoableAs(tr("Заменено"), tr("Фигура заменена. Удалено: {{0}}", [losses])),
   };
   if (keepWork) return next;
   // A statement the teacher never touched (`edited: false`) is the platform's own default
@@ -1992,62 +2072,49 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
   // reference that names the figure itself — silently replacing the teacher's own words
   // would be the more surprising move (see `docs/architecture.md`, “Sketch”).
   // `losesFigureReference` already implies `state.statement.edited` (see above).
-  if (losesFigureReference) {
+  if (plan.losesFigureReference) {
     return { ...next, statement: statementWithoutFigureReference(state.statement) };
   }
   return { ...next, statement: createSceneStatement(next) };
 }
 
-/** What will be lost if the figure is rebuilt with these parameters. `null` — the values cannot be read. */
-export interface RebuildLoss {
-  points: number;
-  segments: number;
-  /** How many places in the task statement will be emptied. */
-  slots: number;
-  /**
-   * Whether the statement's reference to the figure itself is lost along with it — the label
-   * (`{kind: 'figure'}`) or one of its parameters (`{kind: 'parameter'}`). That is: the figure
-   * disappears entirely (no vertices, no round body), the statement currently names it or
-   * its size, and the statement is not untouched default text (`edited: true`): the same
-   * `rebuild` rebuilds the default text from scratch without questions, so there is nothing
-   * to lose in it (see `rebuild`).
-   */
-  figureReference: boolean;
-}
-
+/**
+ * What replacing the figure with these parameters takes. `null` — the values cannot be read,
+ * and then there is nothing to ask about: the panel will show the error.
+ *
+ * The same plan `rebuild` runs, so the question before the press and the line after it are
+ * one record.
+ */
 export function rebuildLoss(
   state: AppState,
   templateId: string,
   params: Record<string, string>,
-): RebuildLoss | null {
-  const built = rebuildFromTemplate(state.scene, templateId, params, { keepWork: true });
-  if (!built.ok) return null;
-  const keptSlots = dropMissingFromSlots(state, built.rebuilt.scene);
-  let slots = 0;
-  for (const [key, value] of Object.entries(state.slots)) {
-    slots += Math.max(0, slotIds(value).length - slotIds(keptSlots[key]).length);
-  }
-  const figureless = !built.rebuilt.scene.points.some((point) => point.role === 'vertex')
-    && built.rebuilt.scene.bodies.length === 0;
-  const figureReference = figureless && state.statement.edited && statementReferencesFigure(state.statement);
-  return { ...built.rebuilt.dropped, slots, figureReference };
+): Removal | null {
+  const plan = planRebuild({ ...state, templateId, templateParams: params }, { keepWork: true });
+  return plan.ok ? plan.removal : null;
 }
 
 /** A rebuild with no losses passes silently; everything else is asked about first. */
-export function isLossless(loss: RebuildLoss | null): boolean {
-  return loss !== null && loss.points === 0 && loss.segments === 0 && loss.slots === 0 && !loss.figureReference;
+export function isLossless(loss: Removal | null): boolean {
+  return loss !== null && removalCount(loss) === 0;
 }
 
 /** What exactly will be lost — as a string for the confirmation dialog. */
-export function describeLoss(loss: RebuildLoss): string {
-  const parts: string[] = [];
-  if (loss.points > 0) parts.push(`${loss.points} ${plural(loss.points, tr("точка"), tr("точки"), tr("точек"))}`);
-  if (loss.segments > 0) {
-    parts.push(`${loss.segments} ${plural(loss.segments, tr("отрезок"), tr("отрезка"), tr("отрезков"))}`);
-  }
-  if (loss.figureReference) parts.push(tr("упоминание фигуры в условии"));
-  if (loss.slots > 0) parts.push(tr("условие задачи"));
-  return parts.join(', ');
+export function describeLoss(loss: Removal): string {
+  return describeRemovalOf(loss) ?? '';
+}
+
+/**
+ * A task set over prepared work leaves the way back under the drawing, where a deletion leaves
+ * it. The question before the press (`taskReplacementConfirmation`) promised it, and a board
+ * has no Ctrl+Z. A task set over nothing replaces nothing and stays silent, as it asks nothing.
+ */
+function replacingTask(before: AppState, after: AppState): AppState {
+  if (!hasMeaningfulTaskWork(before)) return after;
+  return {
+    ...after,
+    message: undoableAs(tr("Заменено"), tr("Задача заменена: {{0}}", [getTaskSpec(after.taskKind).title])),
+  };
 }
 
 function baseReducer(state: AppState, action: Action): AppState {
@@ -2070,12 +2137,21 @@ function baseReducer(state: AppState, action: Action): AppState {
         { keepWork: true },
       );
 
+    // «Вернуть заготовку» brings back the template's own vertices at the sizes the figure on the
+    // drawing was built with. The text in the size fields may be a refused one ("-3"): rebuilding
+    // from it would refuse again and the button would do nothing, so the fields return to the
+    // sizes of the figure first — the refusal goes away together with the text that caused it.
     case 'restore-template':
-      return rebuild(state, { keepWork: true });
+      return rebuild(
+        { ...state, templateParams: state.scene.template?.params ?? state.templateParams },
+        { keepWork: true },
+      );
 
     case 'reset-figure':
       return {
         ...rebuild(state, { keepWork: false, refit: true }),
+        // A new problem is a new document with no history: nothing here to take back.
+        message: null,
         documentId: createDocumentId(),
         revision: 1,
         classVariants: null,
@@ -2128,9 +2204,11 @@ function baseReducer(state: AppState, action: Action): AppState {
       const removed = findPoint(state.scene, action.id);
       if (!removed) return state;
       const scene = withoutPoint(state.scene, action.id);
-      // The points that rested on it go along with the point: midpoints, centres, points on a face.
-      // Staying silent about it is not an option — the loss is easy to miss.
-      const alsoGone = state.scene.points.length - scene.points.length - 1;
+      // What rested on the point goes along with it: midpoints, centres, points on a face, the
+      // segments and sections through it, a solid it held. Staying silent about it is not an
+      // option — the loss is easy to miss — and the line is the very list the question before
+      // the press showed (`removalOf`).
+      const withIt = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
       return {
         ...state,
         scene,
@@ -2145,9 +2223,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         ),
         message: undoable(
           tr("{{0}} {{1}} удалена", [removed.role === 'vertex' ? tr("Вершина") : tr("Точка"), displayName(removed.name)])
-          + (alsoGone > 0
-            ? tr("; вместе с ней {{0}} {{1}}", [alsoGone, plural(alsoGone, tr("зависимая"), tr("зависимые"), tr("зависимых"))])
-            : ''),
+          + (withIt ? tr("; вместе с ней: {{0}}", [withIt]) : ''),
         ),
       };
     }
@@ -2264,7 +2340,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       if (!circle) return state;
       const scene = withoutCircle(state.scene, action.id);
       const slots = dropMissingFromSlots(state, scene);
-      const lost = describeRemoval(state.scene, scene, action.id);
+      const lost = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
       const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
       return {
         ...state,
@@ -2438,7 +2514,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: null,
         message: null,
       };
-      return { ...next, statement: createSceneStatement(next, 'section') };
+      return replacingTask(state, { ...next, statement: createSceneStatement(next, 'section') });
     }
 
     /**
@@ -2459,7 +2535,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: null,
         message: null,
       };
-      return { ...next, statement: createSceneStatement(next, action.kind) };
+      return replacingTask(state, { ...next, statement: createSceneStatement(next, action.kind) });
     }
 
     /**
@@ -2609,12 +2685,10 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'remove-body': {
       const removedBody = state.scene.bodies.find((candidate) => candidate.id === action.id);
       if (!removedBody) return state;
-      const surfacePointCount = state.scene.points.filter(
-        (point) => definitionBodyId(point.def) === action.id,
-      ).length;
       const scene = withoutBody(state.scene, action.id);
       const slots = dropMissingFromSlots(state, scene);
       const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
+      const withIt = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
       return {
         ...state,
         scene,
@@ -2624,9 +2698,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: changedTask ? null : state.activeStepId,
         message: undoable(
           tr("{{0}} удалён", [capitalize(bodyWord(removedBody.kind))])
-          + (surfacePointCount === 0
-            ? ''
-            : tr("; вместе с ним {{0}} {{1}} на его поверхности", [surfacePointCount, plural(surfacePointCount, tr("точка"), tr("точки"), tr("точек"))])),
+          + (withIt ? tr("; вместе с ним: {{0}}", [withIt]) : ''),
         ),
       };
     }
@@ -2671,6 +2743,7 @@ function baseReducer(state: AppState, action: Action): AppState {
       const scene = withoutPolyhedron(state.scene, action.id);
       // A task field that held the object is emptied, and an answer about it is no longer on screen.
       const slots = dropMissingFromSlots(state, scene);
+      const withIt = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
       const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
       return {
         ...state,
@@ -2679,7 +2752,10 @@ function baseReducer(state: AppState, action: Action): AppState {
         solved: changedTask ? false : state.solved,
         revealed: changedTask ? 0 : state.revealed,
         activeStepId: changedTask ? null : state.activeStepId,
-        message: undoable(tr("{{0}} удалён", [capitalize(describePolyhedron(state.scene, polyhedron))])),
+        message: undoable(
+          tr("{{0}} удалён", [capitalize(describePolyhedron(state.scene, polyhedron))])
+          + (withIt ? tr("; вместе с ним: {{0}}", [withIt]) : ''),
+        ),
       };
     }
 
@@ -3575,7 +3651,14 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'insert-sketch-preset': {
       const preset = getSketchPreset(action.id);
       if (!preset) return state;
-      return { ...state, scene: { ...state.scene, sketch: preset.build() }, message: null };
+      // A scheme put over a drawing replaces it; the question before the press promised the way back.
+      return {
+        ...state,
+        scene: { ...state.scene, sketch: preset.build() },
+        message: isSketchEmpty(state.scene.sketch)
+          ? null
+          : undoableAs(tr("Заменено"), tr("Набросок заменён схемой «{{0}}»", [preset.title])),
+      };
     }
 
     // «Очистить набросок» (`SketchOverview`): the UI only offers this button while
@@ -3620,13 +3703,13 @@ function baseReducer(state: AppState, action: Action): AppState {
         ...state,
         taskKind: action.kind,
         // The scene's only body is filled in by itself: there is nothing to choose from, and
-        // without a choice «Решить» used to refuse with the words «тело не выбрано» for a single body.
+        // without a choice the walkthrough could not start and the column said «тело не выбрано» for a single body.
         slots: withOnlyBody(emptySlots(action.kind), action.kind, state.scene),
         solved: false,
         revealed: 0,
         activeStepId: null,
       }, firstSlotKey(action.kind));
-      return { ...next, statement: createSceneStatement(next, action.kind) };
+      return replacingTask(state, { ...next, statement: createSceneStatement(next, action.kind) });
     }
 
     case 'set-task-from-selection': {
@@ -3645,7 +3728,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         activeStepId: null,
         message: null,
       };
-      return { ...next, statement: createSceneStatement(next, task.kind) };
+      return replacingTask(state, { ...next, statement: createSceneStatement(next, task.kind) });
     }
 
     case 'set-active-slot':
@@ -3817,6 +3900,64 @@ function baseReducer(state: AppState, action: Action): AppState {
 
     case 'toggle-hide-answer':
       return { ...state, hideAnswer: !state.hideAnswer };
+
+    // The walkthrough (D-099) is a mode of the workspace and no document edit: it keeps no
+    // revision and no undo step, and its entry is the one place that remembers the start.
+    case 'enter-walkthrough': {
+      if (state.walkthrough !== null) {
+        return state.walkthrough === 'card' ? state : { ...state, walkthrough: 'card' };
+      }
+      // The whole rail is available inside, but the walkthrough begins with nothing half done:
+      // Select as the tool, and no task field waiting for a click.
+      let next = baseReducer(state, { type: 'set-mode', mode: 'select' });
+      next = next.activeSlot === null ? next : { ...next, activeSlot: null };
+      if (action.solve) next = baseReducer(next, { type: 'solve' });
+      return {
+        ...next,
+        walkthrough: 'card',
+        lessonCheckpoint: {
+          document: snapshot(next),
+          reveal: revealOf(next),
+          method: next.solutionMethod,
+          route: next.solutionRoute,
+        },
+      };
+    }
+
+    case 'exit-walkthrough': {
+      if (state.walkthrough === null) return state;
+      const checkpoint = state.lessonCheckpoint;
+      const left: AppState = { ...state, walkthrough: null };
+      if (checkpoint === null) return left;
+      // What differs from the start stays on the drawing, and the offer to remove it stays with
+      // the checkpoint; with nothing built there is nothing to offer.
+      const kept = sameLessonDocument(checkpoint.document, snapshot(state)) ? { ...left, lessonCheckpoint: null } : left;
+      // Outside the walkthrough every addition is an ordinary object (D-024). If the question as
+      // read there differs from the one the walkthrough has been answering, the solution is
+      // another one: it is computed again, hidden, on the next walkthrough.
+      if (questionScene(state.scene) === questionScene(questionView(state))) return kept;
+      return {
+        ...kept,
+        solved: false,
+        solutionStale: state.solved || state.solutionStale,
+        revealed: 0,
+        revealedStage: 'full',
+        activeStepId: null,
+        hideAnswer: true,
+      };
+    }
+
+    case 'set-walkthrough-view':
+      return state.walkthrough === null || state.walkthrough === action.view ? state : { ...state, walkthrough: action.view };
+
+    case 'keep-walkthrough-changes':
+      return state.walkthrough === null && state.lessonCheckpoint !== null ? { ...state, lessonCheckpoint: null } : state;
+
+    case 'sync-solution-labels':
+      return action.labels.length === state.reservedLabels.length
+        && action.labels.every((label, index) => label === state.reservedLabels[index])
+        ? state
+        : { ...state, reservedLabels: action.labels };
 
     // Following the answer is offered over a shown answer only; switching it off hides
     // nothing by itself — it only returns later edits to the ordinary rule (D-024).
@@ -4094,7 +4235,7 @@ function baseReducer(state: AppState, action: Action): AppState {
     case 'set-message':
       return {
         ...state,
-        message: action.message === null ? null : { text: action.message, undo: action.undo },
+        message: action.message === null ? null : { text: action.message, undo: action.undo, label: action.label },
       };
 
     case 'drag-start':
@@ -4154,7 +4295,8 @@ function baseReducer(state: AppState, action: Action): AppState {
 
 // ────────────────────────────── undoing an action ──────────────────────────────
 
-function snapshot(state: AppState): DraftSnapshot {
+/** The lesson's document as one value: what undo remembers and what the walkthrough's checkpoint compares. */
+export function draftSnapshot(state: AppState): DraftSnapshot {
   return {
     scene: state.scene,
     taskKind: state.taskKind,
@@ -4165,6 +4307,8 @@ function snapshot(state: AppState): DraftSnapshot {
     classVariants: state.classVariants,
   };
 }
+
+const snapshot = draftSnapshot;
 
 function remember(history: DraftHistory, entry: DraftSnapshot): DraftHistory {
   return { past: appendBounded(history.past, entry), future: [] };
@@ -4266,19 +4410,10 @@ function wholeGesture(action: Action): boolean {
 }
 
 /**
- * The one document edit a presentation allows: moving a section's plane parallel to itself.
- *
- * Presentation is for showing, and every other change is authoring (D-059). This one
- * constructs nothing and discloses nothing — the same section, its plane moved across the
- * figure — and it is the point of the control: the class watches a triangle turn into a
- * hexagon. The workspace asks here before letting an inspector's action through.
+ * Preparation of the lesson — the drawing on show, its switches, the method — is saved, but
+ * creates no undo entry and invalidates no solution.
  */
-export function allowedWhilePresenting(action: Action): boolean {
-  return action.type === 'set-section-shift';
-}
-
-/** Presentation edits are saved, but do not create undo entries or invalidate a solution. */
-const PRESENTATION_ACTIONS = new Set<Action['type']>([
+const PREPARATION_ACTIONS = new Set<Action['type']>([
   'set-solution-method',
   'set-solution-route',
   'set-flag',
@@ -4295,7 +4430,7 @@ const PRESENTATION_ACTIONS = new Set<Action['type']>([
   'set-step-reveal',
 ]);
 
-function presentationChanged(one: AppState, two: AppState): boolean {
+function preparationChanged(one: AppState, two: AppState): boolean {
   return one.solutionMethod !== two.solutionMethod
     || one.solutionRoute !== two.solutionRoute
     || one.centerView !== two.centerView
@@ -4324,8 +4459,22 @@ function sameTaskSlots(one: Record<string, SlotValue>, two: Record<string, SlotV
     && oneKeys.every((key, index) => key === twoKeys[index] && sameSlotValue(one[key], two[key]));
 }
 
-/** The parts of a state that make up the mathematical question. */
-type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'slots'>;
+/**
+ * The parts of a state that make up the mathematical question. The statement is among them
+ * for one reason: inside the walkthrough a token that names an object the teacher drew
+ * makes that object part of the question (`excludedLessonAdditions`).
+ */
+type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'slots' | 'statement'>;
+
+/**
+ * The scene the question is read from for these parts, in the walkthrough that `state` is in:
+ * the scene itself outside it, and inside it without the drawing the question does not name
+ * (D-024). Every comparison of two questions in this file goes through here, so none of them
+ * can take a lesson addition for an edit of the question.
+ */
+function questionSceneOf(state: AppState, parts: QuestionParts): Scene {
+  return questionView({ walkthrough: state.walkthrough, lessonCheckpoint: state.lessonCheckpoint, ...parts });
+}
 
 /**
  * Whether an edit that changed the question from `from` to `to` only moved its values
@@ -4338,10 +4487,10 @@ type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'slots'>;
  * question and ends the exploration the ordinary way.
  */
 function followsExploration(state: AppState, from: QuestionParts, to: QuestionParts): boolean {
-  return state.exploring
-    && from.taskKind === to.taskKind
-    && sameTaskSlots(from.slots, to.slots)
-    && (from.scene === to.scene || questionShape(from.scene) === questionShape(to.scene));
+  if (!state.exploring || from.taskKind !== to.taskKind || !sameTaskSlots(from.slots, to.slots)) return false;
+  const before = questionSceneOf(state, from);
+  const after = questionSceneOf(state, to);
+  return before === after || questionShape(before) === questionShape(after);
 }
 
 /**
@@ -4505,6 +4654,9 @@ const TRANSACTION_NEUTRAL: readonly Action['type'][] = [
   'set-sketch-anchor-snap',
   'set-sketch-grid-snap',
   'set-sketch-draw-kind',
+  // The label report and a fold of the walkthrough card touch neither the scene nor the history.
+  'sync-solution-labels',
+  'set-walkthrough-view',
 ];
 
 function transactionNeutral(action: Action): boolean {
@@ -4696,7 +4848,171 @@ function acknowledgeSavedDocument(state: AppState, document: DocumentState, base
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  return withPristineRevision(state, withRevealInvariants(reduce(state, action)), action);
+  return withReservedNames(state, () => withPristineRevision(
+    state,
+    withLastingNotice(state, withStaleCause(state, withLessonCheckpoint(state, withRevealInvariants(reduce(state, action))))),
+    action,
+  ));
+}
+
+/**
+ * The names a new point may not take while the task is solved: the labels the shown solution
+ * writes for the points it builds (`AppState.reservedLabels`), on top of the scene's own.
+ *
+ * One seam for every way a point gets its letter — a free point, a point on a face, a midpoint,
+ * an intersection, a circle's centre, a section's corner. `suggestAuxName` reads the names set
+ * here, so a construction added later cannot forget to ask. Names the teacher types are not
+ * policed. Nothing is reserved without a solution, so a task nobody solved names points as ever.
+ */
+function withReservedNames<T>(state: AppState, run: () => T): T {
+  return withReservedPointNames(state.solved ? state.reservedLabels : [], run);
+}
+
+/** The reveal as the checkpoint records it. */
+function revealOf(state: AppState): RevealCheckpoint {
+  return {
+    solved: state.solved,
+    solutionStale: state.solutionStale,
+    revealed: state.revealed,
+    revealedStage: state.revealedStage,
+    activeStepId: state.activeStepId,
+    hideAnswer: state.hideAnswer,
+  };
+}
+
+function sameReveal(one: RevealCheckpoint, two: RevealCheckpoint): boolean {
+  return one.solved === two.solved
+    && one.solutionStale === two.solutionStale
+    && one.revealed === two.revealed
+    && one.revealedStage === two.revealedStage
+    && one.activeStepId === two.activeStepId
+    && one.hideAnswer === two.hideAnswer;
+}
+
+function sameRoute(one: RouteCode | undefined, two: RouteCode | undefined): boolean {
+  return one && two ? routeKey(one) === routeKey(two) : one === two;
+}
+
+/**
+ * A lasting notice (the take-back after a return to the start of a walkthrough) ends with the
+ * walkthrough or with the next change of what the lesson holds — and not on a timer.
+ */
+function withLastingNotice(before: AppState, after: AppState): AppState {
+  if (after === before || !after.message?.lasting || after.message !== before.message) return after;
+  const left = before.walkthrough !== null && after.walkthrough === null;
+  return left || documentContentChanged(before, after) ? { ...after, message: null } : after;
+}
+
+/**
+ * Say what made the solution stale (`AppState.solutionStaleCause`), once, at the action that did.
+ *
+ * It is the same difference the card and the exit offer already describe: between the lesson
+ * as it stood when the solution last agreed with it — the start of the walkthrough when one has
+ * just been left, the state before the action otherwise — and the lesson now. A difference that
+ * names only objects added or restyled is the drawing; anything else, or a later action that
+ * changes the question after the drawing did, is the question.
+ */
+function withStaleCause(before: AppState, after: AppState): AppState {
+  if (after === before) return after;
+  if (!after.solutionStale) return after.solutionStaleCause === null ? after : { ...after, solutionStaleCause: null };
+  const becameStale = !before.solutionStale;
+  if (!becameStale && !documentContentChanged(before, after)) return after;
+  const left = before.walkthrough !== null && after.walkthrough === null && before.lessonCheckpoint !== null;
+  const base = left ? before.lessonCheckpoint!.document : snapshot(before);
+  const changes = describeLessonChanges(base, snapshot(after));
+  const drawingOnly = changes !== null
+    && changes.problem.length === 0 && changes.changed.length === 0 && changes.moved.length === 0 && changes.removed.length === 0;
+  const cause = drawingOnly && (becameStale || before.solutionStaleCause === 'drawing') ? 'drawing' : 'question';
+  return after.solutionStaleCause === cause ? after : { ...after, solutionStaleCause: cause };
+}
+
+/**
+ * Keep the checkpoint of the walkthrough (D-099) up to date after every action.
+ *
+ * While walking, the checkpoint's reveal follows the shown one whenever the question is again
+ * the checkpoint's own and the method and route are unchanged. So an edit of the question
+ * that restarts the steps leaves the checkpoint at the step reached before it, and a return
+ * brings back the solution and that step, while whatever the teacher reveals on the
+ * untouched question moves the checkpoint with it. A drag is judged at its end, not at every
+ * frame: the key of a question is not computed while a pointer moves.
+ *
+ * Outside the walkthrough a checkpoint exists only as the offer to remove what was built. It
+ * lasts until the document's content changes by any other action; preparation (view switches,
+ * the method) is not content.
+ */
+function withLessonCheckpoint(before: AppState, after: AppState): AppState {
+  const checkpoint = after.lessonCheckpoint;
+  if (checkpoint === null || after === before) return after;
+  if (after.walkthrough === null) {
+    return after.lessonCheckpoint === before.lessonCheckpoint && documentContentChanged(before, after)
+      ? { ...after, lessonCheckpoint: null }
+      : after;
+  }
+  if (after.dragging) return after;
+  if (after.solutionMethod !== checkpoint.method || !sameRoute(after.solutionRoute, checkpoint.route)) return after;
+  const start = checkpoint.document;
+  if (after.taskKind !== start.taskKind || !sameTaskSlots(after.slots, start.slots)) return after;
+  if (questionScene(questionSceneOf(after, after)) !== questionScene(start.scene)) return after;
+  const reveal = revealOf(after);
+  return sameReveal(reveal, checkpoint.reveal) ? after : { ...after, lessonCheckpoint: { ...checkpoint, reveal } };
+}
+
+/**
+ * A change of what the lesson holds, judged by identity so it costs nothing per action: the
+ * scene (its title is a label, not content), the task and its data, the statement, the unit of
+ * length, whether the figure was edited by hand. The set of class variants is not drawing.
+ */
+function documentContentChanged(one: AppState, two: AppState): boolean {
+  const sceneChanged = one.scene !== two.scene && (Object.keys(one.scene) as (keyof Scene)[])
+    .some((key) => key !== 'title' && one.scene[key] !== two.scene[key]);
+  return sceneChanged
+    || one.taskKind !== two.taskKind
+    || one.slots !== two.slots
+    || one.statement !== two.statement
+    || one.scale !== two.scale
+    || one.figureEdited !== two.figureEdited;
+}
+
+/**
+ * “Return the drawing to the start of the walkthrough”: one ordinary undo step.
+ *
+ * It restores what the lesson is made of — the scene (the title stays what it is now), the
+ * task and its data, the statement, the unit of length, whether the figure was edited by
+ * hand — and not the set of class variants or the preparation (the view, the switches, the
+ * size, the method: the walkthrough does not revert a method the teacher changed). The reveal
+ * comes back with it when the method and route still match; otherwise the solution is shown
+ * from its first step with the answer hidden. Whatever was half done is settled first, as an undo does.
+ */
+function returnToWalkthroughStart(source: AppState): AppState {
+  const checkpoint = source.lessonCheckpoint;
+  if (checkpoint === null) return source;
+  const state = settledTransientState(source);
+  const start = checkpoint.document;
+  if (sameLessonDocument(start, snapshot(state))) return state;
+  const matches = state.solutionMethod === checkpoint.method && sameRoute(state.solutionRoute, checkpoint.route);
+  const reveal: RevealCheckpoint = matches
+    ? checkpoint.reveal
+    : { solved: true, solutionStale: false, revealed: 0, revealedStage: 'full', activeStepId: null, hideAnswer: true };
+  const scene = start.scene.title === state.scene.title ? start.scene : { ...start.scene, title: state.scene.title };
+  return {
+    ...state,
+    revision: state.revision + 1,
+    scene,
+    templateId: scene.template?.id ?? 'empty',
+    templateParams: scene.template?.params ?? {},
+    taskKind: start.taskKind,
+    slots: start.slots,
+    activeSlot: null,
+    statement: start.statement,
+    scale: start.scale,
+    figureEdited: start.figureEdited,
+    history: remember(state.history, snapshot(state)),
+    lastEdit: null,
+    ...reveal,
+    exploring: false,
+    stepPlaneId: null,
+    message: { ...undoableAs(tr("Возвращено"), tr("Чертёж возвращён к началу разбора.")), lasting: true },
+  };
 }
 
 /**
@@ -4740,7 +5056,7 @@ function withPristineRevision(before: AppState, after: AppState, action: Action)
         ? null
         : after.revision === before.revision
           ? before.pristineRevision
-          : PRESENTATION_ACTIONS.has(action.type) && before.pristineRevision === before.revision
+          : PREPARATION_ACTIONS.has(action.type) && before.pristineRevision === before.revision
             ? after.revision
             : null;
   return after.pristineRevision === pristineRevision ? after : { ...after, pristineRevision };
@@ -4751,7 +5067,7 @@ function reduce(state: AppState, action: Action): AppState {
   // the ordinary editing guards below.
   if (action.type === 'apply-saved') return acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId);
 
-  if (action.type === 'undo' || action.type === 'redo') {
+  if (action.type === 'undo' || action.type === 'redo' || action.type === 'undo-figure-edits') {
     // A provisional point has its origin in the private transient history slot. Consume
     // that slot without creating a redo entry: otherwise Redo could resurrect the
     // invisible, orphaned endpoint after the construction was cancelled. A pending
@@ -4759,8 +5075,13 @@ function reduce(state: AppState, action: Action): AppState {
     // finish it and continue with the ordinary Undo/Redo in the same command.
     if (hasProvisionalConstructionPoint(state)) return cancelPendingConstructionTransaction(state);
     const settled = hasPendingConstruction(state) ? cancelPendingConstructions(state) : state;
-    return settled.dragging ? cancelDragTransaction(settled) : travel(settled, action.type);
+    if (settled.dragging) return cancelDragTransaction(settled);
+    return action.type === 'undo-figure-edits' ? undoFigureEdits(settled) : travel(settled, action.type);
   }
+
+  // Like undo, the return is one command that settles whatever is half done and is one step of
+  // the history; it is handled before the guards below that would refuse or cancel around it.
+  if (action.type === 'return-to-walkthrough-start') return returnToWalkthroughStart(state);
 
   if (hasProvisionalConstructionPoint(state)
     && editsStatementReference(action)
@@ -4784,7 +5105,8 @@ function reduce(state: AppState, action: Action): AppState {
   // action cannot create a second history origin inside that transaction. Carrying reveal
   // progress over to a recomputed solution is not an edit: while the teacher follows the
   // answer, the solution is recomputed on every snapped step of the drag.
-  if (state.dragging && phase === null && action.type !== 'set-message' && action.type !== 'sync-step-progress') {
+  if (state.dragging && phase === null && action.type !== 'set-message' && action.type !== 'sync-step-progress'
+    && action.type !== 'sync-solution-labels') {
     return state;
   }
   // A drag is one undo step for the whole movement: the snapshot is pushed by its start,
@@ -4828,7 +5150,7 @@ function reduce(state: AppState, action: Action): AppState {
     // Classify the result by the actual mathematical projection, not by the action name:
     // a mixed action may change sketch presentation and exact geometry together. A drag
     // never changes what a point is attached to, so an exploration always survives it.
-    if (questionScene(last.scene) === questionScene(next.scene)) {
+    if (questionScene(questionSceneOf(state, last)) === questionScene(questionSceneOf(state, next))) {
       return { ...next, revision: state.revision + 1, history: finishTransientHistory(next.history) };
     }
     return followsExploration(state, { ...state, scene: last.scene }, next)
@@ -4871,12 +5193,12 @@ function reduce(state: AppState, action: Action): AppState {
         history: { ...state.history, past: state.history.past.slice(0, -1) },
         lastEdit: null,
       };
-      return presentationChanged(state, next)
+      return preparationChanged(state, next)
         ? { ...cancelled, revision: state.revision + 1 }
         : { ...cancelled, revision: state.revision };
     }
     if (origin) {
-      const invalidates = questionScene(origin.scene) !== questionScene(next.scene);
+      const invalidates = questionScene(questionSceneOf(state, origin)) !== questionScene(questionSceneOf(state, next));
       return invalidates
         ? {
             ...next,
@@ -4897,17 +5219,19 @@ function reduce(state: AppState, action: Action): AppState {
     }
   }
   if (RESET_HISTORY.has(action.type)) {
+    // Another task is not the one the walkthrough began with: it ends, and its start is forgotten.
+    const replaced = next.walkthrough === null && next.lessonCheckpoint === null ? next : { ...next, walkthrough: null, lessonCheckpoint: null };
     // Replacing a document resets its history unless an explicit companion was restored.
-    if (action.type === 'apply-document' && action.history) return next;
-    return next.scene === state.scene ? next : { ...next, history: EMPTY_HISTORY, lastEdit: null };
+    if (action.type === 'apply-document' && action.history) return replaced;
+    return replaced.scene === state.scene ? replaced : { ...replaced, history: EMPTY_HISTORY, lastEdit: null };
   }
 
   // Showing preparation is saved together with the task, so it changes the revision — otherwise
   // autosave would not notice it. But toggling the «grid» is not the same as solving the
   // task differently: it deserves no undo step and does not spoil the solution.
-  if (PRESENTATION_ACTIONS.has(action.type)) {
+  if (PREPARATION_ACTIONS.has(action.type)) {
     if (next === state) return state;
-    return presentationChanged(state, next) ? { ...next, revision: state.revision + 1 } : next;
+    return preparationChanged(state, next) ? { ...next, revision: state.revision + 1 } : next;
   }
 
   const documentChanged =
@@ -4926,8 +5250,7 @@ function reduce(state: AppState, action: Action): AppState {
   // a construction off the drawing before the walkthrough at the board does not mean solving the
   // task differently, and losing the finished solution at exactly that moment would be the
   // worst answer to «hide». The sketch is the third such exception: it illustrates the statement and does not solve it.
-  const invalidatesSolution =
-    (next.scene !== state.scene && questionScene(next.scene) !== questionScene(state.scene))
+  const invalidatesSolution = questionEdited(state, next)
     || next.taskKind !== state.taskKind
     || next.slots !== state.slots;
   // An exploration the teacher opened keeps the answer through a change of values alone;
@@ -4962,6 +5285,67 @@ function reduce(state: AppState, action: Action): AppState {
   };
 }
 
+/**
+ * Whether an action changed the exact scene the question is read from.
+ *
+ * Outside the walkthrough that is a change of the scene whose key differs, as ever. Inside it
+ * the statement counts as well: a token that names an object drawn during the walkthrough
+ * changes nothing in the scene and everything in what the question reaches.
+ */
+function questionEdited(state: AppState, next: AppState): boolean {
+  if (next.scene === state.scene && !(state.walkthrough !== null && next.statement !== state.statement)) return false;
+  return questionScene(questionSceneOf(state, next)) !== questionScene(questionSceneOf(state, state));
+}
+
+/**
+ * Whether two scenes differ only in where the figure's own vertices stand.
+ *
+ * A vertex given by coordinates is the one thing a teacher edits in the table or drags; the
+ * rest of the scene — names, constructions, sections, task, statement — is compared whole, so
+ * a step that did anything else is not part of an editing session.
+ */
+function onlyVertexCoordinatesDiffer(earlier: DraftSnapshot, later: DraftSnapshot): boolean {
+  const flattened = (snapshot: DraftSnapshot): string => JSON.stringify([
+    {
+      ...snapshot.scene,
+      points: snapshot.scene.points.map((point) => (
+        point.role === 'vertex' && point.def.kind === 'coords' ? { ...point, def: { kind: 'coords' } } : point
+      )),
+    },
+    snapshot.taskKind,
+    snapshot.slots,
+    snapshot.statement,
+    snapshot.scale,
+  ]);
+  return earlier.scene.points.length === later.scene.points.length && flattened(earlier) === flattened(later);
+}
+
+/**
+ * Takes back the whole editing session of the figure's vertices, not the last number typed.
+ *
+ * «Вернуть как было» under a figure that has broken is a promise about the figure: coordinates
+ * are typed one at a time, so one undo step brought back the last of three numbers and left
+ * the cube a non-cube. The session is the run of steps, ending at the present, that moved
+ * vertices and did nothing else (`onlyVertexCoordinatesDiffer`); the figure returns to the
+ * state before the first of them. The steps are put back together, so a redo is one press.
+ * Where the latest step was not a vertex edit — the figure was broken some other way — the
+ * button still does what it did: one step back.
+ */
+function undoFigureEdits(state: AppState): AppState {
+  let steps = 0;
+  let later = snapshot(state);
+  for (let index = state.history.past.length - 1; index >= 0; index -= 1) {
+    const earlier = state.history.past[index];
+    if (!onlyVertexCoordinatesDiffer(earlier, later)) break;
+    steps += 1;
+    later = earlier;
+  }
+  let result = travel(state, 'undo');
+  for (let taken = 1; taken < steps; taken += 1) result = travel(result, 'undo');
+  if (steps <= 1) return result;
+  return { ...result, history: { past: result.history.past, future: appendBounded(state.history.future, snapshot(state)) } };
+}
+
 function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   const from = direction === 'undo' ? state.history.past : state.history.future;
   if (from.length === 0) return state;
@@ -4990,7 +5374,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   // An undo or redo inside an exploration that only moves values back or forth is a
   // change of values like any other, and the answer follows it too (D-024).
   const keepsAnswer = (
-    (entry.scene === state.scene || questionScene(entry.scene) === questionScene(state.scene))
+    (entry.scene === state.scene || questionScene(questionSceneOf(state, entry)) === questionScene(questionSceneOf(state, state)))
     && entry.taskKind === state.taskKind
     && sameTaskSlots(entry.slots, state.slots)
   ) || followsExploration(state, state, entry);
@@ -5211,6 +5595,8 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     activeStepId: null,
     hideAnswer: true,
     exploring: false,
+    walkthrough: null,
+    lessonCheckpoint: null,
     stepPlaneId: null,
     pendingSegmentStart: null,
     segmentFromContext: undefined,

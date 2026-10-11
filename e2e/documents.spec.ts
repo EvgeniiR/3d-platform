@@ -1,16 +1,5 @@
 import { expect, test } from './fixtures';
-import {
-  clickScene,
-  closeDisplayMenu,
-  displaySwitch,
-  faceSpot,
-  openFigureEditor,
-  openObjectCatalog,
-  waitForSavedDraft,
-  waitForScene,
-  waitForStoredWork,
-  openTaskFields
-} from './helpers';
+import { addPointByCoords, clickScene, closeDisplayMenu, displaySwitch, faceSpot, openFigureEditor, openObjectCatalog, pointDefs, waitForSavedDraft, waitForScene, waitForStoredWork, openTaskFields, moreItem, openWalkthrough, exitWalkthrough } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -20,16 +9,16 @@ test.beforeEach(async ({ page }) => {
 
 async function saveCurrent(page: import('@playwright/test').Page, title?: string): Promise<void> {
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  const dialog = page.getByRole('dialog', { name: 'Сохранить задачу' });
   await expect(dialog).toBeVisible();
-  if (title !== undefined) await dialog.getByLabel('Название сцены').fill(title);
+  if (title !== undefined) await dialog.getByLabel('Название задачи').fill(title);
   await dialog.getByRole('button', { name: 'Сохранить' }).click();
 }
 
 async function embeddedLink(page: import('@playwright/test').Page, title: string): Promise<string> {
   await page.getByLabel('Название задачи').fill(title);
   await page.getByRole('button', { name: 'Поделиться' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Поделиться сценой' });
+  const dialog = page.getByRole('dialog', { name: 'Поделиться задачей' });
   await dialog.getByRole('button', { name: 'Создать ссылку' }).click();
   const url = await dialog.locator('input[readonly]').inputValue();
   await dialog.getByRole('button', { name: 'Готово' }).click();
@@ -59,7 +48,7 @@ async function expectHiddenPoint(page: import('@playwright/test').Page, name: st
 test('a named scene is created, updated and survives a reload', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Урок о кубе');
   await saveCurrent(page);
-  await expect(page.locator('.toast')).toContainText('Сцена сохранена');
+  await expect(page.locator('.toast')).toContainText('Задача сохранена');
 
   await page.getByLabel('Название задачи').fill('Урок о кубе — обновлён');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
@@ -90,7 +79,7 @@ test('the local undo stack survives a reload beside the current draft', async ({
 test('Ctrl/Cmd+S repeats the main save without a modal step for a named task', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Горячая клавиша');
   await page.keyboard.press('Control+S');
-  const firstSave = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  const firstSave = page.getByRole('dialog', { name: 'Сохранить задачу' });
   await expect(firstSave).toBeVisible();
   await firstSave.getByRole('button', { name: 'Сохранить' }).click();
   // The first save must finish: an edit on top of a write still in progress leaves
@@ -110,7 +99,7 @@ test('Ctrl/Cmd+S repeats the main save without a modal step for a named task', a
 
 /**
  * An empty shelf is not a greeting. A teacher who has saved nothing has nothing to meet on
- * «Сохранённые сцены», while the ready-made library sits behind a tab that says nothing about
+ * «Сохранённые задачи», while the ready-made library sits behind a tab that says nothing about
  * itself — so the dialog opens on whichever tab actually holds something.
  */
 test('Tasks separates Saved scenes and Task book with top-level tabs', async ({ page }) => {
@@ -120,8 +109,8 @@ test('Tasks separates Saved scenes and Task book with top-level tabs', async ({ 
   await expect(dialog.locator('.library-item').first()).toBeVisible();
   await expect(dialog.getByText(/^Сейчас на доске/)).toHaveCount(0);
 
-  await dialog.getByRole('tab', { name: 'Сохранённые сцены' }).click();
-  await expect(dialog.getByRole('tab', { name: 'Сохранённые сцены' })).toHaveAttribute('aria-selected', 'true');
+  await dialog.getByRole('tab', { name: 'Сохранённые задачи' }).click();
+  await expect(dialog.getByRole('tab', { name: 'Сохранённые задачи' })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByText(/^Сейчас на доске/)).toBeVisible();
   await expect(dialog.locator('.library-item')).toHaveCount(0);
 });
@@ -132,7 +121,7 @@ test('Tasks opens Saved scenes when personal work exists', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Библиотека' });
-  await expect(dialog.getByRole('tab', { name: 'Сохранённые сцены' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByRole('tab', { name: 'Сохранённые задачи' })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByText(/^Сейчас на доске/)).toBeVisible();
   await expect(dialog.locator('.scene-card').filter({ hasText: 'Урок про призму' })).toHaveCount(1);
 });
@@ -165,7 +154,7 @@ test('a fresh board that has only been looked at stays a fresh board, across a r
   await library.locator('.library-item').first().click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(library).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Открыть другую сцену?' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Открыть другую задачу?' })).toHaveCount(0);
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
   await expect(page.getByLabel('Название задачи')).not.toHaveAttribute('placeholder', '');
 
@@ -180,7 +169,7 @@ test('Save a copy creates a new documentId and does not delete the original scen
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
   const saveCopy = page.getByRole('dialog', { name: 'Сохранить копию' });
-  await expect(saveCopy.getByLabel('Название сцены')).toHaveValue('Оригинал (2)');
+  await expect(saveCopy.getByLabel('Название задачи')).toHaveValue('Оригинал (2)');
   await saveCopy.getByRole('button', { name: 'Сохранить копию' }).click();
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
@@ -193,7 +182,7 @@ test('a matching name warns and is overwritten only explicitly', async ({ page }
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
   const copyDialog = page.getByRole('dialog', { name: 'Сохранить копию' });
-  await copyDialog.getByLabel('Название сцены').fill('Вторая сцена');
+  await copyDialog.getByLabel('Название задачи').fill('Вторая сцена');
   await copyDialog.getByRole('button', { name: 'Сохранить копию' }).click();
   // Wait for the copy to become current before checking a title conflict; otherwise
   // Save would still update the original scene.
@@ -201,10 +190,10 @@ test('a matching name warns and is overwritten only explicitly', async ({ page }
 
   await page.getByLabel('Название задачи').fill('  первая СЦЕНА  ');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  const saveDialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  const saveDialog = page.getByRole('dialog', { name: 'Сохранить задачу' });
   await expect(saveDialog).toContainText('уже существует');
-  await expect(saveDialog.getByRole('button', { name: 'Перезаписать сцену' })).toBeVisible();
-  await saveDialog.getByRole('button', { name: 'Перезаписать сцену' }).click();
+  await expect(saveDialog.getByRole('button', { name: 'Перезаписать задачу' })).toBeVisible();
+  await saveDialog.getByRole('button', { name: 'Перезаписать задачу' }).click();
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await expect(page.locator('.scene-card')).toHaveCount(1);
@@ -219,7 +208,7 @@ test('deletion replaces the scenes window with a visible confirmation and return
   await page.locator('.scene-card').getByRole('button', { name: 'Удалить', exact: true }).click();
 
   await expect(page.getByRole('dialog')).toHaveCount(1);
-  const deletion = page.getByRole('dialog', { name: 'Удалить сцену?' });
+  const deletion = page.getByRole('dialog', { name: 'Удалить задачу?' });
   await expect(deletion).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Библиотека' })).toBeVisible();
@@ -232,7 +221,7 @@ test('deletion replaces the scenes window with a visible confirmation and return
 
   await page.locator('.scene-card').getByRole('button', { name: 'Действия', exact: true }).click();
   await page.locator('.scene-card').getByRole('button', { name: 'Удалить', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Удалить сцену?' }).getByRole('button', { name: 'Удалить сцену' }).click();
+  await page.getByRole('dialog', { name: 'Удалить задачу?' }).getByRole('button', { name: 'Удалить задачу' }).click();
   await expect(page.getByRole('dialog', { name: 'Библиотека' })).toBeVisible();
   await expect(page.locator('.scene-card')).toHaveCount(0);
 });
@@ -261,8 +250,8 @@ test('the archive is exported and an incompatible JSON is explained', async ({ p
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Все пользовательские сцены' }).click();
-  expect((await download).suggestedFilename()).toContain('сцены');
+  await page.getByRole('button', { name: 'Все пользовательские задачи' }).click();
+  expect((await download).suggestedFilename()).toContain('задачи');
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
@@ -282,7 +271,7 @@ test('the primary actions of the tasks window are no smaller than 40 px', async 
 
 test('the offline build honestly chooses data in the address and disables online', async ({ page }) => {
   await page.getByRole('button', { name: 'Поделиться' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Поделиться сценой' });
+  const dialog = page.getByRole('dialog', { name: 'Поделиться задачей' });
   await expect(dialog.getByRole('button', { name: 'Онлайн' })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Данные в адресе' })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog).toContainText('в этой сборке нет облака; нужна веб-версия с входом в аккаунт');
@@ -301,7 +290,7 @@ test('an address that is too long is not offered for copying and suggests a file
   await page.getByLabel('Обычный текст условия').fill('Длинное условие '.repeat(700));
 
   await page.getByRole('button', { name: 'Поделиться' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Поделиться сценой' });
+  const dialog = page.getByRole('dialog', { name: 'Поделиться задачей' });
   await dialog.getByRole('button', { name: 'Создать ссылку' }).click();
 
   await expect(dialog).toContainText('Адрес получился слишком длинным');
@@ -333,7 +322,7 @@ test('prepared styling survives a link, and a new answer stays hidden', async ({
   // The display toggles lie in the drawer above the scene — switch them while it is on screen.
   await (await displaySwitch(page, 'координаты')).click();
   await (await displaySwitch(page, 'сетка')).click();
-  // The open «Оформление» list reaches over the drawing's header, where «фигура рядом»
+  // The open «Вид» list reaches over the drawing's header, where «фигура рядом»
   // lives: close it first, as a teacher would before pressing past it.
   await closeDisplayMenu(page);
   await page.locator('label.switch').filter({ hasText: 'фигура рядом' }).click();
@@ -370,7 +359,7 @@ test('prepared styling survives a link, and a new answer stays hidden', async ({
   const second = recipient.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await recipient.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(recipient);
   await expect(recipient.getByText('скрыт', { exact: true })).toBeVisible();
   await expect(recipient.locator('.answer__value')).toHaveCount(0);
   await recipientContext.close();
@@ -391,7 +380,7 @@ test('hidden construction survives an embedded link and an exported file', async
   await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Экспорт файлом' });
   const downloadEvent = page.waitForEvent('download');
-  await exportDialog.getByRole('button', { name: 'Текущая сцена' }).click();
+  await exportDialog.getByRole('button', { name: 'Текущая задача' }).click();
   const download = await downloadEvent;
   const filePath = await download.path();
   if (!filePath) throw new Error('The exported scene has no local file path');
@@ -408,7 +397,7 @@ test('hidden construction survives an embedded link and an exported file', async
   await fileContext.close();
 });
 
-test('a repeated calculation hides a previously opened answer again', async ({ page }) => {
+test('a changed task hides a previously opened answer again', async ({ page }) => {
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -417,12 +406,20 @@ test('a repeated calculation hides a previously opened answer again', async ({ p
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toBeVisible();
 
-  await page.locator('.column--right').getByRole('button', { name: 'Изменить' }).click();
-  await page.getByRole('button', { name: 'Решить' }).click();
+  // Leaving and coming back goes on where the class was: the answer stays open.
+  await exitWalkthrough(page);
+  await openWalkthrough(page);
+  await expect(page.locator('.answer__value')).toBeVisible();
+
+  // Another question starts again, hidden.
+  await exitWalkthrough(page);
+  await page.getByRole('button', { name: 'Убрать точку B из поля «Первая прямая»' }).click();
+  await first.selectOption({ label: 'C' });
+  await openWalkthrough(page);
   await expect(page.getByText('скрыт', { exact: true })).toBeVisible();
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
@@ -436,13 +433,13 @@ test('a link does not carry the answer reveal and does not offer a separate togg
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toBeVisible();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Поделиться' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Поделиться сценой' });
+  const dialog = page.getByRole('dialog', { name: 'Поделиться задачей' });
   await expect(dialog.getByText('Ответ скрыт у получателя')).toHaveCount(0);
   await page.getByRole('button', { name: 'Создать ссылку' }).click();
   await page.getByRole('button', { name: 'Копировать' }).click();
@@ -455,7 +452,7 @@ test('a link does not carry the answer reveal and does not offer a separate togg
 
   await expect(recipient.getByText('Ответ автора')).toHaveCount(0);
   await expect(recipient.locator('.answer__value')).toHaveCount(0);
-  await recipient.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(recipient);
   await expect(recipient.getByText('скрыт', { exact: true })).toBeVisible();
   await expect(recipient.locator('.answer__value')).toHaveCount(0);
   await recipientContext.close();
@@ -470,11 +467,11 @@ test('work identity and Save emphasis survive autosave, width changes and named 
       await expect(topbar.locator('.save-status__line')).toBeVisible();
       await expect(topbar.locator('.save-status__detail')).toHaveText('на устройстве');
       await expect(topbar.locator('.save-status__detail')).toBeVisible();
-      if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+      if (width <= 600) await topbar.getByRole('button', { name: 'Ещё', exact: true }).click();
       const save = topbar.getByRole('button', { name: 'Сохранить', exact: true });
       if (accented) await expect(save).toHaveClass(/btn--primary/);
       else await expect(save).not.toHaveClass(/btn--primary/);
-      if (width <= 600) await topbar.getByRole('button', { name: 'Действия', exact: true }).click();
+      if (width <= 600) await topbar.getByRole('button', { name: 'Ещё', exact: true }).click();
     }
     await page.setViewportSize({ width: 1680, height: 1000 });
   };
@@ -547,10 +544,10 @@ test('switching between two saved lessons leaves one recovery slot per lesson', 
   const library = () => page.getByRole('dialog', { name: 'Библиотека', exact: true });
   const openSaved = async (title: string) => {
     await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-    await library().getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+    await library().getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
     await library().getByRole('tab', { name: /^Сохранённые · / }).click();
     await library().locator('.scene-card').filter({ hasText: title }).getByRole('button', { name: 'Открыть', exact: true }).click();
-    const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+    const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
     if (await replace.isVisible()) await replace.getByRole('button', { name: /^Открыть/ }).first().click();
     await expect(page.getByLabel('Название задачи')).toHaveValue(title);
   };
@@ -559,11 +556,11 @@ test('switching between two saved lessons leaves one recovery slot per lesson', 
   await waitForSavedDraft(page, 'Первый урок');
   await saveCurrent(page, 'Первый урок');
   await waitForStoredWork(page);
-  await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
+  await moreItem(page, 'Новая задача');
   const confirm = page.getByRole('dialog', { name: 'Начать новую задачу?' });
   if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Начать новую задачу' }).click();
   // The new task arrives after the old one has been written to the shelf, and until it does
-  // the board still holds the previous lesson behind the «Открываем сцену» modal. A name
+  // the board still holds the previous lesson behind the «Открываем задачу» modal. A name
   // typed into that window goes into the work being replaced and is wiped when the new one
   // lands; the empty name is the board saying the replacement is over.
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
@@ -577,7 +574,7 @@ test('switching between two saved lessons leaves one recovery slot per lesson', 
   }
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  await library().getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+  await library().getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
   await library().getByRole('tab', { name: /Восстановление/ }).click();
   const shelved = library().getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card');
   await expect(shelved).toHaveCount(2);
@@ -642,4 +639,51 @@ test('a failure of local application of a clean embedded copy loses neither the 
 
   await dialog.getByRole('button', { name: 'Убрать ссылку из адреса' }).click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+});
+
+test('“New problem” asks about starting a task, not about opening a scene', async ({ page }) => {
+  await addPointByCoords(page, '1', '1', '1');
+  await expect(pointDefs(page)).toHaveCount(1);
+
+  await moreItem(page, 'Новая задача');
+  const dialog = page.getByRole('dialog', { name: 'Начать новую задачу?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Открыть задачу' })).toHaveCount(0);
+  // The sentence that makes a destructive action undoable has to survive the new wording.
+  await expect(dialog).toContainText('Восстановление');
+
+  await dialog.getByRole('button', { name: 'Оставить текущую работу' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pointDefs(page)).toHaveCount(1);
+
+  await moreItem(page, 'Новая задача');
+  await page.getByRole('dialog', { name: 'Начать новую задачу?' })
+    .getByRole('button', { name: 'Начать новую задачу' })
+    .click();
+  await expect(pointDefs(page)).toHaveCount(0);
+
+  // And the promise the dialog made holds: the replaced work is in “Recent replacements”.
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const scenes = page.getByRole('dialog', { name: 'Библиотека' });
+  await expect(scenes.getByRole('tab', { name: /Восстановление/ })).toBeVisible();
+});
+
+test('opening a saved scene keeps its own question', async ({ page }) => {
+  await addPointByCoords(page, '1', '1', '1');
+  await page.getByLabel('Название задачи').fill('Сохранённая задача');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Сохранить задачу' })
+    .getByRole('button', { name: 'Сохранить', exact: true })
+    .click();
+  await expect(page.locator('.toast')).toContainText('Задача сохранена');
+
+  await addPointByCoords(page, '2', '2', '2');
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const scenes = page.getByRole('dialog', { name: 'Библиотека' });
+  await scenes.locator('.scene-card').filter({ hasText: 'Сохранённая задача' })
+    .getByRole('button', { name: 'Открыть' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Открыть задачу' })).toBeVisible();
 });

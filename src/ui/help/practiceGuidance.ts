@@ -80,19 +80,20 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 13) return { title: tr("Проекции A и C₁ совпали"), instruction: tr("Теперь выберите в том же списке грань {{0}} — она в группе «Грани».", [names.face]), purpose: tr("Обе вершины на линии взгляда — на чертеже это отмечено A(C₁).") };
   if (step === 14) return { title: tr("Плоский чертёж"), instruction: tr("Рассмотрите чертёж, затем — «Фигура»."), purpose: tr("Дальние вершины совпали с ближними — A(D), B₁(C₁), диагональ AB₁ стала диагональю прямоугольника. Такой чертёж рисуют в тетради.") };
   if (step === 15) return target === 'appearance'
-    ? { title: tr("Подготовьте вид для объяснения"), instruction: tr("Откройте «Оформление» под чертежом."), purpose: tr("Здесь можно убрать заливку и сосредоточить внимание на рёбрах.") }
-    : { title: tr("Покажите только линии"), instruction: tr("В разделе «Быстрый вид» нажмите «Каркас»."), purpose: tr("Рёбра и ваши построения будут видны без заливки граней.") };
+    ? { title: tr("Подготовьте вид для объяснения"), instruction: tr("Откройте «Вид» над чертежом."), purpose: tr("Здесь можно убрать заливку и сосредоточить внимание на рёбрах.") }
+    : { title: tr("Покажите только линии"), instruction: tr("В разделе «Оформление» нажмите «Каркас»."), purpose: tr("Рёбра и ваши построения будут видны без заливки граней.") };
   if (step < PRACTICE_TASKBOOK) return target === 'appearance'
-    ? { title: tr("Верните заливку граней"), instruction: tr("Откройте «Оформление» и нажмите «По умолчанию»."), purpose: tr("Фигура и построения сохраняются при смене оформления.") }
+    ? { title: tr("Верните заливку граней"), instruction: tr("Откройте «Вид» и нажмите «По умолчанию»."), purpose: tr("Фигура и построения сохраняются при смене оформления.") }
     : { title: tr("Каркас включён"), instruction: tr("Рассмотрите чертёж, затем нажмите «По умолчанию»."), purpose: tr("Вернётся обычный вид с заливкой граней, осями и сеткой.") };
   /*
-   * The closing chapter, in the task's own column. The exercise arrived from the taskbook
-   * with its data filled, so the platform can be asked for the exact solution at once —
-   * and the answer stays hidden until the teacher opens it, which is the promise the
-   * previous chapter made out loud.
+   * The closing chapter: the problem column's «Разбор решения» opens the walkthrough card, and
+   * the steps and the answer are opened there. The exercise arrived from the taskbook with
+   * its data filled, so the platform can be asked for the exact solution at once — and the
+   * answer stays hidden until the teacher opens it, which is the promise the previous
+   * chapter made out loud.
    */
-  if (step === PRACTICE_SOLVE) return { title: tr("Задача на доске"), instruction: tr("Нажмите «Решить» в колонке «Задача и решение»."), purpose: tr("Площадка посчитает точно, по данным задачи. Ответ появится скрытым — пока вы не откроете его сами.") };
-  if (step === PRACTICE_SOLVE + 1) return { title: tr("Решение готово"), instruction: tr("Нажмите «Показать первый шаг»."), purpose: tr("Шаги открываются по одному: класс идёт по решению вместе с вами, а не читает его целиком.") };
+  if (step === PRACTICE_SOLVE) return { title: tr("Задача на доске"), instruction: tr("Нажмите «Разбор решения» в колонке «Задача»."), purpose: tr("Площадка посчитает точно, по данным задачи. Ответ скрыт — пока вы не откроете его сами.") };
+  if (step === PRACTICE_SOLVE + 1) return { title: tr("Решение готово"), instruction: tr("Нажмите «Показать первый шаг» в карточке разбора."), purpose: tr("Шаги открываются по одному: класс идёт по решению вместе с вами, а не читает его целиком.") };
   if (step === PRACTICE_SOLVE + 2) return { title: tr("Первый шаг открыт"), instruction: tr("Нажмите «Показать ответ»."), purpose: tr("До этого ответ был скрыт. Остальные шаги открывает кнопка «Следующий шаг».") };
   if (target === 'library') return { title: tr("Откройте задачник"), instruction: tr("Нажмите «Библиотека» вверху."), purpose: tr("Она откроется на «Задачнике»: по готовой задаче площадки можно вести урок, не строя чертёж заново.") };
   if (target === 'library-open') return { title: tr("Перенесите задачу на доску"), instruction: tr("Нажмите «Открыть задачу»."), purpose: tr("На доску ляжет ваша независимая копия: фигура, условие и данные задачи. Ответ останется скрытым, пока вы не раскроете его сами."), tip: tr("Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Восстановление».") };

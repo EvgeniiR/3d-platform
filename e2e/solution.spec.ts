@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, chooseScale, nextFrames, waitForScene, openTaskFields } from './helpers';
+import { chooseMethod, chooseScale, exitWalkthrough, nextFrames, waitForScene, openTaskFields, openWalkthrough, walkthroughCard, walkthroughEntry } from './helpers';
 
 /**
  * Showing a solution to the class. Checks what the module does not see: that the opened steps
@@ -22,7 +22,7 @@ async function solveAngleLines(page: Page): Promise<void> {
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
 }
 
 /** Open one fully prepared fixture so the drawing receives its real solution cues. */
@@ -81,7 +81,7 @@ async function cueLabelsOutside(page: Page): Promise<string[]> {
 
 /** Reveal at least one step, then return to the complete annotated drawing. */
 async function showFinalCues(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать первый шаг' }).click();
   await page.getByRole('button', { name: 'Итоговый чертёж' }).click();
   await nextFrames(page);
@@ -129,8 +129,7 @@ test('a unit of length recalculates the solution without collapsing what is show
 
   // The solution stayed on screen and is already in the new units.
   await expect(page.locator('.solution__question')).toHaveCount(1);
-  await expect(page.getByText('Задача изменилась — решите заново.')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Решить' })).toHaveCount(0);
+  await expect(walkthroughEntry(page)).toHaveCount(0);
   await expect(answer).toBeVisible();
 
   // The shown steps are in place, scale normalisation was added to them, the highlight is kept.
@@ -178,12 +177,12 @@ test('a task field token wears the accent its own object has in the drawing', as
     await nextFrames(page);
   }
   await expect(accented.first()).toBeVisible();
-  await expect(page.locator('.statement-token--cue-a .statement-token__value')).toHaveText('AB');
-  await expect(page.locator('.statement-token--cue-b .statement-token__value')).toHaveText('AC');
+  await expect(walkthroughCard(page).locator('.statement-token--cue-a .statement-token__value')).toHaveText('AB');
+  await expect(walkthroughCard(page).locator('.statement-token--cue-b .statement-token__value')).toHaveText('AC');
 
   // Not merely «some colour»: the same colour the drawing gave that object.
   for (const accent of ['a', 'b']) {
-    const token = await page.locator(`.statement-token--cue-${accent}`)
+    const token = await walkthroughCard(page).locator(`.statement-token--cue-${accent}`)
       .evaluate((element) => getComputedStyle(element).borderTopColor);
     const drawn = await page.locator(`.viewport-labels .scene-label--cue-${accent}`).first()
       .evaluate((element) => getComputedStyle(element).color);
@@ -192,9 +191,9 @@ test('a task field token wears the accent its own object has in the drawing', as
 
   // The accent belongs to the solution and leaves with it: a question that changed has no
   // drawing to point at any more.
-  await page.locator('.column--right').getByRole('button', { name: 'Изменить' }).click();
+  await exitWalkthrough(page);
   await page.locator('.task-panel').getByRole('button', { name: /Убрать точку .* из поля/ }).first().click();
-  await expect(page.getByText('Задача изменилась — решите заново.')).toBeVisible();
+  await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.statement-token--cue-a')).toHaveCount(0);
   await expect(page.locator('.statement-token--cue-b')).toHaveCount(0);
 });
@@ -202,75 +201,78 @@ test('a task field token wears the accent its own object has in the drawing', as
 /**
  * One place of the screen for the whole show.
  *
- * The controls used to stand above the steps: every press opened a step below the fold, so
- * the teacher scrolled down after it and back up after the button — and on the last step
- * «Свернуть шаги» took over the very pixels «Следующий шаг» had just been pressed in, one
+ * The controls stand in a bar under the scrolling list of steps: a press that opened a step
+ * below the fold would otherwise send the teacher scrolling down after it and back up after
+ * the button, and a button that changed its meaning on the last step would stand one
  * repeated press away from erasing the lesson. The place of the press, the arrival of the
- * step and the emptiness of that place at the end are checked on every step of a solution,
- * not on one chosen step: each of them is a separate chance for the column to move.
+ * step and what that place holds at the end are checked on every step of a solution, not on
+ * one chosen step: each of them is a separate chance for the card to move.
  */
 test('the reveal control holds one place and brings every opened step into view', async ({ page }) => {
   await openLibraryTask(page, 'Куб: расстояние от A до плоскости BDC₁');
   // The task opens with its school method; this check reads the coordinate method's own drawing.
   await chooseMethod(page, 'coordinate');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
 
-  const scroll = page.locator('.column--right .column__scroll');
-  const controls = page.locator('.steps-controls');
-  const counter = page.locator('.steps-controls__counter');
-  await expect(counter).toHaveText(/^шаг 0 из \d+$/);
-  const total = Number(/из (\d+)/.exec((await counter.textContent()) ?? '')?.[1]);
+  const card = walkthroughCard(page);
+  const scroll = card.locator('.walkthrough__scroll');
+  const controls = card.locator('.walkthrough__nav');
+  const counter = card.locator('.walkthrough__counter');
+  await expect(counter).toHaveText(/^Шагов: \d+$/);
+  const total = Number(/(\d+)$/.exec((await counter.textContent()) ?? '')?.[1]);
   expect(total).toBeGreaterThan(2);
 
   const pressed: { x: number; y: number; width: number; height: number }[] = [];
   for (let opened = 1; opened <= total; opened += 1) {
-    const reveal = page.getByRole('button', { name: opened === 1 ? 'Показать первый шаг' : 'Следующий шаг', exact: true });
+    const reveal = card.getByRole('button', { name: opened === 1 ? 'Показать первый шаг' : 'Следующий шаг', exact: true });
     const place = (await reveal.boundingBox())!;
-    const column = (await scroll.boundingBox())!;
-    // The press itself never asks for a scroll: the button is whole inside the column.
-    expect(place.y, `the button of step ${opened} is wholly inside the column`).toBeGreaterThanOrEqual(column.y - 1);
-    expect(place.y + place.height, `the button of step ${opened} is wholly inside the column`).toBeLessThanOrEqual(column.y + column.height + 1);
+    const column = (await card.boundingBox())!;
+    // The press itself never asks for a scroll: the button is whole inside the card.
+    expect(place.y, `the button of step ${opened} is wholly inside the card`).toBeGreaterThanOrEqual(column.y - 1);
+    expect(place.y + place.height, `the button of step ${opened} is wholly inside the card`).toBeLessThanOrEqual(column.y + column.height + 1);
     pressed.push(place);
 
     await reveal.click();
-    await expect(page.locator('.step')).toHaveCount(opened);
+    await expect(card.locator('button.step')).toHaveCount(opened);
 
     // What the press opened arrives on screen, and its end stays clear of the controls.
-    const step = (await page.locator('.step').nth(opened - 1).boundingBox())!;
-    const row = (await controls.boundingBox())!;
-    const view = (await scroll.boundingBox())!;
-    expect(step.y + step.height, `the end of step ${opened} did not go under the buttons`).toBeLessThanOrEqual(row.y + 1);
-    expect(step.y + step.height, `the end of step ${opened} is visible in the column`).toBeGreaterThan(view.y);
-    await expect(counter).toHaveText(`шаг ${opened} из ${total}`);
+    await expect.poll(async () => {
+      const step = (await card.locator('.steps > li').nth(opened - 1).boundingBox())!;
+      const row = (await controls.boundingBox())!;
+      const view = (await scroll.boundingBox())!;
+      return step.y + step.height <= row.y + 1 && step.y + step.height > view.y;
+    }, { message: `the end of step ${opened} is visible in the card and clear of the buttons` }).toBe(true);
+    await expect(counter).toHaveText(`Шаг ${opened} из ${total}`);
   }
 
   // Every repeat of the same press lands in the same place, to the pixel.
   for (const place of pressed.slice(2)) expect(place).toEqual(pressed[1]);
 
-  // And that place holds no button once the solution is open to the end: the press a
-  // teacher repeats cannot become «Свернуть шаги».
+  // And that place holds only a disabled button once the solution is open to the end: the
+  // press a teacher repeats cannot become anything else.
   const repeated = pressed[pressed.length - 1];
   const button = await page.evaluate(
-    (spot) => document.elementFromPoint(spot.x, spot.y)?.closest('button')?.textContent?.trim() ?? null,
+    (spot) => {
+      const found = document.elementFromPoint(spot.x, spot.y)?.closest('button');
+      return found ? { text: found.textContent?.trim() ?? '', disabled: found.disabled } : null;
+    },
     { x: repeated.x + repeated.width / 2, y: repeated.y + repeated.height / 2 },
   );
-  expect(button, 'no button should remain under the last press').toBeNull();
-  await expect(page.getByText('Все шаги показаны')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Свернуть шаги', exact: true })).toBeVisible();
+  expect(button, 'only the finished, disabled button remains under the last press').toEqual({ text: 'Все шаги показаны', disabled: true });
 });
 
 /**
  * The keyboard reaches the end of the solution and does not collapse it.
  *
- * The button that opens steps disappears with the last step it had to open, and a keyboard
- * standing on it used to be dropped to the page — with the whole application to tab through
- * before the solution was reachable again. Pressing Enter once too often must also stay
- * harmless, which it is only while no button takes the place the reveal button had.
+ * The button that opens steps is disabled with the last step it had to open, and a keyboard
+ * standing on it would be dropped to the page — with the whole application to tab through
+ * before the solution was reachable again. Focus moves to the step the last press opened, and
+ * pressing Enter once too often stays harmless: nothing takes the place of the reveal button.
  */
 test('a keyboard walking the solution with Enter never lands on collapsing it', async ({ page }) => {
   await openLibraryTask(page, 'Куб: расстояние от A до плоскости BDC₁');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
-  const total = Number(/из (\d+)/.exec((await page.locator('.steps-controls__counter').textContent()) ?? '')?.[1]);
+  await openWalkthrough(page);
+  const total = Number(/(\d+)$/.exec((await walkthroughCard(page).locator('.walkthrough__counter').textContent()) ?? '')?.[1]);
 
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).focus();
   for (let opened = 1; opened <= total; opened += 1) {
@@ -278,8 +280,8 @@ test('a keyboard walking the solution with Enter never lands on collapsing it', 
     await expect(page.locator('.step')).toHaveCount(opened);
   }
 
-  // The keyboard is on the step the last press opened, so one press too many only
-  // re-selects that step.
+  // The last press leaves a disabled button, so the keyboard is moved to the step it opened and
+  // one press too many only re-selects that step.
   await expect(page.locator('.step').nth(total - 1)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('.step')).toHaveCount(total);
@@ -295,12 +297,17 @@ test('a keyboard walking the solution with Enter never lands on collapsing it', 
  * under the class.
  */
 test('a recomputed solution keeps the step under discussion in its place', async ({ page }) => {
+  // A window the list does not fit in: where it fits, the new step only makes room above and
+  // nothing the class reads can slide out of sight.
+  await page.setViewportSize({ width: 1920, height: 640 });
   await openLibraryTask(page, 'Куб: расстояние от A до плоскости BDC₁');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   const discussed = page.locator('.step').last();
   await discussed.click();
   await expect(discussed).toHaveAttribute('aria-pressed', 'true');
+  const scroll = walkthroughCard(page).locator('.walkthrough__scroll');
+  expect(await scroll.evaluate((node) => node.scrollHeight > node.clientHeight), 'the steps overflow the card').toBe(true);
   const before = (await discussed.boundingBox())!;
 
   await chooseScale(page, 'масштаб a');

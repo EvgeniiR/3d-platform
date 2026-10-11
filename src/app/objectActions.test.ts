@@ -658,7 +658,6 @@ describe('the background menu', () => {
     sceneMenuActions({
       state,
       source: 'scene',
-      presentation: false,
       foldAvailable: true,
       folded: false,
       ...patch,
@@ -675,10 +674,6 @@ describe('the background menu', () => {
 
   it('with nothing to undo the entry is shown but disabled', () => {
     expect(actionOf(scene(cube()), 'undo').disabled).toBe(true);
-  });
-
-  it('nothing is built during a presentation, so undo is absent', () => {
-    expect(ids(scene(cube(), { presentation: true }))).toEqual(['fit-view', 'iso-view', 'toggle-fold']);
   });
 
   it('a figure with no net has nothing to unfold', () => {

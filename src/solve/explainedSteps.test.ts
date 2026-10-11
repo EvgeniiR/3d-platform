@@ -1,7 +1,7 @@
 /**
  * Every step of every advertised solution says, in words, what it is doing.
  *
- * In presentation mode the step counter is the class's only navigation: a step is a
+ * In the walkthrough the step counter is the class's only navigation: a step is a
  * screen of formulas and one sentence under them. A step without that sentence is bare
  * arithmetic — the teacher has to supply the reason from memory while the class watches
  * coordinates appear. The school generators have always written one; the coordinate
@@ -317,7 +317,7 @@ it('states where a constructed point lies before any step names it', () => {
  *
  * A name is reserved when a point is built, and a construction the proof abandons keeps
  * its reservation: one solution introduced a single auxiliary point and called it `H₃`,
- * another showed `M`, `M₂` and `M₃` and never an `M₁`. In presentation mode the step
+ * another showed `M`, `M₂` and `M₃` and never an `M₁`. In the walkthrough the step
  * counter is the class's only navigation, so a hole in the numbering reads as a step
  * somebody skipped. The corners of a section keep their own numbering from one, shared
  * with the coordinate argument, and are not part of this.

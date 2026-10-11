@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseCameraView, clickScene, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointCentres, pointDefs, sceneSwitch, waitForScene, waitForStoredWork } from './helpers';
+import { chooseCameraView, clickScene, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointCentres, pointDefs, sceneSwitch, waitForScene, waitForStoredWork, openAppearance} from './helpers';
 
 /** The name a document keeps, from the name a person reads: «B₁» is written «B1». */
 function documentName(shown: string): string {
@@ -230,6 +230,7 @@ test('hidden circles stop accepting contour clicks and deleting a circle names i
     return { x: at.x, y: at.y };
   }, untouched);
   const inspector = await inspectCircle(page);
+  await openAppearance(inspector);
   await inspector.getByRole('button', { name: /^Скрыть/ }).click();
   await expect(circle).toHaveCount(0);
   await openObjectCatalog(page);
@@ -246,6 +247,7 @@ test('hidden circles stop accepting contour clicks and deleting a circle names i
   await expect(pointDefs(page)).toHaveCount(3);
 
   await inspectCircle(page);
+  await openAppearance(inspector);
   await inspector.getByRole('button', { name: 'Показать окружность', exact: true }).click();
   await expect(circle).toHaveCount(1);
   await inspector.getByRole('button', { name: 'Удалить окружность', exact: true }).click();

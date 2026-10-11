@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, waitForScene, openTaskFields } from './helpers';
+import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, waitForScene, openTaskFields, openAppearance} from './helpers';
 
 /**
  * Points on segments: along a face diagonal, along a segment inside the figure, at an intersection
@@ -58,6 +58,7 @@ test('the extension is switched on by the segment action and a point is placed o
   await drawSegment(page, a, b1);
 
   await drawnRows(page).filter({ hasText: 'AB₁' }).click();
+  await openAppearance(page.locator('.column--left'));
   const extend = page.getByRole('button', { name: 'Продолжить прямую' });
   await expect(extend).toHaveAttribute('aria-pressed', 'false');
   await extend.click();
@@ -90,6 +91,7 @@ test('an edge is extended by an action, and a point is placed on the extension',
   // The object's name lives in the column route's header and follows what is drawn.
   const heading = page.locator('.context-panel__head strong');
   await expect(heading).toHaveText('Ребро AA₁');
+  await openAppearance(page.locator('.column--left'));
   await page.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(heading).toHaveText('Прямая AA₁');
 
@@ -260,6 +262,7 @@ test('a segment drawn in the opposite direction is named the same on all surface
   await expect(inspector).toHaveCount(1);
   names['inspector heading'] = ((await page.locator('.context-panel__head strong').innerText()))
     .replace('Отрезок ', '').trim();
+  await openAppearance(page.locator('.column--left'));
   names['«Вектор» toggle'] = ((await inspector.getByRole('radio', { name: /^Отрезок / })
     .or(inspector.getByRole('button', { name: /^Отрезок / })).first().innerText()))
     .replace('Отрезок ', '').trim();
@@ -294,7 +297,7 @@ test('a segment drawn in the opposite direction is named the same on all surface
 /**
  * A vector is named by its arrow — the word and the letters both — where React writes it.
  *
- * The row of «Все объекты» and the «Вектор» switch of the inspector are the two surfaces the
+ * The row of the overview's object list and the «Вектор» switch of the inspector are the two surfaces the
  * unit sweep can only reach through the rule they call (`lineNaming`, `lineHeading` in
  * `src/app/segmentNames.ts`); here they are the real thing. The same line is read twice: as a
  * plain segment, where the undirected word keeps the canonical name whichever way the pencil
@@ -316,6 +319,7 @@ test('a vector is named by its arrow — both in words and in letters — in the
   await row().click();
   const inspector = page.getByTestId('segment-inspector');
   await expect(inspector).toHaveCount(1);
+  await openAppearance(page.locator('.column--left'));
   const arrow = inspector.getByRole('radio', { name: /^Вектор .+ → .+$/ })
     .or(inspector.getByRole('button', { name: /^Вектор .+ → .+$/ })).first();
   await arrow.click();

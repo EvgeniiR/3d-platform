@@ -60,8 +60,11 @@
   text-align: left;
   width: 100%;
 }
-.help-navigation__tab:hover {
-  background: var(--panel);
+
+@media (hover: hover) {
+  .help-navigation__tab:hover {
+    background: var(--panel);
+  }
 }
 .help-navigation__tab.is-active {
   border-color: var(--accent-border);
@@ -557,7 +560,12 @@
   cursor: pointer;
   text-align: left;
 }
-.help-example:hover { border-color: var(--accent); }
+
+@media (hover: hover) {
+  .help-example:hover {
+    border-color: var(--accent);
+  }
+}
 .help-example__meaning, .help-example__entry {
   display: flex;
   align-items: center;
@@ -716,7 +724,13 @@
 .help-start__route::after { content: '→'; color: var(--accent); font-size: 19px; margin-top: auto; }
 .help-start__route strong { font-size: 15px; line-height: 1.35; color: var(--accent-strong); }
 .help-start__route span { font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
-.help-start__route:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+
+@media (hover: hover) {
+  .help-start__route:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+  }
+}
 .help-start__route:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (pointer: coarse) { .help-start__route strong { font-size: 17px; } .help-start__route span, .help-start__visual figcaption { font-size: 15px; } .help-navigation__label { font-size: 14px; } }
 @media (max-width: 1100px) { .help-start__hero { gap: 18px; } .help-start .help-start__copy h3 { font-size: 28px; } .help-start__routes { grid-template-columns: 1fr; } .help-start__route { min-height: var(--target); display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr) auto; gap: 16px; align-items: center; padding: 12px 14px; } .help-start__route::after { margin: 0; } }

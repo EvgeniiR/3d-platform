@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { waitForScene } from './helpers';
+import { moreItem, waitForScene } from './helpers';
 
 for (const switchDocument of [false, true]) {
   test(`late named save preserves a newer library dialog and workspace (switch document: ${switchDocument})`, async ({ page }) => {
@@ -7,7 +7,7 @@ for (const switchDocument of [false, true]) {
     await waitForScene(page);
     await page.getByLabel('Название задачи').fill('Original lesson');
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Сохранить сцену', exact: true }).getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Сохранить задачу', exact: true }).getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
     await page.getByLabel('Название задачи').fill('Saved while elsewhere');
     // Delay delivery of one real committed save, without holding its IndexedDB locks.
@@ -30,7 +30,7 @@ for (const switchDocument of [false, true]) {
     await page.keyboard.press('Control+s');
     await expect.poll(() => page.evaluate(() => typeof (window as unknown as { releaseSave?: () => void }).releaseSave)).toBe('function');
     if (switchDocument) {
-      await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
+      await moreItem(page, 'Новая задача');
       const confirmation = page.getByRole('button', { name: 'Начать новую задачу', exact: true });
       if (await confirmation.isVisible()) await confirmation.click();
       await expect(page.getByLabel('Название задачи')).toHaveValue('');
@@ -38,7 +38,7 @@ for (const switchDocument of [false, true]) {
     }
     await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
     const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-    await library.getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+    await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
     // The app's in-memory library has not yet received the save acknowledgment.
     if (!switchDocument) await expect(library.locator('.scene-card').filter({ hasText: 'Original lesson' })).toHaveCount(1);
     await page.evaluate(() => new Promise<void>((resolve) => {
@@ -60,7 +60,7 @@ for (const switchDocument of [false, true]) {
     await expect(page.getByLabel('Название задачи')).toHaveValue(switchDocument ? 'New workspace' : 'Saved while elsewhere');
     if (switchDocument) {
       await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-      await expect(page.getByRole('dialog', { name: 'Сохранить сцену', exact: true })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Сохранить задачу', exact: true })).toBeVisible();
     }
   });
 }

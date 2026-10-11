@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 async function task(page: Page, kind: string) {
   await page.getByLabel('Что найти', { exact: true }).selectOption(kind);
   const dialog = page.getByRole('dialog', { name: 'Изменить тип задачи?' });
-  if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Создать новый шаблон' }).click();
+  if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Заменить условие и данные' }).click();
 }
 
 const token = (page: Page) => page.locator('.statement-token--taskField').getByRole('button').first();
@@ -93,8 +93,8 @@ test('a constructed polyhedron has the same four faces through its task field an
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл' }).click();
   await (await chooser).setFiles({ name: 'polyhedron.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
-  const replacement = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
-  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   const polygons = page.getByTestId('projection-cue-polygon');
   await token(page).hover();

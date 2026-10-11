@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, clickScene, findPointSpot, openObjectCatalog, openTaskFields, waitForScene } from './helpers';
+import { chooseMethod, expectMethodAvailable, clickScene, findPointSpot, openObjectCatalog, openTaskFields, waitForScene, openWalkthrough, exitWalkthrough } from './helpers';
 
 /**
  * The construction tasks: the answer is the construction itself, and only the press
@@ -36,11 +36,10 @@ async function askTwoLines(page: Page, first: readonly [string, string], second:
 test('parallel sections through two lines: the answer names both, the press builds them in one step', async ({ page }) => {
   await askTwoLines(page, ['A', 'C'], ['B', 'C1']);
 
-  const method = page.getByLabel('Метод решения', { exact: true });
-  await expect(method.locator('option', { hasText: 'Геометрический' })).toContainText('недоступен');
-  await expect(method.locator('option', { hasText: 'Метод следов' })).not.toContainText('недоступен');
+  await expectMethodAvailable(page, 'synthetic', false);
+  await expectMethodAvailable(page, 'traces', true);
 
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечения [A-Z0-9₀-₉]+ и [A-Z0-9₀-₉]+ лежат в параллельных плоскостях$/);
@@ -55,7 +54,7 @@ test('parallel sections through two lines: the answer names both, the press buil
   // Revealing built nothing: the drawing holds no section until the press, which lives with the task's data.
   await openObjectCatalog(page);
   await expect(page.getByTestId('section-row')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await exitWalkthrough(page);
   const press = page.getByRole('button', { name: 'Построить сечения на чертеже' });
   await expect(press).toBeEnabled();
   await press.click();
@@ -87,7 +86,7 @@ test('a section as a task: the answer is the polygon built, and the press puts i
   await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
   await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
 
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечение [A-Z0-9₀-₉]+ — треугольник$/);
 });
@@ -95,7 +94,7 @@ test('a section as a task: the answer is the polygon built, and the press puts i
 test('on a notebook screen the press hands the screen to the section\'s own column instead of opening both drawers', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const tabs = page.locator('.workspace__tabs');
-  await tabs.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await tabs.getByRole('button', { name: 'Задача', exact: true }).click();
   const spots = await spotsOf(page, ['B', 'D', 'A1']);
   await page.getByLabel('Что найти').selectOption('construct-section');
   await expect(page.locator('.capture-bar')).toBeVisible();
@@ -107,9 +106,9 @@ test('on a notebook screen the press hands the screen to the section\'s own colu
   // with the task drawer still open the drawing was left a strip the drawing tabs did not fit.
   await expect(page.locator('.column--left')).toBeInViewport();
   await expect(page.locator('.column--right')).not.toBeInViewport();
-  await expect(tabs.getByRole('button', { name: 'Задача и решение', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(tabs.getByRole('button', { name: 'Задача', exact: true })).toHaveAttribute('aria-expanded', 'false');
   // The task drawer is one press away, with the press already answered.
-  await tabs.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await tabs.getByRole('button', { name: 'Задача', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
 });
 
@@ -134,8 +133,8 @@ async function openDocument(page: Page, document: object, vertex: string): Promi
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл' }).click();
   await (await chooser).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
-  const replacement = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
-  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(page.locator('.viewport-labels .scene-label__name', { hasText: new RegExp(`^${vertex}$`) })).toBeVisible();
 }
 
@@ -150,7 +149,7 @@ test('a line through a point: both methods answer alike, and the press draws the
 
   const press = page.getByRole('button', { name: 'Построить прямую на чертеже' });
   const drawn = page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Искомая прямая — KM: точка M на ребре BC$/);
 
@@ -161,7 +160,7 @@ test('a line through a point: both methods answer alike, and the press draws the
   // Revealing drew nothing; the press, kept with the task's data, draws the segment.
   await openObjectCatalog(page);
   await expect(drawn).toHaveCount(0);
-  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await exitWalkthrough(page);
   await expect(press).toBeEnabled();
   await press.click();
   await openObjectCatalog(page);
@@ -180,7 +179,7 @@ test('a projection: the centre of a cube along AB onto a face lands in that face
     'construct-projection',
     { point: ['O'], direction: ['A', 'B'], plane: ['B', 'C', 'C1'] },
   ), 'A');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Проекция точки O — точка [A-Z0-9₀-₉]+ в грани [A-Z0-9₀-₉]+$/);
   const words = await page.getByTestId('answer-words').textContent();
@@ -192,7 +191,7 @@ test('a projection: the centre of a cube along AB onto a face lands in that face
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(words ?? '');
 
-  await page.getByLabel('Задача', { exact: true }).getByRole('button', { name: 'Изменить', exact: true }).click();
+  await exitWalkthrough(page);
   const press = page.getByRole('button', { name: 'Построить проекцию на чертеже' });
   await expect(press).toBeEnabled();
   await press.click();

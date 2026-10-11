@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, nextFrames, openFigureRoute, openObjectCatalog, openTaskFields, pointCentres, waitForScene, waitForStoredWork } from './helpers';
+import { clickScene, nextFrames, openFigureRoute, openObjectCatalog, openTaskFields, pointCentres, waitForScene, waitForStoredWork, openWalkthrough } from './helpers';
 
 /**
  * The plane field of “Plane section” holding a plane given by parallelism (D-097).
@@ -44,8 +44,8 @@ async function openLesson(page: Page, document: object): Promise<void> {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(document)),
   });
-  const replacement = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
-  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(page.locator('.statement-token--taskField').first()).toBeVisible();
   await openTaskFields(page);
 }
@@ -159,7 +159,7 @@ test('a section through two points parallel to an edge is built on the drawing a
   await page.getByTestId('section-row').click();
   await objectInspector(page).getByRole('button', { name: 'Найти площадь этого сечения' }).click();
   await expect(chips(page)).toContainText('(A, C₁ ∥ BB₁)');
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The cube's edge is 4, so the cut a × a√2 has the area 16√2.
   await expect(page.locator('.answer__value')).toContainText('22,6274');

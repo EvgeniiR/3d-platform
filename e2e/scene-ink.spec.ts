@@ -71,13 +71,11 @@ async function stroke(page: Page, info: TestInfo, y = 0.48, dx = 0.38, dy = 0): 
 }
 
 async function chooseCamera(page: Page, info: TestInfo, value: 'iso' | 'top' | 'front' | 'side'): Promise<void> {
-  const buttons = page.locator('.center-tabs__camera-buttons button');
-  if (await buttons.first().isVisible()) {
-    const label = value === 'iso' ? 'изометрия' : value === 'top' ? 'сверху' : value === 'front' ? 'спереди' : 'сбоку';
-    await press(page, info, label);
-  } else {
-    await page.locator('select.center-tabs__camera-select').selectOption(value);
-  }
+  const label = value === 'iso' ? 'изометрия' : value === 'top' ? 'сверху' : value === 'front' ? 'спереди' : 'сбоку';
+  // The camera views are in the «Вид» list of the drawing's header.
+  await press(page, info, 'Вид');
+  await press(page, info, label);
+  await page.keyboard.press('Escape');
   await nextFrames(page, 4);
 }
 
@@ -368,7 +366,7 @@ test('notes keep one coordinate frame over a sweep of viewport aspect ratios', a
   }
 });
 
-test('notes survive representation, presentation, save-as, and return to the same saved document clears them', async ({ page }, info) => {
+test('notes survive representation, save-as, and return to the same saved document clears them', async ({ page }, info) => {
   await openNotes(page, info);
   await stroke(page, info);
   await closeNotes(page, info);
@@ -380,23 +378,17 @@ test('notes survive representation, presentation, save-as, and return to the sam
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
   await expect(note).toHaveCount(1);
 
-  await press(page, info, 'Режим показа');
-  await expect(page.getByRole('button', { name: 'Завершить показ', exact: true })).toBeVisible();
-  await expect(note).toHaveCount(1);
-  await press(page, info, 'Завершить показ');
-  await expect(note).toHaveCount(1);
-
   await page.getByLabel('Название задачи').fill('Пометки для сохранения');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  const save = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  const save = page.getByRole('dialog', { name: 'Сохранить задачу' });
   await save.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(page.locator('.toast')).toContainText('Сцена сохранена');
+  await expect(page.locator('.toast')).toContainText('Задача сохранена');
   await waitForSavedDraft(page, 'Пометки для сохранения');
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
   const copy = page.getByRole('dialog', { name: 'Сохранить копию' });
-  await copy.getByLabel('Название сцены').fill('Пометки для сохранения — копия');
+  await copy.getByLabel('Название задачи').fill('Пометки для сохранения — копия');
   await copy.getByRole('button', { name: 'Сохранить копию' }).click();
   await expect(page.getByLabel('Название задачи')).toHaveValue('Пометки для сохранения — копия');
   await expect(note).toHaveCount(1);
@@ -404,8 +396,8 @@ test('notes survive representation, presentation, save-as, and return to the sam
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const library = page.getByRole('dialog', { name: 'Библиотека' });
   await library.locator('.scene-card').filter({ hasText: 'Пометки для сохранения — копия' }).getByRole('button', { name: 'Открыть' }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
-  await replace.getByRole('button', { name: 'Открыть сцену' }).click();
+  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
+  await replace.getByRole('button', { name: 'Открыть задачу' }).click();
   await waitForScene(page);
   await expect(page.locator('.scene-ink')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Пометки', exact: true })).toBeVisible();
@@ -477,7 +469,7 @@ test('reload clears notes and keyboard ownership stays with the editor or notes 
   await tapAt(page, info, box, 180, 220);
   await page.getByLabel('Текст пометки', { exact: true }).fill('AB = CD');
   await page.keyboard.press('Control+s');
-  const saveDialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  const saveDialog = page.getByRole('dialog', { name: 'Сохранить задачу' });
   await expect(saveDialog).toBeVisible();
   await saveDialog.getByRole('button', { name: 'Отмена', exact: true }).click();
   await expect(page.locator('.scene-ink__text')).toHaveText('AB = CD');

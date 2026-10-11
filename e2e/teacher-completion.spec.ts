@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 import { LIBRARY } from '../src/tasks/library';
-import { canvas, findPointSpot, nextFrames, openFigureEditor, openObjectCatalog, touchDrag, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
+import { canvas, findPointSpot, nextFrames, openFigureEditor, openObjectCatalog, touchDrag, useCoarsePointer, waitForScene, waitForStoredWork, openWalkthrough } from './helpers';
 
 const evidence = 'walkthrough/2026-09-13-school-methods-ui/iteration-four';
 async function capture(page: Page, name: string) {
@@ -26,7 +26,7 @@ async function importLesson(page: Page, state: AppState) {
 
 test.use({ hasTouch: true, viewport: { width: 1920, height: 1080 } });
 for (const template of ['cylinder', 'cone'] as const) {
-  test(`a teacher's edited ${template} axis has complete coordinate givens after reload and in presentation`, async ({ page }) => {
+  test(`a teacher's edited ${template} axis has complete coordinate givens after reload and in the walkthrough`, async ({ page }) => {
     await page.goto('/'); await waitForScene(page);
     await openFigureEditor(page);
     await page.getByLabel('Заготовка фигуры').selectOption(template);
@@ -36,25 +36,24 @@ for (const template of ['cylinder', 'cone'] as const) {
     await page.locator('.object-row').filter({ has: page.getByText(name, { exact: true }) }).click();
     await page.getByLabel(`x точки ${name}`, { exact: true }).fill('3');
     await page.getByLabel(`z точки ${name}`, { exact: true }).fill('4');
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
-    await expect(page.locator('.task-summary')).toContainText(`${name}(3; 0; 4)`);
-    await expect(page.locator('.task-summary')).toContainText('O(0; 0; 0)');
-    await expect(page.locator('.task-summary')).not.toContainText('высота равна');
+    const card = await openWalkthrough(page, { tap: true });
+    await expect(card.locator('.statement--linked-view')).toContainText(`${name}(3; 0; 4)`);
+    await expect(card.locator('.statement--linked-view')).toContainText('O(0; 0; 0)');
+    await expect(card.locator('.statement--linked-view')).not.toContainText('высота равна');
     await waitForStoredWork(page); await page.reload(); await page.waitForSelector('.viewport canvas');
-    await page.getByRole('button', { name: 'Режим показа', exact: true }).tap();
-    await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).tap();
-    await expect(page.locator('.task-summary')).toContainText(`${name}(3; 0; 4)`);
+    const reopened = await openWalkthrough(page, { tap: true });
+    await expect(reopened.locator('.statement--linked-view')).toContainText(`${name}(3; 0; 4)`);
     await expect(page.getByText('Условие нужно дополнить', { exact: true })).toHaveCount(0);
     await expect(page.locator('.answer__value')).toHaveCount(0);
-    await expect.poll(async () => { const box = (await page.locator('.column--right').boundingBox())!; return box.x + box.width; }).toBeLessThanOrEqual(1921);
+    await expect.poll(async () => { const box = (await reopened.boundingBox())!; return box.x + box.width; }).toBeLessThanOrEqual(1921);
     await capture(page, `${template}-coordinate-givens`);
-    await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
+    await page.locator('.column-stub--left').tap();
     await expect(page.locator('.figure-overview')).not.toContainText('без вершин');
     if (template === 'cone') await capture(page, 'cone-construction-overview');
   });
 }
 
-test('an incomplete generated body condition has a direct editing route from presentation', async ({ page }) => {
+test('an incomplete generated body condition has a direct editing route', async ({ page }) => {
   let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
   state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
   state = { ...state, scene: { ...state.scene, points: [
@@ -64,12 +63,8 @@ test('an incomplete generated body condition has a direct editing route from pre
   ] } };
   await page.goto('/'); await waitForScene(page); await importLesson(page, state);
   await expect(page.getByText('Условие нужно дополнить', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Режим показа', exact: true }).tap();
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).tap();
-  await expect(page.getByText('Условие нужно дополнить', { exact: true })).toBeVisible();
   await capture(page, 'dependent-axis-warning');
   await page.getByRole('button', { name: 'Дополнить условие', exact: true }).tap();
-  await expect(page.getByRole('button', { name: 'Режим показа', exact: true })).toBeVisible();
   const editor = page.getByLabel('Условие, связанное с фигурой', { exact: true });
   await expect(editor).toBeFocused();
   await expect(editor.locator('.statement-token')).not.toHaveCount(0);
@@ -114,13 +109,19 @@ for (const width of [1280, 900, 390]) {
     let state = reducer(createInitialState(), { type: 'load-library-task', task });
     state = reducer(state, { type: 'set-center-view', view: 'net' });
     await importLesson(page, state);
-    await expect(page.locator('.center-status')).toContainText('«Задача и решение» → «Решить»');
+    await expect(page.locator('.center-status')).toContainText('«Задача» → «Разбор решения»');
     await expect(page.locator('.center-status')).not.toContainText('правой колонке');
     const text = page.locator('.center-status__text');
     expect(await text.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
-    if (width <= 900) await page.getByRole('button', { name: 'Действия' }).tap();
     const controls = page.locator('.net-control-group');
     await expect(controls).toBeVisible();
+    // The «Ещё» panel hangs over the workspace: opening it moves nothing under it.
+    const resting = await controls.boundingBox();
+    if (width <= 900) {
+      await page.getByRole('button', { name: 'Ещё', exact: true }).tap();
+      await expect(page.locator('.topbar__panel')).toBeVisible();
+      expect(await controls.boundingBox()).toEqual(resting);
+    }
     const buttons = await controls.locator('button, label').all();
     const boxes = [];
     for (const button of buttons) { if (await button.isVisible()) boxes.push((await button.boundingBox())!); }
@@ -133,6 +134,7 @@ for (const width of [1280, 900, 390]) {
     const footerBox = (await page.locator('.center-status').boundingBox())!;
     expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(footerBox.y);
     await capture(page, `compact-${width}-actions-open`);
+    if (width <= 900) await page.getByRole('button', { name: 'Ещё', exact: true }).tap();
     await controls.getByRole('button', { name: 'вписать', exact: true }).click();
     const lengths = controls.getByRole('checkbox', { name: 'длины', exact: true });
     const before = await lengths.isChecked();

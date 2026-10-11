@@ -42,8 +42,8 @@ async function openLesson(page: Page, document: object, vertex: string): Promise
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(document)),
   });
-  const replacement = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
-  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   // The vertex that only the new figure has: the drawing is the new one.
   await expect(page.locator('.viewport-labels .scene-label__name', { hasText: new RegExp(`^${vertex}$`) })).toBeVisible();
   await nextFrames(page);

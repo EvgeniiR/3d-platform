@@ -36,8 +36,8 @@ function words(kind: ReplaceDocumentKind): { title: string; buttons: string[] } 
 describe('ReplaceDocumentModal', () => {
   it('gives every occasion its own question and its own confirming verb', () => {
     expect(words('scene')).toEqual({
-      title: 'Открыть другую сцену?',
-      buttons: ['Открыть сцену', 'Оставить текущую работу'],
+      title: 'Открыть другую задачу?',
+      buttons: ['Открыть задачу', 'Оставить текущую работу'],
     });
     expect(words('share')).toEqual({
       title: 'Открыть задачу из ссылки?',
@@ -61,7 +61,7 @@ describe('ReplaceDocumentModal', () => {
     // The sentence is the only place a teacher can learn that, so no variant may drop it.
     for (const kind of KINDS) {
       expect(markup(kind), kind).toContain(
-        'Она останется в разделе «Библиотека → Сохранённые сцены → Восстановление», поэтому её можно вернуть даже после перезагрузки.',
+        'Она останется в разделе «Библиотека → Сохранённые задачи → Восстановление», поэтому её можно вернуть даже после перезагрузки.',
       );
     }
   });

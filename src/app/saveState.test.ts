@@ -21,7 +21,7 @@ describe('work state and current revision durability', () => {
   it('never borrows a location or named confirmation from another document, revision or record kind', () => {
     for (const mismatch of [{ documentId: 'another' }, { revision: 6 }, { kind: 'draft' as const }]) {
       const view = describeSaveState({ ...base, namedRevision: 7, durability: { ...durable('synced', 'scene'), ...mismatch } });
-      expect(view).toMatchObject({ label: 'Сохранение сцены', detail: 'сохраняем на устройстве…', namedSaved: false });
+      expect(view).toMatchObject({ label: 'Сохранение задачи', detail: 'сохраняем на устройстве…', namedSaved: false });
     }
     expect(describeSaveState({ ...base, namedRevision: 6, durability: { ...durable('synced', 'scene'), revision: 6 } }))
       .toMatchObject({ label: 'Изменения в черновике', namedSaved: false });

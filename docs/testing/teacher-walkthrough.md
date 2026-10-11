@@ -49,7 +49,7 @@ responsive resizing is itself the subject of the review.
 ## Choosing scope
 
 Always run journey 1 for a substantial workspace change and journey 5 for a substantial
-presentation or touch change. Add the rows that match the affected area. Run all journeys
+walkthrough or touch change. Add the rows that match the affected area. Run all journeys
 for a release walkthrough or a broad redesign.
 
 | Change area | Required journeys |
@@ -60,7 +60,7 @@ for a release walkthrough or a broad redesign.
 | Net, projection, labels, or camera framing | 2, 3, 4, 5 |
 | Statement or task workflow | 1, 4, 5 |
 | Proof, construction, or polyhedron-on-points tasks | 8 |
-| Method block, route choice, school solutions, step remote, “Walkthrough” | 9 |
+| Method block, route choice, school solutions, solution walkthrough, step remote | 9 |
 | Persistence, history, import, or sharing | 5 |
 | Validation, deletion, or recovery | 6 |
 | Release or broad redesign | 1–9 |
@@ -122,12 +122,12 @@ classroom path.
 Goal: validate first orientation and the main end-to-end preparation workflow.
 
 1. Open the clean page and, without opening help first, identify how to edit the figure,
-   build on it, create a task, and enter presentation mode.
+   build on it, create a task, and start the solution walkthrough.
 2. On the default cube, place two auxiliary points on faces and draw two non-coincident
    segments whose supporting lines form a clear angle.
 3. Select the two lines through the visible two-object workflow and create the angle task.
 4. Confirm that the linked statement names the same lines as the task data and drawing.
-5. Solve the task, reveal one step, and inspect its labels and cues on the figure.
+5. Open the solution walkthrough, reveal one step, and inspect its labels and cues on the figure.
 6. Reload the page. Verify that the construction, task, statement, and prepared display
    settings survive while answer visibility and step progress reset as designed.
 7. Reveal all steps and the answer.
@@ -211,19 +211,25 @@ Prepare a solved lesson with a flat drawing in the Desktop profile.
 3. From this point onward, use touch/coarse-pointer actions only. Confirm that the initial
    board view is neutral: no authoring tool or data-capture mode is unexpectedly active and
    no answer is exposed.
-4. Enter presentation mode using a visible control.
-5. Switch between the figure and the prepared flat drawing, use fit and standard camera
-   controls, and rotate or pan the drawing by touch.
-6. Open the task drawer, reveal the answer step by step, and close it again. The canvas must
-   not refit or jump; the remaining camera and drawing controls must stay reachable.
-7. Open an object menu by long press, dismiss it safely, and verify that the same important
+4. Press “Solution walkthrough” in the problem column. The card must open beside the drawing
+   with the answer and the steps hidden, and the construction column must fold to its stub.
+5. Switch between the figure and the prepared flat drawing, use fit and the “View” list, and
+   rotate or pan the drawing by touch.
+6. Reveal the answer step by step on the card, then fold the card: the canvas takes the whole
+   width once, the step remote and the caption stand in its place, and the remaining camera and
+   drawing controls stay reachable. Unfold it again at the same step.
+7. Draw an auxiliary segment during the walkthrough: the step and the hidden answer must stay,
+   and the card must say in words what was added. Return the drawing to the start of the
+   walkthrough, undo that from the strip, and leave with the segment on the drawing: decide
+   “Keep” or “Remove”.
+8. Open an object menu by long press, dismiss it safely, and verify that the same important
    action also has a visible non-context-menu route.
-8. Exit presentation mode using a visible control, reload, reopen the lesson, and verify
-   that lesson preparation survived but in-class reveal progress did not.
+9. Reload, reopen the lesson, and verify that lesson preparation survived but in-class reveal
+   progress and the offer to remove what was built did not.
 
-Core screenshots: the prepared desktop lesson at the share/export handoff; board
-presentation with the task drawer open; board state after exiting and reloading. Inspect
-touch-target spacing as well as the drawing.
+Core screenshots: the prepared desktop lesson at the share/export handoff; the board with the
+card at a revealed step; the collapsed walkthrough with its remote and caption; board state
+after exiting and reloading. Inspect touch-target spacing as well as the drawing.
 
 ### 6. Recover from mistakes
 
@@ -301,27 +307,27 @@ Goal: judge the one-line method block, the choice of route and the presentation 
 step-by-step school solution, by mouse and then on the classroom board.
 
 1. Open “Parallelepiped: diagonal BD₁ and plane A₁DC₁” (§8, example 4) from “Supplement 1”
-   and solve it. The method line names the method and the route; “Change ▾” opens the method
-   list and the “Solution route” list beside it.
+   and open its solution walkthrough. The method line names the method and the route; “Change ▾”
+   opens the method list and the “Solution route” list beside it.
 2. Go through every route: three diagonal sections and three parallel projections. Reveal all
    steps of each and read the drawing against the words: the “hourglass” triangles, the
    dashed “let us attach the same parallelepiped” copy, which must lie wholly inside the frame.
 3. Open a task with an equation (a segment between two medians parallel to CM) and read the
    step that sets the unknown.
-4. Enter presentation. Drive the steps from the strip's remote with the drawer closed; the
-   caption over the drawing must not hide a vertex the step speaks about.
-5. Open “Walkthrough”: the step is large on the right, the drawing keeps the left; step back, hide
-   the answer, leave by the tab.
+4. Press “Solution walkthrough”: the step is large on the card, the drawing keeps the left; step
+   back, hide the answer. Fold the card and drive the steps from the strip's remote; the caption
+   over the drawing must not hide a vertex the step speaks about.
+5. Unfold the card and leave with “Back to the problem”.
 6. Turn a face to the front with “Make this the front face” and switch on the parallel
-   projection from “Appearance”.
+   projection from “View” → “More settings”.
 7. Repeat steps 4–5 on the classroom board profile with touch only, then switch to the dark
    theme and look at one step and one context menu.
 
 Look for: the first view of a prism or tetrahedron (no face seen edge-on); the frame keeping
-every dashed construction inside; both drawers never standing over the drawing at 1366; the
+every dashed construction inside; the card and the drawers never standing over the drawing at 1366; the
 caption clear of vertices at 1366 and 1920 (the automatic frame reserves a band for it).
 
-Core screenshots: a projection route at its “attach the same” step; “Walkthrough” on the board.
+Core screenshots: a projection route at its “attach the same” step; the walkthrough card on the board.
 
 ## Optional wide-desktop check
 

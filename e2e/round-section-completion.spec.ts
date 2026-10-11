@@ -3,7 +3,7 @@ import { test, expect } from './fixtures';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 import { addPoint } from '../src/model/scene';
 import { LIBRARY } from '../src/tasks/library';
-import { nextFrames, useCoarsePointer, waitForScene } from './helpers';
+import { forEachStep, nextFrames, useCoarsePointer, waitForScene, openWalkthrough, walkthroughEntry, stepRows } from './helpers';
 
 const examples = [
   { name: 'cone-similarity', body: 'cone', r: '3', axial: false, z: '2', step: 'Радиус сечения из подобия' },
@@ -42,29 +42,34 @@ for (const profile of ['desktop', 'touch'] as const) {
       await (await chooser).setFiles({ name: `${example.name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
       await expect(modal).toBeHidden();
       if (example.name === 'cylinder-minimal-givens') await expect(page.getByText(/Автоматическое условие не задаёт/)).toHaveCount(0);
-      await page.getByRole('button', { name: 'Решить', exact: true }).click();
+      await openWalkthrough(page);
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await expect(page.locator('.answer__value')).toHaveCount(0);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
       const directory = 'walkthrough/2026-09-13-round-section-completion'; mkdirSync(directory, { recursive: true });
       if (example.axial) {
-        const construction = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: 'Осевое сечение' }) });
-        await construction.click();
-        await expect(construction).toHaveAttribute('aria-pressed', 'true');
+        const construction = stepRows(page, 'Осевое сечение');
+        await construction.locator('button.step').click();
+        await expect(construction.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
         await expect(construction).toContainText('диаметр основания');
         await construction.screenshot({ path: `${directory}/${profile}-${example.name}-construction-detail.png` });
       }
-      const step = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: example.step }) });
-      await step.click(); await expect(step).toHaveAttribute('aria-pressed', 'true');
+      const step = stepRows(page, example.step);
+      // Every step is read in turn: only the focused one writes its formulas out.
+      const overflowing: (string | null)[] = [];
+      await forEachStep(page, async (row) => {
+        overflowing.push(...await row.locator('.katex-display').evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 2).map(element => element.textContent)));
+      });
+      expect(overflowing).toEqual([]);
+      await step.locator('button.step').click(); await expect(step.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('.answer__value')).toHaveCount(0);
-      expect(await page.locator('.step .katex-display').evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 2).map(element => element.textContent))).toEqual([]);
       await page.waitForSelector('.viewport canvas'); await nextFrames(page);
       await page.screenshot({ path: `${directory}/${profile}-${example.name}.png` });
       await step.screenshot({ path: `${directory}/${profile}-${example.name}-detail.png` });
       await page.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await page.reload(); await page.waitForSelector('.viewport canvas');
-      await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeVisible();
+      await expect(walkthroughEntry(page)).toBeVisible();
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await expect(page.locator('.answer__value')).toHaveCount(0);
     });

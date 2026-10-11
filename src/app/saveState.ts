@@ -50,7 +50,7 @@ export function describeSaveState(input: SaveInput): SaveView {
   const namedSaved = expectedKind === 'scene' && durability !== null;
   const label = namedSaved ? tr("Сохранено в библиотеке")
     : namedRevision === null ? tr("Черновик")
-      : namedRevision !== revision ? tr("Изменения в черновике") : tr("Сохранение сцены");
+      : namedRevision !== revision ? tr("Изменения в черновике") : tr("Сохранение задачи");
   const base: SaveView = { label, detail: '', tone: 'normal', issue: null, offerExport: false, retryable: false, namedSaved, offerAccount: false, offerSave: false };
   if (local === 'unavailable') return { ...base, detail: tr("не записано на устройстве"), tone: 'danger',
     issue: tr("Автосохранение недоступно. Экспортируйте задачу файлом, чтобы не потерять работу."), offerExport: true };

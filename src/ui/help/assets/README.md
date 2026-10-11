@@ -12,11 +12,11 @@ The help illustrates a separate lesson; viewing it does not change the current w
 | `midpoint-result.webp` | Constructed midpoint M on AB |
 | `task.webp` | Completed point M and line C/C₁ fields |
 | `task-picker.webp` | Empty point/line fields with the actual focused `+ точка` selector |
-| `solution.webp` | Calculated solution with answer and steps still hidden |
-| `result.webp` | Cube with line CC₁ and perpendicular MC highlighted |
+| `solution.webp` | Walkthrough card with the statement, answer and steps still hidden |
+| `result.webp` | Drawing at the last step, with line CC₁ and perpendicular MC highlighted |
 | `save.webp` | Real named-save dialog with an example lesson title |
 | `transfer.webp` | Share dialog's link-creation and file-export actions |
-| `presentation.webp` | Task-panel and exit controls during presentation |
+| `walkthrough.webp` | Walkthrough card at a revealed step: the statement, the focused step and the controls |
 | `view-figure.webp` | The same cube with the actual clean-drawing preset |
 | `view-net.webp` | Its connected six-face net |
 | `view-projection.webp` | Its orthographic projection onto the base plane |
@@ -50,8 +50,8 @@ visible controls, waits for rendered canvas/SVG content and animation frames, an
 PNG crops. FFmpeg converts those crops to lossless WebP; it does not redraw or retouch the
 interface. Temporary PNGs and the browser are cleaned up in `finally`.
 
-The controls use a 1920 × 1080 CSS viewport and 1.5 device scale. The original presentation
-strip uses a compact viewport so both full controls fit. Flat drawings are zoomed out with
+The controls use a 1920 × 1080 CSS viewport and 1.5 device scale. The walkthrough card crops use
+windows 800 px (hidden steps) and 1040 px (a revealed step) high, so the card is neither mostly empty paper nor scrolled. Flat drawings are zoomed out with
 their real buttons before cropping, leaving full geometry and labels without toolbar
 fragments. The comparison scene is changed only through interface actions, with no reducer,
 storage, or DOM-state injection.

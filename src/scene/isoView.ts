@@ -28,6 +28,8 @@ export const ISO_DIRECTION: Vec = unit([0.95, -1.35, 0.85]) as Vec;
  * `READABLE` is turned.
  */
 const READABLE = 0.3;
+/** The share of its true shape a face or a section may be shown with at the least, for the viewport's checks. */
+export const ISO_READABLE = READABLE;
 /** The room a hidden face is given: it may stand this much closer to edge-on than a visible one. */
 const HIDDEN_ALLOWANCE = 0.2;
 /** The nearest the azimuth of a turned view may come to a multiple of 45°: the axis and diagonal planes. */
@@ -123,21 +125,46 @@ export function leastLineAngle(lines: readonly (readonly Vec[])[], direction: Ve
   return least;
 }
 
-function worstFace(normals: readonly Vec[], direction: Vec): number {
-  return normals.reduce((worst, normal) => {
+function worstFace(normals: readonly Vec[], direction: Vec, planes: readonly Vec[] = []): number {
+  const faces = normals.reduce((worst, normal) => {
     const facing = dot(normal, direction);
     return Math.min(worst, facing >= 0 ? facing : -facing + HIDDEN_ALLOWANCE);
   }, 1);
+  // A section is a translucent sheet drawn over the figure: seen from either side it reads the same,
+  // so only how near edge-on it lies counts, and a back view of it is no worse than a front one.
+  return planes.reduce((worst, normal) => Math.min(worst, Math.abs(dot(normal, direction))), faces);
 }
 
-export function isometricDirection(faces: readonly (readonly Vec[])[]): Vec {
+/** The unit normals of the polygons a construction lays across the figure (sections), side not taken. */
+export function planeNormals(polygons: readonly (readonly Vec[])[]): Vec[] {
+  const normals: Vec[] = [];
+  for (const corners of polygons) {
+    if (corners.length < 3) continue;
+    const base = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1], corners[1][2] - corners[0][2]];
+    for (let i = 2; i < corners.length; i += 1) {
+      const leg = [corners[i][0] - corners[0][0], corners[i][1] - corners[0][1], corners[i][2] - corners[0][2]];
+      const cross: Vec = [base[1] * leg[2] - base[2] * leg[1], base[2] * leg[0] - base[0] * leg[2], base[0] * leg[1] - base[1] * leg[0]];
+      const length = Math.hypot(...cross);
+      if (length > 1e-9) { normals.push([cross[0] / length, cross[1] / length, cross[2] / length]); break; }
+    }
+  }
+  return normals;
+}
+
+/**
+ * The view for a figure, and for the sections drawn across it: a section edge-on to the standard
+ * view reads as a sliver (the section through M and N parallel to CS of a tetrahedron stands a few
+ * degrees from the standard line of sight), so it is judged like a face and the view turns for it.
+ */
+export function isometricDirection(faces: readonly (readonly Vec[])[], sections: readonly (readonly Vec[])[] = []): Vec {
   const normals = outwardNormals(faces);
   if (normals.length === 0) return ISO_DIRECTION;
+  const planes = planeNormals(sections);
   const vertices = vertexLines(faces);
   const lines = vertices.length <= COINCIDENCE_VERTICES ? vertices : [];
   const clear = (direction: Vec): boolean => lines.length === 0 || leastLineAngle(lines, direction) >= Math.sin(COINCIDENCE_MARGIN);
   let best = ISO_DIRECTION;
-  let bestWorst = worstFace(normals, ISO_DIRECTION);
+  let bestWorst = worstFace(normals, ISO_DIRECTION, planes);
   const standardReadable = bestWorst >= READABLE;
   let readable: Vec | null = null;
   let readableAngle = 0;
@@ -148,7 +175,7 @@ export function isometricDirection(faces: readonly (readonly Vec[])[]): Vec {
   // wins, and failing that the one that comes nearest to it.
   for (const candidate of CANDIDATES) {
     if (nearSymmetryPlane(candidate)) continue;
-    const worst = worstFace(normals, candidate);
+    const worst = worstFace(normals, candidate, planes);
     if (worst >= READABLE) {
       if (clear(candidate)) return candidate;
       // None clears the lines: of the readable views the clearest.

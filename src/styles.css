@@ -126,8 +126,7 @@
   --fs-micro: 11px;
   /* The text of a solution step: its title and the reason that justifies it. It is the main
      text of a school argument and is read from the class, so it stands on the scale, never
-     below --fs-secondary, and the classroom presentation enlarges it (.workspace--presentation).
-     A coarse pointer raises it with the scale. */
+     below --fs-secondary. A coarse pointer raises it with the scale. */
   --fs-step-title: var(--fs-body);
   --fs-step-note: var(--fs-secondary);
   /* The minimum touch zone. It need not match how large the element is drawn: the density
@@ -422,7 +421,7 @@ kbd {
 /* The current document owns the visual center; navigation and workspace controls frame it. */
 .topbar {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
@@ -452,6 +451,56 @@ kbd {
 }
 .topbar__issue > span { flex: 1 1 260px; }
 .topbar__panel[hidden] { display: none; }
+
+/* "More": the rarely used commands of the document and of the device. On a wide bar it hangs
+   under its button; the narrow bar below lets it flow in the bar instead. */
+.topbar__disclosure { position: relative; }
+.topbar__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--z-popover);
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--topbar-height, 62px) - 16px);
+  overflow-y: auto;
+  padding: 6px 12px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
+}
+.topbar__panel-group { display: grid; gap: 2px; padding: 6px 0; }
+.topbar__panel-group + .topbar__panel-group { border-top: 1px solid var(--border); }
+.topbar__panel-group--bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.topbar .btn.topbar__item {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+.topbar__item-meta {
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.topbar__settings { gap: 8px; }
+.topbar__settings-title {
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.topbar__field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-secondary);
+}
 
 .button-icon {
   width: 17px;
@@ -514,8 +563,7 @@ kbd {
 /*
  * The drawers and the strip of the drawing that stays visible beside them.
  *
- * An overlay drawer comes over the drawing in two cases — on a narrow screen and in
- * presentation mode — and both times it covers the edge of the workspace. Everything that
+ * An overlay drawer comes over the drawing on a narrow screen and covers the edge of the workspace. Everything that
  * stands over the drawing by itself (the corner button groups, the grab strip) must fit
  * into the strip that is left, otherwise the button exists but there is nothing to press it
  * with. That is why the drawer width and the margin it eats are written down once here: the
@@ -524,7 +572,7 @@ kbd {
  */
 .workspace {
   --col-left: 348px;
-  /* `--task-width` is the width the teacher gave the “Problem and solution” panel with its handle
+  /* `--task-width` is the width the teacher gave the “Problem” panel with its handle
      (`PanelResizeHandle`); it is set inline only for a remembered choice, so with none the
      two defaults below are exactly the widths from before the handle. */
   --col-right: var(--task-width, 430px);
@@ -612,9 +660,11 @@ kbd {
   text-transform: none;
 }
 
-.column__collapse:hover {
-  background: var(--border);
-  color: var(--text);
+@media (hover: hover) {
+  .column__collapse:hover {
+    background: var(--border);
+    color: var(--text);
+  }
 }
 
 /*
@@ -670,7 +720,7 @@ kbd {
   .help-article,
   .help-navigation,
   .toolrail,
-  .razbor__scroll {
+  .walkthrough__scroll {
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--text) var(--fade-top), var(--text) calc(100% - var(--fade-bottom)), transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, var(--text) var(--fade-top), var(--text) calc(100% - var(--fade-bottom)), transparent 100%);
     animation: scroll-fade linear both;
@@ -741,10 +791,16 @@ kbd {
   border-right: 1px solid var(--text-decorative);
 }
 
-.panel-resize:hover .panel-resize__grip,
 .panel-resize--dragging .panel-resize__grip {
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .panel-resize:hover .panel-resize__grip {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
 }
 
 .panel-resize:focus-visible {
@@ -771,7 +827,7 @@ kbd {
    side by side. */
 .column--center {
   padding: 0;
-  /* Whether the presentation strip fits on one line depends on the width of the column
+  /* Whether the status strip fits on one line depends on the width of the column
      itself: the window width says nothing about it — a collapsed side column changes it. */
   container-type: inline-size;
   container-name: centercol;
@@ -791,9 +847,11 @@ kbd {
   box-shadow: var(--shadow);
 }
 
-.column-stub:hover {
-  color: var(--accent);
-  border-color: var(--accent-border);
+@media (hover: hover) {
+  .column-stub:hover {
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
 }
 
 /* ───────────────────────────── panels ───────────────────────────── */
@@ -854,6 +912,13 @@ kbd {
   content: '›' / '';
   order: 1;
   color: var(--text-secondary);
+  transition: transform 0.15s ease;
+}
+
+/* A row that folds something shows its open state the way the catalogue groups do:
+   the chevron turns to point down. */
+.btn.btn--row[aria-expanded='true']::before {
+  transform: rotate(90deg);
 }
 
 .overview-card__head {
@@ -889,8 +954,7 @@ kbd {
   line-height: 1.45;
 }
 
-.overview-actions,
-.object-counts {
+.overview-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
@@ -905,14 +969,6 @@ kbd {
 .overview-actions--destructive {
   padding-top: 10px;
   border-top: 1px solid var(--border);
-}
-
-.object-counts span {
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--panel-soft);
-  color: var(--text-secondary);
-  font-size: var(--fs-caption);
 }
 
 /*
@@ -1030,7 +1086,6 @@ kbd {
   backdrop-filter: blur(5px);
 }
 
-.object-catalog,
 .add-object-panel,
 .object-inspector__body {
   display: flex;
@@ -1062,6 +1117,57 @@ kbd {
   margin-top: 4px;
   padding: 10px 0 0;
   border-top: 1px solid var(--border);
+}
+
+.action-list > .action-group:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* A section's heading and its "?" share one line. */
+.action-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.action-group__explanation {
+  margin: 0 0 4px;
+  padding: 0 10px 0 28px;
+  display: grid;
+  gap: 6px;
+}
+
+/* «Оформление и видимость» is one folded row at the end of the object's own sections. */
+.appearance-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+/* The removals come last, behind a divider (the same idiom as the context menu). */
+.action-removals {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+/* The kind of object and its «Показать размеры» stand right under the sticky bar with its name. */
+.context-panel__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px 0;
+}
+
+.context-panel__kind {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
 }
 
 .action-group__title {
@@ -1108,10 +1214,12 @@ kbd {
   color: var(--danger);
 }
 
-.action-list .btn--danger:hover:not(:disabled) {
-  background: var(--danger-soft);
-  border-color: transparent;
-  color: var(--danger-strong);
+@media (hover: hover) {
+  .action-list .btn--danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+    border-color: transparent;
+    color: var(--danger-strong);
+  }
 }
 
 .action-list .btn--danger:disabled {
@@ -1139,7 +1247,6 @@ kbd {
   background: var(--panel-soft);
 }
 
-.object-catalog > .segmented,
 /*
  * The four kinds of object form a 2 × 2 grid, not three in a row and one below them: a lone
  * fourth button reads as "something did not fit", not as an equal choice.
@@ -1161,12 +1268,6 @@ kbd {
 
 .add-object-panel > .segmented > .segmented__item:nth-child(n + 3) {
   border-top: 1px solid var(--border);
-}
-
-.object-catalog__list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 /*
@@ -1218,12 +1319,20 @@ kbd {
   height: 18px;
 }
 
-.object-row__eye:hover:not(:disabled),
 .object-row__eye:focus-visible {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--text);
   outline: none;
+}
+
+@media (hover: hover) {
+  .object-row__eye:hover:not(:disabled) {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--text);
+    outline: none;
+  }
 }
 
 .object-row__eye:disabled {
@@ -1247,11 +1356,18 @@ kbd {
   text-align: left;
 }
 
-.object-row:hover,
 .object-row:focus-visible {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   outline: none;
+}
+
+@media (hover: hover) {
+  .object-row:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    outline: none;
+  }
 }
 
 .object-row__copy {
@@ -1384,8 +1500,10 @@ kbd {
   cursor: pointer;
 }
 
-.measure-reveal__toggle:hover {
-  background: var(--panel-soft);
+@media (hover: hover) {
+  .measure-reveal__toggle:hover {
+    background: var(--panel-soft);
+  }
 }
 
 .definition-card {
@@ -1469,6 +1587,10 @@ kbd {
   align-items: center;
   gap: 4px 8px;
   padding: 11px 12px 6px;
+}
+
+.section__header[hidden] {
+  display: none;
 }
 
 .section__title,
@@ -1575,12 +1697,16 @@ kbd {
   position: relative;
 }
 
-.explain-toggle:hover::before {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .explain-toggle:hover::before {
+    border-color: var(--accent);
+  }
 }
 
-.explain-toggle:hover {
-  color: var(--accent-strong);
+@media (hover: hover) {
+  .explain-toggle:hover {
+    color: var(--accent-strong);
+  }
 }
 
 .explain-toggle[aria-expanded='true'] {
@@ -1737,16 +1863,22 @@ kbd {
   font-size: 20px;
 }
 
-.statement-token__value:hover,
 .statement-token__value:focus-visible,
-.statement-token__remove:hover,
 .statement-token__remove:focus-visible {
   background: var(--token-press);
   outline: none;
 }
 
+@media (hover: hover) {
+  .statement-token__value:hover,
+.statement-token__remove:hover {
+    background: var(--token-press);
+    outline: none;
+  }
+}
+
 /*
- * Read mode — the statement after “Solve” and in presentation. There the objects are
+ * Read mode — the statement in the walkthrough card. There the objects are
  * highlights that point at the drawing, not the primary action, and 40 px boxes made a
  * two-sentence statement 210–280 px tall. With a fine pointer they are set inline at the
  * height of the text, so the statement reads like text; the editor, where the same tokens are
@@ -1870,11 +2002,17 @@ kbd {
   cursor: pointer;
 }
 
-.statement-picker__group button:hover,
 .statement-picker__group button:focus-visible,
 .statement-picker__group button.is-active {
   background: var(--accent-soft);
   outline: 2px solid var(--accent-border);
+}
+
+@media (hover: hover) {
+  .statement-picker__group button:hover {
+    background: var(--accent-soft);
+    outline: 2px solid var(--accent-border);
+  }
 }
 
 .save-status {
@@ -2328,9 +2466,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
   white-space: nowrap;
 }
 
-.btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 .btn.is-active {
@@ -2371,10 +2511,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 600;
 }
 
-.btn--primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  color: var(--on-accent);
+@media (hover: hover) {
+  .btn--primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--on-accent);
+  }
 }
 
 /* Quiet but legible: ordinary text colour, no frame. The keyboard focus ring is the
@@ -2385,10 +2527,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text);
 }
 
-.btn--ghost:hover:not(:disabled) {
-  background: var(--panel-soft);
-  border-color: transparent;
-  color: var(--text);
+@media (hover: hover) {
+  .btn--ghost:hover:not(:disabled) {
+    background: var(--panel-soft);
+    border-color: transparent;
+    color: var(--text);
+  }
 }
 
 .btn--ghost:disabled {
@@ -2416,15 +2560,19 @@ body:has(.modal-backdrop) .storage-warning--actions {
   justify-content: center;
 }
 
-.icon-btn:hover {
-  background: var(--panel-soft);
-  border-color: var(--border);
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: var(--panel-soft);
+    border-color: var(--border);
+  }
 }
 
-.icon-btn--danger:hover {
-  color: var(--danger);
-  background: var(--danger-soft);
-  border-color: var(--danger-border);
+@media (hover: hover) {
+  .icon-btn--danger:hover {
+    color: var(--danger);
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+  }
 }
 
 .field {
@@ -2560,8 +2708,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   cursor: pointer;
 }
 
-.taught-select__option:hover {
-  background: var(--panel-soft);
+@media (hover: hover) {
+  .taught-select__option:hover {
+    background: var(--panel-soft);
+  }
 }
 
 .taught-select__option:focus-visible {
@@ -2814,8 +2964,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   box-shadow: inset 0 0 0 1px var(--swatch-ring);
 }
 
-.segment-color:hover {
-  transform: scale(1.06);
+@media (hover: hover) {
+  .segment-color:hover {
+    transform: scale(1.06);
+  }
 }
 
 .segment-color.is-active {
@@ -2890,8 +3042,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-radius: 999px;
 }
 
-.chip__remove:hover {
-  color: var(--danger);
+@media (hover: hover) {
+  .chip__remove:hover {
+    color: var(--danger);
+  }
 }
 
 .hidden-input {
@@ -3017,9 +3171,30 @@ body:has(.modal-backdrop) .storage-warning--actions {
   text-transform: uppercase;
 }
 
-.segment-group__toggle:hover,
+@media (hover: hover) {
+  .segment-group__toggle:hover,
 .catalog-group__toggle:hover {
-  background: var(--panel-soft);
+    background: var(--panel-soft);
+  }
+}
+
+.catalog-group__caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 2px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* The figure's own elements fold under one button inside the figure card. */
+.figure-elements {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .catalog-group__count {
@@ -3107,9 +3282,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-left: 1px solid transparent;
 }
 
-.center-tabs__views .segmented__item:hover:not(.is-active) {
-  background: var(--panel-soft);
-  color: var(--text);
+@media (hover: hover) {
+  .center-tabs__views .segmented__item:hover:not(.is-active) {
+    background: var(--panel-soft);
+    color: var(--text);
+  }
 }
 
 /*
@@ -3148,72 +3325,25 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 /*
- * The camera views — in their own outlined group at the right edge: this is not a choice
- * of drawing but a look at it. A shared frame and hairline dividers make one object of
- * four words, so the “Camera view” heading is no longer needed by the group — it only
- * took width from the strip.
+ * The right side of the header: annotations and the “View” list. Not a choice of drawing but
+ * what one does with it, so the group is pushed to the far edge and takes no part in the tabs'
+ * fusion with the canvas.
  */
-.center-tabs__camera {
+.center-tabs__actions {
   margin-left: auto;
   display: flex;
   align-items: center;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
+  gap: 6px;
 }
 
-.center-tabs__camera-buttons {
-  display: flex;
+.center-tabs__actions .btn {
+  min-height: var(--target);
+}
+
+.center-tabs__notes {
+  display: inline-flex;
   align-items: center;
-}
-
-.center-tabs__camera-select {
-  display: none;
-  min-height: var(--target);
-  border: none;
-  background: var(--panel);
-  color: var(--text-secondary);
-  padding: 4px 8px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.center-tabs__camera .btn {
-  min-height: var(--target);
-  /* The four text view buttons must stay on one row with the tabs even in the narrow centre
-     of the three-column layout — now beside four drawing tabs rather than three, and beside
-     a wider rail on a coarse pointer (`--rail` grows with `--target`). The target height does not
-     change: the touch zone is held by `.hit-target`, not by the button's visible fill. */
-  padding: 6px 3px;
-  border-radius: 0;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.center-tabs__camera .btn + .btn {
-  border-left: 1px solid var(--border);
-}
-
-.center-tabs__camera .btn:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--border);
-  color: var(--accent-strong);
-}
-
-/* Five camera commands remain one visible, keyboard-free control when the fourth drawing
-   tab leaves no room for their full labels. Unlike further padding reductions, this keeps
-   the header stable with wider system text and with the coarse-pointer target scale. */
-@container centercol (max-width: 1100px) {
-  .center-tabs__camera-buttons {
-    display: none;
-  }
-
-  .center-tabs__camera-select {
-    display: block;
-  }
+  gap: 6px;
 }
 
 /*
@@ -3406,10 +3536,16 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--danger);
 }
 
-.center-status__action .btn,
-.center-status .popover__button {
+.center-status__action .btn {
   flex: none;
   min-height: var(--target);
+}
+
+/* The offer to keep or remove what was built: two presses, the harmless one first, a gap between them. */
+.center-status__offer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 /*
@@ -3430,13 +3566,21 @@ body:has(.modal-backdrop) .storage-warning--actions {
   white-space: nowrap;
 }
 
+/* The ways out of the folded walkthrough stand together at the far end of the remote. */
+.step-remote__ways {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+}
+
 /*
  * A narrow centre (a phone; not a classroom screen) cannot hold the whole remote, the settings
  * button and a line of text in the strip's one fixed row, and the row's height is fixed so the
- * canvas never moves under a hand. There the remote keeps only its step button, in two lines
- * of small text inside the target height; the counter is left to the caption over the drawing
- * («N/M»), and the answer and the status line — which only that answer would have replaced —
- * stay in the drawer, where they were before the remote existed.
+ * canvas never moves under a hand. There the remote keeps only its step button and the way
+ * back to the card, in two lines of small text inside the target height; the counter is left
+ * to the caption over the drawing («N/M»), and the step back, the answer and the way out are
+ * on the card, one press away.
  */
 @container centercol (max-width: 640px) {
   .step-remote .btn {
@@ -3448,7 +3592,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 
   .step-remote__counter,
-  .step-remote .btn:last-child { display: none; }
+  .step-remote__back,
+  .step-remote__answer,
+  .step-remote__exit { display: none; }
 
   .center-status:has(.step-remote) .center-status__text { display: none; }
 }
@@ -3584,10 +3730,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   display: block;
 }
 
-.tool:hover:not(:disabled) {
-  background: var(--panel);
-  border-color: var(--border);
-  color: var(--accent);
+@media (hover: hover) {
+  .tool:hover:not(:disabled) {
+    background: var(--panel);
+    border-color: var(--border);
+    color: var(--accent);
+  }
 }
 
 /* The selected tool must be readable across the whole auditorium: one border is too little on a projector. */
@@ -3833,6 +3981,31 @@ body:has(.modal-backdrop) .storage-warning--actions {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.view-menu__views {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.view-menu__views .btn {
+  min-height: var(--target);
+  padding-inline: 6px;
+}
+
+.view-menu__more {
+  min-height: var(--target);
+  justify-content: flex-start;
+}
+
+/* The groups behind «Другие настройки» flow into the list's columns like the ones above. */
+.view-menu__rest {
+  display: contents;
+}
+
+.view-menu__rest[hidden] {
+  display: none;
 }
 
 .display-settings__presets {
@@ -4913,9 +5086,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
   cursor: pointer;
 }
 
-.sketch-preset-item:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .sketch-preset-item:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
 }
 
 .sketch-preset-item__preview {
@@ -5183,8 +5358,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 /* ────────────────────────── problem and solution ────────────────────────── */
 
-.task-setup,
-.task-summary {
+.task-setup {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -5253,23 +5427,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   margin: 0 0 8px;
 }
 
-.solution-method__options {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--fs-secondary);
-  line-height: 1.5;
-}
-
-.solution-method__options p {
-  margin: 3px 0 0;
-}
-
 /*
- * Solved or presented, the choice of a method is one line the class can read, and the
- * control that changes it stands beside it as a full-size button.
+ * The choice of a method is one line the class can read, and the control that changes it
+ * stands beside it as a full-size button.
  */
 .solution-method--line {
   padding-top: 8px;
@@ -5291,8 +5451,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
   overflow-wrap: anywhere;
 }
 
+/* The name of a method is one phrase: it wraps as a whole, onto the next line, instead of
+   breaking at its hyphens. */
+.method-line__text strong {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .method-line__label {
-  margin-right: 8px;
+  margin-right: 6px;
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
 }
@@ -5308,6 +5475,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 .method-body {
+  scroll-margin-bottom: 76px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -5316,49 +5484,68 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--panel-soft);
 }
 
-.method-body > .btn {
-  align-self: flex-end;
+/* One radio per method: the name, what it does, and why it cannot be used when it cannot. */
+.method-options {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-.solution-method__available {
-  color: var(--accent);
+.method-options legend {
+  padding: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
 }
 
-.method-details {
-  border-radius: var(--radius-sm);
-}
-
-/* A plain disclosure row, like "Show dimensions": no frame of its own. */
-.method-details summary {
+.method-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   min-height: var(--target);
   box-sizing: border-box;
-  padding: 10px;
-  color: var(--accent);
-  font-size: var(--fs-body);
-  font-weight: 500;
+  padding: 8px 6px;
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
-.method-details summary:hover {
-  background: var(--panel-soft);
+@media (hover: hover) {
+  .method-option:hover:not(.is-unavailable) {
+    background: var(--panel);
+  }
 }
 
-.method-details > :not(summary) {
-  margin: 0 10px 10px;
+.method-option.is-unavailable {
+  cursor: not-allowed;
 }
 
-.task-summary__kind {
+.method-option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+}
+
+.method-option__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.method-option__copy small {
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
-  font-weight: 650;
+  line-height: 1.4;
 }
 
-.task-summary__data {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-secondary);
-  line-height: 1.45;
+.method-option.is-unavailable .method-option__copy strong {
+  color: var(--text-disabled);
+}
+
+.method-option__reason {
+  color: var(--text);
 }
 
 .task-formula {
@@ -5383,8 +5570,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--panel);
 }
 
-.slot:has(.slot__select:hover) {
-  border-color: var(--border-strong);
+@media (hover: hover) {
+  .slot:has(.slot__select:hover) {
+    border-color: var(--border-strong);
+  }
 }
 
 .slot.is-active {
@@ -5426,12 +5615,20 @@ body:has(.modal-backdrop) .storage-warning--actions {
   cursor: pointer;
 }
 
-.slot__clear:hover,
 .slot__clear:focus-visible {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--text);
   outline: 2px solid var(--accent-border);
   outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .slot__clear:hover {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--text);
+    outline: 2px solid var(--accent-border);
+    outline-offset: -2px;
+  }
 }
 
 .slot__unnamed {
@@ -5475,11 +5672,18 @@ body:has(.modal-backdrop) .storage-warning--actions {
   gap: 8px;
 }
 
-.slot__select:hover,
 .slot__select:focus-visible {
   background: color-mix(in srgb, var(--accent-soft) 65%, transparent);
   outline: 2px solid var(--accent-border);
   outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .slot__select:hover {
+    background: color-mix(in srgb, var(--accent-soft) 65%, transparent);
+    outline: 2px solid var(--accent-border);
+    outline-offset: -2px;
+  }
 }
 
 .slot__label {
@@ -5665,15 +5869,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   counter-reset: step;
 }
 
-/*
- * A step opened by the button is scrolled up clear of the button itself. The height comes
- * from the pinned row as it is measured on the page; the fallback is one row of controls,
- * which is what a column of ordinary width shows.
- */
-.steps > li {
-  scroll-margin-bottom: calc(var(--steps-controls-height, calc(var(--target) + 17px)) + 8px);
-}
-
 .step {
   box-sizing: border-box;
   width: 100%;
@@ -5689,8 +5884,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   transition: border-color 0.12s ease, background 0.12s ease;
 }
 
-.step:hover {
-  border-color: var(--border-strong);
+@media (hover: hover) {
+  .step:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .step:focus-visible {
@@ -5789,12 +5986,19 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--target);
 }
 
+/*
+ * The cross is the chip's own end, as tall as the chip: a cross only as tall as its glyph is a
+ * 40 x 14 button whose invisible extension (`hit-target`) reaches into the chip above and below
+ * it. The chip carries no vertical padding of its own, so its height is the cross's.
+ */
 .task-panel .chip {
   min-height: var(--target);
+  padding-block: 0;
 }
 
 .task-panel .chip__remove {
   min-width: var(--target);
+  min-height: var(--target);
 }
 
 .steps-footer {
@@ -5889,8 +6093,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text-secondary);
 }
 
-.modal__close:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .modal__close:hover {
+    color: var(--text);
+  }
 }
 
 .modal__body {
@@ -6028,15 +6234,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--target);
 }
 
-.workspace__presentation-exit {
-  flex: none;
-}
-
-.workspace__presentation-exit .btn {
-  border-color: var(--accent-border);
-  color: var(--accent-strong);
-}
-
 /* ─────────────────────────── narrow screens ─────────────────────────── */
 
 /*
@@ -6107,9 +6304,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 
   /*
-   * A pulled-out drawer eats from the drawing a strip of its width. The window-width condition is
-   * the same as in presentation mode: on a phone the drawer takes the whole workspace,
-   * and there is nothing to preserve there.
+   * A pulled-out drawer eats from the drawing a strip of its width. On a phone the drawer
+   * takes the whole workspace, and there is nothing to preserve there.
    */
   @media (min-width: 760px) {
     .workspace--panel-left {
@@ -6120,38 +6316,27 @@ body:has(.modal-backdrop) .storage-warning--actions {
       --drawer-right-inset: calc(var(--task-drawer-width) + 20px);
     }
 
-    /* The fit and the standard views sit in the drawing's header row, which the task drawer
-       comes over: they keep to what it leaves, as in presentation (below). Beside the four
-       drawing tabs there is room for the list only (the same control the narrow centre
-       uses), not for the five buttons. */
-    .workspace--panel-right .center-tabs__camera {
+    /* The annotations and the view list sit in the drawing's header row, which the task
+       drawer comes over: they keep to what it leaves. */
+    .workspace--panel-right .center-tabs__actions {
       transform: translateX(calc(0px - var(--drawer-right-inset)));
     }
 
     /* The task drawer comes over the right half of a pair, and the net, the projection or
        the sketch stood there unseen, under it. The drawer leaves the drawing alone: a flat
        drawing fits itself to the strip the drawer leaves (`drawerCover.ts`), and the figure
-       beside it comes back when the drawer closes. A presentation keeps its own layout. */
-    .workspace--panel-right:not(.workspace--presentation) .center-views--both > .scene-panel {
+       beside it comes back when the drawer closes. */
+    .workspace--panel-right .center-views--both > .scene-panel {
       display: none;
     }
 
-    /* The top corner groups (“Annotations” and the readout) keep to the strip the drawers leave,
-       as in presentation. */
+    /* The top corner groups (“Annotations” and the readout) keep to the strip the drawers leave. */
     .workspace--panel-left .scene-panel .canvas-overlay--top {
       padding-left: calc(8px + var(--drawer-left-inset));
     }
 
     .workspace--panel-right .scene-panel .canvas-overlay--top {
       padding-right: calc(8px + var(--drawer-right-inset));
-    }
-
-    .workspace--panel-right .center-tabs__camera-buttons {
-      display: none;
-    }
-
-    .workspace--panel-right .center-tabs__camera-select {
-      display: block;
     }
 
     /* The construction drawer comes over the drawing tabs as well: the first of them sat
@@ -6215,350 +6400,366 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 }
 
-/* Presentation uses drawers at every width. They overlay the drawing, ending above
-   its fixed footer: complete guidance and unique warnings stay visible without changing
-   the canvas bounds or camera. Compact authoring drawers use the same lower boundary. */
-.app--presentation .topbar {
-  display: none;
-}
-
-.workspace--presentation {
-  /* The class reads the steps from the screen: the text of a step grows by two points
-     (the drawer is 460 px wide, which is as far as it can grow without the answer and the
-     step ceasing to share one screen). */
-  --fs-step-title: calc(var(--fs-body) + 2px);
-  --fs-step-note: calc(var(--fs-secondary) + 2px);
-  position: relative;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  /* See the note on `clip` in the rule for narrow screens: presentation has the same drawer that moved off. */
-  overflow: clip;
-}
-
-.workspace--presentation .workspace__tabs {
-  display: flex;
-}
-
-.workspace--presentation .column--center {
-  grid-row: 2;
-}
-
-.workspace--presentation .column--left,
-.workspace--presentation .column--right {
-  position: absolute;
-  top: calc(12px + var(--target) + 12px);
-  bottom: calc(12px + var(--center-status-height));
-  z-index: var(--z-drawer);
-  width: var(--drawer-width);
-  box-shadow: var(--shadow);
-  transition: transform 0.16s ease;
-}
-
-.workspace--presentation .column--right {
-  width: var(--task-drawer-width);
-}
-
-.workspace--presentation .column--left {
-  left: 12px;
-  transform: translateX(calc(-100% - 14px));
-}
-
-.workspace--presentation .column--right {
-  right: 12px;
-  transform: translateX(calc(100% + 14px));
-}
-
-.workspace--presentation.workspace--panel-left .column--left,
-.workspace--presentation.workspace--panel-right .column--right {
-  transform: none;
-}
-
-.workspace--presentation.workspace--left-closed > .column--left,
-.workspace--presentation.workspace--right-closed > .column--right {
-  display: flex;
-}
-
-.workspace--presentation .column-stub {
-  display: none;
-}
+/* ───────────────────── the solution walkthrough (D-099) ───────────────────── */
 
 /*
- * The task drawer hangs under its own tab in the “Panels” row, which names it and closes it,
- * so a title row of its own repeated the tab and took 59 px of the panel's height (the guided
- * first drawing has no such tab, and keeps the row). The
- * column's “Hide” stays for the keyboard: it is the first stop inside the drawer, and
- * appears in the corner while it has focus. Unfocused it takes no presses, so the corner of
- * the drawer is not an invisible active area.
- */
-.workspace--presentation .column--right.column--tabbed > .column__head {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 1;
-  padding: 0;
-  border: 0;
-  background: none;
-  /* Its corner lies over the panel's own top-right control (“Edit”). */
-  pointer-events: none;
-}
-
-.workspace--presentation .column--right.column--tabbed > .column__head > span:first-child {
-  display: none;
-}
-
-.workspace--presentation .column--right.column--tabbed .column__collapse {
-  opacity: 0;
-  pointer-events: none;
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}
-
-.workspace--presentation .column--right.column--tabbed .column__collapse:focus {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/*
- * A presentation drawer intentionally overlays the drawing. The inset belongs to the
- * workspace, not to one renderer: the scene readout and the net/projection zoom-and-fit
- * controls all occupy a top corner and must agree on the remaining canvas strip. Padding
- * changes only the transparent overlay row; it never changes a stage or a camera.
- * Phone-sized drawers occupy effectively the whole workspace, so there is no useful
- * strip to preserve there.
- */
-@media (min-width: 760px) {
-  .workspace--presentation.workspace--panel-left {
-    --drawer-left-inset: calc(var(--drawer-width) + 20px);
-  }
-
-  .workspace--presentation.workspace--panel-right {
-    --drawer-right-inset: calc(var(--task-drawer-width) + 20px);
-  }
-
-  .workspace--presentation .column--center .canvas-overlay--top {
-    padding-left: calc(8px + var(--drawer-left-inset));
-    padding-right: calc(8px + var(--drawer-right-inset));
-    flex-wrap: wrap;
-  }
-
-  /*
-   * A companion flat drawing stands at the right of the centre, so the right drawer covers
-   * its right side. Its control rows lay out in what the drawer leaves: the padding takes
-   * the drawer's inset, and the groups wrap onto a second row — the base list shrinking
-   * first — instead of the zoom group lying over the list: a transform of that group alone
-   * would not reflow its row.
-   *
-   * The drawing can also sit almost wholly behind the drawer while the scene occupies the
-   * visible half, and padding cannot move a child past its own panel's edge. So the padding
-   * stops where the row would keep less than `--flat-row-room`, and the whole row moves
-   * left by the rest, over the figure beside it: both percentages are the stage's width
-   * (the row spans the stage, and the stage is its containing block).
-   */
-  .workspace--presentation.workspace--panel-right :is(.net-panel, .proj-panel) > .flat-stage > .canvas-overlay {
-    --flat-row-room: 280px;
-    padding-right: min(calc(8px + var(--drawer-right-inset)), calc(100% - var(--flat-row-room)));
-    transform: translateX(calc(0px - max(0px, 8px + var(--drawer-right-inset) - 100% + var(--flat-row-room))));
-  }
-
-  /* The sketch's rows carry wide pickers of their own; only their right-hand group moves
-     clear of the drawer, as a whole. */
-  .workspace--presentation.workspace--panel-right .sketch-panel .flat-stage .canvas-overlay--top {
-    padding-right: 8px;
-  }
-
-  .workspace--presentation.workspace--panel-right .sketch-panel .flat-stage .canvas-overlay
-    > .overlay-group:last-child:not(:first-child) {
-    transform: translateX(calc(0px - var(--drawer-right-inset)));
-  }
-
-  /* Camera controls live in the fixed-height drawing header rather than a renderer's
-     overlay. A transform gives them the same right inset without reflowing that header:
-     opening the task drawer cannot resize the canvas or refit the camera. */
-  .workspace--presentation.workspace--panel-right .center-tabs__camera {
-    transform: translateX(calc(0px - var(--drawer-right-inset)));
-  }
-}
-
-/*
- * “Walkthrough”: the drawing keeps about three fifths of the workspace and the step in focus
- * takes the rest (`StepReview`). Both drawers are put away, so nothing overlays the drawing
- * and its canvas simply has the width it is given; the camera is fitted once for it
- * (`ScenePanel` `layout`). The card is a real column of the grid, mounted only in this
- * layout, so a hidden card leaves no active area behind.
+ * “Solution walkthrough”: the drawing keeps about three fifths of the workspace and the card
+ * (`WalkthroughCard`) takes the problem column's place. Nothing is read-only: the top bar, the
+ * drawing's header, the whole tool rail and the construction column all stay, and the
+ * construction column is folded to its stub on entry.
  *
- * `--razbor-scale` is the chosen “Labels → Size” over the default one (1 by default), so
- * the default sizes are the designed ones: a title of 24 px, formulas of about 28 px (KaTeX
- * draws a formula at 1.21 of the size set here), a note of 22 px.
+ * The problem column stays mounted and inert behind the card, so its scroll and its half-typed
+ * statement survive; it is `display: none`, so it leaves no active area behind. Where the
+ * shell is compact its drawer is hidden the same way and the card is a grid column beside the
+ * drawing, under the “Panels” row; the left drawer still comes over the drawing from its tab.
+ * A phone has no room for two columns: the card goes under the drawing.
+ *
+ * Folded, the card is not mounted at all and the drawing takes the whole width; the step
+ * remote and the caption stand in its place (`StepRemote`, `StepCaption`).
+ *
+ * `--walkthrough-scale` is the chosen “View → Labels → Size” over the default one (1 by
+ * default), so the default sizes are the designed ones: a title of 24 px, formulas of about
+ * 28 px (KaTeX draws a formula at 1.21 of the size set here), a note of 22 px.
  */
-.workspace--presentation.workspace--razbor {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+.workspace--walkthrough {
+  grid-template-columns: var(--col-left) minmax(0, 3fr) minmax(0, 2fr);
 }
 
-.workspace--razbor .workspace__tabs {
-  grid-column: 1 / -1;
+.workspace--walkthrough-collapsed {
+  grid-template-columns: var(--col-left) minmax(0, 1fr);
 }
 
-.workspace--razbor .column--center {
-  grid-column: 1;
+.workspace--walkthrough > .column--right,
+.workspace--walkthrough > .column-stub--right {
+  display: none;
 }
 
-.razbor {
-  grid-column: 2;
-  grid-row: 2;
+.walkthrough {
+  grid-column: 3;
+  grid-row: 1;
+  --walkthrough-scale: 1;
+  container: walkthrough / inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  --razbor-scale: 1;
-}
-
-.razbor__card {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--panel);
   box-shadow: var(--shadow);
   overflow: hidden;
 }
 
-.razbor__counter {
-  flex: none;
-  margin: 0;
-  padding: 10px 18px 0;
-  color: var(--accent-strong);
-  font-size: var(--fs-secondary);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+@media (max-width: 1400px) {
+  .workspace--walkthrough {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .workspace--walkthrough-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace--walkthrough > .workspace__tabs {
+    grid-column: 1 / -1;
+  }
+
+  .workspace--walkthrough > .column--center {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .walkthrough {
+    grid-row: 2;
+    grid-column: 2;
+  }
 }
 
-/* A step too long for the card scrolls here, inside it. */
-.razbor__scroll {
+/* A phone has no room for two columns: the card goes under the drawing. */
+@media (max-width: 760px) {
+  .workspace--walkthrough {
+    grid-template-columns: minmax(0, 1fr);
+    /* The card holds the text, so it gets the larger share: the figure keeps two fifths. */
+    grid-template-rows: auto minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .workspace--walkthrough-collapsed {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .walkthrough {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  /*
+   * The construction drawer is an absolutely placed child of the grid, so naming a cell makes
+   * that cell its containing block (both lines named: an automatic one is the container's
+   * own edge). With the card under the drawing the drawing's strip of
+   * guidance is no longer the bottom of the window; the drawer ends above it, over the
+   * drawing, instead of covering it and starting a screen below it.
+   */
+  .workspace--walkthrough:not(.workspace--walkthrough-collapsed) > .column--left {
+    grid-column: 1 / 2;
+    grid-row: 2 / 3;
+    top: 0;
+    bottom: var(--center-status-height);
+    left: 0;
+  }
+}
+
+.walkthrough .btn {
+  min-height: var(--target);
+}
+
+.walkthrough__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-soft);
+}
+
+.walkthrough__heading {
+  margin: 0;
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.walkthrough__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* A step too long for the card scrolls here, inside it; the controls under it stay. */
+.walkthrough__scroll {
   flex: 1;
   min-height: 0;
-  padding: 6px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 14px;
   overflow: auto;
+  /* The card keeps the step in focus where it is itself (`WalkthroughCard`), exactly once. */
+  overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--text-decorative) var(--panel);
 }
 
-.razbor__title {
-  margin: 0 0 12px;
-  font-size: calc(24px * var(--razbor-scale));
+.walkthrough .statement {
+  margin: 0;
+  font-size: calc(18px * var(--walkthrough-scale));
+  line-height: 1.45;
+}
+
+.walkthrough .solution__question {
+  font-size: var(--fs-secondary);
+}
+
+/* Revealed steps are rows; the one in focus is written out under its row. */
+.walkthrough .steps {
+  gap: 6px;
+}
+
+.walkthrough .step {
+  padding: 6px 11px;
+}
+
+.walkthrough .step__head {
+  margin-bottom: 0;
+}
+
+.walkthrough .step__title {
+  font-size: var(--fs-step-title);
+}
+
+.walkthrough .step.is-current .step__title {
+  font-size: calc(24px * var(--walkthrough-scale));
   line-height: 1.25;
   font-weight: 650;
   overflow-wrap: anywhere;
 }
 
-.razbor__lines {
+.walkthrough .step.is-current .step__number {
+  width: calc(24px * var(--walkthrough-scale));
+  height: calc(24px * var(--walkthrough-scale));
+  font-size: calc(14px * var(--walkthrough-scale));
+}
+
+.walkthrough__step {
+  padding: 10px 4px 2px 12px;
+}
+
+.walkthrough__lines {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.razbor__lines .formula {
-  font-size: calc(23px * var(--razbor-scale));
+.walkthrough__lines .formula {
+  /*
+   * The designed size where the card is wide; in a narrow one (a board at 900 px, a phone) the
+   * size follows the card, so that a long line of a proof is whole instead of scrolling
+   * sideways. The 24 is how many times the size a line of the longest proofs is wide, and the
+   * 34 px the card's own padding and border.
+   */
+  font-size: calc(min(23px, (100cqw - 34px) / 24) * var(--walkthrough-scale) * var(--formula-fit, 1));
 }
 
-.razbor__note {
+.walkthrough .step__note {
   margin: 14px 0 0;
   padding-left: 12px;
-  border-left: 3px solid var(--border-strong);
-  font-size: calc(22px * var(--razbor-scale));
+  border-left-width: 3px;
+  font-size: calc(22px * var(--walkthrough-scale));
   line-height: 1.4;
 }
 
-.razbor__closed {
+.walkthrough .step__closed,
+.walkthrough__closed {
   margin: 0;
   padding: 10px 14px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: calc(20px * var(--razbor-scale));
+  font-size: calc(20px * var(--walkthrough-scale));
   font-style: italic;
 }
 
-.razbor__views {
+.walkthrough__views {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
 }
 
-.razbor__views .btn {
-  min-height: var(--target);
+.walkthrough__views .btn {
   white-space: normal;
   text-align: left;
 }
 
-/* The answer stands under the scrolling step, so a long step never pushes it away. */
-.razbor__answer {
+/* The answer stands under the scrolling part, so a long step never pushes it away from the
+   class and from the press that opens it. A tall answer scrolls here rather than eating the card. */
+.walkthrough__answer {
   flex: none;
-  margin: 0;
+  max-height: 38%;
+  overflow: auto;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.walkthrough .answer {
+  font-size: calc(22px * var(--walkthrough-scale));
+}
+
+.walkthrough .answer__value {
+  font-size: inherit;
+}
+
+.walkthrough .answer .formula {
+  font-size: calc(23px * var(--walkthrough-scale));
+}
+
+/* A low window (a 1366 × 768 board) leaves the step above the answer little room: the answer
+   is written smaller there, and still larger than the page's own text. */
+@media (max-height: 820px) {
+  .walkthrough .answer .formula {
+    font-size: calc(18px * var(--walkthrough-scale));
+  }
+}
+
+/* What was built while the walkthrough lasted, and the one way back. It stands between the
+   card and its controls, so it is not scrolled away from a long step. */
+.walkthrough__changes {
+  flex: none;
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 10px 18px;
+  gap: 6px 12px;
+  padding: 8px 16px;
   border-top: 1px solid var(--accent-border);
   background: var(--accent-soft);
-  font-size: calc(22px * var(--razbor-scale));
-  max-height: 40%;
-  overflow: auto;
-}
-
-.razbor__answer-label {
   font-size: var(--fs-secondary);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent-strong);
 }
 
-.razbor__answer .formula {
-  font-size: calc(23px * var(--razbor-scale));
+.walkthrough__changes-text {
+  min-width: 0;
+  flex: 1 1 14em;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
 }
 
 /*
  * Two stable rows, so the controls never jump as labels change: back, the indicator and the
- * next step on the first; the answer across the second. A column this narrow (a 1366 screen)
- * has no room for four presses and the indicator in one row.
+ * next step on the first; the answer and the jump across the steps on the second. A card this
+ * narrow (a 1366 screen) has no room for four presses and the indicator in one row.
  */
-.razbor__bar {
+.walkthrough__nav {
   flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-soft);
+}
+
+.walkthrough__steps {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel-soft);
 }
 
-.razbor__bar .btn {
-  min-height: var(--target);
+.walkthrough__nav .btn {
   white-space: nowrap;
 }
 
-.razbor__bar > :last-child {
-  grid-column: 1 / -1;
+.walkthrough__progress {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.walkthrough__counter {
+  color: var(--accent-strong);
+  font-size: var(--fs-secondary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.walkthrough__more-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 /* The step indicator: «●●○○», for the eye only — it takes no press. */
-.razbor__dots {
+.walkthrough__dots {
   display: flex;
   justify-content: center;
   gap: 5px;
   min-width: 0;
+  max-width: 100%;
   pointer-events: none;
 }
 
-.razbor__dot {
+.walkthrough__dot {
   flex: 0 1 11px;
   aspect-ratio: 1;
   min-width: 4px;
@@ -6567,46 +6768,31 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-radius: 50%;
 }
 
-.razbor__dot.is-open {
+.walkthrough__dot.is-open {
   border-color: var(--accent);
   background: var(--accent);
 }
 
-.razbor__dot.is-current {
+.walkthrough__dot.is-current {
   box-shadow: 0 0 0 2px var(--panel-soft), 0 0 0 4px var(--accent);
-}
-
-/* A phone has no room for two columns: the step goes under the drawing. */
-@media (max-width: 760px) {
-  .workspace--presentation.workspace--razbor {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .razbor {
-    grid-column: 1;
-    grid-row: 3;
-  }
 }
 
 /* Notebook: keep navigation, title, Save and work state together on the first row. */
 @media (max-width: 1850px) {
-  .topbar { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 16px; }
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 16px; }
   .topbar__navigation { grid-row: 1; grid-column: 1; }
   .topbar__document { grid-row: 1; grid-column: 2 / -1; }
   .topbar__scene { flex-basis: 280px; }
   .topbar__save { flex: 0 0 auto; }
   .topbar__history { grid-row: 2; grid-column: 1; border-left: 0; padding-left: 0; }
-  .topbar__share { grid-row: 2; grid-column: 3; }
-  .topbar__workspace { grid-row: 2; grid-column: 4; }
+  .topbar__workspace { grid-row: 2; grid-column: 2 / -1; }
 }
 @media (max-width: 1000px) {
-  .topbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .topbar { grid-template-columns: minmax(0, 1fr); }
   .topbar__navigation { grid-column: 1 / -1; }
   .topbar__document { grid-row: 2; grid-column: 1 / -1; border-left: 0; padding-left: 0; }
   .topbar__history { grid-row: 3; grid-column: 1; }
-  .topbar__share { grid-row: 3; grid-column: 2; }
-  .topbar__workspace { grid-row: 4; grid-column: 1 / -1; }
+  .topbar__workspace { grid-row: 4; grid-column: 1; flex-wrap: wrap; }
 }
 @media (max-width: 600px), (max-width: 1000px) and (pointer: coarse) {
   .topbar { display: flex; flex-direction: column; align-items: stretch; padding: 8px; gap: 8px; }
@@ -6619,12 +6805,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   .topbar__compact-actions > .btn .button-icon { display: none; }
   .topbar__disclosure { display: contents; }
   .topbar__disclosure > .btn { margin-left: auto; }
+  /* The panel hangs over the workspace instead of pushing it down: a panel in the flow would
+     resize the drawing (and refit its camera) every time the teacher peeks into «Ещё». */
+  .topbar { position: relative; }
   .topbar__panel {
-    width: 100%; flex: 1 0 100%;
-    display: flex; flex-wrap: wrap; gap: 8px; padding: 12px;
-    max-height: max(100px, calc(100dvh - 220px)); overflow-y: auto;
-    margin-top: 6px; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 8px; box-shadow: var(--shadow-popover);
+    left: 8px; right: 8px; width: auto;
+    max-height: max(100px, calc(100dvh - var(--topbar-height, 62px) - 16px));
   }
   .topbar__panel .topbar__history { width: 100%; }
 }
@@ -7000,10 +7186,16 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-bottom: 0;
   transform: rotate(45deg);
 }
-.tasks-result:hover,
 .tasks-result[aria-pressed="true"] {
   border-color: var(--accent-border);
   background: var(--accent-soft);
+}
+
+@media (hover: hover) {
+  .tasks-result:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+  }
 }
 .tasks-result strong {
   font-size: 15px;
@@ -7156,9 +7348,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
   line-height: 1;
   cursor: pointer;
 }
-.favorite-star:hover {
-  background: var(--panel-soft);
-  color: var(--mark);
+
+@media (hover: hover) {
+  .favorite-star:hover {
+    background: var(--panel-soft);
+    color: var(--mark);
+  }
 }
 .favorite-star.is-marked {
   color: var(--mark);
@@ -7617,7 +7812,12 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .analytics-table-wrap th, .analytics-table-wrap td { padding: 13px 16px; border-top: 1px solid var(--border); }
 .analytics-table-wrap thead th { color: var(--text-secondary); font-size: 13px; font-weight: 700; line-height: 1.25; vertical-align: bottom; }
 .analytics-table-wrap th:first-child, .analytics-table-wrap tbody th { text-align: left; }
-.analytics-table-wrap tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+
+@media (hover: hover) {
+  .analytics-table-wrap tbody tr:hover {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
+}
 .analytics-table-wrap tbody td:last-child, .analytics-table-wrap .analytics-table__visitors { font-weight: 700; }
 .analytics-table-wrap--places { margin-top: 24px; }
 .analytics-table-wrap--compare { margin-bottom: 24px; }

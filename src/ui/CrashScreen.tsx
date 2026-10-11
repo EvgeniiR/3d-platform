@@ -148,7 +148,7 @@ function CrashScreen({ crash, board }: { crash: Crash; board: () => boolean }): 
       {button('clean', tr("Начать с чистой доски"), startClean)}
       {cleanFailed
         ? <p className="crash__hint crash__hint--problem" role="alert">{tr("Браузер не дал подготовить чистую доску: запись для этой страницы запрещена.")}</p>
-        : <p className="crash__hint">{tr("Текущая работа переместится в «Библиотека» → «Сохранённые сцены» → «Восстановление», оттуда её можно открыть.")}</p>}
+        : <p className="crash__hint">{tr("Текущая работа переместится в «Библиотека» → «Сохранённые задачи» → «Восстановление», оттуда её можно открыть.")}</p>}
     </div> : null,
     write: mail ? <div key="write" className="crash__action">
       <a className="btn crash__button" href={mail}>{tr("Написать разработчику")}</a>

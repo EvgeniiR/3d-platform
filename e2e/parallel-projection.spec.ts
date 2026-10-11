@@ -5,6 +5,7 @@ import {
   canvas,
   chooseCameraView,
   clickScene,
+  displaySwitch,
   dragScene,
   faceSpot,
   nextFrames,
@@ -92,10 +93,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a new board is drawn in perspective, where parallel edges converge', async ({ page }) => {
-  const toggle = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
-  await toggle.click();
-  await expect(page.locator('.popover__panel').locator('label.switch').filter({ hasText: 'Параллельная проекция' })
-    .locator('input')).not.toBeChecked();
+  await expect((await displaySwitch(page, 'Параллельная проекция')).locator('input')).not.toBeChecked();
   await page.keyboard.press('Escape');
   // The control: it proves the measurement below has teeth.
   expect(worstSpread(await settledAnchors(page))).toBeGreaterThan(1);
@@ -257,25 +255,20 @@ test('folding and unfolding the figure leaves the parallel drawing where it was'
   }
 });
 
-test('the projection is saved with the lesson, survives a reload and is offered in presentation', async ({ page }) => {
+test('the projection is saved with the lesson, survives a reload and can be switched off again', async ({ page }) => {
   await setParallelProjection(page, true);
   await waitForStoredWork(page);
   expect(await readDraft(page)).toContain('"projection":"parallel"');
 
   await page.reload();
   await waitForScene(page);
-  const toggle = await (async () => {
-    await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
-    return page.locator('.popover__panel').locator('label.switch').filter({ hasText: 'Параллельная проекция' });
-  })();
+  const toggle = await displaySwitch(page, 'Параллельная проекция');
   await expect(toggle.locator('input')).toBeChecked();
   await page.keyboard.press('Escape');
   await nextFrames(page, 3);
   expect(worstSpread(await settledAnchors(page))).toBeLessThanOrEqual(1);
 
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
-  await nextFrames(page, 3);
+  // It stays a choice of the lesson: it can be switched off again.
   await setParallelProjection(page, false);
   expect(worstSpread(await settledAnchors(page))).toBeGreaterThan(1);
 });

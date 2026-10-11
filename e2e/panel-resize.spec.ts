@@ -1,10 +1,10 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, dragScene, nextFrames, pointLabelAnchors, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
+import { drawerSettled, dragScene, exitWalkthrough, nextFrames, openTaskFields, openWalkthrough, pointLabelAnchors, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
 
 /**
- * The width handle of the “Problem and solution” panel: drag, keys, reset, limits, memory per
- * device, the camera, touch, the press area, and the drawer in presentation. The limits
+ * The width handle of the “Problem” panel: drag, keys, reset, limits, memory per
+ * device, the camera, touch, the press area, and its absence in the walkthrough. The limits
  * are read from the handle's own ARIA values, and checked against the numbers of
  * `app/panelWidth.ts` by the unit test there.
  */
@@ -12,7 +12,7 @@ import { drawerSettled, dragScene, nextFrames, pointLabelAnchors, steadyReading,
 test.use({ hasTouch: true });
 
 const panel = (page: Page): Locator => page.locator('.column--right');
-const handle = (page: Page): Locator => page.getByRole('separator', { name: 'Ширина панели «Задача и решение»' });
+const handle = (page: Page): Locator => page.getByRole('separator', { name: 'Ширина панели «Задача»' });
 
 async function open(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
@@ -23,7 +23,7 @@ async function open(page: Page, width: number, height: number): Promise<void> {
 
 /** The compact layout keeps the panel closed: its tab opens the drawer. */
 async function openDrawer(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await page.getByRole('button', { name: 'Задача', exact: true }).click();
   await drawerSettled(panel(page));
 }
 
@@ -187,7 +187,7 @@ test.describe('wide layout', () => {
     });
     expect(stolen).toBe(0);
 
-    await page.getByRole('button', { name: 'Скрыть колонку «Задача и решение»' }).click();
+    await page.getByRole('button', { name: 'Скрыть колонку «Задача»' }).click();
     await expect(handle(page)).toHaveCount(0);
   });
 });
@@ -250,20 +250,30 @@ test.describe('drawer layout', () => {
     await expect.poll(() => panelWidth(page)).toBeCloseTo(460, 0);
   });
 
-  test('the drawer width is the same one in presentation, and the handle works there', async ({ page }) => {
+  test('the walkthrough has no handle: the card takes the panel\'s place and the handle comes back with the problem', async ({ page }) => {
     await openDrawer(page);
     await drag(page, -100);
     expect(await panelWidth(page)).toBeCloseTo(560, 0);
-    await page.getByRole('button', { name: 'Режим показа' }).click();
-    await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
-    await page.getByRole('button', { name: 'Задача и решение', exact: true }).click();
-    await drawerSettled(panel(page));
-    expect(await panelWidth(page)).toBeCloseTo(560, 0);
-    await drag(page, -60);
-    expect(await panelWidth(page)).toBeCloseTo(620, 0);
-    await page.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+    await expect(handle(page)).toHaveCount(1);
+
+    await openTaskFields(page);
+    const first = page.getByLabel('Добавить точку: Первая прямая');
+    await first.selectOption({ label: 'A' });
+    await first.selectOption({ label: 'B' });
+    const second = page.getByLabel('Добавить точку: Вторая прямая');
+    await second.selectOption({ label: 'A' });
+    await second.selectOption({ label: 'C' });
+    await openWalkthrough(page);
     await expect(handle(page)).toHaveCount(0);
+    await expect(panel(page)).not.toBeInViewport();
+
+    await exitWalkthrough(page);
+    await drawerSettled(panel(page));
+    await expect(handle(page)).toHaveCount(1);
+    expect(await panelWidth(page)).toBeCloseTo(560, 0);
   });
+
+
 });
 
 test('on a phone-sized window the drawer fills the window and offers no handle', async ({ page }) => {

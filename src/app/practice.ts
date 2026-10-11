@@ -25,6 +25,7 @@ import { displayName } from '../math/format';
 import { faceName, faceRefsForDisplay, findPointByDefinition, nextAuxName, pointName, sameDefinition, sectionOnPlane } from '../model/scene';
 import type { ScenePoint, SceneSection, Segment } from '../model/types';
 import type { ViewportFlags } from '../scene/viewport';
+import { usedPointNames } from './pointNames';
 import { lineNaming } from './segmentNames';
 import { isLineSelection, type SceneObjectSelection } from './selection';
 import type { Action, AppState } from './store';
@@ -110,7 +111,7 @@ export interface PracticeNames { midpoint: string; trace: string; cut: string; f
 export function practiceNames(state: AppState): PracticeNames {
   const midpoint = practiceMidpoint(state);
   const trace = practiceTrace(state);
-  const used = new Set(state.scene.points.map((point) => point.name));
+  const used = usedPointNames(state);
   const midpointName = displayName(midpoint ? pointName(state.scene, midpoint.id) : nextAuxName(used));
   // The cut is called what the interface calls it, and that changes under the teacher's
   // hands: continuing it to the trace turns “segment AM” into “line AM”, and the step
@@ -316,7 +317,7 @@ const namesSectionPoint = (selection: SceneObjectSelection): boolean =>
 
 /** Only this fixed lesson's commands; ordinary document reducers have no tutorial policy. */
 export function practiceAllows(state: AppState, step: number, action: Action): boolean {
-  if (action.type === 'set-message' || action.type === 'sync-step-progress') return true;
+  if (action.type === 'set-message' || action.type === 'sync-step-progress' || action.type === 'sync-solution-labels') return true;
   if (action.type === 'cancel-segment') return true;
   // Which construction was the last one is a memory of the workspace, not a change to the
   // drawing: the offer to repeat it has to be true in the lesson as well.
@@ -344,6 +345,9 @@ export function practiceAllows(state: AppState, step: number, action: Action): b
   // The closing chapter answers in the task's own column: the exercise is solved, its
   // first step is opened, and the answer is revealed — each by the press that does it.
   if (action.type === 'solve') return step === PRACTICE_SOLVE;
+  // The walkthrough computes the solution itself, hidden, and opens the card: the same press.
+  // Leaving it is never part of the lesson — the chapter ends on the card.
+  if (action.type === 'enter-walkthrough') return step === PRACTICE_SOLVE;
   if (action.type === 'reveal-next') return step === PRACTICE_SOLVE + 1;
   if (action.type === 'toggle-hide-answer') return step === PRACTICE_SOLVE + 2 && state.hideAnswer;
   // The steps a revealed solution keeps in step with itself: no document changes.

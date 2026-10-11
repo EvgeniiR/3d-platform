@@ -150,18 +150,18 @@ describe('text contrast — the platform as a whole', () => {
     expect(/--fs-secondary:\s*14px/.test(coarse![1])).toBe(true);
   });
 
-  it('the text of a solution step stands on tokens, at least 13 px, and presentation enlarges it', () => {
+  it('the text of a solution step stands on tokens, at least 13 px, and the walkthrough card enlarges it', () => {
     const rule = (selector: string): string => new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([^}]+)\\}`).exec(css)?.[1] ?? '';
     expect(rule('.step__title')).toMatch(/font-size:\s*var\(--fs-step-title\)/);
     expect(rule('.step__note')).toMatch(/font-size:\s*var\(--fs-step-note\)/);
     expect(rule('.step__note')).toMatch(/color:\s*var\(--text\)/);
     // The tokens are the scale's own steps, so they are never below the instructional floor
-    // and grow with a coarse pointer; the classroom view adds to them.
+    // and grow with a coarse pointer; the walkthrough card writes the step in focus larger,
+    // from the size the teacher chose for the drawings.
     expect(css).toMatch(/--fs-step-title:\s*var\(--fs-body\)/);
     expect(css).toMatch(/--fs-step-note:\s*var\(--fs-secondary\)/);
-    const presentation = rule('.workspace--presentation');
-    expect(presentation).toMatch(/--fs-step-title:\s*calc\(var\(--fs-body\) \+ \d+px\)/);
-    expect(presentation).toMatch(/--fs-step-note:\s*calc\(var\(--fs-secondary\) \+ \d+px\)/);
+    expect(rule('.walkthrough .step__note')).toMatch(/font-size:\s*calc\(2\d+px \* var\(--walkthrough-scale\)\)/);
+    expect(rule('.walkthrough .step.is-current .step__title')).toMatch(/font-size:\s*calc\(2\d+px \* var\(--walkthrough-scale\)\)/);
   });
 
   it('the scene surface is the canvas colour of each theme', () => {

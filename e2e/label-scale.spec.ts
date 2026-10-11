@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { closeDisplayMenu, nextFrames, waitForScene, waitForStoredWork } from './helpers';
+import { closeDisplayMenu, nextFrames, openViewMenu, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * «Not visible from the last desk» is one cause, hence there is one setting: the step
@@ -19,8 +19,7 @@ interface LabelBox {
 }
 
 async function openDisplayMenu(page: Page): Promise<void> {
-  const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+  await openViewMenu(page);
 }
 
 async function chooseSize(page: Page, step: string): Promise<void> {

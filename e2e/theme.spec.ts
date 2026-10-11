@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, waitForScene } from './helpers';
+import { closeMore, nextFrames, openMore, openMoreViewSettings, openViewMenu, waitForScene, openWalkthrough } from './helpers';
 import { illegibleText } from './legibility';
 
 /**
@@ -13,10 +13,9 @@ import { illegibleText } from './legibility';
  */
 
 async function chooseTheme(page: Page, label: 'Светлая' | 'Тёмная'): Promise<void> {
-  const menu = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
-  if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
-  await page.getByRole('group', { name: 'Тема оформления' }).getByRole('button', { name: label, exact: true }).click();
-  await page.keyboard.press('Escape');
+  const panel = await openMore(page);
+  await panel.getByRole('group', { name: 'Тема оформления' }).getByRole('button', { name: label, exact: true }).click();
+  await closeMore(page);
 }
 
 async function legible(page: Page, screen: string, scope = 'body'): Promise<void> {
@@ -69,6 +68,9 @@ for (const theme of ['light', 'dark'] as const) {
     await waitForScene(page, false);
     // The first board: the statement linked to the figure, with its empty fields.
     await legible(page, 'board');
+    await openMore(page);
+    await legible(page, 'More menu', '.topbar__panel');
+    await closeMore(page);
 
     await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
     const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
@@ -78,15 +80,16 @@ for (const theme of ['light', 'dark'] as const) {
     await legible(page, 'library', '.modal');
     await open.click();
     await expect(library).toBeHidden();
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
+    await openWalkthrough(page);
     await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
     await page.locator('.step').nth(1).click();
     await expect(page.locator('.viewport-labels .scene-label--cue').first()).toBeVisible();
     // The solved board: primary buttons, statement tokens in their accents, cue labels.
     await legible(page, 'solved');
 
-    await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
-    await legible(page, 'display menu', '.popover__panel');
+    await openViewMenu(page);
+    await openMoreViewSettings(page);
+    await legible(page, 'view menu', '.popover__panel');
     await page.keyboard.press('Escape');
 
     for (const [tab, drawing] of [['Развёртка', '.net-svg'], ['Проекция', '.proj-svg'], ['Набросок', '.sketch-svg']] as const) {
@@ -94,6 +97,9 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator(drawing)).toBeVisible();
       await legible(page, tab);
     }
+    // The walkthrough folds the construction column; the sketch's tools stand in it.
+    const construction = page.locator('.column-stub--left');
+    if (await construction.isVisible()) await construction.click();
     // A ready sketch puts the pencil on the paper.
     await page.getByRole('button', { name: 'Готовые схемы', exact: true }).click();
     await page.locator('.sketch-preset-item').first().click();

@@ -4,7 +4,7 @@ import { test, expect } from './fixtures';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 import { addPoint } from '../src/model/scene';
 import { SYMBOL_SCALE } from '../src/math/dimension';
-import { nextFrames, useCoarsePointer, waitForScene } from './helpers';
+import { forEachStep, nextFrames, openStep, stepRows, useCoarsePointer, waitForScene, walkthroughEntry } from './helpers';
 
 const cases = [
   { id: 'point-contact', kind: 'section', plane: ['A', 'X', 'Y'], step: 'Касание в вершине', scaled: false },
@@ -40,25 +40,36 @@ for (const profile of ['desktop', 'touch'] as const) test.describe(`${profile} e
     await activate(modal.getByRole('button', { name: 'Открыть файл', exact: true }));
     await (await chooser).setFiles({ name: `${example.id}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
     await expect(modal).toBeHidden();
-    await activate(page.getByRole('button', { name: 'Решить', exact: true }));
+    await activate(walkthroughEntry(page));
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await expect(page.locator('.scene-label--cue')).toHaveCount(0);
     await expect(page.locator('.step__title').filter({ hasText: example.step })).toHaveCount(0);
     await activate(page.getByRole('button', { name: 'Показать все шаги', exact: true }));
-    const step = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: example.step }) });
-    await step.scrollIntoViewIfNeeded(); await activate(step);
-    await expect(step).toHaveAttribute('aria-pressed', 'true');
+    const step = stepRows(page, example.step).first();
+    await step.scrollIntoViewIfNeeded(); await activate(step.locator('button.step'));
+    await expect(step.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
     if (example.scaled) {
       await expect(step.locator('annotation[encoding="application/x-tex"]').filter({ hasText: '2X+2Y-2Z-3 = 0' })).toHaveCount(1);
     } else {
       await expect(step).toContainText('полупространстве');
-      await expect(page.locator('.step').filter({ hasText: 'Площадь пересечения' })).toContainText('нулевую площадь');
-      const proofText = (await page.locator('.step').allTextContents()).join(' ');
+      await expect(await openStep(page, 'Площадь пересечения')).toContainText('нулевую площадь');
+      await activate(step.locator('button.step'));
+    }
+    await page.evaluate(() => document.fonts.ready);
+    // Every step is read in turn: only the focused one writes its formulas out.
+    const proofs: string[] = [];
+    const overflowing: (string | null)[] = [];
+    await forEachStep(page, async (row) => {
+      proofs.push((await row.textContent()) ?? '');
+      overflowing.push(...await row.locator('.katex-display').evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 2).map(element => element.textContent)));
+    });
+    expect(overflowing).toEqual([]);
+    if (!example.scaled) {
+      const proofText = proofs.join(' ');
       expect(proofText).not.toContain('2-угольник');
       expect(proofText).not.toContain('разбивается на треугольники');
     }
-    await page.evaluate(() => document.fonts.ready);
-    expect(await page.locator('.step .katex-display').evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 2).map(element => element.textContent))).toEqual([]);
+    await activate(step.locator('button.step'));
     const runtime = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio, coarse: matchMedia('(pointer: coarse)').matches, hover: matchMedia('(hover: hover)').matches, maxTouchPoints: navigator.maxTouchPoints }));
     expect(runtime.coarse).toBe(profile === 'touch');
     expect(runtime.hover).toBe(profile !== 'touch');
@@ -73,7 +84,7 @@ for (const profile of ['desktop', 'touch'] as const) test.describe(`${profile} e
     await expect(page.locator('.step__title').filter({ hasText: example.step })).toHaveCount(0);
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await page.reload(); await page.waitForSelector('.viewport canvas');
-    await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeVisible();
+    await expect(walkthroughEntry(page)).toBeVisible();
     await expect(page.locator('.scene-label--cue')).toHaveCount(0);
     await expect(page.locator('.answer__value')).toHaveCount(0);
   });

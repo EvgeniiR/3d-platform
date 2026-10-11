@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { nextFrames, openFigureEditor, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
+import { methodLine, nextFrames, openFigureEditor, useCoarsePointer, waitForScene, waitForStoredWork, openWalkthrough, walkthroughEntry } from './helpers';
 
 test.use({ hasTouch: true });
 
@@ -9,51 +9,21 @@ for (const template of ['cylinder', 'cone', 'sphere'] as const) {
     await openFigureEditor(page);
     await page.getByLabel('Заготовка фигуры').selectOption(template);
     await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
-    const text = (await page.locator('.task-summary').textContent())!;
+    const card = await openWalkthrough(page, { tap: true });
+    const text = (await card.locator('.statement--linked-view').textContent())!;
     const noun = template === 'cylinder' ? 'цилиндр' : template === 'cone' ? 'конус' : 'шар';
     expect(text.split(noun).length - 1).toBe(1);
     if (template !== 'sphere') expect(text).toContain('высота равна 5');
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await waitForStoredWork(page); await page.reload();
     await page.waitForSelector('.viewport canvas');
-    await page.getByRole('button', { name: 'Режим показа', exact: true }).tap();
-    await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).tap();
-    await expect(page.locator('.task-summary')).toHaveText(text);
+    // A reopened lesson goes straight to teaching: the walkthrough prepares the same hidden solution.
+    const reopened = await openWalkthrough(page, { tap: true });
+    await expect(reopened.locator('.statement--linked-view')).toHaveText(text);
     await expect(page.locator('.answer__value')).toHaveCount(0);
     await expect(page.locator('.step')).toHaveCount(0);
   });
 }
-
-test('presentation allows read-only catalogue navigation and deliberate object measurements', async ({ page }) => {
-  await useCoarsePointer(page);
-  await page.goto('/'); await waitForScene(page);
-  await page.getByRole('button', { name: 'Режим показа', exact: true }).tap();
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
-  await page.getByRole('button', { name: 'Все объекты', exact: true }).tap();
-  const catalog = page.locator('[data-figure-route="catalog"]');
-  await expect(catalog).toBeVisible();
-  await expect(catalog.getByRole('button', { name: '+ Добавить объект', exact: true })).toHaveCount(0);
-  await expect(catalog.getByTestId('visibility-toggle')).toHaveCount(0);
-  for (const group of ['vertices', 'edges', 'faces']) {
-    const section = catalog.locator(`[data-catalog-group="${group}"]`);
-    await section.locator('.catalog-group__toggle').tap();
-    await section.locator('.object-row').first().tap();
-    const inspector = page.locator('.object-inspector[data-read-only="true"]');
-    await expect(inspector).toBeVisible();
-    await expect(inspector.locator('input, select, textarea')).toHaveCount(0);
-    // Nothing that starts a construction: the group of actions over several objects is
-    // not there at all, and neither is any single button that would build or ask.
-    await expect(inspector.locator('[data-action-group="several"]')).toHaveCount(0);
-    await expect(inspector.getByRole('button', { name: /^(Построить|Найти|Провести) / })).toHaveCount(0);
-    await expect(inspector.locator('.measure-list')).toHaveCount(0);
-    await inspector.getByRole('button', { name: 'Показать размеры', exact: true }).tap();
-    await expect(inspector.getByRole('button', { name: 'Скрыть размеры', exact: true })).toBeVisible();
-    await inspector.getByRole('button', { name: 'К списку объектов', exact: true }).tap();
-    await expect(catalog).toBeVisible();
-  }
-  await expect(page.getByRole('button', { name: 'Завершить показ', exact: true })).toBeVisible();
-});
 
 for (const profile of [{ width: 1920, height: 1080, coarse: false }, { width: 1280, height: 800, coarse: false }, { width: 900, height: 700, coarse: true }, { width: 390, height: 844, coarse: true }]) {
   test(`expanded task data uses the available width and keeps primary controls operable at ${profile.width}`, async ({ page }) => {
@@ -62,16 +32,16 @@ for (const profile of [{ width: 1920, height: 1080, coarse: false }, { width: 12
     await page.goto('/'); await waitForScene(page);
     if (profile.width === 900) {
       expect((await page.locator('.topbar').boundingBox())!.height).toBeLessThan(180);
-      await page.getByRole('button', { name: 'Действия' }).tap();
+      await page.getByRole('button', { name: 'Ещё', exact: true }).tap();
       await expect(page.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Справка', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Действия' }).tap();
+      await page.getByRole('button', { name: 'Ещё', exact: true }).tap();
     }
     if (profile.width === 1920) {
-      const objects = await page.getByRole('button', { name: 'Все объекты', exact: true }).boundingBox();
+      const objects = await page.getByRole('button', { name: '+ Добавить', exact: true }).boundingBox();
       expect(objects!.height).toBeGreaterThanOrEqual(40);
     }
-    if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
+    if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
     await page.getByRole('button', { name: 'Показать поля', exact: true }).click();
     const section = page.locator('[data-practice-target="task-data"]');
     // The explanation of the block is read on request; opened, it spans the block.
@@ -96,10 +66,10 @@ for (const profile of [{ width: 1920, height: 1080, coarse: false }, { width: 12
       expect(Math.max(bounds!.width, zone.width), label).toBeGreaterThanOrEqual(40);
     }
     await page.getByRole('button', { name: 'Скрыть поля', exact: true }).click();
-    await page.getByLabel('Метод решения', { exact: true }).scrollIntoViewIfNeeded();
-    await expect(page.getByLabel('Метод решения', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Решить', exact: true }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeVisible();
+    await methodLine(page).scrollIntoViewIfNeeded();
+    await expect(methodLine(page)).toBeVisible();
+    await walkthroughEntry(page).scrollIntoViewIfNeeded();
+    await expect(walkthroughEntry(page)).toBeVisible();
     await nextFrames(page);
   });
 }

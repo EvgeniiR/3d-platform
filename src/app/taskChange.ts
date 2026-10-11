@@ -26,6 +26,6 @@ export function taskReplacementConfirmation(
   return {
     title: tr("Изменить тип задачи?"),
     consequence: tr("Условие и заполненные данные будут заменены шаблоном «{{0}}». Фигура и построения останутся без изменений.", [getTaskSpec(kind).title]),
-    confirmLabel: tr("Создать новый шаблон"),
+    confirmLabel: tr("Заменить условие и данные"),
   };
 }

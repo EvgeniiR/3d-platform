@@ -2656,7 +2656,7 @@ export function parseArchive(raw: unknown): ArchiveOutcome {
   if (!isRecord(raw) || raw.format !== 'stereometry-archive' || raw.version !== 1) {
     return { ok: false, errors: [{ path: 'format', message: tr("нужен архив stereometry-archive версии 1") }] };
   }
-  if (!Array.isArray(raw.scenes)) return { ok: false, errors: [{ path: 'scenes', message: tr("нужен список сцен") }] };
+  if (!Array.isArray(raw.scenes)) return { ok: false, errors: [{ path: 'scenes', message: tr("нужен список задач") }] };
   const scenes: DocumentEnvelope[] = [];
   for (const [index, item] of raw.scenes.entries()) {
     const envelope = parseEnvelope(item, `scenes[${index}]`, issues);

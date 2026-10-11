@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, nextFrames, waitForScene } from './helpers';
+import { drawerSettled, nextFrames, openMoreViewSettings, openViewMenu, waitForScene } from './helpers';
 
 /**
  * The board on a 1366×768 notebook: every control has to be reachable without a scroll the
@@ -16,20 +16,19 @@ async function start(page: Page): Promise<void> {
   await nextFrames(page);
 }
 
-test('“Appearance” opens whole: every setting is in view and nothing scrolls', async ({ page }) => {
+test('“View” opens whole: every setting is in view and nothing scrolls', async ({ page }) => {
   await start(page);
-  await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
-  const panel = page.locator('.popover__panel');
-  await expect(panel).toBeVisible();
+  const panel = await openViewMenu(page);
+  await openMoreViewSettings(page);
   const box = (await panel.boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(768);
   const [scrollHeight, clientHeight] = await panel.evaluate((element) => [element.scrollHeight, element.clientHeight]);
   expect(scrollHeight).toBeLessThanOrEqual(clientHeight + 1);
-  // The last group is the theme: it has to stand inside the panel, not under its edge.
-  const theme = (await panel.getByRole('button', { name: 'Тёмная' }).boundingBox())!;
-  expect(theme.y + theme.height).toBeLessThanOrEqual(box.y + box.height);
-  expect(theme.height).toBeGreaterThanOrEqual(40);
+  // The last setting is the two-tap steps: it has to stand inside the panel, not under its edge.
+  const last = (await panel.locator('label.switch').filter({ hasText: 'Шаг в два касания' }).boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(box.y + box.height);
+  expect(last.height).toBeGreaterThanOrEqual(40);
 });
 
 test('the taskbook shows at least three cards whole, each with a 40 px favorites star', async ({ page }) => {
@@ -78,7 +77,7 @@ test('a flat drawing is not left under the task drawer: the figure beside it yie
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await expect(page.getByTestId('net')).toBeVisible();
   const before = (await page.getByTestId('net').boundingBox())!;
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
   const drawer = page.locator('.column--right');
   await drawerSettled(drawer);
   const edge = (await drawer.boundingBox())!;
@@ -89,7 +88,7 @@ test('a flat drawing is not left under the task drawer: the figure beside it yie
   await expect(page.locator('.scene-panel')).toBeHidden();
 
   // Closing the drawer brings the pair back.
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
   await expect(page.locator('.scene-panel')).toBeVisible();
 });
 

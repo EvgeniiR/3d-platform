@@ -91,7 +91,7 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
                   <figcaption>{tr("Это сечение вы построите сами по следу через точку N. След — прямая пересечения секущей плоскости с плоскостью грани.")}</figcaption>
                 </figure>
               </div>
-              <p className="help-start__orientation">{tr("В рабочем окне слева — «Построение», в центре — чертёж, справа — «Задача и решение». Закрытые панели открываются одноимёнными кнопками над чертежом.")}</p>
+              <p className="help-start__orientation">{tr("В рабочем окне слева — «Построение», в центре — чертёж, справа — «Задача». Закрытые панели открываются одноимёнными кнопками над чертежом.")}</p>
               <h4>{tr("Что пригодится дальше")}</h4>
               <div className="help-start__routes">
                 <button type="button" className="help-start__route" aria-label={tr("Построить и изменить")} onClick={() => reference('build')}>
@@ -102,9 +102,9 @@ export function HelpModal({ onClose, onTry, initialTopic = 'start', session: sup
                   <strong>{tr("Задать и решить задачу")}</strong>
                   <span>{tr("Выберите вопрос и раскрывайте шаги решения вместе с классом.")}</span>
                 </button>
-                <button type="button" className="help-start__route" aria-label={tr("Сохранить и показать")} onClick={() => reference('save')}>
-                  <strong>{tr("Сохранить и показать")}</strong>
-                  <span>{tr("Сохраните подготовку к уроку и откройте её на доске.")}</span>
+                <button type="button" className="help-start__route" aria-label={tr("Сохранить и разобрать")} onClick={() => reference('save')}>
+                  <strong>{tr("Сохранить и разобрать")}</strong>
+                  <span>{tr("Сохраните подготовку к уроку и разберите её с классом на доске.")}</span>
                 </button>
               </div>
             </div> : <><h3>{current.title}</h3><ReferenceTopic key={topic} topic={topic} reference={reference} /></>}

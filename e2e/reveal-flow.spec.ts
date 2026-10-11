@@ -1,14 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import {
-  closeDisplayMenu,
-  displaySwitch,
-  dragScene,
-  findPointSpot,
-  nextFrames,
-  openObjectCatalog,
-  waitForScene,
-  waitForStoredWork, expectOpenedTask } from './helpers';
+import { closeDisplayMenu, displaySwitch, dragScene, exitWalkthrough, findPointSpot, nextFrames, openObjectCatalog, openWalkthrough, waitForScene, waitForStoredWork, expectOpenedTask, walkthroughCard } from './helpers';
 
 /**
  * Two changes to the way a solution is revealed, each reached as a teacher reaches it.
@@ -36,15 +28,14 @@ async function openTask(page: Page, title: string): Promise<void> {
   await nextFrames(page);
 }
 
-const taskColumn = (page: Page): Locator => page.locator('.column--right');
+const taskColumn = walkthroughCard;
 const answerValue = (page: Page): Locator => taskColumn(page).locator('.answer__value');
 /** The switch is drawn over a hidden checkbox; its label takes the press. */
 const followSwitch = (page: Page): Locator => taskColumn(page).locator('label.switch').filter({ hasText: 'Следить за ответом' });
 
-/** Solve the opened task, open its first step and show the answer. */
+/** Open the walkthrough of the opened task, open its first step and show the answer. */
 async function showAnswer(page: Page): Promise<void> {
-  const solve = page.getByRole('button', { name: 'Решить', exact: true });
-  if (await solve.isVisible()) await solve.click();
+  await openWalkthrough(page);
   await taskColumn(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   // Following is offered over a shown answer only.
   await expect(followSwitch(page)).toHaveCount(0);
@@ -75,8 +66,9 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
   await expect.poll(() => answerValue(page).textContent()).not.toBe(before);
   await expect(answerValue(page)).toBeVisible();
   await expect(taskColumn(page).locator('.steps .step')).toHaveCount(1);
-  await expect(taskColumn(page).getByText('Задача изменилась — решите заново.')).toHaveCount(0);
   await expect(followSwitch(page).locator('input')).toBeChecked();
+  // The point moved along its edge: the card says so in words, and the answer is still there.
+  await expect(taskColumn(page).getByTestId('lesson-changes')).toContainText('Сдвинуто: точка M');
 
   // A ratio the solver cannot read takes the answer's place; reading it again brings the answer back.
   const ratio = page.getByLabel('Вторая часть отношения для точки M', { exact: true });
@@ -91,39 +83,42 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
   await expect(answerValue(page)).toBeVisible();
   await expect(taskColumn(page).locator('.steps .step')).toHaveCount(1);
 
-  // Renaming the point is a change of structure: the answer and the steps go, as always.
+  // Renaming the point is a change of structure: the answer and the steps go, as always, and
+  // the walkthrough prepares the new solution hidden.
   await page.getByRole('textbox', { name: 'Имя точки M', exact: true }).fill('K');
   await expect(answerValue(page)).toHaveCount(0);
   await expect(taskColumn(page).locator('.steps .step')).toHaveCount(0);
-  await expect(taskColumn(page).getByText('Задача изменилась — решите заново.')).toBeVisible();
+  await expect(taskColumn(page).locator('.answer__hidden')).toBeVisible();
   await expect(followSwitch(page)).toHaveCount(0);
+  await expect(taskColumn(page).getByTestId('lesson-changes')).toContainText('Изменено: точка K');
 });
 
-test('in presentation the followed answer keeps “Move point” on the rail and follows a drag', async ({ page }) => {
+test('in the walkthrough the followed answer follows a drag of “Move point”, and without following the drag hides it', async ({ page }) => {
   await openTask(page, PRISM);
   await showAnswer(page);
   await followSwitch(page).click();
   const before = await answerValue(page).textContent();
 
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
-  const rail = page.locator('.toolrail');
-  const move = rail.getByRole('button', { name: 'Двигать точки' });
+  // The whole rail is there: nothing in the walkthrough is read-only.
+  const move = page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' });
   await expect(move).toBeVisible();
   await move.click();
 
   const spot = await findPointSpot(page, 'M');
   await dragScene(page, spot, [spot[0], spot[1] - 0.1]);
-
-  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true });
-  await drawer.click();
   await expect(answerValue(page)).toBeVisible();
   await expect.poll(() => answerValue(page).textContent()).not.toBe(before);
+  await expect(taskColumn(page).locator('.steps .step')).toHaveCount(1);
 
-  // Switching the following off takes the tool away with it.
+  // Switching the following off keeps the answer, and the tool: a drag is then an edit of the
+  // question like any other, and hides the answer.
   await followSwitch(page).click();
-  await expect(move).toHaveCount(0);
+  await expect(move).toBeVisible();
   await expect(answerValue(page)).toBeVisible();
+  const moved = await findPointSpot(page, 'M');
+  await dragScene(page, moved, [moved[0], moved[1] + 0.08]);
+  await expect(answerValue(page)).toHaveCount(0);
+  await expect(taskColumn(page).locator('.steps .step')).toHaveCount(0);
 });
 
 test('“Reveal steps in two taps” opens the question, then the computation, and is kept with the lesson', async ({ page }) => {
@@ -133,32 +128,31 @@ test('“Reveal steps in two taps” opens the question, then the computation, a
   await expect(option.locator('input')).toBeChecked();
   await closeDisplayMenu(page);
 
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-  const column = taskColumn(page);
+  const column = await openWalkthrough(page);
   const steps = column.locator('.steps .step');
+  const detail = column.getByTestId('walkthrough-step');
 
   await column.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await expect(steps).toHaveCount(1);
   await expect(steps.first().locator('.step__title')).not.toBeEmpty();
-  await expect(steps.first().locator('.step__lines')).toHaveCount(0);
-  await expect(steps.first().locator('.step__closed')).toBeVisible();
+  await expect(detail.locator('.walkthrough__lines')).toHaveCount(0);
+  await expect(detail.locator('.step__closed')).toBeVisible();
   await expect(steps.first()).toHaveAttribute('aria-pressed', 'true');
 
-  await column.getByRole('button', { name: 'Показать вычисление', exact: true }).click();
-  await expect(steps.first().locator('.step__lines .formula').first()).toBeVisible();
-  await expect(steps.first().locator('.step__closed')).toHaveCount(0);
+  await column.getByRole('button', { name: /^Показать вычисление/ }).click();
+  await expect(detail.locator('.walkthrough__lines .formula').first()).toBeVisible();
+  await expect(detail.locator('.step__closed')).toHaveCount(0);
 
-  await column.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
+  await column.getByRole('button', { name: /^Следующий шаг/ }).click();
   await expect(steps).toHaveCount(2);
-  await expect(steps.nth(1).locator('.step__closed')).toBeVisible();
-  await expect(column.getByRole('button', { name: 'Показать вычисление', exact: true })).toBeVisible();
+  await expect(detail.locator('.step__closed')).toBeVisible();
+  await expect(column.getByRole('button', { name: /^Показать вычисление/ })).toBeVisible();
 
   await column.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   await expect(column.locator('.step__closed')).toHaveCount(0);
 
   // The option is part of the lesson; how far the class got is not.
-  await page.getByRole('button', { name: 'Завершить показ' }).click();
+  await exitWalkthrough(page);
   await waitForStoredWork(page);
   await page.reload();
   // The reopened lesson is the prism — six vertices and M — not the cube `waitForScene` counts.

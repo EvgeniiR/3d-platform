@@ -5,11 +5,11 @@
  * and never enters the document, the history, a share link or a saved scene. The panel has
  * two shapes with different budgets, so each remembers its own width:
  *
- * - `wide` — a column beside the drawing (above 1400 px, outside presentation). Widening it
+ * - `wide` — a column beside the drawing (above 1400 px). Widening it
  *   takes room from the drawing, so the ceiling keeps the drawing a usable width.
- * - `drawer` — an overlay (up to 1400 px and in presentation). It covers the drawing instead
+ * - `drawer` — an overlay (up to 1400 px). It covers the drawing instead
  *   of shrinking it, so a teacher who widened the column on a desktop does not get a drawer
- *   that hides the figure on the same machine in presentation.
+ *   that hides the figure on the same machine at a narrower window.
  *
  * Nothing stored means the default, which is the panel's width before the handle existed.
  */

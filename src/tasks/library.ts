@@ -10,8 +10,8 @@ import { PLAIN_SCALE } from '../math/dimension';
 import { displayName } from '../math/format';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import { polyhedronId, resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
-import { choiceLabel, getTemplate, statedClause } from '../model/templates';
-import { addPoint, faceRefsForDisplay, mapDefinitionRefs, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
+import { choiceLabel, getTemplate, statedGiven } from '../model/templates';
+import { addPoint, faceRefsForDisplay, mapDefinitionRefs, resolveScene, sceneFromTemplate, traversalForDisplay, withSegment } from '../model/scene';
 import { recognizeFaceCenter, type FaceCenterDefinition } from '../model/faceCenter';
 import { recognizePolyhedronCenter, type PolyhedronCenterDefinition } from '../model/polyhedronCenter';
 import type { PointDef, Scene } from '../model/types';
@@ -481,7 +481,8 @@ export const LIBRARY: LibraryTask[] = [
 const RECORD_NAMES: PlaneNames = {
   point: displayName,
   line: (a, b) => displayName(a) + displayName(b),
-  plane: (refs) => refs.map(displayName).join(''),
+  // The board's one traversal (`faceRefsForDisplay`), not the order the entry was written in.
+  plane: (refs) => traversalForDisplay<string>(refs, (name) => [name, name]).map(displayName).join(''),
 };
 
 const POLYHEDRON_TOKEN = /^polyhedron-(\d+)$/;
@@ -531,10 +532,11 @@ export function libraryStatementText(task: LibraryTask): string {
     if (kind === 'given') {
       const value = task.template.params[raw];
       const definition = getTemplate(task.template.id)?.params.find((param) => param.key === raw);
-      return value !== undefined && definition?.kind === 'choice' ? statedClause(definition, value) : '?';
+      return value !== undefined && definition?.kind === 'choice' ? statedGiven(definition, value) : '?';
     }
     if (kind === 'point') return displayName(raw);
-    if (kind === 'line' || kind === 'face') return raw.split(',').map(displayName).join('');
+    // A line or a face is named as the opened statement names it — one traversal for the platform.
+    if (kind === 'line' || kind === 'face') return traversalForDisplay<string>(raw.split(','), (name) => [name, name]).map(displayName).join('');
     return '?';
   });
 }

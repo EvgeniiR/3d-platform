@@ -146,21 +146,6 @@ const SKETCH_TOOLS: ToolSpec[] = [
   { value: 'label', label: tr("Надпись"), ariaLabel: tr("Надпись — поставить произвольный текст"), title: tr("Щелчок по холсту ставит надпись") },
 ];
 
-/** The tools that create nothing and therefore survive presentation. */
-const VIEWING_TOOLS: readonly InteractionMode[] = ['pan', 'select'];
-
-/**
- * Whether a presentation keeps this tool — on the rail and on its key alike.
- *
- * The tools that create nothing always stay. “Move point” joins them while the teacher
- * follows the answer (D-024): moving a point is what that exploration is for, a drag never
- * changes what a point is attached to, and the answer on the board follows it. Without the
- * exploration a drag in front of the class would silently take the prepared answer away.
- */
-export function presentationKeeps(mode: InteractionMode, exploring: boolean): boolean {
-  return VIEWING_TOOLS.includes(mode) || (exploring && mode === 'move');
-}
-
 function toolsFor(view: CenterView): readonly ToolSpec[] {
   return view === 'sketch' ? SKETCH_TOOLS : STANDARD_TOOLS;
 }
@@ -178,8 +163,6 @@ export function ToolRail({
   onToggleFold,
   foldAvailable,
   moveDisabled,
-  authoringDisabled,
-  exploring = false,
   notesToolbar,
 }: {
   /** Which tool set to show — see `toolsFor`. */
@@ -193,38 +176,10 @@ export function ToolRail({
   foldAvailable: boolean;
   /** A flat drawing without a figure cannot drag points beside it — the tool is unavailable. */
   moveDisabled?: boolean;
-  /** Presentation is view-only, so the rail drops every tool that would build something. */
-  authoringDisabled?: boolean;
-  /** “Update answer as you edit” is on: a presentation keeps the tool that moves points. */
-  exploring?: boolean;
   /** Live scene notes temporarily occupy the existing rail slot. */
   notesToolbar?: ReactNode;
 }): ReactNode {
-  /*
-   * Presentation shows no tool it cannot honour. Construction is forbidden there, so on the
-   * figure page it left three dead buttons and “Select” as the only remaining mode — and a
-   * choice of one is not a choice: the teacher was shown four controls in front of a class,
-   * all of which did nothing. There the tools simply are not there while the presentation
-   * lasts. The sketch page keeps two, “Pan” and “Select”, because both are real choices
-   * that create nothing — and because “Pan” is the only way to move the page at all now
-   * that the held Space bar is gone: a lesson shown on a projector that cannot be scrolled
-   * is worse than a rail with two buttons in it.
-   *
-   * The rail itself stays even when empty: its width is part of the layout (`--rail`, and
-   * the view tabs are aligned to it), so removing the element would shift the drawing
-   * sideways on entering and leaving the presentation. An empty rail keeps the drawing where
-   * the teacher aimed. Entering presentation switches the mode to “Select” anyway, so the
-   * removed buttons take no reachable state with them, and their keys are inert there for
-   * exactly the same reason.
-   */
   const tools = toolsFor(view);
-  const shown = authoringDisabled ? tools.filter((tool) => presentationKeeps(tool.value, exploring)) : tools;
-  // A choice of one is not a choice: where presentation left a single tool, the rail is empty.
-  const visibleTools = authoringDisabled && shown.length < 2 ? [] : shown;
-  /* A figure with no faces has nothing to unfold either, so during a presentation the rail
-     can hold nothing at all. Then it is a strip of layout and not a landmark: a navigation
-     region named “Tools” that leads nowhere is worse than no region. */
-  const empty = visibleTools.length === 0 && !foldAvailable;
 
   if (notesToolbar) {
     return <nav className="toolrail toolrail--notes" aria-label={tr("Инструменты пометок")}>{notesToolbar}</nav>;
@@ -236,8 +191,8 @@ export function ToolRail({
     // `.is-active` and plays its 0.12s fade-out while the freshly mounted new active tool
     // (“Pan” entering the sketch) is already lit: for that overlap both read as selected,
     // which looks like the old tool flashing before the real one takes over.
-    <nav key={view} className="toolrail" aria-label={tr("Инструменты")} aria-hidden={empty || undefined}>
-      {visibleTools.map((tool) => (
+    <nav key={view} className="toolrail" aria-label={tr("Инструменты")}>
+      {tools.map((tool) => (
         <ToolButton
           key={tool.value}
           icon={ICONS[tool.value]}
@@ -261,13 +216,11 @@ export function ToolRail({
         views touches the figure, while this one lays it out flat and makes it stop
         accepting clicks for as long as it stays open. Among the viewpoints it would
         read as a fifth viewpoint. It sits behind a divider because it changes the
-        figure, not the selected tool — the divider goes away with the tools it
-        divided from — and it stays enabled during a presentation: showing the net
-        alters nothing in the lesson, so in presentation it is the whole rail.
+        figure, not the selected tool.
       */}
       {foldAvailable ? (
         <>
-          {visibleTools.length > 0 ? <span className="toolrail__split" aria-hidden="true" /> : null}
+          <span className="toolrail__split" aria-hidden="true" />
           <ToolButton
             icon={ICONS.fold}
             label={folded ? tr("Сложить") : tr("Разложить")}

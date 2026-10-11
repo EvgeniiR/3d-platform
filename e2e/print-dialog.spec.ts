@@ -38,7 +38,7 @@ test('a print leaves the dialog open, and a closed dialog does not come back wit
   // Closed, it stays closed when the column that holds its button is folded and opened again.
   await dialog.locator('.modal__footer').getByRole('button', { name: 'Закрыть', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('button', { name: 'Скрыть колонку «Задача и решение»' }).click();
+  await page.getByRole('button', { name: 'Скрыть колонку «Задача»' }).click();
   await expect(page.locator('.column--right')).toBeHidden();
   await page.getByRole('button', { name: '‹ Задача' }).click();
   await expect(page.locator('.column--right')).toBeVisible();

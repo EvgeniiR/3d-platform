@@ -16,7 +16,6 @@ import {
 } from './sectionConstructions';
 import { nearestStop, planSectionShift, shiftStops, stepShift } from './sectionShift';
 import {
-  allowedWhilePresenting,
   canUndo,
   createInitialState,
   reducer,
@@ -181,11 +180,6 @@ describe('moving a section with the reducer', () => {
     expect(shiftOf(run(moved, { type: 'set-section-shift', id, shift: '0' }), id)).toBeUndefined();
   });
 
-  it('is the one edit a presentation lets through', () => {
-    expect(allowedWhilePresenting({ type: 'set-section-shift', id: 'x', shift: '0' })).toBe(true);
-    expect(allowedWhilePresenting({ type: 'set-section-color', id: 'x', color: 'red' })).toBe(false);
-    expect(allowedWhilePresenting({ type: 'remove-section', id: 'x' })).toBe(false);
-  });
 });
 
 describe('a moved section and its task', () => {

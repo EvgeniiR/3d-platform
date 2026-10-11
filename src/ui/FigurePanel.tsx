@@ -1,21 +1,20 @@
-import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 /**
- * The left column: the construction overview, the inspector of the selected object, the object
- * catalogue, the add form and the full figure editor.
+ * The left column: the construction overview (with the list of the scene's objects), the
+ * inspector of the selected object, the add form and the full figure editor.
  *
- * The column is one place with four routes and exactly one of them on screen. The route is
+ * The column is one place with three routes and exactly one of them on screen. The route is
  * named explicitly (`FigureRoute`) and visible from outside through the `data-figure-route`
  * attribute: while it was a set of independent flags, selecting an object silently overwrote an
  * open editor, and “Back” (Back) returned to somewhere other than where the teacher came from.
  *
- * The catalogue and the inspector, and only they, manage the scene's objects: the figure editor
+ * The overview's object list and the inspector, and only they, manage the scene's objects: the figure editor
  * is responsible for the figure itself — its template, its dimensions and the vertex coordinates.
  */
 
-import { capitalize, displayName, plainName } from '../math/format';
+import { capitalize, displayName } from '../math/format';
 import { statementBodyText } from '../tasks/bodyStatement';
-import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { rat, ratCmp, ratSign, type Rat } from '../math/rational';
@@ -52,6 +51,7 @@ import {
   SEVERAL_OBJECTS_HEADING,
 } from '../app/multiObjectActions';
 import {
+  actionGroup,
   describeSelection,
   objectActions,
   runObjectAction,
@@ -149,7 +149,7 @@ export interface FigurePanelProps {
    */
   onHover: (selection: SceneObjectSelection | null) => void;
   /**
-   * The column's route lives in App next to the selection: Esc and presentation mode must be
+   * The column's route lives in App next to the selection: Esc and entering the walkthrough must be
    * able to return the column to the overview, and state hidden inside the panel is unreachable
    * from outside.
    */
@@ -163,48 +163,32 @@ export interface FigurePanelProps {
   taughtTemplate?: string;
   /** Optional first-visit guidance, shown under the product name and above the cards. */
   introduction?: ReactNode;
-  /**
-   * Presentation keeps the construction summary visible but removes every editing route:
-   * a control that can never be used there is left out rather than greyed out.
-   */
-  authoringDisabled?: boolean;
   dispatch: (action: Action) => void;
 }
 
 /** Where the column leads when nothing is selected in the drawing. */
-export type FigureRoute = 'overview' | 'editor' | 'catalog' | 'add';
+export type FigureRoute = 'overview' | 'editor' | 'add';
 
 /** Where «Назад» (Back) returns from each route — and how to say so in words. */
 const PARENT_ROUTE: Record<FigureRoute, FigureRoute> = {
   overview: 'overview',
   editor: 'overview',
-  catalog: 'overview',
-  add: 'catalog',
+  add: 'overview',
 };
 
 const ROUTE_BACK_LABEL: Record<FigureRoute, string> = {
   overview: tr("К обзору"),
   editor: tr("К редактору фигуры"),
-  catalog: tr("К списку объектов"),
   add: tr("К добавлению"),
 };
 
 /**
  * The usual view of the column — the overview and the contextual inspector. The full coordinate
- * editor, the object catalogue and the creation forms stay available, but only by an explicit
- * decision to open them.
+ * editor and the creation forms stay available, but only by an explicit decision to open them.
  */
 export function FigurePanel(props: FigurePanelProps): ReactNode {
   const { selections, onSelect, route, onRoute: setRoute } = props;
   const selection = selections[0] ?? null;
-
-  // Navigation remains available in class. A separate read-only inspector never mounts
-  // authoring controls; the parent also rejects all document mutation dispatches.
-  if (props.authoringDisabled && selection) {
-    return <ReadOnlyObjectInspector {...props} key={selectionKey(selection)} selection={selection}
-      backLabel={ROUTE_BACK_LABEL[route]} onBack={() => onSelect(null)} />;
-  }
-  if (props.authoringDisabled && route !== 'catalog') return <FigureOverview {...props} />;
 
   // The selection overrides the route but does not replace it: «Назад» (Back) from the inspector
   // names the place the object was selected from and returns exactly there.
@@ -244,28 +228,8 @@ export function FigurePanel(props: FigurePanelProps): ReactNode {
   if (route === 'add') {
     return (
       <div className="context-panel" data-figure-route="add">
-        <ContextPanelHeader title={tr("Добавить объект")} backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.add]} onBack={() => setRoute('catalog')} />
-        <AddObjectPanel {...props} onDone={() => setRoute('catalog')} />
-      </div>
-    );
-  }
-
-  if (route === 'catalog') {
-    return (
-      <div className="context-panel" data-figure-route="catalog">
-        <ContextPanelHeader title={tr("Объекты сцены")} backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.catalog]} onBack={() => setRoute('overview')} />
-        <ObjectCatalog {...props} />
-        {!props.authoringDisabled ? <div className="context-panel__footer">
-          {/* A one-off cleanup of everything drawn: the segments and the points created together with them. */}
-          {props.state.scene.segments.some((segment) => segment.kind === 'drawn') ? (
-            <Button
-              variant="ghost"
-              onClick={() => props.dispatch({ type: 'remove-drawn-segments' })}
-              title={tr("Удалить построенные отрезки и созданные вместе с ними точки")}
-            >{tr("Убрать построенные")}</Button>
-          ) : null}
-          <Button variant="primary" onClick={() => setRoute('add')}>{tr("+ Добавить объект")}</Button>
-        </div> : null}
+        <ContextPanelHeader title={tr("Добавить объект")} backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.add]} onBack={() => setRoute('overview')} />
+        <AddObjectPanel {...props} onDone={() => setRoute('overview')} />
       </div>
     );
   }
@@ -279,28 +243,42 @@ function ContextPanelHeader({
   onBack,
   focusTitle = false,
   help,
+  subtitle,
+  extra,
 }: {
   title: string;
   backLabel: string;
   onBack: () => void;
   /** The inspector took the whole place of the list — the focus has to move with it. */
   focusTitle?: boolean;
-  /** The "?" of the panel: what its actions do, read on request. Absent when nothing is explained. */
+  /** The "?" of the panel: what it says about the object, read on request. Absent when nothing is explained. */
   help?: ExplanationState;
+  /** What kind of thing the object is, one line under its name. */
+  subtitle?: string | null;
+  /** Under the name: «Показать размеры» of the object. It scrolls with the panel, the bar above stays. */
+  extra?: ReactNode;
 }): ReactNode {
   const heading = useRef<HTMLElement>(null);
   useEffect(() => {
     if (focusTitle) heading.current?.focus();
   }, [focusTitle]);
   return (
-    <header className="context-panel__head">
-      <Button size="sm" variant="ghost" onClick={onBack}>
-        <span className="context-panel__back-icon" aria-hidden="true">←</span>
-        <span>{backLabel}</span>
-      </Button>
-      <strong ref={heading} tabIndex={focusTitle ? -1 : undefined}>{title}</strong>
-      {help ? <ExplainToggle explanation={help} subject={title} /> : null}
-    </header>
+    <>
+      <header className="context-panel__head">
+        <Button size="sm" variant="ghost" onClick={onBack}>
+          <span className="context-panel__back-icon" aria-hidden="true">←</span>
+          <span>{backLabel}</span>
+        </Button>
+        <strong ref={heading} tabIndex={focusTitle ? -1 : undefined}>{title}</strong>
+        {help ? <ExplainToggle explanation={help} subject={title} /> : null}
+      </header>
+      {subtitle || extra ? (
+        <div className="context-panel__intro">
+          {subtitle ? <p className="context-panel__kind">{subtitle}</p> : null}
+          {extra}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -314,40 +292,37 @@ function FigureOverview({
   bodies,
   sections,
   faces,
+  edges,
   figureAnalysis,
   onSelect,
+  onHover,
   onRoute,
   brand,
   introduction,
-  authoringDisabled = false,
   dispatch,
 }: FigurePanelProps): ReactNode {
   const { scene } = state;
   const template = getTemplate(state.templateId);
   const vertices = scene.points.filter((point) => point.role === 'vertex').length;
-  /*
-   * Constructions are counted, not everything: the eight vertices of a cube are the
-   * figure and have no place in the scene's count. A kind the scene has none of is not
-   * listed — a row of zeros on a clean board says nothing the hint below does not.
-   */
-  const counts = [
-    { label: tr("отрезки"), count: scene.segments.filter((segment) => segment.kind === 'drawn').length },
-    { label: tr("окружности"), count: scene.circles.length },
-    { label: tr("многогранники"), count: scene.polyhedra.length },
-    { label: tr("сечения"), count: scene.sections.length },
-    { label: tr("тела"), count: scene.bodies.length },
-    { label: tr("точки"), count: scene.points.filter((point) => point.role === 'aux').length },
-  ].filter(({ count }) => count > 0);
-  const constructed = counts.length > 0;
+  // A click on a row leads away from the list, and `pointerleave` on a vanishing button will no
+  // longer arrive: the list itself removes the highlight when it leaves the screen.
+  useEffect(() => () => onHover(null), [onHover]);
+  const groups = useMemo(
+    () => catalogGroups({ scene, resolved, circles, polyhedra, sections, bodies, faces, edges }),
+    [scene, resolved, circles, polyhedra, sections, bodies, faces, edges],
+  );
+  // The teacher's own objects, kind by kind; a kind the scene has none of is not listed — a
+  // row of zeros on a clean board says nothing the hint below does not.
+  const builtGroups = groups.filter((group) => group.origin === 'built' && group.rows.length > 0);
+  const figureGroups = groups.filter((group) => group.origin === 'figure');
+  const constructed = builtGroups.length > 0;
   // The list's description is read on request. An empty board keeps its instruction on
   // screen (it is the only place that says where an object's menu comes from), so there
   // is nothing to explain yet.
   const objectsHelp = useExplanation();
-  const objectsExplanation = authoringDisabled
-    ? tr("Откройте список, чтобы посмотреть определения объектов. Размеры раскрываются отдельной кнопкой.")
-    : constructed
-      ? tr("Выберите объект на чертеже или откройте список, чтобы посмотреть его размеры и оформление.")
-      : null;
+  const objectsExplanation = constructed
+    ? tr("Выберите объект на чертеже или в списке, чтобы посмотреть его размеры и оформление.")
+    : null;
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
   /*
    * The volume and the total surface of the figure itself — in the same place as its vertices
@@ -369,13 +344,18 @@ function FigureOverview({
     // A template that builds no vertices (“Empty scene”) is not a figure the teacher chose:
     // once vertices were typed in, the polyhedron is a hand-made one.
     : template && (template.id !== 'empty' || vertices === 0) ? template.title : tr("Ручной многогранник");
+  // The sizes of the figure that is on the drawing: the parameters the scene was built with,
+  // not the text last typed into the editor. A size that was refused ("-3") stays in the field
+  // with its reason; the overview must never describe a figure that does not exist.
+  const builtParams = scene.template?.params ?? state.templateParams;
   const parameterSummary = template?.params
     .map((parameter) => {
-      const value = state.templateParams[parameter.key] ?? parameter.default;
+      const value = builtParams[parameter.key] ?? parameter.default;
       if (parameter.kind === 'choice') {
         const shown = choiceLabel(parameter, value);
         if (parameter.given === 'equals') return `${parameter.label} ${shown}`;
         if (parameter.given === 'phrase') return statedClause(parameter, value);
+        if (parameter.summary === 'labelled') return `${lowerFirstWord(parameter.label)} ${shown}`;
         return shown;
       }
       // Only a length carries the magnitude's label — the same rule the generated
@@ -407,9 +387,7 @@ function FigureOverview({
             <span className="overview-card__eyebrow">{tr("Фигура")}</span>
             <h3 id="figure-overview-heading">{overviewTitle}</h3>
           </div>
-          {!authoringDisabled ? (
-            <Button practiceTarget="figure-editor" size="sm" variant="ghost" onClick={() => onRoute('editor')}>{tr("Изменить")}</Button>
-          ) : null}
+          <Button practiceTarget="figure-editor" size="sm" variant="ghost" onClick={() => onRoute('editor')}>{tr("Изменить")}</Button>
         </div>
         <p className="overview-card__summary">
           {roundOverview
@@ -417,9 +395,10 @@ function FigureOverview({
             : tr("{{0}}вершины: {{1}}{{2}}", [parameterSummary ? `${parameterSummary} · ` : '', vertices, faces.length > 0 ? tr(" · грани: {{0}}", [faces.length]) : ''])}
         </p>
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
-        {state.figureEdited && scene.template && !authoringDisabled ? <FigureEditedCallout dispatch={dispatch} /> : null}
+        {state.figureEdited && scene.template ? <FigureEditedCallout dispatch={dispatch} /> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
         <MeasureReveal measurements={figureSize} />
+        <FigureElements {...{ state, dispatch, onSelect, onHover }} groups={figureGroups} />
       </section>
 
       <section className="overview-card" aria-labelledby="objects-overview-heading">
@@ -430,39 +409,39 @@ function FigureOverview({
             <h3 id="objects-overview-heading">{tr("Объекты и построения")}</h3>
             {objectsExplanation ? <ExplainToggle explanation={objectsHelp} subject={tr("Объекты и построения")} /> : null}
           </div>
-          {!authoringDisabled ? (
-            <Button size="sm" onClick={() => onRoute('add')}>{tr("+ Добавить")}</Button>
-          ) : null}
+          <Button size="sm" onClick={() => onRoute('add')}>{tr("+ Добавить")}</Button>
         </div>
         {objectsExplanation ? <Explanation explanation={objectsHelp}><p className="hint">{objectsExplanation}</p></Explanation> : null}
-        {constructed ? (
-          <div className="object-counts">
-            {counts.map(({ label, count }) => <span key={label}>{label}: {count}</span>)}
-          </div>
-        ) : null}
+        {builtGroups.map((group) => (
+          <CatalogGroupView
+            key={group.id}
+            group={group}
+            state={state}
+            dispatch={dispatch}
+            onSelect={onSelect}
+            onHover={onHover}
+          />
+        ))}
         {broken.length > 0 ? (
-          <Callout kind="warning">{tr("Не удалось построить: ")}{broken.join(', ')}.
-            <div className="callout__action">
-              <Button size="sm" onClick={() => onRoute('catalog')}>{tr("Открыть список")}</Button>
-            </div>
-          </Callout>
+          <Callout kind="warning">{tr("Не удалось построить: ")}{broken.join(', ')}.</Callout>
         ) : null}
         {/* The tools stand in the rail beside this column, so an empty board is told the
             one thing the rail cannot show: where the menu of an object comes from. Once
             something is built the sentence only described the list, and moved behind "?". */}
-        {!constructed && !authoringDisabled ? (
+        {!constructed ? (
           <p className="hint">{tr("Пока ничего не построено. Выберите вершину, ребро или грань на чертеже — правая кнопка мыши, долгое нажатие пальцем или клавиша Menu покажут, что с ними можно построить.")}</p>
         ) : null}
-        <Button variant="ghost" className="btn--row" onClick={() => onRoute('catalog')}>{tr("Все объекты")}</Button>
+        {/* A one-off cleanup of everything drawn: the segments and the points created together with them. */}
+        {scene.segments.some((segment) => segment.kind === 'drawn') ? (
+          <Button
+            variant="ghost"
+            onClick={() => dispatch({ type: 'remove-drawn-segments' })}
+            title={tr("Удалить построенные отрезки и созданные вместе с ними точки")}
+          >{tr("Убрать построенные")}</Button>
+        ) : null}
       </section>
 
-      <LengthUnitRow scale={state.scale} readOnly={authoringDisabled} dispatch={dispatch} />
-
-      {/* The mode's own note closes the column: the unit above it is part of what the
-          board shows, and reads with the cards. */}
-      {authoringDisabled ? (
-        <Callout kind="info">{tr("В режиме показа построения и данные задачи доступны только для просмотра.")}</Callout>
-      ) : null}
+      <LengthUnitRow scale={state.scale} dispatch={dispatch} />
     </div>
   );
 }
@@ -477,35 +456,18 @@ function FigureOverview({
  *
  * The row is deliberately not a named region: a region and the list inside it under one
  * name read to a screen reader as two elements called the same.
- *
- * In presentation the list could never be changed, so it becomes a statement of what the
- * numbers mean, and a document without a unit has nothing to state.
  */
 function LengthUnitRow({
   scale,
-  readOnly,
   dispatch,
 }: {
   scale: MeasureScale;
-  readOnly: boolean;
   dispatch: (action: Action) => void;
 }): ReactNode {
   const explanation = useExplanation();
   // What the chosen unit means for the numbers is a description, read on request; the unit
-  // itself (the select, or the statement in presentation) is always on screen.
+  // itself (the select) is always on screen.
   const hint = scaleHint(scale);
-  if (readOnly) {
-    if (scale.kind === 'plain') return null;
-    return (
-      <div className="overview-unit">
-        <div className="overview-unit__row">
-          <p className="overview-unit__statement">{tr("Единица длины: ")}{scaleSummary(scale)}</p>
-          {scale.kind === 'symbol' && hint ? <ExplainToggle explanation={explanation} subject={tr("Единица длины")} /> : null}
-        </div>
-        {scale.kind === 'symbol' && hint ? <Explanation explanation={explanation}><p className="hint hint--tight">{hint}</p></Explanation> : null}
-      </div>
-    );
-  }
   return (
     <div className="overview-unit">
       <div className="overview-unit__row">
@@ -569,7 +531,6 @@ function FigureIssueList({
 }: {
   issues: readonly FigureIssue[];
   scene: Scene;
-  /** Opening the named vertex is inspection, so it stays available in presentation too. */
   onSelect: (selection: SceneObjectSelection) => void;
 }): ReactNode {
   if (issues.length === 0) return null;
@@ -801,10 +762,10 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
 /* ───────────────────────────── object catalogue ───────────────────────────── */
 
 /** What kind of thing the object is: both the row's icon and the group's caption. */
-type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'polyhedron' | 'section' | 'body';
+export type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'polyhedron' | 'section' | 'body';
 
 /** Whether the user built it or it is a part of the figure itself. */
-type CatalogOrigin = 'built' | 'figure';
+export type CatalogOrigin = 'built' | 'figure';
 
 /**
  * The catalogue's eye. Open — the object is on the drawing, crossed out — it is taken off it;
@@ -824,7 +785,7 @@ const HIDDEN_EYE = (
   </svg>
 );
 
-interface CatalogRow {
+export interface CatalogRow {
   key: string;
   title: string;
   detail: string;
@@ -836,7 +797,7 @@ interface CatalogRow {
   detailTestId?: string;
 }
 
-interface CatalogGroup {
+export interface CatalogGroup {
   id: string;
   title: string;
   origin: CatalogOrigin;
@@ -844,294 +805,320 @@ interface CatalogGroup {
   rows: CatalogRow[];
 }
 
+/** What the list is built from: the scene and everything resolved from it. */
+export interface CatalogInput {
+  scene: Scene;
+  resolved: ResolvedScene;
+  circles: readonly ResolvedCircle[];
+  polyhedra: readonly ResolvedPolyhedron[];
+  sections: readonly ResolvedSection[];
+  bodies: readonly ResolvedBody[];
+  faces: readonly FigureFace[];
+  edges: ReadonlySet<string>;
+}
+
 /**
- * The catalogue of the scene's objects.
- *
- * The vertices, edges and faces of a polyhedron are objects too, and they have to be selectable,
- * but there are always dozens of them: a cube has 26 rows against three built ones. So the
- * objects are laid out in groups with counters, the figure's groups are collapsed, and the
- * search expands those in which something was found.
+ * The scene's objects as rows, grouped by kind. The built groups (lines, circles, polyhedra,
+ * sections, round bodies, auxiliary points) are the overview's Objects list; the figure's own
+ * vertices, edges and faces are the groups of its “Figure elements” disclosure — there are
+ * always dozens of them (a cube has 26 rows against three built ones).
  */
-function ObjectCatalog({ state, resolved, circles, polyhedra, sections, bodies, faces, edges, dispatch, onSelect, onHover, authoringDisabled }: FigurePanelProps): ReactNode {
-  const [origin, setOrigin] = useState<CatalogOrigin | 'all'>('all');
-  const [query, setQuery] = useState('');
-  const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const { scene } = state;
+export function catalogGroups({ scene, resolved, circles, polyhedra, sections, bodies, faces, edges }: CatalogInput): CatalogGroup[] {
+  const nameOf = (id: string) => pointName(scene, id);
+  const errorOf = (id: string) => resolved.byId.get(id)?.error ?? null;
 
-  // A click on a row leads away from the list, and `pointerleave` on a vanishing button will no
-  // longer arrive: the list itself removes the highlight when it leaves the screen.
-  useEffect(() => () => onHover(null), [onHover]);
-
-  const groups = useMemo<CatalogGroup[]>(() => {
-    const nameOf = (id: string) => pointName(scene, id);
-    const errorOf = (id: string) => resolved.byId.get(id)?.error ?? null;
-
-    const drawn: CatalogRow[] = scene.segments
-      .filter((segment) => segment.kind === 'drawn')
-      .map((segment) => {
-        // Noun and letters from the one rule (`src/app/segmentNames.ts`): a segment drawn
-        // from C to A stands here under the name the strip and the statement give it — AC —
-        // while a vector drawn the same way stands under CA, where its arrow points.
-        const { noun, name } = lineNaming(scene, segment);
-        return {
-          key: `segment:${segment.id}`,
-          title: name,
-          // What line this is and how it is styled — the mark by which two rows of the same name
-          // are told apart. An arrow is named by its ends: the direction reads without the drawing.
-          detail: [
-            `${noun.built} ${noun.one}`,
-            segment.arrow ? `${nameOf(segment.a)} → ${nameOf(segment.b)}` : null,
-            segment.bold ? noun.bold : null,
-          ].filter((part): part is string => part !== null).join(' · '),
-          color: cssColor(segmentColor(segment.kind, segment.color)),
-          selection: { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] } as const,
-          testId: 'segment-row',
-        };
-      });
-
-    const circleRows: CatalogRow[] = circles.map((circle) => ({
-      key: `circle:${circle.id}`,
-      title: describeCircle(scene, circle),
-      detail: tr("окружность грани"),
-      error: circle.error,
-      color: cssColor(segmentColor('drawn', circle.color)),
-      selection: { kind: 'circle', id: circle.id },
-      testId: 'circle-row',
-      titleTestId: 'circle-def',
-    }));
-
-    const polyhedronRows: CatalogRow[] = polyhedra.flatMap((polyhedron) => {
-      const stored = scene.polyhedra.find((candidate) => candidate.id === polyhedron.id);
-      if (!stored) return [];
-      return [{
-        key: `polyhedron:${polyhedron.id}`,
-        title: describePolyhedron(scene, stored),
-        detail: polyhedron.error === null
-          ? tr("многогранник на точках · вершин: {{0}}, граней: {{1}}", [stored.refs.length, polyhedron.faces.length])
-          : tr("многогранник на точках"),
-        error: polyhedron.error,
-        color: cssColor(segmentColor('drawn', stored.color)),
-        selection: { kind: 'polyhedron', id: polyhedron.id } as const,
-        testId: 'polyhedron-row',
-        titleTestId: 'polyhedron-def',
-      }];
-    });
-
-    const sectionRows: CatalogRow[] = sections.map((section) => ({
-      key: `section:${section.id}`,
-      title: describeSection(scene, section),
-      // A plane that only touches the figure says so in place of the usual detail — «плоскость
-      // касается многогранника в вершине A» is the answer to «почему ничего не нарисовалось»,
-      // and it is an answer, not an error. A section that cannot be built at all keeps its
-      // row and says why.
-      detail: section.contact?.text ?? tr("сечение плоскостью"),
-      error: section.error,
-      color: cssColor(segmentColor('drawn', section.color)),
-      selection: { kind: 'section', id: section.id },
-      testId: 'section-row',
-      titleTestId: 'section-def',
-    }));
-
-    const bodyRows: CatalogRow[] = bodies.map((body) => {
-      const sceneBody = scene.bodies.find((candidate) => candidate.id === body.id);
+  const drawn: CatalogRow[] = scene.segments
+    .filter((segment) => segment.kind === 'drawn')
+    .map((segment) => {
+      // Noun and letters from the one rule (`src/app/segmentNames.ts`): a segment drawn
+      // from C to A stands here under the name the strip and the statement give it — AC —
+      // while a vector drawn the same way stands under CA, where its arrow points.
+      const { noun, name } = lineNaming(scene, segment);
       return {
-        key: `body:${body.id}`,
-        title: sceneBody ? describeBody(scene, sceneBody) : bodyWord(body.kind),
-        detail: tr("круглое тело"),
-        error: body.error,
-        color: cssColor(bodyColor(body.color)),
-        selection: { kind: 'body', id: body.id },
-        testId: 'body-row',
-        titleTestId: 'body-def',
-      };
-    });
-
-    const auxRows: CatalogRow[] = scene.points
-      .filter((point) => point.role === 'aux')
-      .map((point) => ({
-        key: `point:${point.id}`,
-        title: displayName(point.name),
-        detail: describeDefinition(scene, edges, point.def, point.id),
-        // One word for what the drawing does not show: the point stands beyond the ends of
-        // a line that does not reach it. The word is the line's own — «вне отрезка», «вне
-        // ребра» — so that the row and the object's heading call one line by one name.
-        error: errorOf(point.id)
-          ?? (offFace(point.def, resolved) ? tr("вне грани") : beyondLineWord(scene, edges, resolved, point)),
-        color: cssColor(PALETTE.aux),
-        selection: { kind: 'point', id: point.id },
-        testId: 'point-row',
-        detailTestId: 'point-def',
-      }));
-
-    const vertexRows: CatalogRow[] = scene.points
-      .filter((point) => point.role === 'vertex')
-      .map((point) => ({
-        key: `vertex:${point.id}`,
-        title: displayName(point.name),
-        detail: tr("вершина многогранника"),
-        error: errorOf(point.id),
-        selection: { kind: 'point', id: point.id },
-      }));
-
-    const edgePairs = new Map<string, [string, string]>();
-    for (const face of faces) {
-      for (let index = 0; index < face.ids.length; index += 1) {
-        const a = face.ids[index];
-        const b = face.ids[(index + 1) % face.ids.length];
-        edgePairs.set(canonicalEdgeKey(a, b), [a, b]);
-      }
-    }
-    const edgeRows: CatalogRow[] = [...edgePairs].map(([key, pointIds]) => {
-      const style = scene.edgeStyles.find((candidate) => candidate.key === key);
-      // The same one rule a drawn line's row asks: an edge continued past its vertices
-      // stands here as «прямая» and one with an arrow as «вектор», because that is what
-      // the heading the row opens calls it.
-      const { noun, name } = lineNaming(scene, edgeLine(pointIds, style));
-      return {
-        key: `edge:${key}`,
-        // The pair came out of a face traversal, and a traversal runs whichever way the
-        // face winds — the list used to show DA and B₁B where the heading it opens said
-        // “Edge AD”. The row is a row about the edge itself, so it takes the edge's name.
+        key: `segment:${segment.id}`,
         title: name,
-        detail: [noun.one, style?.bold ? noun.bold : null].filter((part) => part !== null).join(' · '),
-        color: style ? cssColor(segmentColor('edge', style.color)) : undefined,
-        selection: { kind: 'edge', key, pointIds },
+        // What line this is and how it is styled — the mark by which two rows of the same name
+        // are told apart. An arrow is named by its ends: the direction reads without the drawing.
+        detail: [
+          `${noun.built} ${noun.one}`,
+          segment.arrow ? `${nameOf(segment.a)} → ${nameOf(segment.b)}` : null,
+          segment.bold ? noun.bold : null,
+        ].filter((part): part is string => part !== null).join(' · '),
+        color: cssColor(segmentColor(segment.kind, segment.color)),
+        selection: { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] } as const,
+        testId: 'segment-row',
       };
     });
 
-    const faceRows: CatalogRow[] = faces.map((face) => ({
-      key: `face:${face.ids.join('|')}`,
-      title: faceName(scene, face.ids),
-      detail: tr("грань, вершин: {{0}}", [face.ids.length]),
-      selection: { kind: 'face', ids: [...face.ids] },
+  const circleRows: CatalogRow[] = circles.map((circle) => ({
+    key: `circle:${circle.id}`,
+    title: describeCircle(scene, circle),
+    detail: tr("окружность грани"),
+    error: circle.error,
+    color: cssColor(segmentColor('drawn', circle.color)),
+    selection: { kind: 'circle', id: circle.id },
+    testId: 'circle-row',
+    titleTestId: 'circle-def',
+  }));
+
+  const polyhedronRows: CatalogRow[] = polyhedra.flatMap((polyhedron) => {
+    const stored = scene.polyhedra.find((candidate) => candidate.id === polyhedron.id);
+    if (!stored) return [];
+    return [{
+      key: `polyhedron:${polyhedron.id}`,
+      title: describePolyhedron(scene, stored),
+      detail: polyhedron.error === null
+        ? tr("многогранник на точках · вершин: {{0}}, граней: {{1}}", [stored.refs.length, polyhedron.faces.length])
+        : tr("многогранник на точках"),
+      error: polyhedron.error,
+      color: cssColor(segmentColor('drawn', stored.color)),
+      selection: { kind: 'polyhedron', id: polyhedron.id } as const,
+      testId: 'polyhedron-row',
+      titleTestId: 'polyhedron-def',
+    }];
+  });
+
+  const sectionRows: CatalogRow[] = sections.map((section) => ({
+    key: `section:${section.id}`,
+    title: describeSection(scene, section),
+    // A plane that only touches the figure says so in place of the usual detail — «плоскость
+    // касается многогранника в вершине A» is the answer to «почему ничего не нарисовалось»,
+    // and it is an answer, not an error. A section that cannot be built at all keeps its
+    // row and says why.
+    detail: section.contact?.text ?? tr("сечение плоскостью"),
+    error: section.error,
+    color: cssColor(segmentColor('drawn', section.color)),
+    selection: { kind: 'section', id: section.id },
+    testId: 'section-row',
+    titleTestId: 'section-def',
+  }));
+
+  const bodyRows: CatalogRow[] = bodies.map((body) => {
+    const sceneBody = scene.bodies.find((candidate) => candidate.id === body.id);
+    return {
+      key: `body:${body.id}`,
+      title: sceneBody ? describeBody(scene, sceneBody) : bodyWord(body.kind),
+      detail: tr("круглое тело"),
+      error: body.error,
+      color: cssColor(bodyColor(body.color)),
+      selection: { kind: 'body', id: body.id },
+      testId: 'body-row',
+      titleTestId: 'body-def',
+    };
+  });
+
+  const auxRows: CatalogRow[] = scene.points
+    .filter((point) => point.role === 'aux')
+    .map((point) => ({
+      key: `point:${point.id}`,
+      title: displayName(point.name),
+      detail: describeDefinition(scene, edges, point.def, point.id),
+      // One word for what the drawing does not show: the point stands beyond the ends of
+      // a line that does not reach it. The word is the line's own — «вне отрезка», «вне
+      // ребра» — so that the row and the object's heading call one line by one name.
+      error: errorOf(point.id)
+        ?? (offFace(point.def, resolved) ? tr("вне грани") : beyondLineWord(scene, edges, resolved, point)),
+      color: cssColor(PALETTE.aux),
+      selection: { kind: 'point', id: point.id },
+      testId: 'point-row',
+      detailTestId: 'point-def',
     }));
 
-    return [
-      { id: 'drawn', title: tr("Линии"), origin: 'built', kind: 'segment', rows: drawn },
-      { id: 'circles', title: tr("Окружности"), origin: 'built', kind: 'circle', rows: circleRows },
-      { id: 'polyhedra', title: tr("Многогранники"), origin: 'built', kind: 'polyhedron', rows: polyhedronRows },
-      { id: 'sections', title: tr("Сечения"), origin: 'built', kind: 'section', rows: sectionRows },
-      { id: 'bodies', title: tr("Круглые тела"), origin: 'built', kind: 'body', rows: bodyRows },
-      { id: 'aux', title: tr("Дополнительные точки"), origin: 'built', kind: 'point', rows: auxRows },
-      { id: 'vertices', title: tr("Вершины"), origin: 'figure', kind: 'point', rows: vertexRows },
-      { id: 'edges', title: tr("Рёбра"), origin: 'figure', kind: 'segment', rows: edgeRows },
-      { id: 'faces', title: tr("Грани"), origin: 'figure', kind: 'face', rows: faceRows },
-    ];
-  }, [bodies, circles, polyhedra, sections, edges, faces, resolved, scene]);
+  const vertexRows: CatalogRow[] = scene.points
+    .filter((point) => point.role === 'vertex')
+    .map((point) => ({
+      key: `vertex:${point.id}`,
+      title: displayName(point.name),
+      detail: tr("вершина многогранника"),
+      error: errorOf(point.id),
+      selection: { kind: 'point', id: point.id },
+    }));
 
-  // The search goes over the names in the document record: «A1» and «A₁» are the same name, and
-  // an object must be found by either spelling.
-  const normalized = plainName(query.trim()).toLocaleLowerCase(appLocale());
-  const visible = groups
-    .filter((group) => origin === 'all' || group.origin === origin)
-    .map((group) => ({
-      ...group,
-      rows: normalized === ''
-        ? group.rows
-        : group.rows.filter((row) => plainName(`${row.title} ${row.detail}`).toLocaleLowerCase(appLocale()).includes(normalized)),
-    }))
-    .filter((group) => group.rows.length > 0);
+  const edgePairs = new Map<string, [string, string]>();
+  for (const face of faces) {
+    for (let index = 0; index < face.ids.length; index += 1) {
+      const a = face.ids[index];
+      const b = face.ids[(index + 1) % face.ids.length];
+      edgePairs.set(canonicalEdgeKey(a, b), [a, b]);
+    }
+  }
+  const edgeRows: CatalogRow[] = [...edgePairs].map(([key, pointIds]) => {
+    const style = scene.edgeStyles.find((candidate) => candidate.key === key);
+    // The same one rule a drawn line's row asks: an edge continued past its vertices
+    // stands here as «прямая» and one with an arrow as «вектор», because that is what
+    // the heading the row opens calls it.
+    const { noun, name } = lineNaming(scene, edgeLine(pointIds, style));
+    return {
+      key: `edge:${key}`,
+      // The pair came out of a face traversal, and a traversal runs whichever way the
+      // face winds — the list used to show DA and B₁B where the heading it opens said
+      // “Edge AD”. The row is a row about the edge itself, so it takes the edge's name.
+      title: name,
+      detail: [noun.one, style?.bold ? noun.bold : null].filter((part) => part !== null).join(' · '),
+      color: style ? cssColor(segmentColor('edge', style.color)) : undefined,
+      selection: { kind: 'edge', key, pointIds },
+    };
+  });
 
-  // What was found is visible at once: collapsing a group that holds a search hit is pointless.
-  const isOpen = (group: CatalogGroup): boolean => {
-    if (normalized !== '') return true;
-    const byUser = closed[group.id];
-    return byUser === undefined ? group.origin === 'built' : !byUser;
-  };
+  const faceRows: CatalogRow[] = faces.map((face) => ({
+    key: `face:${face.ids.join('|')}`,
+    title: faceName(scene, face.ids),
+    detail: tr("грань, вершин: {{0}}", [face.ids.length]),
+    selection: { kind: 'face', ids: [...face.ids] },
+  }));
 
+  return [
+    { id: 'drawn', title: tr("Линии"), origin: 'built', kind: 'segment', rows: drawn },
+    { id: 'circles', title: tr("Окружности"), origin: 'built', kind: 'circle', rows: circleRows },
+    { id: 'polyhedra', title: tr("Многогранники"), origin: 'built', kind: 'polyhedron', rows: polyhedronRows },
+    { id: 'sections', title: tr("Сечения"), origin: 'built', kind: 'section', rows: sectionRows },
+    { id: 'bodies', title: tr("Круглые тела"), origin: 'built', kind: 'body', rows: bodyRows },
+    { id: 'aux', title: tr("Дополнительные точки"), origin: 'built', kind: 'point', rows: auxRows },
+    { id: 'vertices', title: tr("Вершины"), origin: 'figure', kind: 'point', rows: vertexRows },
+    { id: 'edges', title: tr("Рёбра"), origin: 'figure', kind: 'segment', rows: edgeRows },
+    { id: 'faces', title: tr("Грани"), origin: 'figure', kind: 'face', rows: faceRows },
+  ];
+}
+
+/**
+ * The line under an object's name in its inspector: what kind of thing it is. It is the very
+ * detail the object's row of the overview list carries, so the list and the inspector name the
+ * object alike; a point's and a section's rows say more than a kind (a definition, a contact), and
+ * their inspectors state that elsewhere, so they get the plain word.
+ */
+function selectionKindLine(groups: readonly CatalogGroup[], role: 'vertex' | 'aux' | undefined, selection: SceneObjectSelection): string | null {
+  if (selection.kind === 'point') return role === 'aux' ? tr("дополнительная точка") : tr("вершина многогранника");
+  if (selection.kind === 'section') return tr("сечение плоскостью");
+  const key = selectionKey(selection);
+  for (const group of groups) {
+    const row = group.rows.find((candidate) => selectionKey(candidate.selection) === key);
+    if (row) return row.detail;
+  }
+  return null;
+}
+
+/**
+ * One group of the list: a caption and its rows. A built group is a plain caption that is always
+ * open — the teacher's own objects are what the list is for; the figure's groups fold under a
+ * toggle, collapsed by default.
+ */
+function CatalogGroupView({ group, state, open, onToggle, dispatch, onSelect, onHover }: {
+  group: CatalogGroup;
+  state: AppState;
+  /** Present for a foldable group; a group without it is always open. */
+  open?: boolean;
+  onToggle?: () => void;
+  dispatch: (action: Action) => void;
+  onSelect: (selection: SceneObjectSelection | null) => void;
+  onHover: (selection: SceneObjectSelection | null) => void;
+}): ReactNode {
+  const shown = onToggle === undefined || open === true;
   return (
-    <div className="object-catalog">
-      <TextInput value={query} onChange={setQuery} placeholder={tr("Найти объект")} ariaLabel={tr("Поиск объекта сцены")} />
-      <Segmented
-        value={origin}
-        onChange={setOrigin}
-        ariaLabel={tr("Какие объекты показывать")}
-        options={[
-          { value: 'all', label: tr("Все") },
-          { value: 'built', label: tr("Построения") },
-          { value: 'figure', label: tr("Фигура") },
-        ]}
-      />
-      <div className="object-catalog__list">
-        {visible.map((group) => (
-          <div className="catalog-group" key={group.id} data-catalog-group={group.id}>
-            <button
-              type="button"
-              className="catalog-group__toggle"
-              onClick={() => setClosed((current) => ({ ...current, [group.id]: isOpen(group) }))}
-              aria-expanded={isOpen(group)}
-            >
-              <span className={`chevron${isOpen(group) ? ' chevron--open' : ''}`} aria-hidden="true" />
-              <span>{group.title}</span>
-              <span className="catalog-group__count">{group.rows.length}</span>
-            </button>
-            {isOpen(group) ? (
-              <div className="catalog-group__rows">
-                {group.rows.map((row) => {
-                  /* The visibility switch takes its words and its prohibitions from the same
-                     action as the inspector and the context menu: «Скрыть точку» (Hide the
-                     point) here and there is one and the same action, not a similar button
-                     next to the list. */
-                  const visibility = visibilityAction(state, row.selection);
-                  const off = visibility?.active === true;
-                  return (
-                    <div className="object-row-line" key={row.key} data-hidden={off ? 'true' : undefined}>
-                      <button
-                        type="button"
-                        className="object-row"
-                        data-testid={row.testId}
-                        onClick={() => onSelect(row.selection)}
-                        // Hovering and focus show the object on the drawing: a list of two
-                        // dozen names otherwise does not answer the question «which one is this».
-                        onPointerEnter={() => onHover(row.selection)}
-                        onPointerLeave={() => onHover(null)}
-                        onFocus={() => onHover(row.selection)}
-                        onBlur={() => onHover(null)}
-                      >
-                        <span
-                          className={`object-row__icon object-row__icon--${group.kind}`}
-                          style={row.color ? { borderColor: row.color, color: row.color } : undefined}
-                          aria-hidden="true"
-                        />
-                        <span className="object-row__copy">
-                          <strong data-testid={row.titleTestId}>{row.title}</strong>
-                          <small data-testid={row.detailTestId}>{row.detail}</small>
-                          {/* A hidden object stays in the list and says so about itself: otherwise
-                              there would be nothing to answer «where did point M go» with. */}
-                          {off ? <small className="object-row__hidden">{tr("не на чертеже")}</small> : null}
-                          {row.error ? <small className="object-row__error">{row.error}</small> : null}
-                        </span>
-                        <span aria-hidden="true">›</span>
-                      </button>
-                      {visibility && !authoringDisabled ? (
-                        <button
-                          type="button"
-                          className="object-row__eye hit-target"
-                          data-testid="visibility-toggle"
-                          // The state is carried by the caption itself — «Скрыть точку» or
-                          // «Показать точку» (Hide / Show the point) — in the same words as in
-                          // the inspector and the menu. `aria-pressed` next to a changing caption
-                          // would be read aloud as «Показать точку, нажата» and only confuse.
-                          aria-label={visibility.label}
-                          title={visibility.hint ? `${visibility.label}. ${visibility.hint}` : visibility.label}
-                          disabled={visibility.disabled}
-                          onClick={() => runObjectAction(visibility.effect, dispatch)}
-                        >
-                          {off ? HIDDEN_EYE : SHOWN_EYE}
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
+    <div className="catalog-group" data-catalog-group={group.id}>
+      {onToggle ? (
+        <button type="button" className="catalog-group__toggle" onClick={onToggle} aria-expanded={shown}>
+          <span className={`chevron${shown ? ' chevron--open' : ''}`} aria-hidden="true" />
+          <span>{group.title}</span>
+          <span className="catalog-group__count">{group.rows.length}</span>
+        </button>
+      ) : (
+        <div className="catalog-group__caption">
+          <span>{group.title}</span>
+          <span className="catalog-group__count">{group.rows.length}</span>
+        </div>
+      )}
+      {shown ? (
+        <div className="catalog-group__rows">
+          {group.rows.map((row) => {
+            /* The visibility switch takes its words and its prohibitions from the same
+               action as the inspector and the context menu: «Скрыть точку» (Hide the
+               point) here and there is one and the same action, not a similar button
+               next to the list. */
+            const visibility = visibilityAction(state, row.selection);
+            const off = visibility?.active === true;
+            return (
+              <div className="object-row-line" key={row.key} data-hidden={off ? 'true' : undefined}>
+                <button
+                  type="button"
+                  className="object-row"
+                  data-testid={row.testId}
+                  onClick={() => onSelect(row.selection)}
+                  // Hovering and focus show the object on the drawing: a list of two
+                  // dozen names otherwise does not answer the question «which one is this».
+                  onPointerEnter={() => onHover(row.selection)}
+                  onPointerLeave={() => onHover(null)}
+                  onFocus={() => onHover(row.selection)}
+                  onBlur={() => onHover(null)}
+                >
+                  <span
+                    className={`object-row__icon object-row__icon--${group.kind}`}
+                    style={row.color ? { borderColor: row.color, color: row.color } : undefined}
+                    aria-hidden="true"
+                  />
+                  <span className="object-row__copy">
+                    <strong data-testid={row.titleTestId}>{row.title}</strong>
+                    <small data-testid={row.detailTestId}>{row.detail}</small>
+                    {/* A hidden object stays in the list and says so about itself: otherwise
+                        there would be nothing to answer «where did point M go» with. */}
+                    {off ? <small className="object-row__hidden">{tr("не на чертеже")}</small> : null}
+                    {row.error ? <small className="object-row__error">{row.error}</small> : null}
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </button>
+                {visibility ? (
+                  <button
+                    type="button"
+                    className="object-row__eye hit-target"
+                    data-testid="visibility-toggle"
+                    // The state is carried by the caption itself — «Скрыть точку» or
+                    // «Показать точку» (Hide / Show the point) — in the same words as in
+                    // the inspector and the menu. `aria-pressed` next to a changing caption
+                    // would be read aloud as «Показать точку, нажата» and only confuse.
+                    aria-label={visibility.label}
+                    title={visibility.hint ? `${visibility.label}. ${visibility.hint}` : visibility.label}
+                    disabled={visibility.disabled}
+                    onClick={() => runObjectAction(visibility.effect, dispatch)}
+                  >
+                    {off ? HIDDEN_EYE : SHOWN_EYE}
+                  </button>
+                ) : null}
               </div>
-            ) : null}
-          </div>
-        ))}
-        {visible.length === 0 ? (
-          <p className="empty">
-            {normalized === '' ? tr("Построений пока нет — добавьте объект.") : tr("Подходящих объектов нет.")}
-          </p>
-        ) : null}
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The figure's own vertices, edges and faces: a disclosure under the figure card, each group
+ * folded until it is asked for. Local state on purpose — it is a reading aid, not preparation.
+ */
+function FigureElements(props: Pick<FigurePanelProps, 'state' | 'dispatch' | 'onSelect' | 'onHover'> & { groups: CatalogGroup[] }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
+  const regionId = useId();
+  const total = props.groups.reduce((sum, group) => sum + group.rows.length, 0);
+  if (total === 0) return null;
+  return (
+    <div className="figure-elements">
+      <Button variant="ghost" className="btn--row" ariaExpanded={open} ariaControls={regionId} onClick={() => setOpen(!open)}>
+        {tr("Элементы фигуры")}
+      </Button>
+      <div id={regionId} hidden={!open}>
+        {open ? props.groups.map((group) => (
+          <CatalogGroupView
+            key={group.id}
+            group={group}
+            state={props.state}
+            open={unfolded[group.id] === true}
+            onToggle={() => setUnfolded((current) => ({ ...current, [group.id]: !(current[group.id] === true) }))}
+            dispatch={props.dispatch}
+            onSelect={props.onSelect}
+            onHover={props.onHover}
+          />
+        )) : null}
       </div>
     </div>
   );
@@ -1206,7 +1193,7 @@ function MeasurementList({ measurements }: { measurements: readonly Measurement[
  *
  * The reveal does not survive a change of object: `ObjectInspector` is mounted anew on every
  * selection (`key={selectionKey(selection)}`), and the next click again finds the dimensions
- * closed. It does not reach the document either — it is not preparation for a presentation, but
+ * closed. It does not reach the document either — it is not preparation of the lesson, but
  * one question asked.
  */
 function MeasureReveal({ measurements }: { measurements: readonly Measurement[] }): ReactNode {
@@ -1228,41 +1215,26 @@ function MeasureReveal({ measurements }: { measurements: readonly Measurement[] 
   );
 }
 
-/**
- * The object's action buttons. The inspector does not compose the list: `objectActions`
- * computes it from the scene, and the context menu reads the very same list. The inspector
- * draws all of it — ordinary actions where the object's buttons stand, destructive last.
- *
- * The actions that need a second object are drawn together, under a heading of their own.
- * That heading is the whole point of the group: a teacher must be able to *see* that such
- * actions exist while looking at one object, instead of discovering them by having chosen
- * the right combination by accident.
- */
-function ObjectActionButtons({
-  actions,
-  armedActionId,
-  groupSeveral = true,
-  help,
-  onRun,
-}: {
-  actions: readonly ObjectAction[];
-  /**
-   * The inspector's "?". An action's hint says either why the action is unavailable (always
-   * on screen) or what it does (shown only while this is open).
-   */
-  help?: ExplanationState;
-  /** The action whose request is running: its button stays lit while it waits. */
+/** The words over the inspector's sections. The several-object heading is shared with the multi-object inspector. */
+const ACTION_GROUP_HEADINGS: Record<'construct' | 'view' | 'several' | 'find', string> = {
+  construct: tr("Построить"),
+  view: tr("Показать", [], undefined, 'actions.view'),
+  several: SEVERAL_OBJECTS_HEADING,
+  find: tr("Найти"),
+};
+
+/** The order the inspector draws its sections in. «Appearance» and the removals have their own places. */
+const ACTION_GROUP_ORDER = ['construct', 'view', 'several', 'find'] as const;
+
+function ActionEntry({ action, armedActionId, showHint, onRun }: {
+  action: ObjectAction;
   armedActionId?: string | null;
-  /**
-   * Whether to set the several-object actions apart under their heading. The inspector of
-   * a chosen set turns it off: there the whole panel is about those objects already, and
-   * «С другими объектами» over the only list it has would promise a fourth object.
-   */
-  groupSeveral?: boolean;
+  /** The hint stands under the button: the reason it is unavailable, or a state, or the open "?". */
+  showHint: boolean;
   onRun: (action: ObjectAction) => void;
 }): ReactNode {
-  const entry = (action: ObjectAction): ReactNode => (
-    <span className="object-action-entry" key={action.id}>
+  return (
+    <span className="object-action-entry">
       <Button
         variant={action.danger ? 'danger' : action.primary ? 'primary' : 'ghost'}
         active={action.active || action.id === armedActionId}
@@ -1275,28 +1247,129 @@ function ObjectActionButtons({
       >
         {action.label}
       </Button>
-      {action.hint && (isActionNote(action) || help?.open) ? <p className="hint hint--tight">{action.hint}</p> : null}
+      {action.hint && showHint ? <p className="hint hint--tight">{action.hint}</p> : null}
     </span>
   );
-  // Consecutive entries of the same kind travel together, so the heading appears wherever
-  // the group stands in the one list rather than at a place this component decided on.
-  const runs: { several: boolean; items: ObjectAction[] }[] = [];
-  for (const action of actions) {
-    const several = groupSeveral && Boolean(action.several);
-    const last = runs[runs.length - 1];
-    if (last && last.several === several) last.items.push(action);
-    else runs.push({ several, items: [action] });
+}
+
+/**
+ * One section of the inspector's action list: a heading, its buttons, and one "?" for what the
+ * buttons do. The explanation lists «<label> — <what it does>» for every button that has a
+ * description; a hint that is a status (why a button is unavailable, a state of the
+ * construction) stays under its own button.
+ */
+function ActionGroupSection({ group, heading, items, armedActionId, onRun }: {
+  group: ActionGroupName;
+  /** Absent for the appearance disclosure, whose button already names the section. */
+  heading: string | null;
+  items: readonly ObjectAction[];
+  armedActionId?: string | null;
+  onRun: (action: ObjectAction) => void;
+}): ReactNode {
+  const explanation = useExplanation();
+  const described = items.filter((action) => action.hint && !isActionNote(action));
+  return (
+    <section className="action-group" data-action-group={group}>
+      {heading !== null || described.length > 0 ? (
+        <div className="action-group__head">
+          {heading !== null ? <h4 className="action-group__title">{heading}</h4> : null}
+          {described.length > 0 ? <ExplainToggle explanation={explanation} subject={heading ?? tr("Оформление и видимость")} /> : null}
+        </div>
+      ) : null}
+      <Explanation explanation={explanation}>
+        <ul className="action-group__explanation hint hint--tight">
+          {described.map((action) => <li key={action.id}><strong>{action.label}</strong> — {action.hint}</li>)}
+        </ul>
+      </Explanation>
+      {items.map((action) => (
+        <ActionEntry key={action.id} action={action} armedActionId={armedActionId} showHint={isActionNote(action)} onRun={onRun} />
+      ))}
+    </section>
+  );
+}
+
+type ActionGroupName = ReturnType<typeof actionGroup>;
+
+/**
+ * The object's action buttons. The inspector does not compose the list: `objectActions`
+ * computes it from the scene, and the context menu reads the very same list; here it is only
+ * drawn — grouped by what the actions are about (`actionGroup`), or flat.
+ *
+ * Grouped, the actions stand in sections — construct, show, with other objects, find — each
+ * under its heading and its own "?". The heading of «С другими объектами» is the whole point of
+ * that group: a teacher must be able to *see* that such actions exist while looking at one
+ * object, instead of discovering them by having chosen the right combination by accident. The
+ * sections that stand apart — appearance behind its disclosure, the removals behind a divider —
+ * are drawn by the inspector itself from the same list.
+ *
+ * Flat, the list has no headings: the inspector of a chosen set turns the grouping off, since
+ * there the whole panel is about those objects already, and «С другими объектами» over the only
+ * list it has would promise a fourth object. Its hints open with the panel's own "?" (`help`).
+ */
+function ObjectActionButtons({
+  actions,
+  armedActionId,
+  grouped = false,
+  help,
+  onRun,
+}: {
+  actions: readonly ObjectAction[];
+  /** The flat list's "?": an action's hint says either why it is unavailable (always on screen) or what it does (only while this is open). */
+  help?: ExplanationState;
+  /** The action whose request is running: its button stays lit while it waits. */
+  armedActionId?: string | null;
+  grouped?: boolean;
+  onRun: (action: ObjectAction) => void;
+}): ReactNode {
+  if (!grouped) {
+    return (
+      <div className="action-list">
+        {actions.map((action) => (
+          <ActionEntry key={action.id} action={action} armedActionId={armedActionId} showHint={isActionNote(action) || Boolean(help?.open)} onRun={onRun} />
+        ))}
+      </div>
+    );
   }
   return (
     <div className="action-list">
-      {runs.map((run, index) => (run.several ? (
-        <section className="action-group" data-action-group="several" key={`several-${index}`}>
-          <h4 className="action-group__title">{SEVERAL_OBJECTS_HEADING}</h4>
-          {run.items.map(entry)}
-        </section>
-      ) : (
-        <Fragment key={`own-${index}`}>{run.items.map(entry)}</Fragment>
-      )))}
+      {ACTION_GROUP_ORDER.map((group) => {
+        const items = actions.filter((action) => actionGroup(action) === group);
+        return items.length > 0
+          ? <ActionGroupSection key={group} group={group} heading={ACTION_GROUP_HEADINGS[group]} items={items} armedActionId={armedActionId} onRun={onRun} />
+          : null;
+      })}
+    </div>
+  );
+}
+
+/**
+ * «Оформление и видимость»: what only changes how the object looks — hiding it, its thickness,
+ * the continuation and the arrow of a line — and the palette. Folded: it is prepared once and is
+ * not what the teacher comes to an object for.
+ */
+function AppearanceDisclosure({ actions, armedActionId, onRun, children }: {
+  actions: readonly ObjectAction[];
+  armedActionId?: string | null;
+  onRun: (action: ObjectAction) => void;
+  /** The palette and whatever else is chosen rather than pressed. */
+  children?: ReactNode;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const regionId = useId();
+  if (actions.length === 0 && !children) return null;
+  return (
+    <div className="appearance-disclosure">
+      <Button variant="ghost" className="btn--row" ariaExpanded={open} ariaControls={regionId} onClick={() => setOpen(!open)}>
+        {tr("Оформление и видимость")}
+      </Button>
+      <div id={regionId} hidden={!open}>
+        {open ? (
+          <>
+            {actions.length > 0 ? <ActionGroupSection group="appearance" heading={null} items={actions} armedActionId={armedActionId} onRun={onRun} /> : null}
+            {children}
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -1385,7 +1458,6 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
               /* A request for three objects reaches this panel with two of them named, so
                  the button that opened it stays lit here as well. */
               armedActionId={props.collectingActionId}
-              groupSeveral={false}
               help={help}
               onRun={run}
             />
@@ -1401,126 +1473,6 @@ function SeveralObjectsInspector(props: FigurePanelProps & {
 function polyhedronFacts(found: ResolvedPolyhedron): string {
   const vertices = new Set(found.faces.flatMap((face) => face.ids)).size;
   return tr("Многогранник на выбранных точках: вершин {{0}}, граней {{1}}.", [vertices, found.faces.length]);
-}
-
-/**
- * Inspecting a prepared construction must not expose editing or reveal measurements
- * implicitly.
- *
- * Its one edit control is a section's «Параллельный перенос»; it also offers a face's
- * camera turn, which changes no document — browsing an object is navigation (D-059).
- */
-function ReadOnlyObjectInspector(props: FigurePanelProps & {
-  selection: SceneObjectSelection; backLabel: string; onBack: () => void;
-}): ReactNode {
-  const { state, selection, backLabel, onBack, resolved } = props;
-  const { scene } = state;
-  const help = useExplanation();
-  const positionOf = (id: string) => resolved.byId.get(id)?.position ?? null;
-  const title = describeSelection(scene, props.faces, selection) ?? tr("Объект");
-  let description: string | null = null;
-  let error: string | null = null;
-  /** A property of the object stated in the neutral voice — a section's contact. */
-  let note: string | null = null;
-  let measurements: readonly Measurement[] = [];
-  /**
-   * The one control this inspector mounts: a section's «Параллельный перенос». Moving an
-   * existing plane builds nothing and discloses nothing, and it is what the class is shown
-   * (D-059); every other change stays authoring.
-   */
-  let exploration: ReactNode = null;
-  if (selection.kind === 'point') {
-    const point = scene.points.find((candidate) => candidate.id === selection.id);
-    if (point) {
-      description = describeDefinition(scene, props.edges, point.def, point.id);
-      const item = resolved.byId.get(point.id);
-      error = item?.error ?? null;
-      if (item?.position) measurements = pointMeasures(item.position, state.scale);
-    }
-  } else if (selection.kind === 'edge' || selection.kind === 'segment') {
-    const segment = selection.kind === 'segment' ? scene.segments.find((candidate) => candidate.id === selection.id) : null;
-    const refs = segment ? [segment.a, segment.b] : selection.pointIds;
-    const from = positionOf(refs[0]);
-    const to = positionOf(refs[1]);
-    if (from && to) measurements = segmentMeasures(from, to, state.scale);
-    // The same sentence the editable inspector's callout writes, for the same reason: a
-    // line called «прямая» in the heading may not be called «ребро» on the line below it.
-    description = selection.kind === 'edge'
-      ? `${edgeBelonging(edgeLine(selection.pointIds, scene.edgeStyles.find((candidate) => candidate.key === selection.key)))}.`
-      : tr("Отрезок, построенный между указанными точками.");
-  } else if (selection.kind === 'face') {
-    const face = props.faces.find((candidate) => [...candidate.ids].sort().join('|') === [...selection.ids].sort().join('|'));
-    if (face) measurements = faceMeasures(face.positions, state.scale);
-    description = tr("Грань многогранника.");
-  } else if (selection.kind === 'circle') {
-    const circle = props.circles.find((candidate) => candidate.id === selection.id);
-    error = circle?.error ?? null;
-    if (circle?.geometry) measurements = circleMeasures(circle.geometry.radiusSq, state.scale);
-  } else if (selection.kind === 'polyhedron') {
-    const found = props.polyhedra.find((candidate) => candidate.id === selection.id);
-    error = found?.error ?? null;
-    description = found && found.error === null ? polyhedronFacts(found) : null;
-  } else if (selection.kind === 'section') {
-    const section = props.sections.find((candidate) => candidate.id === selection.id);
-    const stored = scene.sections.find((candidate) => candidate.id === selection.id);
-    error = section?.error ?? null;
-    note = section?.contact?.text ?? null;
-    // The very numbers a face shows, written by the very same call: a section is a
-    // polygon, and its area must not be written a second way.
-    if (section?.geometry) measurements = sectionMeasures(section.geometry, state.scale);
-    if (stored) {
-      description = sectionDefinitionText(scene, stored, section);
-      exploration = (
-        <SectionShiftControl
-          scene={scene}
-          resolved={resolved}
-          faces={props.faces}
-          section={stored}
-          drawn={Boolean(section?.geometry)}
-          scale={state.scale}
-          dispatch={props.dispatch}
-        />
-      );
-    }
-  } else {
-    const body = scene.bodies.find((candidate) => candidate.id === selection.id);
-    const item = props.bodies.find((candidate) => candidate.id === selection.id);
-    description = body ? describeBody(scene, body) : null;
-    error = item?.error ?? null;
-    if (item?.geometry) measurements = bodyMeasures(item.geometry, state.scale);
-  }
-  const turns = selection.kind === 'face'
-    ? objectActions(
-      { state, faces: props.faces, projectionBase: props.projectionBase, sceneShown: props.sceneShown },
-      selection,
-    ).filter((action) => action.effect.kind === 'turn')
-    : [];
-  return <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind} data-read-only="true">
-    <ContextPanelHeader title={title} backLabel={backLabel} onBack={onBack} focusTitle help={hasActionExplanation(turns) ? help : undefined} />
-    <div className="object-inspector__body">
-      {description ? <p className="definition-card">{description}</p> : null}
-      {exploration}
-      {turns.length > 0
-        ? (
-          <ObjectActionButtons
-            actions={turns}
-            help={help}
-            onRun={(action) => {
-              if (action.effect.kind === 'turn') props.onTurnToFace?.(action.effect.face);
-            }}
-          />
-        )
-        : null}
-      {error ? <Callout kind="error">{error}</Callout> : null}
-      {note ? <Callout kind="info">{note}</Callout> : null}
-      <MeasureReveal measurements={measurements} />
-      <p className="hint">
-        {exploration
-          ? tr("Плоскость сечения можно переносить и во время показа. Чтобы изменить построение иначе, завершите показ.")
-          : tr("Просмотр построения. Чтобы изменить его, завершите показ.")}
-      </p>
-    </div>
-  </div>;
 }
 
 function ObjectInspector(props: FigurePanelProps & {
@@ -1568,13 +1520,38 @@ function ObjectInspector(props: FigurePanelProps & {
     }
     runObjectAction(action.effect, dispatch, action.repeatable);
   };
-  const actionButtons = (danger: boolean): ReactNode => (
+  // The same list, drawn in sections: construct, show, with other objects and find as buttons
+  // under headings; appearance and visibility behind their disclosure together with the palette;
+  // the removals last, behind a divider. Nothing is added or reordered — the context menu reads
+  // the list as it is.
+  const main = (
     <ObjectActionButtons
-      actions={actions.filter((action) => Boolean(action.danger) === danger)}
+      grouped
+      actions={actions.filter((action) => (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action)))}
       armedActionId={props.collectingActionId}
-      help={help}
       onRun={run}
     />
+  );
+  const appearanceActions = actions.filter((action) => actionGroup(action) === 'appearance');
+  const appearance = (style?: ReactNode): ReactNode => (
+    <AppearanceDisclosure actions={appearanceActions} armedActionId={props.collectingActionId} onRun={run}>{style}</AppearanceDisclosure>
+  );
+  const removalActions = actions.filter((action) => actionGroup(action) === 'remove');
+  const removals = removalActions.length > 0 ? (
+    <div className="action-removals">
+      <ObjectActionButtons actions={removalActions} armedActionId={props.collectingActionId} onRun={run} />
+    </div>
+  ) : null;
+  const kindLine = useMemo(
+    () => selectionKindLine(
+      catalogGroups({
+        scene, resolved: props.resolved, circles: props.circles, polyhedra: props.polyhedra,
+        sections: props.sections, bodies: props.bodies, faces: props.faces, edges: props.edges,
+      }),
+      scene.points.find((point) => selection.kind === 'point' && point.id === selection.id)?.role,
+      selection,
+    ),
+    [scene, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges, selection],
   );
   // What is true of the object itself and says nothing about a refusal or a value: it has
   // no place of its own on the panel, so it opens with the "?".
@@ -1586,14 +1563,16 @@ function ObjectInspector(props: FigurePanelProps & {
       // both cuts are built the list offers to remove them instead.
       ? tr("Осевое и поперечное сечения становятся объектами чертежа: осевое — многоугольником, поперечное — кругом. У объекта есть площадь, цвет и своё построение: «Построить вершины и стороны» у многоугольника, «Построить центр» у круга.")
       : null;
-  const helpShown = objectNote !== null || hasActionExplanation(actions);
+  // The object's own sentence is all this "?" holds: what each button does is read under the
+  // "?" of the group the button stands in.
+  const helpShown = objectNote !== null;
 
   const nameOf = (id: string) => pointName(scene, id);
   const positionOf = (id: string) => props.resolved.byId.get(id)?.position ?? null;
   const title = describeSelection(scene, props.faces, selection) ?? tr("Объект");
 
-  const shell = (heading: string, body: ReactNode, extraClass = ''): ReactNode => (
-    <div className={`context-panel object-inspector${extraClass}`} data-figure-route="inspector" data-inspects={selection.kind}>
+  const shell = (heading: string, body: ReactNode, measure: readonly Measurement[] = []): ReactNode => (
+    <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind}>
       {confirm ? (
         <ConfirmModal
           title={confirm.confirm?.title ?? ''}
@@ -1603,7 +1582,15 @@ function ObjectInspector(props: FigurePanelProps & {
           onClose={() => setConfirm(null)}
         />
       ) : null}
-      <ContextPanelHeader title={heading} backLabel={backLabel} onBack={onBack} focusTitle help={helpShown ? help : undefined} />
+      <ContextPanelHeader
+        title={heading}
+        backLabel={backLabel}
+        onBack={onBack}
+        focusTitle
+        help={helpShown ? help : undefined}
+        subtitle={kindLine}
+        extra={measure.length > 0 ? <MeasureReveal measurements={measure} /> : null}
+      />
       <div className="object-inspector__body">
         {helpShown ? <Explanation explanation={help}>{objectNote ? <p className="hint">{objectNote}</p> : null}</Explanation> : null}
         {body}
@@ -1624,8 +1611,7 @@ function ObjectInspector(props: FigurePanelProps & {
     const tail = line.arrow ? line.a : [a, b].find((end) => end !== head) ?? a;
     return shell(title, (
       <>
-        <MeasureReveal measurements={from && to ? segmentMeasures(from, to, state.scale) : []} />
-        {actionButtons(false)}
+        {main}
         {/* The sentence agrees with the heading above it: continued, this object is
             «прямая», and a callout calling it «ребро» would name a second object. What
             it states is the boundary of D-030 — the hull owns the line and the teacher
@@ -1635,23 +1621,25 @@ function ObjectInspector(props: FigurePanelProps & {
         {/* Thickness and the continuation moved into the actions: one gesture with a
             visible result. What stays here is what a single press cannot say — the
             palette, a choice among many, and the direction of the arrow. */}
-        <ObjectStyleEditor
-          current={style?.color ?? 'default'}
-          label={lineLabel(scene, line)}
-          colorOf={(color) => segmentColor('edge', color)}
-          onColor={(color) => dispatch({ type: 'set-edge-color', key: selection.key, color })}
-        >
-          <VectorChoice
-            straight={lineHeading(scene, { ...line, arrow: false })}
-            from={nameOf(tail)}
-            to={nameOf(head)}
-            arrow={Boolean(line.arrow)}
-            extended={Boolean(line.extend)}
-            onChange={(arrow) => dispatch({ type: 'set-edge-arrow', key: selection.key, to: arrow ? head : null })}
-          />
-        </ObjectStyleEditor>
+        {appearance(
+          <ObjectStyleEditor
+            current={style?.color ?? 'default'}
+            label={lineLabel(scene, line)}
+            colorOf={(color) => segmentColor('edge', color)}
+            onColor={(color) => dispatch({ type: 'set-edge-color', key: selection.key, color })}
+          >
+            <VectorChoice
+              straight={lineHeading(scene, { ...line, arrow: false })}
+              from={nameOf(tail)}
+              to={nameOf(head)}
+              arrow={Boolean(line.arrow)}
+              extended={Boolean(line.extend)}
+              onChange={(arrow) => dispatch({ type: 'set-edge-arrow', key: selection.key, to: arrow ? head : null })}
+            />
+          </ObjectStyleEditor>,
+        )}
       </>
-    ));
+    ), from && to ? segmentMeasures(from, to, state.scale) : []);
   }
 
   if (selection.kind === 'segment') {
@@ -1664,12 +1652,12 @@ function ObjectInspector(props: FigurePanelProps & {
         segment={segment}
         scene={scene}
         nameOf={nameOf}
-        measurements={from && to ? segmentMeasures(from, to, state.scale) : []}
-        actions={actionButtons(false)}
-        dangerActions={actionButtons(true)}
+        actions={main}
+        appearance={appearance}
+        dangerActions={removals}
         dispatch={dispatch}
       />
-    ));
+    ), from && to ? segmentMeasures(from, to, state.scale) : []);
   }
 
   if (selection.kind === 'point') {
@@ -1716,8 +1704,9 @@ function ObjectInspector(props: FigurePanelProps & {
             </div>
           </div>
         ) : null}
-        {actionButtons(false)}
-        {actionButtons(true)}
+        {main}
+        {appearance()}
+        {removals}
       </>
     ));
   }
@@ -1729,24 +1718,25 @@ function ObjectInspector(props: FigurePanelProps & {
     const painted = scene.faceStyles.find((style) => style.key === key);
     return shell(title, (
       <>
-        <MeasureReveal measurements={faceMeasures(face.positions, state.scale)} />
-        {actionButtons(false)}
+        {main}
         {/* The fill is the face's styling, like the colour of an edge: the face itself still comes
             from the hull (D-030). «Обычный» (Normal) removes the fill and restores the general
             fill; the «Заливка поверхностей» (Fill surfaces) switch removes that too — there is
             nothing to paint when the drawing has no surface. */}
-        <ObjectStyleEditor
-          current={painted?.color ?? 'default'}
-          label={tr("грань {{0}}", [faceName(scene, face.ids)])}
-          onColor={(color) => dispatch({
-            type: 'set-face-color',
-            key,
-            color: color === 'default' ? null : color,
-          })}
-        />
-        {actionButtons(true)}
+        {appearance(
+          <ObjectStyleEditor
+            current={painted?.color ?? 'default'}
+            label={tr("грань {{0}}", [faceName(scene, face.ids)])}
+            onColor={(color) => dispatch({
+              type: 'set-face-color',
+              key,
+              color: color === 'default' ? null : color,
+            })}
+          />,
+        )}
+        {removals}
       </>
-    ));
+    ), faceMeasures(face.positions, state.scale));
   }
 
   if (selection.kind === 'circle') {
@@ -1758,18 +1748,19 @@ function ObjectInspector(props: FigurePanelProps & {
     return shell(title, (
       <>
         {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
-        <MeasureReveal measurements={resolved?.geometry ? circleMeasures(resolved.geometry.radiusSq, state.scale) : []} />
-        {actionButtons(false)}
+        {main}
         {/* Thickness is an action, like the midpoint of an edge: one press with a
             visible result. Only the palette stays here. */}
-        <ObjectStyleEditor
-          current={circle.color ?? 'default'}
-          label={describeCircle(scene, circle)}
-          onColor={(color) => dispatch({ type: 'set-circle-color', id: circle.id, color })}
-        />
-        {actionButtons(true)}
+        {appearance(
+          <ObjectStyleEditor
+            current={circle.color ?? 'default'}
+            label={describeCircle(scene, circle)}
+            onColor={(color) => dispatch({ type: 'set-circle-color', id: circle.id, color })}
+          />,
+        )}
+        {removals}
       </>
-    ));
+    ), resolved?.geometry ? circleMeasures(resolved.geometry.radiusSq, state.scale) : []);
   }
 
   if (selection.kind === 'polyhedron') {
@@ -1782,13 +1773,15 @@ function ObjectInspector(props: FigurePanelProps & {
       <>
         {found && found.error === null ? <p className="definition-card">{polyhedronFacts(found)}</p> : null}
         {found?.error ? <Callout kind="error">{found.error}</Callout> : null}
-        {actionButtons(false)}
-        <ObjectStyleEditor
-          current={polyhedron.color ?? 'default'}
-          label={describePolyhedron(scene, polyhedron)}
-          onColor={(color) => dispatch({ type: 'set-polyhedron-color', id: polyhedron.id, color })}
-        />
-        {actionButtons(true)}
+        {main}
+        {appearance(
+          <ObjectStyleEditor
+            current={polyhedron.color ?? 'default'}
+            label={describePolyhedron(scene, polyhedron)}
+            onColor={(color) => dispatch({ type: 'set-polyhedron-color', id: polyhedron.id, color })}
+          />,
+        )}
+        {removals}
       </>
     ));
   }
@@ -1835,7 +1828,6 @@ function ObjectInspector(props: FigurePanelProps & {
         {resolved?.contact ? <Callout kind="info">{resolved.contact.text}</Callout> : null}
         {/* The area of the section is, as a rule, the answer to the problem, so it sits behind an
             explicit reveal, like the area of a face and the volume of a body (D-059). */}
-        <MeasureReveal measurements={resolved?.geometry ? sectionMeasures(resolved.geometry, state.scale) : []} />
         {/* What this cut is, said by the mathematics that produced it: «сечение — большой
             круг», «осевое сечение цилиндра — прямоугольник», «плоскость совпала с гранью». */}
         {resolved?.geometry?.kind === 'polygon' && resolved.geometry.coincidesWithFace
@@ -1843,15 +1835,17 @@ function ObjectInspector(props: FigurePanelProps & {
           : resolved?.geometry?.note
             ? <Callout kind="info">{resolved.geometry.note}</Callout>
             : null}
-        {actionButtons(false)}
-        <ObjectStyleEditor
-          current={section.color ?? 'default'}
-          label={describeSection(scene, section)}
-          onColor={(color) => dispatch({ type: 'set-section-color', id: section.id, color })}
-        />
-        {actionButtons(true)}
+        {main}
+        {appearance(
+          <ObjectStyleEditor
+            current={section.color ?? 'default'}
+            label={describeSection(scene, section)}
+            onColor={(color) => dispatch({ type: 'set-section-color', id: section.id, color })}
+          />,
+        )}
+        {removals}
       </>
-    ));
+    ), resolved?.geometry ? sectionMeasures(resolved.geometry, state.scale) : []);
   }
 
   const body = scene.bodies.find((candidate) => candidate.id === selection.id);
@@ -1861,17 +1855,18 @@ function ObjectInspector(props: FigurePanelProps & {
     <>
       <strong>{describeBody(scene, body)}</strong>
       {resolvedBody?.error ? <Callout kind="error">{resolvedBody.error}</Callout> : null}
-      <MeasureReveal measurements={resolvedBody?.geometry ? bodyMeasures(resolvedBody.geometry, state.scale) : []} />
-      {actionButtons(false)}
-      <ObjectStyleEditor
-        current={body.color ?? 'default'}
-        label={bodyWord(body.kind)}
-        colorOf={bodyColor}
-        onColor={(color) => dispatch({ type: 'set-body-color', id: body.id, color })}
-      />
-      {actionButtons(true)}
+      {main}
+      {appearance(
+        <ObjectStyleEditor
+          current={body.color ?? 'default'}
+          label={bodyWord(body.kind)}
+          colorOf={bodyColor}
+          onColor={(color) => dispatch({ type: 'set-body-color', id: body.id, color })}
+        />,
+      )}
+      {removals}
     </>
-  ));
+  ), resolvedBody?.geometry ? bodyMeasures(resolvedBody.geometry, state.scale) : []);
 }
 
 
@@ -2085,7 +2080,8 @@ function ObjectStyleEditor({
 }): ReactNode {
   return (
     <fieldset className="segment-inspector__fieldset">
-      <legend>{tr("Оформление")}</legend>
+      {/* The disclosure around this fieldset already says «Оформление и видимость»: the legend is for the screen reader. */}
+      <legend className="sr-only">{tr("Оформление")}</legend>
       <div className="segment-inspector__field">
         <span className="segment-inspector__label">{tr("Цвет")}</span>
         <div className="segment-colors">
@@ -2394,8 +2390,8 @@ function SegmentInspector({
   segment,
   scene,
   nameOf,
-  measurements,
   actions,
+  appearance,
   dangerActions,
   dispatch,
 }: {
@@ -2403,17 +2399,16 @@ function SegmentInspector({
   /** Where the noun and the letters of this line are read from — `lineNaming`. */
   scene: Scene;
   nameOf: (id: string) => string;
-  measurements: readonly Measurement[];
   /** The segment's ordinary actions; `objectActions` decides what they are. */
   actions: ReactNode;
+  /** The appearance disclosure around what is passed in: the palette and the arrow. */
+  appearance: (style: ReactNode) => ReactNode;
   /** Destructive actions: here too they stand last. */
   dangerActions: ReactNode;
   dispatch: (action: Action) => void;
 }): ReactNode {
   return (
     <div className="segment-inspector" data-testid="segment-inspector">
-      <MeasureReveal measurements={measurements} />
-
       {/* What can be done comes first and the styling after it — the order an edge, a
           circle and a round solid already use, so moving between a line of one kind and a
           line of another does not move the controls. */}
@@ -2423,21 +2418,23 @@ function SegmentInspector({
           a visible result, and the same thing under the right button, on a drawn line and
           on an edge alike. What stays is what a single press cannot say: the palette, a
           choice among many, and the direction of the arrow. */}
-      <ObjectStyleEditor
-        current={segment.color ?? 'default'}
-        label={lineLabel(scene, segment)}
-        colorOf={(color) => segmentColor(segment.kind, color)}
-        onColor={(color) => dispatch({ type: 'set-segment-color', id: segment.id, color })}
-      >
-        <VectorChoice
-          straight={lineHeading(scene, { ...segment, arrow: false })}
-          from={nameOf(segment.a)}
-          to={nameOf(segment.b)}
-          arrow={Boolean(segment.arrow)}
-          extended={Boolean(segment.extend)}
-          onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
-        />
-      </ObjectStyleEditor>
+      {appearance(
+        <ObjectStyleEditor
+          current={segment.color ?? 'default'}
+          label={lineLabel(scene, segment)}
+          colorOf={(color) => segmentColor(segment.kind, color)}
+          onColor={(color) => dispatch({ type: 'set-segment-color', id: segment.id, color })}
+        >
+          <VectorChoice
+            straight={lineHeading(scene, { ...segment, arrow: false })}
+            from={nameOf(segment.a)}
+            to={nameOf(segment.b)}
+            arrow={Boolean(segment.arrow)}
+            extended={Boolean(segment.extend)}
+            onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
+          />
+        </ObjectStyleEditor>,
+      )}
 
       <div className="segment-inspector__actions">
         {segment.kind === 'drawn'
@@ -2477,8 +2474,9 @@ function CircleForm({
     && !scene.circles.some((circle) => circle.id === circleId(kind, choice.face.ids))
   ));
   const chosen = available.find((choice) => choice.face.ids.join('|') === faceKey);
-  const nameOfFace = (ids: readonly string[]) =>
-    ids.map((id) => displayName(scene.points.find((point) => point.id === id)?.name ?? '?')).join('');
+  // A face has one name on the platform (`faceName`): the stored winding of its vertices would
+  // call the same face «DCBA» here and «ABCD» everywhere else.
+  const nameOfFace = (ids: readonly string[]) => faceName(scene, ids);
 
   return (
     <div className="derived-form">

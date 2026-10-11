@@ -1,0 +1,126 @@
+// @vitest-environment happy-dom
+
+/**
+ * The problem column ends in one press, «Разбор решения», and one line under it that says why
+ * it cannot be pressed or what the press will do. The column never shows the solution itself.
+ */
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildSolveInput } from '../app/solveInput';
+import { createInitialState, reducer, type Action, type AppState } from '../app/store';
+import { computeFigure, toSolvePoints } from '../model/figure';
+import { resolveScene } from '../model/scene';
+import { getMethodOptions } from '../solve/methods';
+import { solve } from '../solve/solvers';
+import { LIBRARY } from '../tasks/library';
+import { TaskPanel } from './TaskPanel';
+
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+
+afterEach(() => {
+  if (root) act(() => root!.unmount());
+  root = null;
+  container?.remove();
+  container = null;
+  document.body.replaceChildren();
+});
+
+const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
+
+function run(state: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, state);
+}
+
+async function renderPanel(state: AppState, options: { solveBlocked?: string | null; opened?: string[] } = {}): Promise<HTMLElement> {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  if (root) act(() => root!.unmount());
+  container?.remove();
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  const resolved = resolveScene(state.scene);
+  const figure = computeFigure(state.scene, resolved);
+  const input = buildSolveInput(state);
+  const outcome = state.solved ? solve(state.taskKind, { ...input, method: state.solutionMethod, scale: state.scale }) : null;
+  await act(async () => {
+    root!.render(
+      <TaskPanel
+        state={state}
+        points={toSolvePoints(figure)}
+        outcome={outcome}
+        methodOptions={getMethodOptions(state.taskKind, input)}
+        solveBlocked={options.solveBlocked ?? null}
+        faces={figure.faces}
+        resolved={resolved}
+        bodies={[]}
+        polyhedra={[]}
+        sceneHoverPointId={null}
+        onStatementReferenceFocus={() => undefined}
+        statementPickActive={false}
+        pickedStatementReference={null}
+        onStartStatementPick={() => undefined}
+        onCancelStatementPick={() => undefined}
+        onOpenWalkthrough={() => options.opened?.push('walkthrough')}
+        dispatch={() => undefined}
+      />,
+    );
+  });
+  return container;
+}
+
+const entry = (host: HTMLElement): HTMLButtonElement =>
+  [...host.querySelectorAll<HTMLButtonElement>('.solve-row button')].find((button) => button.textContent === 'Разбор решения')!;
+const hint = (host: HTMLElement): string => host.querySelector('[data-testid="walkthrough-hint"]')?.textContent ?? '';
+
+describe('the entry into the walkthrough', () => {
+  it('is the column\'s primary press and opens the walkthrough', async () => {
+    const opened: string[] = [];
+    const host = await renderPanel(run(createInitialState(), { type: 'load-library-task', task: PRISM }), { opened });
+    expect(entry(host)).toBeDefined();
+    expect(entry(host).classList.contains('btn--primary')).toBe(true);
+    expect(entry(host).disabled).toBe(false);
+    expect(hint(host)).toBe('Ответ и шаги останутся скрытыми, пока вы их не откроете');
+    await act(async () => entry(host).click());
+    expect(opened).toEqual(['walkthrough']);
+    expect(host.textContent).not.toContain('Решить');
+  });
+
+  it('is disabled, with the reason beside it, while the data are incomplete', async () => {
+    const host = await renderPanel(createInitialState());
+    expect(entry(host).disabled).toBe(true);
+    expect(hint(host)).toBe('Заполните все данные задачи.');
+  });
+
+  it('is disabled with the reason a blocked surface gives', async () => {
+    const host = await renderPanel(run(createInitialState(), { type: 'load-library-task', task: PRISM }), { solveBlocked: 'Фигура не замкнута' });
+    expect(entry(host).disabled).toBe(true);
+    expect(hint(host)).toBe('Фигура не замкнута');
+  });
+
+  it('says where the walkthrough will go on, and when it will begin again', async () => {
+    const loaded = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
+    const ids = (await (async () => {
+      const outcome = solve(loaded.taskKind, { ...buildSolveInput(loaded), method: loaded.solutionMethod, scale: loaded.scale });
+      return outcome.ok ? outcome.solution.steps.map((step) => step.id) : [];
+    })());
+    const progressed = run(loaded, { type: 'reveal-next', stepIds: ids }, { type: 'reveal-next', stepIds: ids });
+    expect(hint(await renderPanel(progressed))).toBe(`Разбор продолжится с шага 2 из ${ids.length}`);
+    const stale = { ...loaded, solved: false, solutionStale: true };
+    expect(hint(await renderPanel(stale))).toBe('Задача изменилась — разбор начнётся заново.');
+    const drawn = { ...stale, solutionStaleCause: 'drawing' as const };
+    expect(hint(await renderPanel(drawn))).toBe('Чертёж изменился — разбор начнётся с первого шага.');
+  });
+
+  it('never draws the solution in the column', async () => {
+    const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
+    const host = await renderPanel(solved);
+    expect(host.querySelector('.steps')).toBeNull();
+    expect(host.querySelector('.answer')).toBeNull();
+    expect(host.textContent).not.toContain('Изменить');
+    // The task stays an authoring form, solved or not.
+    expect(host.querySelector('.task-setup')).not.toBeNull();
+  });
+});

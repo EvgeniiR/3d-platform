@@ -1,18 +1,18 @@
 import {mkdirSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import { chooseMethod, chooseCameraView,dragScene,nextFrames,useCoarsePointer,waitForScene, expectOpenedTask } from './helpers';
+import { chooseMethod, chooseCameraView, dragScene, nextFrames, useCoarsePointer, waitForScene, expectOpenedTask, openWalkthrough, walkthroughEntry, stepRows } from './helpers';
 async function openTask(page:Page,title:string,figure:string){
   await page.getByRole('button',{name:'Библиотека',exact:true}).click();
   const modal=page.getByRole('dialog',{name:'Библиотека',exact:true});
   await modal.getByRole('tab',{name:'Задачник',exact:true}).click();await modal.getByRole('button',{name:'Все задачи'}).click();
   await modal.getByLabel('Фигура в задачнике',{exact:true}).selectOption(figure==='prism'?'triangular-prism':figure);
   await modal.locator('.library-item').filter({hasText:title}).click();await modal.getByRole('button',{name:'Открыть задачу',exact:true}).click();
-  const replacement=page.getByRole('dialog',{name:'Открыть другую сцену?',exact:true});
-  if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть сцену',exact:true}).click();
+  const replacement=page.getByRole('dialog',{name:'Открыть другую задачу?',exact:true});
+  if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть задачу',exact:true}).click();
   await expect(modal).toBeHidden();
   await expectOpenedTask(page, title);
-  await expect(page.getByRole('button',{name:'Решить',exact:true})).toBeVisible();
+  await expect(walkthroughEntry(page)).toBeVisible();
 }
 
 
@@ -66,11 +66,11 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
       }
     }
     expect(selected).toBe(true);await nextFrames(page,30);
-    await page.getByRole('button',{name:'Решить',exact:true}).click();await nextFrames(page,30);
+    await openWalkthrough(page);await nextFrames(page,30);
     /*
      * Choosing an object is not a camera instruction, so the solution still prepares its
      * own frame — and the drawing is therefore already fitted: «вписать» right after it
-     * moves nothing. Comparing the camera before and after «Решить» would not say this:
+     * moves nothing. Comparing the camera before and after «Разбор решения» would not say this:
      * a prepared frame that happens to equal the one on screen is a correct outcome, and
      * for this task it is the usual one. The other half of the rule — that an orbit does
      * win — is the test below.
@@ -82,7 +82,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();await page.locator('.step').last().click();
     const evidence='walkthrough/2026-09-13-school-notation-framing';mkdirSync(evidence,{recursive:true});
     await page.waitForSelector('.viewport canvas');await nextFrames(page,30);await expect(page.locator('.katex-error')).toHaveCount(0);
-    await expect.poll(()=>page.locator('.step .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
+    await expect.poll(()=>page.locator('.walkthrough__lines .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
     await page.screenshot({path:`${evidence}/${profile}-synthetic-default.png`});
     await chooseCameraView(page,'вписать');await nextFrames(page,30);await page.screenshot({path:`${evidence}/${profile}-synthetic-fit.png`});
   });
@@ -97,8 +97,9 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     await chooseMethod(page, 'synthetic');
     await dragScene(page,[0.7,0.3],[0.45,0.55]);
     const turned=await restingLabel(page,'A1');
-    await page.getByRole('button',{name:'Решить',exact:true}).click();await nextFrames(page,30);
-    expect(moved(await restingLabel(page,'A1'),turned)).toBeLessThan(1);
+    await openWalkthrough(page);await nextFrames(page,30);
+    // The canvas changes shape under the card, so a label may stand a few pixels off; the view itself is the teacher's.
+    expect(moved(await restingLabel(page,'A1'),turned)).toBeLessThan(4);
     await chooseCameraView(page,'вписать');
     expect(moved(await restingLabel(page,'A1'),turned)).toBeGreaterThan(20);
   });
@@ -107,9 +108,9 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
     await openTask(page,'Треугольная призма: диагональ грани и противоположное ребро','prism');
     await chooseMethod(page, 'coordinate');
-    await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-    const step=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:/^Длины векторов$/})});
-    await step.click();await expect.poll(async()=>(await step.locator('annotation').allTextContents()).join(' ')).toContain('\\left(3\\sqrt{3}\\right)^2');
+    await openWalkthrough(page);await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
+    const step=stepRows(page, /^Длины векторов$/);
+    await step.locator('button.step').click();await expect.poll(async()=>(await step.locator('annotation').allTextContents()).join(' ')).toContain('\\left(3\\sqrt{3}\\right)^2');
     await expect.poll(()=>step.locator('.formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
     await page.waitForSelector('.viewport canvas');await nextFrames(page,30);await expect(page.locator('.katex-error')).toHaveCount(0);
     const evidence='walkthrough/2026-09-13-school-notation-framing';mkdirSync(evidence,{recursive:true});
@@ -119,10 +120,10 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
     await openTask(page,'Параллелепипед: плоскость через концы трёх рёбер','box');
     await chooseMethod(page, 'volume');
-    await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-    const step=page.locator('.step').filter({has:page.locator('.step__title').filter({hasText:/^Площадь треугольника \S+ по формуле Герона$/})}).last();
-    await step.click();await expect.poll(async()=>(await step.locator('annotation').allTextContents()).join(' ')).toContain('6\\sqrt{26}');
-    await expect.poll(()=>page.locator('.step .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
+    await openWalkthrough(page);await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
+    const step=stepRows(page, /^Площадь треугольника \S+ по формуле Герона$/).last();
+    await step.locator('button.step').click();await expect.poll(async()=>(await step.locator('annotation').allTextContents()).join(' ')).toContain('6\\sqrt{26}');
+    await expect.poll(()=>page.locator('.walkthrough__lines .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
     await page.waitForSelector('.viewport canvas');await nextFrames(page,30);await expect(page.locator('.katex-error')).toHaveCount(0);await expect(page.locator('.answer__value')).toHaveCount(0);
     const evidence='walkthrough/2026-09-13-school-notation-framing';mkdirSync(evidence,{recursive:true});
     await page.screenshot({path:`${evidence}/${profile}-heron.png`});await step.screenshot({path:`${evidence}/${profile}-heron-detail.png`});

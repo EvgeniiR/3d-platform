@@ -1,10 +1,10 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseCameraView, chooseMethod, dragScene, nextFrames, pointLabelAnchors, steadyReading, waitForScene } from './helpers';
+import { chooseCameraView, chooseMethod, dragScene, exitWalkthrough, nextFrames, pointLabelAnchors, steadyReading, waitForScene, openLibraryTaskWithMethod, openWalkthrough } from './helpers';
 
 /**
- * The task drawer on a notebook screen: what it leaves of the drawing, how tall its chrome
- * is, and the one line the method choice becomes once the task is solved (D-091).
+ * The problem drawer on a notebook screen: what it leaves of the drawing, how tall its chrome
+ * is, and the one line the method choice is — in the column and on the walkthrough's card (D-091).
  */
 
 const CUBE = 'Куб: сечение через середины рёбер';
@@ -31,7 +31,7 @@ async function start(page: Page, width: number, height: number): Promise<void> {
 
 /** The drawer is opened by its tab, which names it and closes it. */
 async function openDrawer(page: Page): Promise<void> {
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
   await expect(page.locator('.workspace')).toHaveClass(/workspace--panel-right/);
   await expect.poll(async () => (await page.locator('.column--right').boundingBox())!.x).toBeLessThan(width(page));
   await nextFrames(page);
@@ -41,79 +41,69 @@ const width = (page: Page): number => page.viewportSize()!.width;
 const methodLine = (page: Page) => page.locator('.method-line');
 const change = (page: Page) => page.getByRole('button', { name: /^Сменить/ });
 
-test('a solved task shows its method as one line, and “Change” opens the choice in place', async ({ page }) => {
+test('the method is one line before and after solving, and “Change” opens the choice in place', async ({ page }) => {
   await start(page, 1366, 768);
   await openTask(page, CUBE);
   await openDrawer(page);
   // The section opens with the trace method; this check reads the one-line choice of the coordinate one.
   await chooseMethod(page, 'coordinate');
-  const select = page.getByLabel('Метод решения', { exact: true });
-  // While the task is prepared the choice stands open, the comparison folded under its summary.
-  await expect(select).toBeVisible();
-  await expect(methodLine(page)).toHaveCount(0);
+  // The choice is one line from the start: the method, and a button that opens the list.
+  await expect(methodLine(page)).toContainText(/Метод решения:\s*Координатно-векторный/);
+  await expect(page.getByRole('group', { name: 'Метод решения', exact: true })).toHaveCount(0);
   const before = (await page.locator('.solution-method').boundingBox())!.height;
-
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
-  await expect(methodLine(page)).toContainText('Метод');
-  await expect(methodLine(page)).toContainText('Координатно-векторный');
-  await expect(select).toHaveCount(0);
-  const line = await page.locator('.solution-method').boundingBox();
-  expect(line!.height).toBeLessThanOrEqual(64);
-  expect(line!.height).toBeLessThan(before / 2);
+  expect(before).toBeLessThanOrEqual(64);
   expect((await change(page).boundingBox())!.height).toBeGreaterThanOrEqual(40);
 
-  // Opened, the same choice with its comparison: each text once.
-  await change(page).click();
-  await expect(change(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(select).toBeVisible();
+  const card = await openWalkthrough(page);
+  // On the card the same line stands: the method and the way to change it.
+  await expect(card.locator('.method-line')).toContainText('Координатно-векторный');
+  const line = await card.locator('.solution-method').boundingBox();
+  expect(line!.height).toBeLessThanOrEqual(64);
+
+  // Opened, the choice is one radio per method, each with what it does — said once.
+  const open = card.getByRole('button', { name: /^Сменить/ });
+  await open.click();
+  await expect(open).toHaveAttribute('aria-expanded', 'true');
+  const group = card.getByRole('group', { name: 'Метод решения', exact: true });
+  await expect(group).toBeVisible();
+  await expect(card.locator('.method-option')).toHaveCount(4);
+  await expect(group.locator('input[type="radio"]:checked')).toHaveAttribute('value', 'coordinate');
   const description = 'Координаты точек, направляющие векторы и нормали плоскостей.';
-  // The chosen method's description is read on request, from the "?" beside the label.
-  await expect(page.locator('.task-panel').getByText(description, { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Пояснение: Метод решения', exact: true }).click();
-  await expect(page.locator('.task-panel').getByText(description, { exact: true })).toHaveCount(1);
-  await expect(page.locator('.solution-method__options li')).toHaveCount(4);
-  // The list markers are gone.
-  expect(await page.locator('.solution-method__options').evaluate((list) => getComputedStyle(list).listStyleType)).toBe('none');
-  for (const option of await page.locator('.solution-method__options button').all()) {
+  await expect(card.getByText(description, { exact: true })).toHaveCount(1);
+  for (const option of await card.locator('.method-option').all()) {
     expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   }
 
-  await page.getByRole('button', { name: 'Готово', exact: true }).click();
-  await expect(select).toHaveCount(0);
-  await expect(change(page)).toBeFocused();
-
-  // Changing the method through the comparison folds the choice and restarts the solution.
-  await change(page).click();
-  await page.locator('.solution-method__options').getByRole('button', { name: 'Геометрический', exact: true }).click();
-  // The new argument is prepared at once, as in presentation, and its answer is hidden again.
-  await expect(page.locator('.answer__value')).toHaveCount(0);
-  await expect(methodLine(page)).toContainText('Геометрический');
+  // Choosing a method folds the list, returns the focus to its button and restarts the solution.
+  await group.locator('input[value="synthetic"]').click();
+  await expect(group).toHaveCount(0);
+  await expect(open).toBeFocused();
+  // The new argument is prepared at once, and its answer is hidden again.
+  await expect(card.locator('.answer__value')).toHaveCount(0);
+  await expect(card.locator('.method-line')).toContainText('Геометрический');
 });
 
-test('the reason a method is unavailable is said once, and the comparison points at it', async ({ page }) => {
+test('the reason a method is unavailable is said once, and its row points at it', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, 'Куб: уравнение плоскости BDC₁');
+  await openLibraryTaskWithMethod(page, 'Куб: уравнение плоскости BDC₁', 'synthetic');
   await openDrawer(page);
-  await chooseMethod(page, 'synthetic');
   const reason = page.locator('.solution-method__reason');
   await expect(reason).toHaveCount(1);
   const text = (await reason.textContent())!.trim();
-  await page.getByText('Сравнить методы', { exact: true }).click();
-  // The chosen method's row in the comparison says “reason above” instead of repeating it.
-  const chosen = page.locator('.solution-method__options li').filter({ has: page.getByRole('button', { name: 'Геометрический', exact: true }) });
+  await change(page).click();
+  // The chosen method's row says “reason above” instead of repeating it, and cannot be pressed again.
+  const chosen = page.locator('.method-option').filter({ has: page.locator('input[value="synthetic"]') });
   await expect(chosen).toContainText('Не подходит — причина выше.');
   await expect(chosen).not.toContainText(text);
-  // The chosen method's description is not repeated in the comparison either.
-  const description = 'Планиметрия: теоремы Пифагора, косинусов и Герона, подобие, перпендикуляры и параллельное проектирование.';
-  await page.getByRole('button', { name: 'Пояснение: Метод решения', exact: true }).click();
-  await expect(page.locator('.task-panel').getByText(description, { exact: true })).toHaveCount(1);
+  await expect(chosen.locator('input')).toBeDisabled();
+  // A method that does fit is a radio that can be chosen.
+  await expect(page.locator('.method-option input[value="coordinate"]')).toBeEnabled();
 });
 
 test('a refusal of the volume method names the trace method where it answers', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openLibraryTaskWithMethod(page, CUBE, 'volume');
   await openDrawer(page);
-  await chooseMethod(page, 'volume');
   await expect(page.locator('.solution-method__reason')).toContainText('метод следов');
 });
 
@@ -125,14 +115,14 @@ test('the drawer has no title row of its own: the tab names it, and the keyboard
   const scroll = (await page.locator('.column--right .column__scroll').boundingBox())!;
   expect(scroll.y - aside.y).toBeLessThanOrEqual(2);
   await expect(page.locator('.column--right .column__head > span').first()).toBeHidden();
-  const collapse = page.getByRole('button', { name: 'Скрыть колонку «Задача и решение»', exact: true });
+  const collapse = page.getByRole('button', { name: 'Скрыть колонку «Задача»', exact: true });
   // Unfocused it is neither seen nor a place a press can land.
   expect(await collapse.evaluate((button) => getComputedStyle(button).pointerEvents)).toBe('none');
   await collapse.focus();
   expect(await collapse.evaluate((button) => getComputedStyle(button).opacity)).toBe('1');
   await page.keyboard.press('Enter');
   await expect(page.locator('.workspace')).toHaveClass(/workspace--right-closed/);
-  await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true })).toBeFocused();
+  await expect(page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true })).toBeFocused();
 
   // A wide screen has no tab row over the column: its title row stays.
   await page.setViewportSize({ width: 1680, height: 1000 });
@@ -141,17 +131,16 @@ test('the drawer has no title row of its own: the tab names it, and the keyboard
   await expect(page.locator('.column--right .column__head > span').first()).toBeVisible();
 });
 
-test('the status strip stops pointing at the panel once it is open', async ({ page }) => {
+test('the status strip sends the teacher to the walkthrough, and speaks of the step once it is open', async ({ page }) => {
   await start(page, 1366, 768);
   await openTask(page, CUBE);
   await openDrawer(page);
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
-  await expect(page.locator('.center-status')).toContainText('Задача решена');
-  await expect(page.locator('.center-status')).not.toContainText('Задача решена —');
+  await expect(page.locator('.center-status')).toContainText('«Разбор решения» в панели «Задача»');
+  await openWalkthrough(page);
+  await expect(page.locator('.center-status')).toContainText('Разбор решения: шаг 0 из');
   await expect(page.locator('.center-status')).not.toContainText('в панели');
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-  await expect(page.locator('.workspace')).toHaveClass(/workspace--right-closed/);
-  await expect(page.locator('.center-status')).toContainText('Задача решена — «Задача и решение» → шаги и ответ');
+  await exitWalkthrough(page);
+  await expect(page.locator('.center-status')).toContainText('Решение готово — шаги и ответ в «Разборе решения»');
 });
 
 /**
@@ -191,7 +180,7 @@ function expectNear(actual: { id: string; x: number; y: number }[], expected: { 
   });
 }
 
-const tab = (page: Page) => page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true });
+const tab = (page: Page) => page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
 
 test('an untouched frame follows the drawer: opening it stands the figure left of it, closing it frames the whole canvas', async ({ page }) => {
   await start(page, 1366, 768);
@@ -227,65 +216,60 @@ test('once the teacher has turned the camera, opening and closing a drawer never
   expectNear(await pointLabelAnchors(page), turned);
 });
 
-test('presentation shows the method as a line, and the text of a step is larger than while preparing', async ({ page }) => {
+test('the step in focus is written larger on the card than in a row, and never below the floor of the scale', async ({ page }) => {
   await start(page, 1366, 768);
   await openTask(page, CUBE);
   await openDrawer(page);
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
-  await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
-  const size = async (selector: string) => page.locator(selector).first().evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
-  const titlePrepared = await size('.step__title');
-  const notePrepared = await size('.step__note');
-  // Instructional text is never below the 13 px floor of the scale.
-  expect(titlePrepared).toBeGreaterThanOrEqual(13);
-  expect(notePrepared).toBeGreaterThanOrEqual(13);
-
-  await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-  await expect(methodLine(page)).toBeVisible();
-  await expect(page.getByLabel('Метод решения', { exact: true })).toHaveCount(0);
-  expect((await change(page).boundingBox())!.height).toBeGreaterThanOrEqual(40);
-  const scroll = (await page.locator('.column--right .column__scroll').boundingBox())!;
-  const aside = (await page.locator('.column--right').boundingBox())!;
-  expect(scroll.y - aside.y).toBeLessThanOrEqual(2);
-  // Entering presentation prepares the solution; open a step to read its text.
-  const first = page.getByRole('button', { name: 'Показать первый шаг', exact: true });
-  if (await first.isVisible()) await first.click();
-  expect(await size('.step__title')).toBeGreaterThan(titlePrepared);
-  expect(await size('.step__note')).toBeGreaterThan(notePrepared);
+  const card = await openWalkthrough(page);
+  await card.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
+  await card.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
+  const size = async (selector: string) => card.locator(selector).first().evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  const row = await size('.steps > li:not(.is-current) .step__title');
+  const focused = await size('.step.is-current .step__title');
+  const note = await size('.step__note');
+  // Instructional text is never below the 13 px floor of the scale; the step read from the class is larger.
+  expect(row).toBeGreaterThanOrEqual(13);
+  expect(note).toBeGreaterThanOrEqual(13);
+  expect(focused).toBeGreaterThan(row);
+  expect(note).toBeGreaterThan(row);
+  await expect(card.locator('.method-line')).toBeVisible();
+  await expect(card.getByRole('group', { name: 'Метод решения', exact: true })).toHaveCount(0);
+  expect((await card.getByRole('button', { name: /^Сменить/ }).boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 
 for (const title of [CUBE, 'Куб: плоскость через C₁M параллельно BD₁', PRISM, 'Пирамида: прямая через K параллельно SC', 'Куб: вид многогранника с вершинами в центрах граней',
   // A long trace solution, and a proof.
   'Куб: сечение через точки на AB, AA₁ и C₁D₁', 'Параллелепипед: ребро AA₁ и плоскость DD₁C₁']) {
-  test(`at 1366 the answer card is on the first screen after “Solve”: ${title}`, async ({ page }) => {
+  test(`at 1366 the answer is on the first screen of the walkthrough: ${title}`, async ({ page }) => {
     await start(page, 1366, 768);
     await openTask(page, title);
     await openDrawer(page);
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
-    await expect(page.locator('.answer')).toBeVisible();
-    const answer = (await page.locator('.answer').boundingBox())!;
-    const scroll = (await page.locator('.column--right .column__scroll').boundingBox())!;
-    const controls = (await page.locator('.steps-controls').boundingBox())!;
-    expect(answer.y).toBeGreaterThanOrEqual(scroll.y);
-    expect(answer.y + answer.height).toBeLessThanOrEqual(Math.min(scroll.y + scroll.height, controls.y) + 1);
+    const card = await openWalkthrough(page);
+    await expect(card.locator('.answer')).toBeVisible();
+    const answer = (await card.locator('.answer').boundingBox())!;
+    const scroll = (await card.locator('.walkthrough__scroll').boundingBox())!;
+    const controls = (await card.locator('.walkthrough__nav').boundingBox())!;
+    // The answer is under the scrolling part and over the controls, whole, without any scrolling.
+    expect(answer.y).toBeGreaterThanOrEqual(scroll.y + scroll.height - 1);
+    expect(answer.y + answer.height).toBeLessThanOrEqual(controls.y + 1);
   });
 }
 
-test('in read mode a fine pointer sets the statement objects at the height of the text', async ({ page }) => {
+test('on the card a fine pointer sets the statement objects at the height of the text', async ({ page }) => {
   await start(page, 1366, 768);
   await openTask(page, CUBE);
   await openDrawer(page);
   const token = page.locator('.statement-token__value').first();
   const editing = (await token.boundingBox())!.height;
   expect(editing).toBeGreaterThanOrEqual(40);
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
-  await expect(page.locator('.statement--linked-view')).toBeVisible();
-  for (const chip of await page.locator('.statement--linked-view .statement-token__value').all()) {
+  const card = await openWalkthrough(page);
+  await expect(card.locator('.statement--linked-view')).toBeVisible();
+  for (const chip of await card.locator('.statement--linked-view .statement-token__value').all()) {
     expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(30);
   }
-  // Editing again brings the full size back.
-  await page.getByLabel('Задача', { exact: true }).getByRole('button', { name: 'Изменить', exact: true }).click();
+  // Back to the task, the editor brings the full size back.
+  await exitWalkthrough(page);
+  await expect(page.locator('.workspace')).toHaveClass(/workspace--panel-right/);
   expect((await page.locator('.statement-token__value').first().boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 

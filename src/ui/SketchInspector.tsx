@@ -46,8 +46,6 @@ export interface SketchInspectorProps {
   selections?: readonly SketchSelection[];
   onSelectionsChange?: (selections: SketchSelection[]) => void;
   brand: ReactNode;
-  /** Presentation keeps the drawing visible but removes every editing surface. */
-  authoringDisabled?: boolean;
   onStartRelationPick?: (pick: SketchRelationPick) => void;
   /** Closing the all-objects keyboard route hands navigation back to the drawing. */
   onObjectPickerDone?: () => void;
@@ -380,7 +378,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
     />
   );
 
-  if (!props.authoringDisabled && objectsOpen) {
+  if (objectsOpen) {
     return (
       <SketchObjectPicker
         sketch={sketch}
@@ -418,7 +416,7 @@ export function SketchInspector(props: SketchInspectorProps): ReactNode {
     );
   }
 
-  if (props.authoringDisabled || !selection) {
+  if (!selection) {
     if (presetsOpen) {
       return <SketchPresetPicker sketch={sketch} dispatch={dispatch} onClose={() => setPresetsOpen(false)} />;
     }
@@ -1078,9 +1076,7 @@ function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => voi
         </div>
         {/* The line that must survive every cut: a sketch looks like geometry and is not. */}
         <p className="overview-card__summary">{tr("По образцу учебника: иллюстрация к условию, а не точная геометрия — набросок не участвует ни в решателях, ни в «Выбрать на чертеже».")}</p>
-        {props.authoringDisabled ? (
-          <p className="overview-card__summary">{tr("Свойства объектов наброска скрыты в режиме показа.")}</p>
-        ) : empty ? null : (
+        {empty ? null : (
           <div className="object-counts">
             <span>{tr("точки: ")}{sketch.points.length}</span>
             <span>{tr("линии: ")}{sketch.lines.length}</span>
@@ -1092,26 +1088,22 @@ function SketchOverview(props: SketchInspectorProps & { onOpenPresets: () => voi
             <span>{tr("надписи: ")}{sketch.labels.length}</span>
           </div>
         )}
-        {props.authoringDisabled ? null : (
-          <>
-            {/*
-              One line, and it says what this column does — not what the rail does. On an
-              empty sketch that is the offer below it; once something is drawn it is the
-              route into properties, which is the only place a teacher would not guess.
-            */}
-            <p className="hint">
-              {empty
-                ? tr("Начните с готовой схемы — или рисуйте сами инструментами в рельсе слева.")
-                : tr("Щелчок по объекту в режиме «Выбрать» открывает его свойства здесь.")}
-            </p>
-            <div className="overview-actions">
-              {/* On an empty page this is the one move the column offers, so it looks like one. */}
-              <Button variant={empty ? 'primary' : 'default'} onClick={props.onOpenPresets}>{tr("Готовые схемы")}</Button>
-              {!empty ? <Button onClick={props.onOpenObjects}>{tr("Объекты наброска")}</Button> : null}
-            </div>
-          </>
-        )}
-        {!props.authoringDisabled && !empty ? (
+        {/*
+          One line, and it says what this column does — not what the rail does. On an
+          empty sketch that is the offer below it; once something is drawn it is the
+          route into properties, which is the only place a teacher would not guess.
+        */}
+        <p className="hint">
+          {empty
+            ? tr("Начните с готовой схемы — или рисуйте сами инструментами в рельсе слева.")
+            : tr("Щелчок по объекту в режиме «Выбрать» открывает его свойства здесь.")}
+        </p>
+        <div className="overview-actions">
+          {/* On an empty page this is the one move the column offers, so it looks like one. */}
+          <Button variant={empty ? 'primary' : 'default'} onClick={props.onOpenPresets}>{tr("Готовые схемы")}</Button>
+          {!empty ? <Button onClick={props.onOpenObjects}>{tr("Объекты наброска")}</Button> : null}
+        </div>
+        {!empty ? (
           <div className="overview-actions overview-actions--destructive">
             <Button variant="danger" onClick={handleClearSketch}>{tr("Очистить набросок")}</Button>
           </div>

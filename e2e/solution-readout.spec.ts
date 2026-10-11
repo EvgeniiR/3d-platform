@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import katex from 'katex';
 import { test, expect } from './fixtures';
-import { nextFrames, useCoarsePointer, waitForScene } from './helpers';
+import { forEachStep, nextFrames, openStep, stepRows, useCoarsePointer, waitForScene, openWalkthrough, walkthroughCard, walkthroughEntry } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 import { addPoint, resolveScene } from '../src/model/scene';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../src/model/figure';
@@ -31,16 +31,16 @@ async function importState(page: Page, state: AppState, name: string) {
   const chooser = page.waitForEvent('filechooser');
   await library.getByRole('button', { name: 'Открыть файл', exact: true }).click();
   await (await chooser).setFiles({ name: `${name}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
-  const confirm = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
+  const confirm = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   await expect(library).toBeHidden();
   const currentTitle = page.getByRole('textbox', { name: 'Название задачи', exact: true });
   await expect.poll(async () => await confirm.isVisible() || await currentTitle.inputValue() === title).toBe(true);
-  if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(confirm).toBeHidden();
   await expect(currentTitle).toHaveValue(title);
-  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true });
+  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
   if (await drawer.isVisible() && await drawer.getAttribute('aria-expanded') !== 'true') await drawer.click();
-  await expect(page.getByRole('button', { name: 'Решить', exact: true })).toBeVisible();
+  await expect(walkthroughEntry(page)).toBeVisible();
 }
 async function shot(page: Page, name: string) {
   mkdirSync(evidence, { recursive: true });
@@ -48,10 +48,10 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${evidence}/${name}.png` });
 }
 for (const profile of [
-  { id: 'desktop', width: 1920, height: 1080, coarse: false, dpr: 1, content: 380 },
-  { id: 'board', width: 1920, height: 1080, coarse: true, dpr: 2, content: 380 },
-  { id: 'compact-board', width: 900, height: 900, coarse: true, dpr: 1, content: 410 },
-  { id: 'narrow-touch', width: 390, height: 844, coarse: true, dpr: 1, content: 309 },
+  { id: 'desktop', width: 1920, height: 1080, coarse: false, dpr: 1, content: 600 },
+  { id: 'board', width: 1920, height: 1080, coarse: true, dpr: 2, content: 600 },
+  { id: 'compact-board', width: 900, height: 900, coarse: true, dpr: 1, content: 280 },
+  { id: 'narrow-touch', width: 390, height: 844, coarse: true, dpr: 1, content: 290 },
 ]) test.describe(`normal readout ${profile.id}`, () => {
   test.use({ viewport: profile, hasTouch: profile.coarse, deviceScaleFactor: profile.dpr });
   test('computed products, chosen normals and downstream cards fit the actual font-loaded panel', async ({ page }) => {
@@ -65,27 +65,32 @@ for (const profile of [
       let state = reducer(createInitialState(), { type: 'load-library-task', task: LIBRARY.find(task => task.id === id)! });
       state = { ...state, solutionMethod: 'coordinate' };
       await importState(page, state, id);
-      await page.getByRole('button', { name: 'Решить', exact: true }).click();
+      await openWalkthrough(page);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-      const cards = page.locator('.step').filter({ has: page.locator('annotation').filter({ hasText: /^\\vec\{w/ }) });
-      await expect(cards.first()).toBeVisible();
-      const card = cards.last(); await card.click();
       await page.evaluate(async () => { await document.fonts.ready; });
+      // Only the focused step writes its formulas out, so every step is read in turn.
+      let last = -1;
+      const overflowing: (string | null)[] = [];
+      await forEachStep(page, async (row, index) => {
+        if ((await row.locator('annotation').allTextContents()).some(line => /^\\vec\{w/.test(line))) last = index;
+        overflowing.push(...await row.locator('.formula--block').evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent)));
+      });
+      expect(last).toBeGreaterThanOrEqual(0);
+      expect(overflowing).toEqual([]);
+      const card = stepRows(page).nth(last); await card.locator('button.step').click();
       const lines = await card.locator('annotation').allTextContents();
       expect(lines.some(line => /^\\vec\{w/.test(line))).toBe(true);
       expect(lines.some(line => /^\\vec\{n/.test(line) && line.includes('\\cdot \\vec{w'))).toBe(true);
       const dimensions = await card.locator('.formula--block').first().evaluate(element => ({ width: element.clientWidth, fontSize: getComputedStyle(element).fontSize }));
-      expect(dimensions.width).toBe(profile.content);
+      expect(dimensions.width, 'the card leaves the formulas a readable width').toBeGreaterThanOrEqual(profile.content);
       measured.push({ id, ...dimensions, lines });
-      expect(await page.locator('.step .formula--block').evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent))).toEqual([]);
       if (profile.id === 'desktop' || profile.id === 'narrow-touch' || id === normalIds[0]) {
         mkdirSync(evidence, { recursive: true });
         await card.screenshot({ path: `${evidence}/${profile.id}-${id}-normal.png` });
       }
       if (id === normalIds[0]) {
         if (profile.id === 'desktop') await shot(page, 'desktop-normal-overview');
-        const norms = page.locator('.step').filter({ has: page.locator('.step__title').filter({ hasText: 'Скалярное произведение и длины' }) });
-        await norms.click();
+        const norms = await openStep(page, 'Скалярное произведение и длины');
         await norms.screenshot({ path: `${evidence}/${profile.id}-normal-norms.png` });
       }
     }
@@ -96,7 +101,7 @@ for (const profile of [
       const failures: { id: string; kind: string; tex: string; actual: number }[] = [];
       for (const formula of formulas) { host.innerHTML = formula.html; if (host.scrollWidth > width + 1) failures.push({ id: formula.id, kind: formula.kind, tex: formula.tex, actual: host.scrollWidth }); }
       host.remove(); return failures;
-    }, { formulas: normalFormulas, width: profile.content });
+    }, { formulas: normalFormulas, width: Math.min(...measured.map(row => row.width)) });
     writeFileSync(`${evidence}/${profile.id}-width.json`, JSON.stringify({ runtime, measured, formulas: normalFormulas.length, failures }, null, 2));
     expect(failures).toEqual([]);
   });
@@ -131,8 +136,8 @@ test.describe('solution conclusion disclosure', () => {
   test.use({ viewport: { width: 1920, height: 1080 } });
   for (const example of disclosureCases) test(`${example.id} keeps its conclusion behind step disclosure`, async ({ page }) => {
     await page.goto('/'); await waitForScene(page); await importState(page, example.state, example.id);
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
-    const solution = page.getByRole('region', { name: 'Решение', exact: true });
+    await openWalkthrough(page);
+    const solution = walkthroughCard(page);
     await expect(solution.locator('.answer__value')).toHaveCount(0); await expect(solution.locator('.step')).toHaveCount(0);
     await expect(solution.locator('.callout')).toHaveCount(0); await expect(page.locator('.scene-label--cue')).toHaveCount(0);
     if (example.id === 'cone-circle') { await solution.scrollIntoViewIfNeeded(); await shot(page, 'cone-concealed'); }
@@ -140,10 +145,12 @@ test.describe('solution conclusion disclosure', () => {
     await expect(solution.locator('.answer__value')).toBeVisible(); await expect(solution.locator('.step')).toHaveCount(0); await expect(solution.locator('.callout')).toHaveCount(0);
     await solution.getByRole('button', { name: 'Скрыть ответ', exact: true }).click();
     await solution.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-    await expect(solution.locator('.step__note').filter({ hasText: example.conclusion }).first()).toBeVisible();
+    let concluded = false;
+    await forEachStep(page, async (row) => { if (await row.locator('.step__note').filter({ hasText: example.conclusion }).count() > 0) concluded = true; });
+    expect(concluded, 'one of the steps states the conclusion').toBe(true);
     if (example.id === 'cone-circle') {
-      const radius = solution.locator('.step').filter({ has: page.locator('.step__title', { hasText: 'Радиус сечения из подобия' }) });
-      await radius.click(); await radius.screenshot({ path: `${evidence}/cone-revealed-conclusion.png` });
+      const radius = await openStep(page, 'Радиус сечения из подобия');
+      await radius.screenshot({ path: `${evidence}/cone-revealed-conclusion.png` });
     }
     await solution.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
     await expect(solution.locator('.step')).toHaveCount(0); await expect(solution.locator('.callout')).toHaveCount(0); await expect(page.locator('.scene-label--cue')).toHaveCount(0);
@@ -156,8 +163,8 @@ test.describe('solution conclusion disclosure', () => {
     scene = { ...scene, points: scene.points.map(point => point.id === 'O1' ? { ...point, def: { kind: 'midpoint', a: 'O', b: 'T' } } : point) };
     state = { ...state, scene };
     await page.goto('/'); await waitForScene(page); await importState(page, state, 'dependent-height');
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
-    const solution = page.getByRole('region', { name: 'Решение', exact: true });
+    await openWalkthrough(page);
+    const solution = walkthroughCard(page);
     await expect(solution.locator('.callout')).toContainText('из зависимого построения здесь не расписано');
     await expect(solution.locator('.step')).toHaveCount(0); await expect(solution.locator('.answer__value')).toHaveCount(0);
     await solution.scrollIntoViewIfNeeded(); await shot(page, 'dependent-limit-concealed');

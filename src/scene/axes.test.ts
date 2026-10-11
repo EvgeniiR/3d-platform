@@ -55,6 +55,20 @@ describe('coordinate axis length', () => {
     }
   });
 
+  it('the arrowhead stands clear of the figure, not on its corner, wherever the frame leaves room', () => {
+    // The defect: the x axis of a cube standing on the origin ended at vertex B, so edge AB read as
+    // a vector. Clear means a quarter of the unit past the figure's extreme, unless the frame
+    // boundary is nearer.
+    for (const { name, frame } of figures) {
+      for (const axis of [0, 1, 2] as const) {
+        const { forward } = axisSpan(frame, axis);
+        const limit = Math.max(frame.radius, 1) * 1.25;
+        const outward = Math.max(frame.max[axis], 0);
+        expect(forward >= outward + frame.unit * 0.25 || forward >= limit - frame.unit * 0.25, `${name}, axis ${axis}: arrowhead at ${forward} against the figure's ${outward}`).toBe(true);
+      }
+    }
+  });
+
   it('the axis end stays inside the «fit to view» frame', () => {
     for (const { name, frame } of figures) {
       for (const axis of [0, 1, 2] as const) {

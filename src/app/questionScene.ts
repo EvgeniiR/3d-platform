@@ -66,7 +66,7 @@ export function questionScene(scene: Scene): string {
  * The switch is exhaustive on purpose: a new kind of definition has to decide here which
  * of its fields a teacher can move without changing the question.
  */
-function definitionShape(def: PointDef): object {
+export function definitionShape(def: PointDef): object {
   switch (def.kind) {
     case 'coords':
       return { kind: def.kind };

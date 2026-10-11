@@ -168,7 +168,7 @@ test('an «edge and point» pair builds a section, and its vertices and sides wi
   // The leading action gives letters that can be named aloud, and with one undo step.
   await inspector.getByRole('button', { name: 'Построить вершины и стороны', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Вершины и стороны уже построены' })).toBeDisabled();
-  await page.getByRole('button', { name: 'К списку объектов' }).click();
+  await page.getByRole('button', { name: 'К обзору' }).click();
   // Side AB runs along a polyhedron edge and is not drawn as a second line (D-030), so
   // the section has one fewer drawn sides than vertices.
   await expect(page.getByTestId('segment-row')).toHaveCount(3);

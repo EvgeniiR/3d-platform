@@ -35,6 +35,12 @@ export type ChoiceParamDef = {
    * Absent for a choice that only shapes the drawing (side count, coordinate origin).
    */
   given?: 'equals' | 'phrase';
+  /**
+   * 'labelled': the options are bare values (a side count) that mean nothing without the field's
+   * name, so the figure's summary says «сторон в основании 4» and not a lone «4». The options of
+   * every other choice read as words of their own («в центре основания»).
+   */
+  summary?: 'labelled';
 };
 
 export type ParamDef =
@@ -76,6 +82,16 @@ export function statedPrefix(param: ParamDef): string {
 export function statedClause(param: ChoiceParamDef, value: string): string {
   const option = param.options.find((candidate) => candidate.value === value);
   return option?.stated ?? `${lowerFirstWord(param.label)} ${choiceLabel(param, value)}`;
+}
+
+/**
+ * What a `{given:key}` reference of a statement stands for: the whole clause of a phrase choice,
+ * and for any other choice the prefix and the label the parameter is stated with elsewhere —
+ * «∠BAC = 90°». The task-book card and the opened statement both ask here; one of them used to
+ * drop the angle's name and the other its equals sign.
+ */
+export function statedGiven(param: ChoiceParamDef, value: string): string {
+  return param.given === 'phrase' ? statedClause(param, value) : `${statedPrefix(param)}${choiceLabel(param, value)}`;
 }
 
 /**
@@ -145,6 +161,7 @@ function ngonParam(): ParamDef {
     label: tr("Сторон в основании"),
     kind: 'choice',
     default: '4',
+    summary: 'labelled',
     options: SUPPORTED_NGONS.map((n) => ({ value: String(n), label: `${n}` })),
   };
 }

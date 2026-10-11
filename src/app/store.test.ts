@@ -670,7 +670,7 @@ describe('points by clicking a face', () => {
     const cleared = reducer(finished, { type: 'remove-drawn-segments' });
     expect(cleared.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(0);
     expect(cleared.scene.points.filter((point) => point.role === 'aux')).toHaveLength(0);
-    expect(cleared.message?.text).toContain('созданных с ними точек: 2');
+    expect(cleared.message?.text).toContain('вместе с ним: точки');
 
     // Bulk clearing is one domain action and is undone as a whole.
     const restored = reducer(cleared, { type: 'undo' });
@@ -1571,12 +1571,12 @@ describe('a statement field takes only what suits it', () => {
 });
 
 describe('details that used to go unmentioned', () => {
-  it('deleting a vertex reports how many points went with it', () => {
+  it('deleting a vertex names what went with it', () => {
     const start = createInitialState();
     const face = faceIdsOf(start)[0];
     const withMid = run(start, { type: 'add-derived-point', def: { kind: 'midpoint', a: face[0], b: face[1] } });
     const removed = reducer(withMid, { type: 'remove-point', id: face[0] });
-    expect(removed.message?.text).toContain('1 зависимая');
+    expect(removed.message?.text).toContain('вместе с ней: точка');
   });
 
   it('a started segment can be cancelled', () => {
@@ -1844,8 +1844,10 @@ describe('rebuilding the figure', () => {
     expect(after.scene.points.filter((p) => p.role === 'aux')).toHaveLength(0);
     expect(after.scene.segments.filter((s) => s.kind === 'drawn')).toHaveLength(0);
     expect(after.slots.l1).toEqual([]);
-    expect(after.message?.text).toContain('удалено');
-    expect(after.message?.text).toContain('Ctrl+Z');
+    expect(after.message?.text).toContain('Удалено');
+    // The way back is on the screen, not behind a keyboard shortcut a board does not have.
+    expect(after.message?.text).not.toContain('Ctrl+Z');
+    expect(after.message?.undo).toBe(true);
   });
 
   it('a loss is warned about in advance — the number of base sides shows what will disappear', () => {
@@ -1857,8 +1859,9 @@ describe('rebuilding the figure', () => {
 
     // But the number of base sides changes the figure itself.
     const loss = rebuildLoss(withPoint, 'prism', { ...withPoint.templateParams, n: '6' });
-    expect(loss).toEqual({ points: 1, segments: 0, slots: 0, figureReference: false });
-    expect(describeLoss(loss!)).toBe('1 точка');
+    expect(loss).toMatchObject({ taskFields: 0, figureReference: false });
+    expect(loss?.scene.points).toHaveLength(1);
+    expect(describeLoss(loss!)).toBe('точка ' + displayName(withPoint.scene.points.at(-1)!.name));
   });
 
   it('on an untouched document switching to “Empty scene” passes silently — the default statement is rebuilt, not lost', () => {

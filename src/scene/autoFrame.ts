@@ -3,7 +3,7 @@ import type { SideCover } from './frame';
 /**
  * Whether the camera is still the automatic framing, and what the drawers (and the step
  * caption at the bottom) covered when it was made. Only a camera the teacher has not touched since the last automatic framing follows the
- * drawers: when one opens or closes (or presentation starts with one open) such a frame is made
+ * drawers: when one opens or closes (or the walkthrough starts with one open) such a frame is made
  * again for what they now leave. Once the teacher has orbited, zoomed, panned, flown or chosen a
  * view, opening a drawer never moves the camera. The drawer's own width never enters here; only
  * whether the cover changed does, so a wide screen, where nothing covers the drawing, refits nothing.

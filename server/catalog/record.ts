@@ -30,12 +30,12 @@ export function parseCatalogSubmission(body: unknown) {
     || /[\p{Cc}\p{Cf}]/u.test(title)
     || /[\p{Cf}\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(description)) throw invalidPublication();
   const parsed = parseDocument(raw.payload);
-  if (!parsed.ok) throw new ApiError(400, 'invalid-document', 'Содержимое сцены не читается этой версией площадки.', { details: parsed.errors });
+  if (!parsed.ok) throw new ApiError(400, 'invalid-document', 'Содержимое задачи не читается этой версией площадки.', { details: parsed.errors });
   // A teacher's printing of their own class is not part of a task that others will open; the client leaves it out too.
   const published = publicationPayload(parsed.document);
   const payload = JSON.stringify(published);
   if (utf8ByteSize(payload) > CLOUD_PAYLOAD_MAX_BYTES) {
-    throw new ApiError(413, 'payload-too-large', 'Сцена слишком большая для публикации. Сохраните её в файл.');
+    throw new ApiError(413, 'payload-too-large', 'Задача слишком большая для публикации. Сохраните её в файл.');
   }
   return {
     publicationId, title, description, payload, payloadHash: sha256(payload),

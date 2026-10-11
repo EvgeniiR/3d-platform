@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, readDraft, useCoarsePointer, waitForSavedDraft } from './helpers';
+import { closeMore, languageSelect, nextFrames, openStep, readDraft, useCoarsePointer, waitForSavedDraft } from './helpers';
 import english from '../src/i18n/en.json' with { type: 'json' };
 
 test.use({ locale: 'en-GB' });
@@ -57,7 +57,7 @@ test('opens directly in English, including help and built-in problems, and resum
   await expect(page.locator('.viewport canvas')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('.statement-editor__surface')).not.toContainText(/[А-Яа-яЁё]/);
-  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
+  await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
   await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
   await expect(page.locator('.steps')).not.toContainText(/[А-Яа-яЁё]/);
@@ -73,7 +73,7 @@ test('the English geometric method proves the intersection of a prism face diago
   await library.getByLabel(t('Поиск по задачнику')).fill(title);
   await library.locator('.library-item').filter({ hasText: title }).click();
   await library.getByRole('button', { name: t('Открыть задачу'), exact: true }).click();
-  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
+  await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
   await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
   await expect(page.locator('.steps')).not.toContainText(/[А-Яа-яЁё]/);
@@ -98,7 +98,7 @@ test('the English problem library recognizes rectangular prism as a synonym for 
   await expect(library.locator('.school-task-preview')).toContainText(/cuboid|rectangular prism/i);
   await library.getByRole('button', { name: t('Открыть задачу'), exact: true }).click();
   await expect(page.locator('.statement-editor__surface')).toContainText(/cuboid|rectangular prism/i);
-  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
+  await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
 });
 
@@ -120,10 +120,10 @@ for (const locale of ['ru', 'en'] as const) {
   test(`given cylinder dimensions lead directly to its volume formula in ${locale}`, async ({ page }) => {
     await openLocalizedProblem(page, 'Цилиндр: объём по радиусу и высоте');
     if (locale === 'en') await expect(page.locator('.statement-editor__surface')).toContainText(/with radius 2 and height 5/);
-    await page.getByRole('button', { name: label('Решить'), exact: true }).click();
+    await page.getByRole('button', { name: label('Разбор решения'), exact: true }).click();
     if (locale === 'en') await expect(page.locator('.solution__question')).toHaveText(/Volume of cylinder/);
     await page.getByRole('button', { name: label('Показать все шаги'), exact: true }).click();
-    await expect(page.locator('.step').first().locator('annotation')).toHaveText(['r=2', 'h=5']);
+    await expect((await openStep(page, /./)).locator('annotation')).toHaveText(['r=2', 'h=5']);
     await page.getByRole('button', { name: label('Показать ответ'), exact: true }).click();
     await expect(page.locator('.answer__value annotation')).toContainText('20\\pi');
   });
@@ -132,10 +132,10 @@ for (const locale of ['ru', 'en'] as const) {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await useCoarsePointer(page);
     await openLocalizedProblem(page, 'Куб: сечение плоскостью BDA₁');
-    await page.getByLabel(label('Метод решения'), { exact: true }).selectOption('traces');
-    // What a method does is read on request, from the "?" beside the method's name.
-    await page.getByRole('button', { name: locale === 'en' ? 'Explanation: Solution method' : 'Пояснение: Метод решения', exact: true }).click();
-    const description = page.locator('.solution-method .hint--tight').first();
+    // What each method does is a line of its own row in the list behind «Change».
+    await page.getByRole('button', { name: /^(Сменить|Change)/ }).click();
+    const row = page.locator('.method-option').filter({ has: page.locator('input[value="traces"]') });
+    const description = row.locator('.method-option__copy small').first();
     await expect(description).toContainText(locale === 'en' ? /cross product/ : /векторного произведения/);
     await expect(description).toContainText(label('Геометрический'));
     await expect(description).toHaveText(locale === 'en' ? /^Calculate the section's area/ : /^Площадь сечения вычисляем/);
@@ -151,7 +151,8 @@ for (const locale of ['ru', 'en'] as const) {
       const footer = document.querySelector('.task-panel .solve-row')!.getBoundingClientRect();
       return box.top >= 0 && box.bottom <= footer.top + 1;
     })).toBe(true);
-    await page.getByRole('button', { name: label('Решить'), exact: true }).click();
+    await row.locator('input').click();
+    await page.getByRole('button', { name: label('Разбор решения'), exact: true }).click();
     await page.getByRole('button', { name: label('Показать все шаги'), exact: true }).click();
     if (locale === 'en') await expect(page.locator('.steps')).not.toContainText(/[А-Яа-яЁё]/);
     await page.getByRole('button', { name: label('Показать ответ'), exact: true }).click();
@@ -173,7 +174,7 @@ test('manual language choice preserves authored text, exact geometry and local u
   await waitForSavedDraft(page, text);
   await settled(page);
   const original = await draftDocument(page);
-  await page.getByLabel(/^(Language|Язык)$/).selectOption('ru');
+  await (await languageSelect(page)).selectOption('ru');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.locator('.viewport canvas')).toBeVisible();
   await expect(page.getByLabel('Название задачи')).toHaveValue('Мой урок / My lesson');
@@ -187,7 +188,7 @@ test('manual language choice preserves authored text, exact geometry and local u
   await page.getByRole('button', { name: 'Вернуть', exact: true }).click();
   await expect(page.getByLabel('Обычный текст условия')).toHaveValue(text);
   await settled(page);
-  await page.getByLabel(/^(Language|Язык)$/).selectOption('en');
+  await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByLabel(t('Обычный текст условия'))).toHaveValue(text);
   await page.reload();
@@ -204,7 +205,7 @@ test('Russian anywhere in browser preferences selects Russian without a language
   await expect(page.getByRole('dialog')).toHaveAccessibleName('Знакомство с площадкой');
   await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
   await settled(page);
-  await page.getByLabel(/^(Language|Язык)$/).selectOption('en');
+  await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -215,11 +216,14 @@ test('English controls remain visible and usable across desktop and whiteboard w
   for (const width of [1920, 1536, 1366, 1024, 800]) {
     await page.setViewportSize({ width, height: 1080 });
     await nextFrames(page);
-    const language = page.getByLabel(/^(Language|Язык)$/);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // The language lives under «More» on every width; the bar itself keeps help in reach.
+    await expect(page.getByRole('button', { name: t('Ещё'), exact: true })).toBeInViewport();
+    const language = await languageSelect(page);
     await expect(language).toBeInViewport();
     const box = await language.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(40);
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await closeMore(page);
     await expect(page.getByRole('button', { name: t('Справка'), exact: true })).toBeInViewport();
   }
 });
@@ -232,7 +236,7 @@ test('English exact solutions use decimal points for their numerical approximati
   const line = page.getByLabel(t('Добавить точку: {{0}}').replace('{{0}}', t('Прямая')), { exact: true });
   await line.selectOption('B');
   await line.selectOption('D');
-  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
+  await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText('2.8284');
 });
@@ -246,7 +250,7 @@ test('remembered language falls back to the URL when preference storage is block
   });
   await openEnglish(page);
   await settled(page);
-  await page.getByLabel(/^(Language|Язык)$/).selectOption('ru');
+  await (await languageSelect(page)).selectOption('ru');
   await expect(page).toHaveURL(/\?lang=ru/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await page.reload();
@@ -265,13 +269,13 @@ test('a manual switch explains loss of existing annotations and cancellation kee
   await page.getByRole('button', { name: t('К фигуре'), exact: true }).click();
   await expect(page.locator('.scene-ink__strokes path')).toHaveCount(1);
   await settled(page);
-  await page.getByLabel(/^(Language|Язык)$/).selectOption('ru');
+  await (await languageSelect(page)).selectOption('ru');
   const confirmation = page.getByRole('dialog', { name: t('Сменить язык интерфейса?') });
   await expect(confirmation).toContainText('annotations will be cleared');
   await confirmation.getByRole('button', { name: t('Оставить как есть'), exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('.scene-ink__strokes path')).toHaveCount(1);
-  await page.getByLabel(/^(Language|Язык)$/).selectOption('ru');
+  await (await languageSelect(page)).selectOption('ru');
   await confirmation.getByRole('button', { name: t('Сменить язык'), exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.locator('.viewport canvas')).toBeVisible();

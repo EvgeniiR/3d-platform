@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import type {Page} from '@playwright/test';
 import {test,expect} from './fixtures';
-import { chooseMethod, chooseCameraView,nextFrames,openObjectCatalog,touchDrag,useCoarsePointer,waitForScene, expectOpenedTask } from './helpers';
+import { chooseMethod, chooseCameraView, nextFrames, openObjectCatalog, touchDrag, useCoarsePointer, waitForScene, expectOpenedTask, openWalkthrough, stepRows } from './helpers';
 import {LABEL_SCALE_STEPS} from '../src/scene/view';
 // Label offsets are searched in rings of 28…80 px, times the drawing size, and a label moved
 // past the first ring gets a leader back to its marker (`viewport.ts`). The lesson here is at
@@ -17,8 +17,8 @@ async function openTask(page:Page,title:string){
   await modal.locator('.library-item').filter({hasText:title}).click();
   await modal.getByRole('button',{name:'Открыть задачу',exact:true}).click();
   await expect(modal).toBeHidden();
-  const replacement=page.getByRole('dialog',{name:'Открыть другую сцену?',exact:true});
-  if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть сцену',exact:true}).click();
+  const replacement=page.getByRole('dialog',{name:'Открыть другую задачу?',exact:true});
+  if(await replacement.isVisible())await replacement.getByRole('button',{name:'Открыть задачу',exact:true}).click();
   await expectOpenedTask(page, title);
 }
 async function labels(page:Page){return page.locator('.viewport-labels .scene-label').evaluateAll(elements=>elements.filter(element=>{
@@ -41,7 +41,7 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     const inspector=page.locator('.column--left .object-inspector');
     await inspector.getByRole('button',{name:/^Провести ось/}).click();
     await inspector.getByRole('button',{name:'Построить осевое сечение',exact:true}).click();
-    await page.getByRole('button',{name:'Решить',exact:true}).click();
+    await openWalkthrough(page);
     await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
     await page.locator('.step').last().click();
     await expect(page.locator('.scene-label--cue').filter({hasText:/^h$/})).toBeVisible();
@@ -74,9 +74,9 @@ for(const profile of ['desktop','touch-board'] as const)test.describe(profile,()
     if(profile==='touch-board')await useCoarsePointer(page);await page.goto('/');await waitForScene(page);
     for(const [title,stepTitle,label] of [['Тетраэдр: медиана грани и её сторона','Медиана, высота и биссектриса','median-bisector'],['Тетраэдр: высота правильного тетраэдра','Радиус основания по медиане','base-centre']]){
       await openTask(page,title);await chooseMethod(page, 'synthetic');
-      await page.getByRole('button',{name:'Решить',exact:true}).click();await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
-      const step=page.locator('.step').filter({has:page.locator('.step__title',{hasText:stepTitle})});await step.click();
-      await expect(page.locator('.katex-error')).toHaveCount(0);await expect.poll(()=>page.locator('.step .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
+      await openWalkthrough(page);await page.getByRole('button',{name:'Показать все шаги',exact:true}).click();
+      const step=stepRows(page, stepTitle);await step.locator('button.step').click();
+      await expect(page.locator('.katex-error')).toHaveCount(0);await expect.poll(()=>page.locator('.walkthrough__lines .formula--block').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1))).toBe(true);
       await expect(page.locator('.answer__value')).toHaveCount(0);await clearLabels(page);await page.waitForSelector('.viewport canvas');await nextFrames(page);
       mkdirSync(evidence,{recursive:true});await page.screenshot({path:`${evidence}/${profile}-tetrahedron-${label}.png`});
       await page.getByRole('button',{name:'Свернуть шаги',exact:true}).click();await expect(page.locator('.scene-label--cue')).toHaveCount(0);

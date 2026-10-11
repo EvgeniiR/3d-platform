@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 import { LIBRARY } from '../src/tasks/library';
-import { chooseCameraView, nextFrames, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
+import { chooseCameraView, exitWalkthrough, nextFrames, showAllSteps, steadyReading, touchDrag, useCoarsePointer, viewMenuButton, waitForScene, openWalkthrough } from './helpers';
 
 const evidence = 'walkthrough/2026-09-13-school-methods-ui/footer-closure';
 async function capture(page: Page, name: string) {
@@ -34,9 +34,9 @@ async function taskPanel(page: Page, open: boolean) {
   const isOpen = (await workspace.getAttribute('class'))!.includes('workspace--panel-right');
   if (isOpen === open) return;
   const ribbon = page.locator('.workspace__tabs');
-  if (await ribbon.isVisible()) await ribbon.getByRole('button', { name: 'Задача и решение', exact: true }).click();
+  if (await ribbon.isVisible()) await ribbon.getByRole('button', { name: 'Задача', exact: true }).click();
   else if (open) await page.locator('.column-stub--right').click();
-  else await page.getByRole('button', { name: 'Скрыть колонку «Задача и решение»', exact: true }).click();
+  else await page.getByRole('button', { name: 'Скрыть колонку «Задача»', exact: true }).click();
   await expect(workspace).toHaveClass(open ? /workspace--panel-right/ : /workspace--right-closed/);
   if (open) await expect.poll(async () => { const box = (await page.locator('.column--right').boundingBox())!; return box.x + box.width; }).toBeLessThanOrEqual((await page.viewportSize())!.width);
   await nextFrames(page);
@@ -85,22 +85,21 @@ for (const profile of [
     await importLesson(page, reducer(createInitialState(), { type: 'load-library-task', task: lesson }));
     await closeConstruction(page); await taskPanel(page, false);
     const footer = page.locator('.center-status__text');
-    const entry = profile.width > 1400 ? 'Задача' : 'Задача и решение';
-    await expect(footer).toContainText(`«${entry}» → «Решить»`);
+    await expect(footer).toContainText('«Задача» → «Разбор решения»');
     await expect(footer).not.toContainText('правой колонке');
     await capture(page, `${profile.id}-collapsed`);
     await taskPanel(page, true);
-    await expect(footer).toContainText(profile.width > 1400 ? '«Решить» в правой колонке' : '«Решить» в панели «Задача и решение»');
+    await expect(footer).toContainText(profile.width > 1400 ? '«Разбор решения» в правой колонке' : '«Разбор решения» в панели «Задача»');
     if (profile.width <= 1400) await footerClear(page, 'right');
-    await page.getByRole('button', { name: 'Решить', exact: true }).click();
-    await expect(footer).toContainText('Задача решена');
-    await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-    const widths = await page.locator('.step .formula--block').evaluateAll((nodes) => nodes.map((node) => ({ client: node.clientWidth, scroll: node.scrollWidth })));
+    await openWalkthrough(page);
+    await expect(footer).toContainText('Разбор решения: шаг 0 из');
+    await showAllSteps(page);
+    const widths = await page.locator('.walkthrough__lines .formula--block').evaluateAll((nodes) => nodes.map((node) => ({ client: node.clientWidth, scroll: node.scrollWidth })));
     mkdirSync(evidence, { recursive: true });
     writeFileSync(`${evidence}/${profile.id}-formula-widths.json`, JSON.stringify(widths, null, 2));
     await capture(page, `${profile.id}-open`);
-    await taskPanel(page, false);
-    await expect(footer).toContainText(`«${entry}» → шаги и ответ`);
+    await exitWalkthrough(page);
+    await expect(footer).toContainText('Решение готово — шаги и ответ в «Разборе решения»');
   });
   });
 }
@@ -112,7 +111,7 @@ for (const profile of [
 ]) {
   test.describe(profile.id, () => {
     test.use({ hasTouch: true, deviceScaleFactor: profile.dpr });
-    test('read-only inspector leaves complete guidance visible and keeps the same camera', async ({ page }) => {
+    test('an inspector opened during the walkthrough leaves complete guidance visible', async ({ page }) => {
       await page.setViewportSize(profile); await useCoarsePointer(page);
       await page.goto('/'); await waitForScene(page);
       expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0)).toBe(true);
@@ -123,31 +122,44 @@ for (const profile of [
         segments: [...state.scene.segments, { id: 'review-B1M', a: 'B1', b: 'review-M', kind: 'drawn' }],
       } };
       await importLesson(page, state);
-      await page.getByRole('button', { name: 'Режим показа', exact: true }).click();
-      // The switch reshapes the centre column, the reshaping refits the camera, and every
+      // Where the problem is a drawer, its tab opens it first.
+      if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).tap();
+      await page.getByRole('button', { name: 'Разбор решения', exact: true }).tap();
+      await expect(page.getByTestId('walkthrough')).toBeVisible();
+      // The entry reshapes the centre column, the reshaping refits the camera, and every
       // label moves with it — a chain that outlasts a frame or two. A reading taken inside
       // it is of a camera that never stood there, and every comparison below is against it.
       // An untouched automatic frame follows the drawers; the teacher's chosen view never does,
-      // and that is the camera this inspection must leave where it stands.
+      // and that is the camera this inspection must leave where it stands. Where the construction
+      // column stands in the grid (above 1400 px) opening it reshapes the canvas, so the camera
+      // is compared only where the column is a drawer over an unchanged canvas.
       await chooseCameraView(page, 'изометрия');
-      const before = await steadyReading(page, () => scenePosition(page), 'the camera after the switch to presentation');
+      const compact = profile.width <= 1400;
+      const before = await steadyReading(page, () => scenePosition(page), 'the camera after the entry into the walkthrough');
       expect(before.points.length).toBeGreaterThanOrEqual(8);
-      await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
-      await page.getByRole('button', { name: 'Все объекты', exact: true }).tap();
+      if (compact) await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
+      else await page.locator('.column-stub--left').tap();
       await page.locator('.object-row').filter({ hasText: 'B₁M' }).click();
-      const inspector = page.locator('.object-inspector[data-read-only="true"]');
+      const inspector = page.locator('.object-inspector');
       await expect(inspector).toBeVisible();
-      await footerClear(page, 'left');
-      expect(await scenePosition(page)).toEqual(before);
-      // The solved task's steps are driven from the strip itself while the right drawer is closed.
-      await expect(page.locator('.center-status__text')).toContainText('Задача решена');
-      await capture(page, `${profile.id}-readonly`);
+      if (compact) await footerClear(page, 'left');
+      if (compact) expect(await scenePosition(page)).toEqual(before);
+      // Selecting the row selects the segment, and the strip says what can be built from it;
+      // the card keeps its own progress.
+      await expect(page.locator('.center-status__text')).toContainText('B₁M');
+      await expect(page.getByTestId('walkthrough').locator('.walkthrough__counter')).toHaveText(/^Шагов: \d+$/);
+      await capture(page, `${profile.id}-inspector`);
       await inspector.getByRole('button', { name: 'Показать размеры', exact: true }).tap();
       await expect(inspector).toContainText('2√2');
-      await footerClear(page, 'left');
-      expect(await scenePosition(page)).toEqual(before);
+      if (compact) await footerClear(page, 'left');
+      if (compact) expect(await scenePosition(page)).toEqual(before);
       await capture(page, `${profile.id}-measurement`);
-      const appearance = page.locator('.center-status .popover__button');
+      // On a phone the open drawer covers the whole header, «Вид» with it: close it first.
+      if (profile.width <= 760) {
+        await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
+        await expect(page.locator('.column--left')).not.toBeInViewport();
+      }
+      const appearance = viewMenuButton(page);
       await appearance.tap();
       await expect(appearance).toHaveAttribute('aria-expanded', 'true');
       const menu = page.locator('.popover__panel');
@@ -157,18 +169,23 @@ for (const profile of [
         await touchDrag(page, { x: area.x + area.width / 2, y: area.y + area.height - 20 }, 0, -250);
         await expect.poll(() => menu.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
       }
-      await menu.getByText('Сетка', { exact: true }).scrollIntoViewIfNeeded();
+      await menu.getByText('Названия вершин', { exact: true }).scrollIntoViewIfNeeded();
       const menuBox = (await menu.boundingBox())!;
       expect(menuBox.y).toBeGreaterThanOrEqual(0);
-      expect(menuBox.y + menuBox.height).toBeLessThan((await appearance.boundingBox())!.y);
+      const opener = (await appearance.boundingBox())!;
+      // The list hangs below its button in the drawing's header and stays inside the window.
+      expect(menuBox.y).toBeGreaterThanOrEqual(opener.y + opener.height);
+      expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(profile.height);
       if (profile.width <= 900) await capture(page, `${profile.id}-appearance-scrolled`);
       expect(Number(await menu.evaluate((node) => getComputedStyle(node).zIndex))).toBeLessThan(100);
       await appearance.tap();
       await expect(appearance).toHaveAttribute('aria-expanded', 'false');
-      expect(await scenePosition(page)).toEqual(before);
-      await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
-      await nextFrames(page);
-      expect(await scenePosition(page)).toEqual(before);
+      if (compact) {
+        expect(await scenePosition(page)).toEqual(before);
+        await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).tap();
+        await nextFrames(page);
+        expect(await scenePosition(page)).toEqual(before);
+      }
     });
   });
 }
@@ -183,7 +200,7 @@ for (const width of [900, 390]) {
     let state = createInitialState();
     for (const axis of ['x', 'y', 'z'] as const) state = reducer(state, { type: 'set-point-coord', id: 'A', axis, value: '2' });
     await importLesson(page, state);
-    await page.getByRole('button', { name: 'Режим показа', exact: true }).click(); await nextFrames(page);
+    await nextFrames(page);
     await chooseCameraView(page, 'изометрия'); await nextFrames(page);
     const before = await scenePosition(page);
     await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();

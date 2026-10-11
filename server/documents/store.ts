@@ -146,10 +146,10 @@ function conflict(message: string, current: ConflictCurrent | null): ApiError {
 function conflictWith(current: StoredDocument, kind: DocumentKind): ApiError {
   const body = documentBody(current);
   const message = current.deleted
-    ? 'Сцена удалена на другом устройстве. Ваша работа не потеряна: она останется отдельной сценой.'
+    ? 'Задача удалена на другом устройстве. Ваша работа не потеряна: она останется отдельной задачей.'
     : kind === 'draft'
       ? 'Черновик изменён на другом устройстве. Обе версии сохранены: чужая доступна для восстановления.'
-      : 'Сцена изменена на другом устройстве. Обе версии сохранены: облачная ляжет рядом отдельной сценой.';
+      : 'Задача изменена на другом устройстве. Обе версии сохранены: облачная ляжет рядом отдельной задачей.';
   return conflict(message, { seq: current.seq, deleted: current.deleted, document: body });
 }
 

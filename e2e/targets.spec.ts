@@ -129,7 +129,7 @@ const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] =
     'окно шеринга',
     async (page) => {
       await page.getByRole('button', { name: 'Поделиться' }).click();
-      await expect(page.getByRole('dialog', { name: 'Поделиться сценой' })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Поделиться задачей' })).toBeVisible();
     },
     4,
   ],

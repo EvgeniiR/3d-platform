@@ -70,7 +70,13 @@
 .practice-guide__footer { display: flex; flex-direction: column; margin-top: 8px; gap: 6px; padding-top: 16px; border-top: 1px solid var(--border); }
 .practice-guide__footer > span { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
 .practice-guide__footer .help-link { color: var(--text-secondary); font-size: 13px; text-decoration: none; }
-.practice-guide__footer .help-link:hover { color: var(--accent); text-decoration: underline; }
+
+@media (hover: hover) {
+  .practice-guide__footer .help-link:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+}
 .practice-guide__success { display: grid; place-items: center; width: 42px; height: 42px; background: var(--practice-done-soft); color: var(--practice-done); font-size: 24px; border-radius: 50%; margin-bottom: 16px; }
 .practice-guide .btn, .practice-guide button { min-height: var(--target); }
 .practice-guide__actions { display: grid; gap: 8px; }
@@ -114,14 +120,24 @@
 .practice-region .tasks-result.library-item {
   border-color: var(--practice-ring); background: var(--practice-wash); box-shadow: 0 0 0 2px var(--practice-halo);
 }
-.practice-region .tasks-result.library-item:hover { border-color: var(--practice-ring-strong); }
+
+@media (hover: hover) {
+  .practice-region .tasks-result.library-item:hover {
+    border-color: var(--practice-ring-strong);
+  }
+}
 option[data-practice-wanted] { background-color: var(--practice-choice); color: var(--practice-choice-text); font-weight: 700; }
 /* The same mark where a coarse pointer opens the list the page draws itself: there a system
    popup would have carried neither the colour nor a legible refusal, so the step's own
    choice is coloured here and the values it does not accept are dimmed and inert by the
    ordinary gating above, like every other control the lesson withholds. */
 .taught-select__option[data-practice-choice="taught"] { background-color: var(--practice-choice); color: var(--practice-choice-text); font-weight: 700; }
-.taught-select__option[data-practice-choice="taught"]:hover { background-color: var(--practice-choice-hover); }
+
+@media (hover: hover) {
+  .taught-select__option[data-practice-choice="taught"]:hover {
+    background-color: var(--practice-choice-hover);
+  }
+}
 .practice-unavailable { opacity: .48 !important; cursor: not-allowed !important; }
 .object-action-entry { display: contents; }
 .practice-point-target { position: absolute; z-index: var(--z-practice-mark); width: 36px; height: 36px; border: 3px solid var(--practice-point); border-radius: 50%; background: var(--practice-point-fill); box-shadow: 0 0 0 4px var(--practice-point-halo); transform: translate(-50%, -50%); pointer-events: none; box-sizing: border-box; }
@@ -142,8 +158,8 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
  * The instruction card as a row above the workspace, not a column beside it.
  *
  * Below 1400 px there is no room for a third column, and in the closing chapter there is
- * no room of another kind: “Problem and solution” needs that column back, because the step is
- * pressed inside it. Both cases are the same layout, so the workspace says which one it is
+ * no room of another kind: the “Problem” column needs its place back, because the step is
+ * pressed inside it, and then the walkthrough's card takes it. Both cases are the same layout, so the workspace says which one it is
  * (`workspace--practice-row`) instead of the stylesheet guessing from the width alone.
  */
 @media (pointer: coarse) {
@@ -159,8 +175,8 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
  * The instruction card as a row above the workspace, not a column beside it.
  *
  * Below 1400 px there is no room for a third column, and in the closing chapter there is
- * no room of another kind: “Problem and solution” needs that column back, because the step is
- * pressed inside it. Both cases are the same layout, so the workspace says which one it is
+ * no room of another kind: the “Problem” column needs its place back, because the step is
+ * pressed inside it, and then the walkthrough's card takes it. Both cases are the same layout, so the workspace says which one it is
  * (`workspace--practice-row`) instead of the stylesheet guessing from the width alone.
  */
 .workspace.workspace--practice-row { grid-template-rows: 152px auto minmax(0, 1fr); }
@@ -203,7 +219,7 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
 
 /*
  * Only where the columns are really grid items. In the closing chapter the row layout is
- * asked for at any width, and above 1400 px “Construction” and “Problem and solution” stand in
+ * asked for at any width, and above 1400 px “Construction” and “Problem” stand in
  * the grid: without a row of their own they would be dealt into the card's. Below that
  * they are drawers, and a grid area would become the containing block their `top` is
  * measured from — which would push them off the screen.
@@ -211,6 +227,14 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
 @media (min-width: 1401px) {
   .workspace.workspace--practice-row > .column--left,
   .workspace.workspace--practice-row > .column--right { grid-row: 3; }
+}
+
+/* The card of the walkthrough takes the problem column's place, in the row under the guide;
+   a phone stacks it under the drawing, in a row of its own. */
+.workspace.workspace--practice-row > .walkthrough { grid-row: 3; }
+@media (max-width: 760px) {
+  .workspace.workspace--practice-row.workspace--walkthrough { grid-template-rows: 152px auto minmax(0, 1fr) minmax(0, 1fr); }
+  .workspace.workspace--practice-row > .walkthrough { grid-row: 4; }
 }
 
 @media (pointer: coarse) {
@@ -245,10 +269,11 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
    still own every mutation, including hidden controls and keyboard shortcuts. */
 [data-workspace="practice"] .figure-overview > [aria-labelledby="objects-overview-heading"],
 [data-workspace="practice"] .figure-overview > .overview-unit,
+[data-workspace="practice"] .figure-overview .figure-elements,
 [data-workspace="practice"] .context-panel[data-figure-route="editor"] .section + .section,
 [data-workspace="practice"] .context-panel[data-figure-route="editor"] .params,
 [data-workspace="practice"] .context-panel[data-figure-route="editor"] .hint,
-[data-workspace="practice"] .display-settings > .display-settings__group ~ .display-settings__group { display: none; }
+[data-workspace="practice"] .display-settings > .display-settings__group:not(.view-menu__looks), [data-workspace="practice"] .view-menu__rest { display: none; }
 @media (max-width: 1400px) {
   .practice-guide { height: 100%; }
   .practice-guide__chapters li > span:last-child { display: none; }

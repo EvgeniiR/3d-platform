@@ -38,7 +38,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function renderOverview(sketch: Sketch, authoringDisabled = false): Promise<HTMLElement> {
+async function renderOverview(sketch: Sketch): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
   container?.remove();
@@ -52,7 +52,6 @@ async function renderOverview(sketch: Sketch, authoringDisabled = false): Promis
         selection={null}
         onSelect={() => undefined}
         brand={null}
-        authoringDisabled={authoringDisabled}
         dispatch={() => undefined}
       />,
     );
@@ -142,13 +141,6 @@ describe('“Sketch” overview: the actions it owns', () => {
     }
   });
 
-  it('hides every editing action during a presentation and still explains the page', async () => {
-    const overview = await renderOverview(drawn, true);
-    const names = buttonNames(overview);
-    expect(names).not.toContain('Готовые схемы');
-    expect(names).not.toContain('Очистить набросок');
-    expect(proseOf(overview)).toContain('не точная геометрия');
-  });
 });
 
 describe('“Sketch” overview: what it says', () => {

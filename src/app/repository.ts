@@ -38,7 +38,7 @@ export interface StorageUsage {
 
 export class RevisionConflictError extends Error {
   constructor() {
-    super(tr("Сцена была изменена в другой вкладке"));
+    super(tr("Задача была изменена в другой вкладке"));
     this.name = 'RevisionConflictError';
   }
 }
@@ -50,7 +50,7 @@ export interface SceneOverwriteToken {
 
 export class SceneTitleConflictError extends Error {
   constructor(readonly scene: DocumentEnvelope) {
-    super(tr("Сцена «{{0}}» уже существует", [scene.title]));
+    super(tr("Задача «{{0}}» уже существует", [scene.title]));
     this.name = 'SceneTitleConflictError';
   }
 }
@@ -625,7 +625,7 @@ export class IndexedDbSceneRepository implements SceneRepository {
     options?: { preserveGeneratedTitle: boolean },
   ): Promise<DocumentEnvelope> {
     const title = cleanSceneTitle(document.scene.title);
-    if (!title && !options?.preserveGeneratedTitle) throw new Error(tr("Введите название сцены"));
+    if (!title && !options?.preserveGeneratedTitle) throw new Error(tr("Введите название задачи"));
     const titledDocument = title === document.scene.title
       ? document
       : { ...document, scene: { ...document.scene, title } };
@@ -1014,7 +1014,7 @@ export class MemorySceneRepository implements SceneRepository {
   ): Promise<DocumentEnvelope> {
     this.writable();
     const title = cleanSceneTitle(document.scene.title);
-    if (!title && !options?.preserveGeneratedTitle) throw new Error(tr("Введите название сцены"));
+    if (!title && !options?.preserveGeneratedTitle) throw new Error(tr("Введите название задачи"));
     const titledDocument = title === document.scene.title
       ? document
       : { ...document, scene: { ...document.scene, title } };

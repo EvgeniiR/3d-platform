@@ -344,11 +344,11 @@ describe('every letter of a definition is a name the figure gave out', () => {
         // that has none yet — the ghost under the cursor before the click that fixes it.
         const named = addPoint(scene, { name: 'Q', role: 'aux', def });
         for (const [where, text] of [
-          ['о точке сцены', describeDefinition(named.scene, edges, def, named.id)] as const,
+          ['о точке задачи', describeDefinition(named.scene, edges, def, named.id)] as const,
           ['о призраке под курсором', describeDefinition(scene, edges, def)] as const,
         ]) {
           const sentence = `${where}: ${text}`;
-          expect(strangers(where === 'о точке сцены' ? named.scene : scene, text), sentence).toEqual([]);
+          expect(strangers(where === 'о точке задачи' ? named.scene : scene, text), sentence).toEqual([]);
           checked += 1;
         }
       }

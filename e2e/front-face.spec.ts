@@ -2,7 +2,6 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   canvas,
-  nextFrames,
   openObjectCatalog,
   pointLabelAnchors,
   setParallelProjection,
@@ -159,21 +158,4 @@ test('in perspective the turned face is the largest one on the screen', async ({
   await selectFace(page, FACES.front, false);
   const after = await turnFromInspector(page, false);
   expect(largestFace(after)).toBe('front');
-});
-
-test('the read-only inspector of a presentation turns the view too', async ({ page }) => {
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
-  await nextFrames(page, 3);
-
-  await openObjectCatalog(page);
-  await (await faceRow(page, FACES.front)).click();
-  const inspector = page.locator('.column--left .object-inspector');
-  await expect(inspector).toHaveAttribute('data-read-only', 'true');
-  // Nothing else that acts is on offer: the turn edits no lesson.
-  await expect(inspector.getByRole('button', { name: TURN, exact: true })).toHaveCount(1);
-  await expect(inspector.getByRole('button', { name: 'Смотреть на эту грань' })).toHaveCount(0);
-
-  await inspector.getByRole('button', { name: TURN, exact: true }).click();
-  expect(largestFace(await settledAnchors(page))).toBe('front');
 });

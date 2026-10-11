@@ -8,7 +8,7 @@ import {
   type StatementReference,
 } from '../app/document';
 import { displayName, plainName } from '../math/format';
-import { describePlane, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
+import { describePlane, faceName, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { choiceLabel, getTemplate, statedParams } from '../model/templates';
 import { getTaskSpec, isPlaneSlotValue, slotIds, type PlaneSlotValue, type SlotSpec } from '../solve/types';
 import { fillSlotActions, slotAcceptsReference } from '../app/slotFill';
@@ -103,7 +103,7 @@ export function referenceOptions(
     if (face.ids.some((id) => provisionalPointIds.has(id))) continue;
     options.push({
       key: `face:${face.ids.join('|')}`,
-      label: tr("Грань {{0}}", [face.ids.map(nameOf).join('')]),
+      label: tr("Грань {{0}}", [faceName(state.scene, face.ids)]),
       group: tr("Грани"),
       reference: { kind: 'face', refs: [...face.ids] },
     });
@@ -203,8 +203,10 @@ export function ReferenceToken({
       className={tokenClassName(part, active)}
       contentEditable={false}
       data-reference-id={part.id}
-      onMouseEnter={() => onFocus(part.reference)}
-      onMouseLeave={() => onFocus(null)}
+      // Hover is a mouse's: a touch fires the same compatibility events on a tap and then
+      // sends no leave, so the highlight it raised would stay on the drawing and in the chip.
+      onPointerEnter={(event) => { if (event.pointerType === 'mouse') onFocus(part.reference); }}
+      onPointerLeave={(event) => { if (event.pointerType === 'mouse') onFocus(null); }}
     >
       <button
         type="button"
@@ -738,7 +740,11 @@ function SceneStatementEditor({
             ? tr("Поле «{{0}}» останется в данных задачи, но текст условия перестанет его называть.", [pendingRemove.slot.label])
             : tr("Объект «{{0}}» будет убран из текста условия.", [pendingRemove.part.text])}
           confirmLabel={pendingRemove.slot ? tr("Убрать из текста") : tr("Удалить")}
-          onConfirm={() => dispatch({ type: 'set-scene-statement', nodes: removeReference(statement.nodes, pendingRemove.id) })}
+          onConfirm={() => {
+            dispatch({ type: 'set-scene-statement', nodes: removeReference(statement.nodes, pendingRemove.id) });
+            // The dialog promised «Отменить» under the drawing: the line carries it.
+            dispatch({ type: 'set-message', message: tr("Объект убран из текста условия"), undo: true, label: tr("Условие") });
+          }}
           onClose={() => setPendingRemoveId(null)}
         />
       ) : null}
@@ -757,9 +763,10 @@ function SceneStatementEditor({
         }}
         onBlur={(event) => onReferenceFocus(referenceAt(event.relatedTarget))}
         onMouseUp={rememberCaret}
-        onMouseOver={(event) => onReferenceFocus(referenceAt(event.target))}
-        onMouseOut={(event) => {
-          if (referenceAt(event.relatedTarget)) return;
+        // Mouse hover only: after a tap the compatibility mouse events never say "out".
+        onPointerOver={(event) => { if (event.pointerType === 'mouse') onReferenceFocus(referenceAt(event.target)); }}
+        onPointerOut={(event) => {
+          if (event.pointerType !== 'mouse' || referenceAt(event.relatedTarget)) return;
           onReferenceFocus(null);
         }}
         onClick={(event) => {
@@ -1027,7 +1034,10 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
           title={tr("Сделать условие обычным текстом?")}
           consequence={tr("Текущие подписи останутся в тексте, но перестанут обновляться вместе с фигурой. Отмена вернёт связанные объекты.")}
           confirmLabel={tr("Заменить связанный текст")}
-          onConfirm={() => dispatch({ type: 'set-statement-mode', mode: 'plain' })}
+          onConfirm={() => {
+            dispatch({ type: 'set-statement-mode', mode: 'plain' });
+            dispatch({ type: 'set-message', message: tr("Условие стало обычным текстом"), undo: true, label: tr("Условие") });
+          }}
           onClose={() => setConfirmFlatten(false)}
         />
       ) : null}

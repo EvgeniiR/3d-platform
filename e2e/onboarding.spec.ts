@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseTaughtValue, nextFrames, useCoarsePointer, waitForScene, waitForSavedDraft, waitForStoredWork, canvas, touchDrag } from './helpers';
+import { chooseTaughtValue, nextFrames, useCoarsePointer, waitForScene, waitForSavedDraft, waitForStoredWork, canvas, touchDrag, viewMenuButton, openMoreViewSettings } from './helpers';
 import { buildSection, expectCardFits, targetPoint } from './practiceRoute';
 import { resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -45,7 +45,7 @@ async function openLibraryTask(page: Page, touch = false): Promise<{ title: stri
 /** The last chapter: the exercise from the taskbook is solved in its own column. */
 async function solveTask(page: Page, touch = false) {
   await expectCardFits(page);
-  await click(page, 'Решить', touch);
+  await click(page, 'Разбор решения', touch);
   await expect(guide(page)).toHaveAttribute('data-phase', '20');
   await expectCardFits(page);
   await click(page, 'Показать первый шаг', touch);
@@ -75,9 +75,9 @@ async function finishViews(page: Page, touch = false) {
   await chooseTaughtValue(page, 'Относительно чего строить чертёж', 'f:A,A1,B1,B');
   await expect(guide(page)).toHaveAttribute('data-phase', '14');
   await expectCardFits(page);
-  await click(page, 'Фигура', touch); await click(page, 'Оформление ▾', touch);
+  await click(page, 'Фигура', touch); await click(page, 'Вид', touch);
   await click(page, 'Каркас', touch); await expect(guide(page)).toHaveAttribute('data-phase', '16');
-  if (touch) { await click(page, 'Оформление ▾', touch); await expect(page.locator('.display-settings')).toHaveCount(0); await click(page, 'Оформление ▾', touch); }
+  if (touch) { await click(page, 'Вид', touch); await expect(page.locator('.display-settings')).toHaveCount(0); await click(page, 'Вид', touch); }
   await click(page, 'По умолчанию', touch);
   await expect(guide(page)).toHaveAttribute('data-phase', '17');
   await expectCardFits(page);
@@ -100,7 +100,7 @@ for (const width of [1280, 1920]) test(`guided appearance keeps keyboard focus o
   await basis.selectOption('v:A');
   await basis.selectOption('f:A,A1,B1,B');
   await click(page, 'Фигура'); await expect(guide(page)).toHaveAttribute('data-phase', '15');
-  const trigger = page.locator('.center-status .popover__button');
+  const trigger = viewMenuButton(page);
   const menu = page.locator('.popover__panel');
   const wireframe = menu.locator('[data-practice-target="wireframe"]');
   const normal = menu.locator('[data-practice-target="normal"]');
@@ -159,7 +159,8 @@ for (const width of [1280, 1920]) {
     await expect(guide(page)).toHaveCount(0); await expect(page.locator('.practice-target,.practice-unavailable,.practice-point-target')).toHaveCount(0); await expect(page.locator('.column--right')).toHaveCount(1);
     await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
     await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
-    await click(page, 'Оформление ▾');
+    await click(page, 'Вид');
+    await openMoreViewSettings(page);
     await expect(page.getByRole('button', { name: 'По умолчанию', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Чистый чертёж', exact: true })).toHaveAttribute('aria-pressed', 'false');
     for (const name of ['Названия вершин', 'Невидимые — пунктиром', 'Заливка поверхностей', 'Оси', 'Сетка']) {
@@ -267,7 +268,7 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
   await expect(opener).toHaveClass(/practice-target/);
   const chosen = await openLibraryTask(page);
   await expect(page.locator('.practice-region')).toHaveCount(0);
-  // The closing chapter is pressed inside «Задача и решение», so the column comes back for
+  // The closing chapter is pressed inside «Задача», so the column comes back for
   // it — and gives its place back to the completion card, which carries the statement.
   await expect(page.locator('.column--right')).toHaveCount(1);
   await solveTask(page);
@@ -288,18 +289,18 @@ test('a teacher with work of their own can take the chosen exercise through the 
   // Stepping back from the question keeps both the teacher's work and the finished lesson,
   // so the exercise they chose is not lost with the answer they did not give.
   await click(page, 'Взять эту задачу в работу');
-  await page.getByRole('dialog', { name: 'Открыть другую сцену?' }).getByRole('button', { name: 'Оставить текущую работу', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Открыть другую задачу?' }).getByRole('button', { name: 'Оставить текущую работу', exact: true }).click();
   await expect(page.getByLabel('Название задачи')).toHaveValue('Урок до знакомства');
   await click(page, 'Справка'); await click(page, 'Продолжить знакомство');
   await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
   await click(page, 'Взять эту задачу в работу');
-  await page.getByRole('dialog', { name: 'Открыть другую сцену?' }).getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Открыть другую задачу?' }).getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
   await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
   // The replaced lesson waits where the platform's own dialog promised it would.
   await click(page, 'Библиотека');
   const library = page.getByRole('dialog', { name: 'Библиотека' });
-  await library.getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+  await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
   await library.getByRole('tab', { name: /Восстановление/ }).click();
   await expect(library.locator('.scenes-section')).toContainText('Урок до знакомства');
 });
@@ -469,8 +470,8 @@ test('a delayed named save acknowledges only ordinary work while its detached re
     } });
   });
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  const save = page.getByRole('dialog', { name: 'Сохранить сцену', exact: true });
-  await save.getByRole('textbox', { name: 'Название сцены' }).fill('Named lesson acknowledged later');
+  const save = page.getByRole('dialog', { name: 'Сохранить задачу', exact: true });
+  await save.getByRole('textbox', { name: 'Название задачи' }).fill('Named lesson acknowledged later');
   await save.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { releaseSave?: () => void }).releaseSave))).toBe(true);
   await save.getByRole('button', { name: 'Закрыть', exact: true }).click();
@@ -502,7 +503,7 @@ test('completion reference routes keep the finished example ready for ordinary w
   for (const [link, topic] of [
     ['Как задать свою задачу →', 'Задать и решить задачу'],
     ['Что ещё строится на фигуре →', 'Построить и изменить'],
-    ['Как сохранить и показать →', 'Сохранить и показать'],
+    ['Как сохранить и разобрать →', 'Сохранить и разобрать'],
   ]) {
     await guide(page).getByRole('button', { name: link, exact: true }).click();
     const help = page.getByRole('dialog', { name: 'Как работать с площадкой' });
@@ -512,5 +513,5 @@ test('completion reference routes keep the finished example ready for ordinary w
   }
   await click(page, 'Продолжить работу с этой задачей');
   await expect(page.locator('.practice-target,.practice-unavailable')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Задача и решение', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Задача', exact: true })).toBeEnabled();
 });

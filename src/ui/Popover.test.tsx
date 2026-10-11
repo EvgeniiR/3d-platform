@@ -21,13 +21,14 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
 });
 const trigger = () => host.querySelector<HTMLButtonElement>('.popover__button')!;
 const menu = () => host.querySelector<HTMLElement>('.popover__panel');
 const active = () => document.activeElement;
-async function render(children: ReactNode = <><button>First</button><button>Last</button></>, closeRequested = false) {
-  await act(async () => root.render(<div className="app"><div className="workspace"><button>Before</button><Popover label="Settings" closeRequested={closeRequested}>{children}</Popover><button id="after">After</button></div></div>));
+async function render(children: ReactNode = <><button>First</button><button>Last</button></>, closeRequested = false, placement?: 'above' | 'below') {
+  await act(async () => root.render(<div className="app"><div className="workspace"><button>Before</button><Popover label="Settings" closeRequested={closeRequested} placement={placement} practiceTarget="settings-opener">{children}</Popover><button id="after">After</button></div></div>));
 }
 async function open(detail = 0) {
   trigger().focus();
@@ -149,5 +150,39 @@ describe('Popover keyboard route', () => {
     expect(menu()).toBeNull(); expect(active()?.id).toBe('after');
     await open(); await render(undefined, true);
     expect(menu()).toBeNull(); expect(active()).toBe(trigger());
+  });
+});
+
+describe('Popover placement', () => {
+  /** Lays the opener out in a 1000×700 workspace that starts 100 px down, 300 px above the opener or below it. */
+  function layout(anchorTop: number) {
+    const rect = (left: number, top: number, width: number, height: number) =>
+      new DOMRect(left, top, width, height);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('workspace')) return rect(0, 100, 1000, 600);
+      if (this.classList.contains('popover')) return rect(800, anchorTop, 100, 40);
+      if (this.classList.contains('popover__panel')) return rect(0, 0, 360, 200);
+      return rect(0, 0, 0, 0);
+    });
+    vi.stubGlobal('innerHeight', 800);
+  }
+
+  it('opens below the opener, using the room down to the bottom of the window', async () => {
+    layout(110);
+    await render(undefined, false, 'below'); await open();
+    // The anchor ends at 150: the panel starts 8 px under it and may grow to the window bottom (800) less 8 px.
+    expect(menu()!.style.top).toBe('158px');
+    expect(menu()!.style.maxHeight).toBe(`${800 - 8 - 150 - 8}px`);
+  });
+
+  it('opens above the opener by default, as before', async () => {
+    layout(500);
+    await render(); await open();
+    expect(menu()!.style.top).toBe(`${500 - 200 - 8}px`);
+  });
+
+  it('marks its opener for the guided lesson', async () => {
+    await render();
+    expect(trigger().dataset.practiceTarget).toBe('settings-opener');
   });
 });

@@ -239,14 +239,20 @@ describe('the accent of a statement token', () => {
     expect(accentOfField(solved, 'l1')).toBeUndefined();
   });
 
-  it('is its own object once a step is open', () => {
-    const shown = reducer(reducer(cubeState(), { type: 'solve' }), { type: 'reveal-next', stepIds: ['coords'] });
+  it('is its own object once a step is open in the walkthrough, and none outside it', () => {
+    const shown = reducer(reducer(reducer(cubeState(), { type: 'solve' }), { type: 'enter-walkthrough', solve: true }), { type: 'reveal-next', stepIds: ['coords'] });
+    expect(shown.walkthrough).not.toBeNull();
     expect(accentOfField(shown, 'l1')).toBe('a');
     expect(accentOfField(shown, 'l2')).toBe('b');
+    // The solution is visible only in the walkthrough (D-099): leaving it takes the accents away.
+    const left = reducer(shown, { type: 'exit-walkthrough' });
+    expect(left.revealed).toBe(shown.revealed);
+    expect(accentOfField(left, 'l1')).toBeUndefined();
+    expect(accentOfField(left, 'l2')).toBeUndefined();
   });
 
   it('leaves together with the solution it belonged to', () => {
-    const shown = reducer(reducer(cubeState(), { type: 'solve' }), { type: 'reveal-next', stepIds: ['coords'] });
+    const shown = reducer(reducer(reducer(cubeState(), { type: 'solve' }), { type: 'enter-walkthrough', solve: true }), { type: 'reveal-next', stepIds: ['coords'] });
     const points = shown.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
     // Every way back out of a shown solution: choosing another object for a field,
     // changing the kind of the question, and taking the last step back.

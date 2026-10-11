@@ -37,7 +37,7 @@ export type Cue =
 /**
  * How long a step's explanation may be.
  *
- * The explanation column is about 309 px wide on a phone, and in presentation mode the
+ * The explanation column is about 309 px wide on a phone, and in the walkthrough the
  * step counter is the class's only navigation: a note is one sentence read under a screen
  * of formulas, not a paragraph scrolled past mid-lesson. The corpus median is about 130
  * characters and the densest single construction the school methods explain needs a

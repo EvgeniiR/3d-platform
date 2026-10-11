@@ -70,29 +70,50 @@ async function renderFaceInspector(state: AppState): Promise<HTMLElement> {
 }
 
 describe('a face inspector', () => {
-  it('keeps what an action does behind one "?" in its header and opens it by a press', async () => {
+  it('keeps the sentence about the object behind the "?" of its header, and what an action does behind the "?" of its group', async () => {
     const inspector = await renderFaceInspector(createInitialState());
     const note = 'Выбранная грань подсвечена на всех видимых чертежах.';
     const action = 'Повернуть фигуру, как её рисуют в учебнике';
     expect(inspector.textContent).not.toContain(note);
     expect(inspector.textContent).not.toContain(action);
 
-    // One toggle for the whole inspector, in its header, named after the object.
-    const toggles = inspector.querySelectorAll<HTMLButtonElement>('.explain-toggle');
-    expect(toggles).toHaveLength(1);
-    const toggle = toggles[0];
-    expect(toggle.closest('.context-panel__head')).not.toBeNull();
-    expect(toggle.getAttribute('aria-label')).toMatch(/^Пояснение: Грань /);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-
-    await act(async () => toggle.click());
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // The header's own "?", named after the object, holds only the sentence about the object.
+    const header = inspector.querySelector<HTMLButtonElement>('.context-panel__head .explain-toggle');
+    expect(header).not.toBeNull();
+    expect(header!.getAttribute('aria-label')).toMatch(/^Пояснение: Грань /);
+    expect(header!.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => header!.click());
+    expect(header!.getAttribute('aria-expanded')).toBe('true');
     expect(inspector.textContent).toContain(note);
-    expect(inspector.textContent).toContain(action);
-
-    await act(async () => toggle.click());
-    expect(inspector.textContent).not.toContain(note);
     expect(inspector.textContent).not.toContain(action);
+    await act(async () => header!.click());
+    expect(inspector.textContent).not.toContain(note);
+
+    // Each section of the actions has its own: «Показать» lists «<label> — <what it does>».
+    const show = inspector.querySelector<HTMLElement>('[data-action-group="view"]');
+    expect(show, 'the face has a «Показать» section').not.toBeNull();
+    expect(show!.querySelector('.action-group__title')?.textContent).toBe('Показать');
+    const toggle = show!.querySelector<HTMLButtonElement>('.explain-toggle');
+    expect(toggle).not.toBeNull();
+    expect(toggle!.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => toggle!.click());
+    expect(toggle!.getAttribute('aria-expanded')).toBe('true');
+    const line = [...show!.querySelectorAll('li')].find((item) => item.textContent?.includes(action));
+    expect(line?.textContent).toContain('Сделать эту грань передней —');
+    await act(async () => toggle!.click());
+    expect(inspector.textContent).not.toContain(action);
+  });
+
+  it('draws the sections in order, with appearance behind its disclosure and removals last', async () => {
+    const inspector = await renderFaceInspector(createInitialState());
+    const order = [...inspector.querySelectorAll('[data-action-group]')].map((node) => node.getAttribute('data-action-group'));
+    expect(order.slice(0, 2)).toEqual(['construct', 'view']);
+    const disclosure = inspector.querySelector<HTMLButtonElement>('.appearance-disclosure > button');
+    expect(disclosure?.textContent).toBe('Оформление и видимость');
+    expect(disclosure!.getAttribute('aria-expanded')).toBe('false');
+    expect(inspector.querySelector('.segment-colors'), 'the palette is folded away').toBeNull();
+    await act(async () => disclosure!.click());
+    expect(inspector.querySelector('.segment-colors')).not.toBeNull();
   });
 
   it('draws the actions as one quiet list: ghost rows, no outlined button per action', async () => {

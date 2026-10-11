@@ -1,5 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { displayName } from '../src/math/format';
+import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
+import type { SolutionMethod } from '../src/solve/types';
+import { LIBRARY } from '../src/tasks/library';
 
 /**
  * Shared page-handling devices. The main thing here is clicks on the scene:
@@ -61,18 +64,41 @@ export function sceneSwitch(page: Page, label: string): Locator {
   return page.locator('label.switch').filter({ hasText: label });
 }
 
-/**
- * The 3D drawing's display toggle lies in the list under the «Оформление» button
- * in the hint row — there is no permanent strip under the scene any more.
- */
-export async function displaySwitch(page: Page, label: string): Promise<Locator> {
-  const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
+/** The «Вид» button in the drawing's header: the one place the view, look and labels are set. */
+export function viewMenuButton(page: Page): Locator {
+  return page.locator('.center-tabs [data-practice-target="view-menu"]');
+}
+
+/** Opens the «Вид» list (idempotent) and returns it. It hangs below the header over the drawing. */
+export async function openViewMenu(page: Page): Promise<Locator> {
+  const button = viewMenuButton(page);
   if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-  return page.locator('.popover__panel').locator('label.switch').filter({ hasText: label });
+  const panel = page.locator('.popover__panel');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Opens «Другие настройки» inside the «Вид» list when it is folded. */
+export async function openMoreViewSettings(page: Page): Promise<void> {
+  const panel = await openViewMenu(page);
+  const more = panel.getByRole('button', { name: /Другие настройки/ });
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
 }
 
 /**
- * Turn the parallel projection of the 3D scene on or off through «Оформление».
+ * A toggle of the 3D drawing's display lies in the «Вид» list; the rarely changed ones
+ * (projection, dashes, fill, axes, grid, two-tap steps) behind «Другие настройки», which this
+ * opens when the toggle is not on show.
+ */
+export async function displaySwitch(page: Page, label: string): Promise<Locator> {
+  const panel = await openViewMenu(page);
+  const toggle = panel.locator('label.switch').filter({ hasText: label });
+  if (!(await toggle.isVisible())) await openMoreViewSettings(page);
+  return toggle;
+}
+
+/**
+ * Turn the parallel projection of the 3D scene on or off through «Вид».
  * Clicks only when the state differs, so it can be called to mean «be in this mode».
  */
 export async function setParallelProjection(page: Page, on: boolean): Promise<void> {
@@ -83,10 +109,9 @@ export async function setParallelProjection(page: Page, on: boolean): Promise<vo
   await nextFrames(page, 3);
 }
 
-/** Close the display list: while it is open it covers the corner of the drawing. */
+/** Close the view list: while it is open it covers a part of the drawing. */
 export async function closeDisplayMenu(page: Page): Promise<void> {
-  const button = page.locator('.center-status').getByRole('button', { name: 'Оформление' });
-  if ((await button.getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Escape');
+  if ((await viewMenuButton(page).getAttribute('aria-expanded')) === 'true') await page.keyboard.press('Escape');
 }
 
 /**
@@ -302,13 +327,18 @@ export async function faceSpot(page: Page): Promise<[number, number]> {
 /** Ensure the construction drawer is open on compact workspaces. */
 async function openFigurePanel(page: Page): Promise<void> {
   const panelTab = page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true });
-  if (!(await panelTab.isVisible())) return;
+  if (!(await panelTab.isVisible())) {
+    // A wide shell has no tab row; a folded column (the walkthrough folds it) opens from its stub.
+    const stub = page.locator('.column-stub--left');
+    if (await stub.isVisible()) await stub.click();
+    return;
+  }
   if ((await panelTab.getAttribute('aria-expanded')) !== 'true') await panelTab.click();
   await expect(panelTab).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** Where the column routes lead: overview, figure editor, object catalogue, adding. */
-type FigureRoute = 'overview' | 'editor' | 'catalog' | 'add';
+/** Where the column routes lead: overview (with the object list), figure editor, adding. */
+type FigureRoute = 'overview' | 'editor' | 'add';
 
 /**
  * Put the column on the needed route.
@@ -322,7 +352,6 @@ export async function openFigureRoute(page: Page, route: FigureRoute): Promise<v
   const marker = column.locator('[data-figure-route]').first();
   const openers: Record<Exclude<FigureRoute, 'overview'>, string> = {
     editor: 'Изменить',
-    catalog: 'Все объекты',
     add: '+ Добавить',
   };
 
@@ -364,9 +393,15 @@ export async function openFigureEditor(page: Page): Promise<void> {
   await expect(page.getByLabel('Заготовка фигуры')).toBeVisible();
 }
 
-/** The scene's object catalogue: their definitions and errors are visible in it. */
+/**
+ * The scene's object list: the overview lists the built objects, with their definitions and
+ * errors, and the figure's own vertices, edges and faces are under «Элементы фигуры», which
+ * this opens (the figure's groups inside it are folded until their own toggle is pressed).
+ */
 export async function openObjectCatalog(page: Page): Promise<void> {
-  await openFigureRoute(page, 'catalog');
+  await openFigureRoute(page, 'overview');
+  const elements = page.locator('.column--left').getByRole('button', { name: 'Элементы фигуры', exact: true });
+  if (await elements.count() > 0 && (await elements.getAttribute('aria-expanded')) !== 'true') await elements.click();
 }
 
 /** The new point form. */
@@ -913,7 +948,7 @@ export async function copyShareLink(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Создать ссылку' }).click();
   await page.getByRole('button', { name: 'Копировать' }).click();
   const url = await page.evaluate(() => navigator.clipboard.readText());
-  await page.getByRole('dialog', { name: 'Поделиться сценой' }).getByRole('button', { name: 'Готово' }).click();
+  await page.getByRole('dialog', { name: 'Поделиться задачей' }).getByRole('button', { name: 'Готово' }).click();
   return url;
 }
 
@@ -933,34 +968,63 @@ export async function openTaskFields(page: Page): Promise<void> {
   if (await open.count() > 0) await open.first().click();
 }
 
-/** Chooses a standard camera view through whichever responsive control is visible. */
+/** Chooses a standard camera view (or «вписать») in the «Вид» list and closes the list again. */
 export async function chooseCameraView(page: Page, name: string): Promise<void> {
-  const compact = page.getByRole('combobox', { name: 'Вид камеры' });
-  if (await compact.isVisible()) {
-    await compact.selectOption({ label: name });
-    return;
-  }
-  await page.getByRole('button', { name, exact: true }).click();
+  const panel = await openViewMenu(page);
+  await panel.getByRole('button', { name, exact: true }).click();
+  await closeDisplayMenu(page);
+}
+
+/** The one line «Метод решения: … [Сменить ▾]» of the task panel and its opener. */
+export function methodLine(page: Page): Locator {
+  return page.locator('.method-line');
 }
 
 /**
- * The method list of the task panel. A solved or presented task shows the choice as one line,
- * «Метод · … [Сменить ▾]», and the list stands behind that button; the list that is already
- * open (a task being prepared) is used as it is.
+ * The method list of the task panel: one radio per method, behind «Сменить ▾» of the line
+ * «Метод решения: …». Opens it when it is folded and returns the radio group.
  */
 export async function openMethodChoice(page: Page): Promise<Locator> {
-  const select = page.getByLabel('Метод решения', { exact: true });
+  const group = page.getByRole('group', { name: 'Метод решения', exact: true });
   const change = page.getByRole('button', { name: /^Сменить/ });
-  // Either is on the screen; a panel that has just switched between the two forms settles on one.
-  await expect(select.or(change).first()).toBeVisible();
-  if (!(await select.isVisible())) await change.click({ timeout: 3000 }).catch(() => undefined);
-  await expect(select).toBeVisible();
-  return select;
+  await expect(change.or(group).first()).toBeVisible();
+  if (!(await group.isVisible())) await change.click();
+  await expect(group).toBeVisible();
+  return group;
 }
 
-/** Chooses a solution method through the list, opening the one-line choice first if it is folded. */
-export async function chooseMethod(page: Page, value: string): Promise<void> {
-  await (await openMethodChoice(page)).selectOption(value);
+/** Folds the method list again, when it is open. */
+export async function closeMethodChoice(page: Page): Promise<void> {
+  const change = page.getByRole('button', { name: /^Сменить/ });
+  if ((await change.getAttribute('aria-expanded')) === 'true') await change.click();
+}
+
+/** The radio of a method by its code (`coordinate`, `synthetic`, `traces`, `volume`). */
+export function methodRadio(group: Locator, code: string): Locator {
+  return group.locator(`input[type="radio"][value="${code}"]`);
+}
+
+/** Chooses a solution method in the list; choosing folds the list, and choosing the one already chosen just folds it. */
+export async function chooseMethod(page: Page, code: string): Promise<void> {
+  const radio = methodRadio(await openMethodChoice(page), code);
+  if (await radio.isChecked()) await closeMethodChoice(page);
+  else await radio.click(); // not check(): choosing folds the list, so the radio is gone before check() could verify it
+  await expect(page.getByRole('button', { name: /^Сменить/ })).toHaveAttribute('aria-expanded', 'false');
+}
+
+/** Which method the line names: opens the list, reads the checked radio, folds it. */
+export async function expectMethod(page: Page, code: string): Promise<void> {
+  const group = await openMethodChoice(page);
+  await expect(methodRadio(group, code)).toBeChecked();
+  await closeMethodChoice(page);
+}
+
+/** Whether a method can answer the task: its radio is enabled or disabled (and says why). */
+export async function expectMethodAvailable(page: Page, code: string, available: boolean): Promise<void> {
+  const group = await openMethodChoice(page);
+  const radio = methodRadio(group, code);
+  if (available) await expect(radio).toBeEnabled(); else await expect(radio).toBeDisabled();
+  await closeMethodChoice(page);
 }
 
 /** Opens the task book on a task by its title and shows its preview; returns the library dialog and the preview. */
@@ -979,7 +1043,183 @@ export async function openTaskbookPreview(page: Page, title: string) {
 export async function openTaskbookTask(page: Page, title: string): Promise<void> {
   const { dialog, preview } = await openTaskbookPreview(page, title);
   await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
-  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
+  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
+  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+}
+
+/**
+ * The top bar's “More” disclosure: opens it when it is closed and returns its panel. The same
+ * control serves every width, so a spec does not branch on the viewport to reach a command.
+ */
+export async function openMore(page: Page): Promise<Locator> {
+  const trigger = page.locator('.topbar').getByRole('button', { name: /^(Ещё|More)$/ });
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+  const panel = page.locator('.topbar__panel');
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Presses a command of the “More” panel by its exact label (opening the panel first). */
+export async function moreItem(page: Page, name: string | RegExp): Promise<void> {
+  const panel = await openMore(page);
+  await panel.getByRole('button', { name, exact: typeof name === 'string' }).click();
+}
+
+/** The interface-language select, which lives in “More → Settings of this device”. */
+export async function languageSelect(page: Page): Promise<Locator> {
+  await openMore(page);
+  return page.getByLabel(/^(Language|Язык)$/);
+}
+
+/** Closes the “More” disclosure when it is open. */
+export async function closeMore(page: Page): Promise<void> {
+  const trigger = page.locator('.topbar').getByRole('button', { name: /^(Ещё|More)$/ });
+  if ((await trigger.getAttribute('aria-expanded')) === 'true') await trigger.click();
+}
+
+/** The account row of “More”, opening the panel first. Pressing it opens the account window. */
+export async function accountRow(page: Page): Promise<Locator> {
+  const panel = await openMore(page);
+  return panel.getByRole('button', { name: /^Аккаунт и облако/ });
+}
+
+/**
+ * Waits until the account row reports the sign-in state. The panel stays folded: the state is
+ * read from the row's own marker, so this also works behind an open dialog.
+ */
+export async function expectAuth(page: Page, status: 'signed-in' | 'signed-out'): Promise<void> {
+  await expect(page.locator('.topbar__item-meta[data-auth]')).toHaveAttribute('data-auth', status);
+}
+
+/**
+ * Opens «Оформление и видимость» in an object's inspector (idempotent): hiding the object, its
+ * thickness, the continuation and the arrow of a line, and the palette stand behind it.
+ */
+export async function openAppearance(inspector: Locator): Promise<void> {
+  const toggle = inspector.getByRole('button', { name: 'Оформление и видимость', exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** Opens a prepared state as a file: the way to a state the screen itself would not let one reach. */
+export async function openDocumentState(page: Page, state: AppState): Promise<void> {
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  const chooser = page.waitForEvent('filechooser');
+  await modal.getByRole('button', { name: 'Открыть файл', exact: true }).click();
+  await (await chooser).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
+  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
+  // The file is read asynchronously, so the question may arrive after the chooser returned: an
+  // instant `isVisible` check misses it and leaves the backdrop over the page. The question is
+  // asked only over unsaved work, hence it may also never come.
+  await replace.waitFor({ state: 'visible', timeout: 5_000 }).then(
+    () => replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click(),
+    () => undefined,
+  );
+  await expect(modal).toBeHidden();
+  await page.waitForSelector('.viewport canvas');
+}
+
+/**
+ * A library task opened with a saved method the list refuses to offer for it: the radio of a
+ * method that cannot answer the task is disabled, so such a lesson only arrives from a file or an
+ * earlier edit (the refusal and its recovery are what is checked then).
+ */
+export async function openLibraryTaskWithMethod(page: Page, title: string, method: SolutionMethod): Promise<void> {
+  const task = LIBRARY.find((candidate) => candidate.title === title);
+  if (!task) throw new Error(`No library task titled «${title}»`);
+  let state = reducer(createInitialState(), { type: 'load-library-task', task });
+  state = reducer(state, { type: 'set-solution-method', method });
+  await openDocumentState(page, state);
+}
+
+/** The solution walkthrough's card (D-099): the statement and the steps beside the drawing. */
+export function walkthroughCard(page: Page): Locator {
+  return page.getByTestId('walkthrough');
+}
+
+/** «Разбор решения» in the problem column: the one press that opens the walkthrough. */
+export function walkthroughEntry(page: Page): Locator {
+  return page.getByRole('button', { name: 'Разбор решения', exact: true });
+}
+
+/**
+ * Presses «Разбор решения» and waits for the card; the answer and the steps stay hidden.
+ * `tap` is for the interactive board, where the press is a finger and not a mouse click.
+ */
+export async function openWalkthrough(page: Page, options: { tap?: boolean } = {}): Promise<Locator> {
+  const entry = walkthroughEntry(page);
+  if (options.tap) await entry.tap();
+  else await entry.click();
+  const card = walkthroughCard(page);
+  await expect(card).toBeVisible();
+  await nextFrames(page, 3);
+  return card;
+}
+
+/** «Показать все шаги» of the card: every step becomes a row of the list. */
+export async function showAllSteps(page: Page): Promise<void> {
+  await walkthroughCard(page).getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+}
+
+/** «Показать ответ» of the card. */
+export async function showAnswer(page: Page): Promise<void> {
+  await walkthroughCard(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();
+}
+
+/**
+ * Puts the nth revealed step (from 1) in focus: its row is pressed and its formulas, note and
+ * views are written out under it. The steps before and after stay compact rows.
+ */
+export async function focusStep(page: Page, number: number): Promise<Locator> {
+  const rows = walkthroughCard(page).locator('.steps > li');
+  await rows.nth(number - 1).locator('button.step').click();
+  const row = rows.nth(number - 1);
+  await expect(row.locator('button.step')).toHaveAttribute('aria-current', 'step');
+  return row;
+}
+
+/** Everything the opened steps write out, read by putting each of them in focus in turn. */
+export async function stepsText(page: Page): Promise<string> {
+  const texts: string[] = [];
+  await forEachStep(page, async (row) => { texts.push((await row.textContent()) ?? ''); });
+  return texts.join('\n');
+}
+
+/** The rows of the card's list of steps, or those whose title matches. */
+export function stepRows(page: Page, title?: string | RegExp): Locator {
+  const rows = walkthroughCard(page).locator('.steps > li');
+  return title === undefined ? rows : rows.filter({ has: page.locator('.step__title').filter({ hasText: title }) });
+}
+
+/**
+ * Puts the first step with this title in focus and returns its row: the title, and under it the
+ * formulas, note and views, which only the focused step writes out.
+ */
+export async function openStep(page: Page, title: string | RegExp): Promise<Locator> {
+  const row = stepRows(page, title).first();
+  await row.locator('button.step').click();
+  await expect(row.locator('button.step')).toHaveAttribute('aria-current', 'step');
+  return row;
+}
+
+/** Puts every opened step in focus in turn, so a check can read the whole proof, one step written out at a time. */
+export async function forEachStep(page: Page, visit: (row: Locator, index: number) => Promise<void>): Promise<void> {
+  const count = await stepRows(page).count();
+  for (let index = 0; index < count; index += 1) {
+    const row = stepRows(page).nth(index);
+    await row.locator('button.step').click();
+    await expect(row.locator('button.step')).toHaveAttribute('aria-current', 'step');
+    await visit(row, index);
+  }
+}
+
+/** «Вернуться к задаче»: leaves the walkthrough for the problem column. */
+export async function exitWalkthrough(page: Page): Promise<void> {
+  // The card, or the remote of the folded walkthrough: both carry the way out.
+  const way = walkthroughCard(page).or(page.locator('.step-remote')).getByRole('button', { name: 'Вернуться к задаче', exact: true });
+  await way.click();
+  await expect(walkthroughCard(page)).toHaveCount(0);
+  await expect(page.locator('.step-remote')).toHaveCount(0);
 }

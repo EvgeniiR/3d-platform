@@ -140,10 +140,10 @@ export class MemoryCatalogBackend implements CatalogBackend {
     if (!title || [...title].length > CATALOG_TITLE_MAX_LENGTH || [...description].length > CATALOG_DESCRIPTION_MAX_LENGTH
       || /[\p{Cc}\p{Cf}]/u.test(title) || invalidMultiline.test(description)) throw invalidPublication();
     const parsed = parseDocument(input.payload);
-    if (!parsed.ok) throw new CatalogError(tr("Содержимое сцены не читается этой версией площадки."), 400, 'invalid-document');
+    if (!parsed.ok) throw new CatalogError(tr("Содержимое задачи не читается этой версией площадки."), 400, 'invalid-document');
     const published = publicationPayload(parsed.document);
     if (utf8ByteSize(JSON.stringify(published)) > CLOUD_PAYLOAD_MAX_BYTES) {
-      throw new CatalogError(tr("Сцена слишком большая для публикации. Сохраните её в файл."), 413, 'payload-too-large');
+      throw new CatalogError(tr("Задача слишком большая для публикации. Сохраните её в файл."), 413, 'payload-too-large');
     }
     this.requireName(owner);
     const existing = this.state.publications[input.publicationId];
@@ -174,7 +174,7 @@ export class MemoryCatalogBackend implements CatalogBackend {
     return this.detail(stored);
   }
   async recordView(id: string, token: string): Promise<CatalogViewResult> {
-    if (!isPublicationId(id) || !isPublicationId(token)) throw new CatalogError(tr("Не удалось подтвердить просмотр сцены."), 400, 'invalid-publication');
+    if (!isPublicationId(id) || !isPublicationId(token)) throw new CatalogError(tr("Не удалось подтвердить просмотр задачи."), 400, 'invalid-publication');
     const stored = this.stored(id);
     const key = `${id}:${this.now().toISOString().slice(0, 10)}:${token}`;
     const accepted = this.uid !== stored.owner && !this.state.views[key];

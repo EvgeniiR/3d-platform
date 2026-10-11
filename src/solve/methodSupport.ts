@@ -76,13 +76,41 @@ const OFFERED: readonly { method: SolutionMethod; name: string }[] = [
 ];
 
 /**
+ * The methods that really answer the task in hand, while a refusal is being worded.
+ *
+ * `KIND_METHODS` says what a kind can be answered by in principle, but a refusal that sends the
+ * teacher to «метод следов» is no help when the same list, one line above, says the trace method
+ * cannot answer these data. The list of methods (`getMethodOptions`) learns which ones answer
+ * first and words the refusals of the others inside this scope, so a refusal recommends only
+ * what is available. Outside a scope every method the kind has is named, as it always was.
+ */
+let offeredNow: ReadonlySet<SolutionMethod> | null = null;
+
+/** Whether the refusal being worded names only the methods that answer (`withOfferedMethods`). */
+export function offersOnlyAnswering(): boolean {
+  return offeredNow !== null;
+}
+
+export function withOfferedMethods<T>(offered: readonly SolutionMethod[], run: () => T): T {
+  const before = offeredNow;
+  offeredNow = new Set(offered);
+  try {
+    return run();
+  } finally {
+    offeredNow = before;
+  }
+}
+
+/**
  * The “Choose …” tail of a refusal of `refused`: the other arguments this kind has.
  * The volume argument is never suggested — it answers two kinds of distance and is offered
  * there by their own refusals.
  */
 export function otherMethodsSentence(kind: TaskKind, refused: SolutionMethod): string {
-  const names = OFFERED.filter(({ method }) => method !== refused && KIND_METHODS[kind].includes(method)).map(({ name }) => name);
-  if (names.length === 0) return tr("Выберите другой метод из списка.");
+  const names = OFFERED
+    .filter(({ method }) => method !== refused && KIND_METHODS[kind].includes(method) && (offeredNow === null || offeredNow.has(method)))
+    .map(({ name }) => name);
+  if (names.length === 0) return offeredNow === null ? tr("Выберите другой метод из списка.") : tr("Другой метод для этих данных недоступен.");
   const last = names[names.length - 1];
   const head = names.slice(0, -1);
   if (head.length === 0) return last === tr("метод следов") ? tr("Выберите метод следов.") : tr("Выберите {{0}} метод.", [last]);

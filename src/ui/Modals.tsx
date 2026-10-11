@@ -172,7 +172,7 @@ export function ConfirmModal({
 export type ReplaceDocumentKind = 'scene' | 'share' | 'new-task';
 
 const REPLACE_DOCUMENT_COPY: Record<ReplaceDocumentKind, { title: string; confirm: string; keep: string }> = {
-  scene: { title: tr("Открыть другую сцену?"), confirm: tr("Открыть сцену"), keep: tr("Оставить текущую работу") },
+  scene: { title: tr("Открыть другую задачу?"), confirm: tr("Открыть задачу"), keep: tr("Оставить текущую работу") },
   share: { title: tr("Открыть задачу из ссылки?"), confirm: tr("Открыть"), keep: tr("Оставить текущую") },
   'new-task': { title: tr("Начать новую задачу?"), confirm: tr("Начать новую задачу"), keep: tr("Оставить текущую работу") },
 };
@@ -206,7 +206,7 @@ export function ReplaceDocumentModal({
           undoable. It is true for all three cases: each of them first brings the current work
           to a draft and to “Recent replacements” (`replaceDocument` in `App.tsx`) and only then
           puts another document on the screen. */}
-      <p className="hint">{tr("Она останется в разделе «Библиотека → Сохранённые сцены → Восстановление», поэтому её можно вернуть даже после перезагрузки.")}</p>
+      <p className="hint">{tr("Она останется в разделе «Библиотека → Сохранённые задачи → Восстановление», поэтому её можно вернуть даже после перезагрузки.")}</p>
       <div className="confirm__actions">
         <Button variant="primary" onClick={() => { onConfirm(); if (!fromShare) onClose(); }}>{copy.confirm}</Button>
         <Button variant="ghost" onClick={onClose}>{copy.keep}</Button>
@@ -266,12 +266,12 @@ export function DeleteSceneModal({
   onClose: () => void;
 }): ReactNode {
   return (
-    <Modal title={unreadable ? tr("Удалить черновик?") : tr("Удалить сцену?")} onClose={onClose}>
+    <Modal title={unreadable ? tr("Удалить черновик?") : tr("Удалить задачу?")} onClose={onClose}>
       <p>{unreadable
         ? tr("«{{0}}» будет удалён без возможности восстановления. Если файл ещё не выгружен, содержимое пропадёт совсем.", [title])
-        : tr("Сцена «{{0}}» будет удалена без возможности восстановления.", [title])}</p>
+        : tr("Задача «{{0}}» будет удалена без возможности восстановления.", [title])}</p>
       <div className="confirm__actions">
-        <Button variant="danger" onClick={() => { onConfirm(); onClose(); }}>{unreadable ? tr("Удалить черновик") : tr("Удалить сцену")}</Button>
+        <Button variant="danger" onClick={() => { onConfirm(); onClose(); }}>{unreadable ? tr("Удалить черновик") : tr("Удалить задачу")}</Button>
         <Button variant="ghost" onClick={onClose}>{tr("Отмена")}</Button>
       </div>
     </Modal>
@@ -337,10 +337,10 @@ export function SaveSceneModal({
   };
 
   return (
-    <Modal title={copy ? tr("Сохранить копию") : tr("Сохранить сцену")} onClose={onClose}>
-      <p className="modal__lead">{tr("Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти сцену в разделе «Сохранённые сцены». В дальнейшем кнопка «Сохранить» обновит эту сцену.")}</p>
+    <Modal title={copy ? tr("Сохранить копию") : tr("Сохранить задачу")} onClose={onClose}>
+      <p className="modal__lead">{tr("Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти задачу в разделе «Сохранённые задачи». В дальнейшем кнопка «Сохранить» обновит эту задачу.")}</p>
       <label className="save-scene__field">
-        <span>{tr("Название сцены")}</span>
+        <span>{tr("Название задачи")}</span>
         <input
           className="text-input"
           value={title}
@@ -357,9 +357,9 @@ export function SaveSceneModal({
         />
       </label>
       <div id="save-scene-message" aria-live="polite">
-        {!cleaned ? <p className="field-error">{tr("Введите название сцены.")}</p> : null}
+        {!cleaned ? <p className="field-error">{tr("Введите название задачи.")}</p> : null}
         {conflict ? (
-          <p className="save-scene__warning">{tr("Сцена «")}{conflict.title}{tr("» уже существует. Перезапись удалит её прежнее содержимое.")}</p>
+          <p className="save-scene__warning">{tr("Задача «")}{conflict.title}{tr("» уже существует. Перезапись удалит её прежнее содержимое.")}</p>
         ) : null}
         {error ? <p className="field-error">{error}</p> : null}
       </div>
@@ -369,7 +369,7 @@ export function SaveSceneModal({
           disabled={!cleaned || busy}
           onClick={() => void submit()}
         >
-          {busy ? tr("Сохраняем…") : conflict ? tr("Перезаписать сцену") : copy ? tr("Сохранить копию") : tr("Сохранить")}
+          {busy ? tr("Сохраняем…") : conflict ? tr("Перезаписать задачу") : copy ? tr("Сохранить копию") : tr("Сохранить")}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Отмена")}</Button>
       </div>
@@ -390,10 +390,10 @@ export function ExportModal({
   return (
     <Modal title={tr("Экспорт файлом")} onClose={onClose}>
       <div className="export-actions">
-        <Button onClick={() => choose(onCurrent)}>{tr("Текущая сцена")}</Button>
-        <Button onClick={() => choose(onAll)}>{tr("Все пользовательские сцены")}</Button>
+        <Button onClick={() => choose(onCurrent)}>{tr("Текущая задача")}</Button>
+        <Button onClick={() => choose(onAll)}>{tr("Все пользовательские задачи")}</Button>
       </div>
-      <p className="hint">{tr("Чтобы отдать сцену ссылкой, есть отдельное действие «Поделиться».")}</p>
+      <p className="hint">{tr("Чтобы отдать задачу ссылкой, есть отдельное действие «Поделиться».")}</p>
     </Modal>
   );
 }
@@ -486,13 +486,13 @@ export function ShareModal({
   };
 
   return (
-    <Modal title={tr("Поделиться сценой")} onClose={onClose}>
-      <p className="modal__lead">{tr("Ссылка отдаёт ")}<b>{tr("копию")}</b>{tr(" сцены «")}{title}{tr("» на этот момент. Получатель работает со своей копией: ваши дальнейшие правки к нему не попадут, а его — к вам.")}</p>
+    <Modal title={tr("Поделиться задачей")} onClose={onClose}>
+      <p className="modal__lead">{tr("Ссылка отдаёт ")}<b>{tr("копию")}</b>{tr(" задачи «")}{title}{tr("» на этот момент. Получатель работает со своей копией: ваши дальнейшие правки к нему не попадут, а его — к вам.")}</p>
 
       {link ? (
         <>
           <label className="save-scene__field">
-            <span>{link.kind === 'id' ? tr("Ссылка на сохранённую сцену") : tr("Ссылка со сценой внутри адреса")}</span>
+            <span>{link.kind === 'id' ? tr("Ссылка на сохранённую задачу") : tr("Ссылка со задачей внутри адреса")}</span>
             <input className="text-input" readOnly value={link.url} onFocus={(event) => event.currentTarget.select()} />
           </label>
           <div className="confirm__actions">

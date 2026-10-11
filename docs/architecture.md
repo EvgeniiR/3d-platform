@@ -193,7 +193,7 @@ vertex — on the sketch, dragging already performs “Select”) is not shown i
 all. While the pair is shown, an explicit “Sketch / Construction” toggle sits above the
 column (`state.sketchFocus`, `set-sketch-focus` in `store.ts`): it decides whose column and
 whose rail it is right now — under “Construction” the rail becomes the figure's rail (with
-“Move point”), and the column becomes `FigurePanel`'s catalogue and inspector. The switch is
+“Move point”), and the column becomes `FigurePanel`'s overview, object list and inspector. The switch is
 always explicit: a hidden automatic hookup keyed to click location would create exactly the
 unexpected active area the platform avoids. `sketchFocus` is workspace state like the active
 tool: it enters neither `PresentationState` nor the undo history, and it resets to
@@ -236,7 +236,7 @@ know about this loss through its own `figureReference` field and name it in the 
 confirmation dialog as vanished points or segments — the very “It's a different figure” dialog
 with which `FigureEditor` (`ui/FigurePanel.tsx`) already asks
 before changing the template, stating in one phrase everything that will go away with the
-change.
+change. “Everything” is the removal record described under “What a removal says”.
 
 A reference to a point, face, or body that the teacher built and deleted separately from
 the figure is not touched by this — the “The statement contains unavailable objects” warning still
@@ -246,6 +246,16 @@ replace or delete it, or switch the statement to “Plain text”). `rebuild` to
 nothing in the statement beyond the removed figure reference — silently editing the rest of
 the task text around the open editor would be a more surprising behavior than the warning
 left in view.
+
+A size the statement names (`{kind: 'parameter'}`, “edge 4”) is a claim about the figure, and
+it is true only while the figure follows its template: once a vertex has been moved off it
+(`figureFollowsTemplate`, `model/scene.ts`) the reference resolves as unavailable — “size
+changed by hand” — and the ordinary warning and repair apply, instead of the number staying
+beside a figure that disagrees with it. “Restore the template” brings the vertices back at the
+sizes the figure was built with and the reference resolves again. For the same reason the
+overview names the sizes of the built figure, never the text last typed into a field: a refused
+size stays in its field with the refusal in words, and the overview does not describe a figure
+that does not exist.
 
 **The model.** `Sketch` (`src/model/types.ts`) — `points`, `lines`, `blobs`, `labels`,
 `strokes`, `circles`, `angles`, `areas`, the `Scene.sketch` field. Point coordinates and
@@ -652,7 +662,7 @@ fields alongside
 — the platform's own idiom for "a few short words boxed together read as one group"
 (`.overlay-group`, `styles.css`), the same bordered box `ScenePanel`/`NetPanel` already use
 for their own overlay controls. They were first split across two different surfaces (the
-canvas and the shared “Appearance” popover), reasoned as "the angle lock is reached for
+canvas and the shared “View” list), reasoned as "the angle lock is reached for
 mid-construction, grid precision is a quiet background preference set once" — overturned
 by product judgement: two settings that both answer "where does a new point land" read as
 one mental model, and splitting them across two homes cost more than the difference in how
@@ -672,8 +682,8 @@ unconditionally, see step 6 above), so narrowing it to `points`/`draw` would hid
 that still visibly changes what happens in `label` mode — a control vanishing exactly where
 a teacher would look for it is its own defect, the same one the mode-gating already avoids
 in the other direction (not showing it in `select`/`blob`, where neither toggle
-changes anything). The shared “Appearance” popover no longer carries a “Sketch” group at
-all: the grid toggle was its only member, and moving it out of the popover left nothing
+changes anything). The shared “View” list no longer carries a “Sketch” group at
+all: the grid toggle was its only member, and moving it out of the list left nothing
 else there to gate on `centerView === 'sketch'`.
 
 Rejected: bundling both under one switch, the way `faceSnap` covers both an exact scene's
@@ -834,8 +844,7 @@ anything, and going to look at another corner of the sheet must not cost a teach
 drawing. Leaving “Pan” for any *other* tool cancels it, exactly like every other tool
 change. The status strip says the construction is waiting for as long as the hand is
 active, so nobody has to guess. An armed task field survives the same trip for the same
-reason. “Pan” also outlives presentation mode, where it is the only way to move the page
-at all: the rail there shows exactly the tools that create nothing — “Pan” and “Select”.
+reason.
 
 Postponed rather than built: a finer angle ladder than 45° (rejected — the request named
 "horizontal, vertical, and 45°," and a schematic's own oblique-projection convention already
@@ -1086,8 +1095,8 @@ teacher can try another preset without reopening the chooser.
 
 ## Temporary notes over the live scene
 
-“Annotations” in `ScenePanel` opens a temporary notes session in ordinary preparation and in
-presentation. It never changes presentation mode and never replaces the live scene with a
+“Annotations” in the drawing's header opens a temporary notes session in ordinary preparation and in
+the solution walkthrough. It never changes the walkthrough and never replaces the live scene with a
 captured image. Pencil, translucent marker, text, eraser, Undo, Redo and reversible Clear
 are available in the existing fixed-width tool rail. “Back to figure” ends editing while leaving
 completed notes visible; “Hide annotations” removes the passive overlay and “Show annotations”
@@ -1105,7 +1114,7 @@ finishes valid text editing; an invalid unfinished editor keeps ownership. Escap
 unfinished stroke or text edit, then ends note editing without erasing completed notes.
 
 The session is workspace state above the conditionally mounted `ScenePanel`: it survives
-leaving the figure tab, hiding the paired figure, representation and presentation changes,
+leaving the figure tab, hiding the paired figure, representation changes, entering and leaving the walkthrough,
 ordinary geometry edits and Save/Save as. Actual document replacement, including reopening
 the same saved document, starts a fresh session; reload naturally starts empty. Notes never
 enter `Scene`, `PresentationState`, document history, draft persistence, exports or shares.
@@ -1145,7 +1154,8 @@ in upright type via `\text`.
 ### Interface language
 
 Language belongs to the browser, never to a lesson or account. An explicit choice in the
-top-bar language selector (showing “Русский” and “English”) overrides automatic selection and is
+language selector (showing “Русский” and “English”) under “More” → “Settings of this device” in
+the top bar overrides automatic selection and is
 remembered in
 local and session storage; a `lang=ru|en` URL parameter supports account email links and
 browsers that block storage. Without a choice, all fifteen former Soviet republics
@@ -1874,6 +1884,22 @@ Deleting the section itself takes only the object: its vertices and sides stand 
 points, not on it, so nothing cascades — and the status line says they stayed, because silence
 there reads as “not everything was removed”.
 
+**What a removal says.** The question before a deletion or a replacement of the figure, the
+line under the drawing afterwards and the reducer itself all read one record, `Removal`
+(`src/app/removal.ts`): the objects of the scene before that the scene after no longer holds —
+points, segments, circles, polyhedra, sections, solids (`sceneRemoval`, `src/model/removal.ts`) — apart
+from the target the action named and from the figure's own vertices and solids when the figure
+is replaced, plus the task fields it emptied and the statement's reference to the figure. It
+is a difference of two states, not a list kept beside the reducer, so a new kind of dependant
+is covered the moment the reducer removes it. `objectActions` attaches the question to every
+removing entry in one place by running the entry's actions through the reducer and comparing
+(`withRemovalConfirmations`); `rebuildLoss` and `rebuild` share one plan (`planRebuild`);
+`describeRemovalOf` words it for both. A removal that asks promises “Undo” under the drawing, so
+every such action leaves an undoable notice: deletions, a replaced figure, a task set over
+prepared work and a sketch replaced by a scheme carry it themselves, and the two statement
+dialogs dispatch it after they confirm. `src/app/removal.test.ts` sweeps the library and
+every deletable object for the agreement of dialog, reducer and line.
+
 The catalogue lists sections beside circles and round solids, showing the reason when there is
 no polygon, and the construction overview counts them. The inspector shows what is cut and by
 which plane, the “Translation” row right under that definition — above everything that
@@ -2147,10 +2173,8 @@ drawn polygon and a later move marks it as a leftover (see «The letters a secti
 “Construct center” of a moved circular cut waits for the plane to come back: its share is a
 share of the round solid, and no point definition carries that.
 
-In presentation the read-only inspector (D-059) mounts this row and nothing else that edits,
-and the figure-dispatch boundary lets `set-section-shift` through (`allowedWhilePresenting`):
-moving an existing plane builds nothing and discloses nothing, and it is what the class is
-shown. Its edits are ordinary undoable document changes. The field is on the v18 list of
+The solution walkthrough (D-099) uses the ordinary inspector, so the row is the same there and
+in preparation, and moving a plane is an ordinary undoable document change. The field is on the v18 list of
 `MIGRATIONS` in `persist.ts`; a malformed share is an error, like `target` beside it, because
 nobody types it and a section drawn on another plane would change the mathematics silently
 (D-075).
@@ -2164,8 +2188,8 @@ one, the set of problem variants (see «Problem variants»; it lives in the less
 part of the task, so a publication leaves it out). A task field holds point ids (a body
 id in a target field); a plane field that accepts it (`SlotSpec.planeDefinitions`) may hold
 `{ refs, form }` instead — a plane given by parallelism (D-097) — while a plane through three
-points is always the list. Presentation preparation
-(`PresentationState`) contains the selected drawing, the side-by-side figure choice,
+points is always the list. The lesson's preparation
+(`PresentationState`, the persisted name of the prepared showing) contains the selected drawing, the side-by-side figure choice,
 projection base, scene switches, the selected-object measurement label in the scene,
 length labels on the flat drawings, the size the drawings are read at (`labelScale`,
 see «The size of the drawing»), how the 3D scene is drawn (`projection`, see «The camera
@@ -2179,15 +2203,20 @@ preparation: changing it increments the document revision, while geometric Undo 
 to restore the mathematical question. Opening a document restores the method but never
 its computed proof, answer visibility, or step progress. Version 16 and earlier documents
 migrate to `coordinate`; unknown method codes are rejected with a `solutionMethod` issue.
-Entering presentation prepares the current available explanation automatically when it has
-not yet been computed in this session. This uses the ordinary `solve` transition, which
-keeps the answer and steps hidden; no proof or solved flag is persisted. Selecting an
-available alternative inside presentation can prepare the same saved task there too.
+Pressing “Solution walkthrough” prepares the current available explanation when it has not
+yet been computed in this session: `App` computes it with the key and function the render
+uses, a refusal is dispatched as an ordinary `solve` and shown in the problem column, and an
+accepted solution enters the walkthrough. This uses the ordinary `solve` transition, which
+keeps the answer and steps hidden; no proof or solved flag is persisted. While the
+walkthrough is open and nothing is solved — the question changed, another method was chosen —
+the explanation is prepared again by an effect on `AppState.walkthrough`. `walkthrough` and
+`lessonCheckpoint` are workspace state like `revealed`: never in the document, the history,
+autosave, a share or an export (D-016), and every replaced document ends both.
 
 The boundary is drawn by the intent "continue the lesson," not by reducer convenience.
-Presentation preparation is saved, but is not treated as an edit: it bumps the revision —
+Preparation is saved, but is not treated as an edit: it bumps the revision —
 otherwise autosave would not notice it — but it does not lay down a history snapshot,
-does not invalidate the mathematical question (`PRESENTATION_ACTIONS`), and does not turn a
+does not invalidate the mathematical question (`PREPARATION_ACTIONS`), and does not turn a
 fresh board into work (`AppState.pristineRevision`, see «Scene link»). Method selection
 recomputes a prepared solution synchronously and deliberately clears the answer, revealed
 steps and active cue. Re-selecting the current method is a no-op. The camera — a flight to
@@ -2320,8 +2349,8 @@ which **reports the exact problem**: `parseDocument` returns every finding with 
 The task is checked as a whole — a duplicate id, a dangling reference in a definition, a
 foreign or overflowing task field, a degenerate face, an unfamiliar task kind, or an
 unparseable expression all reject the document. Previously this was silently discarded, and
-the file opened looking as if it were correct. Two exceptions are deliberate: presentation
-preparation is repaired field by field (a corrupted "grid" toggle is no reason to lose the
+the file opened looking as if it were correct. Two exceptions are deliberate: the saved
+preparation (`presentation`) is repaired field by field (a corrupted "grid" toggle is no reason to lose the
 task), and a statement reference to a vanished point remains a remark — that is a state the
 platform creates on its own, and such a document must still open (D-012).
 
@@ -2373,12 +2402,12 @@ would otherwise overwrite the row before anything had looked at it. A storage to
 take the copy fails the read, and a failed read stops autosave — so the row survives a full
 disk instead of being traded for the first frame of new work.
 
-What is put aside follows the rule of saved scenes rather than the recovery shelf: it appears
+What is put aside follows the rule of saved problems rather than the recovery shelf: it appears
 through an event the teacher did not cause and leaves through their own delete. Five is the
 ceiling, keyed by document, so re-reading the same record neither refreshes nor duplicates
 it. `listUnreadableDrafts` and `discardUnreadableDraft` are the rest of the contract. The
 teacher meets the record twice: a notice above the board on the load that found it, carrying
-the export button itself, and a card under “Saved scenes” → “Recovery”, which
+the export button itself, and a card under “Saved problems” → “Recovery”, which
 shares that shelf's shop window but not its storage and so cannot be evicted by replaced
 work. The card offers export and delete only — this version could not read the record and
 does not guess at it. D-076 makes the case permanent rather than a passing defect: a document
@@ -2532,9 +2561,9 @@ queue and the most recent sync are shown separately in the account panel. The la
 decided by the pure function `describeSaveState` (`src/app/saveState.ts`).
 
 The primary action is always labeled Save. The first invocation asks for a scene title in
-the Save scene dialog and adds work to the Saved scenes collection; subsequent saves update
+the Save problem dialog and adds work to the Saved problems collection; subsequent saves update
 that scene, while autosave remains a separate draft. `TasksModal` (`src/ui/TasksModal.tsx`)
-is titled Library and leads with the Task book, followed by Saved scenes and Publications.
+is titled Library and leads with the Task book, followed by Saved problems and Publications.
 Every section is one column: the rails above — destinations, then source and search, then
 filters — are single rows of fixed height, and the collection below them takes the whole
 remaining height and scrolls on its own. Cards are laid out as a grid, so a wide column
@@ -2542,8 +2571,8 @@ carries a row of exercises rather than one; on a notebook screen the dialog's ch
 the cards are tightened so that four cards are in view. The favorite mark on a card is a star
 in its top-right corner beside the chevron — a whole target with a small star in it, named
 after the problem and carrying `aria-pressed` — not a labelled button on every card; the
-preview pane keeps the labelled “Favorites” button. Saved scenes explicitly separates saved scenes,
-recovery, and device originals. Meaningful current work selects Saved scenes on entry; a
+preview pane keeps the labelled “Favorites” button. Saved problems explicitly separates saved problems,
+recovery, and device originals. Meaningful current work selects Saved problems on entry; a
 clean first use selects the task book. File actions stay in the window footer, reachable
 from every section. Search and filters persist through subordinate dialogs as transient
 `TasksViewState`, outside the document and undo history.
@@ -2551,7 +2580,7 @@ from every section. Search and filters persist through subordinate dialogs as tr
 Collections answer scrolling rather than a button. A sentinel at the end of the rendered
 rows reveals the next page as it approaches the visible area, and it is re-armed whenever
 more rows appear, so a page too short to fill the column is followed immediately by the
-next one. Locally held collections — ready-made exercises and saved scenes — page through
+next one. Locally held collections — ready-made exercises and saved problems — page through
 what is already in memory; the shared task book and own publications ask the server for the
 next cursor and arm the sentinel again only once that request has finished, so scrolling
 cannot issue the same page twice. Exactly one collection is on screen at a time, so one
@@ -2562,7 +2591,7 @@ reads only the current namespace's compound-key range, rather than re-reading ev
 account's payloads once per page. App guards refresh completion with an epoch and retains
 usable results on failure. The UI searches the full snapshot and limits rendered rows.
 Recovery opens a new independent document with `source: recovery`; it never marks a
-recovered snapshot as a named saved scene. Incompatible records remain exportable.
+recovered snapshot as a named saved problem. Incompatible records remain exportable.
 
 The built-in and community task-book sources are visibly distinct: they are the two states
 of one control beside the search field, and the collection under it is always the whole of
@@ -2734,7 +2763,7 @@ laptop, and the step's whole business is pressing that edge; the card carries th
 words already, so what the strip adds there is an obstruction. The mark the lesson draws on
 the drawing sits above the floating strips for the same reason — it lives beside the label
 layer rather than inside it, since that layer is deliberately under everything a hand
-reaches for. The appearance popover is bounded to the remaining workspace, and where one column
+reaches for. The “View” list opens below the header and is bounded to the remaining workspace, and where one column
 of its settings would scroll it flows into up to three, so every setting is in view at 1366×768.
 Camera controls, flat-view fit/zoom, Help, return, restart and pending-segment cancellation
 remain reachable. A step whose answer is a choice marks what there is to choose from
@@ -2767,7 +2796,7 @@ recovery slot to promise, and a dialog offering one would say something untrue. 
 field's actual options and its taught and current choices.
 Practice omits the inactive task tab, the coordinate editor, and the overview's scene-objects
 card and length-unit row. Selecting the requested box returns its editor to the figure
-overview. Completing the final display comparison closes the appearance popover so the
+overview. Completing the final display comparison closes the “View” list so the
 result is visible.
 
 Scene taps and hover promises share `practiceEndpointAllowed`; a forbidden face, edge or
@@ -2806,11 +2835,11 @@ leave the screen, and the three reference routes step aside as they already do o
 screen. No explanation is positioned over geometry or duplicated in a separate locator
 strip. The current control describes
 its explanation accessibly. Instruction updates leave valid focus in place. If a guide
-transition disables the focused appearance command, the open Popover moves focus to its
-next available command; closing the completed appearance choice returns focus to its
+transition disables the focused “View” command, the open Popover moves focus to its
+next available command; closing the completed “View” choice returns focus to its
 opener when necessary. Focus that a step has stranded — left on a gated control or dropped
 to the page after its holder disappeared — is handed on to the highlighted control, so the
-appearance opener ending with its chapter does not end the keyboard route.
+“View” opener ending with its chapter does not end the keyboard route.
 
 Endpoint rings, the existing orange segment and brief reduced-motion-aware emphasis of
 the actual net segment/projection label connect explanations to the rendered result. The
@@ -2896,12 +2925,12 @@ not disguised as a network error.
 Cleanliness is decided by the `isMeaningfulDocument` function from `DocumentState` itself
 and the revision up to which it has only been looked at, not by whether an autosave envelope
 exists. A document of any provenance other than `source: new` is work. A fresh one is clean
-at revision 1 and stays clean while only its presentation changes — the drawing on show,
+at revision 1 and stays clean while only its preparation changes — the drawing on show,
 its switches, the method — even though each such change is saved and bumps the revision;
 any content revision (the figure, the task and its data, the statement, the scale), an
 undo or redo, or a drag makes it work, and it stays work even if the edit is undone. That
 marker is `AppState.pristineRevision`: set at a document's first revision, carried forward
-by a presentation-only bump, cleared by any other. It is workspace memory and never enters
+by a preparation-only bump, cleared by any other. It is workspace memory and never enters
 a document, a file or a link; across a reload only the local draft companion
 (`DraftHistoryRecord.pristine`) vouches for it, and only for the exact revision it was
 written with, so a draft without that word counts as work. The same answer decides every
@@ -2913,7 +2942,7 @@ empty template. Meaningful work stays on screen until a contextual choice is mad
 moved to recovery once a link is accepted.
 
 The question about that choice is one dialog with three occasions (`ReplaceDocumentModal`,
-`kind`): opening a saved scene, accepting a shared link, and “New problem”. The mechanics
+`kind`): opening a saved problem, accepting a shared link, and “New problem”. The mechanics
 are shared — the same `replaceDocument` puts the current work into the draft and into
 “Recent replacements” before the new document arrives — and so is the sentence that says so,
 which is what makes the replacement undoable. The words around it are not: a teacher who
@@ -3081,8 +3110,8 @@ inherit that given. `model/roundBodyGivens.ts` shares that premise provenance wi
 explanations. Explicitly entered axis or radius-point coordinates are copied from their
 point definitions into the body wording, never from resolved coordinates. When a dependent
 axis or base-radius definition needs further givens, untouched generated statements show
-an actionable incomplete-condition notice before and during presentation. Its edit action
-leaves presentation, opens and focuses the existing linked editor, and preserves its tokens.
+an actionable incomplete-condition notice in the problem column. Its edit action
+opens and focuses the existing linked editor, and preserves its tokens.
 The notice remains until the teacher actually authors the condition; authored linked or
 plain wording is not interpreted heuristically. Solver input remains the structured scene,
 so the notice distinguishes complete numerical input from incomplete teaching premises
@@ -3671,7 +3700,7 @@ does not fold oriented angles. A perpendicular line has a point projection, so i
 angle is drawn with a nonzero in-plane direction at the foot rather than a zero ray.
 
 Every step of every advertised solution carries a non-empty `note`, and it explains the
-mathematics of that step rather than the branch the solver took. In presentation mode the
+mathematics of that step rather than the branch the solver took. In the walkthrough the
 step counter is the class's only navigation, so a step is a screen of formulas and one
 sentence under them; without that sentence the teacher supplies the reason from memory
 while the class watches coordinates appear. The rule binds hardest on the plane normal,
@@ -3802,7 +3831,7 @@ with “ as given in the problem”. A construction with a name of its own passe
 centre of a
 regular base, the intersection of medians, the point symmetric about a centre, the foot of a
 perpendicular the figure itself defines. Nothing is titled by the machinery that produced
-it: “Auxiliary construction” stood over every one of them, and in presentation mode,
+it: “Auxiliary construction” stood over every one of them, and in the walkthrough,
 where the step counter is the class's only navigation, three steps of one construction then
 read alike. A theorem is named by what the class has been taught — the length of a segment
 from a vertex to a point of a line is “Length A₁K by the law of cosines”, with Stewart's
@@ -4026,7 +4055,7 @@ solution substituted their numbers. The quantities a formula names were derived 
 steps earlier and stand nowhere near it, so without that line the class is shown a rule and
 an answer and cannot check the step between them; in `cube-planes-angle` it saw both
 conventions one after the other. The substitution is one more line of the same step and
-never a step of its own: in presentation mode the counter is the class's only navigation,
+never a step of its own: in the walkthrough the counter is the class's only navigation,
 and a step of four lines is already a screenful.
 
 `substitutionLines`, `alignedSumTex`, `quotientSubstitutionTex`, `productSubstitutionTex`,
@@ -4079,7 +4108,7 @@ constructed vertices. Formula rendering and cue labels are verified alongside ex
 answers; disclosure state controls the complete cue set, including auxiliary labels.
 
 The authoring “Solve” row sticks to the bottom of the task section within its scroll
-container. Long statements and method comparisons cannot push the primary action out
+container. Long statements and the method list cannot push the primary action out
 of view; the row retains its own layout space so every field remains reachable by scrolling.
 
 The step controls of a prepared solution stick to the bottom of the solution section the
@@ -4094,31 +4123,30 @@ right (“Show all steps” while something is still closed, “Collapse steps�
 everything is open). With everything open the left place holds a caption instead of a
 button, so the press a teacher repeats cannot land on collapsing the lesson.
 
-`TaskPanel` has one method choice (`MethodChooser`) both during preparation and in the
-presentation drawer. While the task is prepared it stands open: the “Solution method” list, the
-chosen method's description, and a “Compare methods” disclosure. Once the task is solved, and
-in presentation, it is one line — “Method <name> [Change ▾]” — because the method is chosen
-at preparation and changed rarely, and the line is what the class reads; “Change ▾” (a full-size
-button) opens the same list and the comparison in place, and “Done” folds it again. The
-folded body is not in the tree. The body is a column of blocks: the method list, then, when
-the solved task has two or more routes (`Solution.routes`), a second native list “Solution route”
-(40 px, best route first, the default marked “ - by default”, one hint line that the answer is
-the same). The list is not capped — a task has up to seven routes, and a cap would hide a valid
+The method choice (`src/ui/MethodChooser.tsx`, used in the problem column) is always one line —
+“Solution method: <name> [· <route>] [Change ▾]” — because the method is chosen at preparation and
+changed rarely, and the line is what the class reads. “Change ▾” (a full-size button) opens the
+choice in place as a native radio group, one radio per method with its name and a line of what it
+does; a method that cannot answer the task (once its data are complete) is disabled and says why
+in its own row, so no separate comparison exists. Choosing a method folds the list and returns the
+focus to the button. The folded body is not in the tree. Under the radios, when the solved task has
+two or more routes (`Solution.routes`), stands a native list “Solution route” (40 px, best route
+first, the default marked “ - by default”, one hint line that the answer is the same), and a
+note that the answer and the steps are hidden again after a change. The list is not capped — a task has up to seven routes, and a cap would hide a valid
 one — and a single route shows nothing. The route label is built at display time from the
-current point names; the line then reads “Method <name> · <route>”. The chosen route is
+current point names; the line then reads “Solution method: <name> · <route>”. The chosen route is
 `solutionRoute`, a `RouteCode` over point ids in the document (v19, parsed with the same code
 by the server): absent means the default, and picking the default clears it so that it follows
 the cheapest route after an edit. A route belongs to its method, so a method change clears it;
 editing the task keeps it, and a code that no longer fits falls back to the default with the
 quiet note beside the list. Like a method change, a route change is saved but is not an undo
-step (`PRESENTATION_ACTIONS`) and restarts the reveal; it is available in presentation. A
+step (`PREPARATION_ACTIONS`) and restarts the reveal; it is available in the walkthrough too. A
 `LibraryTask` may pin a route by point names (`route`); opening the task applies it.
-Each text is said once: the chosen method's description under the list, the reason it is
-unavailable in one callout (the comparison says “see the reason above”), and the comparison describes
-the other methods only. A task whose field names a round body is formula-only and shows a
+Each text is said once: the reason the chosen method is unavailable in one callout under the line
+(its own row says “the reason is above”). A task whose field names a round body is formula-only and shows a
 static method name and description instead — the same kind of task over the polyhedron is
-not; an unsupported saved method exposes an explicit recovery action. The comparison provides
-full-size method buttons for a touch-only comparison without a keyboard or native-select
+not; an unsupported saved method exposes an explicit recovery action. The radios are full-size
+targets for a touch-only choice without a keyboard or native-select
 automation. An unavailable selection remains visible with its reason and an explicit action
 to choose an available method; “Solve” stays disabled. The teacher can compare arguments by
 changing the method while retaining the same statement, construction and camera. Every change
@@ -4240,7 +4268,7 @@ solution confirms by every method it advertises.
 The dialog (`ClassVariantsModal`) is the engine's one consumer. «Problem variants» is a text
 button in the header of the «Task» section, beside «Change», in the editing and the solved state
 alike, and only while `classVariantsEligibility` says the task can have variants (memoised on what it
-reads: it rebuilds the figure a few times); it is not offered in presentation. `App` draws the dialog above the columns, so a print or the folding of the task column neither closes it nor brings it back. The finer refusals
+reads: it rebuilds the figure a few times); it is offered in the problem column only. `App` draws the dialog above the columns, so a print or the folding of the task column neither closes it nor brings it back. The finer refusals
 (`too-few`, a method that does not solve the original, an answer the shape check does not read) are
 explained in the dialog itself, with the engine's own sentences. The dialog follows the board live,
 the task as well as the stored set: when the task changes while it is open (an undo, any edit) the
@@ -4317,9 +4345,9 @@ also why the cards in the list stay white on the dark theme.
 
 The text of a solution step stands on the type scale: `--fs-step-title` and `--fs-step-note`
 (the body and secondary steps, so never below the 13 px floor and raised with a coarse
-pointer), the reason in the primary text colour; the presentation adds two points to both.
+pointer), the reason in the primary text colour; the walkthrough card writes the step in focus larger, from the size the teacher chose for the drawings.
 
-The statement objects in read mode (after “Solve” and in presentation) are highlights rather
+The statement objects in read mode (the statement on the walkthrough card) are highlights rather
 than the primary action: with a fine pointer they are inline and text-height, with a coarse
 pointer and in the editor they keep the 40 px target.
 
@@ -4484,7 +4512,7 @@ the segment” and “Volume using the known height” stood over steps a soluti
 The auxiliary points are numbered by the ones the class actually sees. A name is reserved
 when a point is built and a construction the proof abandons keeps its reservation, so a
 solution introducing one auxiliary point called it `H₃` and one showing `M`, `M₂` and `M₃`
-never showed an `M₁`; in presentation mode a hole in the numbering reads as a step somebody
+never showed an `M₁`; in the walkthrough a hole in the numbering reads as a step somebody
 skipped. `closeNameGaps` (`src/solve/school.ts`) renumbers the finished steps rather than
 asking the allocator to guess which branch will survive: only an indexed name is searched
 for, so a bare letter of the figure and a TeX command containing one are never touched, a
@@ -4495,7 +4523,7 @@ two names across the two methods. `src/solve/explainedSteps.test.ts` sweeps the 
 for a gap in any other family.
 
 Generated formulas are bounded by construction rather than trimmed afterwards, because the
-explanation column is about 309 px wide on a phone and a formula the class can only read
+walkthrough card is narrow on a phone or a half-width board and a formula the class can only read
 by scrolling it sideways is not readable. Equal summands are collected into multiples, at
 most two summands stand on one line and the result moves to a line of its own, and a
 polygon of more than six vertices is named with an ellipsis — «A₁B₁…N₁», the notation a
@@ -4503,8 +4531,9 @@ textbook uses, with the face itself highlighted on the drawing beside the step. 
 one relation between many objects is shortened the same way: «AA₁ ∥ BB₁ ∥ … ∥ NN₁». These
 generators live in `src/solve/helpers.ts` (`abbreviatedName`, `relationChain`, `sumLines`,
 `sumOfPieces`) so that the coordinate and the school argument write one sum one way.
-`e2e/corpus-formula-width.spec.ts` is the gate: it renders every line of every library
-task by every method at four screen profiles. It is a property test over the contents of
+`e2e/walkthrough-formula-width.spec.ts` is the gate: it renders every distinct line of every
+library task by every method in the real card, at the smallest size the card's fit allows. It is
+a property test over the contents of
 the task book, so it is affected by any change to a library entry or to how a step's lines
 are generated, whatever files those live in.
 
@@ -4633,10 +4662,11 @@ gradually.
 The second scenario is a teacher working at an interactive whiteboard. Significant actions
 must remain available without a keyboard or hover, and touch targets must be large enough.
 An object's complex properties are edited in a full-size master–detail inspector; the scene
-highlights the selected object. The “Problem and solution” tab combines what is sought, the
-statement, and the solver's canonical data. After computation, the statement collapses into
-a readable summary, and the answer and steps stay hidden until the teacher explicitly opens
-them.
+highlights the selected object. The “Problem” column poses the problem: what is sought, the
+statement, the solver's canonical data and the method, ending in “Solution walkthrough”. It is
+always the authoring form, solved or not; the solution is explained on the walkthrough's card
+(see «The solution walkthrough»), where the answer and steps stay hidden until the teacher
+explicitly opens them.
 
 The interface uses domain terms. Internal model distinctions must not be turned into a
 user-facing action unless a correct geometric operation stands behind it.
@@ -4669,19 +4699,29 @@ guidance of an empty state; a status, a count, a value or a result; the only ins
 active mode or capture; a warning about losing data or an irreversible effect; and the format
 of a number or an expression typed into a field. An object's action hints follow the same
 rule — the reason an action is unavailable is shown, what an action does opens with the
-inspector's “?”.
+“?” of the section the action stands in.
+
+The object inspector is a header (Back, the object's name, a line saying what kind of object it is,
+and “Show dimensions”), the object's own fields and callouts, and then its actions in the
+sections the list is drawn in: Construct, Show, With other objects and Find, each with a heading
+and its own “?” that lists «<button> — <what it does>»; “Appearance and visibility” folds the
+actions that only change how the object looks (`ObjectAction.group`) together with the palette;
+the removals stand last behind a divider. The grouping is presentation only — `actionGroup` reads
+the action, and `objectActions` computes the same list in the same order for the context menu.
+The header's “?” keeps the sentence about the object itself. The inspector of a chosen set stays a
+flat list.
 
 The left column (“Construction”) uses progressive disclosure through one named route state:
-`overview | editor | catalog | add`, exposed as `data-figure-route` and never as a set of
+`overview | editor | add`, exposed as `data-figure-route` and never as a set of
 independent flags. The route is workspace state in `App`, next to the selection, because
-Escape and presentation mode must be able to send the column home — state hidden inside the
+Escape and entering the walkthrough must be able to send the column home — state hidden inside the
 panel is unreachable from outside it. Exactly one route is on screen, each back control is labelled with its
 destination, and a selection overlays the current route without replacing it — leaving the
 inspector returns to the place the object was chosen from. “Figure” names a central drawing,
 so the column carrying figure, scene objects, and document scale is not called that too.
 
 Ownership is split once: the editor route owns the figure itself (template, sizes, vertex
-coordinates), and the catalogue and inspector own scene objects. No object is editable from
+coordinates), and the overview's object list and the inspector own scene objects. No object is editable from
 two places by two different means; the document-wide length unit belongs to neither and sits
 in the overview, as one row under its cards.
 
@@ -4769,7 +4809,7 @@ selection, but a miss costs a waiting request nothing, and silence after a press
 visibly landed on the drawing reads as a fault. While a request runs, a right press names an object too and opens no
 context menu: an interactive board has no second button, and the capture must behave the
 same for both. The capture is mutually exclusive with the task-slot and statement-reference
-captures, and Escape, presentation mode, “Stop selecting” in the request and an
+captures, and Escape, entering the walkthrough, “Stop selecting” in the request and an
 emptied selection all cancel it. When the last object arrives the construction runs as one
 history step; when the completed action turns out to be refused after all, the objects stay
 chosen and the refusal is said out loud, so the inspector shows the very same sentence
@@ -4853,7 +4893,7 @@ sentence, and it is one line — the combinations that do have an action are nam
 inspector of the set, which has the room for them (`NO_SEVERAL_ACTION_HINT`). Errors, figure
 warnings, active tools, unfinished segments, and task/statement/operand capture remain
 higher-priority status states. Thus a neutral hint cannot obscure work already
-in progress, and presentation mode is unchanged because it clears authoring selection.
+in progress, and entering the walkthrough clears the selection, so a neutral hint never outlives it.
 
 One list of actions per object, computed in `src/app/objectActions.ts` from the scene
 alone, feeds both surfaces that offer them. (The sketch page keeps its own small,
@@ -4931,7 +4971,7 @@ repeatable constructions.
 
 This memory is workspace state: document serialization and `DraftSnapshot` omit it. It
 clears on new/import/open/apply document boundaries, while save acknowledgements and
-presentation mode preserve it because the teacher is continuing the same lesson.
+the walkthrough preserve it because the teacher is continuing the same lesson.
 
 A right click selects the object exactly as a left click does, without revealing the
 column: under the menu a widened column would cover what was clicked, while an already
@@ -4999,7 +5039,7 @@ because it lives inside those picking actions. A line hands over both of its end
 a click on a segment does. These entries exist in the menu only: the inspector opens beside
 the right column, where the same fields already stand with their counters and their chips,
 and two lists of one thing on screen at once would leave the teacher guessing which is the
-statement. In a presentation no object menu is opened at all, so nothing is assembled there.
+statement.
 The place of the click is not part of this: a face fixes a plane by its vertices, so
 `pick-face` carries its `FacePickHit` only for the tools that build a point with it.
 
@@ -5056,7 +5096,7 @@ they are not an answer, and the point editor below prints and edits the same thr
 The drawing writes one of those measurements beside the object itself when “Lengths and areas”
 is on: the length of the selected segment or edge, the area of the selected face. The switch
 is off by default, for the same reason the inspector keeps its numbers closed; turning it on
-is the teacher's deliberate act and travels with the document as presentation state.
+is the teacher's deliberate act and travels with the document as prepared state (`PresentationState`).
 `selectionMeasure` in `src/app/selection.ts` takes the leading measurement of the very call
 the inspector makes, and the scene is handed the finished string. There is therefore no
 second way to compute or to write a length down, and the label at the line cannot differ
@@ -5078,10 +5118,12 @@ its measurement twice; a segment absent from the sheet, including a hidden const
 cannot acquire a label there. A hidden endpoint remains available only as mapping data so
 that hiding a point marker does not propagate to the visible segment (D-055).
 
-The catalogue groups objects by kind with counts, keeps constructions expanded and figure
-topology (vertices, edges, faces) collapsed, and filters by origin — a cube contributes 26
-topology rows against a handful of built ones. Search spans both and expands whatever
-matches. Object errors are stated in the row that owns them, and the overview names any
+The overview's Objects list (`catalogGroups` and `CatalogGroupView` in `FigurePanel.tsx`) groups the
+teacher's own objects by kind under plain captions with counts, always open: lines, circles,
+polyhedra, sections, round solids and auxiliary points, each row with its eye. The figure's own
+topology (vertices, edges, faces) folds into a collapsed disclosure “Figure elements” inside the Figure
+card, each group collapsed too — a cube contributes 26 topology rows against a handful of
+built ones. “Remove constructed” and “+ Add” belong to the Objects section. Object errors are stated in the row that owns them, and the overview names any
 object that failed to build, so editing figure sizes cannot silently break an inscribed
 solid out of sight. A figure warning names each problematic vertex and offers to open it;
 reporting that D lies inside the hull without a route to D would leave half the diagnosis
@@ -5151,11 +5193,10 @@ Keys `1`–`4` are the rail's tools on the figure page (`1`–`9` on “Sketch�
 takes `1` and everything after it moved down one) and `F` fits the figure. The order comes
 from the rail itself (`toolOrderFor` in `src/ui/ToolRail.tsx`), so rearranging the buttons
 rearranges the keys and the two cannot drift; a button's tooltip names its key by that same
-order, not by its place in a filtered rail, so presentation cannot renumber it. Keys are read
+order, not by its place in a filtered rail, so a filtered rail could never renumber it. Keys are read
 by physical position (`event.code`), which leaves the Russian layout alone, and each tooltip
-names its key so it is learnt in passing. Presentation disables construction, so it disables
-the tool keys with it — “Select” and “Pan” excepted, the two that create nothing — and
-“fit” stays, because framing the camera builds nothing. Space is deliberately bound to
+names its key so it is learnt in passing. The keys work in the solution walkthrough exactly
+as outside it, “fit” included. Space is deliberately bound to
 nothing at all: it belongs to whichever button holds focus, and taking it away would break
 keyboard navigation.
 
@@ -5165,70 +5206,71 @@ platform greets a teacher with a mode nobody asked for, in which a click on the 
 in the statement instead of selecting an object.
 
 Camera navigation is explicit on the canvas (`+`, `−`, and fit). Unfolding stays in the
-tool rail behind a divider: it changes the figure rather than the camera, and remains
-available during presentation because it does not author the lesson. Presentation mode enters neutral selection mode,
-closes both editors and transient capture — the statement pick and the armed task-data slot
-alike, because neither can be answered by a click the mode itself refuses — then restores the
-previous interaction mode on
-exit. The left drawer starts at its overview and permits read-only catalogue navigation
-and object inspection. The overview leaves out what could never be used there instead of
-greying it out — “Edit” and “+ Add” are not drawn, and the length unit is stated as
-text, or not at all for a document without one. The drawer's dedicated read-only inspector
-displays definitions and explicit measurement reveal without mounting editors, construction
-actions, visibility mutations, or delete controls; its one control is a section's
-“Translation” (D-059, «Moving the plane parallel to itself»), and it also offers
-a face's “Make this the front face”, which turns the camera and edits nothing. The right drawer
-presents a statement-and-data summary plus the
-prepared solution. UI controls and the figure-dispatch
-boundary both reject geometry and task-data authoring while active, letting through only
-the move of a section's plane (`allowedWhilePresenting`) and, while the answer is followed,
-the move of a point (D-024, «Solution steps»): both change values only, and the answer on
-the board follows the point; solution reveal, method selection and drawing navigation
-remain available. Selecting another explanation is
-an explicit lesson-navigation action: it saves the selected method code and hides the answer
-and steps without changing the question or camera.
+tool rail behind a divider: it changes the figure rather than the camera.
+
+Entering the solution walkthrough (D-099) returns the workspace to a neutral state: the tool
+becomes “Select”, a pending construction is settled, the statement pick, a request over several
+objects, the armed task-data slot, an open object menu and the selection are cancelled — none of
+them can be answered by a click that is about to mean something else — and the construction column
+folds to its stub. Nothing is refused afterwards: the whole rail, the inspector and the context
+menus work as outside the walkthrough, and the move of a point while the answer is followed
+(D-024, «Solution steps») is an ordinary edit that keeps the answer. Selecting another
+explanation is an explicit lesson-navigation action: it saves the selected method code and hides
+the answer and steps without changing the question or camera.
 
 The net's zoom, fit and length switch share one wrapping control group, so opposing
 floating rows cannot overlap when an open compact Actions panel reduces drawing height.
 Task guidance uses the actual open/collapsed panel state. A closed wide column is reached
-through its visible Task stub; a drawer is reached through the Task and solution ribbon
+through its visible Task stub; a drawer is reached through the Problem ribbon
 button. Only an exposed wide column is called the right column. The same destination
-contract serves Solve, method availability and solution disclosure. The
+contract serves “Solution walkthrough”, method availability and solution disclosure. The
 status strip spans the drawing and tool-rail columns, retaining the same fixed height
-during dragging. This gives narrow-screen guidance room beside Appearance without taking
+during dragging. This gives narrow-screen guidance room without taking
 more drawing height. Longer notices can be scrolled by touch or keyboard instead of being
-silently clamped. The Appearance menu portals within the app, above drawers and below
-modal confirmations. It is positioned above its footer trigger inside the current workspace
-bounds, and longer content scrolls there. Pointer dismissal recognizes both the trigger
+silently clamped. The “View” list portals within the app, above drawers and below
+modal confirmations. It is positioned below its trigger in the centre header (`Popover`'s
+`placement: 'below'`; the default `'above'` is for a trigger in a strip under the drawing) inside the
+current workspace bounds, and longer content scrolls there. Pointer dismissal recognizes both the trigger
 and the portaled panel; Escape closes it and restores trigger focus. The portal remains
 inside the app so guided target discovery and theme inheritance continue to work.
 
 A contextual Start segment here action records transient single-action ownership. Finishing
 or cancelling it returns to Select, whereas a deliberately selected persistent Draw tool
-continues to own subsequent clicks. This ownership never enters documents, and replacing
+continues to own subsequent clicks: a segment begun with the rail's tool and then cancelled
+leaves that tool active, by design, while one begun from a point's menu hands the tool back to
+Select. This ownership never enters documents, and replacing
 the document or abandoning the construction clears it with the pending endpoint.
 
-The status strip under the drawing changes with it. Every authoring prompt names something
-presentation has taken off the screen — a column, a rail tool, “Solve” — so one branch
-answers for all of them and stands above them, below the error branches only: a broken figure
-is news in the middle of a lesson too. What it says is what presentation really has: dragging
-the 3D drawing to turn it and the camera views above it while the figure is the main drawing,
-and the “Problem and solution” drawer, which is where the statement, the steps and the answer are
-during a lesson. A solved task says so and names that drawer instead of the right column.
-There is no branch for a stale answer, because a shown answer is never stale: the edit that
-makes one stale takes it down in the same step (`solved` and `solutionStale` below).
-The header is document-centered (`src/ui/Topbar.tsx`): Library and New task are navigation;
-the editable title, Save and work state form the current-document group; global Undo/Redo and Share follow in the same visual and keyboard
-order; Presentation, Help and account access sit on the right.
+The status strip under the drawing says what is wanted next, and its prompts follow the
+visible entry: a task that is ready points at “Solution walkthrough” in the “Problem” column
+(or the panel of that name on a compact shell), a solved one says that the steps and the answer
+are in the walkthrough, and while the card is on screen the strip says which step the class
+is at. With the card folded the strip carries the step remote, and the answer is written in the
+strip when it is shown. There is no branch for a stale answer, because a shown answer is never
+stale: the edit that makes one stale takes it down in the same step (`solved` and
+`solutionStale` below). A walkthrough that was left with something built shows its offer there
+(see «The solution walkthrough»).
+The header is document-centered (`src/ui/Topbar.tsx`): Library is navigation;
+the editable title, Save and work state form the current-document group; global Undo/Redo follow in the same visual and keyboard
+order; Share, Help and “More ▾” sit on the right.
 At wide desktop widths this is one row. At notebook widths navigation and the document
-occupy the first row, with history left and Share/workspace commands right on the second.
+occupy the first row, with history left and the right-hand commands on the second.
 Targets are at least 40 px on desktop and 48 px with a coarse pointer. Save keeps its label
 and position: meaningful work awaiting an explicit save gets the accent, and a confirmed
 current named save is neutral. No other global command inherits that accent.
 
-At widths up to 600 px, or up to 1000 px with a coarse pointer, the title and work state stay visible, followed by Library,
-Presentation and the labeled “Actions” disclosure. Remaining commands are ordinary buttons
-in that panel, reachable with Tab and touch. Escape closes it and restores focus; outside
+“More ▾” is one disclosure at every width (a disclosure with `aria-expanded` and a panel, not an
+ARIA menu, because it holds a select and a segmented control next to the buttons). It lists
+“New problem”, “Open file…”, “Save to file…” (the export window), “Account and cloud” (hidden when the build has
+no cloud; its second line says whether anyone is signed in), “Full screen” (the Fullscreen API on
+the page element, `src/ui/fullscreen.ts`; absent where `document.fullscreenEnabled` is false) and
+the “Settings of this device” group: the interface language and the theme. Both are device
+preferences, so they sit together and take effect at once; the language change keeps its
+confirmation when temporary annotations would be lost.
+
+At widths up to 600 px, or up to 1000 px with a coarse pointer, the title and work state stay visible, followed by Library
+and “More ▾”, whose panel then also carries Save, Share, Undo/Redo and Help as ordinary buttons,
+reachable with Tab and touch. Escape closes it and restores focus; outside
 interaction/focus departure closes it. Modal commands first focus the persistent disclosure
 trigger so modal focus restoration has a live destination. Crossing the breakpoint resets
 the disclosure and restores header focus if a replaced control held it. The same compact layout preserves drawing space on a narrow interactive board while wider
@@ -5300,7 +5342,7 @@ necessary.
 
 ### Theme
 
-“Appearance ▾” → “Theme” offers a light and a dark interface, the whole application at
+“More” → “Settings of this device” → “Theme” in the top bar offers a light and a dark interface, the whole application at
 once — the panels, the 3D scene, the net and orthographic drawings, the sketch, the notes
 over the scene, the guided lesson and help. It is a device preference like the camera, not
 lesson preparation (D-016): it is read from and written to `localStorage` in
@@ -5361,7 +5403,7 @@ line colours to 3:1 on the light canvas and 4.5:1 on the dark one and keeps each
 ### The size of the drawing
 
 The drawing has a size of its own, prepared with the lesson and saved with it:
-“normal”, “larger”, “large” under “Appearance ▾” → “Labels” → “Size”. It answers
+“normal”, “larger”, “large” under “View ▾” → “Labels” → “Size”. It answers
 one complaint — on a classroom projector a vertex name is about a centimetre tall, which
 the third row reads and the last one does not — so it is one control rather than three,
 and it multiplies everything that is read at a distance: label text, the screen-space
@@ -5381,10 +5423,12 @@ a vertex name, an axis letter and a step cue stay where they were. The enlarged 
 also make the chip behind a label less transparent: a larger translucent block reads
 worse, not better.
 
-The step is never applied on its own. Entering presentation enlarges nothing — the
+The step is never applied on its own. Entering the walkthrough enlarges nothing — the
 teacher prepared one drawing, and the class must not be shown another. The control lives
-in the display popover, which presentation keeps reachable, so the size is fixed in the
-classroom where the problem appears without leaving the lesson.
+in the “View” list, which the walkthrough keeps reachable, so the size is fixed in the
+classroom where the problem appears without leaving the lesson. The walkthrough card reads
+the same step: its custom property `--walkthrough-scale` is the chosen factor over the
+default one, so the text of the step in focus grows with the drawings.
 
 ### The name of a point
 
@@ -5467,8 +5511,8 @@ without a stacking context of its own for the layer, these numbers leak out — 
 with a dozen vertices, labels would cover floating buttons and popup lists. The label layer
 sits above the canvas and below everything a hand can reach for.
 
-**The drawing's strip beside a drawer.** An overlay drawer comes over the canvas both on a
-narrow screen and in presentation mode. The area it eats into is recorded in the
+**The drawing's strip beside a drawer.** An overlay drawer comes over the canvas on a
+narrow screen. The area it eats into is recorded in the
 `--drawer-left-inset` and `--drawer-right-inset` variables on the workspace: both the corner
 button groups and the capture strip use them, centered not on the whole column but on
 whatever remains visible. Otherwise a button like “Stop selecting”
@@ -5483,13 +5527,13 @@ means the object cannot be reached at all. Standing the strip in the layout inst
 the answer either: appearing, it would shift the drawing under the hand that is aiming at
 it. Only “Stop selecting” inside the strip answers a press.
 
-**The width of “Problem and solution”.** A strip on the panel's inner edge (`PanelResizeHandle`, an
+**The width of “Problem”.** A strip on the panel's inner edge (`PanelResizeHandle`, an
 ARIA `separator`) changes the panel's width, in the column beside the drawing and in the
-drawer alike (presentation included). The width is a device preference like the theme
+drawer alike. The width is a device preference like the theme
 (`src/app/panelWidth.ts`): it lives in `localStorage` under one key per shape, never in the
 document, the history or a link. The two shapes remember separately because they trade
 different things: the column takes room from the drawing, the drawer covers it, and a width
-chosen on a wide monitor would otherwise carry into a presentation on the same machine. Both
+chosen on a wide monitor would otherwise carry into a narrow window on the same machine. Both
 sit between 360 px and 720 px; the column also leaves the drawing at least 480 px beside the
 left column, a drawer leaves it 40 % of the window, and the default width is always inside the
 range. The limits are applied where the width is read, so a window that shrinks and grows back
@@ -5498,7 +5542,7 @@ stored choice) feeds `--col-right` and `--task-drawer-width`, and the right draw
 computed from the latter, so the corner controls, the flat drawings and the camera cover all
 see the new width from the same two numbers. A drag moves only that variable and commits once at
 the end; the handle is under 760 px not offered (the drawer is 92 % of the window), and is not
-mounted while the panel is closed, in “Walkthrough” or in the guided lesson. Its press area is
+mounted while the panel is closed, while the walkthrough's card stands in its place or in the guided lesson. Its press area is
 `--target` wide, 160 px tall strip centred on the edge, reaching 10 px into the panel: a
 full-height strip would take the presses of the drawing's corner buttons. After a commit the
 scene follows the rule for drawers: a drawer's width is part of the `drawers` key (an
@@ -5513,7 +5557,7 @@ itself. `useFlatView` fits everything drawn, together with its labels, into the 
 leaving room for the buttons only when the drawing actually runs into them. Beside an open
 overlay drawer «the canvas» is the strip the drawer leaves: the fit takes the covered width
 from `drawerCover` and centres the drawing in the rest, so opening a step's plane in
-presentation does not put half its triangle under the task column. The canvas box does not
+an overlay drawer does not put half its triangle under the task column. The canvas box does not
 change when a drawer opens or closes, so that alone refits no flat drawing; the scene's camera
 follows the drawers by the rule below; the next fit — “fit”, a new drawing, a resize — takes the
 drawers as they are, and so
@@ -5556,40 +5600,37 @@ tab names the task drawer and closes it, so the drawer has no title row of its o
 while it has focus (a wide screen, which has no tab strip, keeps the row). Its
 lower edge ends above the fixed status strip, using the same `--center-status-height` as
 that strip. While the task drawer is open, a flat drawing paired with the figure takes the
-whole centre (the figure is hidden until the drawer closes, outside presentation) and fits
+whole centre (the figure is hidden until the drawer closes) and fits
 itself to the strip the drawer leaves; the construction drawer, on a wide enough centre,
 starts the drawing tabs where it ends. A scroller says that it scrolls: the drawers, the
 help article and the task book fade their text at the edge that has more
-(scroll-driven, in CSS only). Both compact authoring and presentation
-therefore preserve complete guidance and unique warnings below either drawer. Only the
-overlay changes height: the canvas bounds and camera do not change. “Presentation mode” is turned
-on with a
-button in the top bar, applies the same model at any width, hides the global top bar, and
-leaves an explicit exit above the scene. This is transient UI state: it does not enter the
-document, the history, or autosave.
+(scroll-driven, in CSS only). The compact shell
+therefore preserves complete guidance and unique warnings below either drawer. Only the
+overlay changes height: the canvas bounds and camera do not change.
 
 **The vertical drawing layout** reserves height for exactly two fixed strips. Everything
 else belongs in the side rail or overlays the canvas. Appearing content must not resize
 the canvas during an interaction because a camera refit would move the point under the
 pointer.
 
-The vertical rail keeps its width in presentation mode too, so the drawing does not shift
-when entering it. The construction tools then disappear, while available camera/unfold
-controls remain. The sketch
-page keeps the two tools that create nothing — “Pan” and “Select” — because without the
-first there is no way to move the sheet during a lesson. On the pages where “Select” is the
-only non-building tool left, the rail stays empty: a choice of one is not a choice — unless
-the answer is being followed, when “Move point” stands beside “Select”. Every
+The vertical rail is the same in every state of the workspace, the solution walkthrough included:
+every tool of the page stays, in the same place, and the sketch page keeps its own set. Every
 icon is accompanied by a label: an interactive whiteboard has no hover tooltip that could
 name a non-obvious pictogram.
 
-The centre header combines the “Figure | Net | Projection | Sketch” tabs with
-camera views. Camera views appear whenever the 3D scene is visible; “figure alongside” appears
-for a companion drawing only when the document has a figure to place beside it. From a
+The centre header combines the “Figure | Net | Projection | Sketch” tabs with, on the right,
+“Annotations” and “View ▾” (`src/ui/ViewMenu.tsx`); both appear whenever the 3D scene is visible
+(“Annotations” not in the guided lesson), and “figure alongside” appears
+for a companion drawing only when the document has a figure to place beside it. “Annotations”
+starts note editing over the drawing and turns into “To the figure” while it lasts; “Hide/Show
+annotations” stays on the drawing itself. From a
 centre-container width of 840 px the selected tab visually continues into the drawing
 surface; in a narrower column it remains an ordinary tab because the strip may wrap.
-The bottom strip carries the current mode, exactly the next action, and the “Appearance”
-menu with its toggles and quick views. Its portal preserves a logical keyboard route:
+“View” lists the camera views (five viewpoints and “fit”, commands without a selected state), the four
+quick looks, the label switches with the size of the drawing, and behind “More settings” the rarely
+changed switches (parallel projection, hidden lines, fill, axes, grid, two-tap steps).
+The bottom strip carries only the current mode, exactly the next action, the capture bar,
+undo notices and, with the walkthrough collapsed, the step remote. The “View” portal preserves a logical keyboard route:
 keyboard activation focuses the first enabled, visible control, skipping hidden, disabled
 and inert targets. Changes to those controls revalidate focus while it belongs to the
 open panel, including a browser blur caused by hiding or disabling its current command.
@@ -5603,77 +5644,120 @@ coordinates, and expansion sit as overlays above the canvas and therefore do not
 size.
 
 The strip also carries the way back from a loss — “Undo” beside a removal notice,
-“Reset” beside a broken or warned figure — and both stop at the door of
-presentation. They dispatch the same `undo` over the document, and a lesson screen that
-refuses every construction, folds both columns and leaves the rail only the tools that
-build nothing must not keep one document-editing button within a tap of the class. The
-reason itself stays on the strip: a broken drawing is news mid-lesson too, and the way to
-act on it is “End presentation” above the drawing. The removal notice goes with its button,
-because a report of an authoring step the class never saw is authoring as well.
+“Reset” beside a broken or warned figure — in every state of the workspace: they dispatch an
+undo over the document, and an interactive whiteboard has no Ctrl+Z, so the button
+stands where the loss is reported. Beside a broken figure the button takes back the whole
+editing session of the vertices (`undo-figure-edits`): the run of steps up to the present that
+moved vertex coordinates and nothing else, not the last number typed; a redo puts them back
+in one press. The return to the start of the walkthrough reports itself the
+same way, with “Undo” beside the notice, which stays until the next change of the document or
+until the walkthrough is left rather than for a few seconds.
 
-**The step remote in presentation.** In presentation, while a solution exists and the right
-drawer is closed, the bottom strip drives the steps itself instead of sending the class to the
-panel: “Next step” / “Show first step” / “Show calculation”, “Step N of M”, and
-“Show answer” / “Hide answer”. They dispatch the panel's own `reveal-next` and
-`toggle-hide-answer`, and what the next press is called comes from one function
-(`stepProgress`, `src/ui/stepProgress.ts`) shared with the panel's row, so the two never say
-different things; the remote has no state of its own. “Show all steps” and “Collapse steps”
-are deliberately left in the panel, since one press of either rewrites the whole solution in
-front of the class. Once every step is open the next-step button gives way to a caption, not
-to another action, as in the panel, so the repeated press cannot land on something else.
-Because the answer is otherwise only in the drawer, a shown answer is written in the strip
-(“Answer: …”) and replaces the “Problem solved” line; the text is the part of the strip that
-scrolls, the remote keeps its size, and its buttons stand at `--target`.
+### The solution walkthrough
 
-Over the drawing, in the same state, a caption names the step in focus — «N/M <title>» at
-twice the body size on the overlay surface. It follows `activeStepId` (so a step chosen in the
-panel is named too) and is absent when nothing is revealed or the final drawing is chosen. It
-is a layer with `pointer-events: none`, so it is no active area, like the capture prompt; it
-sits above the bottom overlay row and between the drawers' insets, clear of the top corners
-where the coordinate readout, “Annotations” and the camera views live. It gives way to the notes
-while they are edited, and to the drawer: with the right drawer open the strip and the caption
-return to what they were before (the panel shows the step in full and keeps its own
-controls), and closing the drawer returns both at the same step, since the state is one. The
-left drawer only narrows the strip the caption centres in.
+“Solution walkthrough” (D-099) turns the workspace into the walkthrough layout: a card beside
+the drawing carries the statement and the steps, and nothing is read-only. The state is
+`AppState.walkthrough` (`'card' | 'collapsed' | null`) and `AppState.lessonCheckpoint`; both are
+transient like `revealed`, and every replaced document ends them.
 
-**“Walkthrough”, the third presentation layout.** The presentation's “Panels” row carries a third
-tab beside “Construction” and “Problem and solution”; it is enabled while a solution exists. It
-puts both drawers away and gives the right side of the workspace (two fifths; the drawing
-keeps three fifths) to `StepReview` (`src/ui/PresentationSteps.tsx`): only the step in focus,
-large, with a bar under it — “‹ Step back”, an indicator of open steps (not a control),
-“Next step ›” and “Show answer” / “Hide answer”. Like the remote it has no state of
-its own and no field in the document: the step is `revealed` / `revealedStage` /
-`activeStepId` (the last open step when the final drawing is chosen), the answer is
-`hideAnswer`, and the only thing the layout itself remembers is a UI flag in `App`
-(`razborOpen`) that ends with presentation, however it ends. The shown answer is written
-under the scrolling step, not in the strip. The step remote and the caption over the drawing
-are not shown in it, since the step is already on the right. A step too long for the card
-scrolls inside the card; the bar and the page never scroll. On a phone-width screen the card
-goes under the drawing instead of beside it.
+**Entering and leaving.** The press in the problem column is disabled with its reason while the
+data are incomplete, a blocked surface refuses the task or the chosen method does not fit
+(`TaskPanel`, `src/app/taskReadiness.ts`). `App.openWalkthrough` computes the solution through the
+cache the render reads (`explanation(explanationKey, solveFn, true, false)`); a refusal is dispatched
+as `solve` and shown in the problem column, an accepted solution is entered by `enter-walkthrough`
+(which composes `set-mode` “Select”, a cleared task field and, when nothing is solved,
+`solve`) and records the checkpoint. The workspace cancels what is half done, folds the
+construction column to its stub (remembering whether it was open) and puts the problem column
+away. Leaving (“Back to the problem”, a replaced document, a crash recovery) restores both
+columns — the construction column as it was before on a wide shell — and keeps the tool, the
+solution and its progress. Escape does not leave it. The solution is visible only inside the
+walkthrough: outside it no drawing (scene, net, projection) carries a step or answer cue and no
+statement token wears an accent (`App` derives every cue from the solution only while `walkthrough`
+is set); entering again draws the step reached. The step in focus is read once, by `stepProgress`,
+for the card, the strip, the step remote and the caption. While `walkthrough` is set and nothing is
+solved, an effect prepares the explanation again when the selected method is available.
 
-Sizes follow “Appearance → Size” (`labelScale`) rather than a setting of their own: the
-card's custom property `--razbor-scale` is the chosen factor over the default one, so the
-default is the designed 24 px title, formulas drawn at about 28 px and a 22 px note, and the
-larger steps grow from it. A step back is the reducer's `reveal-prev`, the exact inverse of one
-`reveal-next` — with “Reveal steps in two taps” a step open in full first goes back to its question.
+**Layout.** `workspace--walkthrough` is a grid: above 1400 px the construction column (or its
+stub), the drawing (`3fr`) and the card (`2fr`); up to 1400 px the “Panels” row on top (only
+“Construction” while walking) and the drawing and the card side by side, with the construction
+drawer still coming over the drawing; up to 760 px the card is under the drawing and has three fifths of the height, and the
+construction drawer ends above the drawing's strip of guidance instead of covering it. The problem column
+stays mounted and inert behind the card (`display: none`, so it leaves no active area), and
+the width handle is not mounted. Collapsed, the card is not mounted and the drawing takes the
+whole width; the strip carries `StepRemote` — “‹ Step back”, “step N of M”, the next step,
+“Show/Hide answer”, “Unfold the walkthrough” and “Back to the problem” — and a caption over the
+drawing names the step in focus (`StepCaption`, a layer with `pointer-events: none`, above the
+bottom overlay row and clear of the top corners). The shown answer is written in the strip then.
+The remote presses the actions of the card's row and keeps no state of its own; `stepProgress`
+(`src/ui/stepProgress.ts`) says what the next press is called for both. “Show all steps” and
+“Collapse steps” are on the card only, since one press of either rewrites the whole solution in
+front of the class. The canvas changes width on entering, folding and leaving, and a drawer's
+cover does not change (there is none), so the workspace passes `layout={state.walkthrough ?? 'full'}`
+to the scene, and a change makes one `refitToLayout`: an untouched automatic frame
+(`AutoFrame.isAutomatic`) is fitted once to the new canvas, measured at that moment; a camera the
+teacher has moved, a folded figure and a point in a drag are left alone. Revealing and stepping
+move no camera; a step's own cues and views (“View …”, “Show in a plane”, D-060) still drive the
+scene and are offered on the card. During a drag the card and the remote keep the solution they
+had (`readSolution`): the explanation hides for the drag, the words around the drawing do not.
 
-The canvas changes width on entering and leaving the layout, and the drawers' cover does not
-(there is none), so `refitToDrawers` would never fire. The workspace passes a `layout` key to
-the scene, and a change of it makes one `refitToLayout`: an untouched automatic frame
-(`AutoFrame.isAutomatic`) is fitted once to the new canvas, measured at that moment rather
-than left to the resize observer, which would rescale the old fit. A camera the teacher has
-moved, a folded figure and a point in a drag are left alone, as for a drawer. Revealing and
-stepping move no camera; a step's own cues and views (“View …”, “Show in a plane”,
-D-060) still drive the scene and are offered on the card.
+**The card** (`WalkthroughCard`, `src/ui/Walkthrough.tsx`): a head (“Full screen” where the
+browser has the API, “Fold”, “Back to the problem”), a scrolling area, the lesson-changes row and
+a navigation that does not scroll away. The scrolling area holds the statement (with the hover
+links to the drawing), the question and the solver's warnings, the method line (`MethodChooser`),
+the revealed steps as rows (`button.step`, `aria-pressed` for the active one, `aria-current` for
+the step in focus), the step in focus written out below its row — its formulas and note, the
+closed stage “Calculation is still hidden” of “Reveal steps in two taps”, and “View …” and
+“Show in a plane” — “Steps to go”, the final drawing and its legend, and “Update answer as you
+edit”; the answer stands in a band of its own under the scrolling area, so it is never below the fold. The step in focus is `activeStepId` when it names an open step and the
+last open one otherwise. The navigation is “‹ Step back” (the exact inverse of one
+`reveal-next`), the indicator, the next step (primary), “Show/Hide answer” and “Show all steps” /
+“Collapse steps”. Where there is no solution to read the card says why in its place — a
+refusal, the reason a method is unavailable under the method line, or that the data are incomplete
+with a way back. The size follows “View → Size” through `--walkthrough-scale`: a 24 px title,
+formulas of about 28 px and a 22 px note at the default size, scrolling inside the card and never the
+page. A narrow card draws its formulas smaller (the size follows the card's own width, in container
+units), so that a line of a proof is whole instead of scrolling sideways. A recalculation that changes the list — a new
+unit of length puts a step of its own in front — scrolls the list by the distance the step under
+discussion moved, so that step stays where the class is reading it.
+
+**What was drawn.** `lessonCheckpoint` holds the document as it stood on entry
+(`DraftSnapshot`), the reveal and the method and route it belongs to. While walking, the
+checkpoint's reveal follows the shown one whenever the question — read through `questionView`
+(D-024) — is the checkpoint's own and the method and route are unchanged, so “Return the drawing
+to the start” restores the solution *and the step reached* even after an edit of the question
+restarted the steps. `src/app/lessonChanges.ts` describes the difference in words, by object,
+in scene order: added and removed points, segments, circles, polyhedra, sections and bodies, moved
+points and planes (the same definition with other values), changed definitions, the figure and
+its dimensions (named once, not by every vertex), restyled objects, the sketch, and the problem
+(task data, statement, unit); the title and the set of class variants are not part of it. The card
+shows the row “Changed during the walkthrough” while the description is not empty.
+`return-to-walkthrough-start` is handled before `baseReducer` like undo: it settles a half-drawn
+construction or a drag, restores the scene (keeping the current title), the task, its data, the
+statement, the unit and the hand-edited flag — not the set of class variants and not the
+preparation, the method included — as one ordinary undo step with an undoable notice, and brings
+back the checkpoint's reveal when the method and route still match (otherwise the solution starts
+from its first step, hidden).
+
+**Leaving with something built.** `exit-walkthrough` keeps the solution and its progress. If the
+drawing differs from the checkpoint the checkpoint survives and the strip offers “What was built
+during the walkthrough is still on the drawing — Remove · Keep”; otherwise it is dropped. The
+offer lasts until Remove (a return, then the checkpoint is dropped), Keep, the next change of the
+document's content, a new entry or a replaced document; preparation (a view switch, the method) does
+not end it. If the additions change the question as read outside the walkthrough, the solution is
+invalidated on leaving and computed again, hidden, on the next entry. Nothing here is in the
+document, the history, autosave, a share or an export.
 
 The strip describes the answer's freshness with one flag, not two. `solved` and
 `solutionStale` form exactly three states: no solution, a solution that exists and belongs
 to the current figure, or a previous solution that is stale — in which case it is no longer
 on screen. There is no "shown and stale" pair: an edit that raises `solutionStale` clears
 `solved` in the same action, and an opened document arrives with both cleared, because
-`DocumentState` does not store them. A stale solution is announced by the “Problem and solution”
-column with the line “The problem has changed — solve it again”, next to the “Solve” button; at
-that moment the strip calls for pressing it.
+`DocumentState` does not store them. A stale solution is announced by the “Problem” column with the
+line under “Solution walkthrough” — “The problem has changed — the walkthrough will start again”, or
+“The drawing has changed — the walkthrough will start from the first step” when the difference to the
+lesson as the solution last agreed with it names only objects added or restyled
+(`AppState.solutionStaleCause`, set once by `withStaleCause` from the same `describeLessonChanges`
+the card uses); at that moment the strip calls for pressing it.
 The invariant is pinned by exhaustive sweep in `src/app/solutionFreshness.test.ts`.
 
 The header uses explicit layout tiers rather than allowing unrelated command groups to
@@ -5684,11 +5768,9 @@ The primary work state and secondary location remain readable throughout. A soli
 belongs to the active tool and meaningful work awaiting explicit Save; tabs and global
 commands use shape without competing for that color.
 
-When four drawing tabs leave insufficient room for the full row of camera words, the camera
-group becomes one native “Camera view...” selector through a centre-column query. Every
-command remains visible and usable without hover or a keyboard, while wider centres keep
-the direct buttons. This compact form, rather than smaller labels or touch targets, keeps
-the desktop strip on one row across system-font and coarse-pointer differences.
+The camera commands live in the “View” list, not in the strip, so the strip stays on one row
+across system-font and coarse-pointer differences; each command is a full-size target and none
+needs hover or a keyboard.
 
 DOM labels in the 3D scene are laid out after projection in screen coordinates. Vertices
 have priority over auxiliary points, the size of the selected object comes next, solution-cue
@@ -5712,12 +5794,12 @@ Visible control wording is also its accessible name. An `aria-label` may clarify
 but it must contain the label a teacher sees; this keeps screen-reader output and speech
 input aligned with the written instructions.
 
-Presentation drawers overlay the drawing without resizing its camera. While a drawer is
+Compact-shell drawers overlay the drawing without resizing its camera. While a drawer is
 open, one workspace-level inset moves the corresponding controls into the still-visible
 canvas strip: the scene readout, camera and fit group, and the net/projection zoom, fit, and
 length switches all follow the same drawer edge. The inset changes overlay position only;
 the stage and canvas boxes remain unchanged. The 3D camera follows a drawer only while it is still
-the automatic framing (`AutoFrame`): when a drawer opens or closes, or presentation starts with
+the automatic framing (`AutoFrame`): when a drawer opens or closes, or the walkthrough starts with
 one open, a camera the teacher has not orbited, zoomed, panned, flown or set to a chosen view
 since the last automatic framing is framed again for what the drawers leave (`refitToDrawers`);
 once the teacher has moved it, opening a drawer never moves it.
@@ -5804,12 +5886,36 @@ switch, a new solve, “Hide answer” and an opened document end it without eac
 remember it. A position the solver refuses leaves the exploration on: the answer card shows
 the refusal in the answer's place and the steps disappear, while the reveal progress waits
 in the store and comes back — carried over from the last list that had steps — when the
-point returns to a position the solver accepts. In presentation the rail keeps “Move point” while
-the answer is followed (`presentationKeeps` in `ToolRail`, shared with the tool
-keys); the tool and its mode leave with the exploration.
+point returns to a position the solver accepts. The whole rail stays in the walkthrough, so “Move
+point” is there whether or not the answer is followed; without the exploration a drag is an edit of
+the question like any other.
 
-A step opens in one press or in two. The saved presentation option `stepReveal`
-(“Appearance” → “Solution” → “Reveal steps in two taps”) decides; the transient `revealedStage` says
+Inside the solution walkthrough the boundary has one more rule (D-024, D-099): what the
+teacher draws after the walkthrough began is drawing, not question, until the task names it.
+`AppState.lessonCheckpoint` holds the document as it stood on entry; an object whose id is
+absent from it is a lesson addition, and `excludedLessonAdditions` (`src/app/lessonAdditions.ts`)
+keeps those that nothing reaches — a `vertex` point is never one, and what a checkpoint
+object, the task data or a token of the linked statement is built from or names is reached.
+`questionView(state)` is the scene without them, and it is the scene every comparison reads:
+the reducer's invalidation, a drag's end, `travel`, the exploration's `questionShape`, the
+workspace's `taskKey` and the solver input of `buildSolveInput` (`src/app/solveInput.ts`). A
+solver reads everything it is given — reserved names, the letters a coincident point lends a
+constructed one, the school proof's second pass over every point — so the input is pruned
+together with the key, or a stale solution would stay on screen. With nothing excluded
+`questionView` is the scene object itself, and outside the walkthrough the key, the input and
+every invalidation are exactly what they are without this rule. Leaving the walkthrough turns
+the additions into ordinary objects: if the question read outside differs, the solution is
+invalidated, to be computed again, hidden, at the next walkthrough.
+
+A point the teacher creates never takes a label the shown solution writes.
+`solutionPointLabels` collects the letters of the points its cues and steps build, the
+workspace reports them as the transient `AppState.reservedLabels` (`sync-solution-labels`),
+and the reducer reserves them, while the task is solved, around every action
+(`withReservedPointNames`), so each naming path — a free point, a point on a face, a midpoint,
+an intersection, a circle's centre, a section's corner — is covered by the one seam.
+
+A step opens in one press or in two. The saved preparation option `stepReveal`
+(“View” → “More settings” → “Solution” → “Two-tap steps”) decides; the transient `revealedStage` says
 how far the last revealed step is open. At its `question` stage a step shows its number,
 title and cues on the drawing — it becomes the active step, so its cues are the ones drawn
 (D-060) — while its formulas and note stay behind a visibly closed area of the same card.
@@ -5819,23 +5925,22 @@ before it opens the next one's question; “Show all steps” opens everything i
 the counter is enough: `reveal-next`, `reveal-all`, `collapse-steps`, `sync-step-progress`
 and `reconcileProgress` carry it, and the reducer resets it to `full` whenever nothing is
 revealed or the option is off — which is why the option changes nothing while it is off.
-Presentation gains no button for it.
+The walkthrough gains no button for it.
 
 ### Where a step is read from
 
 A revealed step whose solver named a viewpoint (see «Solvers and visualization») carries two
-presses under its card while it is the active step — the one whose cues are on the drawing.
-Under the card, because a press inside it only re-selects the step; under the active one
-only, because a trace-method solution has a dozen steps and a pair under each would double
-the column. A step becomes active when it is opened or pressed, so the presses are there from the
-step's question on, in preparation and in presentation; “Show all steps” shows the final
-drawing, where no step is active, and a press on a card brings them back. Both keep their
-step the active one, so what is drawn is what the step talks about.
+presses under its row on the walkthrough's card while it is the step in focus — the active step,
+or the last open one while the final drawing is shown. Under the row, because a press inside it
+only re-selects the step; under the step in focus only, because a trace-method solution has a
+dozen steps and a pair under each would double the card. A step becomes active when it is opened or
+pressed, so the presses are there from the step's question on. Both keep their step the active
+one, so what is drawn is what the step talks about.
 
 “View …” (the words complete it: “along edge AB”, “onto plane ABC”) flies the scene's
 camera to the view (`Viewport.flyAlong`, see «The camera frame»), aimed into the part of the
 canvas an open overlay drawer leaves. With no figure on screen
-the figure is first put beside the flat drawing — `set-with-figure`, the saved presentation
+the figure is first put beside the flat drawing — `set-with-figure`, the saved preparation
 choice, as if “figure alongside” had been pressed — and `App` starts the flight once the scene
 has mounted. The flight is the teacher's camera and never document state.
 
@@ -5847,7 +5952,7 @@ one rule for every situation: the named points that span the plane where there a
 notation — “∠ at AB”, “∠(AB, CD)”, “∠(AB, ABC)”, “∠(ABC, ABD)”. A name longer than twelve
 characters is a phrase rather than a name read at a glance; the press then says “Show in a plane”
 and carries the name in its accessible name and title. The tab and the figure
-beside it go through their ordinary presentation actions (`set-center-view`, `set-with-figure`: saved, no undo entry, no invalidation); the
+beside it go through their ordinary preparation actions (`set-center-view`, `set-with-figure`: saved, no undo entry, no invalidation); the
 step's plane itself is transient `AppState.stepPlaneId`, set with the active step by
 `show-step-plane`. Only the step's id is kept: the plane is that step's `view` read from the
 solution as it is now, so a followed answer carries the drawing along with the moving point,
@@ -6018,7 +6123,7 @@ the fit distance times the strip's scale, the same offset), so a drawer that is 
 task opens or when the teacher fits does not cover the figure's side; a strip narrower than a
 quarter of the canvas is aimed past as if nothing covered it. The same arithmetic
 reserves a band at the bottom (`SideCover.bottom`, `sceneCover`): the step caption of a
-presentation stands over the figure's lower edge, and the frame draws the orbit centre at the
+folded walkthrough stands over the figure's lower edge, and the frame draws the orbit centre at the
 middle of what is left above it (`shiftY`) and stands farther to keep the figure in that
 window, so no vertex lies under the caption. The band is measured where the caption stands,
 so it follows its height (a title that wraps), and an untouched automatic frame is made again
@@ -6068,11 +6173,20 @@ came out as half a circle after the view turned.
 A point is picked by screen distance (`src/scene/screenPick.ts`), not by the volume of an
 invisible sphere around it: such a sphere grows with the figure, so at a distance the hit
 area would shrink to a dozen-odd pixels and a finger would miss it. The radius is set by
-whichever pointer kind was used last. Edges and faces are still resolved by raycasting —
-they have real extent.
+whichever pointer kind was used last. A line is searched on screen the same way
+(`src/scene/segmentPick.ts`), over every line that is drawn, solid or dashed: the one under the
+pointer wins, then the nearest, and only where two are equally under it the one nearer the
+viewer. A tube of a fixed world radius around an edge had let a solid edge take a press aimed at
+a dashed segment 11 px away and let a hidden edge be missed from 13 px. Faces and bodies are
+still resolved by raycasting — they have real extent.
 
 A dragged point's drawn halo, under a coarse pointer, is drawn out to match the real hit
 area: promising less than is actually taken means teaching the teacher to aim wrong.
+
+A touch leaves no hover behind. Hover feedback in the stylesheets stands inside
+`@media (hover: hover)` (`src/ui/hoverOnly.test.ts` holds every rule to it), the statement and the
+task fields raise their highlight on a mouse's pointer events only, and the coordinate readout a
+finger raised leaves the corner shortly after the finger does (`releaseFingerReadout`).
 
 ## Moving a point
 

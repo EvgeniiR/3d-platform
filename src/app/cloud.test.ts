@@ -523,7 +523,7 @@ describe('permanently rejected operations', () => {
     const backend = new TestCloud();
     const engine = sync(repository, backend);
     const saved = await repository.saveScene(named('Слишком большая'), null);
-    rejecting(backend, 'Место в облаке закончилось. Удалите ненужные сцены и отправьте работу заново.');
+    rejecting(backend, 'Место в облаке закончилось. Удалите ненужные задачи и отправьте работу заново.');
 
     const status = await engine.run();
 
@@ -535,11 +535,11 @@ describe('permanently rejected operations', () => {
       documentId: saved.documentId,
       revision: saved.revision,
       title: 'Слишком большая',
-      reason: 'Место в облаке закончилось. Удалите ненужные сцены и отправьте работу заново.',
+      reason: 'Место в облаке закончилось. Удалите ненужные задачи и отправьте работу заново.',
     }]);
     expect(await repository.documentDurability('scene', saved.documentId, saved.revision)).toMatchObject({
       location: 'failed',
-      error: 'Место в облаке закончилось. Удалите ненужные сцены и отправьте работу заново.',
+      error: 'Место в облаке закончилось. Удалите ненужные задачи и отправьте работу заново.',
     });
   });
 

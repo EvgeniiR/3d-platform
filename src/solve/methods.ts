@@ -1,5 +1,6 @@
 import { tr } from '../i18n/messages';
 /** One registry serves authoring, presentation, and the task book. */
+import { KIND_METHODS, withOfferedMethods } from './methodSupport';
 import { solve, type SolveInput } from './solvers';
 import { FIGURE_TARGET, usesBodyFormulas } from './types';
 import type { SolutionMethod, TaskKind } from './types';
@@ -48,9 +49,18 @@ export interface SolutionMethodOption extends SolutionMethodSpec {
 
 export function getMethodOptions(kind: TaskKind, input: SolveInput): SolutionMethodOption[] {
   const bodyFormulas = usesBodyFormulas(kind, input.targets?.[kind] ?? FIGURE_TARGET);
-  return METHODS.map(({ method }) => {
+  const results = METHODS.map(({ method }) => ({ method, result: solve(kind, { ...input, method, scale: null }) }));
+  // A refusal ends by sending the teacher to another method; it may only send them to one that
+  // answers these data, since the list shows the others as unavailable. The unavailable ones are
+  // worded again knowing which methods those are.
+  const answering = results.filter(({ result }) => result.ok).map(({ method }) => method);
+  return results.map(({ method, result }) => {
     const spec = getSolutionMethodSpec(method, kind, bodyFormulas);
-    const result = solve(kind, { ...input, method, scale: null });
-    return { ...spec, available: result.ok, ...(!result.ok ? { reason: result.error } : {}) };
+    if (result.ok) return { ...spec, available: true };
+    const named = KIND_METHODS[kind].some((other) => other !== method && !answering.includes(other));
+    const refusal = named
+      ? withOfferedMethods(answering, () => solve(kind, { ...input, method, scale: null }))
+      : result;
+    return { ...spec, available: false, reason: refusal.ok ? result.error : refusal.error };
   });
 }

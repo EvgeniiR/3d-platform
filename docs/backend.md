@@ -602,7 +602,7 @@ to wait for all of it.
 | `src/app/saveState.ts` | what to show the user about the safety of their work |
 | `src/app/share.ts` | creating and opening links: the state machine, the length limit, `shareId` |
 | `src/ui/Account.tsx` | sign-in, public profile access, shared-link history, sync state and unsent items |
-| `src/ui/TasksModal.tsx` | taskbook, saved scenes, recovery, and catalog publication management |
+| `src/ui/TasksModal.tsx` | taskbook, saved problems, recovery, and catalog publication management |
 | `src/testing/memoryCloud.ts` | an in-memory backend model: conditional writes, tombstones, the `409` matrix |
 | `src/testing/cloudE2e.ts` | sign-in and cloud exchange fixture for the `cloud-e2e` build |
 | `src/testing/memoryCatalog.ts` | direct catalog/profile/discussion fixture with validation and ownership |

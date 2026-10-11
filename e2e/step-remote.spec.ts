@@ -1,19 +1,18 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, openTaskFields, waitForScene } from './helpers';
+import { exitWalkthrough, nextFrames, openTaskFields, openWalkthrough, walkthroughCard, waitForScene } from './helpers';
 
 /**
- * The step remote in the presentation strip (G1): with the task drawer closed, the bottom
- * strip drives the steps and the answer by the panel's own actions, and a caption over the
- * drawing names the step in focus without taking a press.
+ * The step remote of the folded walkthrough (G1): with the card put away, the bottom strip
+ * drives the steps and the answer by the card's own actions, and a caption over the drawing
+ * names the step in focus without taking a press.
  */
 
 const strip = (page: Page): Locator => page.locator('.center-status');
 const remote = (page: Page): Locator => page.locator('.step-remote');
 const caption = (page: Page): Locator => page.getByTestId('step-caption');
-const drawer = (page: Page): Locator => page.locator('.column--right');
 
-async function solveAngleLines(page: Page): Promise<void> {
+async function fillAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
   await first.selectOption({ label: 'A' });
@@ -21,13 +20,15 @@ async function solveAngleLines(page: Page): Promise<void> {
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await page.getByRole('button', { name: 'Решить' }).click();
 }
 
-async function present(page: Page): Promise<void> {
-  await solveAngleLines(page);
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
+/** The walkthrough opened over the solved task and the card folded: the remote is in the strip. */
+async function fold(page: Page): Promise<void> {
+  await fillAngleLines(page);
+  await openWalkthrough(page);
+  await walkthroughCard(page).getByRole('button', { name: 'Свернуть', exact: true }).click();
+  await expect(walkthroughCard(page)).toHaveCount(0);
+  await expect(remote(page)).toBeVisible();
   await nextFrames(page);
 }
 
@@ -36,14 +37,14 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('the strip steps through the solution and shows the answer with the drawer closed', async ({ page }) => {
-  await present(page);
-  await expect(drawer(page)).not.toBeInViewport();
+test('the strip steps through the solution and shows the answer with the card folded', async ({ page }) => {
+  await fold(page);
 
   // Nothing revealed yet: no caption, and the answer is not in the strip.
   await expect(caption(page)).toHaveCount(0);
   await expect(remote(page).getByText(/^шаг 0 из \d+$/)).toBeVisible();
   await expect(page.getByTestId('strip-answer')).toHaveCount(0);
+  await expect(remote(page).getByRole('button', { name: /Шаг назад/ })).toBeDisabled();
 
   await remote(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await expect(remote(page).getByText(/^шаг 1 из \d+$/)).toBeVisible();
@@ -55,19 +56,25 @@ test('the strip steps through the solution and shows the answer with the drawer 
   await expect(remote(page).getByText(/^шаг 2 из \d+$/)).toBeVisible();
   await expect(caption(page)).toContainText(/^2\/\d+/);
 
+  // One step back is the exact inverse of the step forward.
+  await remote(page).getByRole('button', { name: /Шаг назад/ }).click();
+  await expect(remote(page).getByText(/^шаг 1 из \d+$/)).toBeVisible();
+  await expect(caption(page).locator('.step-caption__title')).toHaveText(first);
+  await remote(page).getByRole('button', { name: 'Следующий шаг', exact: true }).click();
+
   // The answer is written in the strip itself, and the same button takes it back.
   await remote(page).getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.getByTestId('strip-answer')).toBeVisible();
   await remote(page).getByRole('button', { name: 'Скрыть ответ', exact: true }).click();
   await expect(page.getByTestId('strip-answer')).toHaveCount(0);
 
-  // The same state the panel reads: its counter agrees.
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-  await expect(drawer(page).locator('.steps-controls__counter')).toHaveText(/^шаг 2 из \d+$/);
+  // The same state the card reads: unfolded, its counter agrees.
+  await remote(page).getByRole('button', { name: 'Развернуть разбор', exact: true }).click();
+  await expect(walkthroughCard(page).locator('.walkthrough__counter')).toHaveText(/^Шаг 2 из \d+$/);
 });
 
 test('the step caption takes no presses and keeps clear of the view buttons and the notes', async ({ page }) => {
-  await present(page);
+  await fold(page);
   await remote(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await expect(caption(page)).toBeVisible();
 
@@ -108,7 +115,7 @@ test('the step caption takes no presses and keeps clear of the view buttons and 
 });
 
 test('the strip controls are at least 40 px and the caption is large', async ({ page }) => {
-  await present(page);
+  await fold(page);
   await remote(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   for (const button of await remote(page).getByRole('button').all()) {
     const box = await button.boundingBox();
@@ -119,27 +126,28 @@ test('the strip controls are at least 40 px and the caption is large', async ({ 
   expect(size).toBeGreaterThanOrEqual(28);
 });
 
-test('with the drawer open the strip and the panel go back to their own controls', async ({ page }) => {
-  await present(page);
+test('the remote carries the way back to the card and the way out of the walkthrough', async ({ page }) => {
+  await fold(page);
   await remote(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await expect(caption(page)).toBeVisible();
 
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-  await expect(drawer(page)).toBeInViewport();
+  await remote(page).getByRole('button', { name: 'Развернуть разбор', exact: true }).click();
+  await expect(walkthroughCard(page)).toBeVisible();
   await expect(remote(page)).toHaveCount(0);
   await expect(caption(page)).toHaveCount(0);
-  await expect(strip(page)).toContainText('Задача решена');
-  await expect(drawer(page).getByRole('button', { name: 'Следующий шаг', exact: true })).toBeVisible();
 
-  // Closing the drawer hands the steps back to the strip, at the step where they stood.
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-  await expect(drawer(page)).not.toBeInViewport();
-  await expect(remote(page).getByText(/^шаг 1 из \d+$/)).toBeVisible();
-  await expect(caption(page)).toBeVisible();
+  // Folded again and left from the strip: the problem column is back, the steps stay where they stood.
+  await walkthroughCard(page).getByRole('button', { name: 'Свернуть', exact: true }).click();
+  await exitWalkthrough(page);
+  await expect(remote(page)).toHaveCount(0);
+  await expect(caption(page)).toHaveCount(0);
+  await expect(page.locator('.column--right')).toBeInViewport();
+  await expect(page.getByTestId('walkthrough-hint')).toContainText('Разбор продолжится с шага 1 из');
 });
 
-test('outside presentation the strip carries no step remote', async ({ page }) => {
-  await solveAngleLines(page);
+test('outside the walkthrough the strip carries no step remote', async ({ page }) => {
+  await fillAngleLines(page);
   await expect(remote(page)).toHaveCount(0);
   await expect(caption(page)).toHaveCount(0);
+  await expect(strip(page)).toBeVisible();
 });

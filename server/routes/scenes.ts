@@ -60,7 +60,7 @@ function readCursor(query: unknown): number {
     throw new ApiError(
       400,
       'invalid-cursor',
-      'Не удалось получить список сцен: запрос собран неверно. Обновите страницу и повторите.',
+      'Не удалось получить список задач: запрос собран неверно. Обновите страницу и повторите.',
       { details: [{ path: 'since', message: 'a non-negative decimal `seq` is required' }] },
     );
   }

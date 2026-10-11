@@ -8,7 +8,7 @@ const TOPICS = [
   { title: 'Построить и изменить', marker: 'Постройте середину ребра' },
   { title: 'Задать и решить задачу', marker: 'Заполните данные' },
   { title: 'Чертёж и набросок', marker: 'Оставить на чертеже главное' },
-  { title: 'Сохранить и показать', marker: 'Сохраните урок под именем' },
+  { title: 'Сохранить и разобрать', marker: 'Сохраните урок под именем' },
   { title: 'Если не получается', marker: 'Интерактивная доска' },
 ];
 const help = (page: Page) => page.getByRole('dialog', { name: 'Как работать с площадкой' });
@@ -153,7 +153,7 @@ test('the data notice is a reference entry of saving and showing, not part of th
   await expect(dialog.getByRole('tabpanel')).toContainText('Первый чертёж для урока');
   await expect(dialog.getByRole('tabpanel')).not.toContainText('уникальных посетителей');
 
-  await dialog.getByRole('tab', { name: 'Сохранить и показать', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Сохранить и разобрать', exact: true }).click();
   const entry = dialog.locator('details').filter({ has: page.locator('summary', { hasText: 'Какие данные собирает площадка' }) });
   await expect(entry).toHaveCount(1);
   await expect(entry).not.toHaveAttribute('open', '');
@@ -166,7 +166,7 @@ test('the data notice is a reference entry of saving and showing, not part of th
 });
 
 test('teacher routes open the matching reference and return to the introduction without changing work', async ({ page }) => {
-  for (const title of ['Построить и изменить', 'Задать и решить задачу', 'Сохранить и показать']) {
+  for (const title of ['Построить и изменить', 'Задать и решить задачу', 'Сохранить и разобрать']) {
     await help(page).getByRole('button', { name: title, exact: true }).click();
     await expect(help(page).getByRole('tab', { selected: true })).toHaveAccessibleName(title);
     await help(page).getByRole('button', { name: '← Вернуться к знакомству', exact: true }).click();

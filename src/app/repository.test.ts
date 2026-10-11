@@ -103,7 +103,7 @@ describe('SceneRepository lifecycle', () => {
     await expect(repository.saveScene(copyDocument({
       ...original,
       scene: { ...original.scene, title: '   ' },
-    }), null)).rejects.toThrow('Введите название сцены');
+    }), null)).rejects.toThrow('Введите название задачи');
   });
 
   it('picks a suffix and atomically overwrites a confirmed match', async () => {

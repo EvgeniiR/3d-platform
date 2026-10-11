@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, closeDisplayMenu, copyShareLink, displaySwitch, openObjectCatalog, openFigureEditor, pointDefs, SPOT, waitForScene, openTaskFields } from './helpers';
+import { clickScene, closeDisplayMenu, copyShareLink, displaySwitch, openObjectCatalog, openFigureEditor, pointDefs, SPOT, waitForScene, openTaskFields, openViewMenu, openAppearance, openWalkthrough } from './helpers';
 
 /**
  * Line styling. Checked on the net: in SVG the colour and weight are visible right
@@ -68,6 +68,7 @@ async function drawAndOpenStyle(page: Page): Promise<void> {
   // The last row in the «Линии» group is the segment just drawn.
   await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').last().click();
   await expect(page.getByTestId('segment-inspector')).toHaveCount(1);
+  await openAppearance(page.locator('.column--left'));
 }
 
 test('the unified inspector manages geometry, the vector and deletion', async ({ page }) => {
@@ -88,6 +89,7 @@ test('the unified inspector manages geometry, the vector and deletion', async ({
 
   // Extension is an action, not styling: one press with a visible result,
   // and the label says what the next one will do. It is just as available under the right button.
+  await openAppearance(inspector);
   await inspector.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(inspector.getByRole('button', { name: 'Убрать продолжение' })).toHaveAttribute('aria-pressed', 'true');
   // A line extended past its ends is a straight line, and the header names it a straight line.
@@ -212,6 +214,7 @@ test('a vector along an edge is drawn at full length and does not break the wire
   await edges.locator('.catalog-group__toggle').click();
   await edges.locator('.object-row').filter({ hasText: 'AA₁' }).first().click();
   await expect(page.locator('.context-panel__head strong')).toHaveText('Ребро AA₁');
+  await openAppearance(page.locator('.column--left'));
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   // A view from a vertex: along the cube diagonal no edge is seen end-on,
@@ -283,7 +286,7 @@ test('“dashed” is on at once and still switches off', async ({ page }) => {
 });
 
 test('appearance presets switch a coherent set of drawing flags', async ({ page }) => {
-  await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
+  await openViewMenu(page);
   const menu = page.locator('.display-settings');
 
   const defaultView = menu.getByRole('button', { name: 'По умолчанию' });
@@ -317,7 +320,8 @@ test('the origin does not duplicate a vertex name', async ({ page }) => {
 });
 
 test('secondary text remains readable at classroom distance', async ({ page }) => {
-  // Fill in the statement so that both the step counter and the solution status are on screen.
+  // Fill in the statement so that the walkthrough, with its hints, is on screen. (Its step counter is
+  // accent text, not secondary text, and the theme sweep reads its contrast.)
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
   const first = page.getByLabel('Добавить точку: Первая прямая');
@@ -326,12 +330,12 @@ test('secondary text remains readable at classroom distance', async ({ page }) =
   const second = page.getByLabel('Добавить точку: Вторая прямая');
   await second.selectOption({ label: 'A' });
   await second.selectOption({ label: 'C' });
-  await expect(page.locator('.center-status')).toContainText('«Решить» в правой колонке');
+  await expect(page.locator('.center-status')).toContainText('«Разбор решения» в правой колонке');
   await expect(page.locator('.center-status .status__mode')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
 
   const measured = await page
-    .locator('.save-status, .slot__count, .steps-controls__counter, .steps-controls__done, .hint, .status')
+    .locator('.save-status, .slot__count, .hint, .status')
     .evaluateAll((nodes) =>
       nodes
         .filter((node) => (node as HTMLElement).offsetParent !== null)
@@ -382,6 +386,7 @@ test("a face's fill reaches the net and the detached drawing", async ({ page }) 
 
   const inspector = page.locator('.column--left .object-inspector');
   await expect(inspector).toHaveAttribute('data-inspects', 'face');
+  await openAppearance(inspector);
   await inspector.getByRole('button', { name: /^Цвет красный/ }).click();
 
   await page.locator('.center-tabs').getByRole('button', { name: 'Развёртка', exact: true }).click();
@@ -404,6 +409,7 @@ test("a face's fill reaches the net and the detached drawing", async ({ page }) 
   await closeDisplayMenu(page);
   await page.locator('.center-tabs').getByRole('button', { name: 'Фигура', exact: true }).click();
   await selectFirstFace();
+  await openAppearance(inspector);
   await inspector.getByRole('button', { name: /^Цвет обычный/ }).click();
   await page.locator('.center-tabs').getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(page.locator('[data-testid="projection-face"][data-painted="true"]')).toHaveCount(0);

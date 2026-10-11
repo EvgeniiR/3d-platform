@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { waitForScene } from './helpers';
+import { accountRow, expectAuth, waitForScene } from './helpers';
 import { envelopeDocument } from '../src/app/document';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 
@@ -8,7 +8,7 @@ const builtinTitle = 'Куб: угол между AC₁ и BD';
 const tasks = (page: Page) => page.getByRole('dialog', { name: 'Библиотека', exact: true });
 const preview = (page: Page) => tasks(page).getByRole('complementary', { name: 'Просмотр задачи' });
 
-async function openTasks(page: Page, section: 'Сохранённые сцены' | 'Задачник' | 'Мои публикации' = 'Задачник') {
+async function openTasks(page: Page, section: 'Сохранённые задачи' | 'Задачник' | 'Мои публикации' = 'Задачник') {
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   await tasks(page).getByRole('tab', { name: section, exact: true }).click();
   return tasks(page);
@@ -18,16 +18,16 @@ async function signIn(page: Page, identity: string) {
   await page.evaluate((chosen) => {
     (window as typeof window & { __cloudE2eIdentity?: string }).__cloudE2eIdentity = chosen;
   }, identity);
-  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await (await accountRow(page)).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Через Google', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Аккаунт', exact: true })).toBeVisible();
+  await expectAuth(page, 'signed-in');
   await waitForScene(page);
 }
 
 async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
+  await (await accountRow(page)).click();
   await page.getByRole('dialog', { name: 'Аккаунт', exact: true }).getByRole('button', { name: 'Выйти', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
+  await expectAuth(page, 'signed-out');
   await waitForScene(page);
 }
 
@@ -56,7 +56,7 @@ async function delayNextDraftAcknowledgment(page: Page) {
 }
 
 async function setProfile(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
+  await (await accountRow(page)).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт', exact: true });
   await account.getByLabel('Имя или псевдоним').fill(name);
   await account.getByRole('button', { name: 'Сохранить публичное имя' }).click();
@@ -67,7 +67,7 @@ async function setProfile(page: Page, name: string) {
 async function publish(page: Page, title: string) {
   await page.getByLabel('Название задачи', { exact: true }).fill('Private working title');
   await openTasks(page, 'Мои публикации');
-  await tasks(page).getByRole('button', { name: 'Опубликовать текущую сцену' }).click();
+  await tasks(page).getByRole('button', { name: 'Опубликовать текущую задачу' }).click();
   const dialog = page.getByRole('dialog', { name: 'Опубликовать в задачник', exact: true });
   await dialog.getByLabel('Название в задачнике').fill(title);
   await dialog.getByLabel('Условие или описание').fill('Постройте сечение куба плоскостью через три точки.');
@@ -98,7 +98,7 @@ test('task previews and combined filters preserve the working board', async ({ p
   await dialog.locator('.library-item').filter({ hasText: builtinTitle }).click();
   await expect(preview(page).getByRole('button', { name: 'Открыть задачу', exact: true })).toBeVisible();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Lesson already on the board');
-  await expect(page.getByRole('dialog', { name: 'Открыть другую сцену?' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Открыть другую задачу?' })).toHaveCount(0);
   await expect(preview(page).locator('.answer__value')).toHaveCount(0);
   const filter = dialog.getByLabel('Тип задачи', { exact: true });
   for (const value of ['section', 'angle-lines', 'distance-point-plane']) {
@@ -112,7 +112,7 @@ test('task previews and combined filters preserve the working board', async ({ p
   await expect(dialog.getByText('Готовых задач по этому запросу нет.', { exact: false })).toBeVisible();
   await dialog.getByRole('button', { name: 'Сбросить отбор' }).click();
   expect(await dialog.locator('.library-item').count()).toBeGreaterThan(3);
-  const ownTab = dialog.getByRole('tab', { name: 'Сохранённые сцены', exact: true });
+  const ownTab = dialog.getByRole('tab', { name: 'Сохранённые задачи', exact: true });
   await ownTab.focus();
   await ownTab.press('End');
   await expect(dialog.getByRole('tab', { name: 'Мои публикации', exact: true })).toBeFocused();
@@ -129,19 +129,19 @@ test('imported lessons beyond the first page remain searchable after reload', as
     return envelopeDocument(document);
   });
   const archive = { format: 'stereometry-archive', version: 1, createdAt: new Date().toISOString(), scenes: documents, draft: null };
-  const dialog = await openTasks(page, 'Сохранённые сцены');
+  const dialog = await openTasks(page, 'Сохранённые задачи');
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', { name: 'Открыть файл', exact: true }).click();
   await (await chooser).setFiles({ name: 'lessons.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
-  await expect(page.locator('.toast')).toContainText('Импортировано сцен: 65');
+  await expect(page.locator('.toast')).toContainText('Импортировано задач: 65');
   for (const stage of ['initial', 'reload']) {
     if (stage === 'reload') {
       await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
       await page.reload();
       await waitForScene(page);
-      await openTasks(page, 'Сохранённые сцены');
+      await openTasks(page, 'Сохранённые задачи');
     }
-    await tasks(page).getByLabel('Поиск по сохранённым сценам', { exact: true }).fill('Older lesson unique search');
+    await tasks(page).getByLabel('Поиск по сохранённым задачам', { exact: true }).fill('Older lesson unique search');
     const result = tasks(page).locator('.scene-card');
     await expect(result).toHaveCount(1);
     await expect(result).toContainText('Older lesson unique search');
@@ -171,8 +171,8 @@ test('public profile, publication withdrawal and known-address opening form one 
   await expect(incoming).toContainText('Снята с публикации');
   await expect(incoming).toContainText('Просмотры: 0');
   await incoming.getByRole('button', { name: 'Открыть копию', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
-  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
+  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Публичное сечение куба');
   await page.goto(url);
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Просмотры: 1');
@@ -281,14 +281,14 @@ test('a delayed accepted open finishes before a newer publication hash is previe
   await expect(incoming.getByRole('heading', { name: 'Первая выбранная задача', exact: true })).toBeVisible();
   await delayNextDraftAcknowledgment(page);
   await incoming.getByRole('button', { name: 'Открыть копию', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Открываем сцену', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Открываем задачу', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => typeof (window as typeof window & { __releaseDraft?: unknown }).__releaseDraft)).toBe('function');
   await page.evaluate((url) => { location.hash = new URL(url).hash; }, second);
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toHaveCount(0);
   await page.evaluate(() => (window as typeof window & { __releaseDraft?: () => void }).__releaseDraft?.());
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Первая выбранная задача');
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Следующая задача из ссылки');
-  await expect(page.getByRole('dialog', { name: 'Открыть другую сцену?' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Открыть другую задачу?' })).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe(new URL(second).hash);
 });
 
@@ -307,7 +307,7 @@ test('sign-in from a public discussion returns to the same publication', async (
     (window as typeof window & { __cloudE2eIdentity?: string }).__cloudE2eIdentity = 'signin-reader@example.test';
   });
   await page.getByRole('dialog', { name: 'Вход в аккаунт', exact: true }).getByRole('button', { name: 'Через Google', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Аккаунт', exact: true })).toBeVisible();
+  await expectAuth(page, 'signed-in');
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Задача для входа из обсуждения');
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true }).getByLabel('Ваш комментарий')).toBeVisible();
 });
@@ -320,7 +320,7 @@ test('an accepted legacy share does not erase a newer catalog address', async ({
   await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
   await page.getByLabel('Название задачи', { exact: true }).fill('Сцена по прежней ссылке');
   await page.getByRole('button', { name: 'Поделиться', exact: true }).click();
-  const sharing = page.getByRole('dialog', { name: 'Поделиться сценой', exact: true });
+  const sharing = page.getByRole('dialog', { name: 'Поделиться задачей', exact: true });
   await sharing.getByRole('button', { name: 'Создать ссылку', exact: true }).click();
   await sharing.getByRole('button', { name: 'Опубликовать навсегда', exact: true }).click();
   const prior = await sharing.locator('input[readonly]').inputValue();
@@ -328,7 +328,7 @@ test('an accepted legacy share does not erase a newer catalog address', async ({
   await signOut(page);
   await delayNextDraftAcknowledgment(page);
   await page.goto(prior);
-  await expect(page.getByRole('dialog', { name: 'Открываем сцену', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Открываем задачу', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => typeof (window as typeof window & { __releaseDraft?: unknown }).__releaseDraft)).toBe('function');
   await page.evaluate((url) => { location.hash = new URL(url).hash; }, next);
   await page.evaluate(() => (window as typeof window & { __releaseDraft?: () => void }).__releaseDraft?.());

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec } from '../model/onFace';
-import { standingReach } from './continuation';
+import { continuationSpans, standingReach } from './continuation';
 
 /** A grid of lines, so the rule is not read off one lucky direction. */
 const LINES: [Vec, Vec][] = [
@@ -62,5 +62,51 @@ describe('how far a continued line has to run', () => {
 
   it('has nothing to continue when the ends are one place', () => {
     expect(standingReach([1, 2, 3], [1, 2, 3], [[9, 9, 9]])).toBe(0);
+  });
+});
+
+describe('how far a continued line runs inside the frame', () => {
+  const frame = { centre: [2, 2, 2] as Vec, radius: 4 };
+  const distance = (a: Vec, b: Vec): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  /** Segments inside the frame sphere in a grid of positions and directions, short and long. */
+  const segments: [Vec, Vec][] = [];
+  for (const start of [[2, 2, 2], [0, 0, 0], [4, 0, 2], [1, 3, 0.5]] as Vec[]) {
+    for (const leg of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 1], [-2, 1, 3], [0.3, 0.2, 0.1]] as Vec[]) {
+      for (const scale of [0.5, 1, 2]) {
+        segments.push([start, [start[0] + leg[0] * scale, start[1] + leg[1] * scale, start[2] + leg[2] * scale]]);
+      }
+    }
+  }
+
+  it('stops at the frame, however much it was asked to run', () => {
+    for (const [a, b] of segments) {
+      if (distance(a, frame.centre) > frame.radius || distance(b, frame.centre) > frame.radius) continue;
+      const [before, after] = continuationSpans(a, b, [], 100, frame);
+      const length = distance(a, b);
+      const unit = [(b[0] - a[0]) / length, (b[1] - a[1]) / length, (b[2] - a[2]) / length];
+      const tail: Vec = [a[0] - unit[0] * before, a[1] - unit[1] * before, a[2] - unit[2] * before];
+      const head: Vec = [b[0] + unit[0] * after, b[1] + unit[1] * after, b[2] + unit[2] * after];
+      expect(distance(tail, frame.centre), `${a}→${b} past its start`).toBeLessThanOrEqual(frame.radius + 1e-9);
+      expect(distance(head, frame.centre), `${a}→${b} past its end`).toBeLessThanOrEqual(frame.radius + 1e-9);
+      // And it does reach the frame: the clip is the only thing that stopped it.
+      expect(distance(tail, frame.centre), `${a}→${b} stopped short at its start`).toBeGreaterThan(frame.radius - 1e-6);
+      expect(distance(head, frame.centre), `${a}→${b} stopped short at its end`).toBeGreaterThan(frame.radius - 1e-6);
+    }
+  });
+
+  it('runs as far as it was asked when the frame is farther than that', () => {
+    for (const [a, b] of segments) {
+      if (distance(a, frame.centre) > 1 || distance(b, frame.centre) > 1.5) continue;
+      expect(continuationSpans(a, b, [], 0.7, frame)).toEqual([0.7, 0.7]);
+    }
+  });
+
+  it('still reaches a point standing on it outside the frame', () => {
+    for (const [a, b] of segments) {
+      if (distance(a, frame.centre) > frame.radius || distance(b, frame.centre) > frame.radius) continue;
+      const far: Vec = along(a, b, 9);
+      const [, after] = continuationSpans(a, b, [far], 1, frame);
+      expect(after, `${a}→${b}`).toBeGreaterThanOrEqual(8 * distance(a, b));
+    }
   });
 });

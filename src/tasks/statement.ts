@@ -10,9 +10,9 @@ import type { AppState } from '../app/store';
 import { roundBodyGivens, statementBodyText } from './bodyStatement';
 import { displayName } from '../math/format';
 import { dimensionalPlain } from '../math/dimension';
-import { describePlane, describePolyhedron, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
+import { describePlane, describePolyhedron, faceRefsForDisplay, figureFollowsTemplate, lineEndsForDisplay } from '../model/scene';
 import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
-import { choiceLabel, getTemplate, statedClause, statedParams, statedPrefix } from '../model/templates';
+import { choiceLabel, getTemplate, statedGiven, statedParams, statedPrefix } from '../model/templates';
 import type { CueColor, TaskKind } from '../solve/types';
 import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, isPolyhedronId, slotIds, targetTakes, taskTarget } from '../solve/types';
 
@@ -22,7 +22,7 @@ import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, isPolyhedronI
  * class variant); without the solution's progress no object wears an accent.
  */
 export type StatementSource = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'slots' | 'statement'>
-  & Partial<Pick<AppState, 'solved' | 'revealed'>>;
+  & Partial<Pick<AppState, 'solved' | 'revealed' | 'walkthrough'>>;
 
 export interface ResolvedStatementReference {
   text: string;
@@ -127,7 +127,8 @@ export function taskFieldAccent(kind: TaskKind, key: string, target?: string | n
  * solution rather than outliving it.
  */
 function accentOf(state: StatementSource, key: string): FieldAccent | undefined {
-  if (!state.solved || !state.revealed) return undefined;
+  // The solution is visible only in the walkthrough: outside it no token promises a colour.
+  if (!state.solved || !state.revealed || state.walkthrough === null) return undefined;
   return taskFieldAccent(state.taskKind, key, taskTarget(state.taskKind, state.slots));
 }
 
@@ -264,19 +265,26 @@ export function resolveStatementReference(
       const template = state.scene.template;
       const definition = template ? getTemplate(template.id)?.params.find((param) => param.key === reference.key) : undefined;
       const value = template?.params[reference.key];
-      const valid = definition !== undefined && value !== undefined;
+      // A size is a claim about the figure: «ребро 4» is false once a vertex has been moved off
+      // the template (`figureFollowsTemplate`). The statement then says the size is no longer
+      // given by the template instead of keeping the number beside a figure that disagrees with
+      // it; the teacher repairs it by restoring the template or by rewording (D-061).
+      const moved = definition !== undefined && value !== undefined && !figureFollowsTemplate(state.scene);
+      const valid = definition !== undefined && value !== undefined && !moved;
       // A given is stated in the same magnitude as the answer (docs/architecture.md,
       // «Dimensions and the magnitude of length»): only a length carries the label, never
       // a choice such as the n-gon's side count or the coordinate origin. A choice shows
       // its option label, never the stored code.
       // A `clause` reference to a phrase choice states the whole clause, and any other choice its label.
-      const text = !valid ? tr("параметр недоступен")
+      const text = moved ? tr("размер изменён вручную")
+        : !valid ? tr("параметр недоступен")
         : definition.kind === 'expr' ? dimensionalPlain(value, 1, state.scale)
-        : reference.clause && definition.given === 'phrase' ? statedClause(definition, value)
+        : reference.clause && definition.kind === 'choice' ? statedGiven(definition, value)
         : choiceLabel(definition, value);
       return {
         text,
-        label: valid ? `${definition.label}: ${text}` : tr("Параметр больше не существует"),
+        label: moved ? tr("Вершины фигуры сдвинуты: размер «{{0}}» заготовка больше не задаёт. Верните заготовку или перепишите условие.", [definition?.label ?? ''])
+          : valid ? `${definition.label}: ${text}` : tr("Параметр больше не существует"),
         valid,
         broken: !valid,
         pointIds: valid ? state.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id) : [],

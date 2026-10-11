@@ -312,7 +312,7 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
     if (!session.editing) return;
     const outside = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (stage.current?.contains(target) || (target instanceof Element && (target.closest('.scene-notes-rail') || target.closest('.scene-ink__editor') || target.closest('.scene-ink-launch')))) return;
+      if (stage.current?.contains(target) || (target instanceof Element && (target.closest('.scene-notes-rail') || target.closest('.scene-ink__editor') || target.closest('.scene-ink-launch,.center-tabs__notes')))) return;
       if (editor && !saveText()) { event.preventDefault(); event.stopImmediatePropagation(); textInput.current?.focus({ preventScroll: true }); return; }
       if (event.pointerType === 'touch' && event.isPrimary && target instanceof Element) {
         const control = target.closest('button, a[href], [role="button"]');
@@ -324,7 +324,7 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
     const clicks = (event: MouseEvent) => {
       if (!editor) return;
       const target = event.target as Node | null;
-      if (stage.current?.contains(target) || (target instanceof Element && (target.closest('.scene-notes-rail') || target.closest('.scene-ink__editor') || target.closest('.scene-ink-launch')))) return;
+      if (stage.current?.contains(target) || (target instanceof Element && (target.closest('.scene-notes-rail') || target.closest('.scene-ink__editor') || target.closest('.scene-ink-launch,.center-tabs__notes')))) return;
       if (!saveText()) { event.preventDefault(); event.stopImmediatePropagation(); textInput.current?.focus({ preventScroll: true }); }
     };
     const keys = (event: KeyboardEvent) => {
@@ -347,7 +347,7 @@ export function SceneInk({ host, session, onChange, controller }: { host: HTMLEl
     };
     const focus = (event: FocusEvent) => {
       const target = event.target as Node | null;
-      if (stage.current?.contains(target) || (target instanceof Element && (target.closest('.scene-notes-rail') || target.closest('.scene-ink__editor') || target.closest('.scene-ink-launch')))) return;
+      if (stage.current?.contains(target) || (target instanceof Element && (target.closest('.scene-notes-rail') || target.closest('.scene-ink__editor') || target.closest('.scene-ink-launch,.center-tabs__notes')))) return;
       if (editor && !saveText()) { textInput.current?.focus({ preventScroll: true }); return; }
       runCommand({ kind: 'close' });
     };

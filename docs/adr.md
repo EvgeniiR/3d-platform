@@ -636,13 +636,12 @@ checked again when the figure or task data change, and that some tasks offer onl
 An unsupported method explains its limit and requires the teacher to choose an alternative.
 No method parses the statement's prose or claims to solve arbitrary multipart exam proofs.
 
-The selected method is lesson preparation (D-016); switching it is also available during a
-presentation so the teacher can compare arguments for the same problem. The construction,
-statement and camera stay in place, while answer and step reveal restart deliberately
-(D-024). A saved lesson carries its method code, never its running reveal state. On entry
-into presentation, the application prepares an available explanation from the saved exact
-data automatically; the teacher can reveal its steps immediately without leaving the
-classroom view. This requires no persisted proof or solved flag. Incomplete data still need
+The selected method is lesson preparation (D-016); switching it is also available inside the
+solution walkthrough (D-099) so the teacher can compare arguments for the same problem. The
+construction, statement and camera stay in place, while answer and step reveal restart
+deliberately (D-024). A saved lesson carries its method code, never its running reveal state.
+Pressing “Solution walkthrough” prepares an available explanation from the saved exact data;
+the teacher reveals its steps on the card. This requires no persisted proof or solved flag. Incomplete data still need
 authoring, and unsupported methods still require an explicit alternative. Formula-only
 body tasks show the applicable method as text instead of offering an empty comparison.
 
@@ -676,13 +675,24 @@ This replaces the former unconditional rule that every recalculation hides the a
 rule left a revealed answer mute in front of the one classroom question it cannot settle
 without moving a point: where does the angle become 45°?
 
+During the solution walkthrough (D-099) an object the teacher creates after the walkthrough began —
+an auxiliary point, a segment, a circle, a section — is drawing, not question, until the task data
+or the statement name it: the solver does not see it, and the answer and the open steps stay. What
+existed when the walkthrough began is the question exactly as before, and changing it hides
+the answer. Leaving the walkthrough turns its additions into ordinary objects; if they change the
+question as it is read outside the walkthrough — prepared points feed the school proof and its
+names — the solution is computed again, hidden, on the next walkthrough. While a solution is
+shown, a new point never takes a label that solution uses.
+
 The rejected automatic or remembered reveal can expose the answer before the class has
 worked on it. Reveal is an act during the lesson, not lesson content (D-016, D-067). For the
 same reason a saved «always keep the answer live» preference was rejected: it would open the
 answer on the next reopening of the lesson, before the class has seen the question. The
 accepted cost is that the teacher switches the exploration on again in every lesson and after
 every change of structure, and that every new kind of point definition must declare which of
-its fields are values (`questionShape`).
+its fields are values (`questionShape`). A construction drawn during the walkthrough cannot
+serve the explanation on screen until the task names it, and keeping it after the lesson can
+restart the reveal the next time.
 
 ## D-042. The user starts a capture mode
 
@@ -703,20 +713,10 @@ measurements only after a deliberate action.
 The rejected automatic reveal turns an ordinary click at the board into disclosure of the
 answer. Coordinates and an object's defining description remain visible because they are
 input, not computed results. A measurement deliberately placed on the drawing is saved as
-presentation preparation, while an inspector reveal is transient (D-016). Presentation
-keeps the object catalogue and a dedicated read-only inspector reachable. Browsing an object
-is navigation; construction, styling, visibility changes, and deletion remain authoring.
-The read-only inspector offers an explicit measurement reveal and mounts one edit control: a
-section's “Translation”, which moves an existing cutting plane parallel to itself.
-
-This replaces the earlier rule that the read-only inspector never mounts edit controls. Moving
-a plane the teacher already built constructs nothing and discloses nothing — the area stays
-behind the same reveal — and watching the cut change is the point of showing it to a class,
-so hiding it behind “End presentation” would take the lesson away. Where the plane stands is
-lesson preparation (D-016) that the teacher may also move during the lesson, so the move is
-the same saved, undoable edit of the section in both modes. The accepted cost is that a
-presentation can now change the document; the workspace's dispatch boundary lets exactly this
-one action through, so the exception cannot widen by accident.
+prepared state, while an inspector reveal is transient (D-016). The solution walkthrough
+(D-099) uses the ordinary inspector, so the reveal is the same everywhere. This revision drops
+the read-only presentation inspector and its one edit exception, a section's translation,
+together with presentation mode.
 
 ## D-060. Every solution step names its own drawing cues
 
@@ -752,16 +752,17 @@ mobile authoring experience.
 
 ## D-037. The construction column has one route, not independent flags
 
-The left column uses one route state for overview, editor, catalogue, and add flows. A
+The left column uses one route state for overview, editor and add flows. A
 selection overlays the route it came from and returns to that route.
 
 The rejected independent-flag model permits impossible combinations and makes Back discard
-the user's origin. The route is exposed in markup so its visible state can be tested.
+the user's origin. The route is exposed in markup so its visible state can be tested. This
+revision folds the former catalogue route into the overview's object list.
 
 ## D-081. Editing ownership is assigned once
 
 The editor owns the base figure: template, dimensions, and vertex coordinates. The
-catalogue and inspector own scene objects. Document-wide measurement scale belongs to
+overview's object list and the inspector own scene objects. Document-wide measurement scale belongs to
 neither.
 
 The rejected alternative edits one object from several unrelated surfaces. It creates
@@ -801,6 +802,29 @@ rather than over a chosen example. The accepted cost is a longer list under one 
 and the same construction reachable two ways — by pointing after the action, or by
 Ctrl/Cmd-click before it. One table words both and plans neither (D-072), so the two
 routes cannot drift apart.
+
+## D-099. The solution is explained in the workspace, not in a separate presentation mode
+
+“Solution walkthrough” computes the solution with its answer hidden (D-024) and turns the
+workspace into the walkthrough layout: the statement and the steps on a large card beside the
+drawing. The top bar, the drawing tabs, the view controls, annotations and the whole tool rail
+stay; nothing in the walkthrough is read-only, and a construction drawn during the walkthrough
+that the task does not name leaves the answer and the open steps in place (D-024). On entry the
+workspace remembers the document. While the drawing differs from it, the card names the
+differences in words and offers one undoable return to the start; leaving the walkthrough keeps
+what was built and says so, with Remove and Keep.
+
+The rejected alternative is the former presentation mode: a second workspace that hid the top
+bar, folded both columns into drawers, emptied the tool rail, mounted a read-only inspector and
+let through one allowed edit. Every classroom need — moving a section's plane, dragging a point
+while the answer follows it, drawing the auxiliary line a pupil asks for, undoing a slip — had to
+be argued in as an exception or meant leaving the lesson. A visible, undoable way back protects
+the prepared lesson better than a lock.
+
+The accepted cost is that any edit is possible in front of the class, and an edit of the question
+itself restarts the reveal as D-024 requires. The start of the walkthrough is workspace state
+(D-016): never saved, shared, exported or undone, and gone with a reload or a replaced document. A
+drawing without a solvable question has no walkthrough; the browser's full screen shows it.
 
 ## Server and authentication
 

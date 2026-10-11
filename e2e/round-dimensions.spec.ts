@@ -3,7 +3,7 @@ import { test, expect } from './fixtures';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 import { addPoint } from '../src/model/scene';
 import { LIBRARY } from '../src/tasks/library';
-import { nextFrames, openFigureEditor, openObjectCatalog, useCoarsePointer, waitForScene } from './helpers';
+import { nextFrames, openFigureEditor, openObjectCatalog, useCoarsePointer, waitForScene, openWalkthrough, stepRows } from './helpers';
 
 for (const profile of ['desktop', 'touch'] as const) {
   test.describe(`${profile} coordinate-derived body dimensions`, () => {
@@ -20,17 +20,15 @@ for (const profile of ['desktop', 'touch'] as const) {
         await page.locator('.object-row').filter({ has: page.getByText(name, { exact: true }) }).click();
         await page.getByLabel(`x точки ${name}`, { exact: true }).fill(profile === 'touch' ? '-3' : '3');
         await page.getByLabel(`z точки ${name}`, { exact: true }).fill('4');
-        await page.getByRole('button', { name: 'Решить', exact: true }).click();
+        await openWalkthrough(page);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-        const height = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: 'Высота по координатам' }) });
+        const height = stepRows(page, 'Высота по координатам');
+        await height.locator('button.step').click();
+        await expect(height.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
         await expect(height).toContainText('Квадрат расстояния');
         await expect(height).toContainText('h=5');
-        await height.click();
-        await expect(height).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('.answer__value')).toHaveCount(0);
-        await expect(page.locator('.task-summary')).toContainText(`${name}(${profile === 'touch' ? '-3' : '3'}; 0; 4)`);
-        await expect(page.locator('.task-summary')).not.toContainText('высота равна');
         const overflow = await height.locator('.katex-display').evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 2).map(element => element.textContent));
         expect(overflow).toEqual([]);
         const directory = 'walkthrough/2026-09-13-round-dimensions';
@@ -70,16 +68,15 @@ for (const profile of ['desktop', 'touch'] as const) {
         await expect(overview).toContainText(dependent ? 'радиуса IT' : 'радиуса IJ');
         await expect(overview).not.toContainText('радиус основания 2');
         await expect(overview).toContainText('высота равна 5');
-        await page.getByRole('button', { name: 'Решить', exact: true }).click();
+        await openWalkthrough(page);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);
         if (dependent) await expect(page.locator('.callout').filter({ hasText: 'Вычисление радиуса из зависимого построения здесь не расписано' })).toBeVisible();
-        else await expect(page.locator('.task-summary')).toContainText('J(0; 6; 8)');
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-        const proof = page.locator('.step').filter({ has: page.locator('.step__title', { hasText: dependent ? 'Сечение — круг' : 'Радиус по координатам' }) });
+        const proof = stepRows(page, dependent ? 'Сечение — круг' : 'Радиус по координатам');
+        await proof.locator('button.step').click();
         await expect(proof).toContainText(dependent ? 'R=r=5' : 'r=10');
-        await proof.click();
-        await expect(proof).toHaveAttribute('aria-pressed', 'true');
+        await expect(proof.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
         expect(await proof.locator('.katex-display').evaluateAll(elements => elements.some(element => element.scrollWidth > element.clientWidth + 2))).toBe(false);
         const directory = 'walkthrough/2026-09-13-round-section-dimensions';
         mkdirSync(directory, { recursive: true });

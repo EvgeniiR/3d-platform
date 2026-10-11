@@ -20,6 +20,7 @@ import { LONG_PRESS_MS, beginGesture, gestureSlop, isTap, pickRadiusPx, type Ges
 import { AutoFrame } from './autoFrame';
 import { acceptsDelta, refitDecision, worldPerPixelAt, worldPerPixelParallel } from './dragGuard';
 import {
+  FRAME_MARGIN,
   fitDistance as frameFitDistance,
   parallelHalfHeight,
   projectionSwitchScale,
@@ -28,10 +29,11 @@ import {
   type SideCover,
 } from './frame';
 import { eyeOf, sameEye, syncParallelCamera } from './parallelCamera';
-import { standingReach } from '../geometry/continuation';
+import { continuationSpans, type ContinuationFrame } from '../geometry/continuation';
 import { cueFramePoints, cueFrameRadius, CueFramePreparation, openingFramePoints } from './cueFrame';
 import { applyScreenShift, planFlight, type Flight } from './flight';
 import { choosePoint, type ScreenCandidate } from './screenPick';
+import { chooseSegment, type PickSpan } from './segmentPick';
 import { pickCircleOnScreen } from './circlePicking';
 // The view description lives separately — the saved document reads it, and three.js is not pulled into that.
 export type { DragAxis, LabelScale, PickKind, Projection, StandardView, ViewportFlags } from './view';
@@ -67,7 +69,7 @@ import { centroid, scale as scaleVec, type Vec } from '../geometry/vec';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator } from '../geometry/quadric';
 import { axisSpan, resolveFigureBox, type AxisFrame } from './axes';
 import { frontViewOffset } from './frontView';
-import { isometricDirection } from './isoView';
+import { ISO_READABLE, isometricDirection, planeNormals } from './isoView';
 import {
   edgeKey,
   frontFaces,
@@ -272,6 +274,18 @@ const practiceKey = (target: PracticeTarget | null): string =>
   !target ? '' : target.kind === 'point' ? `p:${target.id}` : `l:${target.a}:${target.b}`;
 
 /** Everything a ray can hit at all: this order answers whether the pointer is over emptiness. */
+/**
+ * How fast a drag turns the scene, as OrbitControls' `rotateSpeed`. A finger on a board drags a
+ * whole hand's width across a large glass and turned the figure about 90° in 150 px at the mouse's
+ * speed; a finger has no fine positioning to lose, so it turns the scene slower. The mouse keeps its
+ * own value: the change is for a coarse pointer only.
+ */
+const MOUSE_ROTATE_SPEED = 0.75;
+const TOUCH_ROTATE_SPEED = 0.4;
+
+/** How long a finger's coordinate readout stays after release (`releaseFingerReadout`). */
+const FINGER_READOUT_MS = 2500;
+
 const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'section', 'body', 'face'];
 
 /**
@@ -520,10 +534,23 @@ export class Viewport {
   private readonly cuesGroup = new THREE.Group();
   private readonly markersGroup = new THREE.Group();
   private standingPoints: readonly [number, number, number][] = [];
+  /**
+   * The frame sphere continued lines stay inside, as it was when the figure was last built: the
+   * dashes, the picker and both halos of a line read it, so they cannot disagree about where the
+   * line ends while the frame moves under them (`continuationSpans`).
+   */
+  /** The sections of the figure last built, to tell that one has appeared (`setFigure`). */
+  private sectionsKey = '';
+  private lineFrame: ContinuationFrame = { centre: [0, 0, 0], radius: 1 };
   private practiceTarget: PracticeTarget | null = null;
   private practiceMarker: HTMLDivElement | null = null;
   private readonly previewGroup = new THREE.Group();
   private readonly pickGroup = new THREE.Group();
+  /**
+   * Every drawn line as it is clicked: the segment itself, or the stretch a continued line is
+   * drawn over. Lines have no extent for a ray, so they are searched on screen (`segmentPick`).
+   */
+  private readonly segmentSpans: PickSpan[] = [];
   private readonly foldGroup = new THREE.Group();
 
   private readonly lineMaterials = new Set<LineMaterial>();
@@ -741,6 +768,8 @@ export class Viewport {
    * show, so the events are collected and the newest is answered when the frame comes.
    */
   private hoverPending: PointerEvent | null = null;
+  /** Ends the coordinate readout a finger raised — see `releaseFingerReadout`. */
+  private fingerReadoutTimer: number | null = null;
   private readonly resizeObserver: ResizeObserver;
   /** Watches whether the drawing is on screen at all — see `syncLoop`. */
   private readonly screenObserver: IntersectionObserver;
@@ -772,7 +801,7 @@ export class Viewport {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.rotateSpeed = 0.75;
+    this.controls.rotateSpeed = MOUSE_ROTATE_SPEED;
     this.controls.addEventListener('change', this.markLabelsDirty);
     this.controls.addEventListener('start', this.beginCameraGesture);
     this.controls.addEventListener('change', this.trackCameraGesture);
@@ -827,6 +856,7 @@ export class Viewport {
   }
 
   dispose(): void {
+    this.cancelFingerReadout();
     this.looping = false;
     cancelAnimationFrame(this.frameHandle);
     this.cancelLongPress();
@@ -883,7 +913,11 @@ export class Viewport {
     // far a continued line has to run. Kept beside the figure rather than gathered per
     // line, because every line asks it and the answer changes only with the figure.
     this.standingPoints = figure.points.map((point) => point.xyz);
+    const sectionsBefore = this.sectionsKey;
+    this.sectionsKey = figure.sections.map((section) => section.id).join('|');
     this.updateBounds();
+    const framing = this.framingSphere();
+    this.lineFrame = { centre: toTriple(framing.centre), radius: framing.radius * FRAME_MARGIN * 0.95 };
     this.rebuildGridAndAxes();
     this.rebuildFigure();
     // The step colours change with the theme too, but the cues themselves do not: redraw
@@ -896,6 +930,13 @@ export class Viewport {
     // Compare with the size the camera was last fitted to: while coordinate edits are small
     // the frame does not twitch, and if the figure has grown or shrunk noticeably — fit
     // again. During a drag — only after it.
+    // A section built across the figure while the camera is still the automatic frame: if the line
+    // of sight lays it nearly edge-on it reads as a sliver, so the frame is made again with the section
+    // judged like a face (`isometricDirection`). A camera the teacher has taken is never moved.
+    if (this.sectionsKey !== sectionsBefore && this.autoFrame.isAutomatic && !this.fold && !this.drag && this.sectionEdgeOn()) {
+      this.resetView();
+      return;
+    }
     const decision = refitDecision({
       requested: options.refit,
       sceneRadius: this.sceneRadius,
@@ -1158,6 +1199,13 @@ export class Viewport {
     if (prepared && this.autoFrame.isAutomatic && !this.fold && !this.drag) this.resetView();
   }
 
+  /** Does the camera see some section of the figure closer to edge-on than a face may be shown? */
+  private sectionEdgeOn(): boolean {
+    const sight = this.camera.position.clone().sub(this.controls.target).normalize();
+    return planeNormals(this.figure.sections.map((section) => section.corners))
+      .some((normal) => Math.abs(normal[0] * sight.x + normal[1] * sight.y + normal[2] * sight.z) < ISO_READABLE);
+  }
+
   resetView(): void {
     this.invalidate();
     const radius = Math.max(this.framingRadius(), 1);
@@ -1233,8 +1281,11 @@ export class Viewport {
     }
     const distance = this.fitDistance() * (strip?.scale ?? 1);
     const directions: Record<StandardView, THREE.Vector3> = {
-      // Turned about the vertical when the standard direction leaves a face edge-on (`isoView.ts`).
-      iso: new THREE.Vector3(...isometricDirection(this.figure.faces.map((face) => face.corners))),
+      // Turned about the vertical when the standard direction leaves a face, or a section, edge-on (`isoView.ts`).
+      iso: new THREE.Vector3(...isometricDirection(
+        this.figure.faces.map((face) => face.corners),
+        this.figure.sections.map((section) => section.corners),
+      )),
       top: new THREE.Vector3(0.0001, -0.0001, 1),
       bottom: new THREE.Vector3(0.0001, -0.0001, -1),
       front: new THREE.Vector3(0, -1, 0.0001),
@@ -1338,7 +1389,7 @@ export class Viewport {
   }
 
   /**
-   * The canvas changed shape on purpose — «Разбор» takes its right side or gives it back.
+   * The canvas changed shape on purpose — the walkthrough card takes its right side or gives it back.
    * An untouched automatic frame is made again once for the new shape; a camera the teacher
    * has moved, a folded figure and a point being dragged are left alone, as for a drawer.
    * Unlike a drawer this cannot ask `AutoFrame.needsRefit`: the cover does not change, the
@@ -1471,7 +1522,21 @@ export class Viewport {
     for (const axis of axes) {
       const end = axis.dir.clone().multiplyScalar(axis.forward);
       const start = axis.dir.clone().multiplyScalar(-axis.backward);
-      this.axesGroup.add(this.fatLine([start, end], axis.color, 1.7));
+      // Where an axis runs along the figure's own edge (a cube standing on the origin) it is drawn
+      // faint over the stretch the figure occupies, and in full only outside it: the arrow then
+      // grows out of the figure's corner instead of making the edge itself read as a vector.
+      const index = axis.label === 'x' ? 0 : axis.label === 'y' ? 1 : 2;
+      const through = Math.min(axis.forward, Math.max(box.max.getComponent(index), 0));
+      if (through > 1e-6 && through < axis.forward) {
+        this.axesGroup.add(this.fatLine([start, new THREE.Vector3()], axis.color, 1.7));
+        const inside = this.fatLine([new THREE.Vector3(), axis.dir.clone().multiplyScalar(through)], axis.color, 1.4);
+        inside.material.transparent = true;
+        inside.material.opacity = 0.35;
+        this.axesGroup.add(inside);
+        this.axesGroup.add(this.fatLine([axis.dir.clone().multiplyScalar(through), end], axis.color, 1.7));
+      } else {
+        this.axesGroup.add(this.fatLine([start, end], axis.color, 1.7));
+      }
       this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, this.unit * 0.07 * this.drawScale));
       const label = this.label(axis.label, end.clone().addScaledVector(axis.dir, labelGap), 'axis');
       label.element.dataset.axisLabel = axis.label;
@@ -1524,6 +1589,7 @@ export class Viewport {
     this.clear(this.edgesGroup);
     this.clear(this.verticesGroup);
     this.clear(this.pickGroup);
+    this.segmentSpans.length = 0;
 
     for (const face of this.figure.faces) {
       if (face.corners.length < 3) continue;
@@ -1593,7 +1659,7 @@ export class Viewport {
         this.edgesGroup.add(this.fatLine([tail, from], segment.color, width, true));
         this.edgesGroup.add(this.fatLine([to, beyond], segment.color, width, true));
       }
-      this.pickGroup.add(this.segmentPicker(tail, beyond, segment));
+      this.segmentSpans.push({ id: segment.id, a: toTriple(tail), b: toTriple(beyond) });
     }
 
     this.clear(this.bodyFillGroup);
@@ -3642,17 +3708,22 @@ export class Viewport {
   }
 
   /**
-   * How far to extend a segment beyond its ends: to the edge of the scene, but not infinitely —
-   * otherwise the dotted line drags the camera away and gets in the way of looking at the figure
-   * itself. And in any case — up to the points that stand on this line: the cutting plane's trace
-   * is built just beyond the end, and a dotted line that stops short of it says the point does not
-   * lie on the line (`standingReach`).
+   * How far to extend a segment beyond each end: to the edge of the frame, but not infinitely —
+   * otherwise the dotted line runs out of the canvas, or drags the camera away and gets in the way
+   * of looking at the figure itself. And in any case — up to the points that stand on this line: the
+   * cutting plane's trace is built just beyond the end, and a dotted line that stops short of it says
+   * the point does not lie on the line (`continuationSpans`).
    */
-  private extensionSpan(from: THREE.Vector3, to: THREE.Vector3): number {
+  private extensionSpans(from: THREE.Vector3, to: THREE.Vector3): [number, number] {
     const length = to.distanceTo(from);
-    if (length < 1e-6) return 0;
-    const standing = standingReach(toTriple(from), toTriple(to), this.standingPoints);
-    return Math.max(this.sceneRadius * 1.2 - length / 2, length * 0.5, standing * length);
+    if (length < 1e-6) return [0, 0];
+    return continuationSpans(
+      toTriple(from),
+      toTriple(to),
+      this.standingPoints,
+      Math.max(this.sceneRadius * 1.2 - length / 2, length * 0.5),
+      this.lineFrame,
+    );
   }
 
   /**
@@ -3671,34 +3742,10 @@ export class Viewport {
     from: THREE.Vector3,
     to: THREE.Vector3,
   ): [THREE.Vector3, THREE.Vector3] {
-    const span = segment.extend ? this.extensionSpan(from, to) : 0;
-    if (span <= 0) return [from, to];
-    const step = to.clone().sub(from).normalize().multiplyScalar(span);
-    return [from.clone().sub(step), to.clone().add(step)];
-  }
-
-  /** An invisible cylinder around a segment — so that the edge can be clicked with the mouse. */
-  private segmentPicker(from: THREE.Vector3, to: THREE.Vector3, segment: RenderSegment): THREE.Mesh {
-    const direction = to.clone().sub(from);
-    const length = Math.max(direction.length(), 1e-4);
-    // A segment is now a full click target, not just a way to pick an edge
-    // in the task statement: a thin 3-pixel cylinder is hard to catch with a mouse, and with a finger even more so.
-    const radius = Math.max(this.unit * 0.035, 0.035);
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius, radius, length, 8, 1, true),
-      new THREE.MeshBasicMaterial({ visible: false }),
-    );
-    mesh.position.copy(from).addScaledVector(direction, 0.5);
-    if (direction.lengthSq() > 1e-12) {
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
-    }
-    mesh.userData = {
-      kind: 'segment',
-      ids: [segment.aId, segment.bId],
-      segmentId: segment.id,
-      segmentKind: segment.kind,
-    };
-    return mesh;
+    const [before, after] = segment.extend ? this.extensionSpans(from, to) : [0, 0];
+    if (before <= 0 && after <= 0) return [from, to];
+    const way = to.clone().sub(from).normalize();
+    return [from.clone().addScaledVector(way, -before), to.clone().addScaledVector(way, after)];
   }
 
   /** A thin target along a section side — the same as for a line, and with the same priority. */
@@ -3741,6 +3788,7 @@ export class Viewport {
     if (event.button === 0) window.getSelection()?.removeAllRanges();
     // A movement collected before the press does not describe the press.
     this.hoverPending = null;
+    this.cancelFingerReadout();
     this.notePointerKind(event);
     this.cancelLongPress();
     // The previous suppression belonged to the previous press: a new one starts the count afresh.
@@ -3810,6 +3858,7 @@ export class Viewport {
   private handlePointerUp = (event: PointerEvent): void => {
     this.invalidate();
     this.cancelLongPress();
+    if (event.pointerType !== 'mouse') this.releaseFingerReadout();
     if (event.button === 2) {
       const moved = Boolean(this.secondaryPointer?.moved);
       this.suppressNextContextMenu = moved;
@@ -3839,7 +3888,8 @@ export class Viewport {
       return;
     }
     if (this.callbacks.allowPracticePick && !this.callbacks.allowPracticePick(hit)) { this.callbacks.onPracticeMiss?.(); return; }
-    // A touch gives no hover, so a click on a point itself shows its coordinates.
+    // A touch gives no hover, so a tap on a point itself shows its coordinates — for as long as
+    // `releaseFingerReadout` allows after the finger has left the glass.
     const additive = event.ctrlKey || event.metaKey;
     if (hit.kind === 'point') this.focusPoint(hit.id);
     if (hit.kind === 'point') this.callbacks.onPickPoint(hit.id, additive);
@@ -3934,6 +3984,7 @@ export class Viewport {
     const coarse = event.pointerType !== 'mouse';
     if (this.coarse === coarse) return;
     this.coarse = coarse;
+    this.controls.rotateSpeed = coarse ? TOUCH_ROTATE_SPEED : MOUSE_ROTATE_SPEED;
     this.invalidate();
     this.rebuildMarkers();
   }
@@ -4072,6 +4123,30 @@ export class Viewport {
     this.callbacks.onHoverPoint(id);
   }
 
+  /**
+   * How long the coordinates of a point stay in the corner after a finger has left the glass.
+   *
+   * A finger has no hover, so a touch shows them itself — while it holds a point and for a moment
+   * after, long enough to read the numbers of the point just dropped. Nothing else ends them on a
+   * board: there is no pointer to leave, so a readout left standing would stay until the next
+   * point is touched. Hover feedback must not outlive its touch.
+   */
+  private releaseFingerReadout(): void {
+    this.cancelFingerReadout();
+    if (this.hoveredId === null) return;
+    this.fingerReadoutTimer = window.setTimeout(() => {
+      this.fingerReadoutTimer = null;
+      // A press that has begun since owns the readout again.
+      if (!this.drag && !this.pointerDown) this.focusPoint(null);
+    }, FINGER_READOUT_MS);
+  }
+
+  private cancelFingerReadout(): void {
+    if (this.fingerReadoutTimer === null) return;
+    window.clearTimeout(this.fingerReadoutTimer);
+    this.fingerReadoutTimer = null;
+  }
+
   private focusSegment(id: string | null): void {
     if (id === this.hoveredSegmentId) return;
     this.hoveredSegmentId = id;
@@ -4120,9 +4195,10 @@ export class Viewport {
     if (event.pointerType === 'mouse') this.focusPoint(null);
   };
 
-  private handlePointerCancel = (): void => {
+  private handlePointerCancel = (event: PointerEvent): void => {
     this.invalidate();
     this.hoverPending = null;
+    if (event.pointerType !== 'mouse') this.releaseFingerReadout();
     this.cancelLongPress();
     this.secondaryPointer = null;
     this.suppressNextContextMenu = false;
@@ -4565,29 +4641,22 @@ export class Viewport {
         continue;
       }
       if (filledArea(kind)) continue;
-      const hit = hits.find((h) => h.object.userData.kind === kind);
-      if (!hit) continue;
-      if (kind === 'point') return { kind: 'point', id: hit.object.userData.id as string };
-      if (circleHit) {
-        const segment = this.figure.segments.find((item) => item.id === hit.object.userData.segmentId);
-        const from = segment ? onScreen(segment.a) : null;
-        const to = segment ? onScreen(segment.b) : null;
-        if (from && to) {
-          const dx = to[0] - from[0];
-          const dy = to[1] - from[1];
-          const lengthSq = dx * dx + dy * dy;
-          const rawShare = lengthSq > 1e-12 ? ((event.clientX - from[0]) * dx + (event.clientY - from[1]) * dy) / lengthSq : 0;
-          const share = segment?.extend ? rawShare : Math.max(0, Math.min(1, rawShare));
-          const distance = Math.hypot(from[0] + share * dx - event.clientX, from[1] + share * dy - event.clientY);
-          if (circleHit.distance + 0.01 < distance) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
-        }
+      if (kind === 'point') {
+        const hit = hits.find((h) => h.object.userData.kind === kind);
+        if (hit) return { kind: 'point', id: hit.object.userData.id as string };
+        continue;
       }
+      if (kind !== 'segment') continue;
+      const chosen = this.pickSegmentOnScreen(event);
+      if (!chosen) continue;
+      // A round body's circle that is nearer to the pointer than this line takes the press.
+      if (circleHit && circleHit.distance + 0.01 < chosen.distance) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
       return {
         kind: 'segment',
-        pointIds: hit.object.userData.ids as string[],
-        segmentId: hit.object.userData.segmentId as string,
-        segmentKind: hit.object.userData.segmentKind as RenderSegment['kind'],
-        at: [hit.point.x, hit.point.y, hit.point.z],
+        pointIds: [chosen.segment.aId, chosen.segment.bId],
+        segmentId: chosen.segment.id,
+        segmentKind: chosen.segment.kind,
+        at: chosen.at,
       };
     }
 
@@ -4622,6 +4691,43 @@ export class Viewport {
       corners: surface.object.userData.corners as [number, number, number][],
       at,
     };
+  }
+
+  /**
+   * The drawn line under the pointer, solid or dashed, by screen distance (`chooseSegment`).
+   *
+   * The pointer's own ray was aimed in `pick`; it gives the place on the line itself — the point
+   * of the line nearest to the ray — which a screen distance alone does not.
+   */
+  private pickSegmentOnScreen(
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+  ): { segment: RenderSegment; distance: number; at: [number, number, number] } | null {
+    if (this.segmentSpans.length === 0) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const view = this.view();
+    const world = new THREE.Vector3();
+    const chosen = chooseSegment(
+      this.segmentSpans,
+      (point) => {
+        world.set(...point);
+        const projected = world.clone().project(view);
+        if (projected.z > 1) return null;
+        return {
+          x: ((projected.x + 1) / 2) * rect.width,
+          y: ((1 - projected.y) / 2) * rect.height,
+          depth: this.depthOf(world),
+        };
+      },
+      [event.clientX - rect.left, event.clientY - rect.top],
+      pickRadiusPx(event.pointerType),
+    );
+    if (!chosen) return null;
+    const segment = this.figure.segments.find((item) => item.id === chosen.id);
+    const span = this.segmentSpans.find((item) => item.id === chosen.id);
+    if (!segment || !span) return null;
+    const onLine = new THREE.Vector3();
+    this.raycaster.ray.distanceSqToSegment(new THREE.Vector3(...span.a), new THREE.Vector3(...span.b), undefined, onLine);
+    return { segment, distance: chosen.distance, at: [onLine.x, onLine.y, onLine.z] };
   }
 
   /**

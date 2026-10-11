@@ -1,18 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import {
-  addPointByCoords,
-  canvas,
-  clickScene,
-  displaySwitch,
-  nextFrames,
-  openFigureEditor,
-  openObjectCatalog,
-  pointCentres,
-  openTaskFields,
-  waitForScene,
-  waitForStoredWork,
-} from './helpers';
+import { addPointByCoords, canvas, clickScene, displaySwitch, nextFrames, openFigureEditor, openObjectCatalog, pointCentres, openTaskFields, waitForScene, waitForStoredWork, openAppearance, openWalkthrough } from './helpers';
 
 /**
  * A polyhedron on chosen points, from the first press to a reload — through the browser.
@@ -94,7 +82,7 @@ test('the polyhedron on the six face centres of a cube is named on the drawing a
   expect(after.equals(before), 'the sides of the polyhedron are drawn').toBe(false);
 
   // It stands in the catalogue among the constructions.
-  await inspector(page).getByRole('button', { name: /^К списку объектов$|^Назад/ }).first().click();
+  await inspector(page).getByRole('button', { name: /^К обзору$|^Назад/ }).first().click();
   await openObjectCatalog(page);
   const row = page.locator('[data-testid="polyhedron-row"]');
   await expect(row).toHaveCount(1);
@@ -131,6 +119,7 @@ test('hiding the polyhedron takes its sides away as a place to press', async ({ 
   const pressed = await inspector(page).getAttribute('data-inspects');
   expect(pressed, 'a press on a side reaches the object').toBe('polyhedron');
 
+  await openAppearance(inspector(page));
   await inspector(page).getByRole('button', { name: 'Скрыть многогранник' }).click();
   await clickScene(page, [0.02, 0.02]);
   await clickScene(page, middle);
@@ -139,7 +128,6 @@ test('hiding the polyhedron takes its sides away as a place to press', async ({ 
 
 test('points that span no body are refused with the reason, and the request stays open', async ({ page }) => {
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
-  await page.getByRole('button', { name: /^Все объекты$/ }).first().click().catch(() => undefined);
   // The four corners of the base lie in one plane: four points, and no body.
   const base = ['A', 'B', 'C', 'D'];
   const spots = await pointCentres(page, base);
@@ -176,7 +164,7 @@ test('the kind, then the volume of the polyhedron are asked from its inspector a
   await expect(page.getByLabel('Что найти')).toHaveValue('polyhedron-kind');
   await openTaskFields(page);
   await expect(page.locator('.slot').filter({ has: page.getByText('Многогранник', { exact: true }) })).toContainText('многогранник ');
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Многогранник \S+ — правильный октаэдр$/);
@@ -193,9 +181,9 @@ test('the kind, then the volume of the polyhedron are asked from its inspector a
   await openObjectCatalog(page);
   await page.locator('[data-testid="polyhedron-row"]').click();
   await inspector(page).getByRole('button', { name: 'Найти объём этого многогранника' }).click();
-  await page.getByRole('button', { name: 'Создать новый шаблон' }).click();
+  await page.getByRole('button', { name: 'Заменить условие и данные' }).click();
   await expect(page.getByLabel('Что найти')).toHaveValue('solid-volume');
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value annotation')).toHaveText(/^V = 36/);
 });

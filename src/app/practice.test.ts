@@ -259,6 +259,7 @@ describe('fixed interface practice', () => {
       { action: { type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } }, step: 12 },
       { action: { type: 'set-projection-base', base: { kind: 'face', ids: ['B1', 'A1', 'A', 'B'] } }, step: 13 },
       { action: { type: 'solve' }, step: PRACTICE_SOLVE },
+      { action: { type: 'enter-walkthrough', solve: true }, step: PRACTICE_SOLVE },
       { action: { type: 'reveal-next', stepIds: ['one'] }, step: PRACTICE_SOLVE + 1 },
     ];
     for (const { action, step } of taught) {

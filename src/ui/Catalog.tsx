@@ -199,11 +199,11 @@ export function PublicationDetails({ publication, catalog, signedIn, online, onS
     <h3>{publication.title}</h3>
     <p className="catalog-byline">{publication.authorName ?? tr("Автор не указан")} · {catalogDate(publication.publishedAt)}</p>
     {publication.status === 'withdrawn' ? <p className="catalog-callout">{tr("Снята с публикации в задачнике. По этой ссылке задача по-прежнему доступна.")}</p> : null}
-    <p className="catalog-statement">{publication.description || tr("Сцена откроется как отдельная копия.")}</p>
+    <p className="catalog-statement">{publication.description || tr("Задача откроется как отдельная копия.")}</p>
     {documentStatement(publication.payload).trim() && documentStatement(publication.payload).trim() !== publication.description.trim() ? <div className="catalog-condition"><h4>{tr("Условие на доске")}</h4><p className="catalog-statement">{documentStatement(publication.payload)}</p></div> : null}
     <div className="catalog-open-actions"><Button variant="primary" onClick={onOpen}>{tr("Открыть копию")}</Button>{favorite}<CopyPublicationLink publicationId={publication.publicationId} /></div>
     <p className="hint">{tr("Правки в вашей копии не меняют задачу автора.")}</p>
-    <p className="catalog-views">{tr("Просмотры: ")}{publication.views.toLocaleString(appLocale())}<span>{tr("Открытия сцены; повторные открытия в одном браузере за день не добавляются.")}</span></p>
+    <p className="catalog-views">{tr("Просмотры: ")}{publication.views.toLocaleString(appLocale())}<span>{tr("Открытия задачи; повторные открытия в одном браузере за день не добавляются.")}</span></p>
     <TaskDiscussion key={`publication:${publication.publicationId}`} target={{ source: 'publication', id: publication.publicationId }} catalog={catalog} signedIn={signedIn} online={online} onSignIn={onSignIn} />
   </article>;
 }
@@ -264,12 +264,12 @@ export function PublishCatalogModal({ document, catalog, onClose, onPublished }:
       <CopyPublicationLink publicationId={result.publicationId} />
       <Button variant="primary" onClick={() => onPublished(result)}>{tr("К моим публикациям")}</Button>
     </div> : <div className="catalog-publish-form">
-      <p className="modal__lead">{tr("Вашу сцену смогут найти другие учителя, открыть свою копию, оценить и обсудить.")}</p>
+      <p className="modal__lead">{tr("Вашу задачу смогут найти другие учителя, открыть свою копию, оценить и обсудить.")}</p>
       {loading ? <p role="status">{tr("Загружаем публичный профиль…")}</p> : profileFailed ? <Button onClick={() => setProfileAttempt(profileAttempt + 1)}>{tr("Повторить загрузку профиля")}</Button> : <>
         {publicName ? <p className="catalog-byline">{tr("Автор: ")}{publicName}</p> : <label>{tr("Ваше публичное имя")}<input className="text-input" value={nameInput} disabled={busy || reviewing} onChange={(event) => setNameInput(event.target.value)} /><span className="hint">{tr("Имя или псевдоним будет общим для публикаций и комментариев. Почта останется скрытой.")}</span></label>}
-        <label>{tr("Название в задачнике")}<input className="text-input" value={title} disabled={busy || reviewing} onChange={(event) => { setTitle(event.target.value); submission.current = null; }} /><span className="hint">{tr("До 160 символов. Название публикации может отличаться от названия сцены на доске.")}</span></label>
-        <label>{tr("Условие или описание")}<textarea className="text-input" rows={5} value={description} disabled={busy || reviewing} onChange={(event) => { setDescription(event.target.value); submission.current = null; }} /><span className="hint">{tr("До 1200 символов. Опишите, что можно построить или найти в этой сцене.")}</span></label>
-        <div className="catalog-callout"><p>{tr("Публикация сохранит эту версию сцены. Последующие правки на доске не изменят её.")}</p><p>{tr("Задачу можно убрать из общего списка и вернуть обратно. Выданная ссылка продолжит работать.")}</p><p>{tr("«Поделиться сценой» создаёт отдельную ссылку и не добавляет задачу в задачник.")}</p></div>
+        <label>{tr("Название в задачнике")}<input className="text-input" value={title} disabled={busy || reviewing} onChange={(event) => { setTitle(event.target.value); submission.current = null; }} /><span className="hint">{tr("До 160 символов. Название публикации может отличаться от названия задачи на доске.")}</span></label>
+        <label>{tr("Условие или описание")}<textarea className="text-input" rows={5} value={description} disabled={busy || reviewing} onChange={(event) => { setDescription(event.target.value); submission.current = null; }} /><span className="hint">{tr("До 1200 символов. Опишите, что можно построить или найти в этой задаче.")}</span></label>
+        <div className="catalog-callout"><p>{tr("Публикация сохранит эту версию задачи. Последующие правки на доске не изменят её.")}</p><p>{tr("Задачу можно убрать из общего списка и вернуть обратно. Выданная ссылка продолжит работать.")}</p><p>{tr("«Поделиться задачей» создаёт отдельную ссылку и не добавляет задачу в задачник.")}</p></div>
         {reviewing ? <div className="catalog-open-actions"><Button disabled={busy} variant="primary" onClick={() => void publish()}>{busy ? tr("Публикуем…") : error ? tr("Повторить публикацию") : tr("Подтвердить публикацию")}</Button><Button disabled={busy} onClick={() => { setReviewing(false); submission.current = null; }}>{tr("Изменить описание")}</Button></div>
           : <Button variant="primary" disabled={!title.trim() || [...title.trim()].length > 160 || [...description.trim()].length > 1200 || (!publicName && !normalizePublicName(nameInput))} onClick={() => setReviewing(true)}>{tr("Проверить и опубликовать")}</Button>}
       </>}

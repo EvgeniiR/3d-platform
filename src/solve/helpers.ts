@@ -367,7 +367,7 @@ export function equalityChainTex(parts: readonly string[], glyphs = CHAIN_GLYPHS
  * class has no way to check the transition: the lengths the formula names were found
  * several steps earlier and are nowhere on the board beside it. The substitution is one
  * more line of the same step, never a step of its own — the counter is the class's only
- * navigation in presentation mode and steps are already many.
+ * navigation in the walkthrough and steps are already many.
  *
  * A sum that fits the column keeps the result on the same line, because `=36` after two
  * summands is what the teacher writes; a longer one breaks into an `aligned` block and

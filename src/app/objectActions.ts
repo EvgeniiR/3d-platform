@@ -70,8 +70,10 @@ import {
   namedByStatement,
   type HideableRef,
 } from './visibility';
+import { describeRemovalOf, removalBetween } from './removal';
 import {
   canUndo,
+  reducer,
   SHIFTED_SECTION_TASK,
   type Action,
   type AppState,
@@ -133,6 +135,19 @@ export interface OperandRequest {
   atLeast?: number;
 }
 
+/**
+ * The inspector's sections, in the order it draws them; the last two stand apart — what only
+ * changes how the object looks, behind its own disclosure, and the removals after a divider.
+ */
+export type ActionGroup = 'construct' | 'view' | 'several' | 'find' | 'appearance' | 'remove';
+
+/** Which section of the inspector an action belongs to. Pure presentation: no action changes by it. */
+export function actionGroup(action: ObjectAction): ActionGroup {
+  if (action.danger) return 'remove';
+  if (action.several) return 'several';
+  return action.group ?? 'construct';
+}
+
 /** Does this object fit the step now waiting? */
 export function acceptsOperand(request: OperandRequest, selection: SceneObjectSelection): boolean {
   const kind = operandKind(selection);
@@ -175,6 +190,12 @@ export interface ObjectAction {
   hintIsStatus?: true;
   /** The action takes constructions away: its place is last, behind a separator. */
   danger?: boolean;
+  /**
+   * Where the inspector draws the action (see `actionGroup`). Presentation only: the list and
+   * its order, which the context menu also reads, do not depend on it. Left out, an action is
+   * a construction.
+   */
+  group?: 'view' | 'find' | 'appearance';
   /** The entry appears in the context menu too. */
   menu?: boolean;
   /**
@@ -348,6 +369,74 @@ export function objectActions(
   context: ObjectActionContext,
   selection: SceneObjectSelection,
 ): ObjectAction[] {
+  return withRemovalConfirmations(context.state, listObjectActions(context, selection));
+}
+
+/**
+ * The removals that can take more than they were pointed at: a point carries what is built on
+ * it, a circle its centre and points, a solid its surface points and cuts, a polyhedron the
+ * field of a task that held it.
+ */
+const CASCADING_REMOVALS = new Set(['remove-point', 'remove-circle', 'remove-body', 'remove-polyhedron']);
+
+/**
+ * The question before a removal, attached to every entry whose press would remove something.
+ *
+ * What the dialog lists is not worked out here. The entry's own actions are run through the
+ * reducer on the current state and the two states are compared (`removalBetween`), so the list
+ * is the set the press really removes — objects of every kind and the task's fields — and it is
+ * the same record the line under the drawing reads afterwards (D-047, D-072). An entry that
+ * would take nothing but its target stays immediate; a vertex always asks, since taking it
+ * changes the figure itself.
+ */
+function withRemovalConfirmations(state: AppState, actions: ObjectAction[]): ObjectAction[] {
+  return actions.map((action) => {
+    if (action.effect.kind !== 'dispatch') return action;
+    const removals = action.effect.actions.filter((step) => CASCADING_REMOVALS.has(step.type));
+    if (removals.length === 0) return action;
+    const confirm = removalConfirmation(state, action.effect.actions);
+    return confirm ? { ...action, confirm } : action;
+  });
+}
+
+function removalConfirmation(state: AppState, steps: readonly Action[]): ActionConfirmation | undefined {
+  const first = steps.find((step) => CASCADING_REMOVALS.has(step.type));
+  if (!first || !('id' in first)) return undefined;
+  const after = steps.reduce(reducer, state);
+  const lost = describeRemovalOf(removalBetween(state, after, steps.flatMap((step) => ('id' in step && typeof step.id === 'string' ? [step.id] : []))));
+  const scene = state.scene;
+  switch (first.type) {
+    case 'remove-point': {
+      const point = scene.points.find((candidate) => candidate.id === first.id);
+      if (!point) return undefined;
+      const vertex = point.role === 'vertex';
+      if (!lost && !vertex) return undefined;
+      return {
+        title: tr("Удалить {{0}} {{1}}?", [vertex ? tr("вершину") : tr("точку"), displayName(point.name)]),
+        consequence: lost
+          ? tr("Вместе с ней исчезнет: {{0}}.", [lost])
+          : tr("Многогранник перестроится по оставшимся вершинам."),
+      };
+    }
+    case 'remove-circle':
+      return lost ? { title: tr("Удалить окружность?"), consequence: tr("Вместе с ней исчезнет: {{0}}.", [lost]) } : undefined;
+    case 'remove-body': {
+      const body = scene.bodies.find((candidate) => candidate.id === first.id);
+      return lost && body
+        ? { title: tr("Удалить {{0}}?", [bodyWord(body.kind)]), consequence: tr("Вместе с ним исчезнет: {{0}}.", [lost]) }
+        : undefined;
+    }
+    case 'remove-polyhedron':
+      return lost ? { title: tr("Удалить многогранник?"), consequence: tr("Вместе с ним исчезнет: {{0}}.", [lost]) } : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function listObjectActions(
+  context: ObjectActionContext,
+  selection: SceneObjectSelection,
+): ObjectAction[] {
   const { state } = context;
   const scene = state.scene;
   const place = placeOn(context.hit ?? null, selection);
@@ -475,6 +564,7 @@ export function visibilityAction(
   const kept = hidden ? null : dependents(scene, ref);
   return {
     id: 'hidden',
+    group: 'appearance',
     label: hidden ? tr("Показать {{0}}", [noun]) : tr("Скрыть {{0}}", [noun]),
     effect: dispatch({ type: 'set-object-hidden', object: ref, hidden: !hidden }),
     active: hidden,
@@ -519,6 +609,7 @@ function viewFromObjectAction(
   if (shown && current && sameProjectionBase(current, base)) return null;
   return {
     id: 'view-from-here',
+    group: 'view',
     label: base.kind === 'face' ? tr("Смотреть на эту грань") : tr("Смотреть из этой вершины"),
     effect: dispatch(
       { type: 'set-center-view', view: 'projection' },
@@ -544,6 +635,7 @@ function turnToFaceAction(
   if (!face) return null;
   return {
     id: 'turn-front',
+    group: 'view',
     label: tr("Сделать эту грань передней"),
     effect: { kind: 'turn', face: faceRefsForDisplay(context.state.scene, face.ids) },
     hint: tr("Повернуть фигуру, как её рисуют в учебнике: эта грань спереди, верхняя и боковая тоже видны."),
@@ -632,6 +724,7 @@ function thicknessAction(
 ): ObjectAction {
   return {
     id: 'bold',
+    group: 'appearance',
     label: bold ? tr("Обычная толщина {{0}}", [noun.of]) : tr("Сделать {{0}} {{1}}", [noun.one, noun.bold]),
     effect: dispatch(toggle),
     active: Boolean(bold),
@@ -704,11 +797,10 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
   }
 
   /**
-   * A deletion that takes someone else's work with it asks first and names the loss.
-   * A lone auxiliary point goes silently — there is nothing to lose there, and one more
-   * question mid-lesson costs more. A vertex always asks: it changes the figure itself.
+   * A deletion that takes someone else's work with it asks first and names the loss; the
+   * question is attached to every removing entry in one place (`withRemovalConfirmations`),
+   * so this entry, the face centre's and the circle centre's cannot word it differently.
    */
-  const lost = describeRemoval(scene, withoutPoint(scene, id), id);
   const vertex = point.role === 'vertex';
   actions.push({
     id: 'remove-point',
@@ -716,14 +808,6 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
     effect: dispatch({ type: 'remove-point', id }),
     danger: true,
     menu: true,
-    confirm: lost || vertex
-      ? {
-          title: tr("Удалить {{0}} {{1}}?", [vertex ? tr("вершину") : tr("точку"), displayName(point.name)]),
-          consequence: lost
-            ? tr("Вместе с ней исчезнет: {{0}}.", [lost])
-            : tr("Многогранник перестроится по оставшимся вершинам."),
-        }
-      : undefined,
   });
   return actions;
 }
@@ -781,6 +865,7 @@ function lineActions(
   if (line.arrow) {
     actions.push({
       id: 'reverse-segment',
+      group: 'appearance',
       label: tr("Обратить вектор: {{0}} → {{1}}", [pointName(scene, line.b), pointName(scene, line.a)]),
       effect: dispatch(commands.reverse),
       menu: true,
@@ -788,6 +873,7 @@ function lineActions(
   }
   actions.push({
     id: 'extend',
+    group: 'appearance',
     label: line.extend ? tr("Убрать продолжение") : tr("Продолжить прямую"),
     effect: dispatch(commands.toggleExtend),
     active: Boolean(line.extend),
@@ -876,6 +962,7 @@ function segmentActions(
   if (owner) {
     actions.push({
       id: 'section-of-side',
+      group: 'view',
       label: tr("Перейти к {{0}}", [describeSection(scene, owner, 'dative')]),
       effect: { kind: 'select', selection: { kind: 'section', id: owner.id } },
       menu: true,
@@ -953,7 +1040,6 @@ function faceActions(
         ? { type: 'remove-circle', id: existing.id }
         : { type: 'add-face-circle', kind, refs: [...displayIds] }),
       active: Boolean(existing),
-      confirm: existing ? circleRemovalConfirmation(scene, existing.id) : undefined,
       disabled: !existing && !support.supported,
       hint: !existing && !support.supported ? support.reason : undefined,
       menu: true,
@@ -1023,11 +1109,6 @@ function circleConstructionAction(
     hint: !outcome.ok ? outcome.reason : complete ? tr("Уже построено.") : undefined,
     menu: true,
   };
-}
-
-function circleRemovalConfirmation(scene: Scene, id: string): ActionConfirmation | undefined {
-  const lost = describeRemoval(scene, withoutCircle(scene, id), id);
-  return lost ? { title: tr("Удалить окружность?"), consequence: tr("Вместе с ней исчезнет: {{0}}.", [lost]) } : undefined;
 }
 
 /**
@@ -1114,6 +1195,7 @@ function sectionActions(context: ObjectActionContext, id: string): ObjectAction[
     ),
     {
       id: 'section-area-task',
+      group: 'find',
       label: tr("Найти площадь этого сечения"),
       effect: dispatch({ type: 'set-task-from-section', id }),
       confirm: shifted ? undefined : taskReplacementConfirmation(context.state, 'section') ?? undefined,
@@ -1181,10 +1263,6 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
       effect: dispatch(centrePoint
         ? { type: 'remove-point', id: centrePoint.id }
         : { type: 'ensure-circle-center', id }),
-      confirm: centrePoint && describeRemoval(scene, withoutPoint(scene, centrePoint.id), centrePoint.id)
-        ? { title: tr("Удалить центр {{0}}?", [displayName(centrePoint.name)]),
-          consequence: tr("Вместе с ним исчезнет: {{0}}.", [describeRemoval(scene, withoutPoint(scene, centrePoint.id), centrePoint.id)]) }
-        : undefined,
       active: Boolean(centrePoint),
       disabled: !centered.ok,
       hint: !centered.ok ? centered.reason : undefined,
@@ -1218,7 +1296,6 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
       id: 'remove-circle',
       label: tr("Удалить окружность"),
       effect: dispatch({ type: 'remove-circle', id }),
-      confirm: circleRemovalConfirmation(scene, id),
       danger: true,
       menu: true,
     },
@@ -1235,6 +1312,7 @@ function polyhedronActions(context: ObjectActionContext, id: string): ObjectActi
   if (!polyhedron) return [];
   const ask = (actionId: string, label: string, kind: PolyhedronTaskKind): ObjectAction => ({
     id: actionId,
+    group: 'find',
     label,
     effect: dispatch({ type: 'set-task-from-polyhedron', id, kind }),
     confirm: taskReplacementConfirmation(context.state, kind) ?? undefined,
@@ -1371,17 +1449,12 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
   ));
   if (place) actions.push(placeHereAction(place));
 
-  const after = withoutBody(scene, id);
-  const lost = describeRemoval(scene, after, id);
   actions.push({
     id: 'remove-body',
     label: tr("Удалить тело"),
     effect: dispatch({ type: 'remove-body', id }),
     danger: true,
     menu: true,
-    confirm: lost
-      ? { title: tr("Удалить {{0}}?", [bodyWord(body.kind)]), consequence: tr("Вместе с ним исчезнет: {{0}}.", [lost]) }
-      : undefined,
   });
   return actions;
 }
@@ -1433,8 +1506,6 @@ function characteristicPoints(body: SceneBody): {
  * where the very same fields already stand with their counters and their chips; two lists
  * of one thing on screen at once would leave the teacher guessing which of them is the
  * statement. The menu is transient and stands at the object instead.
- *
- * During a presentation nothing is assembled: an object menu is not opened there at all.
  */
 function statementActions(state: AppState, selection: SceneObjectSelection): ObjectAction[] {
   const reference = statementReferenceFor(selection);
@@ -1549,8 +1620,6 @@ export interface SceneMenuContext {
   state: AppState;
   /** Which drawing is under the pointer: the 3D scene or a flat one. */
   source: 'scene' | 'net' | 'projection';
-  /** Nothing is built during a presentation, so there is nothing to undo either. */
-  presentation: boolean;
   /** A figure without faces has nothing to unfold. */
   foldAvailable: boolean;
   /** The figure is currently laid out flat. */
@@ -1565,14 +1634,14 @@ export interface SceneMenuContext {
  * here: it is a row of switches, not an action.
  */
 export function sceneMenuActions(context: SceneMenuContext): ObjectAction[] {
-  const { state, source, presentation, foldAvailable, folded } = context;
+  const { state, source, foldAvailable, folded } = context;
   /**
    * Restoring what is hidden. The entry appears only when there is something to restore, and
    * stands on every drawing: an object can be hidden from the menu of any of the three, and
    * it must be possible to restore it from the same place — a hidden object can no longer be
    * caught with a right click.
    */
-  const showAll: ObjectAction[] = presentation || !hasHiddenObjects(state) ? [] : [{
+  const showAll: ObjectAction[] = !hasHiddenObjects(state) ? [] : [{
     id: 'show-all',
     label: tr("Показать всё скрытое"),
     effect: dispatch({ type: 'show-all-objects' }),
@@ -1590,16 +1659,14 @@ export function sceneMenuActions(context: SceneMenuContext): ObjectAction[] {
     ];
   }
   const actions: ObjectAction[] = [];
-  if (!presentation) {
-    actions.push({
-      id: 'undo',
-      label: tr("Отменить последнее"),
-      effect: dispatch({ type: 'undo' }),
-      disabled: !canUndo(state),
-      hint: canUndo(state) ? undefined : tr("Отменять пока нечего."),
-      menu: true,
-    });
-  }
+  actions.push({
+    id: 'undo',
+    label: tr("Отменить последнее"),
+    effect: dispatch({ type: 'undo' }),
+    disabled: !canUndo(state),
+    hint: canUndo(state) ? undefined : tr("Отменять пока нечего."),
+    menu: true,
+  });
   actions.push(...showAll);
   actions.push(
     { id: 'fit-view', label: tr("Вписать фигуру"), effect: command('fit-view'), menu: true },

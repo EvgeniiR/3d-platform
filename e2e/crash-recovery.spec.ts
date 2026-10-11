@@ -124,7 +124,7 @@ test('a failed render shows the crash screen, and a reload brings back the last 
   ]);
   await expect(screen.locator('.btn--primary')).toHaveText('Перезагрузить страницу');
   await expect(screen.getByRole('button', { name: 'Перезагрузить страницу' })).toBeFocused();
-  await expect(screen).toContainText('«Библиотека» → «Сохранённые сцены» → «Восстановление»');
+  await expect(screen).toContainText('«Библиотека» → «Сохранённые задачи» → «Восстановление»');
 
   // The letter carries the error and the build, and nothing of the lesson. Where no mail
   // program opens it, the address stands on the screen to be written to by hand.
@@ -208,7 +208,7 @@ test('a clean board moves the work into “Recovery” and says so once', async 
   await waitForScene(page);
   await expect(titleField(page)).toHaveValue('');
   const notice = page.locator('.storage-warning--note');
-  await expect(notice).toContainText('Прежняя работа сохранена в «Библиотека» → «Сохранённые сцены» → «Восстановление»');
+  await expect(notice).toContainText('Прежняя работа сохранена в «Библиотека» → «Сохранённые задачи» → «Восстановление»');
   expect(await readDraft(page)).not.toContain('Урок о пирамиде');
 
   await notice.getByRole('button', { name: 'Открыть «Восстановление»' }).click();

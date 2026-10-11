@@ -96,6 +96,7 @@ import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionPlaneStep } fr
 import type { Scene } from '../model/types';
 import type { SolutionMethod } from './types';
 import type { RouteCode } from './routes';
+import { letterBuiltPoints } from './cueLabels';
 import type { MeasureScale } from '../math/dimension';
 import { applyMeasureScale, coordinateSymbols } from './dimensions';
 
@@ -202,11 +203,11 @@ export function solve(kind: TaskKind, input: SolveInput): SolveOutcome {
   if (!outcome.ok) return outcome;
   // Every method's steps are looked at by the same rules, so the geometric and the
   // coordinate explanation of one angle stand the class at one place (`stepViews.ts`).
-  const solution = {
+  const solution = letterBuiltPoints({
     ...withStepViews(kind, input.slots, planesOf(kind, input), outcome.solution),
     question: solutionQuestion(kind, input, outcome.solution.question),
     method: input.method ?? ('coordinate' as const),
-  };
+  }, (input.allPoints ?? []).map((point) => point.position));
   return { ok: true, solution: input.scale ? applyMeasureScale(solution, kind, input.scale) : solution };
 }
 

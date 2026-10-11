@@ -44,14 +44,14 @@ export const texSegment = (a: Pt, b: Pt): string => texPoint(a) + texPoint(b);
 /**
  * A segment's name inside a step title: plain letters, the way a formula names it.
  *
- * In presentation mode the counter shows the title alone, so a step about one segment
+ * In the walkthrough the counter shows the title alone, so a step about one segment
  * pair says which pair in the title itself.
  */
 export const segmentTitle = (a: Pt, b: Pt): string => displayName(a.name) + displayName(b.name);
 /**
  * What kind of point a construction builds, said in the title the class reads.
  *
- * In presentation mode the step counter is the class's only navigation, and “step 8 of 17: Auxiliary construction” says nothing about the step: three steps of one
+ * In the walkthrough the step counter is the class's only navigation, and “step 8 of 17: Auxiliary construction” says nothing about the step: three steps of one
  * construction read alike and only the last of them named what it was for. Everything the
  * title needs is already in the division — the segment and the directed share `t` — so the
  * rule is written once here instead of at each `divide`, where every caller would spell

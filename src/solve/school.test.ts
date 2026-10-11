@@ -108,7 +108,7 @@ describe('school proof parameter invariants',()=>{
   /*
    * No two steps of one solution stand under the same title.
    *
-   * In presentation mode the step counter is the class's only navigation, so two steps
+   * In the walkthrough the step counter is the class's only navigation, so two steps
    * that read alike are two steps the teacher cannot tell apart while the class is
    * watching. The generic disambiguator appends the object a step's own result cue
    * highlights, which cannot help when both steps highlight the same thing — «Коллинеарные
@@ -320,7 +320,7 @@ describe('school proof parameter invariants',()=>{
     expect(result.solution.steps.map(step=>step.title)).not.toContain('Теорема Стюарта');
   });
   /*
-   * In the counter of the presentation mode the title is all the class has to tell step 4
+   * In the counter of the walkthrough the title is all the class has to tell step 4
    * from step 7, and a dimension of the figure is exactly what used to repeat there: the
    * lengths a proof rests on enter it lazily, each where the reasoning first needs it, so
    * the base sides, the lateral edges and the height of one pyramid arrive at four

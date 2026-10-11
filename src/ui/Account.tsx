@@ -32,26 +32,6 @@ import { ProfilePanel } from './Catalog';
 import type { CatalogBackend } from '../app/catalog';
 import type { CloudStatus } from '../app/cloud';
 
-export function AccountButton({
-  auth,
-  onOpen,
-}: {
-  auth: AuthState;
-  onOpen: () => void;
-}): ReactNode {
-  if (auth.status === 'unavailable') return null;
-  const label = auth.status === 'signed-in'
-    ? tr("Аккаунт")
-    : auth.status === 'loading'
-      ? tr("Аккаунт…")
-      : tr("Войти");
-  return (
-    <Button variant="ghost" onClick={onOpen} title={auth.status === 'signed-in' ? tr("Аккаунт и синхронизация") : tr("Войти в облачную библиотеку аккаунта")}>
-      {label}
-    </Button>
-  );
-}
-
 function messageOf(error: unknown): string {
   // Messages arrive from the server as ready-made Russian text and are shown verbatim.
   return error instanceof Error ? error.message : tr("Не удалось войти");
@@ -692,8 +672,8 @@ function PublishedSharesPanel({
 
   return (
     <section className="published-shares" aria-labelledby="published-shares-heading">
-      <h3 id="published-shares-heading">{tr("Ссылки на сцены")}</h3>
-      <p className="hint">{tr("Ссылки из «Поделиться сценой» дают отдельную копию и не добавляют задачу в общий задачник. Выданный адрес продолжает работать и не меняется от ваших правок. Здесь можно найти ссылку и скопировать её заново.")}</p>
+      <h3 id="published-shares-heading">{tr("Ссылки на задачи")}</h3>
+      <p className="hint">{tr("Ссылки из «Поделиться задачей» дают отдельную копию и не добавляют задачу в общий задачник. Выданный адрес продолжает работать и не меняется от ваших правок. Здесь можно найти ссылку и скопировать её заново.")}</p>
       {shares === null ? <p role="status" aria-live="polite">{tr("Загружаем ссылки…")}</p> : null}
       {loadError ? (
         <div className="published-shares__error" role="alert">
@@ -702,7 +682,7 @@ function PublishedSharesPanel({
         </div>
       ) : null}
       {actionError ? <p className="field-error" role="alert">{actionError}</p> : null}
-      {manualLink ? <label>{tr("Адрес сцены")}<input className="text-input" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} /></label> : null}
+      {manualLink ? <label>{tr("Адрес задачи")}<input className="text-input" readOnly value={manualLink} onFocus={(event) => event.currentTarget.select()} /></label> : null}
       {shares?.length === 0 && !loadError ? <p className="hint">{tr("Опубликованных онлайн-ссылок пока нет.")}</p> : null}
       {shares && shares.length > 0 ? (
         <ul className="published-shares__list">

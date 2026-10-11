@@ -1,10 +1,10 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, drawerSettled, nextFrames, pointLabelAnchors, setParallelProjection, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, nextFrames, openWalkthrough, pointLabelAnchors, setParallelProjection, showAllSteps, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 
 /**
- * A solution step names where it is best read from, and the active step's card carries two
- * presses — only the active one, so a long solution is not doubled by them:
+ * A solution step names where it is best read from, and the step in focus on the walkthrough's
+ * card carries two presses — only that one, so a long solution is not doubled by them:
  *
  * “View …” flies the camera round until the step's line is seen end-on — the edge of a
  * dihedral angle becomes one point, its faces two rays;
@@ -35,7 +35,7 @@ async function openTask(page: Page, title: string): Promise<void> {
   await nextFrames(page);
 }
 
-const taskColumn = (page: Page): Locator => page.locator('.column--right');
+const taskColumn = walkthroughCard;
 const basePicker = (page: Page): Locator => page.getByLabel('Относительно чего строить чертёж', { exact: true });
 const chosenBase = (page: Page): Promise<string> =>
   basePicker(page).evaluate((select) => (select as HTMLSelectElement).selectedOptions[0]?.textContent ?? '');
@@ -57,13 +57,12 @@ const entryFits = (page: Page): Promise<boolean> => basePicker(page).evaluate((s
 });
 
 /**
- * Open every step and make the last one active by pressing its card, as a teacher does:
- * «Показать все шаги» shows the final drawing, where no step is active and no step carries
- * its presses.
+ * Open every step and make the last one active by pressing its row, as a teacher does:
+ * «Показать все шаги» shows the final drawing, where no step is active (the last open one is
+ * in focus on the card); the press makes its cues the ones drawn.
  */
-async function activateLastStep(column: Locator): Promise<void> {
-  await column.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(column.locator('.step__views')).toHaveCount(0);
+async function activateLastStep(page: Page, column: Locator): Promise<void> {
+  await showAllSteps(page);
   const last = column.locator('.steps > li').last().locator('.step');
   await last.click();
   await expect(last).toHaveAttribute('aria-pressed', 'true');
@@ -89,16 +88,14 @@ test(`“View along edge AB” makes the edge a point, “Show in a plane” dra
   // The task opens with its school method; this check reads the coordinate method's own drawing.
   await chooseMethod(page, 'coordinate');
   await setParallelProjection(page, parallel);
-  const column = taskColumn(page);
-  const solve = page.getByRole('button', { name: 'Решить', exact: true });
-  if (await solve.isVisible()) await solve.click();
-  await activateLastStep(column);
+  const column = await openWalkthrough(page);
+  await activateLastStep(page, column);
 
   const looks = column.getByRole('button', { name: LOOK, exact: true });
-  // One pair of presses, under the active step only.
+  // One pair of presses, under the step in focus only.
   await expect(looks).toHaveCount(1);
-  await expect(column.locator('.step__views')).toHaveCount(1);
-  await expect(column.locator('.steps > li').last().locator('.step__views')).toHaveCount(1);
+  await expect(column.locator('.walkthrough__views')).toHaveCount(1);
+  await expect(column.locator('.steps > li').last().locator('.walkthrough__views')).toHaveCount(1);
   const target = await looks.boundingBox();
   expect(target?.height ?? 0, 'a full-size press').toBeGreaterThanOrEqual(40);
 
@@ -146,10 +143,8 @@ test(`“View along edge AB” makes the edge a point, “Show in a plane” dra
 
 test('another base chosen in the list returns the drawing to the lesson', async ({ page }) => {
   await openTask(page, CUBE);
-  const column = taskColumn(page);
-  const solve = page.getByRole('button', { name: 'Решить', exact: true });
-  if (await solve.isVisible()) await solve.click();
-  await activateLastStep(column);
+  const column = await openWalkthrough(page);
+  await activateLastStep(page, column);
   await column.getByRole('button', { name: FLATTEN, exact: true }).click();
   await expect.poll(() => chosenBase(page)).toMatch(STEP_PLANE);
 
@@ -160,50 +155,27 @@ test('another base chosen in the list returns the drawing to the lesson', async 
   await expect(page.getByTestId('projection').getByTestId('projection-cue-angle')).toHaveCount(1);
 });
 
-test('in presentation both presses stand on a revealed step and do their work', async ({ page }) => {
+test('on the card both presses stand under the revealed step in focus and do their work, beside the card', async ({ page }) => {
   await openTask(page, CUBE);
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
-  await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача и решение', exact: true }).click();
-  const column = taskColumn(page);
-  await drawerSettled(column);
-  await activateLastStep(column);
+  const column = await openWalkthrough(page);
+  await activateLastStep(page, column);
 
-  // The flight aims at the middle of what the drawer leaves of the canvas, not at the
-  // middle of the whole canvas, where the edge-on figure would stand at the drawer's edge.
+  // The card is a column of the grid, not a layer over the drawing: the camera flies to the
+  // middle of the canvas, which the card leaves whole.
   const look = column.getByRole('button', { name: LOOK, exact: true });
   await expect(look).toBeVisible();
-  const [scene, drawer] = await Promise.all([page.locator('.viewport canvas').boundingBox(), column.boundingBox()]);
-  expect(scene && drawer, 'the scene and the drawer are on screen').toBeTruthy();
-  const covered = scene!.x + scene!.width > drawer!.x;
+  const [scene, card] = await Promise.all([page.locator('.viewport canvas').boundingBox(), column.boundingBox()]);
+  expect(scene && card, 'the scene and the card are on screen').toBeTruthy();
+  expect(scene!.x + scene!.width, 'the card does not lie over the drawing').toBeLessThanOrEqual(card!.x + 1);
   await look.click();
   await expect.poll(() => edgeOnScreen(page), { message: 'A and B meet on the screen' }).toBeLessThan(2);
-  if (covered) {
-    const a = (await pointLabelAnchors(page)).find((anchor) => anchor.id === 'A')!;
-    // The visible strip runs from the canvas's left edge to just short of the drawer.
-    const middle = (drawer!.x - 8 - scene!.x) / 2;
-    expect(Math.abs(a.x - middle), `the edge at ${a.x}, the strip's middle at ${middle}`).toBeLessThan(16);
-  }
+  const a = (await pointLabelAnchors(page)).find((anchor) => anchor.id === 'A')!;
+  expect(Math.abs(a.x - scene!.width / 2), `the edge at ${a.x}, the canvas's middle at ${scene!.width / 2}`).toBeLessThan(16);
 
   const flatten = column.getByRole('button', { name: FLATTEN, exact: true });
   await expect(flatten).toBeVisible();
   await flatten.click();
   await expect(page.getByTestId('projection')).toBeVisible();
   await expect.poll(() => chosenBase(page)).toMatch(STEP_PLANE);
-  // The step's plane is fitted into the part of the drawing the drawer leaves.
-  await expect.poll(async () => {
-    const cues = await page.getByTestId('projection').getByTestId('projection-cues').boundingBox();
-    return cues ? cues.x + cues.width : Number.POSITIVE_INFINITY;
-  }, { message: "the step's drawing stands left of the drawer" }).toBeLessThanOrEqual(drawer!.x);
-  expect(await entryFits(page), 'the chosen entry fits the list beside the drawer').toBe(true);
-  // The drawer covers the right of the drawing: the header row above it wraps rather than
-  // laying the zoom group over the base list.
-  const [list, zoom] = await Promise.all([
-    basePicker(page).boundingBox(),
-    page.locator('.proj-panel .canvas-overlay--top .overlay-group').last().boundingBox(),
-  ]);
-  expect(list && zoom, 'the base list and the zoom group are on screen').toBeTruthy();
-  const apart = list!.x + list!.width <= zoom!.x || zoom!.x + zoom!.width <= list!.x
-    || list!.y + list!.height <= zoom!.y || zoom!.y + zoom!.height <= list!.y;
-  expect(apart, 'the zoom group does not lie over the base list').toBe(true);
+  expect(await entryFits(page), 'the chosen entry fits the list beside the card').toBe(true);
 });

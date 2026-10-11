@@ -7,8 +7,8 @@ import ru2 from './assets/task-picker.webp';
 import en2 from './assets/en/task-picker.webp';
 import ru3 from './assets/solution.webp';
 import en3 from './assets/en/solution.webp';
-import ru4 from './assets/presentation.webp';
-import en4 from './assets/en/presentation.webp';
+import ru4 from './assets/walkthrough.webp';
+import en4 from './assets/en/walkthrough.webp';
 import ru5 from './assets/save.webp';
 import en5 from './assets/en/save.webp';
 import ru6 from './assets/result.webp';
@@ -35,7 +35,7 @@ export function helpImages() {
     midpointImage: en1,
     taskImage: en2,
     solutionImage: en3,
-    presentationImage: en4,
+    walkthroughImage: en4,
     saveImage: en5,
     resultImage: en6,
     midpointResultImage: en7,
@@ -50,7 +50,7 @@ export function helpImages() {
     midpointImage: ru1,
     taskImage: ru2,
     solutionImage: ru3,
-    presentationImage: ru4,
+    walkthroughImage: ru4,
     saveImage: ru5,
     resultImage: ru6,
     midpointResultImage: ru7,

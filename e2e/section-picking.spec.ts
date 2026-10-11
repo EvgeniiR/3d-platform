@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, nextFrames, openFigureRoute, openObjectCatalog, pointCentres, steadyReading, waitForScene } from './helpers';
+import { canvas, nextFrames, openFigureRoute, openObjectCatalog, openViewMenu, pointCentres, steadyReading, waitForScene } from './helpers';
 
 /**
  * What a press inside a drawn section names.
@@ -175,8 +175,7 @@ test('a section is picked over its whole area — with any fill', async ({ page 
 
   // Without the surface fill the face is not a target at all, so the answer must not
   // change: the rule is «построение поверх фигуры», not «пока грань не мешает».
-  await page.locator('.center-status').getByRole('button', { name: 'Оформление' }).click();
-  await page.locator('.popover__panel').getByRole('button', { name: 'Каркас', exact: true }).click();
+  await (await openViewMenu(page)).getByRole('button', { name: 'Каркас', exact: true }).click();
   await page.keyboard.press('Escape');
   await nextFrames(page);
   expectReachable(await sweep(page, grid, touch), 'wireframe');

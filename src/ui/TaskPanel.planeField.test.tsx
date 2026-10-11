@@ -49,6 +49,7 @@ async function renderPanel(state: AppState, dispatched: Action[]): Promise<HTMLE
         pickedStatementReference={null}
         onStartStatementPick={() => undefined}
         onCancelStatementPick={() => undefined}
+        onOpenWalkthrough={() => undefined}
         dispatch={(action) => dispatched.push(action)}
       />,
     );

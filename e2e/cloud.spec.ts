@@ -1,9 +1,9 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { waitForScene } from './helpers';
+import { accountRow, expectAuth, waitForScene } from './helpers';
 
 async function openAccount(page: Page): Promise<ReturnType<Page['getByRole']>> {
-  const trigger = page.getByRole('button', { name: /^(Войти|Аккаунт)$/ });
+  const trigger = await accountRow(page);
   await trigger.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -45,7 +45,7 @@ async function signIn(page: Page, identity: string, watchTitleFrames = false): P
     });
   }
   await submit.click();
-  await expect(page.getByRole('button', { name: 'Аккаунт', exact: true })).toBeVisible();
+  await expectAuth(page, 'signed-in');
   await waitForScene(page);
   if (!watchTitleFrames) return [];
   await page.evaluate(() => new Promise<void>((resolve) => {
@@ -62,30 +62,30 @@ async function signIn(page: Page, identity: string, watchTitleFrames = false): P
 }
 
 async function signOut(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
+  await (await accountRow(page)).click();
   await page.getByRole('dialog', { name: 'Аккаунт' }).getByRole('button', { name: 'Выйти' }).click();
-  await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
+  await expectAuth(page, 'signed-out');
   await waitForScene(page);
 }
 
 async function saveNamed(page: Page, title: string): Promise<void> {
   await page.getByLabel('Название задачи').fill(title);
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Сохранить сцену' });
+  const dialog = page.getByRole('dialog', { name: 'Сохранить задачу' });
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(page.locator('.toast')).toContainText('Сцена сохранена');
+  await expect(page.locator('.toast')).toContainText('Задача сохранена');
 }
 
 async function confirmDocumentReplacement(page: Page): Promise<void> {
-  const dialog = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  const dialog = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Открыть сцену' }).click();
+  await dialog.getByRole('button', { name: 'Открыть задачу' }).click();
 }
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
-  await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
+  await expectAuth(page, 'signed-out');
 });
 
 test('signed-out and signed-in states go through the real Account UI', async ({ page }) => {
@@ -94,7 +94,7 @@ test('signed-out and signed-in states go through the real Account UI', async ({ 
   await signedOut.getByRole('button', { name: 'Закрыть' }).click();
 
   await signIn(page, 'teacher@example.test');
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
+  await (await accountRow(page)).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   await expect(account).toContainText('Все очереди отправлены');
   await account.getByRole('button', { name: 'Закрыть' }).click();
@@ -111,10 +111,10 @@ test('the top durable status is not mixed with the global Account queue', async 
   await sourceCard.getByRole('button', { name: 'Действия', exact: true }).click();
   await sourceCard.getByRole('button', { name: 'Сохранить копию' }).click();
   const copy = page.getByRole('dialog', { name: 'Сохранить копию' });
-  await copy.getByLabel('Название сцены').fill('Текущая синхронизированная');
+  await copy.getByLabel('Название задачи').fill('Текущая синхронизированная');
   await copy.getByRole('button', { name: 'Сохранить копию' }).click();
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
+  await (await accountRow(page)).click();
   const syncedAccount = page.getByRole('dialog', { name: 'Аккаунт' });
   await syncedAccount.getByRole('button', { name: 'Синхронизировать сейчас' }).click();
   await expect(syncedAccount.locator('.account__status')).toContainText('Все очереди отправлены');
@@ -136,7 +136,7 @@ test('the top durable status is not mixed with the global Account queue', async 
   await confirmDocumentReplacement(page);
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
+  await (await accountRow(page)).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   await expect(account.locator('.account__status')).toContainText('Нет сети — отправим позже');
   // A global error of another task does not change the top label of the open revision.
@@ -163,7 +163,7 @@ test('IndexedDB keeps the shared sync ancestor when a named scene is updated loc
 
   await page.getByLabel('Название задачи').fill('Локальная следующая ревизия');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(page.locator('.toast')).toContainText('Сцена сохранена');
+  await expect(page.locator('.toast')).toContainText('Задача сохранена');
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
   const readUpdated = () => page.evaluate((accountId) => {
@@ -198,7 +198,7 @@ test('online-share is chosen by default, and without a network an explicit embed
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 
   await page.getByRole('button', { name: 'Поделиться' }).click();
-  let share = page.getByRole('dialog', { name: 'Поделиться сценой' });
+  let share = page.getByRole('dialog', { name: 'Поделиться задачей' });
   await expect(share.getByRole('button', { name: 'Онлайн' })).toHaveAttribute('aria-pressed', 'true');
   await share.getByRole('button', { name: 'Создать ссылку' }).click();
   // Publication is irreversible, so it goes through a separate confirming step (D-026): the first
@@ -209,7 +209,7 @@ test('online-share is chosen by default, and without a network an explicit embed
   await expect(share.locator('input[readonly]')).toHaveValue(/#i=/);
   await share.getByRole('button', { name: 'Готово' }).click();
 
-  await page.getByRole('button', { name: 'Аккаунт', exact: true }).click();
+  await (await accountRow(page)).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
   const publication = account.locator('.published-share').filter({ hasText: 'Снимок к уроку' });
   // Publication is irrevocable: the list shows it, but the link cannot be removed (D-026).
@@ -218,7 +218,7 @@ test('online-share is chosen by default, and without a network an explicit embed
 
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Поделиться' }).click();
-  share = page.getByRole('dialog', { name: 'Поделиться сценой' });
+  share = page.getByRole('dialog', { name: 'Поделиться задачей' });
   await expect(share.getByRole('button', { name: 'Онлайн' })).toBeDisabled();
   await expect(share.getByRole('button', { name: 'Данные в адресе' })).toHaveAttribute('aria-pressed', 'true');
   await expect(share).toContainText('Онлайн недоступен: нет сети');

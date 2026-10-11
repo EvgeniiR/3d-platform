@@ -29,7 +29,7 @@
  * another centre, the camera draws back just enough for the sphere the figure stood in to
  * stay as far inside the frame as it was.
  *
- * An overlay drawer — the task column in presentation — covers part of the canvas, and a
+ * An overlay drawer — a side column on a narrow screen — covers part of the canvas, and a
  * flight aimed at the middle of the whole canvas would leave the figure against the
  * drawer's edge. So the flight aims at the middle of what the drawer leaves (`FlightOptions.strip`):
  * the orbit centre is drawn that many pixels off the canvas middle, by moving the camera's

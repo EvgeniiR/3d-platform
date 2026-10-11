@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, openFigureRoute, openObjectCatalog, touchFinger, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
+import { openFigureRoute, openObjectCatalog, touchFinger, useCoarsePointer, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * “Translation” of a section, end to end.
@@ -8,8 +8,8 @@ import { nextFrames, openFigureRoute, openObjectCatalog, touchFinger, useCoarseP
  * The unit sweep owns the mathematics: every stop of the slider over five figures, the
  * corners exact and in the moved plane, a contact at both ends. What it cannot see is the
  * control itself — that the keyboard, a mouse and a finger all move the plane, that one
- * gesture is one undo step however many stops it passes, that a reload brings the moved
- * plane back, and that a presentation keeps the slider while it keeps nothing else.
+ * gesture is one undo step however many stops it passes, and that a reload brings the moved
+ * plane back.
  *
  * The orthographic drawing is the witness: it is SVG, drawn from the same render record as
  * the scene and the net, so the number of corners of the cut is readable from the page. On
@@ -145,34 +145,6 @@ test('a moved plane is part of the lesson: a reload brings it back where it was'
   await expect(slider(page)).toHaveValue('22');
   await view(page, 'Проекция').click();
   await expect.poll(() => corners(page)).toBe(6);
-});
-
-test('a presentation keeps the slider, and only the slider, in the read-only inspector', async ({ page }) => {
-  await cutAndInspect(page);
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await expect(page.getByRole('button', { name: 'Завершить показ' })).toBeVisible();
-  await nextFrames(page);
-
-  const drawer = page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true });
-  await drawer.click();
-  await expect(page.locator('.column--left')).toBeInViewport();
-  await page.locator('.column--left').getByRole('button', { name: 'Все объекты', exact: true }).click();
-  await page.getByTestId('section-row').click();
-  const readOnly = page.locator('.column--left [data-read-only="true"]');
-  await expect(readOnly).toHaveAttribute('data-inspects', 'section');
-  // Authoring stays out of a presentation: no palette, no deletion, no letters to build.
-  await expect(readOnly.getByRole('button', { name: 'Удалить сечение' })).toHaveCount(0);
-  await expect(readOnly.getByRole('button', { name: 'Построить вершины и стороны' })).toHaveCount(0);
-  await expect(readOnly.locator('.segment-colors')).toHaveCount(0);
-
-  // The one control it mounts moves the plane in front of the class.
-  const forward = readOnly.getByRole('button', { name: 'Перенести плоскость на шаг вперёд' });
-  for (let press = 0; press < 4; press += 1) await forward.click();
-  await expect(readOnly.getByRole('slider', { name: 'Параллельный перенос' })).toHaveValue('20');
-  await expect.poll(() => corners(page)).toBe(6);
-  await readOnly.getByRole('button', { name: 'Вернуть плоскость на место' }).click();
-  await expect(readOnly.getByRole('slider', { name: 'Параллельный перенос' })).toHaveValue('16');
-  await expect.poll(() => corners(page)).toBe(3);
 });
 
 test.describe('on an interactive board', () => {

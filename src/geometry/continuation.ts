@@ -49,3 +49,43 @@ export function standingReach(a: Vec, b: Vec, points: Iterable<Vec>): number {
   }
   return share > 0 ? share + OVERSHOOT : 0;
 }
+
+/** The sphere a drawing keeps its lines inside: the «fit to view» frame, around where the camera aims. */
+export interface ContinuationFrame {
+  centre: Vec;
+  radius: number;
+}
+
+/**
+ * How far a continued line runs past each of its ends, as distances: past `a`, then past `b`.
+ *
+ * A line is continued to leave the figure (`outward`: what the drawing asks, in its own scale) and
+ * to reach everything that stands on it (`standingReach`). The first demand is bounded by the frame:
+ * a dash that runs out of the canvas is a line the class cannot see the end of, and one that drags the
+ * camera away is worse, so past each end it stops where it would leave the frame sphere. The second is
+ * not bounded — a point standing on the line outside the frame is a point the line must reach.
+ */
+export function continuationSpans(
+  a: Vec,
+  b: Vec,
+  standing: Iterable<Vec>,
+  outward: number,
+  frame: ContinuationFrame,
+): [number, number] {
+  const leg = sub(b, a);
+  const length = Math.sqrt(dot(leg, leg));
+  if (length < 1e-6) return [0, 0];
+  const direction: Vec = [leg[0] / length, leg[1] / length, leg[2] / length];
+  const reach = standingReach(a, b, standing) * length;
+  const room = (end: Vec, way: number): number => {
+    const from = sub(end, frame.centre);
+    const toward = dot(from, direction) * way;
+    const beyondSq = dot(from, from) - frame.radius * frame.radius;
+    const discriminant = toward * toward - beyondSq;
+    return discriminant < 0 ? 0 : Math.max(0, -toward + Math.sqrt(discriminant));
+  };
+  return [
+    Math.max(Math.min(outward, room(a, -1)), reach),
+    Math.max(Math.min(outward, room(b, 1)), reach),
+  ];
+}

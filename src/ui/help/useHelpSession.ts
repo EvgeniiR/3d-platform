@@ -7,7 +7,7 @@ export const HELP_TOPICS = [
   { id: 'build', title: tr("Построить и изменить") },
   { id: 'solve', title: tr("Задать и решить задачу") },
   { id: 'draw', title: tr("Чертёж и набросок") },
-  { id: 'save', title: tr("Сохранить и показать") },
+  { id: 'save', title: tr("Сохранить и разобрать") },
   { id: 'trouble', title: tr("Если не получается") },
 ] as const;
 export type HelpTopicId = typeof HELP_TOPICS[number]['id'];

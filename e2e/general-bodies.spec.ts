@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, canvas, openFigureEditor, openFigureRoute, waitForScene, waitForStoredWork, expectOpenedTask } from './helpers';
+import { chooseMethod, expectMethodAvailable, canvas, openFigureEditor, openFigureRoute, waitForScene, waitForStoredWork, expectOpenedTask, openWalkthrough, stepRows } from './helpers';
 
 /** The three coordinate boxes of a vertex row, as the teacher reads them. */
 async function coordinatesOf(page: Page, name: string): Promise<string[]> {
@@ -58,7 +58,7 @@ async function openTaskFromFilter(page: Page, figure: string, title: string): Pr
   await library.getByLabel('Фигура в задачнике', { exact: true }).selectOption(figure);
   await library.locator('.library-item').filter({ has: page.getByText(title, { exact: true }) }).click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую сцену?' });
+  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
   await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
@@ -67,13 +67,13 @@ async function openTaskFromFilter(page: Page, figure: string, title: string): Pr
 test('a pyramid over a parallelogram is sectioned by traces with the parallel its definition states', async ({ page }) => {
   const title = 'Пирамида над параллелограммом: сечение через A, B и K';
   await openTaskFromFilter(page, 'parallelogram-pyramid', title);
-  const method = page.getByLabel('Метод решения', { exact: true });
-  await expect(method.locator('option', { hasText: 'Метод следов' })).not.toContainText('недоступен');
+  await expectMethodAvailable(page, 'traces', true);
   await chooseMethod(page, 'traces');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  const parallel = page.locator('.step').filter({ has: page.locator('.step__title').filter({ hasText: /^След на грани CDS параллелен CD/ }) });
+  const parallel = stepRows(page, /^След на грани CDS параллелен CD/);
   await expect(parallel).toHaveCount(1);
+  await parallel.locator('button.step').click();
   await expect(parallel).toContainText('параллел');
   await expect(parallel).toContainText('ABCD — параллелограмм');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();

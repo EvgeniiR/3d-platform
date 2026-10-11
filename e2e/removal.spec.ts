@@ -1,0 +1,66 @@
+import { expect, test } from './fixtures';
+import { openDocumentState, openFigureEditor, openObjectCatalog, vertexInputs, waitForScene } from './helpers';
+import { createInitialState, reducer, type Action, type AppState } from '../src/app/store';
+
+/*
+ * What a dialog says goes is what goes, and the way back it promises is on the screen: the
+ * question before a replacement or a deletion, the line under the drawing and the reducer read
+ * one record (src/app/removal.ts; the sweep over every task is src/app/removal.test.ts). Here
+ * the same promise is checked where a teacher meets it, in the browser.
+ */
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+});
+
+function run(state: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, state);
+}
+
+test('replacing a figure names the cut that goes with it, and the strip takes the replacement back', async ({ page }) => {
+  const cylinder = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
+  const prepared = run(cylinder, { type: 'add-axial-section', bodyId: cylinder.scene.bodies[0].id });
+  await openDocumentState(page, prepared);
+
+  await openFigureEditor(page);
+  await page.getByLabel('Заготовка фигуры').selectOption('cone');
+  const dialog = page.getByRole('dialog', { name: 'Это другая фигура' });
+  await expect(dialog).toBeVisible();
+  // The cut is named, not only the point it stands on.
+  await expect(dialog).toContainText('сечение цилиндра');
+  await expect(dialog).toContainText('«Отменить» в строке под чертежом');
+
+  await dialog.getByRole('button', { name: 'Собрать заново' }).click();
+  const notice = page.getByTestId('removal-notice');
+  await expect(notice).toContainText('сечение цилиндра');
+  // A board has no Ctrl+Z: the button the dialog promised is under the drawing.
+  await page.locator('.center-status').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.getByLabel('Заготовка фигуры')).toHaveValue('cylinder');
+  await openObjectCatalog(page);
+  await expect(page.getByTestId('section-row')).toHaveCount(1);
+});
+
+test('«Вернуть как было» takes back every coordinate typed into a vertex, not only the last one', async ({ page }) => {
+  await openFigureEditor(page);
+  const before = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
+  for (const axis of ['x', 'y', 'z']) {
+    await page.getByLabel(`${axis} вершины A₁`, { exact: true }).fill('2');
+  }
+
+  const strip = page.locator('.center-status');
+  await strip.getByRole('button', { name: 'Вернуть как было' }).click();
+  expect(await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).toEqual(before);
+});
+
+test('a refused edge is not described by the overview, and the template can be restored while it stands', async ({ page }) => {
+  await openFigureEditor(page);
+  await page.getByLabel('z вершины A₁', { exact: true }).fill('9');
+  await page.getByLabel(/^Длина ребра/).fill('-3');
+  await expect(page.locator('.callout--error')).toContainText('нужно положительное число');
+
+  await page.getByRole('button', { name: 'Вернуть заготовку' }).click();
+  await expect(page.locator('.callout--error')).toBeHidden();
+  await expect(page.getByLabel('z вершины A₁', { exact: true })).toHaveValue('4');
+  await expect(page.getByLabel(/^Длина ребра/)).toHaveValue('4');
+});

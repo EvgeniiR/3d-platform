@@ -1520,46 +1520,6 @@ test.describe('“Clear the sketch”', () => {
   });
 });
 
-test('presentation hides the sketch building tools but keeps looking around, the drawing and the view switch', async ({ page }) => {
-  await openEmptySketch(page);
-  const sketch = page.getByTestId('sketch');
-  const box = await sketch.boundingBox();
-  if (!box) throw new Error('The sketch is not drawn');
-
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
-  await expect(sketchPointNames(page)).toHaveCount(1);
-
-  await page.getByRole('button', { name: 'Режим показа' }).click();
-  await nextFrames(page);
-
-  // Not one building button is left — only what creates nothing: «Обзор», which moves the
-  // sheet during a lesson, and «Выбрать».
-  const rail = page.locator('.toolrail');
-  await expect(rail.getByRole('button')).toHaveCount(2);
-  await expect(rail.getByRole('button', { name: 'Обзор' })).toBeVisible();
-  await expect(rail.getByRole('button', { name: 'Выбрать' })).toBeVisible();
-  await expect(rail.getByRole('button', { name: 'Поставить точку' })).toHaveCount(0);
-  // The drawing and the already placed point stay on screen.
-  await expect(page.getByTestId('sketch')).toBeVisible();
-  await expect(sketchPointNames(page)).toHaveCount(1);
-
-  // And «Обзор» really does move the sheet during presentation, changing nothing on it.
-  await rail.getByRole('button', { name: 'Обзор' }).click();
-  const beforePan = await viewBoxOf(sketch);
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.58, box.y + box.height * 0.56, { steps: 6 });
-  await page.mouse.up();
-  expect((await viewBoxOf(sketch))[0]).not.toBeCloseTo(beforePan[0], 5);
-  await expect(sketchPointNames(page)).toHaveCount(1);
-  // The view can still be switched.
-  await page.getByRole('button', { name: 'Фигура', exact: true }).click();
-  await expect(page.locator('.viewport canvas')).toBeVisible();
-  await page.getByRole('button', { name: 'Набросок', exact: true }).click();
-  await expect(page.getByTestId('sketch')).toBeVisible();
-});
-
 // «Пустая сцена» in the template picker is the one door into a figureless document — the
 // same scenario an arbitrary hand-built polyhedron starts from too (per the in-app help).
 test('“Edit → Empty scene” opens a figure without a single vertex, and “Sketch” beside it works as usual', async ({ page }) => {

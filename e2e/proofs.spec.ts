@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, clickScene, findPointSpot, openMethodChoice, openTaskFields, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork, expectMethod, expectMethodAvailable, openWalkthrough, stepRows, walkthroughEntry } from './helpers';
 
 /**
  * A proof task is posed the way every task is — pick the kind, point at the drawing — and the
@@ -49,7 +49,7 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
   await expect(slot(page, 'Прямая').locator('.chip')).toHaveCount(2);
   await expect(slot(page, 'Плоскость').locator('.chip')).toHaveCount(3);
 
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await expect(page.locator('.answer__hidden')).toBeVisible();
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
@@ -70,16 +70,17 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
 
 test('the geometric method proves it by the criterion of §7, through the parallel edge lying in the plane', async ({ page }) => {
   await askLineAndPlane(page, ['A', 'A1'], ['D', 'D1', 'C1']);
-  const method = page.getByLabel('Метод решения', { exact: true });
-  await expect(method.locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
+  await expectMethodAvailable(page, 'synthetic', true);
   await chooseMethod(page, 'synthetic');
-  await expect(method).toHaveValue('synthetic');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await expectMethod(page, 'synthetic');
+  await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   await expect(page.locator('.step__title').first()).toHaveText('AA₁ ∥ DD₁ по определению фигуры');
   await expect(page.locator('.step__title').last()).toHaveText('Признак параллельности прямой и плоскости');
-  await expect(page.locator('.step').last()).toContainText('Секущая плоскость через параллельные прямые AA₁ и DD₁');
+  const lastStep = stepRows(page).last();
+  await lastStep.locator('button.step').click();
+  await expect(lastStep).toContainText('Секущая плоскость через параллельные прямые AA₁ и DD₁');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The words are the claim, whichever argument proved it; the formula is this argument's own.
   await expect(page.getByTestId('answer-words')).toHaveText('Прямая AA₁ параллельна плоскости DD₁C₁');
@@ -89,7 +90,7 @@ test('the geometric method proves it by the criterion of §7, through the parall
 test('a false claim is refused in words as soon as the fields are filled, and no answer is shown', async ({ page }) => {
   await askLineAndPlane(page, ['A', 'C1'], ['A', 'B', 'C']);
   // Every method gives the same refusal, said once as the reason the method is unavailable.
-  await expect(page.getByRole('button', { name: 'Решить' })).toBeDisabled();
+  await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.solution-method__reason')).toHaveText('Утверждение неверно: прямая AC₁ пересекает плоскость ABC в точке A.');
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
@@ -103,12 +104,12 @@ test('three concurrent segments: the task-book entry opens with the geometric pr
   await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
   await dialog.locator('.library-item').filter({ hasText: title }).click();
   await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replacement = page.getByRole('dialog', { name: 'Открыть другую сцену?', exact: true });
-  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть сцену', exact: true }).click();
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  await expect(await openMethodChoice(page)).toHaveValue('synthetic');
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await expectMethod(page, 'synthetic');
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   await expect(page.locator('.step__title').first()).toHaveText('Сечение через ребро AB и середину L ребра CD');
   await expect(page.locator('.step__title').last()).toHaveText('Три отрезка проходят через точку K');

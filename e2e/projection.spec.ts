@@ -21,7 +21,7 @@ import {
   viewBoxOf,
   waitForScene,
   SHOWN_NAME_PATTERN,
-  openTaskFields
+  openTaskFields, openAppearance,
 } from './helpers';
 
 /**
@@ -150,7 +150,6 @@ test('object selection is shared by the projection and the net', async ({ page }
  * the same thing. It is also checked that a menu item still does its job.
  */
 test('right click selects the object the menu speaks about', async ({ page }) => {
-  await page.locator('.column--left .context-panel__head .btn').first().click();
   await expect(page.locator('.column--left .figure-overview')).toBeVisible();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
@@ -264,6 +263,7 @@ test('an edge menu offers everything a line offers, and nothing that removes it'
   const inspector = page.locator('.column--left .object-inspector');
   await expect(inspector).toHaveAttribute('data-inspects', 'edge');
   await expect(inspector.getByRole('button', { name: /^Убрать середину \(/ })).toBeVisible();
+  await openAppearance(inspector);
   await expect(inspector.getByRole('button', { name: 'Сделать ребро жирным' })).toBeVisible();
 });
 
@@ -719,6 +719,7 @@ async function continuedLine(page: import('@playwright/test').Page, from: string
 
   await openObjectCatalog(page);
   await page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row').first().click();
+  await openAppearance(page.locator('.column--left'));
   await page.getByRole('button', { name: 'Продолжить прямую' }).click();
   await expect(page.locator('.column--left .context-panel__head strong')).toHaveText(/^Прямая /);
 }

@@ -26,7 +26,7 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
   state: AppState; step: number; wait: PracticeWait | null; active: boolean; feedback: string | null;
   controls: PracticeControls; root: RefObject<HTMLDivElement | null>;
   revealFigure: (open: boolean) => void;
-  /** The closing chapter is pressed inside “Problem and solution”, so the lesson asks for it. */
+  /** The closing chapter starts in the “Problem” column, so the lesson asks for it. */
   revealTask: (open: boolean) => void;
   onHelp: (topic?: HelpTopicId) => void;
 }): ReactNode {
@@ -80,16 +80,9 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
         'section-pair': '[data-practice-target="section-pair"]',
         'net-tab': '.center-tabs__views [data-control-value="net"]', 'projection-tab': '.center-tabs__views [data-control-value="projection"]',
         'figure-tab': '.center-tabs__views [data-control-value="figure"]', 'projection-base': FIELD['projection-base'],
-        appearance: '.center-status .popover__button', wireframe: '[data-practice-target="wireframe"]', normal: '[data-practice-target="normal"]',
+        appearance: '[data-practice-target="view-menu"]', wireframe: '[data-practice-target="wireframe"]', normal: '[data-practice-target="normal"]',
         library: '.practice-topbar [data-practice-target="library"]', 'library-open': '.school-task-preview__actions .btn',
       };
-      const panel = app.querySelector<HTMLElement>('.center-status .popover__panel');
-      const opener = app.querySelector('.center-status .popover__button');
-      const tabs = app.querySelector('.center-tabs');
-      if (panel && opener && tabs) {
-        panel.style.maxHeight = `${Math.max(120, opener.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom - 20)}px`;
-        panel.style.overflowY = 'auto';
-      }
       const current = complete ? null : has(selectors[key] ?? '[data-no-target]');
       current?.classList.add('practice-target');
       // Choosing an exercise has no single next control, so the mark goes on the cards
@@ -109,7 +102,7 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
       app.querySelectorAll<HTMLElement>('button,input,select,textarea,summary,[contenteditable="true"],[role="button"]').forEach((el) => {
         // The top bar and open dialogs stay reachable, except where they carry this
         // lesson's own action: the taskbook button waits for its chapter.
-        const always = el.closest('.practice-guide,.practice-callout,.center-tabs__camera')
+        const always = el.closest('.practice-guide,.practice-callout')
           || (Boolean(el.closest('.practice-topbar')) && (complete || !el.matches('[data-practice-target="library"]')))
           || (Boolean(el.closest('[role="dialog"]')) && !besideChapter(el))
           || el.matches('.net-panel .overlay-group button,.proj-panel .overlay-group button')
@@ -120,7 +113,7 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
           || el.matches('[data-practice-choice]')
           // Its own chapter owns the appearance opener: the panel it opens is the step's
           // answer, and a teacher must be able to close it again and reopen it.
-          || ((chapter === 5 || complete) && el.matches('.center-status .popover__button'));
+          || ((chapter === 5 || complete) && el.matches('[data-practice-target="view-menu"]'));
         // `inert` has one owner per element. React owns it on the side columns (a closed
         // column is inert), and `cleanup` has just released everything the guide gated, so
         // an element that is inert now belongs to someone else. Gating either would make the
@@ -198,7 +191,7 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
             lesson ended, so the statement is repeated here — it is the only visible trace
             of the exercise the teacher chose. */}
         <div className="practice-guide__statement">
-          <span>{tr("Условие задачи — в вашей работе его покажет колонка «Задача и решение».")}</span>
+          <span>{tr("Условие задачи — в вашей работе его покажет колонка «Задача».")}</span>
           <p>{statementText(state)}</p>
         </div>
         <div className="practice-guide__actions">
@@ -207,14 +200,14 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
               of their own should not have to find the same card a second time. */}
           {controls.originalMeaningful ? <Button onClick={() => controls.onAdopt(state, true)}>{tr("Взять эту задачу в работу")}</Button> : null}
         </div>
-        <p className="practice-guide__save-note">{controls.originalMeaningful ? tr("Ваша задача «{{0}}» осталась на месте. Прежде чем заменить её, площадка спросит.", [controls.originalTitle]) : tr("Задача станет вашей рабочей сценой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.")}</p>
+        <p className="practice-guide__save-note">{controls.originalMeaningful ? tr("Ваша задача «{{0}}» осталась на месте. Прежде чем заменить её, площадка спросит.", [controls.originalTitle]) : tr("Задача станет вашей работой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.")}</p>
         {/* Where the lesson stops. Solving it has just shown, so the route out of it is
             the one thing it did not: a task of the teacher's own, over their own figure. */}
         <div className="practice-guide__next">
           <span>{tr("Дальше — со справкой")}</span>
           <button className="help-link" onClick={() => onHelp('solve')}>{tr("Как задать свою задачу →")}</button>
           <button className="help-link" onClick={() => onHelp('build')}>{tr("Что ещё строится на фигуре →")}</button>
-          <button className="help-link" onClick={() => onHelp('save')}>{tr("Как сохранить и показать →")}</button>
+          <button className="help-link" onClick={() => onHelp('save')}>{tr("Как сохранить и разобрать →")}</button>
         </div>
       </div> : inWindow ? null : <ContextualGuidance root={root} step={step} target={target} first={state.pendingSegmentStart} names={names} feedback={feedback} active={active} />}
       <div className="practice-guide__footer">

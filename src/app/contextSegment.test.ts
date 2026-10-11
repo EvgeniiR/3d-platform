@@ -23,6 +23,18 @@ describe('contextual and persistent segment construction', () => {
     });
   }
 
+  it('a segment started from a point returns to Select from whatever tool was active, except the Draw tool itself', () => {
+    // The review met the persistent case: a segment started with the rail's tool and cancelled leaves that tool
+    // in the teacher's hand. A contextual start from any other tool is a one-off and gives the tool back to Select.
+    for (const mode of ['select', 'points', 'draw', 'move'] as const) {
+      const state = reducer(createInitialState(), { type: 'set-mode', mode });
+      expect(state.mode).toBe(mode);
+      const started = reducer(state, { type: 'begin-segment-from-point', id: 'A' });
+      const cancelled = reducer(started, { type: 'cancel-segment' });
+      expect(cancelled.mode, mode).toBe(mode === 'draw' ? 'draw' : 'select');
+    }
+  });
+
   it('does not store contextual tool ownership or carry it into another document', () => {
     const state = begin(false);
     const stored = toDocumentState(state);

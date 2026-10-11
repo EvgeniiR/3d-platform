@@ -11,7 +11,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CenterView } from '../app/document';
-import { ToolRail, presentationKeeps, toolOrderFor } from './ToolRail';
+import { ToolRail, toolOrderFor } from './ToolRail';
 
 const VIEWS: readonly CenterView[] = ['figure', 'net', 'projection', 'sketch'];
 
@@ -19,18 +19,12 @@ interface RailState {
   folded: boolean;
   foldAvailable: boolean;
   moveDisabled: boolean;
-  authoringDisabled: boolean;
-  exploring?: boolean;
 }
 
-/** Every combination of the five flags the rail branches on. */
+/** Every combination of the three flags the rail branches on. */
 const STATES: readonly RailState[] = [false, true].flatMap((folded) =>
   [false, true].flatMap((foldAvailable) =>
-    [false, true].flatMap((moveDisabled) =>
-      [false, true].flatMap((authoringDisabled) =>
-        [false, true].map((exploring) => ({ folded, foldAvailable, moveDisabled, authoringDisabled, exploring })),
-      ),
-    ),
+    [false, true].map((moveDisabled) => ({ folded, foldAvailable, moveDisabled })),
   ),
 );
 
@@ -62,8 +56,6 @@ async function renderRail(view: CenterView, state: RailState): Promise<HTMLEleme
         onToggleFold={() => undefined}
         foldAvailable={state.foldAvailable}
         moveDisabled={state.moveDisabled}
-        authoringDisabled={state.authoringDisabled}
-        exploring={state.exploring}
       />,
     );
   });
@@ -117,7 +109,6 @@ describe('ToolRail names', () => {
         folded: false,
         foldAvailable: true,
         moveDisabled: false,
-        authoringDisabled: false,
       });
       const buttons = railButtons(host);
       const labels = buttons.map(visibleLabel);
@@ -132,7 +123,6 @@ describe('ToolRail names', () => {
       folded: false,
       foldAvailable: false,
       moveDisabled: false,
-      authoringDisabled: false,
     });
     const draw = railButtons(host).find((button) => visibleLabel(button) === 'Линия / ломаная');
     expect(draw).toBeDefined();
@@ -142,23 +132,15 @@ describe('ToolRail names', () => {
   });
 });
 
-describe('ToolRail in presentation', () => {
+describe('ToolRail in the walkthrough', () => {
   /*
-   * While the teacher follows the answer (D-024) the lesson screen keeps «Перенести точку»,
-   * and only then. The keys obey the same `presentationKeeps`, so the buttons it leaves
-   * on the rail are exactly the tools whose keys still work.
+   * Nothing in the walkthrough is read-only (D-099): the rail is the whole rail of its view,
+   * “Move point” included, whether or not the answer is followed.
    */
-  it('shows exactly the tools `presentationKeeps` keeps, in every view, followed or not', async () => {
+  it('shows every tool of the view, in the order of its keys', async () => {
     for (const view of VIEWS) {
-      for (const exploring of [false, true]) {
-        const host = await renderRail(view, { folded: false, foldAvailable: false, moveDisabled: false, authoringDisabled: true, exploring });
-        const shown = railButtons(host).map(visibleLabel);
-        const kept = toolOrderFor(view).filter((mode) => presentationKeeps(mode, exploring));
-        // A choice of one is not a choice: a single kept tool leaves the rail empty.
-        expect(shown.length, `${view}, followed: ${exploring}`).toBe(kept.length < 2 ? 0 : kept.length);
-        expect(shown.includes('Перенести точку'), `${view}, followed: ${exploring}`)
-          .toBe(exploring && toolOrderFor(view).includes('move'));
-      }
+      const host = await renderRail(view, { folded: false, foldAvailable: false, moveDisabled: false });
+      expect(railButtons(host).length, view).toBe(toolOrderFor(view).length);
     }
   });
 });

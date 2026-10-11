@@ -1,35 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import {
-  ON_EDGE,
-  canvas,
-  ON_FACE_FREE,
-  ON_FACE_SNAPPED,
-  SPOT,
-  addPointByCoords,
-  chooseCameraView,
-  clickScene,
-  closeDisplayMenu,
-  copyShareLink,
-  displaySwitch,
-  faceSpot,
-  faceSpots,
-  nextFrames,
-  pointLabelAnchors,
-  previewAt,
-  findPointSpot,
-  openFigureEditor,
-  openObjectCatalog,
-  openPointForm,
-  pointDefs,
-  revealMeasures,
-  sceneSwitch,
-  vertexInputs,
-  waitForSavedDraft,
-  waitForScene,
-  SHOWN_NAME_PATTERN,
-  openTaskFields
-} from './helpers';
+import { ON_EDGE, canvas, ON_FACE_FREE, ON_FACE_SNAPPED, SPOT, addPointByCoords, chooseCameraView, clickScene, closeDisplayMenu, copyShareLink, displaySwitch, faceSpot, faceSpots, nextFrames, pointLabelAnchors, previewAt, findPointSpot, openFigureEditor, openObjectCatalog, openPointForm, pointDefs, revealMeasures, sceneSwitch, vertexInputs, waitForSavedDraft, waitForScene, SHOWN_NAME_PATTERN, openTaskFields, moreItem, openWalkthrough } from './helpers';
 
 /**
  * Checks only what unit tests cannot see: a ray hitting a face,
@@ -509,7 +480,7 @@ test('“New problem” leaves the previous work in recovery', async ({ page }) 
   // Both dialogs are unconditional here: the work on the screen is meaningful, so the
   // replacement always asks. A conditional click would swallow a renamed or vanished
   // button and report it two lines later as an unexplained count mismatch.
-  await page.getByRole('button', { name: 'Новая задача', exact: true }).click();
+  await moreItem(page, 'Новая задача');
   await page.getByRole('dialog', { name: 'Начать новую задачу?' })
     .getByRole('button', { name: 'Начать новую задачу' })
     .click();
@@ -648,7 +619,7 @@ test('the statement is assembled with the right button at the drawing', async ({
   await menu.getByRole('menuitem', { name: 'В условие: Вторая прямая (1/2)' }).click();
   await expect(slot('Вторая прямая').locator('.slot__count')).toHaveText('2/2');
 
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toBeVisible();
 });
@@ -841,7 +812,7 @@ test('Delete does not guess which member of a selected pair to remove', async ({
 
   await page.keyboard.press('Delete');
   await expect(page.locator('.column--left .several-inspector')).toBeVisible();
-  await page.getByRole('button', { name: 'К списку объектов' }).click();
+  await page.getByRole('button', { name: 'К обзору' }).click();
   await expect(drawn).toHaveCount(1);
 });
 

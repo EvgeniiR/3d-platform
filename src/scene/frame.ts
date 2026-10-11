@@ -135,7 +135,7 @@ export interface SideCover {
   right: number;
   /**
    * CSS pixels of the canvas's height covered from its bottom edge by an overlay that stands
-   * over the drawing — the step caption of a presentation. Absent means none. A band that
+   * over the drawing — the step caption of the folded walkthrough. Absent means none. A band that
    * would leave less than `LEAST_VISIBLE_SHARE` of the height is ignored, like a strip that
    * narrow.
    */

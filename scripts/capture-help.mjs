@@ -139,7 +139,6 @@ async function captureReferences() {
   await point.selectOption('M');
   await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C');
   await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C1');
-  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
   await page.getByRole('button', { name: t('Сохранить'), exact: true }).click();
   const save = page.getByRole('dialog', { name: t('Сохранить сцену'), exact: true });
   await save.getByRole('textbox', { name: t('Название сцены'), exact: true }).fill(locale === 'en' ? 'Cube: distance from an edge midpoint to a line' : 'Куб — расстояние от середины ребра до прямой');
@@ -180,20 +179,26 @@ try {
   await page.getByLabel(t('Добавить точку: {{0}}', [t('Точка')]), { exact: true }).selectOption('M');
   await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C');
   await page.getByLabel(t('Добавить точку: {{0}}', [t('Прямая')]), { exact: true }).selectOption('C1');
-  await page.getByRole('button', { name: t('Решить'), exact: true }).scrollIntoViewIfNeeded();
   await page.locator('.slot').first().scrollIntoViewIfNeeded();
+  // The pointer rests away from the fields, so that no control of the crop shows its hover.
+  await page.mouse.move(1000, 1070);
   await cropElements('task', page.locator('.slot'), 10);
-  await page.getByRole('button', { name: t('Решить'), exact: true }).click();
-  await capture('solution', { x: 1480, y: 393, width: 426, height: 190 });
+  // The walkthrough card, answer and steps still hidden. A shorter window keeps the card from
+  // being mostly empty paper under its few lines.
+  await page.setViewportSize({ width: 1920, height: 800 });
+  await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
+  const card = page.getByTestId('walkthrough');
+  await card.waitFor();
+  await cropElements('solution', card, 0);
+  // The same card at a revealed step, in a window tall enough that nothing of it scrolls away.
+  await page.setViewportSize({ width: 1920, height: 1040 });
+  await page.getByRole('button', { name: t('Показать первый шаг'), exact: true }).click();
+  await page.getByRole('button', { name: t('Следующий шаг'), exact: true }).click();
+  await cropElements('walkthrough', card, 0);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  // The drawing at the last step: the line CC₁ and the perpendicular MC are highlighted.
   await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
-  await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
-  await page.getByRole('button', { name: t('Режим показа'), exact: true }).click();
-  await capture('result', { x: 650, y: 230, width: 690, height: 740 });
-  await page.setViewportSize({ width: 800, height: 900 });
-  const task = await page.getByRole('button', { name: t('Задача и решение'), exact: true }).boundingBox();
-  const exit = await page.getByRole('button', { name: t('Завершить показ'), exact: true }).boundingBox();
-  if (!task || !exit) throw new Error('Presentation controls are not visible');
-  await capture('presentation', { x: task.x - 3, y: 8, width: exit.x + exit.width - task.x + 6, height: 50 });
+  await cropElements('result', page.locator('.viewport'), 0);
   }
   console.log(`Help assets written to ${output}. Inspect every crop before use.`);
 } finally {

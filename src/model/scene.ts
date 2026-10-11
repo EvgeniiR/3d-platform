@@ -17,6 +17,8 @@ import { circlePointFrame, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { emptySketch } from './sketch';
+import { sceneRemoval, type SceneRemoval } from './removal';
+import { plural } from '../i18n/plural';
 import { formatPlane, planeRefKey, readPlaneRef, resolvePlaneDef, samePlaneRef, type PlaneDef, type PlaneForm, type PlaneNames, type PlaneRef } from './planeRef';
 import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, ResolvedPoint, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, ScenePolyhedron, SceneSection, Segment } from './types';
 
@@ -476,6 +478,27 @@ export function suggestAuxName(scene: Scene): string {
 }
 
 /**
+ * Letters that no new auxiliary point may take, set for the duration of one call.
+ *
+ * Which letters are free is a fact about the scene and, while a solution is shown, about the
+ * solution too: its steps name the points they build, and a point the teacher draws for the
+ * class must not be taken for one of them (D-024). Every construction that names a point asks
+ * `suggestAuxName`/`nextAuxName` from deep inside the planners, so the reducer sets the
+ * reservation once around the action instead of threading a parameter through all of them.
+ */
+let reservedPointNames: ReadonlySet<string> = new Set();
+
+export function withReservedPointNames<T>(names: Iterable<string>, run: () => T): T {
+  const previous = reservedPointNames;
+  reservedPointNames = new Set(names);
+  try {
+    return run();
+  } finally {
+    reservedPointNames = previous;
+  }
+}
+
+/**
  * The same choice asked of a set of names rather than of a scene.
  *
  * It exists for the one caller that has to name a point *before* building it: the fixed
@@ -483,11 +506,12 @@ export function suggestAuxName(scene: Scene): string {
  * letter in that sentence has to be the letter the drawing will then show.
  */
 export function nextAuxName(used: ReadonlySet<string>): string {
-  for (const name of AUX_NAMES) if (!used.has(name)) return name;
+  const taken = (name: string): boolean => used.has(name) || reservedPointNames.has(name);
+  for (const name of AUX_NAMES) if (!taken(name)) return name;
   for (let i = 1; i < 100; i += 1) {
     for (const name of AUX_NAMES) {
       const candidate = `${name}${i}`;
-      if (!used.has(candidate)) return candidate;
+      if (!taken(candidate)) return candidate;
     }
   }
   return `X${used.size + 1}`;
@@ -599,10 +623,47 @@ export function sceneFromTemplate(
   };
 }
 
+const followsTemplate = new WeakMap<Scene, boolean>();
+
+/**
+ * Whether the figure on the drawing is still the one its template describes: every vertex of
+ * the template stands where the template puts it, at the sizes it was built with.
+ *
+ * A scene without a template makes no claim and follows nothing. Once a teacher moves a vertex
+ * the figure is no longer «a cube with edge 4», and a sentence that says so is false — the
+ * statement asks this before it names a size (`resolveStatementReference`). Positions are
+ * compared exactly, as numbers, so a coordinate typed as `2*2` still equals `4`.
+ */
+export function figureFollowsTemplate(scene: Scene): boolean {
+  const cached = followsTemplate.get(scene);
+  if (cached !== undefined) return cached;
+  const result = ((): boolean => {
+    if (!scene.template) return true;
+    const built = sceneFromTemplate(scene.template.id, scene.template.params);
+    if (!built.ok) return false;
+    const wanted = resolveScene(built.scene);
+    const actual = resolveScene(scene);
+    return built.scene.points.every((point, index) => {
+      const here = scene.points[index];
+      const target = wanted.byId.get(point.id)?.position;
+      const position = here ? actual.byId.get(here.id)?.position : undefined;
+      return target && position ? vEq(position, target) : false;
+    });
+  })();
+  followsTemplate.set(scene, result);
+  return result;
+}
+
 export interface Rebuilt {
   scene: Scene;
-  /** How many had to be dropped — the message reports it. */
+  /** How many extra points and segments had to be dropped — what the class-variants search refuses on. */
   dropped: { points: number; segments: number };
+  /**
+   * Everything the rebuild takes out of the scene, whatever its kind — the figure's own
+   * vertices and solids excepted, the template replaces those by definition. The question
+   * before a replacement and the line after it both read this one record.
+   */
+  removed: SceneRemoval;
   /**
    * Whether the figure is still the same one — that is, whether the vertices moved along
    * with their identifiers. If not, it is another figure, and everything that referred to
@@ -652,15 +713,22 @@ export function rebuildFromTemplate(
     && scene.template?.id === templateId
     && oldAnchors.length === fresh.points.length;
 
+  const owned = {
+    points: new Set(oldAnchors.map((point) => point.id)),
+    bodies: new Set(scene.bodies.slice(0, previousTemplateBodies).map((body) => body.id)),
+  };
+
   if (!sameFigure) {
+    // The sketch names no scene point, so a different figure never makes it stale —
+    // it survives whenever the caller asked to keep work at all. `keepWork: false`
+    // means «Новая задача»: the whole document restarts, sketch included.
+    const rebuilt = options.keepWork ? { ...fresh, sketch: scene.sketch } : fresh;
     return {
       ok: true,
       rebuilt: {
-        // The sketch names no scene point, so a different figure never makes it stale —
-        // it survives whenever the caller asked to keep work at all. `keepWork: false`
-        // means «Новая задача»: the whole document restarts, sketch included.
-        scene: options.keepWork ? { ...fresh, sketch: scene.sketch } : fresh,
+        scene: rebuilt,
         dropped: { points: oldExtras.length, segments: oldDrawn.length },
+        removed: sceneRemoval(scene, rebuilt, { figure: owned }),
         keptIdentity: false,
       },
     };
@@ -736,31 +804,42 @@ export function rebuildFromTemplate(
 
   const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b));
   const extraBodies = scene.bodies.slice(previousTemplateBodies).filter((body) => aliveBodies.has(body.id));
-
+  const bodies = [...templateBodies, ...extraBodies];
+  const rebuilt: Scene = {
+    ...fresh,
+    // The teacher may have edited the scene title for their own task — that is work too.
+    title: scene.title,
+    points: [...anchors, ...extras],
+    segments: drawn,
+    circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
+    polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
+    // A section is its plane and its target, not a picture of a polygon (D-092): a resize
+    // moves the vertices and the section follows them. It goes only with a point of its plane
+    // or with the solid it cuts. Dropping it here silently, as the figure was redrawn, left a
+    // teacher's cut missing after a change of an edge from 4 to 5.
+    sections: scene.sections.filter((section) => section.plane.every((ref) => alive.has(ref))
+      && (section.target === undefined || bodies.some((body) => body.id === section.target))),
+    bodies,
+    edgeStyles: scene.edgeStyles.filter((style) => {
+      const [a, b] = style.key.split('|');
+      return alive.has(a) && alive.has(b);
+    }),
+    // The colours of faces are keyed by their corners, and a face that stops existing
+    // simply stops being drawn: the same figure keeps what the teacher painted.
+    faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => alive.has(corner))),
+    // The sketch names no scene point, so resizing or restoring the same figure
+    // never touches it — this branch is only reached with `keepWork: true`.
+    sketch: scene.sketch,
+  };
   return {
     ok: true,
     rebuilt: {
-      scene: {
-        ...fresh,
-        // The teacher may have edited the scene title for their own task — that is work too.
-        title: scene.title,
-        points: [...anchors, ...extras],
-        segments: drawn,
-        circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
-        polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
-        bodies: [...templateBodies, ...extraBodies],
-        edgeStyles: scene.edgeStyles.filter((style) => {
-          const [a, b] = style.key.split('|');
-          return alive.has(a) && alive.has(b);
-        }),
-        // The sketch names no scene point, so resizing or restoring the same figure
-        // never touches it — this branch is only reached with `keepWork: true`.
-        sketch: scene.sketch,
-      },
+      scene: rebuilt,
       dropped: {
         points: oldExtras.length - extras.length,
         segments: oldDrawn.length - drawn.length,
       },
+      removed: sceneRemoval(scene, rebuilt, { figure: owned }),
       keptIdentity: true,
     },
   };
@@ -1364,42 +1443,37 @@ function lineThrough(
 }
 
 /**
- * What will disappear together with this object, in words.
+ * What a removal takes, in words: the same list for the question before the press and the
+ * line after it (`src/model/removal.ts`).
  *
- * Deletion drags along what rested on the object: a midpoint vanishes after an end of its
- * segment, a circle after a vertex of its face, a point on a surface after its body.
- * This must not be done silently: a disappearance is easy to miss, and once noticed it is
- * hard to understand what happened. It is computed by the same code that later deletes, so
- * the list cannot diverge from the deed.
+ * A point is named, a segment counted, a section or a polyhedron named by its letters, a solid
+ * by its kind. A section is named rather than counted because «сечение MNK» is the only way
+ * the teacher can tell which of two cuts is about to go; a polyhedron on points for the same
+ * reason. `before` is the scene the removal was read from: letters are those of its points.
+ */
+export function describeSceneRemoval(before: Scene, removal: SceneRemoval): string | null {
+  const parts: string[] = [];
+  if (removal.points.length > 0) {
+    const names = removal.points.map((point) => displayName(point.name)).join(', ');
+    parts.push(`${removal.points.length === 1 ? tr("точка") : tr("точки")} ${names}`);
+  }
+  const segments = removal.segments.length;
+  if (segments > 0) parts.push(`${segments} ${plural(segments, tr("отрезок"), tr("отрезка"), tr("отрезков"))}`);
+  const circles = removal.circles.length;
+  if (circles > 0) parts.push(circles === 1 ? tr("окружность") : tr("окружностей: {{0}}", [circles]));
+  for (const section of removal.sections) parts.push(describeSection(before, section));
+  for (const polyhedron of removal.polyhedra) parts.push(describePolyhedron(before, polyhedron));
+  for (const body of removal.bodies) parts.push(bodyWord(body.kind));
+  return parts.length > 0 ? parts.join(', ') : null;
+}
+
+/**
+ * What will disappear together with this object, in words — for a caller that has nothing but
+ * the two scenes. The reducers and dialogs go through `describeSceneRemoval` with the task
+ * data added (`src/app/removal.ts`).
  */
 export function describeRemoval(scene: Scene, after: Scene, removedId: string): string | null {
-  const gonePoints = scene.points
-    .filter((point) => point.id !== removedId && !after.points.some((kept) => kept.id === point.id))
-    .map((point) => displayName(point.name));
-  const parts: string[] = [];
-  if (gonePoints.length > 0) {
-    parts.push(`${gonePoints.length === 1 ? tr("точка") : tr("точки")} ${gonePoints.join(', ')}`);
-  }
-  const segments = scene.segments.length - after.segments.length;
-  if (segments > 0) parts.push(`${segments} ${segments === 1 ? tr("отрезок") : tr("отрезка/ов")}`);
-  const circles = scene.circles.filter((circle) => circle.id !== removedId
-    && !after.circles.some((kept) => kept.id === circle.id)).length;
-  if (circles > 0) parts.push(`${circles === 1 ? tr("окружность") : tr("окружностей: {{0}}", [circles])}`);
-  // A section is named rather than counted: «сечение MNK» is the only way the teacher
-  // can tell which of two cuts is about to go.
-  for (const section of scene.sections) {
-    if (section.id === removedId || after.sections.some((kept) => kept.id === section.id)) continue;
-    parts.push(describeSection(scene, section));
-  }
-  // A polyhedron on points is named for the same reason: «многогранник MNKPQR» tells which
-  // of two is about to go, a count would not.
-  for (const polyhedron of scene.polyhedra) {
-    if (polyhedron.id === removedId || after.polyhedra.some((kept) => kept.id === polyhedron.id)) continue;
-    parts.push(describePolyhedron(scene, polyhedron));
-  }
-  const bodies = scene.bodies.filter((body) => !after.bodies.some((kept) => kept.id === body.id));
-  for (const body of bodies) parts.push(bodyWord(body.kind));
-  return parts.length > 0 ? parts.join(', ') : null;
+  return describeSceneRemoval(scene, sceneRemoval(scene, after, { targets: [removedId] }));
 }
 
 export function definitionRefs(def: PointDef): string[] {
@@ -1723,11 +1797,20 @@ const FACE_NAME_COLLATOR = new Intl.Collator('ru-RU', { numeric: true, sensitivi
  * smallest point-name sequence gives familiar labels such as ABCD instead of ADCB.
  */
 export function faceRefsForDisplay(scene: Scene, refs: readonly string[]): string[] {
-  if (refs.length < 2) return [...refs];
   // Ordering is over the stored name: the collator sorts «A₁» by rules of its own, and the
   // traversal a face is named by must not depend on how the name is drawn.
-  const token = (id: string) => [storedPointName(scene, id), id] as const;
-  const compare = (left: readonly string[], right: readonly string[]): number => {
+  return traversalForDisplay(refs, (id) => [storedPointName(scene, id), id]);
+}
+
+/**
+ * The display traversal of any cyclic or two-ended list, from each item's stored name and its
+ * identity. It is `faceRefsForDisplay` without a scene, for a surface that holds names and no
+ * document — a task-book card previews a statement from the template's own names, and must read
+ * «CK : DK» where the opened statement does, not «CK : KD» as the entry happens to be written.
+ */
+export function traversalForDisplay<T>(items: readonly T[], token: (item: T) => readonly [string, string]): T[] {
+  if (items.length < 2) return [...items];
+  const compare = (left: readonly T[], right: readonly T[]): number => {
     for (let index = 0; index < left.length; index += 1) {
       const [leftName, leftId] = token(left[index]);
       const [rightName, rightId] = token(right[index]);
@@ -1738,8 +1821,8 @@ export function faceRefsForDisplay(scene: Scene, refs: readonly string[]): strin
     }
     return 0;
   };
-  const candidates: string[][] = [];
-  for (const direction of [[...refs], [...refs].reverse()]) {
+  const candidates: T[][] = [];
+  for (const direction of [[...items], [...items].reverse()]) {
     for (let start = 0; start < direction.length; start += 1) {
       candidates.push([...direction.slice(start), ...direction.slice(0, start)]);
     }

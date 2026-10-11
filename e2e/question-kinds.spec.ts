@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, canvas, clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork } from './helpers';
+import { chooseMethod, canvas, clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork, expectMethodAvailable, openWalkthrough, walkthroughEntry } from './helpers';
 
 /**
  * The questions that measure and compare: the length of a segment and the mutual position
@@ -35,7 +35,7 @@ test('the length of a segment: two vertices are picked, the answer stays hidden 
   await expect(slot(page, 'Отрезок').locator('.slot__count')).toHaveText('2/2');
   await expect(slot(page, 'Отрезок').locator('.chip')).toHaveCount(2);
 
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await expect(page.locator('.answer__hidden')).toBeVisible();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__hidden')).toHaveCount(0);
@@ -64,7 +64,7 @@ test('the mutual position of two lines: edges fill the fields, the answer is a s
   await expect(slot(page, 'Первая прямая').locator('.chip')).toHaveCount(2);
   await expect(slot(page, 'Вторая прямая').locator('.chip')).toHaveCount(2);
 
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await expect(page.locator('.answer__hidden')).toBeVisible();
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
@@ -97,11 +97,10 @@ test('the kind of a section: three vertices, both arguments answer, the section 
   await page.getByRole('button', { name: 'Построить сечение на чертеже' }).click();
   await expect(page.getByRole('button', { name: 'Построить сечение на чертеже' })).toBeDisabled();
 
-  const method = page.getByLabel('Метод решения', { exact: true });
-  await expect(method.locator('option', { hasText: 'Геометрический' })).not.toContainText('недоступен');
-  await expect(method.locator('option', { hasText: 'Метод следов' })).not.toContainText('недоступен');
+  await expectMethodAvailable(page, 'synthetic', true);
+  await expectMethodAvailable(page, 'traces', true);
 
-  await page.getByRole('button', { name: 'Решить', exact: true }).click();
+  await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечение [A-Z0-9₀-₉]+ — равносторонний треугольник$/);
@@ -129,7 +128,7 @@ test('the ratio in which a plane divides a segment: three vertices, two ends, th
   await expect(slot(page, 'Начало отрезка').locator('.chip')).toHaveCount(1);
   await expect(slot(page, 'Конец отрезка').locator('.chip')).toHaveCount(1);
 
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await expect(page.locator('.answer__hidden')).toBeVisible();
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The plane A₁DC₁ meets BD₁ at two thirds of the way from B: BK : KD₁ = 2 : 1.
@@ -139,7 +138,7 @@ test('the ratio in which a plane divides a segment: three vertices, two ends, th
 
 test('the geometric method divides a segment that lies in a diagonal section: a trace in the section, then similarity', async ({ page }) => {
   await askPlaneAndSegment(page, 'segment-plane-ratio', ['A1', 'D', 'C1'], ['B', 'D1']);
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await chooseMethod(page, 'synthetic');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The same answer as the coordinates give, argued in a section that holds BD₁ (§8 пр. 4).
@@ -152,15 +151,15 @@ test('the geometric method divides a segment that lies in a diagonal section: a 
 test('a plane parallel to the line of the segment is refused in words and no answer is shown', async ({ page }) => {
   await askPlaneAndSegment(page, 'segment-plane-ratio', ['A', 'B', 'C'], ['A1', 'B1']);
   // As soon as the fields are filled: every method gives the same refusal, said once as the
-  // reason the method is unavailable, and «Решить» stays off, so no answer is ever shown.
-  await expect(page.getByRole('button', { name: 'Решить' })).toBeDisabled();
+  // reason the method is unavailable, and «Разбор решения» stays off, so no answer is ever shown.
+  await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.solution-method__reason')).toHaveText('Прямая A₁B₁ параллельна плоскости ABC: общих точек у них нет.');
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
 
 test('the length to where a plane meets the line, on the extension of the segment', async ({ page }) => {
   await askPlaneAndSegment(page, 'segment-plane-length', ['A1', 'D', 'C1'], ['B', 'B1']);
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The plane meets BB₁ beyond B₁, twice the edge from B: BK = 2·4.
   await expect(page.locator('.answer__value annotation')).toHaveText(/^BK = 8/);

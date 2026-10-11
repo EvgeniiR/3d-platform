@@ -18,7 +18,7 @@ const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
   { title: 'Построить и изменить', marker: 'Соединить две точки' },
   { title: 'Задать и решить задачу', marker: 'Заполните данные' },
   { title: 'Чертёж и набросок', marker: 'Оставить на чертеже главное' },
-  { title: 'Сохранить и показать', marker: 'Сохраните урок под именем' },
+  { title: 'Сохранить и разобрать', marker: 'Сохраните урок под именем' },
   { title: 'Если не получается', marker: 'Интерактивная доска' },
 ];
 
@@ -240,8 +240,8 @@ function scenesMarkup(override: {
 
 /** Which tab greets the teacher: it has `aria-selected="true"`. */
 function openTab(markup: string): 'mine' | 'library' {
-  const mine = /aria-selected="true"[^>]*>\s*Сохранённые сцены/.test(markup)
-    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые сцены/.test(markup);
+  const mine = /aria-selected="true"[^>]*>\s*Сохранённые задачи/.test(markup)
+    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые задачи/.test(markup);
   const library = /aria-selected="true"[^>]*>\s*Задачник/.test(markup);
   if (mine === library) throw new Error('Ровно одна вкладка должна быть выбрана');
   return mine ? 'mine' : 'library';

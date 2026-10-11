@@ -1,21 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import {
-  addPointByCoords,
-  canvas,
-  clickScene,
-  closeDisplayMenu,
-  copyShareLink,
-  displaySwitch,
-  findPointSpot,
-  openBodyForm,
-  openFigureEditor,
-  openObjectCatalog,
-  pointDefs,
-  previewAt,
-  waitForScene,
-  openTaskFields
-} from './helpers';
+import { addPointByCoords, canvas, clickScene, closeDisplayMenu, copyShareLink, displaySwitch, findPointSpot, openBodyForm, openFigureEditor, openObjectCatalog, pointDefs, previewAt, waitForScene, openTaskFields, openWalkthrough, walkthroughCard, walkthroughEntry, exitWalkthrough } from './helpers';
 
 const ROUND_BODY_PROBES: readonly [number, number][] = [
   [0.5, 0.5],
@@ -355,17 +340,17 @@ test('volume and total surface area solve the selected round solid', async ({ pa
   // The row of the round-solid field is folded while the statement names it.
   await openTaskFields(page);
   await page.getByLabel('Тело', { exact: true }).selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('20,944');
 
-  await page.getByRole('button', { name: 'Изменить' }).click();
+  await exitWalkthrough(page);
   await page.getByLabel('Что найти').selectOption('solid-surface-area');
   const confirm = page.getByRole('dialog', { name: 'Изменить тип задачи?' });
-  await confirm.getByRole('button', { name: 'Создать новый шаблон' }).click();
+  await confirm.getByRole('button', { name: 'Заменить условие и данные' }).click();
   await openTaskFields(page);
   await page.getByLabel('Тело', { exact: true }).selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value')).toContainText('46,4024');
 });
@@ -380,7 +365,7 @@ test('replacing a sole round-solid template keeps its volume task ready', async 
     }
 
     await expect(page.getByLabel('Тело', { exact: true })).toHaveValue(/^body-/);
-    await expect(page.getByRole('button', { name: 'Решить' })).toBeEnabled();
+    await expect(walkthroughEntry(page)).toBeEnabled();
     await expect(page.locator('.capture-bar')).toHaveCount(0);
     await expect(page.locator('.statement-editor')).toContainText(bodyWord);
     await expect(page.locator('.statement-editor')).not.toContainText('тело не выбрано');
@@ -438,15 +423,15 @@ test('a transverse cylinder section produces a circle with pi in its exact area'
 
   await expect(page.getByLabel('Что сечём', { exact: true })).toHaveValue('body-1');
   await expect(page.locator('.slot').filter({ hasText: 'Секущая плоскость' }).locator('.slot__count')).toHaveText('3/3');
-  await page.getByRole('button', { name: 'Решить' }).click();
+  await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
 
   // Radius 2 gives area 4π; retain the exact value beside its decimal approximation.
   await expect(page.locator('.answer__value')).toContainText('12,5664');
   // The geometric explanation belongs to the revealed steps, separate from the answer.
   await page.getByRole('button', { name: 'Показать все шаги' }).click();
-  await expect(page.locator('.column--right')).toContainText('Плоскость, параллельная основаниям');
-  await expect(page.locator('.column--right')).toContainText('Сечение — круг');
+  await expect(walkthroughCard(page)).toContainText('Плоскость, параллельная основаниям');
+  await expect(walkthroughCard(page)).toContainText('Сечение — круг');
 });
 
 test('catalogue body hover highlights the body on the projection', async ({ page }) => {

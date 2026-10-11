@@ -1,7 +1,7 @@
 /**
  * How much of a drawing an open overlay drawer covers.
  *
- * An overlay drawer — the side columns on a narrow screen and in presentation — comes over
+ * An overlay drawer — a side column on a narrow screen — comes over
  * the drawing without resizing it, and the workspace records what it takes as
  * `--drawer-left-inset` and `--drawer-right-inset` (`styles.css`, the «Layout» section of
  * the architecture). The corner controls are laid out by those two numbers in CSS; the
@@ -60,7 +60,7 @@ export function drawerCover(element: Element | null): SideCover {
 const CAPTION_AIR = 12;
 
 /**
- * What covers the figure's canvas: the open drawers, and the step caption of a presentation
+ * What covers the figure's canvas: the open drawers, and the step caption of the folded walkthrough
  * standing over its bottom edge. The caption is a layer that takes no presses
  * (`.step-caption`), so it is not an inset of the workspace; it is read where it stands, and
  * only the part that overlaps this canvas counts — a caption centred over both drawings

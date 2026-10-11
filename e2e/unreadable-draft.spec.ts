@@ -124,7 +124,7 @@ test("an unreadable draft waits in “Recovery” and leaves only by the teacher
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const library = page.getByRole('dialog', { name: 'Библиотека' });
-  await library.getByRole('tab', { name: 'Сохранённые сцены', exact: true }).click();
+  await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
   await library.getByRole('tab', { name: /Восстановление/ }).click();
   await expect(library.getByRole('tab', { name: 'Восстановление · 1' })).toBeVisible();
   const card = library.getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card');
