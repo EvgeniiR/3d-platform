@@ -35,11 +35,12 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 2) return { title: tr("Диагональ AB₁ проведена"), instruction: tr("Нажмите «Выбрать», чтобы закончить построение."), purpose: tr("Оранжевый отрезок соединяет противоположные вершины одной грани.") };
 
   /*
-   * The chapter that builds a section. Four milestones and one school construction: the
-   * midpoint of an edge, the cut through it, the trace of the cutting plane on the plane
-   * of the top face, and the section itself. Each of the last two is an action over two
-   * objects, and both are offered on the object they start from — which is the one thing
-   * about this platform a teacher is least likely to discover alone.
+   * The chapters that build a section. The midpoint of an edge and the cut through it come
+   * first; the figure is then laid out flat and folded back with both segments on it; and
+   * the construction goes on with the trace of the cutting plane on the plane of the top
+   * face and the section itself. Each of the last two is an action over two objects, and
+   * both are offered on the object they start from — which is the one thing about this
+   * platform a teacher is least likely to discover alone.
    */
   if (step === 3) return target === 'midpoint'
     ? { title: tr("Ребро BB₁ выбрано"), instruction: tr("Нажмите «Добавить середину»."), purpose: tr("Точка {{0}} останется серединой ребра, даже если изменить размеры фигуры.", [names.midpoint]) }
@@ -48,7 +49,9 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 4) return first
     ? { title: tr("Второй конец отрезка"), instruction: tr("Теперь нажмите {{0}}.", [first === 'A' ? names.midpoint : 'A']), purpose: tr("Этот отрезок задаст секущую плоскость вместе с вершиной {{0}}.", [SECTION_VERTEX]), tip: tr("Выбрать начало заново — «Отменить отрезок» под чертежом.") }
     : { title: tr("Отметьте начало отрезка"), instruction: tr("Нажмите вершину A."), purpose: tr("Отрезок пойдёт из A в середину {{0}}.", [names.midpoint]) };
-  if (step === 5) {
+  if (step === 5) return { title: tr("Два отрезка проведены"), instruction: tr("Нажмите «Разложить» слева от чертежа."), purpose: tr("Оба отрезка лежат на гранях и поедут вместе с ними: развёртка — это движение граней.") };
+  if (step === 6) return { title: tr("Грани лежат в одной плоскости"), instruction: tr("Та же кнопка собирает фигуру обратно — нажмите «Сложить»."), purpose: tr("Оба отрезка остались на своих гранях. Сложим коробку и продолжим построение.") };
+  if (step === 7) {
     if (target === 'select-tool') return { title: tr("Вернитесь к выбору"), instruction: tr("Нажмите «Выбрать» слева от чертежа."), purpose: tr("Дальше объекты нужно выбирать, а не строить.") };
     if (target === 'object') return { title: tr("Выберите {{0}}", [names.cut]), instruction: tr("Нажмите {{0}} на чертеже.", [names.cut]), purpose: tr("В свойствах объекта есть раздел «С другими объектами»: это действия, которым нужен второй объект.") };
     if (target === 'intersect-lines') return { title: tr("Где прямая встречает ребро"), instruction: tr("Нажмите «Построить точку пересечения с другой прямой…»."), purpose: tr("Целиться пальцем в само пересечение не нужно — достаточно назвать вторую прямую.") };
@@ -61,21 +64,19 @@ export function guidanceCopy(step: number, target: string, first: string | null,
    * the edge B₁C₁, and the section then lands on it — which is the move they make at the
    * board and the reason the trace was built at all.
    */
-  if (step === 6 && target !== 'endpoint') return { title: tr("Проведите след на верхней грани"), instruction: tr("Снова включите «Построить отрезок»."), purpose: tr("Точка {{0}} и вершина {{1}} лежат и в секущей плоскости, и в плоскости верхней грани. Прямая через них — след: по нему плоскость пересекает верхнюю грань.", [names.trace, SECTION_VERTEX]) };
-  if (step === 6) return first
+  if (step === 8 && target !== 'endpoint') return { title: tr("Проведите след на верхней грани"), instruction: tr("Снова включите «Построить отрезок»."), purpose: tr("Точка {{0}} и вершина {{1}} лежат и в секущей плоскости, и в плоскости верхней грани. Прямая через них — след: по нему плоскость пересекает верхнюю грань.", [names.trace, SECTION_VERTEX]) };
+  if (step === 8) return first
     // `first` is the id of the end already marked, and the vertex's id carries no subscript.
     ? { title: tr("Проведите след"), instruction: tr("Теперь нажмите {{0}}.", [first === 'D1' ? names.trace : SECTION_VERTEX]), purpose: tr("Там, где след пересечёт ребро B₁C₁, и будет вершина сечения."), tip: tr("Выбрать начало заново — «Отменить отрезок» под чертежом.") }
     : { title: tr("Отметьте начало следа"), instruction: tr("Нажмите вершину {{0}}.", [SECTION_VERTEX]), purpose: tr("След пойдёт из {{0}} в точку {{1}}.", [SECTION_VERTEX, names.trace]), tip: tr("Координаты {{0}} площадка знает точно — они в свойствах слева.", [names.trace]) };
-  if (step === 7) {
+  if (step === 9) {
     if (target === 'select-tool') return { title: tr("Вернитесь к выбору"), instruction: tr("Нажмите «Выбрать» слева от чертежа."), purpose: tr("Сечение строится над выбранным объектом.") };
     if (target === 'object') return { title: tr("Теперь само сечение"), instruction: tr("Снова нажмите {{0}}.", [names.cut]), purpose: tr("Одна сторона сечения уже проведена, вторая лежит на следе. Площадке хватит прямой и точки, чтобы достроить остальное.") };
     if (target === 'section-pair') return { title: tr("Сечение через прямую и точку"), instruction: tr("Нажмите «Построить сечение через эту прямую и точку…»."), purpose: tr("Прямая и точка вне её задают плоскость — этого хватает для сечения.") };
     return { title: tr("Укажите вершину {{0}}", [SECTION_VERTEX]), instruction: tr("Нажмите вершину {{0}}.", [SECTION_VERTEX]), purpose: tr("Секущая плоскость пройдёт через A, {{0}} и {{1}}.", [names.midpoint, SECTION_VERTEX]) };
   }
-  if (step === 8) return { title: tr("Сечение {{0}}{{1}} построено", [cut, SECTION_VERTEX]), instruction: tr("Нажмите «Разложить» слева от чертежа."), purpose: tr("Верхняя сторона сечения легла на проведённый след — от {{0}} до ребра B₁C₁, которое он пересекает. А теперь посмотрим на ту же фигуру иначе.", [SECTION_VERTEX]) };
-  if (step === 9) return { title: tr("Фигура раскладывается"), instruction: tr("Та же кнопка собирает её обратно — нажмите «Сложить»."), purpose: tr("Грани разошлись на плоскость вместе со сторонами сечения: видно, по каким из них прошёл разрез.") };
-  if (step === 10) return { title: tr("Фигура снова собрана"), instruction: tr("Откройте «Развёртка» над чертежом."), purpose: tr("То же самое, но неподвижным чертежом, который можно показать классу.") };
-  if (step === 11) return { title: tr("Разрез на развёртке"), instruction: tr("Откройте «Проекция» над чертежом."), purpose: tr("На развёрнутых гранях видны стороны сечения — по каким граням прошла секущая плоскость."), tip: tr("Увеличить чертёж — кнопка «+» над ним.") };
+  if (step === 10) return { title: tr("Сечение {{0}}{{1}} построено", [cut, SECTION_VERTEX]), instruction: tr("Откройте «Развёртка» над чертежом."), purpose: tr("Верхняя сторона сечения легла на след — от {{0}} до ребра B₁C₁. На развёрнутых гранях видно, по каким из них прошла секущая плоскость.", [SECTION_VERTEX]) };
+  if (step === 11) return { title: tr("Сечение на развёртке"), instruction: tr("Откройте «Проекция» над чертежом."), purpose: tr("Проекция покажет ту же фигуру на плоскости, перпендикулярной направлению взгляда."), tip: tr("Увеличить чертёж — кнопка «+» над ним.") };
   if (step === 12) return { title: tr("Выберите направление взгляда"), instruction: tr("В списке «относительно» выберите A в группе «Вершины»."), purpose: tr("Проекция покажет фигуру со стороны этой вершины.") };
   if (step === 13) return { title: tr("Проекции A и C₁ совпали"), instruction: tr("Теперь выберите в том же списке грань {{0}} — она в группе «Грани».", [names.face]), purpose: tr("Обе вершины на линии взгляда — на чертеже это отмечено A(C₁).") };
   if (step === 14) return { title: tr("Плоский чертёж"), instruction: tr("Рассмотрите чертёж, затем — «Фигура»."), purpose: tr("Дальние вершины совпали с ближними — A(D), B₁(C₁), диагональ AB₁ стала диагональю прямоугольника. Такой чертёж рисуют в тетради.") };
@@ -94,7 +95,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
    */
   if (step === PRACTICE_SOLVE) return { title: tr("Задача на доске"), instruction: tr("Нажмите «Разбор решения» в колонке «Задача»."), purpose: tr("Площадка посчитает точно, по данным задачи. Ответ скрыт — пока вы не откроете его сами.") };
   if (step === PRACTICE_SOLVE + 1) return { title: tr("Решение готово"), instruction: tr("Нажмите «Показать первый шаг» в карточке разбора."), purpose: tr("Шаги открываются по одному: класс идёт по решению вместе с вами, а не читает его целиком.") };
-  if (step === PRACTICE_SOLVE + 2) return { title: tr("Первый шаг открыт"), instruction: tr("Нажмите «Показать ответ»."), purpose: tr("До этого ответ был скрыт. Остальные шаги открывает кнопка «Следующий шаг».") };
+  if (step === PRACTICE_SOLVE + 2) return { title: tr("Первый шаг открыт"), instruction: tr("Нажмите «Показать ответ»."), purpose: tr("До этого ответ был скрыт. Остальные шаги — «Следующий шаг», ответ — «Показать ответ»: порядок выбираете вы.") };
   if (target === 'library') return { title: tr("Откройте задачник"), instruction: tr("Нажмите «Библиотека» вверху."), purpose: tr("Она откроется на «Задачнике»: по готовой задаче площадки можно вести урок, не строя чертёж заново.") };
   if (target === 'library-open') return { title: tr("Перенесите задачу на доску"), instruction: tr("Нажмите «Открыть задачу»."), purpose: tr("На доску ляжет ваша независимая копия: фигура, условие и данные задачи. Ответ останется скрытым, пока вы не раскроете его сами."), tip: tr("Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Восстановление».") };
   return { title: tr("Выберите готовую задачу"), instruction: tr("Нажмите любую карточку в списке «Готовые задачи»."), purpose: tr("Откроется условие — по нему видно, подходит ли задача для урока."), tip: tr("Сузить список помогают поиск и отбор по типу задачи, фигуре, способу решения и уровню.") };

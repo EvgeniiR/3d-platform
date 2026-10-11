@@ -62,8 +62,6 @@ test.describe('coarse guidance layout', () => {
       await page.touchscreen.tap(marker.x + marker.width / 2, marker.y + marker.height / 2); await nextFrames(page, 2);
     }
     await buildSection(page, true);
-    await page.locator('.tool[aria-label^="Разложить фигуру"]').tap();
-    await page.locator('.tool[aria-label^="Сложить фигуру"]').tap();
     await page.getByRole('button', { name: 'Развёртка', exact: true }).tap();
     for (const width of [768, 1024, 1280, 1400, 1401, 1920]) {
       await page.setViewportSize({ width, height: 900 }); await safe(page);

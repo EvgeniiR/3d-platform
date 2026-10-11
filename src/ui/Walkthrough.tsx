@@ -313,7 +313,7 @@ export function WalkthroughCard({
             <Button onClick={fullscreen.toggle}>{fullscreen.active ? tr("Выйти из полноэкранного режима") : tr("Во весь экран")}</Button>
           ) : null}
           <Button onClick={onCollapse} title={tr("Убрать карточку: шаги останутся на нижней панели")}>{tr("Свернуть")}</Button>
-          <Button onClick={onExit}>{tr("Вернуться к задаче")}</Button>
+          <Button className="walkthrough__exit" onClick={onExit}>{tr("Вернуться к задаче")}</Button>
         </div>
       </header>
 

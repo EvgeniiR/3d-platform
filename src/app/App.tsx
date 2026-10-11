@@ -3,7 +3,7 @@ import { tr } from '../i18n/messages';
 /** Assembly of the platform: three columns, shared state, autosave. */
 
 import { createPortal } from 'react-dom';
-import { practiceAllows, practiceListChoice, practicePickAllowed, practiceStep, practiceTargetKey, practiceWait, PRACTICE_CLEAN, PRACTICE_SOLVE, PRACTICE_STEPS, PRACTICE_TASKBOOK } from './practice';
+import { practiceAllows, practiceListChoice, practicePickAllowed, practiceStep, practiceTargetKey, practiceWait, PRACTICE_CLEAN, PRACTICE_SOLVE, PRACTICE_TASKBOOK } from './practice';
 import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
 import { guidanceMiss } from '../ui/help/practiceGuidance';
 import { PracticeWindowNote } from '../ui/help/ContextualGuidance';
@@ -672,10 +672,10 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     folded: sceneReport.folded,
   });
   // The closing chapter starts in the “Problem” column, so the column comes back for it and
-  // the card steps down into the row above the workspace, where a narrow screen keeps it.
-  // It goes again once the lesson is over: the completion card is long, and in the row it
-  // would have to give up the saving note and the two reference routes.
-  const lessonTaskColumn = Boolean(practice) && lessonStep >= PRACTICE_SOLVE && lessonStep < PRACTICE_STEPS;
+  // the card steps down into the row above the workspace, where a narrow screen keeps it. The
+  // column stays after the lesson: the solution the teacher has just opened is still on
+  // screen, and the closing strip fits that same row.
+  const lessonTaskColumn = Boolean(practice) && lessonStep >= PRACTICE_SOLVE;
   // Which field the lesson is teaching a value in right now, if any: the field marks it.
   const taughtChoice = practice ? practiceListChoice(state, lessonStep) : null;
   useEffect(() => { if (practice) setPracticeObserved(lessonStep); setPracticeHint(null); }, [Boolean(practice), lessonStep, state.pendingSegmentStart]);
@@ -3886,10 +3886,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     }
     walkthroughWas.current = walking;
   }, [state.walkthrough, compactShell]);
-  // The guided introduction ends with the card on screen; when the lesson is over it goes.
-  useEffect(() => {
-    if (practice && lessonStep >= PRACTICE_STEPS && state.walkthrough !== null) rawDispatch({ type: 'exit-walkthrough' });
-  }, [practice, lessonStep, state.walkthrough]);
   const applyDisplayPreset = (flags: ViewportFlags): void => {
     dispatch({ type: 'set-flags', flags });
   };

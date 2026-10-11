@@ -58,7 +58,7 @@ describe('the words of the fixed lesson', () => {
     const names = practiceNames(state);
     const midpoint = practiceMidpoint(state)!;
     expect(names.midpoint).toBe(midpoint.name);
-    for (const step of [4, 5, 6, 7]) {
+    for (const step of [4, 5, 6, 7, 8, 9]) {
       for (const target of ['object', 'operand', 'intersect-lines', 'section-pair', 'endpoint']) {
         const copy = guidanceCopy(step, target, 'A', names);
         const said = `${copy.title} ${copy.instruction} ${copy.purpose} ${copy.tip ?? ''}`;
@@ -79,12 +79,12 @@ describe('the words of the fixed lesson', () => {
       practiceWait(state, step, { chosen, collecting });
     // The edge of the polyhedron is an «ребро», the teacher's own line an «отрезок».
     expect(guidanceMiss(state, 3, wait(3, []))).toBe('Это другой объект. Нажмите ребро BB₁ на чертеже.');
-    const cut = wait(5, []);
+    const cut = wait(7, []);
     expect(practiceTargetKey(cut)).toBe('object');
-    expect(guidanceMiss(state, 5, cut)).toBe(`Это другой объект. Нажмите отрезок A${midpoint.name} на чертеже.`);
+    expect(guidanceMiss(state, 7, cut)).toBe(`Это другой объект. Нажмите отрезок A${midpoint.name} на чертеже.`);
     const line: SceneObjectSelection = { kind: 'segment', id: state.scene.segments[1].id, pointIds: ['A', midpoint.id] };
-    expect(guidanceMiss(state, 5, wait(5, [line], 'intersect-lines'))).toBe('Это другой объект. Нажмите ребро A₁B₁ на чертеже.');
-    expect(guidanceMiss(state, 7, wait(7, [line], 'section-pair'))).toBe('Это другой объект. Нажмите вершину D₁ на чертеже.');
+    expect(guidanceMiss(state, 7, wait(7, [line], 'intersect-lines'))).toBe('Это другой объект. Нажмите ребро A₁B₁ на чертеже.');
+    expect(guidanceMiss(state, 9, wait(9, [line], 'section-pair'))).toBe('Это другой объект. Нажмите вершину D₁ на чертеже.');
     // A step answered by a button says so instead of naming an object on the drawing.
     expect(guidanceMiss(state, 3, wait(3, [{ kind: 'edge', key: 'B|B1', pointIds: ['B', 'B1'] }])))
       .toContain('выделенная кнопка');

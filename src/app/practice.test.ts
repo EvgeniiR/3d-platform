@@ -107,6 +107,9 @@ function throughTheSection(): Lesson {
   lesson.choose(edge('B', 'B1')).press('midpoint');
   const midpoint = practiceMidpoint(lesson.state)!;
   lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: midpoint.id });
+  lesson.folded = true;
+  expect(lesson.step).toBe(6);
+  lesson.folded = false;
   lesson.run({ type: 'set-mode', mode: 'select' });
   lesson.choose(lineOf(lesson.state, 'A', midpoint.id), edge('A1', 'B1')).press('intersect-lines');
   const trace = practiceTrace(lesson.state)!;
@@ -138,8 +141,18 @@ describe('fixed interface practice', () => {
     lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: midpoint!.id });
     expect(practiceCut(lesson.state)).toBeDefined();
     expect(lesson.step).toBe(5);
-    lesson.run({ type: 'set-mode', mode: 'select' });
+
+    // Laying the figure out and folding it back are the viewport's own state, so the
+    // workspace reports them; folding back counts only once it has been unfolded. Both
+    // segments drawn so far travel with their faces.
+    expect(lesson.folded).toBe(false);
     expect(lesson.step).toBe(5);
+    lesson.folded = true;
+    expect(lesson.step).toBe(6);
+    lesson.folded = false;
+    expect(lesson.step).toBe(7);
+    lesson.run({ type: 'set-mode', mode: 'select' });
+    expect(lesson.step).toBe(7);
 
     // The cut and the edge meet beyond both of them, so the one press continues the two
     // lines and builds the point: the trace of the cutting plane on the plane of the top face.
@@ -148,23 +161,16 @@ describe('fixed interface practice', () => {
     lesson.press('intersect-lines');
     const trace = practiceTrace(lesson.state);
     expect(trace).toBeTruthy();
-    expect(lesson.step).toBe(6);
+    expect(lesson.step).toBe(8);
 
     // The trace line is drawn rather than asserted: the section then lands on it.
     lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'D1' }, { type: 'pick-point', id: trace!.id });
     expect(practiceTraceLine(lesson.state)).toBeDefined();
-    expect(lesson.step).toBe(7);
+    expect(lesson.step).toBe(9);
     lesson.run({ type: 'set-mode', mode: 'select' });
 
     lesson.choose(lineOf(lesson.state, 'A', midpoint!.id), { kind: 'point', id: 'D1' }).press('section-pair');
     expect(practiceSection(lesson.state)).toBeDefined();
-    expect(lesson.step).toBe(8);
-
-    // Laying the figure out and folding it back are the viewport's own state, so the
-    // workspace reports them; folding back counts only once it has been unfolded.
-    lesson.folded = true;
-    expect(lesson.step).toBe(9);
-    lesson.folded = false;
     expect(lesson.step).toBe(10);
 
     lesson.run({ type: 'set-center-view', view: 'net' });
@@ -199,8 +205,72 @@ describe('fixed interface practice', () => {
     expect(lesson.state.hideAnswer).toBe(true);
     lesson.run({ type: 'toggle-hide-answer' });
     expect(lesson.step).toBe(PRACTICE_STEPS);
-    // Nothing of the chapter answers once it is over — the answer is not hidden again.
-    expect(practiceAllows(lesson.state, PRACTICE_STEPS, { type: 'toggle-hide-answer' })).toBe(false);
+    expect(lesson.state.hideAnswer).toBe(false);
+  });
+
+  it('accepts unfolding only where the lesson folds the figure, and the trace only after it is folded back', () => {
+    const lesson = new Lesson();
+    lesson.run({ type: 'set-template', id: 'box' });
+    lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: 'B1' });
+    lesson.run({ type: 'set-mode', mode: 'select' });
+    lesson.choose(edge('B', 'B1')).press('midpoint');
+    const midpoint = practiceMidpoint(lesson.state)!;
+    lesson.run({ type: 'set-mode', mode: 'draw' }, { type: 'pick-point', id: 'A' }, { type: 'pick-point', id: midpoint.id });
+    const cut = lineOf(lesson.state, 'A', midpoint.id);
+    const intersect: Action = { type: 'intersect-lines', selections: [cut, edge('A1', 'B1')] };
+    // The unfold button is the viewport's own and no command, so the lesson reads it back as
+    // the stage: it is a milestone exactly once, at step 5, and the figure must be folded again.
+    const stage = (folded: boolean) => ({ taskbook: false, folded });
+    expect(practiceStep(lesson.state, 4, stage(true))).toBe(6);
+    expect(practiceStep(lesson.state, 4, stage(false))).toBe(5);
+    expect(practiceStep(lesson.state, 5, stage(true))).toBe(6);
+    expect(practiceStep(lesson.state, 5, stage(false))).toBe(5);
+    // Before the figure is folded back the intersection is refused, and a segment tool
+    // that is not part of the step is not offered either.
+    for (const step of [5, 6]) {
+      expect(practiceAllows(lesson.state, step, intersect), `step ${step}`).toBe(false);
+      expect(practiceAllows(lesson.state, step, { type: 'set-mode', mode: 'draw' })).toBe(false);
+    }
+    lesson.state = reducer(lesson.state, { type: 'set-mode', mode: 'select' });
+    expect(practiceAllows(lesson.state, 7, intersect)).toBe(true);
+    expect(practiceTargetKey(practiceWait(lesson.state, 7, { chosen: [], collecting: null }))).toBe('object');
+    // The unfold steps ask nothing of the drawing: no tool, no object.
+    expect(practiceWait(lesson.state, 5, { chosen: [], collecting: null })).toBeNull();
+    expect(practiceWait(lesson.state, 6, { chosen: [], collecting: null })).toBeNull();
+  });
+
+  it('leaves the solution walkthrough free from its first step on, and after the lesson', () => {
+    const lesson = new Lesson();
+    const state = lesson.state;
+    const ids = ['one', 'two'];
+    const navigation: Action[] = [
+      { type: 'reveal-next', stepIds: ids }, { type: 'reveal-prev', stepIds: ids }, { type: 'reveal-all', stepIds: ids },
+      { type: 'toggle-hide-answer' }, { type: 'collapse-steps' }, { type: 'set-active-step', id: 'one' },
+      { type: 'set-walkthrough-view', view: 'collapsed' }, { type: 'set-walkthrough-view', view: 'card' },
+    ];
+    for (const action of navigation) {
+      for (let step = 0; step <= PRACTICE_STEPS; step++) {
+        const expected = action.type === 'collapse-steps' || action.type === 'set-active-step' || action.type === 'set-walkthrough-view'
+          ? step >= PRACTICE_SOLVE : step >= PRACTICE_SOLVE + 1;
+        expect(practiceAllows(state, step, action), `${action.type} at ${step}`).toBe(expected);
+      }
+    }
+    // The figure and the exercise stay as they were: editing is not part of reading.
+    const editing: Action[] = [
+      { type: 'set-template', id: 'cube' }, { type: 'set-mode', mode: 'draw' }, { type: 'undo' },
+      { type: 'set-center-view', view: 'net' }, { type: 'load-library-task', task: LIBRARY[1] },
+      { type: 'set-flags', flags: PRACTICE_WIREFRAME },
+    ];
+    for (const action of editing) {
+      for (const step of [PRACTICE_SOLVE + 1, PRACTICE_SOLVE + 2, PRACTICE_STEPS]) {
+        expect(practiceAllows(state, step, action), `${action.type} at ${step}`).toBe(false);
+      }
+    }
+    // The card can be left only when the lesson is over, and opened again afterwards.
+    expect(practiceAllows(state, PRACTICE_SOLVE + 2, { type: 'exit-walkthrough' })).toBe(false);
+    expect(practiceAllows(state, PRACTICE_STEPS, { type: 'exit-walkthrough' })).toBe(true);
+    expect(practiceAllows(state, PRACTICE_STEPS, { type: 'enter-walkthrough', solve: false })).toBe(true);
+    expect(practiceAllows(state, PRACTICE_STEPS, { type: 'solve' })).toBe(true);
   });
 
   it('observes a display the lesson did not ask for as no progress at all', () => {
@@ -254,13 +324,10 @@ describe('fixed interface practice', () => {
     const cut = lineOf(lesson.state, 'A', midpoint.id);
     const taught: { action: Action; step: number }[] = [
       { action: { type: 'add-derived-point', def: { kind: 'midpoint', a: 'B', b: 'B1' } }, step: 3 },
-      { action: { type: 'intersect-lines', selections: [cut, edge('A1', 'B1')] }, step: 5 },
-      { action: { type: 'add-section-from-pair', selections: [cut, { kind: 'point', id: 'D1' }] }, step: 7 },
+      { action: { type: 'intersect-lines', selections: [cut, edge('A1', 'B1')] }, step: 7 },
+      { action: { type: 'add-section-from-pair', selections: [cut, { kind: 'point', id: 'D1' }] }, step: 9 },
       { action: { type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } }, step: 12 },
       { action: { type: 'set-projection-base', base: { kind: 'face', ids: ['B1', 'A1', 'A', 'B'] } }, step: 13 },
-      { action: { type: 'solve' }, step: PRACTICE_SOLVE },
-      { action: { type: 'enter-walkthrough', solve: true }, step: PRACTICE_SOLVE },
-      { action: { type: 'reveal-next', stepIds: ['one'] }, step: PRACTICE_SOLVE + 1 },
     ];
     for (const { action, step } of taught) {
       for (let at = 0; at <= PRACTICE_STEPS; at++) {
@@ -321,6 +388,11 @@ describe('fixed interface practice', () => {
     lesson.run({ type: 'pick-point', id: 'A' });
     sweep(lesson, [{ kind: 'point', id: midpoint.id }]);
     lesson.run({ type: 'pick-point', id: midpoint.id });
+    // The figure is laid out and folded back before the construction goes on.
+    lesson.folded = true;
+    expect(lesson.step).toBe(6);
+    lesson.folded = false;
+    expect(lesson.target).toBe('select-tool');
     lesson.run({ type: 'set-mode', mode: 'select' });
 
     expect(lesson.target).toBe('object');

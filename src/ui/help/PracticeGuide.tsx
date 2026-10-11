@@ -1,10 +1,8 @@
-import { documentDisplayTitle } from '../../app/displayTitle';
 import { tr } from '../../i18n/messages';
 import { type ReactNode, type RefObject, useEffect, useState } from 'react';
 import type { AppState } from '../../app/store';
-import { statementText } from '../../tasks/statement';
 import { practiceListChoice, practiceNames, practiceTargetKey, PRACTICE_SOLVE, PRACTICE_STEPS, PRACTICE_TASKBOOK, type PracticeWait } from '../../app/practice';
-import { Button } from '../atoms';
+import { Button, Popover } from '../atoms';
 import { ConfirmModal } from '../Modals';
 import './practice.css';
 import { ContextualGuidance } from './ContextualGuidance';
@@ -18,10 +16,17 @@ export interface PracticeControls {
 const FIELD = { template: `[aria-label="${tr("Заготовка фигуры")}"]`, 'projection-base': `[aria-label="${tr("Относительно чего строить чертёж")}"]` };
 /** Which control answers the step, where the step is not one of the guided chapters' objects. */
 const CONTROL_STEPS: Record<number, string> = {
-  2: 'select-tool', 8: 'unfold-tool', 9: 'fold-tool', 10: 'net-tab', 11: 'projection-tab',
+  2: 'select-tool', 5: 'unfold-tool', 6: 'fold-tool', 10: 'net-tab', 11: 'projection-tab',
   12: 'projection-base', 13: 'projection-base', 14: 'figure-tab',
   19: 'solve-run', 20: 'solution-step', 21: 'answer-reveal',
 };
+/** What of the walkthrough is only reading the solution: its steps, its answer and its size. */
+const READING = [
+  '.walkthrough__nav button', '.steps--walkthrough button', '.steps-footer button',
+  '.walkthrough__tools button:not(.walkthrough__exit)', '.step-remote button:not(.step-remote__exit)',
+].join(',');
+/** Once the lesson is over the way out of the card, and the way back into it, are free as well. */
+const READING_AFTER = '.walkthrough__tools button,.step-remote button';
 export function PracticeGuide({ state, step, wait, active, feedback, controls, root, revealFigure, revealTask, onHelp }: {
   state: AppState; step: number; wait: PracticeWait | null; active: boolean; feedback: string | null;
   controls: PracticeControls; root: RefObject<HTMLDivElement | null>;
@@ -42,9 +47,12 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
   // lesson does, in one place, and the panel only looks that control up.
   const waitKey = practiceTargetKey(wait);
   const names = practiceNames(state);
-  const chapter = step === 0 ? 1 : step <= 2 ? 2 : step <= 7 ? 3 : step <= 14 ? 4
-    : step <= 16 ? 5 : step <= 18 ? 6 : 7;
-  const chapters = [tr("Фигура"), tr("Построение"), tr("Сечение"), tr("Виды чертежа"), tr("Оформление"), tr("Задачник"), tr("Решение")];
+  const chapters = [tr("Фигура"), tr("Построение"), tr("Развёртка"), tr("Сечение"), tr("Виды чертежа"), tr("Оформление"), tr("Задачник"), tr("Решение")];
+  // 1-based, in the order of `chapters`: the figure, the first two segments, the unfolding,
+  // the section, the views, the display, the taskbook and the solution.
+  const chapter = step === 0 ? 1 : step <= 4 ? 2 : step <= 6 ? 3 : step <= 9 ? 4 : step <= 14 ? 5
+    : step <= 16 ? 6 : step <= 18 ? 7 : 8;
+  const DISPLAY_CHAPTER = 6;
 
   useEffect(() => {
     const app = root.current;
@@ -113,7 +121,15 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
           || el.matches('[data-practice-choice]')
           // Its own chapter owns the appearance opener: the panel it opens is the step's
           // answer, and a teacher must be able to close it again and reopen it.
-          || ((chapter === 5 || complete) && el.matches('[data-practice-target="view-menu"]'));
+          || ((chapter === DISPLAY_CHAPTER || complete) && el.matches('[data-practice-target="view-menu"]'))
+          // The solution is read freely once its first step is open: the lesson names the press
+          // that finishes it (the answer), not the order in which the class goes through the
+          // rest. Leaving the card waits for the end of the lesson, and so does everything
+          // else the card offers besides reading — the method, the route, the statement.
+          || (step > PRACTICE_SOLVE && el.matches(READING))
+          || (complete && el.matches(`${READING_AFTER},[data-practice-target="solve-run"]`))
+          // The closing strip's own reference routes live in a popover outside the card.
+          || (complete && Boolean(el.closest('.practice-guide__next')));
         // `inert` has one owner per element. React owns it on the side columns (a closed
         // column is inert), and `cleanup` has just released everything the guide gated, so
         // an element that is inert now belongs to someone else. Gating either would make the
@@ -145,7 +161,7 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
     // holds them: on a narrow screen it is a drawer, and it covers the tool rail while it
     // is out — so it comes out for that press and goes back in for the next one.
     revealFigure(step === 0 || wait?.kind === 'action');
-    revealTask(chapter === 7 && !complete);
+    revealTask(chapter === chapters.length);
     requestAnimationFrame(() => {
       const next = root.current?.querySelector('.practice-target');
       next?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -176,7 +192,7 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
   return <>
     <section className="practice-guide" aria-label={tr("Практическое знакомство")} data-phase={complete ? 'complete' : step}>
       <div className="practice-guide__progress">
-        <span className="practice-guide__eyebrow">{complete ? tr("Знакомство завершено") : tr("Знакомство · {{0}} из {{1}}", [chapter, chapters.length])}</span>
+        <span className="practice-guide__eyebrow">{tr("Знакомство · {{0}} из {{1}}", [chapter, chapters.length])}</span>
         <ol className="practice-guide__chapters" aria-label={tr("Этапы знакомства")}>
           {chapters.map((title, index) => <li key={title} aria-label={title} className={complete || index < chapter - 1 ? 'is-done' : ''} aria-current={!complete && index === chapter - 1 ? 'step' : undefined}>
             <span aria-hidden="true">{complete || index < chapter - 1 ? '✓' : index + 1}</span><span>{title}</span>
@@ -184,36 +200,30 @@ export function PracticeGuide({ state, step, wait, active, feedback, controls, r
         </ol>
       </div>
       {complete ? <div className="practice-guide__completion">
-        <div className="practice-guide__success" aria-hidden="true">✓</div>
-        <h2>{tr("Готовая задача открыта")}</h2>
-        <p>{tr("Вы построили сечение по следу секущей плоскости, увидели его на развёртке и на плоском чертеже, оформили для класса и решили готовую задачу: «")}{documentDisplayTitle(state)}{tr("». В работе ответ снова будет скрыт, пока вы не откроете его классу.")}</p>
-        {/* The column that held the statement gave its place back to this card when the
-            lesson ended, so the statement is repeated here — it is the only visible trace
-            of the exercise the teacher chose. */}
-        <div className="practice-guide__statement">
-          <span>{tr("Условие задачи — в вашей работе его покажет колонка «Задача».")}</span>
-          <p>{statementText(state)}</p>
-        </div>
+        <h2><span className="practice-guide__success" aria-hidden="true">✓</span>{tr("Знакомство завершено")}</h2>
+        <p>{tr("Ответ открыт. Разбор остаётся на экране — пройдите остальные шаги или вернитесь к задаче.")}</p>
         <div className="practice-guide__actions">
           <Button variant="primary" onClick={() => controls.originalMeaningful ? controls.onReturn() : controls.onAdopt(state)}>{controls.originalMeaningful ? tr("Вернуться к своей работе") : tr("Продолжить работу с этой задачей")}</Button>
           {/* The chapter taught how to take a ready exercise; a teacher who already had work
               of their own should not have to find the same card a second time. */}
           {controls.originalMeaningful ? <Button onClick={() => controls.onAdopt(state, true)}>{tr("Взять эту задачу в работу")}</Button> : null}
+          {/* Where the lesson stops. Solving it has just shown, so the route out of it is
+              the one thing it did not: a task of the teacher's own, over their own figure. */}
+          <Popover label={<>{tr("Что дальше?")}<span aria-hidden="true"> ▾</span></>} placement="below">
+            <div className="practice-guide__next">
+              <button className="help-link" onClick={() => onHelp('solve')}>{tr("Как задать свою задачу →")}</button>
+              <button className="help-link" onClick={() => onHelp('build')}>{tr("Что ещё строится на фигуре →")}</button>
+              <button className="help-link" onClick={() => onHelp('save')}>{tr("Как сохранить и разобрать →")}</button>
+            </div>
+          </Popover>
+          <Button variant="ghost" onClick={() => setRestart(true)}>{tr("Начать заново")}</Button>
         </div>
         <p className="practice-guide__save-note">{controls.originalMeaningful ? tr("Ваша задача «{{0}}» осталась на месте. Прежде чем заменить её, площадка спросит.", [controls.originalTitle]) : tr("Задача станет вашей работой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.")}</p>
-        {/* Where the lesson stops. Solving it has just shown, so the route out of it is
-            the one thing it did not: a task of the teacher's own, over their own figure. */}
-        <div className="practice-guide__next">
-          <span>{tr("Дальше — со справкой")}</span>
-          <button className="help-link" onClick={() => onHelp('solve')}>{tr("Как задать свою задачу →")}</button>
-          <button className="help-link" onClick={() => onHelp('build')}>{tr("Что ещё строится на фигуре →")}</button>
-          <button className="help-link" onClick={() => onHelp('save')}>{tr("Как сохранить и разобрать →")}</button>
-        </div>
       </div> : inWindow ? null : <ContextualGuidance root={root} step={step} target={target} first={state.pendingSegmentStart} names={names} feedback={feedback} active={active} />}
-      <div className="practice-guide__footer">
-        {!complete ? <span>{tr("Нужная кнопка, поле или объект выделен")}</span> : null}
+      {complete ? null : <div className="practice-guide__footer">
+        <span>{tr("Нужная кнопка, поле или объект выделен")}</span>
         <button className="help-link" onClick={() => setRestart(true)}>{tr("Начать заново")}</button>
-      </div>
+      </div>}
     </section>
     {restart ? <ConfirmModal title={tr("Начать знакомство заново?")} consequence={tr("Знакомство начнётся с первого шага. Всё, что вы сделали в учебном примере, будет удалено; вернуть это нельзя. Ваша работа останется без изменений.")} undoable={false} confirmLabel={tr("Начать заново")} onConfirm={controls.onRestart} onClose={() => setRestart(false)} /> : null}
   </>;

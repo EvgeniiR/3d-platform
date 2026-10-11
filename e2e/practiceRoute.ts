@@ -66,11 +66,12 @@ export async function targetPoint(page: Page, touch = false, expected?: string |
 }
 
 /**
- * The chapter that builds a section: the midpoint of an edge, the cut through it, the
- * trace of the cutting plane on the plane of the top face, the trace line drawn from a
- * vertex to that point, and the section itself, which lands on that line.
+ * The chapters that build a section: the midpoint of an edge and the cut through it, the
+ * figure laid out flat and folded back with both segments on it, the trace of the cutting
+ * plane on the plane of the top face, the trace line drawn from a vertex to that point, and
+ * the section itself, which lands on that line.
  *
- * Two of the five are constructions over two objects, and a browser is the only place that
+ * Two of the constructions are over two objects, and a browser is the only place that
  * can answer whether they are reachable the way the lesson describes them — press the
  * object on the drawing, press the action in its properties, then press the second object.
  * It begins where the drawing chapter leaves off, with the segment tool still in hand.
@@ -89,23 +90,29 @@ export async function buildSection(page: Page, touch = false): Promise<void> {
   await targetPoint(page, touch, /^p:(?!A$)/);
   await expect(practiceGuide(page)).toHaveAttribute('data-phase', '5');
   await expectCardFits(page);
+  await useTool(page, 'Разложить фигуру на плоскость', touch);
+  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '6');
+  await expectCardFits(page);
+  await useTool(page, 'Сложить фигуру обратно', touch);
+  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '7');
+  await expectCardFits(page);
   await useTool(page, 'Выбрать —', touch);
   await targetPoint(page, touch, /^l:A:/);
   await expectCardFits(page);
   await press(page, 'Построить точку пересечения с другой прямой…', touch);
   await targetPoint(page, touch, 'l:A1:B1');
-  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '6');
+  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '8');
   // The trace line itself: drawn, so that the section can be seen landing on it.
   await expectCardFits(page);
   await useTool(page, 'Построить отрезок', touch);
   await targetPoint(page, touch, 'p:D1');
   await targetPoint(page, touch, /^p:(?!D1$)/);
-  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '7');
+  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '9');
   await expectCardFits(page);
   await useTool(page, 'Выбрать —', touch);
   await targetPoint(page, touch, /^l:A:/);
   await expectCardFits(page);
   await press(page, 'Построить сечение через эту прямую и точку…', touch);
   await targetPoint(page, touch, 'p:D1');
-  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '8');
+  await expect(practiceGuide(page)).toHaveAttribute('data-phase', '10');
 }

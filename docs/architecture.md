@@ -2663,18 +2663,21 @@ still has the exercise they picked.
 
 `practiceStep` observes a bounded sequence of real states: box template, teacher-created
 AB₁ diagonal, leaving the drawing tool, the midpoint M of the edge BB₁, the cut AM, the
-point where AM meets the line of the edge A₁B₁, the trace line D₁N, the section AMD₁, net,
-projection, vertex-A projection basis, the projection basis of the face AA₁B₁B, figure,
-wireframe flags, “Default” flags, the open taskbook window, and a ready exercise on
-the board. Two milestones the document cannot report on its own
+figure laid out flat and folded back, the point where AM meets the line of the edge A₁B₁,
+the trace line D₁N, the section AMD₁, net, projection, vertex-A projection basis, the projection basis of the face AA₁B₁B, figure,
+wireframe flags, “Default” flags, the open taskbook window, a ready exercise on
+the board, and the three presses of its solution walkthrough. Two milestones the document cannot report on its own
 — an open window and an unfolded figure — are passed in by `ScopedApp` as `PracticeStage`;
 every other milestone is read from the document. Folding back counts only after the figure
 has been unfolded, because the walk starts at the milestone already seen and «not folded»
 is true from the beginning.
 
-The five middle milestones are one school construction rather than a tour of buttons, and
-the chapter is named after its result, “Section”. A teacher marks the midpoint of an edge,
-draws the cut through it, continues that cut and the top edge until they meet — the trace
+The midpoint and the cut are followed by the unfolding, before any construction that
+needs the folded box: with the diagonal and the cut drawn, the figure lays itself out flat
+and folds back, the net shown as a movement in which both segments travel with their faces.
+The remaining milestones are one school construction rather than a tour of buttons, and the
+chapter is named after its result, “Section”. A teacher continues the cut and the top edge
+until they meet — the trace
 of the cutting plane on the plane of the top face, which on a convex body always falls
 outside the figure — **draws the trace line D₁N**, and then builds the section through the
 cut and the vertex D₁. The section's top side lands on that drawn line, from D₁ to the edge
@@ -2684,13 +2687,12 @@ the platform builds a section from three points in a single press, so a lesson t
 a fact the teacher cannot check. Drawn, it is the move a teacher makes at the board, and
 the section visibly lands on it.
 
-The figure then lays itself out flat and folds back — the net shown as a movement, with the
-section's sides travelling with their faces — before the flat net is opened as a drawing.
-The drawing is looked at from two bases in turn: from the vertex A, where A and C₁ fall
+Once the section stands, the net is opened as a drawing, and the sides of the section are
+visible on the unfolded faces. The drawing is looked at from two bases in turn: from the vertex A, where A and C₁ fall
 together, and perpendicular to the face AA₁B₁B, where the box flattens into that face, the
 far vertices meet the near ones and the section shows as a plain quadrilateral — the flat
 drawing of a school exercise book. The face is asked for in the spelling the whole platform
-names it by (`faceRefsForDisplay`), because that is the row the list offers. Two of the four
+names it by (`faceRefsForDisplay`), because that is the row the list offers. Two of the
 steps are constructions over several objects (D-093), each offered on the object it starts
 from, so the chapter also teaches the one route a teacher is least likely to find alone:
 choose an object, press the action that names the whole result, then point at the second
@@ -2739,24 +2741,28 @@ same function hands the copy the cut's own phrase in the accusative, because the
 renames it under the teacher's hands: continuing it to the trace turns “segment AM” into
 “line AM”, and the step that asks them to press it again says what the drawing says.
 
-The lesson closes in the task's own column. The exercise taken from the taskbook arrives
-with its data filled, so the chapter is three presses — “Solve”, “Show first step”,
-“Show answer”. The middle one exists for every exercise the collection offers, and that
-is not an assumption of the lesson's own: `src/tasks/library.test.ts` solves each of them
-and requires at least two steps. The chapter keeps the promise the taskbook one made out
-loud: the answer stays hidden until the teacher opens it. The column has to come back for it:
-ordinarily the guide card stands where “Problem and solution” would, so from the first step of
-that chapter `App` mounts the column again and the card moves into the row above the
-workspace — the same layout a screen under 1400 px uses, asked for by name
-(`workspace--practice-row`) rather than by width. In that row the chapter map is a single
-line of numbered circles: seven names have nowhere to go there, and the line above already
-says which chapter the lesson is on. The column gives its place back the moment the lesson ends: the
-completion card is long, and in the row it would have to drop the saving note and the two
-reference routes — so it keeps its own column, and with it the statement of the exercise
-the teacher chose. `revealTask` opens that column for the chapter, because on
-a narrow screen it is a drawer and the step is pressed inside it. A marked control is
-scrolled to the middle of its column when the page says a press at its centre would land on
-something else: the solution's own controls stick to the bottom of that column and stood
+The lesson closes in the task's own column and in the solution walkthrough. The exercise
+taken from the taskbook arrives with its data filled, so the chapter is three presses —
+“Solution walkthrough”, “Show first step”, “Show answer”. The middle one exists for every
+exercise the collection offers, and that is not an assumption of the lesson's own:
+`src/tasks/library.test.ts` solves each of them and requires at least two steps. The chapter
+keeps the promise the taskbook one made out loud: the answer stays hidden until the teacher
+opens it. From the first step on, reading the solution is free: `practiceAllows` accepts every
+walkthrough navigation (next, previous, all steps, collapse, active step, card or strip, and
+the answer toggle), and `PracticeGuide` leaves exactly those controls live, while leaving the
+card, the method and the figure stay withheld. The lesson ends when the answer is shown, but
+the walkthrough does not: it stays open with the answer visible, the task column stays
+mounted, and leaving the card, entering it again and every other way of reading the solution
+stay free; editing the figure stays gated, and the completion actions are the way into real
+work. The column has to be there for it: ordinarily the guide card stands where “Problem and
+solution” would, so from the first step of the chapter `App` mounts the column and the card
+moves into the row above the workspace — the same layout a screen under 1400 px uses, asked
+for by name (`workspace--practice-row`) rather than by width. In that row the chapter map is a
+single line of numbered circles: eight names have nowhere to go there, and the line above
+already says which chapter the lesson is on. `revealTask` opens that column for the chapter,
+because on a narrow screen it is a drawer and the step is pressed inside it. A marked control
+is scrolled to the middle of its column when the page says a press at its centre would land
+on something else: the solution's own controls stick to the bottom of that column and stood
 exactly over “Show answer”.
 
 While a request over several objects collects in the lesson, its floating strip stays away
@@ -2815,15 +2821,15 @@ for each real subaction, with an optional practical tip. `ContextualGuidance` re
 that explanation once in normal document flow. On a desktop, `PracticeGuide` occupies
 an instruction card in place of the otherwise inactive task column; the card sizes to
 its content. At widths up to 1400 px, and in the closing chapter at any width, the card
-stands above the workspace in a bounded instruction row instead, with more room for the
-completion actions and saving note.
+stands above the workspace in a bounded instruction row instead; after the lesson the same
+row holds the completion strip.
 Both layouts show the complete current instruction without reserving a separate slot
 for a floating explanation. The card's height is fixed by the row it stands in and its text
 is not, so every walk through the lesson measures each step's card as it passes
 (`expectCardFits` in `e2e/practiceRoute.ts`), and one test walks the whole lesson at the
 narrowest width the guidance is drawn for. The layout spec's own sweep — one step across
 every width — is the other half of the same rule; on its own it let two clipped cards
-through a whole feature. A seven-chapter progress map supplies orientation — numbered circles alone in the row,
+through a whole feature. An eight-chapter progress map supplies orientation — numbered circles alone in the row,
 where the names have no width; the
 highlighted live control or vertex supplies the action. While the collection window is
 open the step belongs to `PracticeWindowNote` inside it, and the card drops its callout
@@ -2831,11 +2837,11 @@ rather than print the same sentence a second time three pixels away — on a wid
 the window does not cover the card. Both render from the same copy source, and
 `TasksModal` shows the note as an ordinary slot, knowing nothing about the lesson. On a
 screen too short for both the instruction and the statement it promises, the note keeps
-only its action sentence. The completion card names the opened exercise and shows its
-statement, because by then the guide again occupies the column where “Problem and solution”
-stood during the closing chapter; on a board the compact row does not grow for it, since the drawing would
-leave the screen, and the three reference routes step aside as they already do on a narrow
-screen. No explanation is positioned over geometry or duplicated in a separate locator
+only its action sentence. The completion is a strip in that same row rather than a card: what was done, the primary
+action (return to the teacher's own work, or continue with this exercise), the secondary
+“Take this exercise into work” when the teacher had work of their own, the saving note as
+visible text, the three reference routes grouped behind “What next?”, and “Start over”. The
+exercise's statement is not repeated, since the walkthrough and the task column show it. No explanation is positioned over geometry or duplicated in a separate locator
 strip. The current control describes
 its explanation accessibly. Instruction updates leave valid focus in place. If a guide
 transition disables the focused “View” command, the open Popover moves focus to its

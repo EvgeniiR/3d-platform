@@ -4,15 +4,18 @@ import { tr } from '../i18n/messages';
  *
  * The lesson is one school construction rather than a tour of the buttons. On a
  * rectangular box a teacher draws the diagonal AB₁ of a side face, marks the midpoint M
- * of the edge BB₁, joins A to M, finds where AM meets the line of the edge A₁B₁ — the
- * trace of the cutting plane on the plane of the top face, which lies outside the figure
- * and is reached by continuing both lines — draws D₁N, the trace line itself, and builds
- * the section AMD₁, whose top side then lies on that very line, from D₁ to the edge B₁C₁
- * it crosses. That is the school construction in the order a teacher performs it at the
- * board, with nothing claimed that the drawing does not show. Then the same figure is
- * looked at on the net and on the orthographic drawing — from a vertex, where two of them
- * fall together, and perpendicular to a face, where the whole box flattens into it —
- * dressed for a class, and the lesson closes in the taskbook.
+ * of the edge BB₁ and joins A to M. The figure is then laid out flat and folded back, so
+ * that both drawn segments are seen travelling with their faces. Back on the folded box the
+ * teacher finds where AM meets the line of the edge A₁B₁ — the trace of the cutting plane
+ * on the plane of the top face, which lies outside the figure and is reached by continuing
+ * both lines — draws D₁N, the trace line itself, and builds the section AMD₁, whose top
+ * side then lies on that very line, from D₁ to the edge B₁C₁ it crosses. That is the school
+ * construction in the order a teacher performs it at the board, with nothing claimed that
+ * the drawing does not show. Then the same figure is looked at on the net — where the
+ * sides of the section are visible on the faces — and on the orthographic drawing, from a
+ * vertex, where two of them fall together, and perpendicular to a face, where the whole
+ * box flattens into it. It is dressed for a class, and the lesson closes in the taskbook
+ * and in the solution walkthrough of the exercise taken from it.
  *
  * Every milestone is a state of the actual document, read back here; nothing advances on
  * a timer, an acknowledgement or a camera move. The objects the lesson names are written
@@ -149,8 +152,8 @@ export function practiceStep(state: AppState, observed: number, stage: PracticeS
   const reached = [state.templateId === 'box' && !state.figureEdited, Boolean(practiceDiagonal(state)),
     state.mode === 'select' && state.pendingSegmentStart === null,
     Boolean(practiceMidpoint(state)), Boolean(practiceCut(state)),
-    Boolean(practiceTrace(state)), Boolean(practiceTraceLine(state)), Boolean(practiceSection(state)),
     stage.folded, !stage.folded,
+    Boolean(practiceTrace(state)), Boolean(practiceTraceLine(state)), Boolean(practiceSection(state)),
     state.centerView === 'net', state.centerView === 'projection',
     state.projectionBase?.kind === 'vertex' && state.projectionBase.id === 'A',
     Boolean(state.projectionBase && sameProjectionBase(state.projectionBase, { kind: 'face', ids: [...VIEW_FACE] })),
@@ -234,18 +237,18 @@ export function practiceWait(state: AppState, step: number, surface: PracticeSur
       ? { kind: 'action', id: 'midpoint' }
       : { kind: 'line', a: MIDPOINT_EDGE[0], b: MIDPOINT_EDGE[1], role: 'object' };
   }
-  if (step === 4 || step === 6) {
+  if (step === 4 || step === 8) {
     const ends = practiceEndpoints(state, step);
     if (!ends) return null;
     if (state.mode !== 'draw') return { kind: 'tool', mode: 'draw' };
     const id = state.pendingSegmentStart === ends[0] ? ends[1] : ends[0];
     return { kind: 'point', id, role: 'endpoint' };
   }
-  if ((step === 5 || step === 7) && midpoint) {
+  if ((step === 7 || step === 9) && midpoint) {
     if (state.mode !== 'select') return { kind: 'tool', mode: 'select' };
-    const action = step === 5 ? 'intersect-lines' : 'section-pair';
+    const action = step === 7 ? 'intersect-lines' : 'section-pair';
     if (surface.collecting === action) {
-      return step === 5
+      return step === 7
         ? { kind: 'line', a: TRACE_EDGE[0], b: TRACE_EDGE[1], role: 'operand' }
         : { kind: 'point', id: SECTION_POINT, role: 'operand' };
     }
@@ -262,7 +265,7 @@ export function practiceEndpoints(state: AppState, step: number): readonly [stri
   const midpoint = practiceMidpoint(state);
   if (step === 4 && midpoint) return [CUT_START, midpoint.id];
   const trace = practiceTrace(state);
-  return step === 6 && trace ? [SECTION_POINT, trace.id] : null;
+  return step === 8 && trace ? [SECTION_POINT, trace.id] : null;
 }
 
 /** The same predicate owns both real canvas taps and their hover promises. */
@@ -324,15 +327,15 @@ export function practiceAllows(state: AppState, step: number, action: Action): b
   if (action.type === 'remember-construction') return true;
   if (action.type === 'set-template') return step === 0 && action.id === 'box';
   if (action.type === 'set-mode') {
-    return (action.mode === 'draw' && (step === 1 || step === 4 || step === 6))
-      || (action.mode === 'select' && (step === 2 || step === 3 || step === 5 || step === 7));
+    return (action.mode === 'draw' && (step === 1 || step === 4 || step === 8))
+      || (action.mode === 'select' && (step === 2 || step === 3 || step === 7 || step === 9));
   }
   if (action.type === 'pick-point') return practiceEndpointAllowed(state, step, action.id);
   if (action.type === 'add-derived-point') {
     return step === 3 && sameDefinition(action.def, { kind: 'midpoint', a: MIDPOINT_EDGE[0], b: MIDPOINT_EDGE[1] });
   }
-  if (action.type === 'intersect-lines') return step === 5 && namesCutAnd(state, action.selections, namesTraceEdge);
-  if (action.type === 'add-section-from-pair') return step === 7 && namesCutAnd(state, action.selections, namesSectionPoint);
+  if (action.type === 'intersect-lines') return step === 7 && namesCutAnd(state, action.selections, namesTraceEdge);
+  if (action.type === 'add-section-from-pair') return step === 9 && namesCutAnd(state, action.selections, namesSectionPoint);
   if (action.type === 'set-center-view') return (step === 10 && action.view === 'net') || (step === 11 && action.view === 'projection') || (step === 14 && action.view === 'figure');
   if (action.type === 'set-projection-base') {
     if (!action.base) return false;
@@ -344,13 +347,19 @@ export function practiceAllows(state: AppState, step: number, action: Action): b
   if (action.type === 'load-library-task') return step === 18;
   // The closing chapter answers in the task's own column: the exercise is solved, its
   // first step is opened, and the answer is revealed — each by the press that does it.
-  if (action.type === 'solve') return step === PRACTICE_SOLVE;
+  if (action.type === 'solve') return step >= PRACTICE_SOLVE;
   // The walkthrough computes the solution itself, hidden, and opens the card: the same press.
-  // Leaving it is never part of the lesson — the chapter ends on the card.
-  if (action.type === 'enter-walkthrough') return step === PRACTICE_SOLVE;
-  if (action.type === 'reveal-next') return step === PRACTICE_SOLVE + 1;
-  if (action.type === 'toggle-hide-answer') return step === PRACTICE_SOLVE + 2 && state.hideAnswer;
-  // The steps a revealed solution keeps in step with itself: no document changes.
-  if (action.type === 'set-active-step' || action.type === 'collapse-steps') return step >= PRACTICE_SOLVE;
+  // It can be opened again at any point of the chapter and after it.
+  if (action.type === 'enter-walkthrough') return step >= PRACTICE_SOLVE;
+  // Leaving the card is part of the lesson only once the lesson is over: until then the
+  // chapter's controls are in the card.
+  if (action.type === 'exit-walkthrough') return step >= PRACTICE_STEPS;
+  // Reading a solution is free from the moment its first step is open: the lesson names the
+  // press that finishes it (the answer), not the order in which the class goes through the
+  // rest. None of these changes the document, only what of the solution is on view.
+  if (action.type === 'reveal-next' || action.type === 'reveal-prev' || action.type === 'reveal-all'
+    || action.type === 'toggle-hide-answer') return step >= PRACTICE_SOLVE + 1;
+  // The views a revealed solution keeps in step with itself: no document changes.
+  if (action.type === 'set-active-step' || action.type === 'collapse-steps' || action.type === 'set-walkthrough-view') return step >= PRACTICE_SOLVE;
   return false;
 }

@@ -53,15 +53,14 @@ async function solveTask(page: Page, touch = false) {
   await expectCardFits(page);
   await click(page, 'Показать ответ', touch);
   await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
+  // The lesson ends inside the walkthrough: it stays open and the answer stays on view.
+  await expect(page.getByTestId('walkthrough')).toBeVisible();
+  await expect(page.getByTestId('walkthrough-answer').locator('.answer__value')).toBeVisible();
   await expectCardFits(page);
 }
 async function finishViews(page: Page, touch = false) {
+  // The figure lays itself out and folds back inside the section chapters: the net shown as a movement.
   await buildSection(page, touch);
-  // The figure lays itself out and folds back: the net shown as a movement.
-  const fold = (name: string) => page.locator(`.tool[aria-label^="${name}"]`);
-  if (touch) await fold('Разложить фигуру').tap(); else await fold('Разложить фигуру').click();
-  await expect(guide(page)).toHaveAttribute('data-phase', '9');
-  if (touch) await fold('Сложить фигуру').tap(); else await fold('Сложить фигуру').click();
   await expect(guide(page)).toHaveAttribute('data-phase', '10');
   await expectCardFits(page);
   await click(page, 'Развёртка', touch); await expect(guide(page)).toHaveAttribute('data-phase', '11');
@@ -86,15 +85,12 @@ async function finishPractice(page: Page, touch = false): Promise<{ title: strin
   await finishViews(page, touch);
   const chosen = await openLibraryTask(page, touch);
   await solveTask(page, touch);
-  await expect(guide(page)).toContainText(chosen.title);
   await expect(page.locator('.scene-readout__name')).toHaveCount(0);
   return chosen;
 }
 for (const width of [1280, 1920]) test(`guided appearance keeps keyboard focus on the enabled command at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1080 });
   await start(page); await drawDiagonal(page); await buildSection(page);
-  const fold = (name: string) => page.locator(`.tool[aria-label^="${name}"]`);
-  await fold('Разложить фигуру').click(); await fold('Сложить фигуру').click();
   await click(page, 'Развёртка'); await click(page, 'Проекция');
   const basis = page.getByLabel('Относительно чего строить чертёж');
   await basis.selectOption('v:A');
@@ -220,8 +216,6 @@ test('a step offering a list marks the one option it accepts and clears the mark
   const draw = page.locator('.tool[aria-label^="Построить отрезок"]'); await draw.click();
   await targetPoint(page); await targetPoint(page);
   await buildSection(page);
-  await page.locator('.tool[aria-label^="Разложить фигуру"]').click();
-  await page.locator('.tool[aria-label^="Сложить фигуру"]').click();
   await click(page, 'Развёртка'); await click(page, 'Проекция');
   const base = page.getByLabel('Относительно чего строить чертёж');
   await expect(base.locator('option[data-practice-wanted]')).toHaveText('A');
@@ -269,11 +263,10 @@ test('the taskbook chapter opens ready exercises and keeps its detours closed', 
   const chosen = await openLibraryTask(page);
   await expect(page.locator('.practice-region')).toHaveCount(0);
   // The closing chapter is pressed inside «Задача», so the column comes back for
-  // it — and gives its place back to the completion card, which carries the statement.
+  // it — and keeps it afterwards, with the walkthrough still open over the solved exercise.
   await expect(page.locator('.column--right')).toHaveCount(1);
   await solveTask(page);
-  await expect(page.locator('.column--right')).toHaveCount(0);
-  await expect(guide(page).locator('.practice-guide__statement p')).not.toBeEmpty();
+  await expect(page.locator('.column--right')).toHaveCount(1);
   await click(page, 'Продолжить работу с этой задачей');
   await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', chosen.title);
   await expect(page.getByLabel('Что найти').locator('option:checked')).toHaveText(chosen.kind);
@@ -399,8 +392,6 @@ test.describe('coarse touch interface practice', () => {
   test('the drawing basis is chosen in the same list, which keeps its groups and steps aside afterwards', async ({ page }) => {
     await useCoarsePointer(page); await page.setViewportSize({ width: 1024, height: 768 });
     await start(page); await drawDiagonal(page, true); await buildSection(page, true);
-    await page.locator('.tool[aria-label^="Разложить фигуру"]').tap();
-    await page.locator('.tool[aria-label^="Сложить фигуру"]').tap();
     await click(page, 'Развёртка', true); await click(page, 'Проекция', true);
     await page.getByLabel('Относительно чего строить чертёж').tap();
     await expect(page.locator('.taught-select__group[aria-label="Вершины"]')).toHaveCount(1);
@@ -505,7 +496,8 @@ test('completion reference routes keep the finished example ready for ordinary w
     ['Что ещё строится на фигуре →', 'Построить и изменить'],
     ['Как сохранить и разобрать →', 'Сохранить и разобрать'],
   ]) {
-    await guide(page).getByRole('button', { name: link, exact: true }).click();
+    await guide(page).getByRole('button', { name: 'Что дальше?' }).click();
+    await page.getByRole('button', { name: link, exact: true }).click();
     const help = page.getByRole('dialog', { name: 'Как работать с площадкой' });
     await expect(help.getByRole('tab', { selected: true })).toHaveAccessibleName(topic);
     await help.getByRole('button', { name: 'Закрыть', exact: true }).click();
@@ -514,4 +506,32 @@ test('completion reference routes keep the finished example ready for ordinary w
   await click(page, 'Продолжить работу с этой задачей');
   await expect(page.locator('.practice-target,.practice-unavailable')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Задача', exact: true })).toBeEnabled();
+});
+
+test('the lesson ends inside the solution walkthrough, which stays open with its answer', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await start(page); await drawDiagonal(page); await finishViews(page); await openLibraryTask(page);
+  await click(page, 'Разбор решения');
+  await click(page, 'Показать первый шаг');
+  await expect(guide(page)).toHaveAttribute('data-phase', '21');
+  // From the first step on the class goes through the solution in its own order.
+  const walkthrough = page.getByTestId('walkthrough');
+  await walkthrough.locator('[data-practice-target="solution-step"]').click();
+  await expect(guide(page)).toHaveAttribute('data-phase', '21');
+  await click(page, 'Показать ответ');
+  await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
+  await expect(walkthrough).toBeVisible();
+  await expect(page.getByTestId('walkthrough-answer').locator('.answer__value')).toBeVisible();
+  const strip = guide(page);
+  await expect(strip).toContainText('Знакомство завершено');
+  await expect(strip.getByRole('button', { name: 'Продолжить работу с этой задачей' })).toBeVisible();
+  await expect(strip.getByRole('button', { name: 'Что дальше?' })).toBeVisible();
+  await expect(strip.getByRole('button', { name: 'Начать заново' })).toBeVisible();
+  // The solution is still free to be read, left and entered again.
+  await click(page, '‹ Шаг назад');
+  await click(page, 'Вернуться к задаче');
+  await expect(walkthrough).toHaveCount(0);
+  await click(page, 'Разбор решения');
+  await expect(walkthrough).toBeVisible();
+  await expect(guide(page)).toHaveAttribute('data-phase', 'complete');
 });
