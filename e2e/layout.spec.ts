@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { canvas, drawerSettled, nextFrames, openFigureEditor, sceneSwitch, stopsOffScreen, tabRoute, waitForScene, openTaskFields, pointLabelAnchors, openViewMenu, viewMenuButton, walkthroughEntry } from './helpers';
 
@@ -653,6 +653,51 @@ test('the grab strip stays in the part of the drawing that the drawer left', asy
   await tabs.getByRole('button', { name: 'Задача', exact: true }).click();
   await tabs.getByRole('button', { name: 'Построение', exact: true }).click();
   await expect.poll(reachable, { message: 'the «Остановить выбор» button is reachable from under the construction panel' }).toBe(true);
+});
+
+/**
+ * With the task drawer over the right end of the drawing's header row, the annotations and the
+ * view buttons must stay readable and pressable: not on the drawing tabs, not under the drawer.
+ * A transform once moved the group over the tabs at drawer widths; a sweep of widths across
+ * the whole drawer range checks the property, not one lucky width.
+ */
+test('the annotations and view buttons keep clear of the drawing tabs and the task drawer', async ({ page }) => {
+  await open(page, 1100, 800);
+  const rect = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error('an element of the header strip has no box');
+    return box;
+  };
+  const meets = (a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  // The widths span the drawer range from where it is offered (760) to its top (1400); 1680 is the
+  // wide layout, where the task column stands beside the centre and is not a drawer.
+  for (const width of [760, 820, 900, 1000, 1100, 1199, 1400, 1680]) {
+    await page.setViewportSize({ width, height: 800 });
+    const toggle = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
+    if (await toggle.isVisible() && (await page.locator('.workspace--panel-right').count()) === 0) await toggle.click();
+    if (width <= 1400) {
+      await expect(page.locator('.workspace--panel-right'), `the task drawer is open at ${width}`).toHaveCount(1);
+      await drawerSettled(page.locator('.column--right'));
+    }
+
+    const actions = page.locator('.center-tabs__actions .btn, .center-tabs__actions button');
+    await expect.poll(async () => await actions.count(), { message: `the header buttons exist at ${width}` }).toBeGreaterThanOrEqual(2);
+    const buttons = await actions.all();
+    const tabs = await page.locator('.center-tabs__views .segmented__item').all();
+    const drawer = await rect(page.locator('.column--right'));
+    for (const button of buttons) {
+      const box = await rect(button);
+      const name = (await button.textContent())?.trim() ?? '?';
+      expect(box.height, `«${name}» is at least 40 px tall at ${width}`).toBeGreaterThanOrEqual(40 - 0.5);
+      for (const tab of tabs) {
+        expect(meets(box, await rect(tab)), `«${name}» does not sit on the tab «${(await tab.textContent())?.trim()}» at ${width}`).toBe(false);
+      }
+      // At the wide width the task column is a column beside the centre, which the check also covers.
+      expect(meets(box, drawer), `«${name}» is not under the task drawer at ${width}`).toBe(false);
+    }
+  }
 });
 
 /**

@@ -6329,10 +6329,34 @@ body:has(.modal-backdrop) .storage-warning--actions {
       --drawer-right-inset: calc(var(--task-drawer-width) + 20px);
     }
 
-    /* The annotations and the view list sit in the drawing's header row, which the task
-       drawer comes over: they keep to what it leaves. */
-    .workspace--panel-right .center-tabs__actions {
-      transform: translateX(calc(0px - var(--drawer-right-inset)));
+    /* The task drawer comes over the right end of the drawing's header row, so the row lays
+       itself out in the width the drawer leaves: its padding is the inset. The tabs and the
+       group of annotations and the view list keep to that strip, and where they do not fit
+       side by side the ordinary wrap drops the group to a second line, still right-aligned
+       and clear of the tabs. (Shifting the group with a transform changed only where it was
+       drawn, not what the row believed it had room for, and put it over the tabs.) */
+    .workspace--panel-right .center-tabs {
+      padding-right: calc(8px + var(--drawer-right-inset));
+    }
+
+    /* With the drawer open the strip may wrap, and a tab fused with the drawing would hang
+       over the gap of the second line (see the centre-width query above): the tabs keep the
+       ordinary underlined look until the drawer closes. */
+    .workspace--panel-right .center-tabs {
+      padding-bottom: 5px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .workspace--panel-right .center-tabs::after {
+      content: none;
+    }
+
+    .workspace--panel-right .center-tabs__views {
+      align-self: auto;
+    }
+
+    .workspace--panel-right .center-tabs__views .segmented__item.is-active {
+      box-shadow: inset 0 -3px 0 var(--accent);
     }
 
     /* The task drawer comes over the right half of a pair, and the net, the projection or

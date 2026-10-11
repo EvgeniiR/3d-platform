@@ -5516,7 +5516,10 @@ narrow screen. The area it eats into is recorded in the
 `--drawer-left-inset` and `--drawer-right-inset` variables on the workspace: both the corner
 button groups and the capture strip use them, centered not on the whole column but on
 whatever remains visible. Otherwise a button like “Stop selecting”
-exists but has nothing to press it with. The two insets are registered as lengths
+exists but has nothing to press it with. The drawing's header strip takes the right inset as
+padding and lays itself out in what is left: when the tabs and the “Annotations” and “View”
+buttons do not fit side by side, the buttons wrap to a second line instead of being shifted
+over the tabs. The two insets are registered as lengths
 (`@property`), so script reads them computed, in pixels, and the fit of a flat drawing and
 the aim of a camera flight take them from the same place (`src/ui/drawerCover.ts`) — each only
 the part of an inset that reaches its own canvas, since a flat drawing beside the figure
