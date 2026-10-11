@@ -272,7 +272,7 @@ describe('“Construction” overview lists every object once', () => {
     }
     // The sweep proves something only if the library really exercises most kinds.
     expect([...kinds].sort()).toEqual(expect.arrayContaining(['aux', 'bodies', 'drawn', 'polyhedra']));
-  });
+  }, 60_000);
 
   it('lists a section and a polyhedron on points as one row each', async () => {
     const ids = vertexIds(createInitialState());

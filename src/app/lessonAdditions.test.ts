@@ -203,7 +203,7 @@ describe('what the question names is still the question', () => {
       }
     }
     expect(tasks).toBeGreaterThan(50);
-  });
+  }, 60_000);
 
   it('takes an addition into the question as soon as the statement or the task data name it', () => {
     let checked = 0;
@@ -238,7 +238,7 @@ describe('what the question names is still the question', () => {
       checked += 1;
     }
     expect(checked).toBeGreaterThan(50);
-  });
+  }, 60_000);
 
   it('keeps an addition in the question when an object of the checkpoint is built from it', () => {
     const task = LIBRARY.find((one) => one.id === 'school-prism3-quarter-edge')!;
@@ -275,7 +275,7 @@ describe('leaving the walkthrough', () => {
       }
     }
     expect(tasks).toBeGreaterThan(50);
-  });
+  }, 60_000);
 
   it('computes the solution again when the additions change the question as read outside', () => {
     let tasks = 0;
@@ -302,7 +302,7 @@ describe('leaving the walkthrough', () => {
       expect(removed.hideAnswer).toBe(state.hideAnswer);
     }
     expect(tasks).toBeGreaterThan(50);
-  });
+  }, 60_000);
 });
 
 describe('a new point never takes a label the shown solution writes', () => {

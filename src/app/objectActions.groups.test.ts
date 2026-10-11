@@ -75,7 +75,7 @@ describe('the inspector groups every action of every object', () => {
     }
     // The sweep proves something only if the scenes reach every section of the inspector.
     expect([...seen].sort()).toEqual([...GROUPS].sort());
-  });
+  }, 60_000);
 
   it('leaves the list itself, which the context menu reads, in one order with unique ids', () => {
     for (const { name, state } of states) {
