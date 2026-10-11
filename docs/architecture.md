@@ -735,7 +735,10 @@ does not cut off at the canvas boundary — and the frame would drift away from 
 
 The smallest text of a net or a projection — an edge length, a mark — is raised in the drawing's own
 units so that it never draws under 12 px on the screen (`readableFont`, `useScreenScale` in
-`flatFrame.ts`); a larger label size already clears the floor.
+`flatFrame.ts`); a larger label size already clears the floor. The raised text takes room the
+fit gives it, which shrinks the drawing and raises the text again, so the raise stops at three
+times the designed size and the refits it causes are counted: on a canvas too small for
+readable labels around the figure, the figure keeps its room.
 
 The grid covers the SVG viewport rather than only its nominal `viewBox`. With
 `preserveAspectRatio="xMidYMid meet"`, changing from a narrow side-by-side panel to a wide

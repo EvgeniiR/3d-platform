@@ -303,8 +303,10 @@ export function useFlatView(
   const measured = useRef<{ of: ViewBox | null; ink: ViewBox | null; key: number }>({ of: null, ink: null, key: 0 });
   /** The size class of the text the drawing carries now; a measurement made at another one is stale. */
   const textKey = useRef(0);
+  /** How many refits the text has asked for since the last fit made for any other reason. */
+  const textRefits = useRef(0);
 
-  const fit = useCallback(() => {
+  const place = useCallback(() => {
     const svg = svgRef.current;
     const stage = svg?.getBoundingClientRect();
     if (!content || !svg || !stage || stage.width <= 1 || stage.height <= 1) {
@@ -328,6 +330,11 @@ export function useFlatView(
     setBox(frame);
   }, [content, svgRef]);
 
+  const fit = useCallback(() => {
+    textRefits.current = 0;
+    place();
+  }, [place]);
+
   // The fit comes before the frame is painted, not after: the canvas is already laid out and
   // there is something to measure, whereas an ordinary effect would show one frame of the old
   // fit and make the drawing jump.
@@ -346,14 +353,26 @@ export function useFlatView(
     return () => observer.disconnect();
   }, [fit, svgRef]);
 
+  // Each refit runs inside the layout pass the font change started, so React counts the chain
+  // as nested updates and abandons the panel past its limit. The chain is cut well before that,
+  // and the last frame may be a few percent off the fit of the text it ends with.
   const remeasure = useCallback((key: number) => {
     if (textKey.current === key) return;
     textKey.current = key;
-    if (sameBox(shown.current, fitted.current)) fit();
-  }, [fit]);
+    if (!sameBox(shown.current, fitted.current) || textRefits.current >= MAX_TEXT_REFITS) return;
+    textRefits.current += 1;
+    place();
+  }, [place]);
 
   return { box, setBox, fit, fitted: fittedBox, remeasure };
 }
+
+/**
+ * How many times in a row the text growing may refit the drawing. A drawing whose text feeds
+ * its frame strongly approaches its fit by a few percent per pass — a canvas a few dozen points
+ * tall under two rows of buttons — and would need dozens of passes to settle.
+ */
+const MAX_TEXT_REFITS = 6;
 
 function sameBox(a: ViewBox | null, b: ViewBox | null): boolean {
   if (!a || !b) return a === b;
@@ -366,6 +385,14 @@ function sameBox(a: ViewBox | null, b: ViewBox | null): boolean {
  * fitted small on a notebook screen drew them at about nine pixels.
  */
 export const MIN_ANNOTATION_PX = 12;
+
+/**
+ * How far the floor may raise the text above its designed size. The raised text takes room the
+ * fit then gives it, which shrinks the drawing, which raises the text again: on a canvas too
+ * small for twelve-pixel labels around the figure, an unbounded floor shrank the figure to a dot
+ * among enormous labels. Past this the canvas is simply too small, and the figure keeps its room.
+ */
+export const MAX_FONT_RAISE = 3;
 
 /**
  * How many screen pixels one unit of the drawing takes at the frame shown: the `meet` scale
@@ -393,12 +420,12 @@ export function useScreenScale(svgRef: RefObject<SVGSVGElement | null>, box: Vie
 
 /**
  * The font size, in drawing units, of text whose designed size is `font` and which stands at
- * `ratio` of it: raised so that it is never under `MIN_ANNOTATION_PX` on the screen. A large
- * label size already clears the floor and is left as it is.
+ * `ratio` of it: raised so that it is never under `MIN_ANNOTATION_PX` on the screen, but at most
+ * `MAX_FONT_RAISE` times. A large label size already clears the floor and is left as it is.
  */
 export function readableFont(font: number, ratio: number, screenScale: number | null): number {
   if (!screenScale) return font;
-  return Math.max(font, MIN_ANNOTATION_PX / (ratio * screenScale));
+  return Math.max(font, Math.min(MIN_ANNOTATION_PX / (ratio * screenScale), font * MAX_FONT_RAISE));
 }
 
 /**
@@ -408,8 +435,9 @@ export function readableFont(font: number, ratio: number, screenScale: number | 
  * ink with the labels at the font they have then: a fit made before the floor applied reserved
  * room for labels of the designed size, and the raised ones reached under the floating
  * controls. So each change of the font — quantised to a percent, so that the pass settles —
- * measures the drawing again and fits it again, unless the frame was set by hand. The font only
- * grows as the frame shrinks and the frame only shrinks as the font grows, so the passes end.
+ * measures the drawing again and fits it again, unless the frame was set by hand. The passes feed
+ * each other — larger text, a larger frame, a smaller scale, larger text — so both the raise
+ * (`MAX_FONT_RAISE`) and the number of refits (`MAX_TEXT_REFITS`) are bounded.
  */
 export function useReadableFont(
   svgRef: RefObject<SVGSVGElement | null>,

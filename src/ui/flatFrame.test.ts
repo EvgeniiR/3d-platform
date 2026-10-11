@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { coverOf, type SideCover } from './drawerCover';
-import { fitFrame, inkOnStage, visibleStrip, type FloatingControl, type ViewBox } from './flatFrame';
+import {
+  fitFrame,
+  inkOnStage,
+  MAX_FONT_RAISE,
+  MIN_ANNOTATION_PX,
+  readableFont,
+  visibleStrip,
+  type FloatingControl,
+  type ViewBox,
+} from './flatFrame';
 
 /** The middle of the drawing — what must land on the middle of the canvas. */
 function centreOf(box: ViewBox): { x: number; y: number } {
@@ -273,3 +282,24 @@ describe('fitFrame beside an overlay drawer', () => {
   });
 });
 
+
+describe('readableFont', () => {
+  // A sweep of screen scales, from a sheet shown huge to one squeezed into a few points.
+  const scales = Array.from({ length: 60 }, (_, i) => 10 ** (-3 + i * 0.1));
+
+  it('never draws text under the floor while the raise stays within its bound', () => {
+    for (const scale of scales) {
+      const font = readableFont(2, 0.7, scale);
+      expect(font).toBeGreaterThanOrEqual(2);
+      expect(font).toBeLessThanOrEqual(2 * MAX_FONT_RAISE + 1e-12);
+      if (font < 2 * MAX_FONT_RAISE) expect(font * 0.7 * scale).toBeGreaterThanOrEqual(MIN_ANNOTATION_PX - 1e-9);
+    }
+  });
+
+  it('grows as the scale falls and stops at the bound on a tiny canvas', () => {
+    const fonts = scales.map((scale) => readableFont(2, 0.7, scale));
+    for (let i = 1; i < fonts.length; i += 1) expect(fonts[i]).toBeLessThanOrEqual(fonts[i - 1]);
+    expect(readableFont(2, 0.7, 1e-6)).toBe(2 * MAX_FONT_RAISE);
+    expect(readableFont(2, 0.7, null)).toBe(2);
+  });
+});
