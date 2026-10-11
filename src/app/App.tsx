@@ -80,6 +80,7 @@ import { useHelpSession } from '../ui/help/useHelpSession';
 import { FigurePanel, type FigureRoute } from '../ui/FigurePanel';
 import {
   ConfirmModal,
+  DelayedBusyModal,
   DeleteSceneModal,
   ExportModal,
   HelpModal,
@@ -4117,9 +4118,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           {!publicationPreview.loading && catalog ? <Button onClick={() => void openPublicationPreview(publicationPreview.id)}>{tr("Повторить")}</Button> : null}
         </Modal>
       ) : null}
-      {replacementBusy ? <Modal title={tr("Открываем задачу")} onClose={() => undefined} dismissible={false}>
+      {replacementBusy ? <DelayedBusyModal title={tr("Открываем задачу")}>
         <p role="status">{tr("Сохраняем текущую работу и открываем выбранную задачу…")}</p>
-      </Modal> : null}
+      </DelayedBusyModal> : null}
       {persistenceModal?.kind === 'publish' && catalog ? (
         <PublishCatalogModal document={persistenceModal.document} catalog={catalog}
           onClose={() => setPersistenceModal({ kind: 'scenes' })}

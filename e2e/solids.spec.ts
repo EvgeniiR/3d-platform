@@ -362,6 +362,8 @@ test('replacing a sole round-solid template keeps its volume task ready', async 
   for (const [templateId, bodyWord] of [['cylinder', 'цилиндр'], ['cone', 'конус'], ['sphere', 'шар']] as const) {
     if ((await page.getByLabel('Заготовка фигуры').inputValue()) !== templateId) {
       await page.getByLabel('Заготовка фигуры').selectOption(templateId);
+      // The task data names the solid that is leaving, so the replacement is asked about first.
+      await page.getByRole('dialog', { name: 'Это другая фигура' }).getByRole('button', { name: 'Собрать заново' }).click();
     }
 
     await expect(page.getByLabel('Тело', { exact: true })).toHaveValue(/^body-/);
@@ -650,17 +652,27 @@ test('a sphere in front of a polyhedron wins over the face behind it', async ({ 
   // therefore stands where the cube does, but nearer than it.
   await addSphere(page, ['3.535', '-0.181', '3.373'], '1.5');
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  const { spot } = await findRoundBodyPreview(page);
 
-  // Behind this spot stands the cube's face: the hidden solid reveals it.
+  // Behind the spot stands the cube's face: the hidden solid reveals it. A line within the pick radius
+  // of the spot would answer instead of the face (an edge is found by its distance on the screen,
+  // dashed or not), so the spot is taken among the probes where only the face stands behind the sphere.
   const body = page.locator('.object-row-line').filter({ has: page.getByTestId('body-row') });
   await openObjectCatalog(page);
+  let spot: [number, number] | null = null;
+  for (const probe of ROUND_BODY_PROBES) {
+    if (!(await previewAt(page, probe)) || !(await canvas(page).getAttribute('data-hovered-body-surface'))) continue;
+    await body.getByTestId('visibility-toggle').click();
+    const behind = await previewAt(page, probe);
+    await body.getByTestId('visibility-toggle').click();
+    if (/ по /.test(behind ?? '')) { spot = probe; break; }
+  }
+  expect(spot, 'a probe with only the cube face behind the sphere').not.toBeNull();
   await body.getByTestId('visibility-toggle').click();
-  expect(await previewAt(page, spot)).toMatch(/ по /);
+  expect(await previewAt(page, spot!)).toMatch(/ по /);
 
   // The sphere returned and won: it is nearer, and the click goes to it, not to the face behind it.
   await body.getByTestId('visibility-toggle').click();
-  await clickScene(page, spot);
+  await clickScene(page, spot!);
   await expect(pointDefs(page).filter({ hasText: /шар|сфер/ })).toHaveCount(1);
   await expect(pointDefs(page).filter({ hasText: 'на грани' })).toHaveCount(0);
 });

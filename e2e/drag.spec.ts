@@ -84,8 +84,11 @@ test('a vertex moves along grid nodes, and undo returns it', async ({ page }) =>
 
   // A diagonal move takes the vertex out of the planes of the lateral faces. Faces and edges
   // are computed from the vertices, so the figure stays whole: no error, no vanished
-  // wireframe — triangles come out instead of a bent quadrilateral.
-  await expect(page.locator('.callout--error')).toBeHidden();
+  // wireframe — triangles come out instead of a bent quadrilateral. The statement beside the
+  // drawing does say that the edge length is no longer given by the template (D-061): that is its
+  // own notice, not an error of the figure.
+  await expect(page.locator('.column--left .callout--error')).toBeHidden();
+  await expect(page.locator('.statement-editor')).toContainText('размер изменён вручную');
   await expect(page.locator('.center-status .status--error')).toBeHidden();
 
   await page.getByRole('button', { name: 'Отменить' }).click();

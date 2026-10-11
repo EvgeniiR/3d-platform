@@ -43,6 +43,17 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
   const box = await variantsButton(page).boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
 
+  // It stands in the action row at the bottom of the task column, level with the walkthrough button
+  // and left of it taking no more than its place; the hint is on its own line under both.
+  const row = page.locator('.task-panel .solve-row');
+  await expect(row.getByRole('button', { name: 'Варианты задачи', exact: true })).toBeVisible();
+  const walkthrough = await row.getByRole('button', { name: 'Разбор решения', exact: true }).boundingBox();
+  const hint = await page.getByTestId('walkthrough-hint').boundingBox();
+  expect(walkthrough && box && hint).toBeTruthy();
+  expect(Math.abs(walkthrough!.y - box!.y)).toBeLessThan(2);
+  expect(box!.x).toBeGreaterThan(walkthrough!.x + walkthrough!.width);
+  expect(hint!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
+
   const dialog = await openDialog(page);
   await expect(countField(page)).toHaveValue('4');
   await expect(dialog.getByText('Подобрано вариантов: 4.')).toBeVisible();
@@ -113,6 +124,24 @@ test('the button is offered for a task with variants, in the problem column and 
   await expect(variantsButton(page)).toBeHidden();
   await exitWalkthrough(page);
   await expect(variantsButton(page)).toBeVisible();
+});
+
+test('in the task drawer of a narrow window the action row wraps inside the panel', async ({ page }) => {
+  await openTaskbookTask(page, PYRAMID);
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.getByRole('button', { name: 'Задача', exact: true }).first().click();
+  const row = page.locator('.task-panel .solve-row');
+  await expect(row.getByRole('button', { name: 'Варианты задачи', exact: true })).toBeInViewport();
+  const panel = await page.locator('.task-panel').boundingBox();
+  for (const box of [
+    await row.getByRole('button', { name: 'Разбор решения', exact: true }).boundingBox(),
+    await row.getByRole('button', { name: 'Варианты задачи', exact: true }).boundingBox(),
+    await page.getByTestId('walkthrough-hint').boundingBox(),
+  ]) {
+    expect(box).toBeTruthy();
+    expect(box!.x).toBeGreaterThanOrEqual(panel!.x);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(panel!.x + panel!.width + 1);
+  }
 });
 
 test('a task whose answer does not depend on the size has no button', async ({ page }) => {

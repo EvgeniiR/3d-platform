@@ -212,3 +212,20 @@ describe('a dialog that promises «Отменить» under the drawing leaves o
     expect(reducer(createInitialState(), { type: 'insert-sketch-preset', id: SKETCH_PRESETS[0].id }).message).toBeNull();
   });
 });
+
+describe('taking back a replacement of the figure', () => {
+  it('returns the template chooser and its sizes with the scene, and redo takes them forward again', () => {
+    const cylinder = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const replaced = reducer(cylinder, { type: 'set-template', id: 'cone' });
+    expect(replaced.templateId).toBe('cone');
+
+    const undone = reducer(replaced, { type: 'undo' });
+    expect(undone.scene.template?.id).toBe('cylinder');
+    expect(undone.templateId).toBe('cylinder');
+    expect(undone.templateParams).toEqual(cylinder.scene.template?.params);
+
+    const redone = reducer(undone, { type: 'redo' });
+    expect(redone.templateId).toBe('cone');
+    expect(redone.templateParams).toEqual(replaced.scene.template?.params);
+  });
+});

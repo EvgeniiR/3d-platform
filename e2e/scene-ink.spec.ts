@@ -390,6 +390,8 @@ test('notes survive representation, save-as, and return to the same saved docume
   const copy = page.getByRole('dialog', { name: 'Сохранить копию' });
   await copy.getByLabel('Название задачи').fill('Пометки для сохранения — копия');
   await copy.getByRole('button', { name: 'Сохранить копию' }).click();
+  // The dialog's name field and the title in the top bar carry the same label: reach the title once the dialog is gone.
+  await expect(copy).toBeHidden();
   await expect(page.getByLabel('Название задачи')).toHaveValue('Пометки для сохранения — копия');
   await expect(note).toHaveCount(1);
 

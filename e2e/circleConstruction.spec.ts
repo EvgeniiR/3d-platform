@@ -371,7 +371,10 @@ test('while the request waits for a line, a press near the contact names the sid
   const face = await buildCircle(page, 'face-incircle');
   const [from, to] = await pointCentres(page, [face[0], face[1]]);
   const chosen = page.locator('.column--left [data-inspects="several"] .several-inspector__objects li');
-  for (const share of [0.2, 0.3, 0.4]) {
+  // Along the stretch where the contour runs within the pick radius of the side, but outside the radius
+  // of the contact point standing in the middle of it: nearer to the contact the press names that point,
+  // which is a different (and honest) answer. At the drawing's size 0.4 is already inside that radius.
+  for (const share of [0.2, 0.3, 0.35]) {
     await intersectCircleWithLine(page, along(from, to, share));
     await expect(chosen, `fraction ${share}`).toHaveCount(2);
     await expect(chosen.nth(0)).toContainText('окружность');

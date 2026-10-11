@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SPOT, clickScene, nextFrames, openObjectCatalog, pointCentres, pointDefs, waitForScene } from './helpers';
+import { SPOT, canvas, chooseCameraView, clickScene, pointLabelAnchors, steadyReading, nextFrames, openObjectCatalog, pointCentres, pointDefs, waitForScene } from './helpers';
 
 /**
  * A line through a point parallel to another line, and the projection of a point along a
@@ -197,7 +197,22 @@ test('the segment between two skew medians of a tetrahedron, parallel to a third
     { name: 'T', def: { kind: 'midpoint', a: 'B', b: 'D' } },
   ], { segments: [{ a: 'A', b: 'L' }, { a: 'D', b: 'N' }, { a: 'C', b: 'T' }] }), 'D');
   // The medians are lines of the drawing: L, N and T are the midpoints of BC, AC and BD.
-  const [a, b, c, d] = await pointCentres(page, ['A', 'B', 'C', 'D']);
+  // In the opening view the median CT runs almost along the edge AC, and a line is found by its distance on the
+  // screen, so an aim a few pixels off would name the edge. From above the two lines are apart. The aims come from
+  // the label anchors, which stand a little off the midpoints (the midpoints themselves stand behind the faces and
+  // no cursor can be taught to find them).
+  await chooseCameraView(page, 'сверху');
+  // The press is aimed near C: further along, in the middle, CT crosses AL, which is already named.
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('Scene canvas has no bounds');
+  // The camera turns to the new view over some frames: the anchors are read once it has come to rest.
+  const anchors = await steadyReading(page, () => pointLabelAnchors(page), 'the labels settle after the camera turn');
+  const at = (id: string): [number, number] => {
+    const anchor = anchors.find((item) => item.id === id);
+    if (!anchor) throw new Error(`Point ${id} has no label`);
+    return [anchor.x / box.width, anchor.y / box.height];
+  };
+  const [c, d, n, t] = [at('C'), at('D'), at('N'), at('T')];
   const along = (from: readonly [number, number], to: readonly [number, number], share: number): [number, number] =>
     [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
   await openObjectCatalog(page);
@@ -207,10 +222,10 @@ test('the segment between two skew medians of a tetrahedron, parallel to a third
     .getByRole('button', { name: 'Построить отрезок между этой и другой прямой параллельно прямой…', exact: true })
     .click();
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 3');
-  await clickScene(page, along(d, middle(a, c), 0.6));
+  await clickScene(page, along(d, n, 0.6));
   await expect(page.locator('.capture-bar__progress')).toHaveText('2 из 3');
   await expect(captureBar(page)).toContainText('Укажите прямую, которой параллелен отрезок');
-  await clickScene(page, along(c, middle(b, d), 0.6));
+  await clickScene(page, along(c, t, 0.3));
   await expect(captureBar(page)).toHaveCount(0);
 
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'segment');

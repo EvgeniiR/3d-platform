@@ -4266,7 +4266,7 @@ code and the reason in the test, or gives four variants (a few give two or three
 solution confirms by every method it advertises.
 
 The dialog (`ClassVariantsModal`) is the engine's one consumer. «Problem variants» is a text
-button in the header of the «Task» section, beside «Change», in the editing and the solved state
+button in the sticky action row at the bottom of the task column, beside «Solution walkthrough», in the editing and the solved state
 alike, and only while `classVariantsEligibility` says the task can have variants (memoised on what it
 reads: it rebuilds the figure a few times); it is offered in the problem column only. `App` draws the dialog above the columns, so a print or the folding of the task column neither closes it nor brings it back. The finer refusals
 (`too-few`, a method that does not solve the original, an answer the shape check does not read) are

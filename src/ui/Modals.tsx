@@ -8,6 +8,22 @@ import type { SceneOverwriteToken } from '../app/repository';
 import { chooseShareKind, defaultShareKind, type ShareKind } from '../app/share';
 import type { IncomingShareState } from '../app/share';
 
+/**
+ * The dialog of a wait that is usually over in a fraction of a second (replacing the work on the board).
+ * The blocking layer is there from the first frame, transparent, so that no click lands on the board
+ * that is about to be replaced; the dialog itself, with its announcement and its focus move, appears
+ * only if the wait outlasts `delayMs`. A dialog that flashed for a fast "New problem" was noise.
+ */
+export function DelayedBusyModal({ title, delayMs = 400, children }: { title: string; delayMs?: number; children: ReactNode }): ReactNode {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs]);
+  if (shown) return <Modal title={title} onClose={() => undefined} dismissible={false}>{children}</Modal>;
+  return <div className="busy-shield" aria-hidden="true" data-testid="busy-shield" />;
+}
+
 export function Modal({
   title,
   onClose,

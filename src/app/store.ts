@@ -5383,6 +5383,11 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     ...state,
     revision: state.revision + 1,
     scene: entry.scene,
+    // The figure editor's template and size fields follow the scene they describe, as they do for an
+    // opened document (`applyDocumentState`): after taking back a replacement of the figure the
+    // chooser must not keep naming the figure that has just left, nor a refused size typed over it.
+    templateId: entry.scene.template?.id ?? 'empty',
+    templateParams: entry.scene.template?.params ?? {},
     taskKind: entry.taskKind,
     slots: entry.slots,
     /**

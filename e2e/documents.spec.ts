@@ -13,6 +13,9 @@ async function saveCurrent(page: import('@playwright/test').Page, title?: string
   await expect(dialog).toBeVisible();
   if (title !== undefined) await dialog.getByLabel('Название задачи').fill(title);
   await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  // The dialog's name field and the title in the top bar carry the same label, so the next
+  // step reaches the title only once the dialog is gone.
+  await expect(dialog).toBeHidden();
 }
 
 async function embeddedLink(page: import('@playwright/test').Page, title: string): Promise<string> {
@@ -184,6 +187,7 @@ test('a matching name warns and is overwritten only explicitly', async ({ page }
   const copyDialog = page.getByRole('dialog', { name: 'Сохранить копию' });
   await copyDialog.getByLabel('Название задачи').fill('Вторая сцена');
   await copyDialog.getByRole('button', { name: 'Сохранить копию' }).click();
+  await expect(copyDialog).toBeHidden();
   // Wait for the copy to become current before checking a title conflict; otherwise
   // Save would still update the original scene.
   await expect(page.getByLabel('Название задачи')).toHaveValue('Вторая сцена');
@@ -639,6 +643,34 @@ test('a failure of local application of a clean embedded copy loses neither the 
 
   await dialog.getByRole('button', { name: 'Убрать ссылку из адреса' }).click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+});
+
+test('a fast “New problem” blocks the board but never flashes the “Opening the problem” dialog', async ({ page }) => {
+  await addPointByCoords(page, '1', '1', '1');
+  await expect(pointDefs(page)).toHaveCount(1);
+
+  // A MutationObserver sees what a poll could miss: a dialog that lives for one frame.
+  await page.evaluate(() => {
+    const seen = { dialog: false, shield: false };
+    (window as typeof window & { __opening?: typeof seen }).__opening = seen;
+    const look = (): void => {
+      if (document.querySelector('[role="dialog"][aria-label="Открываем задачу"]')) seen.dialog = true;
+      if (document.querySelector('[data-testid="busy-shield"]')) seen.shield = true;
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+  });
+
+  await moreItem(page, 'Новая задача');
+  await page.getByRole('dialog', { name: 'Начать новую задачу?' })
+    .getByRole('button', { name: 'Начать новую задачу' })
+    .click();
+  await expect(pointDefs(page)).toHaveCount(0);
+  await expect(page.getByTestId('busy-shield')).toHaveCount(0);
+
+  const seen = await page.evaluate(() => (window as typeof window & { __opening?: { dialog: boolean; shield: boolean } }).__opening);
+  expect(seen?.dialog).toBe(false);
+  // The layer that swallows clicks during the save was there, only invisible.
+  expect(seen?.shield).toBe(true);
 });
 
 test('“New problem” asks about starting a task, not about opening a scene', async ({ page }) => {

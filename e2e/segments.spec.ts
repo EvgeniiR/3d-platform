@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, waitForScene, openTaskFields, openAppearance} from './helpers';
+import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, sceneSwitch, waitForScene, openTaskFields, openAppearance} from './helpers';
 
 /**
  * Points on segments: along a face diagonal, along a segment inside the figure, at an intersection
@@ -54,10 +54,10 @@ test('a click at the intersection of diagonals gives the intersection point', as
 });
 
 test('the extension is switched on by the segment action and a point is placed on it', async ({ page }) => {
-  const [a, b1] = await pointCentres(page, ['A', 'B1']);
-  await drawSegment(page, a, b1);
+  const [a, c1] = await pointCentres(page, ['A', 'C1']);
+  await drawSegment(page, a, c1);
 
-  await drawnRows(page).filter({ hasText: 'AB₁' }).click();
+  await drawnRows(page).filter({ hasText: 'AC₁' }).click();
   await openAppearance(page.locator('.column--left'));
   const extend = page.getByRole('button', { name: 'Продолжить прямую' });
   await expect(extend).toHaveAttribute('aria-pressed', 'false');
@@ -65,8 +65,12 @@ test('the extension is switched on by the segment action and a point is placed o
   await expect(page.getByRole('button', { name: 'Убрать продолжение' })).toHaveAttribute('aria-pressed', 'true');
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  // Beyond end B1 along the same line — that is already outside the cube, on the dashed part.
-  await clickScene(page, [b1[0] + (b1[0] - a[0]) * 0.25, b1[1] + (b1[1] - a[1]) * 0.25]);
+  // Beyond end C1 along the same line — outside the cube, on the dotted part. The dotted part is short (a tenth of
+  // the diagonal), so the snapping to characteristic points, which reaches further than that, is switched off: it
+  // would take the press for the vertex. The space diagonal is used because the line of a face diagonal continues
+  // over an edge of the cube on this drawing, and where two lines coincide on the screen the nearer one answers.
+  await sceneSwitch(page, 'К характерным точкам').click();
+  await clickScene(page, [c1[0] + (c1[0] - a[0]) * 0.06, c1[1] + (c1[1] - a[1]) * 0.06]);
 
   // The segment inspector takes the whole column — the list of points waits in the catalogue.
   await openObjectCatalog(page);

@@ -204,13 +204,7 @@ export function TaskPanel({
         />
       ) : null}
 
-      <Section
-        title={tr("Задача")}
-        titleHidden
-        actions={classVariantsOffered && onOpenClassVariants
-          ? <Button size="sm" variant="ghost" onClick={onOpenClassVariants}>{tr("Варианты задачи")}</Button>
-          : null}
-      >
+      <Section title={tr("Задача")} titleHidden>
         <div className="task-setup">
           <label className="field">
             <span className="field__label">{tr("Что найти")}</span>
@@ -506,7 +500,12 @@ export function TaskPanel({
             onClick={onOpenWalkthrough}
             disabled={!ready || solveBlocked !== null || methodBlocked !== null}
           >{tr("Разбор решения")}</Button>
-          <span className="hint hint--tight" data-testid="walkthrough-hint">{walkthroughHint}</span>
+          {/* Beside the walkthrough, not in the section header: the header is hidden, and an action there
+              made a whole row for one small button at the far edge. */}
+          {classVariantsOffered && onOpenClassVariants
+            ? <Button onClick={onOpenClassVariants}>{tr("Варианты задачи")}</Button>
+            : null}
+          <span className="hint hint--tight solve-row__hint" data-testid="walkthrough-hint">{walkthroughHint}</span>
         </div>
       </Section>
 

@@ -98,7 +98,7 @@ type Search =
   | { phase: 'running'; accepted: number; target: number }
   | { phase: 'done'; variants: ClassVariant[]; count: number; task: ClassVariantsTask }
   /** Fewer than the minimum were found (`too-few`): shown, so that the teacher can add their own. */
-  | { phase: 'few'; variants: ClassVariant[]; task: ClassVariantsTask }
+  | { phase: 'few'; variants: ClassVariant[]; count: number; task: ClassVariantsTask }
   | { phase: 'refused'; code: ClassVariantsRefusal };
 
 /** A number of variants typed into the field, or `null` when it is not a whole number in range. */
@@ -245,10 +245,10 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
       if (result.code === 'aborted') {
         if (!run.stopped) return;
         const variants = result.variants ?? [];
-        finish(variants.length >= MIN_VARIANTS ? { phase: 'done', variants, count, task } : { phase: 'few', variants, task });
+        finish(variants.length >= MIN_VARIANTS ? { phase: 'done', variants, count, task } : { phase: 'few', variants, count, task });
         return;
       }
-      finish(result.code === 'too-few' ? { phase: 'few', variants: result.variants ?? [], task } : { phase: 'refused', code: result.code });
+      finish(result.code === 'too-few' ? { phase: 'few', variants: result.variants ?? [], count, task } : { phase: 'refused', code: result.code });
     });
     return () => {
       run.dropped = true;
@@ -282,10 +282,12 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
   // The list of variants the dialog shows, whichever source it comes from.
   const entries = useMemo<SetEntry[] | null>(() => {
     if (stored) return status?.kind === 'ready' ? status.entries : null;
-    // A search made for the task as it was is not a set for the task as it is.
-    if ((search.phase === 'done' || search.phase === 'few') && search.task === task) return search.variants.map((variant) => ({ variant, source: 'generated' as const }));
+    // A search made for the task as it was is not a set for the task as it is, and one made for another number of
+    // variants is not an answer to the number now in the field: for the render between a changed number and the
+    // restart of the search the line over the variants would speak of the old search as if it were the new one.
+    if ((search.phase === 'done' || search.phase === 'few') && search.task === task && search.count === count) return search.variants.map((variant) => ({ variant, source: 'generated' as const }));
     return null;
-  }, [stored, status, search, task]);
+  }, [stored, status, search, task, count]);
   const sheetEntries = useMemo<SheetEntry[]>(() => (entries ?? []).map(({ variant }) => ({ variant, ...resolve(variant) })), [entries]);
 
   /** The set as it stands, to be edited: the stored one, or the one the search found. `null` while there is nothing to edit. */

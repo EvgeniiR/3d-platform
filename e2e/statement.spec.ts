@@ -97,7 +97,8 @@ test('changing the mode and the edited task type is confirmed and cancelled', as
   await page.getByRole('button', { name: 'Заменить связанный текст' }).click();
   await expect(page.getByLabel('Обычный текст условия')).toBeVisible();
 
-  await page.getByRole('button', { name: /Отменить/ }).click();
+  // The history strip in the top bar and the line under the drawing both carry «Отменить»; either takes it back.
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Условие, связанное с фигурой' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Условие, связанное с фигурой' }).fill('Авторское условие');
 

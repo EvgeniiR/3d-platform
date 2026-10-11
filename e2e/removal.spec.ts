@@ -57,7 +57,10 @@ test('a refused edge is not described by the overview, and the template can be r
   await openFigureEditor(page);
   await page.getByLabel('z вершины A₁', { exact: true }).fill('9');
   await page.getByLabel(/^Длина ребра/).fill('-3');
-  await expect(page.locator('.callout--error')).toContainText('нужно положительное число');
+  // The figure editor's own refusal; the statement beside the drawing raises a notice of its own
+  // about the size it can no longer state (D-061).
+  const refusal = page.locator('.column--left .callout--error');
+  await expect(refusal).toContainText('нужно положительное число');
 
   await page.getByRole('button', { name: 'Вернуть заготовку' }).click();
   await expect(page.locator('.callout--error')).toBeHidden();

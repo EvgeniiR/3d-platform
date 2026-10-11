@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { ON_EDGE, canvas, ON_FACE_FREE, ON_FACE_SNAPPED, SPOT, addPointByCoords, chooseCameraView, clickScene, closeDisplayMenu, copyShareLink, displaySwitch, faceSpot, faceSpots, nextFrames, pointLabelAnchors, previewAt, findPointSpot, openFigureEditor, openObjectCatalog, openPointForm, pointDefs, revealMeasures, sceneSwitch, vertexInputs, waitForSavedDraft, waitForScene, SHOWN_NAME_PATTERN, openTaskFields, moreItem, openWalkthrough } from './helpers';
+import { ON_EDGE, canvas, ON_FACE_FREE, ON_FACE_SNAPPED, SPOT, addPointByCoords, chooseCameraView, clickScene, closeDisplayMenu, copyShareLink, displaySwitch, faceSpot, faceSpots, nextFrames, pointLabelAnchors, previewAt, findPointSpot, pointCentres, openFigureEditor, openObjectCatalog, openPointForm, pointDefs, revealMeasures, sceneSwitch, vertexInputs, waitForSavedDraft, waitForScene, SHOWN_NAME_PATTERN, openTaskFields, moreItem, openWalkthrough } from './helpers';
 
 /**
  * Checks only what unit tests cannot see: a ray hitting a face,
@@ -626,10 +626,9 @@ test('the statement is assembled with the right button at the drawing', async ({
 
 /** A line fills a line field whole — both of its ends, in one menu entry. */
 test('an edge fills a line field with one menu entry', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const a = await findPointSpot(page, 'A');
-  const b = await findPointSpot(page, 'B');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  // The vertices' centres, not the first place a drag would grab them: a line is found by its distance
+  // on the screen, so a spot taken off the rim of a vertex's zone would put the aim beside the edge.
+  const [a, b] = await pointCentres(page, ['A', 'B']);
 
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
@@ -737,11 +736,8 @@ test('clearing a task field while Draw is active makes the next point fill it in
 });
 
 test('Ctrl and Cmd clicks select two lines and create the natural task directly', async ({ page }) => {
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  const a = await findPointSpot(page, 'A');
-  const b = await findPointSpot(page, 'B');
-  const b1 = await findPointSpot(page, 'B1');
-  await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
+  // Centres of the vertices: the middle of an edge between two rim spots can fall beside the drawn line.
+  const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
 
   const line = (from: readonly [number, number], to: readonly [number, number]): [number, number] =>
     [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];

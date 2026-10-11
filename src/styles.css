@@ -5743,6 +5743,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
   margin-top: 4px;
 }
 
+/* The hint takes its own line under the buttons, so they sit together on the left and it never squeezes them. */
+.solve-row__hint {
+  flex-basis: 100%;
+}
+
 .solution__question {
   margin: 0;
   font-size: 13px;
@@ -6049,6 +6054,14 @@ body:has(.modal-backdrop) .storage-warning--actions {
   justify-content: center;
   padding: 24px;
   z-index: var(--z-modal);
+}
+
+/* An invisible layer that swallows pointer input while a short wait may still turn into a dialog. */
+.busy-shield {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  cursor: progress;
 }
 
 .modal {
