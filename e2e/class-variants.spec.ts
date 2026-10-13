@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { openTaskbookPreview, openTaskbookTask, waitForScene, waitForStoredWork, openWalkthrough, walkthroughEntry, exitWalkthrough } from './helpers';
+import { drawerSettled, openTaskbookPreview, openTaskbookTask, waitForScene, waitForStoredWork, openWalkthrough, walkthroughEntry, exitWalkthrough } from './helpers';
 
 /**
  * «Варианты задачи» (problem variants): from the button in the task panel to the sheets the printer gets.
@@ -40,6 +40,9 @@ async function openDialog(page: Page) {
 test('a teacher asks for variants and prints a card for each, then the answer key', async ({ page }) => {
   await openTaskbookTask(page, PYRAMID);
   await expect(variantsButton(page)).toBeVisible();
+  await expect(variantsButton(page)).toBeEnabled();
+  await variantsButton(page).hover();
+  await expect(variantsButton(page)).toHaveAttribute('title', 'Подобрать варианты этой задачи с другими числовыми данными.');
   const box = await variantsButton(page).boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
 
@@ -74,6 +77,16 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
 
   // The sheets are not on the screen, whatever the dialog shows.
   await expect(page.locator('.print-root')).toBeHidden();
+
+  // Invalid requested counts cannot print the previous set, including through browser printing.
+  await countField(page).fill('0');
+  await expect(countField(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(countField(page)).toHaveAccessibleDescription(/Число от.*Исправьте число вариантов перед печатью/s);
+  await expect(print).toBeDisabled();
+  await expect(page.locator('.print-root')).toHaveCount(0);
+  await countField(page).fill('4');
+  await expect(print).toBeEnabled();
+  await expect(cards).toHaveCount(4);
 
   // Another number asks for a new search and as many cards.
   await countField(page).fill('12');
@@ -130,6 +143,7 @@ test('in the task drawer of a narrow window the action row wraps inside the pane
   await openTaskbookTask(page, PYRAMID);
   await page.setViewportSize({ width: 900, height: 900 });
   await page.getByRole('button', { name: 'Задача', exact: true }).first().click();
+  await drawerSettled(page.locator('.column--right'));
   const row = page.locator('.task-panel .solve-row');
   await expect(row.getByRole('button', { name: 'Варианты задачи', exact: true })).toBeInViewport();
   const panel = await page.locator('.task-panel').boundingBox();
@@ -144,11 +158,15 @@ test('in the task drawer of a narrow window the action row wraps inside the pane
   }
 });
 
-test('a task whose answer does not depend on the size has no button', async ({ page }) => {
+test('a task whose answer does not depend on the size keeps a disabled button with the reason', async ({ page }) => {
   await openTaskbookTask(page, CUBE_ANGLE);
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE_ANGLE);
   await expect(walkthroughEntry(page)).toBeVisible();
-  await expect(variantsButton(page)).toHaveCount(0);
+  await expect(variantsButton(page)).toBeVisible();
+  await expect(variantsButton(page)).toBeDisabled();
+  await variantsButton(page).hover();
+  await expect(variantsButton(page)).toHaveAttribute('title', 'У фигуры один размер, а искомая величина при изменении размера не меняется (угол, отношение): другие числа дали бы тот же ответ.');
+  await expect(dialogOf(page)).toHaveCount(0);
 });
 
 test('the task book no longer offers other numbers', async ({ page }) => {

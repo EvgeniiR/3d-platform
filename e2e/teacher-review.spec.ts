@@ -38,7 +38,7 @@ for (const profile of [{ width: 1920, height: 1080, coarse: false }, { width: 12
       await page.getByRole('button', { name: 'Ещё', exact: true }).tap();
     }
     if (profile.width === 1920) {
-      const objects = await page.getByRole('button', { name: '+ Добавить', exact: true }).boundingBox();
+      const objects = await page.getByRole('button', { name: 'Добавить построение', exact: true }).boundingBox();
       expect(objects!.height).toBeGreaterThanOrEqual(40);
     }
     if (profile.width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();

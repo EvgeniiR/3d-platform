@@ -15,6 +15,7 @@ import { resolveScene } from '../model/scene';
 import { getMethodOptions } from '../solve/methods';
 import { solve } from '../solve/solvers';
 import { LIBRARY } from '../tasks/library';
+import { classVariantsRefusalText, type ClassVariantsRefusal } from '../tasks/classVariants';
 import { TaskPanel } from './TaskPanel';
 
 let root: Root | null = null;
@@ -64,6 +65,7 @@ async function renderPanel(state: AppState, options: { solveBlocked?: string | n
         onStartStatementPick={() => undefined}
         onCancelStatementPick={() => undefined}
         onOpenWalkthrough={() => options.opened?.push('walkthrough')}
+        onOpenClassVariants={() => options.opened?.push('variants')}
         dispatch={() => undefined}
       />,
     );
@@ -74,6 +76,46 @@ async function renderPanel(state: AppState, options: { solveBlocked?: string | n
 const entry = (host: HTMLElement): HTMLButtonElement =>
   [...host.querySelectorAll<HTMLButtonElement>('.solve-row button')].find((button) => button.textContent === 'Разбор решения')!;
 const hint = (host: HTMLElement): string => host.querySelector('[data-testid="walkthrough-hint"]')?.textContent ?? '';
+const variantsEntry = (host: HTMLElement): HTMLButtonElement =>
+  [...host.querySelectorAll<HTMLButtonElement>('.solve-row button')].find((button) => button.textContent === 'Варианты задачи')!;
+
+describe('the entry into problem variants', () => {
+  const loaded = () => run(createInitialState(), { type: 'load-library-task', task: PRISM });
+
+  it('stays visible and cannot open the dialog until all task data are filled', async () => {
+    const opened: string[] = [];
+    // The statement and dimensions are valid; the missing task fields alone must block the press.
+    const state = { ...loaded(), slots: {} };
+    const button = variantsEntry(await renderPanel(state, { opened }));
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('Заполните все данные задачи, чтобы подобрать варианты.');
+    await act(async () => button.click());
+    expect(opened).toEqual([]);
+  });
+
+  it.each([
+    { reason: 'no-template', change: (state) => ({ ...state, scene: { ...state.scene, template: null } }) },
+    { reason: 'plain-statement', change: (state) => ({ ...state, statement: { mode: 'plain', text: 'Teacher-authored problem', edited: true } }) },
+    { reason: 'no-stated-lengths', change: (state) => ({ ...state, statement: { mode: 'scene', nodes: [], edited: true } }) },
+    { reason: 'scale-only', change: () => run(createInitialState(), { type: 'load-library-task', task: LIBRARY.find((task) => task.id === 'cube-diagonals-perpendicular')! }) },
+  ] satisfies { reason: ClassVariantsRefusal; change: (state: AppState) => AppState }[])('keeps the disabled button and explains $reason', async ({ reason, change }) => {
+    const opened: string[] = [];
+    const button = variantsEntry(await renderPanel(change(loaded()), { opened }));
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe(classVariantsRefusalText(reason));
+    await act(async () => button.click());
+    expect(opened).toEqual([]);
+  });
+
+  it('enables the button when the task data are complete and opens the dialog', async () => {
+    const opened: string[] = [];
+    const button = variantsEntry(await renderPanel(loaded(), { opened }));
+    expect(button.disabled).toBe(false);
+    expect(button.title).toBe('Подобрать варианты этой задачи с другими числовыми данными.');
+    await act(async () => button.click());
+    expect(opened).toEqual(['variants']);
+  });
+});
 
 describe('the entry into the walkthrough', () => {
   it('is the column\'s primary press and opens the walkthrough', async () => {

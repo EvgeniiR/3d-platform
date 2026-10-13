@@ -11,19 +11,21 @@ import { rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vLenSq, vMid, vScale, vSub } from '../math/vec3';
 import { definitionRefs, faceRefsForDisplay, resolveScene, sceneFromTemplate } from '../model/scene';
 import type { Scene } from '../model/types';
+import { resolveTemplateDimensions } from '../model/templates';
+import { regularTemplateDimensionSteps } from './templateDimensionSteps';
 import { namedPlane, type PlaneNaming } from './planeNames';
 import type { Cue, Pt, SolutionStep } from './types';
 
 /**
  * The templates whose definitions the geometric and volume arguments know: the general
- * bodies state fewer premises than these (no right angles, no equal edges) and are solved
- * by coordinates instead (D-091).
+ * bodies do not imply these regularity and perpendicularity premises; their general
+ * metric questions are solved by coordinates instead (D-091).
  */
 export const SCHOOL_PROOF_TEMPLATES = ['cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron'] as const;
 /**
- * The stage-4 bodies. They have no definition-given lengths to seed (an oblique edge is not a
- * number of the statement), so a proof on one is built only by `similarityBodySchool.ts`, which
- * states the few lengths its argument needs itself (`SchoolProof`'s `general` option).
+ * The general bodies deliberately seed no metric facts here. Their supported similarity
+ * arguments derive the required base area and height from the selected template givens
+ * in `similarityBodySchool.ts` (`SchoolProof`'s `general` option).
  */
 export const GENERAL_PROOF_TEMPLATES = ['parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron'] as const;
 
@@ -532,7 +534,9 @@ export class SchoolProof {
   }
   private seed(vertices: Pt[]): void {
     const template = this.source.template!;
-    const value = (key: string) => parseExact(template.params[key]);
+    const dimensions = resolveTemplateDimensions(template.id, template.params);
+    const value = (key: string) => dimensions[key];
+    const derived = regularTemplateDimensionSteps(template, vertices, dimensions);
     const side = value('a');
     const sideSq = square(side);
     const kind = template.id;
@@ -551,7 +555,7 @@ export class SchoolProof {
         const name = texSegment(vertices[i], vertices[j]);
         this.known(vertices[i], vertices[j], sq, boxDimension(changed.length),
           changed.length === 1 ? [`${name}=${radToTex(changed[0])}`] : [`${name}^{2}=${changed.map((x) => `\\left(${radToTex(x)}\\right)^2`).join('+')}=${radToTex(sq)}`, `${name}=${rootValue(sq).tex}`],
-          changed.length === 1 ? kind==='cube'?tr("Все рёбра куба равны заданному ребру."):tr("Длины трёх рёбер, выходящих из одной вершины, заданы в условии. Каждое из остальных рёбер равно параллельному ему заданному ребру.") : changed.length === 2 ? tr("Грань — прямоугольник. По теореме Пифагора квадрат диагонали равен сумме квадратов её сторон.") : tr("Сначала находим диагональ прямоугольного основания по теореме Пифагора. Боковое ребро перпендикулярно основанию, поэтому ещё одно применение этой теоремы даёт квадрат пространственной диагонали."));
+          changed.length === 1 ? derived.sides.length ? tr("Все рёбра каждого направления равны. Используем длины рёбер, найденные из заданных диагоналей.") : kind==='cube'?tr("Все рёбра куба равны заданному ребру."):tr("Длины трёх рёбер, выходящих из одной вершины, заданы в условии. Каждое из остальных рёбер равно параллельному ему заданному ребру.") : changed.length === 2 ? tr("Грань — прямоугольник. По теореме Пифагора квадрат диагонали равен сумме квадратов её сторон.") : tr("Сначала находим диагональ прямоугольного основания по теореме Пифагора. Боковое ребро перпендикулярно основанию, поэтому ещё одно применение этой теоремы даёт квадрат пространственной диагонали."), derived.sides);
       }
       return;
     }
@@ -623,7 +627,7 @@ export class SchoolProof {
     const centerNote = squareBase
       ? tr("Центр квадрата — середина его диагонали, поэтому он равноудалён от вершин. По теореме Пифагора диагональ квадрата равна a√2, а радиус описанной окружности — её половина: R=a√2/2, то есть R²=a²/2.")
       : tr("Центр правильного основания равноудалён от вершин. Центральный угол между соседними вершинами равен 360°/n; теорема косинусов даёт a²=2R²(1−cos(360°/n)).");
-    for (const p of base) this.known(center, p, radiusSq, { code: 'base-radius', title: tr("Радиус основания"), plural: tr("Радиусы основания") }, [...radiusFormula, `${texSegment(center,p)}=R=${radius.tex}`], centerNote);
+    for (const p of base) this.known(center, p, radiusSq, { code: 'base-radius', title: tr("Радиус основания"), plural: tr("Радиусы основания") }, [...radiusFormula, `${texSegment(center,p)}=R=${radius.tex}`], centerNote, derived.sides);
     // Every dependent step below reuses this same R² instead of re-deriving it: `known`
     // threads it in as a prerequisite, and `combineSteps` keeps it a single printed step
     // even though several facts depend on it.
@@ -631,7 +635,7 @@ export class SchoolProof {
     for (let i=0;i<n;i++) for(let j=i+1;j<n;j++) {
       const k=Math.min(j-i,n-(j-i));
       const chordSq=radMul(radMul(TWO_LOCAL,radiusSq),radSub(ONE,cosDeg(rat(BigInt(360*k/n)))));
-      if(k===1)this.known(base[i],base[j],sideSq,{code:'base-side',title:tr("Сторона основания"),plural:tr("Стороны основания")},[`${texSegment(base[i],base[j])}=${radToTex(side)}`],tr("Все стороны правильного основания равны заданной стороне."));
+      if(k===1)this.known(base[i],base[j],sideSq,{code:'base-side',title:tr("Сторона основания"),plural:tr("Стороны основания")},[`${texSegment(base[i],base[j])}=${radToTex(side)}`],derived.sides.length ? tr("Все стороны правильного основания равны найденной стороне.") : tr("Все стороны правильного основания равны заданной стороне."), derived.sides);
       else if(2*k===n)this.known(base[i],base[j],chordSq,baseDiagonal(k),[`${texSegment(base[i],base[j])}=2R=${rootValue(chordSq).tex}`],tr("Противоположные вершины правильного многоугольника — концы диаметра. Длина диаметра равна двум радиусам."),radiusSteps);
       else {
         const chordCos=cosDeg(rat(BigInt(360*k/n)));
@@ -643,8 +647,8 @@ export class SchoolProof {
     }
     if (kind === 'pyramid') {
       const apex=vertices[n];
-      this.known(center,apex,square(height),{code:'apex-height',title:tr("Высота пирамиды")},[`${texSegment(center,apex)}=${radToTex(height)}`],tr("Высота правильной пирамиды проходит через центр основания и перпендикулярна его плоскости."));
-      for (const p of base) this.known(p,apex,radAdd(radiusSq,square(height)),{code:'lateral-edge',title:tr("Боковое ребро"),plural:tr("Боковые рёбра")},[`${texSegment(p,apex)}^2=R^2+h^2=${radToTex(radiusSq)}+${radToTex(square(height))}=${radToTex(radAdd(radiusSq,square(height)))}`,`${texSegment(p,apex)}=${rootValue(radAdd(radiusSq,square(height))).tex}`],tr("Боковое ребро — гипотенуза прямоугольного треугольника, катеты которого равны высоте пирамиды и радиусу описанной окружности основания."),radiusSteps);
+      this.known(center,apex,square(height),{code:'apex-height',title:tr("Высота пирамиды")},[`${texSegment(center,apex)}=${radToTex(height)}`],tr("Высота правильной пирамиды проходит через центр основания и перпендикулярна его плоскости."), combineSteps(derived.sides, derived.height));
+      for (const p of base) this.known(p,apex,radAdd(radiusSq,square(height)),{code:'lateral-edge',title:tr("Боковое ребро"),plural:tr("Боковые рёбра")},[`${texSegment(p,apex)}^2=R^2+h^2=${radToTex(radiusSq)}+${radToTex(square(height))}=${radToTex(radAdd(radiusSq,square(height)))}`,`${texSegment(p,apex)}=${rootValue(radAdd(radiusSq,square(height))).tex}`],tr("Боковое ребро — гипотенуза прямоугольного треугольника, катеты которого равны высоте пирамиды и радиусу описанной окружности основания."),combineSteps(radiusSteps, derived.height));
     } else {
       const top=vertices.slice(n);
       for(let i=0;i<n;i++) for(let j=0;j<n;j++) {

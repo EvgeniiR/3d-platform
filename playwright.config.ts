@@ -1,19 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { existsSync } from 'node:fs';
-import { browsersAtOnce, glArgs, noteDrawing } from './playwright.drawing';
-
-/*
- * Which browser runs the suite.
- *
- * In CI the answer is Playwright's own Chromium — `undefined` executablePath — because
- * a browser that arrives with the runner image changes underneath the checks without
- * anyone deciding to change it, and the download the workflow already caches would then
- * never be used. On a developer machine that download is usually absent, and the system
- * Chrome standing next to the sandbox is what makes the suite runnable at all;
- * PLAYWRIGHT_CHROMIUM overrides both.
- */
-const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => existsSync(path));
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM || (process.env.CI ? undefined : systemChromium);
+import { browsersAtOnce, executablePath, glArgs, noteDrawing } from './playwright.drawing';
 
 /*
  * Where this run builds, serves and writes — so that two runs can share one working tree.

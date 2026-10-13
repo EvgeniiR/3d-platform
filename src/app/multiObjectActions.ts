@@ -965,25 +965,25 @@ const distanceToPlane = taskEntry({
  * starts from a point like the sections do, and is the one entry of the point's menu that builds
  * a body rather than a section.
  */
-const ENTRIES: readonly Entry[] = [
-  sectionByPoints,
-  sectionByPair,
-  sectionParallelLine,
-  sectionLineParallel,
-  sectionParallelPlane,
-  sectionPairSkew,
-  intersectLines,
-  intersectCircle,
-  parallelLine,
-  projectAlong,
-  segmentAlong,
-  footOnPlane,
-  footOnLine,
-  reflectInPoint,
-  reflectInPlane,
-  polyhedronOnPoints,
-  angleBetweenLines,
-  distanceToPlane,
+const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
+  [sectionByPoints, 'sections'],
+  [sectionByPair, 'sections'],
+  [sectionParallelLine, 'sections'],
+  [sectionLineParallel, 'sections'],
+  [sectionParallelPlane, 'sections'],
+  [sectionPairSkew, 'sections'],
+  [intersectLines, 'points'],
+  [intersectCircle, 'points'],
+  [parallelLine, 'lines'],
+  [projectAlong, 'points'],
+  [segmentAlong, 'lines'],
+  [footOnPlane, 'points'],
+  [footOnLine, 'points'],
+  [reflectInPoint, 'points'],
+  [reflectInPlane, 'points'],
+  [polyhedronOnPoints, 'bodies'],
+  [angleBetweenLines, 'find'],
+  [distanceToPlane, 'find'],
 ];
 
 /**
@@ -1023,9 +1023,9 @@ export function multiObjectActions(
     resolved: () => (resolved ??= resolveScene(context.state.scene)),
   };
   const actions: ObjectAction[] = [];
-  for (const entry of ENTRIES) {
+  for (const [entry, group] of ENTRIES) {
     const action = entry(operands, planner);
-    if (action) actions.push(action);
+    if (action) actions.push({ ...action, group });
   }
   return actions;
 }
@@ -1050,7 +1050,6 @@ export function collectingAction(
 }
 
 /** The heading both surfaces put above the group, so a teacher sees that it exists. */
-export const SEVERAL_OBJECTS_HEADING = tr("С другими объектами");
 
 /** Why a chosen set offers nothing: the combinations that do have an action. */
 export const NO_SEVERAL_ACTION_HINT =

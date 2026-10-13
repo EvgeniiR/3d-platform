@@ -51,8 +51,8 @@ export function resolveFigureBox(gathered: Box3Like | null): Box3Like {
 }
 
 /** The axis length is rounded to a quarter of a unit: otherwise the axes would be rebuilt every frame. */
-export function quantizeAxis(value: number): number {
-  return Math.max(Math.round(value * 4) / 4, 0.25);
+export function quantizeAxis(value: number, outward = false): number {
+  return Math.max((outward ? Math.ceil(value * 4) : Math.round(value * 4)) / 4, 0.25);
 }
 
 /**
@@ -68,7 +68,10 @@ export function axisReach(frame: AxisFrame, dir: readonly [number, number, numbe
   const centreLengthSq = frame.centre[0] ** 2 + frame.centre[1] ** 2 + frame.centre[2] ** 2;
   const perpendicular = Math.max(centreLengthSq - along * along, 0);
   const half = Math.sqrt(Math.max(limit * limit - perpendicular, 0));
-  return Math.max(along + half - labelGap, frame.unit * 0.3);
+  // The radius already reserves the label offset. The intersection is positive
+  // because the figure box includes the origin; a minimum fraction of the scene
+  // radius could push the letter outside the frame in a shifted figure.
+  return Math.max(along + half, 0);
 }
 
 /** Both halves of one axis: forward along the direction and backward against it. */
@@ -90,7 +93,20 @@ export function axisSpan(frame: AxisFrame, axis: 0 | 1 | 2): { forward: number; 
   // like a coordinate system.
   const inward = Math.max(-Math.min(frame.min[axis], 0) + gap, outward * 0.22);
   return {
-    forward: quantizeAxis(Math.min(outward, axisReach(frame, dir, labelGap))),
+    // Rounding inward can consume the small space available beyond an axial vertex.
+    // One outward quarter-unit is the existing fit tolerance for axis decoration.
+    forward: quantizeAxis(Math.min(outward, axisReach(frame, dir, labelGap)), true),
     backward: quantizeAxis(Math.min(inward, axisReach(frame, back, labelGap))),
   };
+}
+
+/** Keep the whole arrow cone beyond the figure, including a vertex's visible marker. */
+export function axisHeadHeight(frame: AxisFrame, axis: 0 | 1 | 2, forward: number, drawScale: number): number {
+  const wanted = frame.unit * 0.07 * drawScale;
+  const vertexRadius = Math.max(frame.unit * 0.017, 0.02) * drawScale;
+  const readingGap = frame.unit * 0.02;
+  const available = forward - Math.max(frame.max[axis], 0) - vertexRadius - readingGap;
+  // At the largest classroom scale a full-size head and its letter may not both fit.
+  // Shorten the decorative head rather than extend the frame or cover a vertex.
+  return Math.min(wanted, Math.max(available, 0));
 }

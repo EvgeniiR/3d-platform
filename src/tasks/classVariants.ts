@@ -112,8 +112,11 @@ import { radIsSimpleRational } from '../math/format';
 import { tryParseExact } from '../math/parse';
 import { radEq, radToNumber } from '../math/rad';
 import { mapBodyRefs } from '../model/bodies';
-import { rebuildFromTemplate, sceneFromTemplate } from '../model/scene';
-import { defaultParams, getTemplate, lowerFirstWord } from '../model/templates';
+import { computeFigure } from '../model/figure';
+import { rebuildFromTemplate, resolveScene, sceneFromTemplate } from '../model/scene';
+import { activeParams, getTemplate, parameterSentenceLabel } from '../model/templates';
+import { presentTemplate } from '../model/templatePresentation';
+import { templateNativeSlots } from '../model/templateNativeSlots';
 import type { PointDef, Scene, SceneBody } from '../model/types';
 import { answerShape, type AnswerShape } from '../solve/answerShape';
 import { answerFollowsScale } from '../solve/dimensions';
@@ -152,6 +155,8 @@ export type ClassVariantsRefusal =
   | 'no-length'
   /** The statement is plain text: its numbers are not tied to the figure. */
   | 'plain-statement'
+  /** A linked statement still names an unavailable object or withdrawn given. */
+  | 'statement-incomplete'
   /** Points or bodies are set by numbers that do not follow the template's lengths. */
   | 'literal-points'
   /** The statement states none of the figure's lengths. */
@@ -240,6 +245,9 @@ interface Group {
 
 interface Plan {
   templateId: string;
+  /** Current mathematical labels; presentation data only, never persisted. */
+  labels: Record<string, string>;
+  sentenceLabels: Record<string, string>;
   /** Every parameter of the template, as the document holds it. */
   base: Record<string, string>;
   /** The lengths that vary, one group each. */
@@ -279,33 +287,48 @@ function sameDefinition(a: PointDef, b: PointDef): boolean {
  */
 function followsTemplate(scene: Scene): boolean {
   const template = scene.template;
-  if (!template) return false;
+  const definition = template ? getTemplate(template.id) : undefined;
+  if (!template || !definition) return false;
   const fresh = sceneFromTemplate(template.id, template.params);
-  if (!fresh.ok) return false;
-  const anchors = fresh.scene.points;
-  if (scene.points.length < anchors.length) return false;
+  const slots = templateNativeSlots(definition, scene);
+  if (!fresh.ok || !slots?.complete) return false;
   const idOf = new Map<string, string>();
-  for (let index = 0; index < anchors.length; index += 1) {
-    const point = scene.points[index];
-    if (point.role !== anchors[index].role || !sameDefinition(point.def, anchors[index].def)) return false;
-    idOf.set(anchors[index].id, point.id);
+  const nativePointIds = new Set<string>();
+  for (const [index, anchor] of fresh.scene.points.entries()) {
+    const point = slots.points[index];
+    if (!point || point.role !== anchor.role || !sameDefinition(point.def, anchor.def)) return false;
+    idOf.set(anchor.id, point.id);
+    nativePointIds.add(point.id);
   }
-  if (scene.points.slice(anchors.length).some((point) => point.def.kind === 'coords')) return false;
-  const templateBodies = fresh.scene.bodies;
-  if (scene.bodies.length < templateBodies.length) return false;
+  if (scene.points.some((point) => !nativePointIds.has(point.id) && point.def.kind === 'coords')) return false;
+  const nativeBodyIds = new Set<string>();
   const essence = (body: SceneBody) => stableJson({ ...body, id: undefined, color: undefined, bold: undefined, hidden: undefined });
-  for (let index = 0; index < templateBodies.length; index += 1) {
-    if (essence(mapBodyRefs(templateBodies[index], (ref) => idOf.get(ref) ?? ref)) !== essence(scene.bodies[index])) return false;
+  for (const [index, body] of fresh.scene.bodies.entries()) {
+    const actual = slots.bodies[index];
+    if (!actual || essence(mapBodyRefs(body, (ref) => idOf.get(ref) ?? ref)) !== essence(actual)) return false;
+    nativeBodyIds.add(actual.id);
   }
-  return !scene.bodies.slice(templateBodies.length).some((body) => body.radius.kind === 'expr');
+  return !scene.bodies.some((body) => !nativeBodyIds.has(body.id) && body.radius.kind === 'expr');
 }
 
 type PlanOutcome = { ok: true; plan: Plan } | { ok: false; code: ClassVariantsRefusal };
 
+const statementFaceCache = new WeakMap<Scene, readonly (readonly string[])[]>();
+
+/** Only a face reference needs the hull to decide whether its named face still exists. */
+function statementFaces(task: ClassVariantsTask): readonly (readonly string[])[] | undefined {
+  if (task.statement.mode !== 'scene' || !task.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'face')) return undefined;
+  const cached = statementFaceCache.get(task.scene);
+  if (cached) return cached;
+  const faces = computeFigure(task.scene, resolveScene(task.scene)).faces.map((face) => face.ids);
+  statementFaceCache.set(task.scene, faces);
+  return faces;
+}
+
 /**
  * The lengths of the template that the statement states, and the profile of every length. A length the solver
- * is not told is not a number of the task: it is held as written. The statement is asked, not its nodes: a round
- * body states its radius through the body, not through the parameter.
+ * is not told is not a number of the task: it is held as written. Direct parameter references state the length;
+ * indirect givens ask the resolved statement, because a round body states its radius through its body reference.
  */
 function statedLengths(task: ClassVariantsTask, templateId: string, lengthKeys: readonly string[], base: Record<string, string>): { varied: { key: string; value: Frac }[]; profile: Plan['profile'] } {
   const before = statementText(task);
@@ -313,10 +336,19 @@ function statedLengths(task: ClassVariantsTask, templateId: string, lengthKeys: 
   const profile: Plan['profile'] = [];
   for (const key of lengthKeys) {
     const value = positiveRational(base[key]);
-    let stated = false;
-    if (value) {
-      const doubled = rebuildFromTemplate(task.scene, templateId, { ...base, [key]: fracText(frac(value.n * 2, value.d)) }, { keepWork: true });
-      stated = doubled.ok && statementText({ ...task, scene: doubled.rebuilt.scene }) !== before;
+    // A direct reference states the length even when doubling it would violate a triangle
+    // inequality. Indirect givens (a round body's own description) still ask the rendered
+    // statement, trying both directions rather than assuming the larger value builds.
+    let stated = value !== null && task.statement.mode === 'scene' && task.statement.nodes.some((node) =>
+      node.kind === 'reference' && node.reference.kind === 'parameter' && node.reference.key === key);
+    if (value && !stated) {
+      for (const changed of [frac(value.n * 2, value.d), frac(value.n, value.d * 2)]) {
+        const rebuilt = rebuildFromTemplate(task.scene, templateId, { ...base, [key]: fracText(changed) }, { keepWork: true });
+        if (rebuilt.ok && statementText({ ...task, scene: rebuilt.rebuilt.scene }) !== before) {
+          stated = true;
+          break;
+        }
+      }
     }
     if (value && stated) varied.push({ key, value });
     profile.push({ key, group: -1, original: value ? fracValue(value) : numberOf(base[key]) ?? 1 });
@@ -329,12 +361,14 @@ function planOf(task: ClassVariantsTask): PlanOutcome {
   const state = task.scene.template;
   const template = state ? getTemplate(state.id) : undefined;
   if (!state || !template) return { ok: false, code: 'no-template' };
-  const lengths = template.params.filter((param) => param.kind === 'expr');
+  const parameters = activeParams(template, state.params);
+  const lengths = parameters.filter((param) => param.kind === 'expr');
   if (lengths.length === 0) return { ok: false, code: 'no-length' };
   if (task.statement.mode === 'plain') return { ok: false, code: 'plain-statement' };
   if (!followsTemplate(task.scene)) return { ok: false, code: 'literal-points' };
+  if (statementParts(task, statementFaces(task)).some((part) => part.kind === 'reference' && part.broken)) return { ok: false, code: 'statement-incomplete' };
 
-  const base = { ...defaultParams(template), ...state.params };
+  const base = Object.fromEntries(parameters.map((param) => [param.key, state.params[param.key] ?? param.default]));
   const { varied, profile } = statedLengths(task, state.id, lengths.map((length) => length.key), base);
   if (varied.length === 0) return { ok: false, code: 'no-stated-lengths' };
 
@@ -343,7 +377,10 @@ function planOf(task: ClassVariantsTask): PlanOutcome {
   for (const entry of profile) entry.group = groups.findIndex((group) => group.keys.includes(entry.key));
 
   const manualNumbers = task.statement.nodes.some((node) => node.kind === 'text' && /[0-9]/.test(node.text));
-  return { ok: true, plan: { templateId: state.id, base, groups, profile, manualNumbers } };
+  const presented = presentTemplate(template, task.scene).params;
+  const labels = Object.fromEntries(presented.map(param => [param.key, param.label]));
+  const sentenceLabels = Object.fromEntries(presented.map(param => [param.key, parameterSentenceLabel(param)]));
+  return { ok: true, plan: { templateId: state.id, labels, sentenceLabels, base, groups, profile, manualNumbers } };
 }
 
 /** One scale for the whole figure: every length of the template moves together. */
@@ -401,7 +438,7 @@ export function classVariantsLengths(task: ClassVariantsTask): ClassVariantsLeng
   if (!planned.ok || !template) return [];
   return planned.plan.groups.flatMap((group) => group.keys).map((key) => ({
     key,
-    label: template.params.find((param) => param.key === key)?.label ?? key,
+    label: planned.plan.labels[key] ?? key,
     original: planned.plan.base[key],
   }));
 }
@@ -569,8 +606,7 @@ function withinProfile(plan: Plan, values: readonly Frac[]): boolean {
 
 /** The name of a length in the middle of a sentence: «высота», «AB». */
 function lengthName(plan: Plan, key: string): string {
-  const label = getTemplate(plan.templateId)?.params.find((param) => param.key === key)?.label ?? key;
-  return lowerFirstWord(label);
+  return plan.sentenceLabels[key] ?? key;
 }
 
 /** Why `withinProfile` says no, in the order of its checks: the first length or pair that breaks the original's profile. */
@@ -1325,14 +1361,23 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
   const template = state ? getTemplate(state.id) : undefined;
   const names = new Map(task.scene.points.map((point) => [point.id, point.name]));
   let fixed: [string, string][] = [];
-  let anchors = { points: 0, bodies: 0 };
+  let nativePointIds = new Set<string>();
+  let nativeBodyIds = new Set<string>();
   if (state && template) {
-    const base = { ...defaultParams(template), ...state.params };
-    const lengthKeys = template.params.filter((param) => param.kind === 'expr').map((param) => param.key);
+    const parameters = activeParams(template, state.params);
+    const base = Object.fromEntries(parameters.map((param) => [param.key, state.params[param.key] ?? param.default]));
+    const lengthKeys = parameters.filter((param) => param.kind === 'expr').map((param) => param.key);
     const varied = new Set(statedLengths(task, state.id, lengthKeys, base).varied.map((entry) => entry.key));
-    fixed = Object.entries(base).filter(([key]) => !varied.has(key)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    const fresh = sceneFromTemplate(state.id, state.params);
-    if (fresh.ok) anchors = { points: fresh.scene.points.length, bodies: fresh.scene.bodies.length };
+    // Default given modes describe the same question as documents written before mode selectors
+    // existed. Keep their stored variant bases valid, whether those defaults are explicit or omitted.
+    // Other choices and every nondefault mode still distinguish mathematically different givens.
+    const defaultModes = new Set(parameters
+      .filter((param) => param.kind === 'choice' && param.role === 'givens' && base[param.key] === param.default)
+      .map((param) => param.key));
+    fixed = Object.entries(base).filter(([key]) => !varied.has(key) && !defaultModes.has(key)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const slots = templateNativeSlots(template, task.scene);
+    nativePointIds = new Set(slots?.points.flatMap((point) => point ? [point.id] : []) ?? []);
+    nativeBodyIds = new Set(slots?.bodies.flatMap((body) => body ? [body.id] : []) ?? []);
   }
   const { scene } = task;
   const statement = storedStatement(task.statement);
@@ -1343,8 +1388,8 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
     route: task.solutionRoute ?? null,
     slots: byName(task.slots, names),
     // The template's own vertices are what its parameters make of them; the points added later are the work.
-    points: scene.points.slice(anchors.points).map((point) => byName({ name: point.name, role: point.role, def: point.def }, names)),
-    bodies: scene.bodies.slice(anchors.bodies).map((body) => byName(withoutLooks(mapBodyRefs(body, (ref) => names.get(ref) ?? ref)), names)),
+    points: scene.points.filter((point) => !nativePointIds.has(point.id)).map((point) => byName({ name: point.name, role: point.role, def: point.def }, names)),
+    bodies: scene.bodies.filter((body) => !nativeBodyIds.has(body.id)).map((body) => byName(withoutLooks(mapBodyRefs(body, (ref) => names.get(ref) ?? ref)), names)),
     polyhedra: scene.polyhedra.map((polyhedron) => byName(withoutLooks(polyhedron), names)),
     sections: scene.sections.map((section) => byName(withoutLooks(section), names)),
     circles: scene.circles.map((circle) => byName(withoutLooks(circle), names)),
@@ -1366,18 +1411,19 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
 
 /** The statement of the variant, resolved in the language in force. */
 export function variantStatementParts(variant: ClassVariant, validFaces?: readonly (readonly string[])[]): StatementPart[] {
-  return statementParts(variant.task, validFaces);
+  return statementParts(variant.task, validFaces ?? statementFaces(variant.task));
 }
 
 export function variantStatementText(variant: ClassVariant): string {
-  return statementText(variant.task);
+  return variantStatementParts(variant).map((part) => part.text).join('');
 }
 
 /** The lengths the variant changes, labelled as the template names them and written in the document's quantity: «AB = 3». */
 export function variantGivens(variant: ClassVariant): { label: string; text: string }[] {
   const template = getTemplate(variant.task.scene.template?.id ?? '');
+  const presented = template ? presentTemplate(template, variant.task.scene) : undefined;
   return Object.entries(variant.lengths).map(([key, value]) => ({
-    label: template?.params.find((param) => param.key === key)?.label ?? key,
+    label: presented?.params.find((param) => param.key === key)?.label ?? key,
     text: dimensionalPlain(value, 1, variant.task.scale),
   }));
 }
@@ -1404,6 +1450,8 @@ export function classVariantsRefusalText(code: ClassVariantsRefusal | 'aborted')
       return tr("У этой фигуры нет размеров, которые можно изменить.");
     case 'plain-statement':
       return tr("Условие набрано текстом: числа в нём не связаны с чертежом, и заменить их на другие нельзя.");
+    case 'statement-incomplete':
+      return tr('В условии есть недоступные объекты или размеры. Замените или удалите их в условии, прежде чем подбирать и печатать варианты.');
     case 'literal-points':
       return tr("На чертеже есть точки или тела, заданные числами, а не через размеры фигуры. При других размерах они остались бы на месте, и это была бы другая задача.");
     case 'no-stated-lengths':

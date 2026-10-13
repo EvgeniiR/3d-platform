@@ -398,17 +398,41 @@ export function ExportModal({
   onAll,
   onClose,
 }: {
-  onCurrent: () => void;
-  onAll: () => void;
+  onCurrent: () => void | Promise<void>;
+  onAll: () => void | Promise<void>;
   onClose: () => void;
 }): ReactNode {
-  const choose = (action: () => void) => { action(); onClose(); };
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const choose = async (action: () => void | Promise<void>): Promise<void> => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      if (mounted.current) onClose();
+    } catch {
+      if (mounted.current) setError(tr('Не удалось подготовить файл. Повторите экспорт или сохраните текущую задачу отдельно.'));
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
   return (
-    <Modal title={tr("Экспорт файлом")} onClose={onClose}>
-      <div className="export-actions">
-        <Button onClick={() => choose(onCurrent)}>{tr("Текущая задача")}</Button>
-        <Button onClick={() => choose(onAll)}>{tr("Все пользовательские задачи")}</Button>
+    <Modal title={tr("Экспорт файлом")} onClose={onClose} dismissible={!busy}>
+      <div className="export-actions" aria-busy={busy}>
+        <Button disabled={busy} onClick={() => void choose(onCurrent)}>{tr("Текущая задача")}</Button>
+        <Button disabled={busy} onClick={() => void choose(onAll)}>{tr("Все пользовательские задачи")}</Button>
       </div>
+      {busy ? <p role="status">{tr('Готовим файл…')}</p> : null}
+      {error ? <p role="alert" className="field-error">{error}</p> : null}
       <p className="hint">{tr("Чтобы отдать задачу ссылкой, есть отдельное действие «Поделиться».")}</p>
     </Modal>
   );

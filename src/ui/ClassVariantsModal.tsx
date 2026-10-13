@@ -35,7 +35,7 @@ import { tr } from '../i18n/messages';
  * `window.print()`; the browser's own dialog offers «Save as PDF».
  */
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CLASS_VARIANTS_LIMITS, VARIANTS_COUNT, type ClassVariantsSet } from '../app/document';
 import { hasLabel, scaleLabelPlain } from '../math/dimension';
@@ -145,7 +145,13 @@ function WarningLine({ parts }: { parts: readonly WarningPart[] }): ReactNode {
  * A change of the document object that leaves all of this alone (a title saved, a revision acknowledged) is none.
  */
 function taskKey(task: ClassVariantsTask): string {
-  return `${classVariantsBasis(task)}|${JSON.stringify([task.scene.template?.params ?? null, task.scale])}`;
+  // Names outside the task fields still appear in the figure token and on the printed drawing.
+  // They change presentation, not the stored mathematical basis or the generator's sequence.
+  return `${classVariantsBasis(task)}|${JSON.stringify([
+    task.scene.template?.params ?? null,
+    task.scale,
+    task.scene.points.map((point) => point.name),
+  ])}`;
 }
 
 export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onClose }: {
@@ -163,6 +169,19 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
   const [local, setLocal] = useState<ClassVariantsSettings>(DEFAULT_CLASS_VARIANTS_SETTINGS);
   const settings = stored ? settingsOf(stored) : local;
   const [countText, setCountText] = useState(String(settings.count));
+  const countTextNow = useRef(countText);
+  countTextNow.current = countText;
+  const settingsNow = useRef(settings);
+  settingsNow.current = settings;
+  const countRevision = useRef(0);
+  const [countRequest, setCountRequest] = useState<{ value: number; revision: number } | null>(null);
+  const attemptedCountRevision = useRef<number | null>(null);
+  const countErrorId = useId();
+  const countPrintReasonId = useId();
+  const storedNow = useRef(stored);
+  storedNow.current = stored;
+  const expectedStored = useRef<ClassVariantsSet | null | undefined>(undefined);
+  const previousStored = useRef(stored);
   const [search, setSearch] = useState<Search>({ phase: 'running', accepted: 0, target: settings.count });
   const [again, setAgain] = useState<{ accepted: number; target: number } | null>(null);
   const [busy, setBusy] = useState<'replace' | 'fill' | 'add' | null>(null);
@@ -192,24 +211,58 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     return eligibility.ok && eligibility.manualNumbers;
   }, [task]);
 
+  const store = (set: ClassVariantsSet | null, options?: { settings?: true }, source = { revision: countRevision.current, count: settingsNow.current.count }) => {
+    const targetCount = set?.count ?? local.count;
+    if (targetCount !== settingsNow.current.count && source.revision === countRevision.current
+      && parseCount(countTextNow.current) === source.count) {
+      resetCountRequest(targetCount);
+    }
+    expectedStored.current = set;
+    onStore(set, options);
+  };
   const applySettings = (patch: Partial<ClassVariantsSettings>) => {
-    if (stored) onStore(withSettings(stored, patch), { settings: true });
+    if (stored) store(withSettings(stored, patch), { settings: true });
     else setLocal((current) => ({ ...current, ...patch }));
   };
+  const changeCount = (text: string) => {
+    countTextNow.current = text;
+    countRevision.current += 1;
+    setCountText(text);
+    setCountRequest(null);
+  };
+  const resetCountRequest = (value: number) => {
+    changeCount(String(value));
+    attemptedCountRevision.current = null;
+  };
 
-  // The number-of-variants field: typing settles after a moment; an undo that changes the stored number writes it back.
-  // What the number does is decided when the timer fires, with the set that is current then (`applyCount`, below).
+  // Debounce the teacher's request, independently of the count committed by earlier work.
   const applyCount = useRef<(count: number) => void>(() => undefined);
-  const countError = parseCount(countText) === null;
+  const parsedCount = parseCount(countText);
+  const countError = parsedCount === null;
   useEffect(() => {
     const parsed = parseCount(countText);
-    if (parsed === null || parsed === settings.count) return undefined;
-    const timer = setTimeout(() => applyCount.current(parsed), RESTART_DELAY_MS);
+    if (parsed === null) return undefined;
+    const revision = countRevision.current;
+    const timer = setTimeout(() => {
+      if (countRevision.current === revision) setCountRequest({ value: parsed, revision });
+    }, RESTART_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [countText, settings.count]);
+  }, [countText]);
+
+  // Own commits may finish an older request. Undo or an external set replacement cancels
+  // pending intent and work, even if it restores the same numeric count.
   useEffect(() => {
-    setCountText((current) => (parseCount(current) === settings.count ? current : String(settings.count)));
-  }, [settings.count]);
+    if (previousStored.current === stored) return;
+    previousStored.current = stored;
+    if (expectedStored.current === stored) {
+      expectedStored.current = undefined;
+      return;
+    }
+    operation.current?.abort();
+    setBusy(null);
+    setAgain(null);
+    resetCountRequest(settings.count);
+  }, [stored]);
 
   // The search runs while nothing is stored. Having searched for this task and this count, it does not run again.
   const count = local.count;
@@ -290,13 +343,33 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
   }, [stored, status, search, task, count]);
   const sheetEntries = useMemo<SheetEntry[]>(() => (entries ?? []).map(({ variant }) => ({ variant, ...resolve(variant) })), [entries]);
 
+  // A request is consumed only once it can start. A refusal keeps its revision attempted,
+  // so rendering again cannot start an endless retry; editing the number creates a new one.
+  useEffect(() => {
+    if (!countRequest || countRequest.revision !== countRevision.current
+      || countRequest.value === settings.count || busy || again || (stored && !entries)
+      || attemptedCountRevision.current === countRequest.revision) return;
+    attemptedCountRevision.current = countRequest.revision;
+    applyCount.current(countRequest.value);
+  }, [countRequest, settings.count, busy, again, stored, entries]);
+
   /** The set as it stands, to be edited: the stored one, or the one the search found. `null` while there is nothing to edit. */
   const current = (): ClassVariantsSet | null => stored ?? (entries ? newSet(task, local, entries) : null);
 
   /** Writes an edit to the document, and remembers what it replaced for «Undo the last change». */
-  const commit = (next: ClassVariantsSet) => {
-    setLastEdit({ previous: stored, result: next });
-    onStore(next);
+  const commit = (next: ClassVariantsSet, source?: { revision: number; count: number }) => {
+    const current = storedNow.current;
+    const { count: _count, ...printSettings } = settingsNow.current;
+    next = withSettings(next, printSettings);
+    setLastEdit({ previous: current, result: next });
+    store(next, undefined, source);
+  };
+
+  const sameOperationSource = (source: ClassVariantsSet | null): boolean => {
+    const current = storedNow.current;
+    return current === source || (current !== null && source !== null
+      && current.basis === source.basis && current.count === source.count
+      && current.variants === source.variants && current.excluded === source.excluded);
   };
 
   const begin = (): AbortController => {
@@ -309,12 +382,14 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
   const replaceVariant = (index: number) => {
     const set = current();
     if (!set || busy || !entries) return;
+    const countSource = { revision: countRevision.current, count: settingsNow.current.count };
     const controller = begin();
     setBusy('replace');
     setNotice(null);
     void nextClassVariants(task, { count: 1, setSize: set.count, exclude: excludedParams(set), signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       setBusy(null);
+      if (!sameOperationSource(stored)) return;
       if (!result.ok) {
         setNotice({ tone: 'warning', lines: [classVariantsRefusalText(result.code)] });
         return;
@@ -325,7 +400,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
         return;
       }
       cache.checked.set(paramsKey(found.params), found);
-      commit(withReplacedVariant(set, index, storedVariant(found, 'generated')));
+      commit(withReplacedVariant(set, index, storedVariant(found, 'generated')), countSource);
     });
   };
 
@@ -342,6 +417,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
    * found and appended (as many as exist), and the number is set either way.
    */
   applyCount.current = (wanted: number) => {
+    if (busy || again) return;
     const set = stored;
     if (!set) {
       setLocal((current) => ({ ...current, count: wanted }));
@@ -353,25 +429,28 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
       commit(withCount(set, wanted));
       return;
     }
+    const countSource = { revision: countRevision.current, count: settingsNow.current.count };
     const controller = begin();
     setBusy('fill');
     setNotice(null);
     void nextClassVariants(task, { count: wanted - set.variants.length, setSize: wanted, exclude: excludedParams(set), signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       setBusy(null);
+      if (!sameOperationSource(stored)) return;
       if (!result.ok) {
         setNotice({ tone: 'warning', lines: [classVariantsRefusalText(result.code)] });
         return;
       }
       for (const variant of result.variants) cache.checked.set(paramsKey(variant.params), variant);
       const next = withCount(set, wanted, result.variants.map((variant) => storedVariant(variant, 'generated')));
-      commit(next);
+      commit(next, countSource);
       if (result.exhausted) setNotice({ tone: 'info', lines: [tr("Подходящих вариантов больше нет: в наборе {{0}}.", [next.variants.length])] });
     });
   };
 
   const searchAgain = () => {
     if (busy || again) return;
+    const countSource = { revision: countRevision.current, count: settingsNow.current.count };
     const controller = begin();
     const target = settings.count;
     setAgain({ accepted: 0, target });
@@ -383,13 +462,14 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     }).then((result) => {
       if (controller.signal.aborted) return;
       setAgain(null);
+      if (!sameOperationSource(stored)) return;
       const found = result.ok ? result.variants : result.code === 'too-few' ? result.variants ?? [] : null;
       if (!found) {
         setNotice({ tone: 'warning', lines: [classVariantsRefusalText(result.ok ? 'too-few' : result.code)] });
         return;
       }
       for (const variant of found) cache.checked.set(paramsKey(variant.params), variant);
-      commit(newSet(task, settings, found.map((variant) => ({ variant, source: 'generated' as const }))));
+      commit(newSet(task, settings, found.map((variant) => ({ variant, source: 'generated' as const }))), countSource);
     });
   };
 
@@ -417,17 +497,28 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
 
   const undoLast = () => {
     if (!lastEdit || stored !== lastEdit.result) return;
-    onStore(lastEdit.previous);
+    operation.current?.abort();
+    setBusy(null);
+    setAgain(null);
+    resetCountRequest(lastEdit.previous?.count ?? local.count);
+    store(lastEdit.previous);
     setLastEdit(null);
     setNotice(null);
   };
 
-  const printable = entries !== null && entries.length >= MIN_VARIANTS && busy === null && again === null;
+  const countSettled = parsedCount !== null && parsedCount === settings.count;
+  const countPrintReason = countError ? tr('Исправьте число вариантов перед печатью.')
+    : !countSettled ? attemptedCountRevision.current === countRevision.current && !busy && !again
+      ? tr('Запрошенное число вариантов не применено. Измените число или верните {{0}}, чтобы напечатать текущий набор.', [settings.count])
+      : tr('Дождитесь применения запрошенного числа вариантов перед печатью.')
+      : null;
+  const printable = countSettled && entries !== null && entries.length >= MIN_VARIANTS && busy === null && again === null;
   const printNow = () => {
+    if (!printable) return;
     // The first print stores the set it prints, so that the answer key can be printed again later.
     if (!stored) {
       const set = current();
-      if (set) onStore(set);
+      if (set) store(set);
     }
     window.print();
   };
@@ -500,16 +591,19 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
     <Modal title={tr("Варианты задачи")} onClose={onClose} wide className="class-variants">
       <div className="class-variants__options">
         <div className="class-variants__count">
-          <Field label={tr("Вариантов")} error={countError ? tr("Число от {{0}} до {{1}}", [VARIANTS_COUNT.min, VARIANTS_COUNT.max]) : null}>
+          <Field label={tr("Вариантов")} error={countError ? tr("Число от {{0}} до {{1}}", [VARIANTS_COUNT.min, VARIANTS_COUNT.max]) : null} errorId={countErrorId}>
             <input
               type="number"
               inputMode="numeric"
+              aria-label={tr("Вариантов")}
               className={`text-input${countError ? ' is-invalid' : ''}`}
               min={VARIANTS_COUNT.min}
               max={VARIANTS_COUNT.max}
               step={1}
               value={countText}
-              onChange={(event) => setCountText(event.target.value)}
+              aria-invalid={countError || undefined}
+              aria-describedby={[countErrorId, ...(countPrintReason ? [countPrintReasonId] : [])].join(' ')}
+              onChange={(event) => changeCount(event.target.value)}
             />
           </Field>
         </div>
@@ -667,6 +761,7 @@ export function ClassVariantsModal({ task: liveTask, title, stored, onStore, onC
       ) : null}
 
       <div className="modal__footer class-variants__footer">
+        {countPrintReason ? <p id={countPrintReasonId} role="status" className="class-variants__sum">{countPrintReason}</p> : null}
         {printable && settings.print !== 'answers'
           ? <p className="class-variants__sum">{tr("На печать: карточек — {{0}}, листов A4 — {{1}}.", [plan.length, pages])}</p>
           : null}

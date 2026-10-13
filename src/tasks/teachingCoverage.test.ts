@@ -15,6 +15,27 @@ describe('the teaching corpus covers supported questions and figures', () => {
     expect(TEMPLATES.filter(template => !figures.has(template.id)).map(template => template.id)).toEqual([]);
   });
 
+  it('offers school and coordinate derivations for the authored trapezoid-prism volume', () => {
+    const task = LIBRARY.find(task => task.id === 'school-trapezoid-prism-volume')!;
+    expect(task.template.params).toEqual({ baseGiven: 'leg', a: '8', b: '2', l: '5', h: '6' });
+    expect(task.methods).toEqual(['synthetic', 'coordinate']);
+    expect(task.expected).toBe('V = 120');
+    // The independent 3-4-5 triangle gives base area 20 and volume 120.
+    // A common exact scale multiplies volume by its cube.
+    for (const scale of ['1', '2', '1/2', '1+√2']) {
+      const params = Object.fromEntries(Object.entries(task.template.params).map(([key, value]) =>
+        [key, key === 'baseGiven' ? value : `(${value})*(${scale})`]));
+      const { input } = libraryInput({ ...task, template: { ...task.template, params } });
+      for (const method of task.methods!) {
+        const result = solve(task.kind, { ...input, method });
+        expect(result.ok, `${method}/${scale}`).toBe(true);
+        if (!result.ok) continue;
+        expect(result.solution.answerTex).toBe(`V = ${lengthAnswer(exactValue(parseExact(`120*(${scale})^3`)))}`);
+        expect(result.solution.warnings).toEqual([]);
+      }
+    }
+  });
+
   it('includes measurement and section examples for every round solid', () => {
     for (const figure of ['cylinder', 'cone', 'sphere']) {
       const kinds = new Set(LIBRARY.filter(task => task.template.id === figure).map(task => task.kind));

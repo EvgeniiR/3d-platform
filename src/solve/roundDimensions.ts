@@ -1,10 +1,10 @@
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, rootValue } from '../math/format';
 import { parseExact } from '../math/parse';
-import { radIsZero, radSub } from '../math/rad';
+import { radIsZero, radMul, radSub } from '../math/rad';
 import { vEq, vLenSq, vSub } from '../math/vec3';
 import type { BodyGeometry } from '../model/bodies';
-import { givenRoundBodyHeight, roundBodyGivens } from '../model/roundBodyGivens';
+import { givenRoundBodyHeight, roundBodyGivens, roundTemplateGivens } from '../model/roundBodyGivens';
 import type { Scene, SceneBody } from '../model/types';
 import { coordsTex, factorTex } from './helpers';
 import type { Cue, Pt, SolutionStep } from './types';
@@ -15,6 +15,7 @@ export interface RoundDimensionEvidence {
   heightGiven: boolean;
   radiusDerived: boolean;
   heightDerived: boolean;
+  slantGiven?: boolean;
   notes: string[];
   warnings: string[];
   error?: string;
@@ -27,8 +28,10 @@ export interface RoundDimensionNeeds {
 
 /** Authored coordinates justify only the dimensions consumed by the selected formula. */
 export function roundDimensionEvidence(scene: Scene, body: SceneBody, geometry: BodyGeometry, needs: RoundDimensionNeeds = {}): RoundDimensionEvidence {
-  const radiusNeeded = needs.radius !== false;
   const heightNeeded = needs.height !== false && body.kind !== 'sphere';
+  const verified = roundTemplateGivens(scene, body);
+  const radiusNeeded = needs.radius !== false || (heightNeeded && verified?.heightMatches
+    && (verified.params.heightMode ?? 'height') !== 'height');
   const requiredPoints = new Set<string>();
   if (radiusNeeded && body.radius.kind === 'to-point') {
     requiredPoints.add(body.radius.from);
@@ -77,6 +80,13 @@ export function roundDimensionEvidence(scene: Scene, body: SceneBody, geometry: 
         result.steps.push(distance('r', from, to, tr("Радиус задан длиной указанного отрезка.")));
       }
     }
+  } else if (radiusNeeded && verified?.radiusMatches && verified.params.radiusMode === 'diameter') {
+    result.radiusDerived = true;
+    result.steps.push({
+      id: 'solid-r-diameter', title: tr('Радиус по диаметру'),
+      lines: [`D=${radToTex(parseExact(verified.params.diameter))}`, `r=\\dfrac{D}{2}=${radToTex(verified.dimensions.r)}`],
+      note: tr('Радиус равен половине заданного диаметра.'), cues: [{ kind: 'body', id: body.id, color: 'aux' }],
+    });
   } else if (radiusNeeded && body.radius.kind === 'expr') {
     result.radiusGiven = true;
     result.notes.push(tr("Радиус задан в условии."));
@@ -86,7 +96,28 @@ export function roundDimensionEvidence(scene: Scene, body: SceneBody, geometry: 
       result.heightGiven = true;
       result.notes.push(tr("Высота задана в условии."));
     }
-    else {
+    else if (verified?.heightMatches) {
+      result.heightDerived = true;
+      const { params, dimensions } = verified;
+      const h = radToTex(dimensions.h), r = radToTex(dimensions.r);
+      const heightSq = radToTex(radMul(dimensions.h, dimensions.h));
+      const lines = [`r=${r}`];
+      let note: string;
+      if (params.heightMode === 'slant') {
+        result.slantGiven = true;
+        lines.push(`l=${radToTex(parseExact(params.slantHeight))}`, `h^2=l^2-r^2=${heightSq}`, `h=${h}`);
+        note = tr('Образующая конуса задана. Она является гипотенузой прямоугольного треугольника с катетами r и h; высоту находим по теореме Пифагора.');
+      } else if (params.heightMode === 'inclination') {
+        lines.push(`\\alpha=${params.slantInclination}^\\circ,\\quad\\tan\\alpha=\\dfrac{h}{r}`, `h=r\\tan\\alpha=${h}`);
+        note = tr('Проекция образующей конуса на основание — радиус. В прямоугольном треугольнике тангенс заданного угла наклона равен h/r; отсюда находим высоту.');
+      } else {
+        lines.push(`d=${radToTex(parseExact(params.axialDiagonal))}`, `d^2=(2r)^2+h^2`, `h^2=d^2-4r^2=${heightSq}`, `h=${h}`);
+        note = tr('Осевое сечение цилиндра — прямоугольник со сторонами 2r и h. Его диагональ задана; высоту находим по теореме Пифагора.');
+      }
+      result.steps.push({ id: 'solid-h-template', title: tr('Высота по заданным размерам'), lines, note,
+        cues: [{ kind: 'body', id: body.id, color: 'aux' }, { kind: 'segment', from: geometry.base,
+          to: geometry.kind === 'cylinder' ? geometry.top : geometry.apex, color: 'result', label: 'h' }] });
+    } else {
       const from = points.get(body.base), to = points.get(body.kind === 'cylinder' ? body.top : body.apex);
       const far = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
       if (from && to) {

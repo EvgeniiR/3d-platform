@@ -20,6 +20,7 @@ const latitude = (name: string, longitude: string, latitude: string): LibraryExt
 });
 
 function teachingFocus(task: LibraryTask): string {
+  if (task.template.id === 'trapezoid-prism') return tr('Найдите высоту равнобедренной трапеции по теореме Пифагора, затем площадь основания и объём прямой призмы.', [], 'ru');
   if (task.template.id === 'octahedron') return tr('Разложите октаэдр на две равные квадратные пирамиды и найдите их высоты.', [], 'ru');
   if (task.kind === 'section') {
     if (task.template.id === 'sphere') return tr('Определите расстояние от центра шара до плоскости и найдите радиус сечения по теореме Пифагора.', [], 'ru');
@@ -33,6 +34,13 @@ function teachingFocus(task: LibraryTask): string {
 }
 
 const EXERCISES: LibraryTask[] = [
+  {
+    id: 'school-trapezoid-prism-volume', title: tr('Призма с трапецией в основании: объём по боковой стороне', [], 'ru'),
+    statement: tr('В прямой призме {figure} основание — равнобедренная трапеция {face:A,B,C,D}, в которой {line:A,B} ∥ {line:C,D}, {line:A,B} = {param:a}, {line:C,D} = {param:b}, {line:A,D} = {line:B,C} = {param:l}. Высота призмы равна {param:h}. Найдите объём призмы.', [], 'ru'),
+    template: { id: 'trapezoid-prism', params: { baseGiven: 'leg', a: '8', b: '2', l: '5', h: '6' } },
+    kind: 'solid-volume', slots: {}, methods: ['synthetic', 'coordinate'], expected: expected('V', '120'), topic: 'volumes',
+    oracleReason: 'The leg projects onto (8-2)/2=3; the trapezoid height is sqrt(5²-3²)=4. Its area is (8+2)·4/2=20, and the right prism volume is 20·6=120.',
+  },
   {
     id: 'school-prism8-volume', title: tr('Восьмиугольная призма: объём', [], 'ru'),
     statement: tr('В правильной восьмиугольной призме {figure} сторона основания равна {param:a}, боковое ребро — {param:h}. Найдите объём призмы.', [], 'ru'),

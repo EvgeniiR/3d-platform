@@ -2,14 +2,17 @@ import { tr } from '../i18n/messages';
 /** Scene: points, segments, faces. Also computes the coordinates of derived points. */
 
 import { displayName, radToPlain } from '../math/format';
-import { cosDeg, ExprError, parseExact, tryParseExact } from '../math/parse';
-import { radDiv, radFromRat, radMul, radSub } from '../math/rad';
+import { cosDeg, parseExact, tryParseExact } from '../math/parse';
+import { radDiv, radEq, radFromRat, radMul, radSub } from '../math/rad';
 import { bigGcd, rat, ratAdd, ratEq, ratIsZero, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
 import { type V3, vAdd, vCentroid, vCross, vDivide, vDot, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, shiftPlane, type Plane } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
-import { type BuildContext, getTemplate } from './templates';
+import { getTemplate, storedTemplateParams, templateBuildContext } from './templates';
+import type { NativeName } from './templateParams';
+import { templateNativeName } from './templatePresentation';
+import { templateNativeSlots } from './templateNativeSlots';
 import { type BodyGeometry, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
 import { circleGeometry } from './circles';
 import { intersectLineCircle } from './circleIntersection';
@@ -35,9 +38,8 @@ import type { BodyRadius, EdgeStyleOverride, NewBody, PointDef, ResolvedPoint, R
  * everything that refers to the point would have to be rewritten. So the id is the "name at
  * birth", not the current name, and the two must not be assumed to coincide.
  *
- * A freed id may be issued again: delete M, create a new M — the id is the same. References
- * to the deleted point have by then either been removed with it or already marked broken,
- * and landing on the new point of the same name is what the person expects.
+ * A freed id may be issued again, except for a native slot reserved by the current template.
+ * Reusing a deleted native id would silently turn a later construction into a template vertex.
  */
 const ID_ALLOWED = /[^\p{L}\p{N}_.-]/gu;
 
@@ -347,6 +349,9 @@ export function withBody(scene: Scene, body: NewBody): Scene {
   const definition = bodyDefinitionKey(body);
   if (scene.bodies.some((item) => bodyDefinitionKey(item) === definition)) return scene;
   const used = new Set(scene.bodies.map((item) => item.id));
+  const template = scene.template ? getTemplate(scene.template.id) : undefined;
+  const native = template ? templateNativeSlots(template, scene) : null;
+  native?.built.bodies?.forEach((_body, index) => used.add(`body-${index + 1}`));
   let index = scene.bodies.length + 1;
   let id = `body-${index}`;
   while (used.has(id)) {
@@ -567,22 +572,12 @@ export function canonicalFaceKey(ids: readonly string[]): string {
 export function sceneFromTemplate(
   templateId: string,
   params: Record<string, string>,
+  name?: NativeName,
 ): { ok: true; scene: Scene } | { ok: false; error: string } {
   const template = getTemplate(templateId);
   if (!template) return { ok: false, error: tr("Неизвестный шаблон «{{0}}»", [templateId]) };
 
-  const context: BuildContext = {
-    value: (key) => {
-      const raw = params[key] ?? '';
-      const label = template.params.find((p) => p.key === key)?.label ?? key;
-      try {
-        return parseExact(raw);
-      } catch (error) {
-        throw new ExprError(`${label}: ${error instanceof Error ? error.message : tr("ошибка")}`);
-      }
-    },
-    choice: (key) => params[key] ?? (template.params.find((p) => p.key === key)?.default ?? ''),
-  };
+  const context = templateBuildContext(template, params, name);
 
   let built;
   try {
@@ -619,15 +614,15 @@ export function sceneFromTemplate(
   return {
     ok: true,
     // The title stays empty: the label «Куб» is assembled by `sceneDisplayTitle` at display time.
-    scene: { title: '', template: { id: templateId, params: { ...params } }, points, segments: [], circles: [], polyhedra: [], sections: [], bodies, edgeStyles: [], faceStyles: [], sketch: emptySketch() },
+    scene: { title: '', template: { id: templateId, params: storedTemplateParams(template, params) }, points, segments: [], circles: [], polyhedra: [], sections: [], bodies, edgeStyles: [], faceStyles: [], sketch: emptySketch() },
   };
 }
 
 const followsTemplate = new WeakMap<Scene, boolean>();
 
 /**
- * Whether the figure on the drawing is still the one its template describes: every vertex of
- * the template stands where the template puts it, at the sizes it was built with.
+ * Whether the figure on the drawing is still the one its template describes: every vertex and
+ * native round body has exactly the geometry the template gives it.
  *
  * A scene without a template makes no claim and follows nothing. Once a teacher moves a vertex
  * the figure is no longer «a cube with edge 4», and a sentence that says so is false — the
@@ -639,15 +634,34 @@ export function figureFollowsTemplate(scene: Scene): boolean {
   if (cached !== undefined) return cached;
   const result = ((): boolean => {
     if (!scene.template) return true;
+    const template = getTemplate(scene.template.id);
+    const slots = template ? templateNativeSlots(template, scene) : null;
+    if (!slots?.complete) return false;
+    const nativeIds = new Set(slots.points.map(point => point!.id));
+    if (scene.points.some(point => point.role === 'vertex' && !nativeIds.has(point.id))) return false;
     const built = sceneFromTemplate(scene.template.id, scene.template.params);
     if (!built.ok) return false;
     const wanted = resolveScene(built.scene);
     const actual = resolveScene(scene);
-    return built.scene.points.every((point, index) => {
-      const here = scene.points[index];
+    if (!built.scene.points.every((point, index) => {
+      const here = slots.points[index];
       const target = wanted.byId.get(point.id)?.position;
       const position = here ? actual.byId.get(here.id)?.position : undefined;
       return target && position ? vEq(position, target) : false;
+    })) return false;
+    // Round templates also own a radius: unchanged axis points alone cannot certify it.
+    // Additional constructed bodies do not change the template figure's provenance.
+    return built.scene.bodies.every((body) => {
+      const here = scene.bodies.find((candidate) => candidate.id === body.id);
+      if (!here || here.kind !== body.kind) return false;
+      const target = resolveBodyGeometry(body, (id) => wanted.byId.get(id)?.position ?? '');
+      const geometry = resolveBodyGeometry(here, (id) => actual.byId.get(id)?.position ?? '');
+      if (typeof target === 'string' || typeof geometry === 'string'
+        || !radEq(target.radiusSq, geometry.radiusSq)) return false;
+      if (target.kind === 'sphere') return geometry.kind === 'sphere' && vEq(target.center, geometry.center);
+      if (target.kind === 'cylinder') return geometry.kind === 'cylinder'
+        && vEq(target.base, geometry.base) && vEq(target.top, geometry.top);
+      return geometry.kind === 'cone' && vEq(target.base, geometry.base) && vEq(target.apex, geometry.apex);
     });
   })();
   followsTemplate.set(scene, result);
@@ -685,8 +699,8 @@ export interface Rebuilt {
  * the new coordinates. Previously the rebuild handed the vertices new identifiers, and with
  * the link all the work over the figure was lost.
  *
- * Vertices are matched by order, and only if the template is the same and the number of
- * vertices agrees. Another template or another number of base sides is another figure,
+ * Native points are matched by identity, and only if every slot of the same template
+ * survives. Another template or another number of base sides is another figure,
  * and the work starts from a clean sheet.
  */
 export function rebuildFromTemplate(
@@ -695,27 +709,29 @@ export function rebuildFromTemplate(
   params: Record<string, string>,
   options: { keepWork: boolean },
 ): { ok: true; rebuilt: Rebuilt } | { ok: false; error: string } {
-  const built = sceneFromTemplate(templateId, params);
+  const template = getTemplate(templateId);
+  const built = sceneFromTemplate(templateId, params, template && options.keepWork ? templateNativeName(template, scene) : undefined);
   if (!built.ok) return built;
 
-  const previousTemplate = scene.template
-    ? sceneFromTemplate(scene.template.id, scene.template.params)
-    : null;
-  const previousTemplatePoints = previousTemplate?.ok ? previousTemplate.scene.points.length : 0;
-  const previousTemplateBodies = previousTemplate?.ok ? previousTemplate.scene.bodies.length : 0;
-  const oldAnchors = scene.points.slice(0, previousTemplatePoints);
-  const oldExtras = scene.points.slice(previousTemplatePoints);
+  const previousDefinition = scene.template ? getTemplate(scene.template.id) : undefined;
+  const previousSlots = previousDefinition ? templateNativeSlots(previousDefinition, scene) : null;
+  const oldAnchors = previousSlots?.points.filter((point): point is ScenePoint => point !== null) ?? [];
+  const anchorIds = new Set(oldAnchors.map(point => point.id));
+  const oldExtras = scene.points.filter(point => !anchorIds.has(point.id));
+  const nativeBodyIds = new Set(previousSlots?.bodies.flatMap(body => body ? [body.id] : []) ?? []);
+  const oldExtraBodies = scene.bodies.filter(body => !nativeBodyIds.has(body.id));
   const oldDrawn = scene.segments.filter((s) => s.kind === 'drawn');
 
   const fresh = built.scene;
   const sameFigure =
     options.keepWork
     && scene.template?.id === templateId
+    && previousSlots?.complete === true
     && oldAnchors.length === fresh.points.length;
 
   const owned = {
     points: new Set(oldAnchors.map((point) => point.id)),
-    bodies: new Set(scene.bodies.slice(0, previousTemplateBodies).map((body) => body.id)),
+    bodies: nativeBodyIds,
   };
 
   if (!sameFigure) {
@@ -751,8 +767,8 @@ export function rebuildFromTemplate(
 
   const templateBodies = fresh.bodies.map((body, index) => {
     const mapped = mapBodyRefs(body, (ref) => anchorId.get(ref) ?? ref);
-    const previous = scene.bodies[index];
-    return previous && index < previousTemplateBodies && previous.kind === mapped.kind
+    const previous = previousSlots?.bodies[index];
+    return previous && previous.kind === mapped.kind
       ? ({
           ...mapped,
           id: previous.id,
@@ -762,7 +778,13 @@ export function rebuildFromTemplate(
         } as SceneBody)
       : mapped;
   });
-  const bodyCandidates = [...templateBodies, ...scene.bodies.slice(previousTemplateBodies)];
+  const bodyCandidates = [...templateBodies, ...oldExtraBodies];
+  // Rebuilding a polyhedral template restores its vertex set as well as its coordinates.
+  // Keeping an added vertex would leave a different hull while clearing figureEdited.
+  // Round and empty templates own no polyhedron: a separate hand-built one stays beside them.
+  const extraCandidates = fresh.points.some(point => point.role === 'vertex')
+    ? oldExtras.filter(point => point.role !== 'vertex')
+    : oldExtras;
 
   // Points, circles and bodies form one dependency graph. Iteration keeps every acyclic chain,
   // including a body based on a surface point of another body, while a circular
@@ -787,7 +809,7 @@ export function rebuildFromTemplate(
         grown = true;
       }
     }
-    for (const point of oldExtras) {
+    for (const point of extraCandidates) {
       if (alive.has(point.id)) continue;
       const standsOn = definitionBodyId(point.def);
       const onCircle = definitionCircleId(point.def);
@@ -803,7 +825,7 @@ export function rebuildFromTemplate(
   }
 
   const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b));
-  const extraBodies = scene.bodies.slice(previousTemplateBodies).filter((body) => aliveBodies.has(body.id));
+  const extraBodies = oldExtraBodies.filter((body) => aliveBodies.has(body.id));
   const bodies = [...templateBodies, ...extraBodies];
   const rebuilt: Scene = {
     ...fresh,
@@ -2146,7 +2168,11 @@ function ratioWords(t: Rat): string {
 }
 
 export function addPoint(scene: Scene, point: Omit<ScenePoint, 'id'>): { scene: Scene; id: string } {
-  const id = allocateId(point.name, pointIdSet(scene));
+  const used = pointIdSet(scene);
+  const template = scene.template ? getTemplate(scene.template.id) : undefined;
+  const native = template ? templateNativeSlots(template, scene) : null;
+  native?.built.points.forEach(point => used.add(point.name));
+  const id = allocateId(point.name, used);
   return { scene: { ...scene, points: [...scene.points, { ...point, id }] }, id };
 }
 

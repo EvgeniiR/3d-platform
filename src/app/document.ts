@@ -7,7 +7,7 @@ import type { RouteCode } from '../solve/routes';
 import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 21 as const;
+export const DOCUMENT_VERSION = 22 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.
@@ -64,8 +64,10 @@ export function storedStatement(statement: StatementState): StoredStatementState
 }
 
 export type StatementReference =
-  | { kind: 'figure' }
-  | { kind: 'point'; pointId: string }
+  /** Includes the current mathematical figure kind, rather than its name alone. */
+  | { kind: 'figure'; definition?: true }
+  /** Includes the point's current relative construction, rather than its name alone. */
+  | { kind: 'point'; pointId: string; definition?: true }
   | { kind: 'line'; a: string; b: string }
   | { kind: 'face'; refs: string[] }
   /** A round body of the scene: a cylinder, a cone or a sphere. */
@@ -73,9 +75,9 @@ export type StatementReference =
   /** A polyhedron on chosen points: measured, never cut (D-001). */
   | { kind: 'polyhedron'; polyhedronId: string }
   /**
-   * `clause` makes the reference stand for the whole sentence part of a `given: 'phrase'`
-   * choice (“vertex A₁ is projected to the midpoint of AB”), not for the option's accusative
-   * label alone; a reference saved without it keeps reading after its own words.
+   * `clause` includes the current parameter label and value, or the whole sentence part of
+   * a phrase choice (“vertex A₁ is projected to the midpoint of AB”). A reference saved
+   * without it remains a value-only insertion after the teacher's own words.
    */
   | { kind: 'parameter'; key: string; clause?: true }
   | { kind: 'taskField'; key: string };

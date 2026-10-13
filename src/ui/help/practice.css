@@ -316,3 +316,14 @@ option[data-practice-wanted] { background-color: var(--practice-choice); color: 
   .practice-guide[data-phase="complete"] .practice-guide__progress { display: none; }
   .practice-guide[data-phase="complete"] .practice-guide__completion { grid-column: 1 / -1; }
 }
+
+/* The compact drawing header stays reachable above the practice drawer as well.
+   Measuring its bottom includes the current guide row, including the completion card. */
+@media (min-width: 760px) and (max-width: 1400px) {
+  .workspace.workspace--practice-row > .column--left,
+  .workspace.workspace--practice-row:has(.practice-guide[data-phase="complete"]) > .column--left {
+    grid-column: auto;
+    grid-row: auto;
+    top: var(--drawing-header-bottom);
+  }
+}

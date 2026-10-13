@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseCameraView, chooseMethod, dragScene, exitWalkthrough, nextFrames, pointLabelAnchors, steadyReading, waitForScene, openLibraryTaskWithMethod, openWalkthrough } from './helpers';
+import { chooseCameraView, chooseMethod, drawerSettled, dragScene, exitWalkthrough, nextFrames, pointLabelAnchors, steadyReading, useCoarsePointer, waitForScene, openLibraryTaskWithMethod, openWalkthrough } from './helpers';
 
 /**
  * The problem drawer on a notebook screen: what it leaves of the drawing, how tall its chrome
@@ -216,6 +216,22 @@ test('once the teacher has turned the camera, opening and closing a drawer never
   expectNear(await pointLabelAnchors(page), turned);
 });
 
+test('the construction drawer clears the drawing header at the stacked walkthrough boundary', async ({ page }) => {
+  await useCoarsePointer(page);
+  await start(page, 760, 900);
+  await openTask(page, CUBE);
+  await openDrawer(page);
+  await openWalkthrough(page);
+  const before = await page.locator('.viewport canvas').boundingBox();
+  await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
+  const drawer = page.locator('.column--left');
+  await drawerSettled(drawer);
+  const header = (await page.locator('.center-tabs').boundingBox())!;
+  expect((await drawer.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+  expect(await page.locator('.viewport canvas').boundingBox()).toEqual(before);
+  await page.locator('.center-tabs [data-practice-target="view-menu"]').click();
+});
+
 test('the step in focus is written larger on the card than in a row, and never below the floor of the scale', async ({ page }) => {
   await start(page, 1366, 768);
   await openTask(page, CUBE);
@@ -273,11 +289,17 @@ test('on the card a fine pointer sets the statement objects at the height of the
   expect((await page.locator('.statement-token__value').first().boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 
-test('the notes button stays in the strip the open drawer leaves', async ({ page }) => {
+test('the notes button remains reachable above the open drawer', async ({ page }) => {
   await start(page, 1366, 768);
   await openTask(page, CUBE);
   await openDrawer(page);
-  const notes = (await page.getByRole('button', { name: 'Пометки', exact: true }).boundingBox())!;
+  await drawerSettled(page.locator('.column--right'));
+  const button = page.getByRole('button', { name: 'Пометки', exact: true });
+  const notes = (await button.boundingBox())!;
   const drawer = (await page.locator('.column--right').boundingBox())!;
-  expect(notes.x + notes.width).toBeLessThanOrEqual(drawer.x);
+  expect(notes.y + notes.height).toBeLessThanOrEqual(drawer.y);
+  expect(await button.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === element;
+  })).toBe(true);
 });

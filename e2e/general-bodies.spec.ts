@@ -24,7 +24,7 @@ test('a general parallelepiped is chosen, its angle and projection rebuild the f
   for (const label of ['AB', 'AD', '∠BAD', 'Высота', 'Вершина A₁ проектируется в']) {
     await expect(page.getByLabel(label, { exact: true })).toBeVisible();
   }
-  await expect(page.getByText('Вершины двигали вручную')).toHaveCount(0);
+  await expect(page.getByText('Вершины изменены вручную')).toHaveCount(0);
 
   // A right rectangular body: the angle 90° and the projection into A.
   await page.getByLabel('∠BAD', { exact: true }).selectOption('90');
@@ -34,7 +34,7 @@ test('a general parallelepiped is chosen, its angle and projection rebuild the f
   // The projection into the centre of the base shifts the top ring by (2; 3/2).
   await page.getByLabel('Вершина A₁ проектируется в', { exact: true }).selectOption('center');
   await expect.poll(() => coordinatesOf(page, 'A₁')).toEqual(['2', '3/2', '4']);
-  await expect(page.getByText('Вершины двигали вручную')).toHaveCount(0);
+  await expect(page.getByText('Вершины изменены вручную')).toHaveCount(0);
 
   await openFigureRoute(page, 'overview');
   await expect(page.getByRole('region', { name: 'Параллелепипед' })).toContainText('∠BAD 90°');
@@ -84,11 +84,11 @@ test('a pentagonal pyramid given by coordinates opens as a hand-made polyhedron 
   await openTaskFromFilter(page, 'coordinates', 'Пятиугольная пирамида: сечение через S, A и C');
   await openFigureRoute(page, 'overview');
   await expect(page.getByRole('region', { name: 'Ручной многогранник' })).toBeVisible();
-  await expect(page.getByText('Вершины двигали вручную')).toHaveCount(0);
+  await expect(page.getByText('Вершины изменены вручную')).toHaveCount(0);
 
   await openFigureEditor(page);
   await page.getByLabel('z вершины S', { exact: true }).fill('8');
   await page.getByLabel('z вершины S', { exact: true }).blur();
   await expect(page.getByLabel('z вершины S', { exact: true })).toHaveValue('8');
-  await expect(page.getByText('Вершины двигали вручную')).toHaveCount(0);
+  await expect(page.getByText('Вершины изменены вручную')).toHaveCount(0);
 });

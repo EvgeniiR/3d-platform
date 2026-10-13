@@ -111,8 +111,8 @@ import {
   downloadJson,
   DocumentImportError,
   readDocumentFile,
-  type DocumentArchive,
 } from './persist';
+import { createDocumentArchive } from './exportArchive';
 import {
   assessEmbeddedLink,
   canPublishOnline,
@@ -146,6 +146,7 @@ import { reportTelemetry } from './telemetry';
 import { consumeCleanStart, sessionStore } from './crashRecovery';
 import { mayShowWelcome } from './welcomeEntry';
 import { publishShownWork } from './lastGoodWork';
+import { DraftSession, awaitScopeDeparture, departScope, departureBackup } from './sessionHandoff';
 import { CloudConflictError } from './cloud';
 import { useCatalogBackend } from './useCatalog';
 import { useFavorites } from './useFavorites';
@@ -544,15 +545,22 @@ async function listAllScenes(repository: SceneRepository | null): Promise<Docume
 
 export function App(): ReactNode {
   const auth = useAuth();
-  if (auth.status === 'loading') {
-    return <OpeningGate />;
-  }
-  const scope = auth.status === 'signed-in' && auth.user
+  const scope = auth.status === 'loading' ? null : auth.status === 'signed-in' && auth.user
     ? accountPersistenceScope(auth.user.uid)
     : 'device';
+  const previousScope = useRef<PersistenceScope | null>(null);
+  const [departureFailed, setDepartureFailed] = useState(false);
+  useLayoutEffect(() => {
+    const previous = previousScope.current;
+    previousScope.current = scope;
+    if (previous && previous !== scope) {
+      void departScope(previous).then((saved) => setDepartureFailed(!saved));
+    }
+  }, [scope]);
+  if (scope === null) return <OpeningGate />;
   // A remount by key switches the whole document session together with Auth synchronously:
   // the reducer of the previous account does not stay on screen while the new cache loads.
-  return <WorkspaceSessions key={scope} auth={auth} scope={scope} />;
+  return <WorkspaceSessions key={scope} auth={auth} scope={scope} departureFailed={departureFailed} />;
 }
 
 const PRACTICE_AUTH: AuthState = { status: 'unavailable', user: null };
@@ -561,7 +569,7 @@ const PRACTICE_AUTH: AuthState = { status: 'unavailable', user: null };
 interface AdoptedDocument { document: DocumentState; replacing: boolean }
 
 /** Detached portal hosts retain work and pending persistence without a second active UI. */
-function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: PersistenceScope }): ReactNode {
+function WorkspaceSessions({ auth, scope, departureFailed }: { auth: AuthState; scope: PersistenceScope; departureFailed: boolean }): ReactNode {
   // A personal preference of the device, not of a single lesson (`theme.ts`), so it stands
   // here, above both simultaneously mounted `ScopedApp`s — the ordinary and the practice one —
   // and not inside one of them: the `PALETTE` it paints is shared by both, and a desync
@@ -596,7 +604,7 @@ function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: Persistenc
     setActive(false);
   };
   return <div ref={mount} className="workspace-session">
-    {createPortal(<ScopedApp auth={auth} scope={scope} active={!active} theme={theme} onThemeChange={onThemeChange}
+    {createPortal(<ScopedApp auth={auth} scope={scope} departureFailed={departureFailed} active={!active} theme={theme} onThemeChange={onThemeChange}
       hasPractice={origin !== null} onUnavailable={setUnavailable} adopted={adopted}
       onStartPractice={(title, meaningful) => { setOrigin({ title, meaningful }); setActive(true); }} />, ordinaryHost)}
     {origin ? createPortal(<ScopedApp key={generation} auth={PRACTICE_AUTH} scope="device" active={active} theme={theme} onThemeChange={onThemeChange}
@@ -617,8 +625,8 @@ function WorkspaceSessions({ auth, scope }: { auth: AuthState; scope: Persistenc
   </div>;
 }
 
-function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasPractice = false, onUnavailable, adopted, theme, onThemeChange }: {
-  auth: AuthState; scope: PersistenceScope; active?: boolean; practice?: PracticeControls;
+function ScopedApp({ auth, scope, departureFailed = false, active = true, practice, onStartPractice, hasPractice = false, onUnavailable, adopted, theme, onThemeChange }: {
+  auth: AuthState; scope: PersistenceScope; departureFailed?: boolean; active?: boolean; practice?: PracticeControls;
   onStartPractice?: (title: string, meaningful: boolean) => void; hasPractice?: boolean;
   onUnavailable?: (value: boolean) => void; adopted?: AdoptedDocument | null;
   theme: Theme; onThemeChange: (theme: Theme) => void;
@@ -643,6 +651,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     return () => window.removeEventListener('keydown', guard, true);
   }, [Boolean(practice), active]);
   const repository = useMemo(() => practice ? new MemorySceneRepository() : createSceneRepository(scope), [scope, Boolean(practice)]);
+  const draftSession = useMemo(() => new DraftSession(scope, repository), [scope, repository]);
+  useLayoutEffect(() => practice ? undefined : draftSession.attach(), [draftSession, Boolean(practice)]);
   const catalog = useCatalogBackend(auth.user?.uid ?? null);
   const [publicationPreview, setPublicationPreview] = useState<
     { id: string; detail?: CatalogDetail; error?: string; loading: boolean } | null
@@ -1086,6 +1096,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     setLibraryLoading(true);
     setLibraryError(null);
     try {
+    await awaitScopeDeparture();
     const [all, recent, unread, localDeviceScenes, localDeviceDraft] = await Promise.all([
       repository.listAllScenes(),
       repository.listRecovery(5),
@@ -1228,6 +1239,21 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     let eligibleForWelcome = true;
     void (async () => {
       try {
+        await awaitScopeDeparture();
+        if (!active) return;
+        const backup = practice ? null : departureBackup(scope);
+        if (backup) {
+          try { await draftSession.recover(backup); } catch {
+            // A failed write must still reopen this namespace's retained work for export.
+            if (!active) return;
+            dispatch({ type: 'apply-document', document: backup.document,
+              history: restoreDraftHistory(backup.document, backup.history),
+              pristineRevision: restoredPristineRevision(backup.document, backup.history) });
+            eligibleForWelcome = false;
+            setSaveStatus('unavailable');
+            return;
+          }
+        }
         // For an account namespace the cloud cache is accepted first and only then is the
         // document chosen. Auth has already been hydrated outside, so a device or someone
         // else's uid cannot win this startup race.
@@ -1271,8 +1297,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
           // needs no shelf — the autosave of the clean board simply writes over it.
           if (meaningfulDraft) {
             const clean = toDocumentState(state);
-            await repository.replaceDraft(clean);
-            await repository.saveDraftHistory(emptyDraftHistoryRecord(clean));
+            await draftSession.replace({ document: clean, history: emptyDraftHistoryRecord(clean) },
+              { document: draft.payload, history: companion ?? emptyDraftHistoryRecord(draft.payload) });
             setCleanStartBoard(clean.documentId);
             if (!active) return;
             setSaveStatus('saved');
@@ -1301,7 +1327,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       }
     })();
     return () => { active = false; };
-  }, [cloud.sync, refreshLibrary, repository]);
+  }, [cloud.sync, draftSession, refreshLibrary, repository]);
 
   /**
    * A link has arrived.
@@ -1521,22 +1547,27 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     // set in the same commit, could overwrite the copy that has just been accepted.
     if (practice || !hydrated || saveStatus === 'unavailable' || incomingShareState.kind === 'ready') return undefined;
     setSaveStatus('saving');
+    const save = draftSession.autosave(() => ({ document: toDocumentState(state), history: toDraftHistoryRecord(state) }));
+    let active = true;
     const timer = setTimeout(() => {
-      const document = toDocumentState(state);
-      void Promise.all([
-        repository.saveDraft(document),
-        repository.saveDraftHistory(toDraftHistoryRecord(state)),
-      ]).then(async () => {
+      void save().then(async (saved) => {
+        if (!active || !saved) return;
         setStoredDraftKey(`${openWorkKey}:${draftToken}`);
         setSaveStatus('saved');
         setStoredToken((token) => token + 1);
         const usage = await repository.storageUsage();
+        if (!active) return;
         setQuotaWarning(usage?.warning ?? false);
         if (cloud.sync) cloud.refresh();
-      }).catch(() => setSaveStatus('unavailable'));
+      }).catch(() => { if (active) setSaveStatus('unavailable'); });
     }, 300);
-    return () => clearTimeout(timer);
-  }, [cloud.refresh, cloud.sync, draftToken, hydrated, incomingShareState.kind, openWorkKey, repository]);
+    return () => { active = false; clearTimeout(timer); };
+  }, [cloud.refresh, cloud.sync, draftSession, draftToken, hydrated, incomingShareState.kind, openWorkKey, repository]);
+
+  useLayoutEffect(() => {
+    if (practice || !hydrated || documentReplacing.current || incomingShareState.kind === 'ready') return undefined;
+    draftSession.publish(() => ({ document: toDocumentState(state), history: toDraftHistoryRecord(state) }), `${openWorkKey}:${draftToken}`);
+  });
 
   /**
    * What the crash screen may hand over (`lastGoodWork.ts`), reported after every commit.
@@ -2718,6 +2749,29 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
    */
   const leftColumnRef = useRef<HTMLElement>(null);
   const rightColumnRef = useRef<HTMLElement>(null);
+  const drawingHeaderRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const header = drawingHeaderRef.current;
+    const workspace = header?.closest<HTMLElement>('.workspace');
+    if (!header || !workspace) return;
+    const center = header.closest('.column--center');
+    const measure = () => {
+      const box = header.getBoundingClientRect();
+      if (box.height <= 0) return;
+      workspace.style.setProperty('--drawing-header-bottom', `${box.bottom - workspace.getBoundingClientRect().top}px`);
+      workspace.style.setProperty('--drawing-header-extent', `${box.bottom - (center?.getBoundingClientRect().top ?? box.top)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    observer.observe(workspace);
+    if (center) observer.observe(center);
+    return () => {
+      observer.disconnect();
+      workspace.style.removeProperty('--drawing-header-bottom');
+      workspace.style.removeProperty('--drawing-header-extent');
+    };
+  }, [hydrated]);
   const leftToggleRef = useRef<HTMLButtonElement>(null);
   const rightToggleRef = useRef<HTMLButtonElement>(null);
   const leftStubRef = useRef<HTMLButtonElement>(null);
@@ -2988,18 +3042,8 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
     documentReplacing.current = true;
     setReplacementBusy(true);
     try {
-      if (preserveCurrent) {
-        // Meaningful work is first brought up to a draft, then atomically goes to recovery.
-        await Promise.all([
-          repository.saveDraft(toDocumentState(state)),
-          repository.saveDraftHistory(toDraftHistoryRecord(state)),
-        ]);
-        await repository.replaceDraft(document);
-      } else {
-        // A clean starting autosave is not work and does not clutter recovery.
-        await repository.saveDraft(document);
-      }
-      await repository.saveDraftHistory(emptyDraftHistoryRecord(document));
+      await draftSession.replace({ document, history: emptyDraftHistoryRecord(document) }, preserveCurrent
+        ? { document: toDocumentState(state), history: toDraftHistoryRecord(state) } : undefined);
       dispatch({ type: 'apply-document', document });
       setSceneNotes(EMPTY_INK_SESSION);
       // Reopening the same library preserves its search. A new working lesson starts
@@ -3360,15 +3404,9 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
   };
 
   const exportArchive = async (): Promise<void> => {
-    const all: DocumentEnvelope[] = [];
-    let cursor: string | null = null;
-    do {
-      const page = await repository.listScenes(cursor, 50);
-      all.push(...page.items);
-      cursor = page.cursor;
-    } while (cursor);
-    const draft = await repository.getDraft();
-    const archive: DocumentArchive = { format: 'stereometry-archive', version: 1, exportedAt: new Date().toISOString(), draft, scenes: all };
+    // Capture what the teacher sees before any repository read or autosave completion.
+    const current = toDocumentState(state);
+    const archive = await createDocumentArchive(current, repository);
     downloadJson(archive, tr("задачи"));
   };
 
@@ -4093,7 +4131,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
       {persistenceModal?.kind === 'export' ? (
         <ExportModal
           onCurrent={() => downloadJson(toDocumentState(state), documentDisplayTitle(state))}
-          onAll={() => void exportArchive()}
+          onAll={exportArchive}
           onClose={() => setPersistenceModal(null)}
         />
       ) : null}
@@ -4270,6 +4308,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
         canReload={workStored}
         storageUnavailable={saveStatus === 'unavailable'}
       /> : null}
+      {departureFailed ? <div className="storage-warning" role="alert">{tr("Не удалось сохранить работу перед сменой аккаунта. Вернитесь в прежний аккаунт (или выйдите из аккаунта, если работали без входа), чтобы скачать её как файл.")}</div> : null}
       {quotaWarning ? (
         <div className="storage-warning" role="status" aria-live="polite">{tr("Хранилище заполнено примерно на 80%. Экспортируйте важные задачи.")}</div>
       ) : null}
@@ -4357,6 +4396,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
             ) : (
               <FigurePanel
                 introduction={null}
+                taughtAction={lessonTarget}
                 taughtTemplate={taughtChoice?.control === 'template' ? taughtChoice.value : undefined}
                 state={state}
                 resolved={resolved}
@@ -4377,7 +4417,6 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
                 onHover={setHoveredObject}
                 route={figureRoute}
                 onRoute={setFigureRoute}
-                brand={<AppBrand />}
                 dispatch={dispatch}
               />
             )}
@@ -4403,7 +4442,7 @@ function ScopedApp({ auth, scope, active = true, practice, onStartPractice, hasP
               there is either a volumetric scene or a white flat drawing — hence the modifier.
               The scene always comes first in the centre, if it is on screen at all, so the
               condition is exactly `withFigure`. */}
-          <div className={`center-tabs${withFigure ? ' center-tabs--over-scene' : ''}`}>
+          <div ref={drawingHeaderRef} className={`center-tabs${withFigure ? ' center-tabs--over-scene' : ''}`}>
             <div className="center-tabs__views">
               <Segmented
                 value={state.centerView}

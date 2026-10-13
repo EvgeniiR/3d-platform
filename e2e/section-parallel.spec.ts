@@ -1,3 +1,4 @@
+import { inspectorAction } from './helpers';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { clickScene, nextFrames, openFigureRoute, openObjectCatalog, openTaskFields, pointCentres, waitForScene, waitForStoredWork, openWalkthrough } from './helpers';
@@ -135,7 +136,6 @@ test('a press on the section in the projection fills the waiting field as well',
 const middleOf = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
   [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
 
-const severalGroup = (page: Page) => page.locator('.column--left [data-action-group="several"]');
 const objectInspector = (page: Page) => page.locator('.column--left .object-inspector');
 const sectionNames = (page: Page) => page.getByTestId('section-def');
 
@@ -143,8 +143,7 @@ test('a section through two points parallel to an edge is built on the drawing a
   await openLesson(page, lesson(false, false));
   const [a, c1, b, b1] = await pointCentres(page, ['A', 'C1', 'B', 'B1']);
   await clickScene(page, a);
-  await severalGroup(page)
-    .getByRole('button', { name: 'Построить сечение через эту точку параллельно прямой…', exact: true }).click();
+  await (await inspectorAction(page, 'Построить сечение через эту точку параллельно прямой…')).click();
   await clickScene(page, c1);
   await expect(page.locator('.capture-bar')).toHaveCount(1);
   await clickScene(page, middleOf(b, b1));
@@ -197,8 +196,7 @@ test('the pair of parallel sections is built in one step, undone in one step, an
   await clickScene(page, c1);
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
   await clickScene(page, middleOf(a, c));
-  await severalGroup(page)
-    .getByRole('button', { name: 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…', exact: true }).click();
+  await (await inspectorAction(page, 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…')).click();
   await clickScene(page, middleOf(b, c1));
   await expect(page.locator('.capture-bar')).toHaveCount(0);
 

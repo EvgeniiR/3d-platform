@@ -129,7 +129,9 @@ describe('describing what differs from the start of the walkthrough', () => {
           }
           expect(changes!.removed.concat(changes!.added), `${id}: ${point.name}`).toEqual([]);
         } else {
-          expect(changes!.problem.concat(changes!.added, changes!.removed, changes!.restyled), `${id}: ${point.name}`).toEqual([]);
+          // A moved library premise can also replace product wording so the condition stays true.
+          expect(changes!.problem, `${id}: ${point.name}`).toEqual(ended.statement === state.statement ? [] : ['условие']);
+          expect(changes!.added.concat(changes!.removed, changes!.restyled), `${id}: ${point.name}`).toEqual([]);
         }
       }
     }
@@ -163,7 +165,9 @@ describe('describing what differs from the start of the walkthrough', () => {
       if (slot) {
         const after = run(state, { type: 'slot-remove-point', key: slot, index: 0 });
         only(describeLessonChanges(snap(state), snap(after)), 'problem');
-        expect(describeLessonChanges(snap(state), snap(after))!.problem, id).toEqual(['данные задачи']);
+        expect(describeLessonChanges(snap(state), snap(after))!.problem, id).toEqual(
+          after.statement === state.statement ? ['данные задачи'] : ['данные задачи', 'условие'],
+        );
         seen += 1;
       }
       if (state.statement.mode === 'scene') {
@@ -175,6 +179,17 @@ describe('describing what differs from the start of the walkthrough', () => {
       if (rescaled.scale !== state.scale) expect(describeLessonChanges(snap(state), snap(rescaled))!.problem, id).toEqual(['единица длины']);
     }
     expect(seen).toBeGreaterThan(50);
+  });
+
+  it('reports a moved library premise and its corrected condition together, and restores both on undo', () => {
+    const state = onBoard(LIBRARY.find(task => task.id === 'school-prism3-quarter-edge')!);
+    const point = state.scene.points.find(candidate => candidate.name === 'M')!;
+    const changed = run(state, { type: 'set-point-param', id: point.id, key: 'm', value: '2' });
+    const changes = describeLessonChanges(snap(state), snap(changed))!;
+    only(changes, 'moved', 'problem');
+    expect(changes.moved).toEqual(['точка M']);
+    expect(changes.problem).toEqual(['условие']);
+    expect(describeLessonChanges(snap(state), snap(run(changed, { type: 'undo' })))).toBeNull();
   });
 
   it('says the size of the figure once, not by its vertices', () => {

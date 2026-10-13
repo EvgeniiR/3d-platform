@@ -10,13 +10,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import { vCross, vDot, vEq, vIsZero, vParallel, vSub, type V3 } from '../math/vec3';
-import { radIsZero } from '../math/rad';
+import { radIsZero, radSqrt } from '../math/rad';
+import { parseExact } from '../math/parse';
 import { computeFigure } from '../model/figure';
 import { resolveScene, sceneFromTemplate } from '../model/scene';
 import { getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
 import { SCHOOL_PROOF_TEMPLATES, SchoolProof } from './schoolProof';
-import { parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
+import { edgesOf, parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
 
 const IDS = ['parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron'] as const;
 const SIDES = { a: '4', b: '3', h: '5' };
@@ -36,6 +37,29 @@ function build(id: string, params: Record<string, string>): Scene {
 const hullFaces = (scene: Scene): V3[][] => computeFigure(scene, resolveScene(scene)).faces.map((face) => face.positions);
 
 describe('the definitional parallels of the general bodies', () => {
+  it('uses the trapezoid and prism premises without calling the base a square', () => {
+    for (const a of ['3', '6', '1+sqrt(2)']) for (const k of ['1/3', '2', 'sqrt(3)']) {
+      const scene = build('trapezoid-prism', { a, b: '1', k, h: '5' });
+      const reading = readFigure(scene, hullFaces(scene))!;
+      expect(reading.n).toBe(4);
+      const at = reading.vertices;
+      const edges = edgesOf(reading);
+      for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
+        const first = edges[i], second = edges[j];
+        const parallel = vParallel(vSub(at[first[1]], at[first[0]]), vSub(at[second[1]], at[second[0]]));
+        const reason = parallelSegmentsReason(reading, first, second, index => scene.points[index].name);
+        expect(reason !== null, `${a}, ${k}: ${first}, ${second}`).toBe(parallel);
+        expect(reason ?? '').not.toMatch(/квадрат|правильн/);
+      }
+      expect(parallelFaceIndices('trapezoid-prism', 8, false)).toHaveLength(1);
+      for (const [first, second] of parallelFaceIndices('trapezoid-prism', 8, true)) {
+        const normal = (indices: number[]) => vCross(vSub(at[indices[1]], at[indices[0]]), vSub(at[indices[2]], at[indices[0]]));
+        expect(vParallel(normal(first), normal(second))).toBe(true);
+        expect(parallelFacesReason(reading, first)).not.toContain('правильной');
+      }
+    }
+  });
+
   for (const id of IDS) {
     it(`gives a reason for two edges of ${id} exactly when they are parallel, and for parallel faces only when they are`, () => {
       const cells: string[] = [];
@@ -43,6 +67,13 @@ describe('the definitional parallels of the general bodies', () => {
         for (const foot of choices(id, 'foot')) {
           const cell = `${id} ∠${angle} ${foot}`;
           cells.push(cell);
+          if (foot === 'incenter' && radSqrt(parseExact(`25-24*cos(${angle})`)) === null) {
+            // An incentre needs BC; SAS sides 4 and 3 give BC²=25−24 cos(angle).
+            const refused = sceneFromTemplate(id, { ...SIDES, angle, foot });
+            expect(refused.ok, cell).toBe(false);
+            if (!refused.ok) expect(refused.error, cell).toContain('этот корень не выражается');
+            continue;
+          }
           const scene = build(id, { ...SIDES, angle, foot });
           const faces = hullFaces(scene);
           const figure = readFigure(scene, faces);

@@ -11,7 +11,7 @@ import { type ReactNode, useLayoutEffect, useEffect, useImperativeHandle, useRef
 import type { FoldPlan } from '../geometry/foldPlan';
 import type { Vec } from '../geometry/vec';
 import { sceneCover } from './drawerCover';
-import { measuredLabel, type MeasureScale } from '../math/dimension';
+import type { MeasureScale } from '../math/dimension';
 import {
   Viewport,
   type DragAxis,
@@ -29,12 +29,12 @@ import {
   type StandardView,
   type ViewportFlags,
 } from '../scene/viewport';
-import { tryParseExact } from '../math/parse';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
 import { selectionKey, type OperandKind, type SceneObjectSelection } from '../app/selection';
-import { Button, Segmented, Switch, TextInput } from './atoms';
+import { Button, Segmented, Switch } from './atoms';
+import { SegmentEndForm } from './SegmentEndForm';
 import { NotesButton, SceneInk, type NotesController } from './SceneInk';
 import type { InkSession } from './sceneInk';
 
@@ -646,48 +646,6 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-/** The second end of a segment — a point in space that is not yet in the scene. */
-function SegmentEndForm({
-  onSubmit,
-  onCancel,
-  scale,
-}: {
-  onSubmit: (x: string, y: string, z: string) => void;
-  onCancel: () => void;
-  scale: MeasureScale;
-}): ReactNode {
-  const [coords, setCoords] = useState({ x: '0', y: '0', z: '0' });
-  const invalid = (['x', 'y', 'z'] as const).filter((axis) => !tryParseExact(coords[axis]).ok);
-
-  const submit = () => {
-    if (invalid.length > 0) return;
-    onSubmit(coords.x, coords.y, coords.z);
-    setCoords({ x: '0', y: '0', z: '0' });
-  };
-
-  return (
-    <div className="segment-end">
-      <span className="segment-end__label">{tr("…в точку с координатами")}</span>
-      {(['x', 'y', 'z'] as const).map((axis) => (
-        <TextInput
-          key={axis}
-          value={coords[axis]}
-          onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
-          onEnter={submit}
-          placeholder={measuredLabel(axis, scale)}
-          ariaLabel={tr("Координата {{0}} второго конца отрезка", [measuredLabel(axis, scale)])}
-          mono
-          width="70px"
-          invalid={!tryParseExact(coords[axis]).ok}
-        />
-      ))}
-      <Button size="sm" variant="primary" onClick={submit} disabled={invalid.length > 0}>{tr("провести")}</Button>
-      {/* A started segment can also be cancelled with the Esc key, but there is no keyboard at the board. */}
-      <Button size="sm" variant="ghost" onClick={onCancel} title={tr("Отменить начатый отрезок (Esc)")}>{tr("отменить")}</Button>
     </div>
   );
 }

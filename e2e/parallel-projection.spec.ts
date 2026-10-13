@@ -222,7 +222,7 @@ test('a round solid is picked by its silhouette in parallel projection', async (
 
 test('a section is picked by its fill in parallel projection', async ({ page }) => {
   await setParallelProjection(page, true);
-  await page.locator('.column--left').getByRole('button', { name: '+ Добавить', exact: true }).click();
+  await page.locator('.column--left').getByRole('button', { name: 'Добавить построение', exact: true }).click();
   await page.locator('.add-object-panel').getByRole('button', { name: 'Сечение', exact: true }).click();
   await page.getByLabel('1-я точка секущей плоскости').selectOption('A');
   await page.getByLabel('2-я точка секущей плоскости').selectOption('B');

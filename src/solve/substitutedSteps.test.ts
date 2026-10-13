@@ -252,6 +252,29 @@ it('substitutes into every school formula of the task book before printing its v
   expect(checked).toBeGreaterThan(200);
 }, 60000);
 
+it('substitutes into trapezoid-prism measurements for every base definition', () => {
+  const original = LIBRARY.find(task => task.id === 'school-trapezoid-prism-volume')!;
+  const definitions: Record<string, string>[] = [
+    { baseGiven: 'height', k: '4' }, { baseGiven: 'leg', l: '5' },
+    ...['30', '45', '60'].map(baseAngle => ({ baseGiven: 'angle', baseAngle })),
+  ];
+  const steps: { label: string; step: SolutionStep }[] = [];
+  for (const definition of definitions) for (const factor of ['1', '1+√2']) {
+    const unscaled = { a: '8', b: '2', h: '6', ...definition };
+    const params = Object.fromEntries(Object.entries(unscaled).map(([key, value]) => [key,
+      key === 'baseGiven' || key === 'baseAngle' ? value : `(${value})*(${factor})`]));
+    for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
+      const task: LibraryTask = { ...original, id: 'trapezoid-substitution-grid', kind, expected: undefined,
+        template: { ...original.template, params } };
+      const label = `${definition.baseGiven}/${definition.baseAngle ?? ''}/${factor}/${kind}`;
+      steps.push(...solution(task, 'synthetic').steps.map(step => ({ label, step })));
+    }
+  }
+  const { wrong, checked } = judge(steps);
+  expect(wrong).toEqual([]);
+  expect(checked).toBeGreaterThan(20);
+}, 30_000);
+
 /**
  * The same property over a grid of figures, dimensions and constructed points.
  *

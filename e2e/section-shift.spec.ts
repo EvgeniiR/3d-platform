@@ -50,6 +50,8 @@ async function openSection(page: Page): Promise<void> {
   await openObjectCatalog(page);
   await page.getByTestId('section-row').click();
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'section');
+  const disclosure = inspector(page).getByRole('button', { name: 'Параллельный перенос', exact: true });
+  if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
 }
 
 /** Where on the slider's track a stop lies — the track spans the element's width. */
@@ -64,6 +66,7 @@ test('the keyboard walks the plane across the cube, and one run of arrows is one
   // 49 stops across the cube: the plane BDA₁ stands a third of the way from A to C₁.
   await expect(slider(page)).toHaveAttribute('max', '48');
   await expect(slider(page)).toHaveValue('16');
+  const initialSliderTop = (await slider(page).boundingBox())!.y;
   await expect(inspector(page).locator('.context-panel__head strong')).toHaveText('Сечение BDA₁');
 
   await slider(page).focus();
@@ -90,6 +93,7 @@ test('the keyboard walks the plane across the cube, and one run of arrows is one
   await slider(page).focus();
   await slider(page).press('End');
   await expect(slider(page)).toHaveValue('48');
+  expect((await slider(page).boundingBox())!.y).toBeCloseTo(initialSliderTop, 1);
   await expect.poll(() => corners(page)).toBe(0);
   await expect(inspector(page).getByText('Плоскость касается многогранника в вершине C₁', { exact: true })).toHaveCount(1);
   await expect(inspector(page).locator('.callout--info').filter({ hasText: 'в вершине C₁' })).toHaveCount(1);
@@ -142,6 +146,7 @@ test('a moved plane is part of the lesson: a reload brings it back where it was'
   await openObjectCatalog(page);
   await expect(page.getByTestId('section-def')).toHaveText(['сечение ∥ BDA₁']);
   await page.getByTestId('section-row').click();
+  await expect(inspector(page).getByRole('button', { name: 'Параллельный перенос', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await expect(slider(page)).toHaveValue('22');
   await view(page, 'Проекция').click();
   await expect.poll(() => corners(page)).toBe(6);
@@ -166,4 +171,19 @@ test.describe('on an interactive board', () => {
     await expect(slider(page)).toHaveValue('16');
     await expect.poll(() => corners(page)).toBe(3);
   });
+});
+
+
+test('an opened measurement reveal reserves its height while the plane touches a vertex', async ({ page }) => {
+  await cutAndInspect(page);
+  await inspector(page).getByRole('button', { name: 'Показать размеры', exact: true }).click();
+  await expect(inspector(page).getByTestId('measure-row')).not.toHaveCount(0);
+  const top = (await slider(page).boundingBox())!.y;
+  await slider(page).press('End');
+  await expect(slider(page)).toHaveValue('48');
+  await expect(inspector(page).getByTestId('measure-row')).toHaveCount(0);
+  expect((await slider(page).boundingBox())!.y).toBeCloseTo(top, 1);
+  await slider(page).press('ArrowLeft');
+  await expect(inspector(page).getByTestId('measure-row')).not.toHaveCount(0);
+  expect((await slider(page).boundingBox())!.y).toBeCloseTo(top, 1);
 });

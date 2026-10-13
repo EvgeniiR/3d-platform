@@ -139,12 +139,11 @@ export interface OperandRequest {
  * The inspector's sections, in the order it draws them; the last two stand apart — what only
  * changes how the object looks, behind its own disclosure, and the removals after a divider.
  */
-export type ActionGroup = 'construct' | 'view' | 'several' | 'find' | 'appearance' | 'remove';
+export type ActionGroup = 'construct' | 'points' | 'lines' | 'sections' | 'bodies' | 'view' | 'find' | 'appearance' | 'remove';
 
 /** Which section of the inspector an action belongs to. Pure presentation: no action changes by it. */
 export function actionGroup(action: ObjectAction): ActionGroup {
   if (action.danger) return 'remove';
-  if (action.several) return 'several';
   return action.group ?? 'construct';
 }
 
@@ -195,13 +194,12 @@ export interface ObjectAction {
    * its order, which the context menu also reads, do not depend on it. Left out, an action is
    * a construction.
    */
-  group?: 'view' | 'find' | 'appearance';
+  group?: Exclude<ActionGroup, 'construct' | 'remove'>;
   /** The entry appears in the context menu too. */
   menu?: boolean;
   /**
-   * The action takes more than one object. Both surfaces draw these together, under a
-   * heading of their own, so that a teacher can see the group exists at all rather than
-   * discovering it by having selected the right combination by accident.
+   * The action takes more than one object. Context menus use this to separate requests
+   * from immediate actions; the inspector groups them by mathematical result.
    */
   several?: true;
   /**

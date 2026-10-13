@@ -5,8 +5,8 @@ import { tr } from '../i18n/messages';
  * The general bodies (a parallelepiped, an arbitrary prism, a pyramid over a parallelogram or a
  * triangle) have no school argument in general: their oblique edges are not numbers of the
  * statement (D-091). Three questions the textbook's chapter on similarity asks on them are
- * answered all the same, because each needs the given sides, the given angle and the given
- * height only:
+ * answered by deriving the required base area and height from the selected template
+ * givens (SAS, SSS or a parallelogram diagonal, and a height or a lateral edge with its projection):
  *
  * 1. the triangle on the centres of the lateral faces of a prism — every side is a midline of a
  *    triangle with a vertex of the prism at the far end of the face diagonals, so the triangle
@@ -19,17 +19,18 @@ import { tr } from '../i18n/messages';
  *    cut off, each a sixth of it: V − 4·V/6 = V/3.
  *
  * The lemmas are the planar ratio engine's (`planarRatio.ts`), reached through P's midline
- * helper (`pointBodySchool.ts`); what is stated here is only what the given sides give. Every
+ * helper (`pointBodySchool.ts`); the metric premises retain their selected-given derivations. Every
  * length, ratio and volume is certified against the exact coordinates before it is printed, and
  * a disagreement is a refusal (D-069). Anything else on these bodies keeps its refusal.
  */
 
 import { displayName, exactValue, lengthAnswer, radToTex, valueInContextTex } from '../math/format';
-import { cosDeg, parseExact, sinDeg } from '../math/parse';
-import { type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radNeg, radSub } from '../math/rad';
-import { rat } from '../math/rational';
+import { type Rad, radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSub } from '../math/rad';
 import { type V3, vLenSq, vParallel, vSub, vTriple } from '../math/vec3';
-import { rootValue } from '../math/format';
+import { cosDeg, sinDeg } from '../math/parse';
+import { rat } from '../math/rational';
+import { getTemplate, resolveTemplateDimensions, templateBuildContext } from '../model/templates';
+import { divideOrRefuse } from '../model/templateGeometry';
 import { midlineSegment, placementStep, pointBodyContext, type PointBodyContext } from './pointBodySchool';
 import { planarRatio, type KnownPoint } from './planarRatio';
 import { SchoolProof, SchoolProofError, combineSteps, segmentCue, texPoint, texSegment } from './schoolProof';
@@ -46,24 +47,120 @@ const tex = (points: readonly Pt[]): string => points.map(texPoint).join('');
 const plain = (points: readonly Pt[]): string => points.map((p) => displayName(p.name)).join('');
 const square = (x: Rad): Rad => radMul(x, x);
 const tripleVolume = (a: V3, b: V3, c: V3, d: V3): Rad => radDiv(radAbs(vTriple(vSub(b, a), vSub(c, a), vSub(d, a))), radFromInt(6))!;
-const triangleArea = (a: V3, b: V3, c: V3): Rad => {
+/** Certification needs the exact square, not another root of an already known positive area. */
+const triangleAreaSq = (a: V3, b: V3, c: V3): Rad => {
   const u = vSub(b, a), v = vSub(c, a);
   const sq = radSub(radMul(vLenSq(u), vLenSq(v)), square(dot(u, v)));
-  const root = rootValue(radDiv(sq, radFromInt(4))!).exact;
-  if (!root) throw new SchoolProofError(tr("Площадь треугольника не выражается точно."));
-  return root;
+  return radDiv(sq, radFromInt(4))!;
 };
 const dot = (u: V3, v: V3): Rad => radAdd(radAdd(radMul(u.x, v.x), radMul(u.y, v.y)), radMul(u.z, v.z));
 
-/** The given sides, the given angle and the height of a general body. */
-interface Givens { a: Rad; b: Rad; h: Rad; angle: string; sin: Rad; cos: Rad }
+/** Canonical lengths retain the selected givens' provenance. */
+interface Givens {
+  a: Rad; b: Rad; h: Rad; sin: Rad; cos: Rad; thirdSq: Rad; c?: Rad; sss: boolean; angle?: string; baseDiagonal?: Rad;
+  foot: string; lateral?: Rad; rhoSq: Rad;
+}
 
 function givensOf(input: SolveInput): Givens {
-  const params = input.scene?.template?.params ?? {};
-  const angle = params.angle;
-  if (!angle) throw new SchoolProofError(tr("Угол основания не задан условием."));
-  const angleRat = rat(BigInt(angle));
-  return { a: parseExact(params.a), b: parseExact(params.b), h: parseExact(params.h), angle, sin: sinDeg(angleRat), cos: cosDeg(angleRat) };
+  const state = input.scene!.template!, template = getTemplate(state.id)!;
+  const context = templateBuildContext(template, state.params);
+  const dimensions = resolveTemplateDimensions(state.id, state.params);
+  const { a, b, h, baseX, baseY, apexX, apexY } = dimensions;
+  const sss = state.params.baseMode === 'sss';
+  const diagonal = state.params.baseMode === 'diagonal';
+  // SAS angles are authored table values; do not recover them by dividing a
+  // wide common length scale that the template never needed to invert.
+  const angle = sss || diagonal ? undefined : rat(BigInt(context.choice('angle')));
+  const sin = diagonal ? divideOrRefuse(dimensions.baseUnitY, dimensions.baseUnitB, tr('Синус угла основания')) : angle ? sinDeg(angle) : divideOrRefuse(baseY, b, tr('Синус угла основания'));
+  const cos = diagonal ? divideOrRefuse(dimensions.baseUnitX, dimensions.baseUnitB, tr('Косинус угла основания')) : angle ? cosDeg(angle) : divideOrRefuse(baseX, b, tr('Косинус угла основания'));
+  if (!sin || !cos) throw new SchoolProofError(tr('Точные отношения сторон основания не выражаются в поддерживаемом виде.'));
+  return { a, b, h, sin, cos, c: dimensions.c, sss, baseDiagonal: diagonal ? dimensions.baseDiagonal : undefined, angle: sss || diagonal ? undefined : context.choice('angle'),
+    thirdSq: dimensions.c ? square(dimensions.c) : radSub(radAdd(square(a), square(b)), radMul(radFromInt(2), radMul(radMul(a, b), cos))),
+    foot: context.choice('foot'), lateral: dimensions.l, rhoSq: radAdd(square(apexX), square(apexY)),
+  };
+}
+
+/** A lateral edge determines the height only after its projection is established. */
+function heightEvidence(proof: SchoolProof, vertices: readonly Pt[], g: Givens, area: Rad): SolutionStep[] {
+  if (!g.lateral) return [];
+  const parallelogram = vertices.length === 8, n = parallelogram ? 4 : 3;
+  const diagonalName = tex([vertices[0], vertices[2]]);
+  const lines = [`\\ell=${radToTex(g.a)},\\quad b=${radToTex(g.b)},\\quad L=${radToTex(g.lateral)}`];
+  let rho: Rad, expression: string;
+  const cosineLine = g.baseDiagonal ? `\\cos\\varphi=\\dfrac{${diagonalName}^2-\\ell^2-b^2}{2\\ell b}=${radToTex(g.cos)}` : g.sss ? `\\cos\\varphi=\\dfrac{\\ell^2+b^2-c^2}{2\\ell b}=${radToTex(g.cos)}` : `\\varphi=${g.angle}^\\circ,\\quad\\cos\\varphi=${radToTex(g.cos)}`;
+  const aSq = square(g.a), bSq = square(g.b), abCos = radMul(radMul(g.a, g.b), g.cos);
+  const threeSides = () => g.sss && g.c ? lines.push(`c=${radToTex(g.c)}`) : lines.push(cosineLine, `c^2=\\ell^2+b^2-2\\ell b\\cos\\varphi=${radToTex(g.thirdSq)}`);
+  if (g.baseDiagonal) {
+    const diagonalSq = square(g.baseDiagonal);
+    lines.push(`${diagonalName}=${radToTex(g.baseDiagonal)}`);
+    switch (g.foot) {
+      case 'A': rho = radFromInt(0); expression = '0'; break;
+      case 'B': rho = aSq; expression = '\\ell^2'; break;
+      case 'D': rho = bSq; expression = 'b^2'; break;
+      case 'C': rho = diagonalSq; expression = `${diagonalName}^2`; break;
+      case 'mid-AB': rho = radDiv(aSq, radFromInt(4))!; expression = '\\dfrac{\\ell^2}{4}'; break;
+      case 'mid-AD': rho = radDiv(bSq, radFromInt(4))!; expression = '\\dfrac{b^2}{4}'; break;
+      case 'center': rho = radDiv(diagonalSq, radFromInt(4))!; expression = `\\dfrac{${diagonalName}^2}{4}`; break;
+      case 'mid-BC': rho = radDiv(radSub(radMul(radFromInt(2), radAdd(aSq, diagonalSq)), bSq), radFromInt(4))!; expression = `\\dfrac{2\\ell^2+2${diagonalName}^2-b^2}{4}`; break;
+      case 'mid-CD': rho = radDiv(radSub(radMul(radFromInt(2), radAdd(bSq, diagonalSq)), aSq), radFromInt(4))!; expression = `\\dfrac{2b^2+2${diagonalName}^2-\\ell^2}{4}`; break;
+      default: throw new SchoolProofError(tr('Геометрический метод пока не выводит эту проекцию бокового ребра. Используйте координатно-векторный метод.'));
+    }
+  }
+  else if (g.foot === 'A') { rho = radFromInt(0); expression = '0'; }
+  else if (g.foot === 'B') { rho = aSq; expression = '\\ell^2'; }
+  else if (g.foot === 'D' || (g.foot === 'C' && !parallelogram)) { rho = bSq; expression = 'b^2'; }
+  else if (g.foot === 'mid-AB') { rho = radMul(aSq, radMul(HALF, HALF)); expression = '\\dfrac{\\ell^2}{4}'; }
+  else if (g.foot === 'mid-AC' || g.foot === 'mid-AD') { rho = radMul(bSq, radMul(HALF, HALF)); expression = '\\dfrac{b^2}{4}'; }
+  else if (g.foot === 'center' || (parallelogram && ['C', 'mid-BC', 'mid-CD'].includes(g.foot))) {
+    lines.push(cosineLine);
+    const diagonalSq = radAdd(radAdd(aSq, bSq), radMul(radFromInt(2), abCos));
+    if (g.foot === 'C') { rho = diagonalSq; expression = '\\ell^2+b^2+2\\ell b\\cos\\varphi'; }
+    else if (g.foot === 'mid-BC') { rho = radAdd(radAdd(aSq, radDiv(bSq, radFromInt(4))!), abCos); expression = '\\ell^2+\\dfrac{b^2}{4}+\\ell b\\cos\\varphi'; }
+    else if (g.foot === 'mid-CD') { rho = radAdd(radAdd(radDiv(aSq, radFromInt(4))!, bSq), abCos); expression = '\\dfrac{\\ell^2}{4}+b^2+\\ell b\\cos\\varphi'; }
+    else { rho = radDiv(diagonalSq, radFromInt(4))!; expression = '\\dfrac{\\ell^2+b^2+2\\ell b\\cos\\varphi}{4}'; }
+  } else {
+    threeSides();
+    if (g.foot === 'centroid' || g.foot === 'mid-BC') {
+      const divisor = g.foot === 'centroid' ? 9 : 4;
+      rho = radDiv(radSub(radMul(radFromInt(2), radAdd(aSq, bSq)), g.thirdSq), radFromInt(divisor))!;
+      expression = `\\dfrac{2\\ell^2+2b^2-c^2}{${divisor}}`;
+    } else {
+      lines.push(`S=${radToTex(area)}`);
+      // Cancel the positive side factors in S=ab sinφ/2 before division; the
+      // equivalent displayed abc/(4S) formula must not invert a wide common scale.
+      const radiusSq = radDiv(g.thirdSq, radMul(radFromInt(4), square(g.sin)));
+      if (!radiusSq) throw new SchoolProofError(tr('Радиус основания не выражается в поддерживаемом точном виде.'));
+      if (g.foot === 'circumcenter') { rho = radiusSq; expression = '\\dfrac{\\ell^2b^2c^2}{16S^2}'; }
+      else if (g.foot === 'orthocenter') {
+        lines.push(cosineLine, `R^2=\\dfrac{\\ell^2b^2c^2}{16S^2}=${radToTex(radiusSq)}`);
+        rho = radMul(radFromInt(4), radMul(radiusSq, square(g.cos))); expression = '4R^2\\cos^2\\varphi';
+      } else if (g.foot === 'incenter' && g.c) {
+        if (!g.sss) lines.push(`c=${radToTex(g.c)}`);
+        const semiperimeter = radMul(radAdd(radAdd(g.a, g.b), g.c), HALF);
+        // Normalize the three sides before S/s, keeping the common length outside
+        // the quotient even when it contains more radical generators than Rad division.
+        const label = tr('Радиус вписанной окружности');
+        const bUnit = divideOrRefuse(g.b, g.a, label), cUnit = divideOrRefuse(g.c, g.a, label);
+        const inradius = radMul(g.a, divideOrRefuse(radMul(bUnit, g.sin), radAdd(radAdd(ONE, bUnit), cUnit), label));
+        lines.push(`s=\\dfrac{\\ell+b+c}{2}=${radToTex(semiperimeter)},\\quad r=\\dfrac{S}{s}=${radToTex(inradius)}`, cosineLine);
+        rho = radDiv(radMul(radFromInt(2), square(inradius)), radSub(ONE, g.cos))!; expression = '\\dfrac{2r^2}{1-\\cos\\varphi}';
+      } else throw new SchoolProofError(tr('Геометрический метод пока не выводит эту проекцию бокового ребра. Используйте координатно-векторный метод.'));
+    }
+  }
+  if (!rho || !radEq(rho, g.rhoSq) || !radEq(radSub(square(g.lateral), rho), square(g.h))) {
+    throw new SchoolProofError(tr('Высота из бокового ребра не подтвердилась в точной модели.'));
+  }
+  lines.push(`\\rho^2=${expression}=${radToTex(rho)}`, `h^2=L^2-\\rho^2=${radToTex(square(g.h))},\\quad h=${radToTex(g.h)}`);
+  const note = g.baseDiagonal ? tr('Расстояние до вершины или середины стороны находим по заданным сторонам и диагонали; для середины используем формулу медианы. Точка пересечения диагоналей делит каждую пополам. Затем находим высоту по теореме Пифагора.')
+    : g.foot === 'centroid' ? tr('Расстояние от {{0}} до точки пересечения медиан — две трети медианы; её квадрат находим по формуле медианы. Затем применяем теорему Пифагора к боковому ребру, его проекции и высоте.', [plain([vertices[0]])])
+    : g.foot === 'circumcenter' ? tr('Проекция бокового ребра — радиус описанной окружности R=ℓbc/(4S). Теорема Пифагора для бокового ребра, его проекции и высоты даёт h.')
+      : g.foot === 'orthocenter' ? tr('Расстояние от вершины {{0}} до ортоцентра равно 2R|cos φ|, где R — радиус описанной окружности и φ — угол при {{0}}. Затем находим высоту по теореме Пифагора.', [plain([vertices[0]])])
+        : g.foot === 'incenter' ? tr('Расстояние от {{0}} до центра вписанной окружности равно r/sin(φ/2), где r=S/s. Используем sin²(φ/2)=(1−cos φ)/2; затем находим высоту по теореме Пифагора.', [plain([vertices[0]])])
+          : g.foot === 'center' ? tr('Проекция бокового ребра равна половине диагонали параллелограмма. Её квадрат находим по теореме косинусов, затем высоту — по теореме Пифагора.')
+            : g.foot === 'mid-BC' && !parallelogram ? tr('Проекция бокового ребра — медиана треугольного основания из {{0}}. Находим её квадрат по формуле медианы, затем высоту — по теореме Пифагора.', [plain([vertices[0]])])
+              : tr('Находим квадрат расстояния от {{0}} до заданной проекции по сторонам и углу основания. Боковое ребро, его проекция и высота образуют прямоугольный треугольник; применяем теорему Пифагора.', [plain([vertices[0]])]);
+  return [proof.step(tr('Высота по боковому ребру'), lines, note, [{ kind: 'polygon', points: vertices.slice(0, n).map(point => point.position), color: 'a' },
+    { kind: 'segment', from: vertices[0].position, to: vertices[n].position, color: 'aux' }])];
 }
 
 /**
@@ -81,17 +178,28 @@ function centreRefs(input: SolveInput, point: Pt): string[] | null {
   return def?.kind === 'face-center' ? [...def.refs] : null;
 }
 
-/** The base triangle's area from the given sides: `½·AB·AC·sin∠BAC`, with the step that says so. */
+/** The base area follows from SAS by the sine formula, or from SSS by Heron's formula. */
 function baseArea(proof: SchoolProof, vertices: readonly Pt[], g: Givens, name: string): { value: Rad; step: SolutionStep } {
   const [a, b, c] = vertices;
   const value = radMul(radMul(radMul(g.a, g.b), g.sin), HALF);
   const base = tex([a, b, c]);
+  if (g.sss && g.c) {
+    const semiperimeter = radMul(radAdd(radAdd(g.a, g.b), g.c), HALF);
+    const heron = radMul(radMul(semiperimeter, radSub(semiperimeter, g.a)), radMul(radSub(semiperimeter, g.b), radSub(semiperimeter, g.c)));
+    if (!radEq(square(value), heron) || !radEq(square(value), triangleAreaSq(a.position, b.position, c.position))) throw new SchoolProofError(tr("Площадь основания не подтвердилась в точной модели."));
+    const step = proof.step(tr("Площадь основания {{0}}", [name]), [
+      `\\ell=${radToTex(g.a)},\\quad b=${radToTex(g.b)},\\quad c=${radToTex(g.c)}`,
+      `s=\\dfrac{\\ell+b+c}{2}=${radToTex(semiperimeter)}`,
+      `S_{${base}}=\\sqrt{s(s-\\ell)(s-b)(s-c)}=${radToTex(value)}`,
+    ], tr('Три стороны основания заданы. Находим полупериметр и применяем формулу Герона.'), [{ kind: 'polygon', points: [a, b, c].map(point => point.position), color: 'a', filled: true }]);
+    return { value, step };
+  }
   const step = proof.step(tr("Площадь основания {{0}}", [name]), [
     `S_{${base}}=\\dfrac12\\,${texSegment(a, b)}\\cdot ${texSegment(a, c)}\\cdot\\sin\\angle ${displayAngle(a)}`,
     `S_{${base}}=\\dfrac12\\cdot ${valueInContextTex(g.a, 'factor')}\\cdot ${valueInContextTex(g.b, 'factor')}\\cdot ${valueInContextTex(g.sin, 'factor')}`,
     `S_{${base}}=${radToTex(value)}`,
   ], tr("Площадь треугольника равна половине произведения двух сторон на синус угла между ними."), [{ kind: 'polygon', points: [a, b, c].map((p) => p.position), color: 'a', filled: true }]);
-  if (!radEq(value, triangleArea(a.position, b.position, c.position))) throw new SchoolProofError(tr("Площадь основания не подтвердилась в точной модели."));
+  if (!radEq(square(value), triangleAreaSq(a.position, b.position, c.position))) throw new SchoolProofError(tr("Площадь основания не подтвердилась в точной модели."));
   return { value, step };
 }
 
@@ -107,15 +215,16 @@ function prismCentres(proof: SchoolProof, context: PointBodyContext, input: Solv
   if (faces.some((f) => f < 0) || new Set(faces).size !== 3) throw refusal('triangle-area', tr("Треугольник не составлен из центров трёх боковых граней треугольной призмы."));
   const [a, b, c] = v;
   // The bases are equal triangles (a translation), so one statement of the sides serves both rings.
-  const third = radAdd(radAdd(square(g.a), square(g.b)), radNeg(radMul(radMul(radFromInt(2), radMul(g.a, g.b)), g.cos)));
+  const third = g.thirdSq;
   const sides = proof.step(tr("Стороны оснований"), [
     `${texSegment(a, b)}=${valueInContextTex(g.a, 'factor')}`,
     `${texSegment(a, c)}=${valueInContextTex(g.b, 'factor')}`,
+    ...(g.sss && g.c ? [`${texSegment(b, c)}=${radToTex(g.c)}`] : [
     `${texSegment(b, c)}^2=${texSegment(a, b)}^2+${texSegment(a, c)}^2`,
     `{}-2\\cdot ${texSegment(a, b)}\\cdot ${texSegment(a, c)}\\cos\\angle ${displayAngle(a)}`,
     `${texSegment(b, c)}^2=${valueInContextTex(g.a, 'factor')}^2+${valueInContextTex(g.b, 'factor')}^2-2\\cdot ${valueInContextTex(g.a, 'factor')}\\cdot ${valueInContextTex(g.b, 'factor')}\\cdot ${valueInContextTex(g.cos, 'factor')}`,
-    `${texSegment(b, c)}^2=${radToTex(third)}`,
-  ], tr("Третья сторона основания следует из теоремы косинусов. Основания призмы равны (параллельный перенос), поэтому соответствующие стороны верхнего основания равны им."), [segmentCue(a, b, 'a'), segmentCue(a, c, 'a'), segmentCue(b, c, 'b')]);
+    `${texSegment(b, c)}^2=${radToTex(third)}`]),
+  ], g.sss ? tr('Все три стороны основания заданы. Основания призмы равны и параллельны, поэтому соответствующие стороны верхнего основания равны им.') : tr("Третья сторона основания следует из теоремы косинусов. Основания призмы равны (параллельный перенос), поэтому соответствующие стороны верхнего основания равны им."), [segmentCue(a, b, 'a'), segmentCue(a, c, 'a'), segmentCue(b, c, 'b')]);
   const sq = [square(g.a), square(g.b), third];
   [[0, 1], [0, 2], [1, 2]].forEach(([i, j], n) => {
     proof.deriveLength(v[i], v[j], sq[n], [sides]);
@@ -137,7 +246,7 @@ function prismCentres(proof: SchoolProof, context: PointBodyContext, input: Solv
   const name = tex(tri), image = tex(match as Pt[]);
   const ratio = pairs.map(([p, q], i) => `\\dfrac{${texSegment(p, q)}}{${texSegment(over[i][0], over[i][1])}}`).join('=');
   const value = radMul(area.value, radMul(HALF, HALF));
-  if (!radEq(value, triangleArea(tri[0].position, tri[1].position, tri[2].position))) throw new SchoolProofError(tr("Площадь треугольника не подтвердилась в точной модели."));
+  if (!radEq(square(value), triangleAreaSq(tri[0].position, tri[1].position, tri[2].position))) throw new SchoolProofError(tr("Площадь треугольника не подтвердилась в точной модели."));
   const cues: Cue[] = [{ kind: 'polygon', points: tri.map((p) => p.position), color: 'result', filled: true }];
   const similar = proof.step(tr("Подобие треугольников {{0}} и {{1}}", [plain(tri), plain(match as Pt[])]), [
     `${ratio}=\\dfrac12`,
@@ -171,13 +280,14 @@ function tetrahedronCentroids(proof: SchoolProof, input: SolveInput, g: Givens):
   if (opposite.some((q) => q === null) || new Set(opposite.map((q) => q!.id)).size !== 4) throw refusal('tetrahedron-volume', tr("Тетраэдр не составлен из точек пересечения медиан четырёх граней."));
   const apex = v[3], [a, b, c] = v;
   const area = baseArea(proof, [a, b, c], g, plain([a, b, c]));
+  const heightSteps = heightEvidence(proof, v, g, area.value);
   const volume = radMul(radMul(radMul(area.value, g.h), THIRD), ONE);
   if (!radEq(volume, tripleVolume(a.position, b.position, c.position, apex.position))) throw new SchoolProofError(tr("Объём тетраэдра не подтвердился в точной модели."));
   const whole = tex(v);
   const volumeStep = proof.step(tr("Объём тетраэдра {{0}}", [plain(v)]), [
     `V_{${whole}}=\\dfrac13\\,S_{${tex([a, b, c])}}\\cdot h=\\dfrac13\\cdot ${valueInContextTex(exactValue(area.value), 'factor')}\\cdot ${valueInContextTex(g.h, 'factor')}`,
     `V_{${whole}}=${radToTex(volume)}`,
-  ], tr("Объём пирамиды равен трети произведения площади основания на высоту; высота из вершины {{0}} задана условием.", [plain([apex])]), [{ kind: 'polygon', points: [a, b, c].map((p) => p.position), color: 'a', filled: true }, { kind: 'point', at: apex.position, label: displayName(apex.name), color: 'aux' }]);
+  ], g.lateral ? tr('Объём пирамиды равен трети произведения площади основания на найденную высоту.') : tr("Объём пирамиды равен трети произведения площади основания на высоту; высота из вершины {{0}} задана условием.", [plain([apex])]), [{ kind: 'polygon', points: [a, b, c].map((p) => p.position), color: 'a', filled: true }, { kind: 'point', at: apex.position, label: displayName(apex.name), color: 'aux' }]);
   // One pair of faces in full: the median plane through their common edge's midpoint.
   const [kp, kq] = tetra, p = opposite[0]!, q = opposite[1]!;
   const [r, t] = v.filter((w) => w.id !== p.id && w.id !== q.id);
@@ -224,7 +334,7 @@ function tetrahedronCentroids(proof: SchoolProof, input: SolveInput, g: Givens):
   ], tr("Объёмы подобных тел относятся как куб коэффициента подобия."), cues);
   return {
     question: tr("Объём тетраэдра {{0}}", [plain(tetra)]),
-    steps: combineSteps([area.step, volumeStep], proof.divisionOf(e)?.steps ?? [], [medians], derivation.steps, [similar, conclusion]),
+    steps: combineSteps([area.step], heightSteps, [volumeStep], proof.divisionOf(e)?.steps ?? [], [medians], derivation.steps, [similar, conclusion]),
     answerTex: `V = ${lengthAnswer(exactValue(answer))}`,
     cues,
     warnings: [],
@@ -241,16 +351,32 @@ function parallelepipedTetrahedron(proof: SchoolProof, input: SolveInput, g: Giv
   // An edge of the parallelepiped: a side of a base ring, or a lateral edge between the rings.
   const adjacent = (i: number, j: number): boolean => (i < 4) === (j < 4) ? ((i - j + 4) % 4) % 2 === 1 : i % 4 === j % 4;
   if (index.some((i) => i < 0) || index.some((i) => index.some((j) => i !== j && adjacent(i, j)))) throw refusal('tetrahedron-volume', tr("Тетраэдр не составлен из четырёх вершин параллелепипеда, никакие две из которых не соединены ребром."));
-  const [a, b, , d] = v;
+  const [a, b, c, d] = v;
+  const diagonalName = texSegment(a, c);
+  if (g.baseDiagonal && (!radEq(square(g.baseDiagonal), radAdd(radAdd(square(g.a), square(g.b)), radMul(radFromInt(2), radMul(radMul(g.a, g.b), g.cos))))
+    || !radEq(radAdd(square(g.cos), square(g.sin)), ONE))) {
+    throw new SchoolProofError(tr('Точные отношения сторон основания не выражаются в поддерживаемом виде.'));
+  }
+  const angleSteps = g.baseDiagonal ? [proof.step(tr('Угол основания по диагонали'), [
+    `\\ell=${texSegment(a, b)}=${radToTex(g.a)},\\quad b=${texSegment(b, c)}=${radToTex(g.b)},\\quad ${diagonalName}=${radToTex(g.baseDiagonal)}`,
+    `\\varphi=\\angle ${tex([b, a, d])},\\quad ${diagonalName}^2=\\ell^2+b^2+2\\ell b\\cos\\varphi`,
+    `\\cos\\varphi=\\dfrac{${diagonalName}^2-\\ell^2-b^2}{2\\ell b}=${radToTex(g.cos)}`,
+    `\\sin\\varphi=\\sqrt{1-\\cos^2\\varphi}=${radToTex(g.sin)}>0`,
+  ], tr('Применяем теорему косинусов к треугольнику из двух соседних сторон и заданной диагонали. Соседние углы параллелограмма в сумме дают 180°. Синус внутреннего угла положителен.'), [
+    { kind: 'polygon', points: [a, b, c].map(point => point.position), color: 'aux', filled: true },
+    segmentCue(a, b, 'a'), segmentCue(b, c, 'b'), segmentCue(a, c, 'result'),
+    { kind: 'angle', at: a.position, toward1: b.position, toward2: d.position, color: 'result', label: 'φ' },
+  ])] : [];
   const baseArea4 = radMul(radMul(g.a, g.b), g.sin);
   const base = proof.step(tr("Площадь основания"), [
     `S_{${tex(v.slice(0, 4))}}=${texSegment(a, b)}\\cdot ${texSegment(a, d)}\\cdot\\sin\\angle ${tex([b, a, d])}`,
     `S_{${tex(v.slice(0, 4))}}=${valueInContextTex(g.a, 'factor')}\\cdot ${valueInContextTex(g.b, 'factor')}\\cdot ${valueInContextTex(g.sin, 'factor')}=${radToTex(baseArea4)}`,
-  ], tr("Площадь параллелограмма равна произведению двух соседних сторон на синус угла между ними."), [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a', filled: true }]);
+  ], tr("Площадь параллелограмма равна произведению двух соседних сторон на синус угла между ними."), [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a', filled: true }], angleSteps.length > 0 ? { dependsOn: angleSteps.map(step => step.id) } : {});
+  const heightSteps = heightEvidence(proof, v, g, baseArea4);
   const whole = radMul(baseArea4, g.h);
   const volumeStep = proof.step(tr("Объём параллелепипеда"), [
     `V=S_{${tex(v.slice(0, 4))}}\\cdot h=${valueInContextTex(exactValue(baseArea4), 'factor')}\\cdot ${valueInContextTex(g.h, 'factor')}=${radToTex(whole)}`,
-  ], tr("Объём призмы, в том числе параллелепипеда, равен произведению площади основания на высоту; высота задана условием."), [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a' }]);
+  ], g.lateral ? tr('Объём призмы, в том числе параллелепипеда, равен произведению площади основания на найденную высоту.') : tr("Объём призмы, в том числе параллелепипеда, равен произведению площади основания на высоту; высота задана условием."), [{ kind: 'polygon', points: v.slice(0, 4).map((p) => p.position), color: 'a' }]);
   // The four vertices left out each cut off a corner: its three neighbours are all in the tetrahedron.
   const sixth = radDiv(whole, radFromInt(6))!;
   const corners = v.map((w, i) => ({ w, i })).filter(({ i }) => !index.includes(i)).map(({ w, i }) => {
@@ -270,7 +396,7 @@ function parallelepipedTetrahedron(proof: SchoolProof, input: SolveInput, g: Giv
     `V_{${tex(tetra)}}=V-4\\cdot\\dfrac{V}{6}=\\dfrac{V}{3}`,
     `V_{${tex(tetra)}}=\\dfrac13\\cdot ${valueInContextTex(exactValue(whole), 'factor')}=${radToTex(answer)}`,
   ], tr("Тетраэдр — то, что остаётся от параллелепипеда после отсечения четырёх угловых тетраэдров."), cues);
-  return { question: tr("Объём тетраэдра {{0}}", [plain(tetra)]), steps: [base, volumeStep, cornerStep, result], answerTex: `V = ${lengthAnswer(exactValue(answer))}`, cues, warnings: [] };
+  return { question: tr("Объём тетраэдра {{0}}", [plain(tetra)]), steps: [...angleSteps, base, ...heightSteps, volumeStep, cornerStep, result], answerTex: `V = ${lengthAnswer(exactValue(answer))}`, cues, warnings: [] };
 }
 
 /**
@@ -282,6 +408,9 @@ export function similarityBodySolution(kind: TaskKind, input: SolveInput): { sol
   const inPattern = (kind === 'triangle-area' && id === 'general-prism')
     || (kind === 'tetrahedron-volume' && (id === 'general-tetrahedron' || id === 'general-triangular-pyramid' || id === 'parallelepiped'));
   if (!inPattern) throw refusal(kind, tr("Этот вопрос на этой фигуре в них не входит."));
+  if (id === 'general-tetrahedron' && input.scene?.template?.params.baseMode === 'six-edges') {
+    throw new SchoolProofError(tr('Геометрический метод пока не выводит высоту тетраэдра из шести рёбер. Используйте координатно-векторный метод.'));
+  }
   const proof = new SchoolProof(input.scene, input.allPoints, undefined, input.planeNames, true);
   const g = givensOf(input);
   const solution = kind === 'triangle-area' ? prismCentres(proof, pointBodyContext(proof, input), input, g)

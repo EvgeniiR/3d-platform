@@ -162,7 +162,7 @@ for (const locale of ['ru', 'en'] as const) {
 
 test('manual language choice preserves authored text, exact geometry and local undo history', async ({ page }) => {
   await openEnglish(page);
-  await page.getByRole('button', { name: t('Изменить'), exact: true }).click();
+  await page.getByRole('button', { name: t('Изменить фигуру'), exact: true }).click();
   await page.getByLabel(t('Длина ребра'), { exact: true }).fill('6');
   await page.getByRole('button', { name: new RegExp(t('К обзору')) }).click();
   await page.getByLabel(t('Название задачи')).fill('Мой урок / My lesson');

@@ -10,6 +10,7 @@ import {
 import { displayName, plainName } from '../math/format';
 import { describePlane, faceName, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
 import { choiceLabel, getTemplate, statedParams } from '../model/templates';
+import { presentTemplate } from '../model/templatePresentation';
 import { getTaskSpec, isPlaneSlotValue, slotIds, type PlaneSlotValue, type SlotSpec } from '../solve/types';
 import { fillSlotActions, slotAcceptsReference } from '../app/slotFill';
 import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
@@ -108,8 +109,9 @@ export function referenceOptions(
       reference: { kind: 'face', refs: [...face.ids] },
     });
   }
-  const template = getTemplate(state.scene.template?.id ?? '');
-  for (const parameter of template ? statedParams(template) : []) {
+  const definition = getTemplate(state.scene.template?.id ?? '');
+  const template = definition ? presentTemplate(definition, state.scene) : null;
+  for (const parameter of template ? statedParams(template, state.scene.template?.params ?? {}) : []) {
     const stored = state.scene.template?.params[parameter.key];
     if (stored === undefined) continue;
     options.push({

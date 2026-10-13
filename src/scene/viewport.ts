@@ -67,7 +67,7 @@ import { arcMidpoint, circlePath, pathSpans } from '../geometry/circle';
 import { FOLD_VIEW_MIN_NORMAL_SHARE, readableFoldDirection } from '../geometry/foldView';
 import { centroid, scale as scaleVec, type Vec } from '../geometry/vec';
 import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator } from '../geometry/quadric';
-import { axisSpan, resolveFigureBox, type AxisFrame } from './axes';
+import { axisHeadHeight, axisSpan, resolveFigureBox, type AxisFrame } from './axes';
 import { frontViewOffset } from './frontView';
 import { ISO_READABLE, isometricDirection, planeNormals } from './isoView';
 import {
@@ -1493,16 +1493,21 @@ export class Viewport {
       tick: THREE.Vector3;
       forward: number;
       backward: number;
+      headHeight: number;
     }[] = [
       { dir: new THREE.Vector3(1, 0, 0), color: PALETTE.axisX, label: 'x', tick: new THREE.Vector3(0, 0, 1) },
       { dir: new THREE.Vector3(0, 1, 0), color: PALETTE.axisY, label: 'y', tick: new THREE.Vector3(0, 0, 1) },
       { dir: new THREE.Vector3(0, 0, 1), color: PALETTE.axisZ, label: 'z', tick: new THREE.Vector3(1, 0, 0) },
-    ].map((axis, index) => ({ ...axis, ...axisSpan(frame, index as 0 | 1 | 2) }));
+    ].map((axis, index) => {
+      const coordinate = index as 0 | 1 | 2;
+      const span = axisSpan(frame, coordinate);
+      return { ...axis, ...span, headHeight: axisHeadHeight(frame, coordinate, span.forward, this.drawScale) };
+    });
 
     // While a point is dragged the scene bounds breathe every frame, and a grid with ticks
     // and arrows costs more than everything else together. We rebuild it only when the cell
     // changed, the scale moved noticeably, or an axis grew by half a division.
-    const key = `${span}|${axes.map((axis) => `${axis.forward}:${axis.backward}`).join(',')}`;
+    const key = `${span}|${this.drawScale}|${axes.map((axis) => `${axis.forward}:${axis.backward}:${axis.headHeight < this.unit * 0.07 * this.drawScale ? axis.headHeight.toFixed(3) : 'full'}`).join(',')}`;
     if (this.gridSpan === span && this.axesKey === key && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
     this.gridSpan = span;
     this.gridUnit = this.unit;
@@ -1537,7 +1542,7 @@ export class Viewport {
       } else {
         this.axesGroup.add(this.fatLine([start, end], axis.color, 1.7));
       }
-      this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, this.unit * 0.07 * this.drawScale));
+      if (axis.headHeight > 0) this.axesGroup.add(this.arrowHead(end, axis.dir, axis.color, axis.headHeight));
       const label = this.label(axis.label, end.clone().addScaledVector(axis.dir, labelGap), 'axis');
       label.element.dataset.axisLabel = axis.label;
       this.axesGroup.add(label);

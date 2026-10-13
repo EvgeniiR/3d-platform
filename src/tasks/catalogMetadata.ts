@@ -7,7 +7,7 @@ import type { LibraryTask } from './library';
 export type LibraryMethodFilter = SolutionMethod | 'formula';
 export type LibraryLevel = NonNullable<LibraryTask['level']>;
 export type LibraryFigure =
-  | 'cube' | 'box' | 'parallelepiped' | 'triangular-prism' | 'polygonal-prism' | 'general-prism'
+  | 'cube' | 'box' | 'parallelepiped' | 'triangular-prism' | 'polygonal-prism' | 'general-prism' | 'trapezoid-prism'
   | 'triangular-pyramid' | 'polygonal-pyramid' | 'parallelogram-pyramid'
   | 'tetrahedron' | 'general-tetrahedron' | 'octahedron' | 'coordinates' | 'round';
 export type LibraryCollection = NonNullable<LibraryTask['collection']>;
@@ -36,6 +36,7 @@ export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [
   { id: 'triangular-prism', label: tr("Правильная треугольная призма") },
   { id: 'polygonal-prism', label: tr("Другие правильные призмы") },
   { id: 'general-prism', label: tr("Произвольная треугольная призма") },
+  { id: 'trapezoid-prism', label: tr('Прямая призма с равнобедренной трапецией в основании') },
   { id: 'triangular-pyramid', label: tr("Правильная треугольная пирамида") },
   { id: 'polygonal-pyramid', label: tr("Другие правильные пирамиды") },
   { id: 'parallelogram-pyramid', label: tr("Пирамида с параллелограммом в основании") },
@@ -53,7 +54,7 @@ export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [
 export function libraryFigure(task: LibraryTask): LibraryFigure {
   if (task.vertices) return 'coordinates';
   switch (task.template.id) {
-    case 'cube': case 'box': case 'tetrahedron': case 'octahedron': case 'parallelepiped': case 'general-prism': case 'parallelogram-pyramid':
+    case 'cube': case 'box': case 'tetrahedron': case 'octahedron': case 'parallelepiped': case 'general-prism': case 'trapezoid-prism': case 'parallelogram-pyramid':
       return task.template.id;
     case 'general-triangular-pyramid': case 'general-tetrahedron': return 'general-tetrahedron';
     case 'prism': return task.template.params.n === '3' ? 'triangular-prism' : 'polygonal-prism';

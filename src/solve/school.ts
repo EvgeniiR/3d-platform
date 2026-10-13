@@ -20,6 +20,7 @@ import { projectionRatio } from './projectionRatioSchool';
 import { solveSegmentPlaneSchool } from './segmentPlaneSchool';
 import { claimProof, isParallelClaimKind, ParallelEngine } from './parallelProof';
 import { similarityBodySolution } from './similarityBodySchool';
+import { trapezoidPrismSchoolSolution } from './trapezoidPrismSchool';
 import { traceConstruction } from './traces';
 import { planarRatio, type CarrierRef, type KnownPoint, type PointHow } from './planarRatio';
 import { syntheticSectionKind } from './syntheticSectionKind';
@@ -1831,6 +1832,11 @@ function schoolSolution(kind:TaskKind,input:SolveInput,method:Exclude<SolutionMe
       ?tr("Площадь сечения круглого тела находится по формулам самого тела: школьное построение сечения здесь поддерживает только многогранники. Выберите доступный метод в списке.")
       :tr("Для круглого тела используется его формула объёма или площади поверхности. Выберите доступный метод в списке."));
   if(method==='volume'&&!KIND_METHODS[kind].includes('volume'))throw new SchoolProofError(tr("Метод объёмов здесь предназначен для расстояния до плоскости и между скрещивающимися прямыми: один объём связывает известную и искомую высоты. ")+(hasOriginalRefusals(kind)&&!KIND_METHODS[kind].includes('traces')&&!offersOnlyAnswering()?tr("Для этой задачи выберите геометрический или координатно-векторный метод."):otherMethodsSentence(kind,'volume')));
+  // This bounded family proof supplies no regular-polygon facts to other tasks.
+  if(method==='synthetic'&&(kind==='solid-volume'||kind==='solid-surface-area')&&input.scene?.template?.id==='trapezoid-prism') {
+    lastProof=null;
+    return trapezoidPrismSchoolSolution(kind,input);
+  }
   /*
    * The synthetic section argument proves each new corner coplanar with three given points
    * by ratios on edges; a premise «α ∥ SC» needs the line–plane criterion and another corner

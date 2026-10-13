@@ -201,7 +201,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-parallelepiped-tetrahedron-volume',
     title: tr("Параллелепипед: объём тетраэдра ACB₁D₁", [], 'ru'),
     statement:
-      tr("В параллелепипеде {figure} {line:A,B} = {param:a}, {line:A,D} = {param:b}, ∠BAD = {param:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Найдите объём тетраэдра {field:tetra}.", [], 'ru'),
+      tr("В параллелепипеде {figure} {line:A,B} = {param:a}, {line:A,D} = {param:b}, {given:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Найдите объём тетраэдра {field:tetra}.", [], 'ru'),
     template: { id: 'parallelepiped', params: { a: '4', b: '3', angle: '60', h: '5', foot: 'mid-AB' } },
     kind: 'tetrahedron-volume',
     slots: { tetra: ['A', 'C', 'B1', 'D1'] },
@@ -219,7 +219,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-tetrahedron-face-centres-volume',
     title: tr("Тетраэдр: объём по центрам граней", [], 'ru'),
     statement:
-      tr("В тетраэдре {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, ∠BAC = {param:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точки {point:K}, {point:L}, {point:M} и {point:N} — точки пересечения медиан граней {face:B,C,D}, {face:A,C,D}, {face:A,B,D} и {face:A,B,C}. Найдите объём тетраэдра {field:tetra}.", [], 'ru'),
+      tr("В тетраэдре {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точки {point:K}, {point:L}, {point:M} и {point:N} — точки пересечения медиан граней {face:B,C,D}, {face:A,C,D}, {face:A,B,D} и {face:A,B,C}. Найдите объём тетраэдра {field:tetra}.", [], 'ru'),
     template: { id: 'general-tetrahedron', params: { a: '6', b: '4', angle: '90', h: '9', foot: 'A' } },
     extras: [
       { name: 'K', def: { kind: 'face-center', refs: ['B', 'C', 'D'] } },
@@ -243,7 +243,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-prism-face-centres-triangle',
     title: tr("Призма: площадь треугольника по центрам боковых граней", [], 'ru'),
     statement:
-      tr("В треугольной призме {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, ∠BAC = {param:angle}, высота призмы равна {param:h}, {given:foot}. Точки {point:K}, {point:L} и {point:M} — точки пересечения диагоналей боковых граней {face:A,B,B1,A1}, {face:B,C,C1,B1} и {face:A,C,C1,A1}. Найдите площадь треугольника {field:tri}.", [], 'ru'),
+      tr("В треугольной призме {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}, высота призмы равна {param:h}, {given:foot}. Точки {point:K}, {point:L} и {point:M} — точки пересечения диагоналей боковых граней {face:A,B,B1,A1}, {face:B,C,C1,B1} и {face:A,C,C1,A1}. Найдите площадь треугольника {field:tri}.", [], 'ru'),
     template: { id: 'general-prism', params: { a: '6', b: '4', angle: '60', h: '5', foot: 'mid-AB' } },
     extras: [
       { name: 'K', def: { kind: 'face-center', refs: ['A', 'B', 'B1', 'A1'] } },
@@ -266,7 +266,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-parallelogram-pyramid-abk',
     title: tr("Пирамида над параллелограммом: сечение через A, B и K", [], 'ru'),
     statement:
-      tr("В пирамиде {figure} основание {face:A,B,C,D} — параллелограмм, {line:A,B} = {param:a}, {line:A,D} = {param:b}, ∠BAD = {param:angle}; высота пирамиды равна {param:h}, {given:foot}. Точка {point:K} делит отрезок {line:S,C} в отношении {line:S,K} : {line:K,C} = 1 : 2. Постройте сечение пирамиды плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
+      tr("В пирамиде {figure} основание {face:A,B,C,D} — параллелограмм, {line:A,B} = {param:a}, {line:A,D} = {param:b}, {given:angle}; высота пирамиды равна {param:h}, {given:foot}. Точка {point:K} делит отрезок {line:S,C} в отношении {line:S,K} : {line:K,C} = 1 : 2. Постройте сечение пирамиды плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
     template: { id: 'parallelogram-pyramid', params: { a: '6', b: '4', angle: '60', h: '6', foot: 'center' } },
     extras: [{ name: 'K', def: { kind: 'ratio', a: 'S', b: 'C', m: '1', n: '2' } }],
     kind: 'section',
@@ -285,7 +285,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-pentagonal-pyramid-sac',
     title: tr("Пятиугольная пирамида: сечение через S, A и C", [], 'ru'),
     statement:
-      tr("В пятиугольной пирамиде {figure} вершины заданы в прямоугольной системе координат: A(0; 0; 0), B(4; 0; 0), C(6; 3; 0), D(2; 6; 0), E(−2; 3; 0), S(2; 3; 6). Постройте сечение пирамиды плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
+      tr("В пятиугольной пирамиде {figure} вершины заданы в прямоугольной системе координат: {point:A}(0; 0; 0), {point:B}(4; 0; 0), {point:C}(6; 3; 0), {point:D}(2; 6; 0), {point:E}(−2; 3; 0), {point:S}(2; 3; 6). Постройте сечение пирамиды плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
     template: { id: 'empty', params: {} },
     vertices: [
       { name: 'A', x: '0', y: '0', z: '0' },
@@ -311,7 +311,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-parallelepiped-a1d1-midpoint',
     title: tr("Параллелепипед: сечение через A₁, D₁ и середину CC₁", [], 'ru'),
     statement:
-      tr("В параллелепипеде {figure} {line:A,B} = {param:a}, {line:A,D} = {param:b}, ∠BAD = {param:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Точка {point:K} — середина ребра {line:C,C1}. Постройте сечение параллелепипеда плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
+      tr("В параллелепипеде {figure} {line:A,B} = {param:a}, {line:A,D} = {param:b}, {given:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Точка {point:K} — середина ребра {line:C,C1}. Постройте сечение параллелепипеда плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
     template: { id: 'parallelepiped', params: { a: '4', b: '3', angle: '60', h: '4', foot: 'A' } },
     extras: [{ name: 'K', def: { kind: 'midpoint', a: 'C', b: 'C1' } }],
     kind: 'section',
@@ -330,7 +330,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-prism-kb1c1-oblique-base',
     title: tr("Треугольная призма: сечение через K, B₁ и C₁", [], 'ru'),
     statement:
-      tr("В треугольной призме {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, ∠BAC = {param:angle}, высота призмы равна {param:h}, {given:foot}. Точка {point:K} делит отрезок {line:A,B} в отношении {line:A,K} : {line:K,B} = 2 : 3. Постройте сечение призмы плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
+      tr("В треугольной призме {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}, высота призмы равна {param:h}, {given:foot}. Точка {point:K} делит отрезок {line:A,B} в отношении {line:A,K} : {line:K,B} = 2 : 3. Постройте сечение призмы плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
     template: { id: 'general-prism', params: { a: '5', b: '10', angle: '60', h: '4', foot: 'A' } },
     extras: [{ name: 'K', def: { kind: 'ratio', a: 'A', b: 'B', m: '2', n: '3' } }],
     kind: 'section',
@@ -349,7 +349,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-tetrahedron-mnk',
     title: tr("Тетраэдр: сечение через M, N и K", [], 'ru'),
     statement:
-      tr("В тетраэдре {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, ∠BAC = {param:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точка {point:M} — середина ребра {line:A,B}. Точка {point:N} делит отрезок {line:B,C} в отношении {line:B,N} : {line:N,C} = 1 : 2. Точка {point:K} — середина ребра {line:C,D}. Постройте сечение тетраэдра плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
+      tr("В тетраэдре {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точка {point:M} — середина ребра {line:A,B}. Точка {point:N} делит отрезок {line:B,C} в отношении {line:B,N} : {line:N,C} = 1 : 2. Точка {point:K} — середина ребра {line:C,D}. Постройте сечение тетраэдра плоскостью {field:plane} и найдите его площадь.", [], 'ru'),
     template: { id: 'general-tetrahedron', params: { a: '6', b: '4', angle: '90', h: '9', foot: 'A' } },
     extras: [
       { name: 'M', def: { kind: 'midpoint', a: 'A', b: 'B' } },
@@ -906,7 +906,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-tetrahedron-pq-parallel-cm',
     title: tr("Тетраэдр: отрезок между двумя медианами параллельно CM", [], 'ru'),
     statement:
-      tr("В правильном тетраэдре {figure} все рёбра равны {param:a}. Точки {point:K}, {point:L} и {point:M} — середины рёбер {line:B,D}, {line:C,D} и {line:A,B}. На медиане {line:A,K} грани ABD взята точка {point:P}, а на медиане {line:B,L} грани BCD — точка {point:Q}, причём {line:P,Q} ∥ {line:C,M}. Найдите отношение {field:s1} : {field:s2}.", [], 'ru'),
+      tr("В правильном тетраэдре {figure} все рёбра равны {param:a}. Точки {point:K}, {point:L} и {point:M} — середины рёбер {line:B,D}, {line:C,D} и {line:A,B}. На медиане {line:A,K} грани {face:A,B,D} взята точка {point:P}, а на медиане {line:B,L} грани {face:B,C,D} — точка {point:Q}, причём {line:P,Q} ∥ {line:C,M}. Найдите отношение {field:s1} : {field:s2}.", [], 'ru'),
     template: { id: 'tetrahedron', params: { a: '6' } },
     extras: [
       { name: 'K', def: { kind: 'midpoint', a: 'B', b: 'D' } },
@@ -932,7 +932,7 @@ export const SUPPLEMENT1: LibraryTask[] = [
     id: 'supplement1-tetrahedron-pq-parallel-ck',
     title: tr("Тетраэдр: отрезок между медианой и отрезком CN параллельно CK", [], 'ru'),
     statement:
-      tr("В правильном тетраэдре {figure} все рёбра равны {param:a}. Точка {point:M} — середина ребра {line:A,D}, точка {point:N} — середина ребра {line:B,D}, точка {point:K} лежит на ребре {line:A,B}, причём {line:A,K} : {line:K,B} = 1 : 3. На медиане {line:B,M} грани ABD взята точка {point:P}, а на отрезке {line:C,N} — точка {point:Q}, причём {line:P,Q} ∥ {line:C,K}. Найдите отношение {field:s1} : {field:s2}.", [], 'ru'),
+      tr("В правильном тетраэдре {figure} все рёбра равны {param:a}. Точка {point:M} — середина ребра {line:A,D}, точка {point:N} — середина ребра {line:B,D}, точка {point:K} лежит на ребре {line:A,B}, причём {line:A,K} : {line:K,B} = 1 : 3. На медиане {line:B,M} грани {face:A,B,D} взята точка {point:P}, а на отрезке {line:C,N} — точка {point:Q}, причём {line:P,Q} ∥ {line:C,K}. Найдите отношение {field:s1} : {field:s2}.", [], 'ru'),
     template: { id: 'tetrahedron', params: { a: '6' } },
     extras: [
       { name: 'M', def: { kind: 'midpoint', a: 'A', b: 'D' } },

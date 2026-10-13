@@ -1,3 +1,4 @@
+import { prepareProviderNavigation } from '../app/sessionHandoff';
 import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 /**
@@ -14,8 +15,8 @@ import { tr } from '../i18n/messages';
  * (D-029).
  *
  * Signing in through a provider is a **redirect**, not a pop-up: pop-ups are blocked and work
- * badly in mobile browsers, and there is nothing to lose on the way — the draft is continuously
- * autosaved.
+ * badly in mobile browsers. Before navigation the committed ordinary draft and its local
+ * undo history must finish saving; a failed write leaves the account form open.
  *
  * When the cloud is not enabled in the build (offline variant, `file://`), any sign-in attempt
  * fails meaningfully with a clear error rather than with "cannot read of null".
@@ -233,6 +234,7 @@ export async function changePassword(current: string, next: string): Promise<voi
  * consent page and the return to the platform. The function does not return: the page leaves.
  */
 export async function signInWithProvider(provider: AuthProvider): Promise<void> {
+  await prepareProviderNavigation();
   if (cloudE2eEnabled) {
     await cloudE2eSignIn(provider);
     return;

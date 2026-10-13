@@ -52,7 +52,7 @@ test('the taskbook shows at least three cards whole, each with a 40 px favorites
   }
 });
 
-test('the construction drawer leaves the drawing tabs in view, to its right', async ({ page }) => {
+test('the construction drawer leaves the drawing tabs fully visible above it', async ({ page }) => {
   await start(page);
   await page.locator('.workspace__tabs').getByRole('button', { name: 'Построение', exact: true }).click();
   const drawer = page.locator('.column--left');
@@ -61,7 +61,7 @@ test('the construction drawer leaves the drawing tabs in view, to its right', as
   for (const name of ['Фигура', 'Развёртка', 'Проекция', 'Набросок']) {
     const tab = page.getByRole('button', { name, exact: true });
     const box = (await tab.boundingBox())!;
-    expect(box.x, `the «${name}» tab starts beyond the drawer`).toBeGreaterThanOrEqual(edge.x + edge.width);
+    expect(box.y + box.height, `the «${name}» tab ends above the drawer`).toBeLessThanOrEqual(edge.y);
     // Hit-tested: the tab itself, not the drawer, answers at its centre.
     const answers = await tab.evaluate((element) => {
       const rect = element.getBoundingClientRect();

@@ -85,7 +85,7 @@ describe('the statement of a task about a polyhedron on points', () => {
   it('names the object in the field, and follows the field to the figure and back', () => {
     const asked = run(withObject('polyhedron-kind'), { type: 'set-task-from-polyhedron', id: OCTAHEDRON, kind: 'polyhedron-kind' });
     const text = (state: AppState) => statementParts(state, []).map((part) => part.kind === 'text' ? part.text : part.text).join('');
-    expect(text(asked)).toMatch(/^Дана фигура с параметрами .*\. Определите вид тела: многогранник ABCD₁\.$/);
+    expect(text(asked)).toMatch(/^Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами .*\. Определите вид тела: многогранник ABCD₁\.$/);
     const figure = run(asked, { type: 'set-slot-target', key: 'body', value: 'figure' });
     expect(text(figure)).toMatch(/Определите вид тела: ABCDA₁B₁C₁D₁\.$/);
     // The linked statement still names the field it was written for.

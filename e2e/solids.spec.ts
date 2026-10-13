@@ -176,7 +176,7 @@ test('a sphere is built from a scene point and stays inscribed when the size cha
   // The radius is a definition, not a number: for a cube twice as large it too becomes twice as large,
   // and the circumscribed sphere stays circumscribed.
   await openFigureEditor(page);
-  await page.getByLabel('Длина ребра').fill('8');
+  await page.getByLabel('Длина ребра', { exact: true }).fill('8');
   await openObjectCatalog(page);
   await expect(page.getByTestId('body-def')).toHaveText(['шар с центром M, радиус MA']);
   await expect(page.locator('.object-row__error')).toHaveCount(0);
@@ -510,6 +510,7 @@ test('an axial section of a cylinder is an object, and gives its own four letter
   // The column is handed the section it built, as after every other route to a section
   // (D-093) — its properties, not the body's, are what the teacher looks at next.
   await expect(inspector).toHaveAttribute('data-inspects', 'section');
+  await inspector.getByRole('button', { name: 'Параллельный перенос', exact: true }).click();
   await expect(page.getByTestId('section-shift-refusal')).toContainText('только у сечения поперёк оси');
   // The body's own toggle turned into the way back, one selection away.
   await openObjectCatalog(page);
@@ -545,7 +546,7 @@ test('an axial section of a cylinder is an object, and gives its own four letter
 
 test('a recognized cube centre is semantic and cannot be duplicated', async ({ page }) => {
   await page.locator('.column--left .context-panel__head .btn').first().click();
-  await page.getByRole('button', { name: '+ Добавить', exact: true }).click();
+  await page.getByRole('button', { name: 'Добавить построение', exact: true }).click();
   await page.locator('.add-object-panel').getByRole('button', { name: 'Точка', exact: true }).click();
   await page.getByLabel('Способ задания точки').selectOption('polyhedron-center');
 

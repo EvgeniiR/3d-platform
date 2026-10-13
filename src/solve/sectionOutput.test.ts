@@ -8,9 +8,9 @@ import { getTaskSpec, slotIds } from './types';
 import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
 
 /**
- * The area task's printed output is part of the product: the kind-of-section task shares its
- * first steps, and sharing them must not move a single line of the older task. The snapshot
- * was taken before the shared prefix was extracted.
+ * Area and kind-of-section tasks share construction steps. These snapshots guard the
+ * library explanations for every offered method, including coordinate-frame choices and
+ * the order in which coordinates and section measurements are derived.
  */
 describe('the section task output is stable', () => {
   const rows = LIBRARY.filter((task) => task.kind === 'section')

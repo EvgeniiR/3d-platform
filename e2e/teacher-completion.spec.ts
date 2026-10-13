@@ -87,7 +87,15 @@ test('contextual segment cancellation returns to selection while the toolbar sta
   await expect(select).toHaveAttribute('aria-pressed', 'true');
   await capture(page, 'context-segment-cancelled');
   await page.getByRole('button', { name: 'Начать отрезок отсюда', exact: true }).click();
+  const segmentEnd = page.locator('.segment-end');
+  const x = page.getByLabel('Координата x второго конца отрезка');
+  await x.fill('1/0');
+  await expect(x).toHaveAttribute('aria-invalid', 'true');
+  await expect(segmentEnd.getByRole('status')).toContainText('x: Деление на нуль');
+  await expect(segmentEnd.getByRole('button', { name: 'провести', exact: true })).toBeDisabled();
   await page.getByLabel('Координата x второго конца отрезка').fill('1');
+  await expect(segmentEnd.locator('.segment-end__errors')).toBeEmpty();
+  await expect(x).not.toHaveAttribute('aria-invalid');
   await page.getByLabel('Координата y второго конца отрезка').fill('2');
   await page.getByLabel('Координата z второго конца отрезка').fill('3');
   await page.locator('.segment-end').getByRole('button', { name: 'провести', exact: true }).click();

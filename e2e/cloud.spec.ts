@@ -233,8 +233,15 @@ test('online-share is chosen by default, and without a network an explicit embed
  */
 test('an edit on top of a saved one stays a separate device row', async ({ page }) => {
   await saveNamed(page, 'Работа устройства');
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.getByLabel('Название задачи').fill('Работа устройства — правка');
-  await signIn(page, 'carol@example.test');
+  // The provider preflight must save this edit while the autosave timer is held.
+  const account = await openAccount(page);
+  await account.getByRole('button', { name: 'Через Google', exact: true }).click();
+  await expectAuth(page, 'signed-in');
+  await page.clock.resume();
+  await waitForScene(page);
 
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
   const tasks = page.getByRole('dialog', { name: 'Библиотека' });
@@ -242,6 +249,31 @@ test('an edit on top of a saved one stays a separate device row', async ({ page 
   const deviceCards = tasks.locator('.device-library .scene-card').filter({ hasText: 'Работа устройства' });
   await expect(deviceCards).toHaveCount(2);
   await expect(deviceCards.filter({ hasText: 'Не сохранена в задачи' })).toHaveCount(1);
+});
+
+test('leaving an account immediately after an edit preserves its draft and undo history in that account', async ({ page }) => {
+  await signIn(page, 'pending-alice@example.test');
+  const originalTitle = await page.getByLabel('Название задачи').inputValue();
+  const editedTitle = 'Правка перед выходом';
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.getByLabel('Название задачи').fill(editedTitle);
+  // Hold the debounce through the real auth transition, independently of machine speed.
+  const account = await openAccount(page);
+  await account.getByRole('button', { name: 'Выйти', exact: true }).click();
+  await expectAuth(page, 'signed-out');
+  await page.clock.resume();
+  await waitForScene(page);
+  await expect(page.getByLabel('Название задачи')).not.toHaveValue(editedTitle);
+
+  const otherAccountFrames = await signIn(page, 'pending-bob@example.test', true);
+  expect(otherAccountFrames).not.toContain(editedTitle);
+  await expect(page.getByLabel('Название задачи')).not.toHaveValue(editedTitle);
+  await signOut(page);
+  await signIn(page, 'pending-alice@example.test');
+  await expect(page.getByLabel('Название задачи')).toHaveValue(editedTitle);
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByLabel('Название задачи')).toHaveValue(originalTitle);
 });
 
 test('a uid change switches the namespace without a foreign library or draft; the device copy stays explicit', async ({ page }) => {

@@ -1094,6 +1094,32 @@ kbd {
   padding: 12px;
 }
 
+.add-object-panel { flex: 1; }
+.add-object-panel__footer {
+  z-index: 4;
+  margin: auto -12px -12px;
+}
+.add-object-panel__submit { width: 100%; }
+.add-object-panel__submit .btn--primary { width: 100%; min-height: var(--target); }
+.panel-disclosure > .btn--row { width: 100%; min-height: var(--target); }
+.action-list > .panel-disclosure { margin-top: 4px; }
+.action-list > .panel-disclosure > .btn--row {
+  justify-content: space-between;
+  background: var(--panel-soft);
+  color: var(--text);
+  font-size: var(--fs-heading);
+  font-weight: 650;
+}
+.action-list > .panel-disclosure .action-group {
+  margin: 6px 0 8px 8px;
+  padding: 0 0 0 10px;
+  border-top: 0;
+  border-left: 2px solid var(--border);
+}
+.action-list > .panel-disclosure .action-group__head { justify-content: flex-end; }
+.action-list > div:first-child > .action-group { margin-top: 0; padding-top: 0; border-top: 0; }
+.add-object-panel > .derived-form { padding: 0; border: 0; background: none; }
+
 .object-inspector__body > .btn,
 .object-inspector__body .object-action-entry > .btn {
   display: block;
@@ -1102,18 +1128,11 @@ kbd {
   white-space: normal;
 }
 
-/*
- * Actions over several objects stand apart, under a heading of their own. A teacher has
- * to see that they exist while looking at one object, instead of stumbling on them by
- * having chosen the right combination by accident — so the group gets a frame and a
- * caption rather than a wider gap.
- */
+/* Mathematical action groups are separated by headings and quiet dividers. */
 .action-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  /* A group is told apart by a divider above it and its own caption, not by a frame
-     around every row — the rows inside are no longer boxes either. */
+  gap: 6px;
   margin-top: 4px;
   padding: 10px 0 0;
   border-top: 1px solid var(--border);
@@ -1181,10 +1200,8 @@ kbd {
 }
 
 /*
- * The object's actions as a list, like the right-click menu: quiet, left-aligned rows the
- * full width of the column, at least a target tall, with a hover and focus fill instead of a
- * frame around each one. The constructions the object offers are the content of the
- * inspector; a column of identical outlined buttons made them read as a form to be filled.
+ * Action boundaries remain visible without hover. Category headers use a filled background;
+ * their indented actions have individual outlines and space between targets.
  * A row that carries its own emphasis (the object's leading action, a destructive one, a
  * construction already built) keeps it through its variant.
  */
@@ -1197,6 +1214,18 @@ kbd {
 .action-list .object-action-entry {
   display: flex;
   flex-direction: column;
+}
+
+.action-list .object-action-entry > .btn--ghost:not(.is-active) {
+  border-color: var(--border);
+  background: var(--panel);
+}
+
+@media (hover: hover) {
+  .action-list .object-action-entry > .btn--ghost:hover:not(:disabled):not(.is-active) {
+    border-color: var(--border-strong);
+    background: var(--panel-soft);
+  }
 }
 
 .action-list .btn {
@@ -1248,8 +1277,8 @@ kbd {
 }
 
 /*
- * The four kinds of object form a 2 × 2 grid, not three in a row and one below them: a lone
- * fourth button reads as "something did not fit", not as an equal choice.
+ * Construction kinds stay readable in the narrow column; the final unpaired choice
+ * spans the row.
  */
 .add-object-panel > .segmented {
   display: grid;
@@ -1265,6 +1294,10 @@ kbd {
 .add-object-panel > .segmented > .segmented__item:nth-child(even) {
   border-left: 1px solid var(--border);
 }
+
+.add-object-panel > .segmented > .segmented__item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.overview-add { width: 100%; min-height: var(--target); }
+.figure-elements > .btn--row { width: 100%; min-height: var(--target); }
 
 .add-object-panel > .segmented > .segmented__item:nth-child(n + 3) {
   border-top: 1px solid var(--border);
@@ -1515,6 +1548,12 @@ kbd {
   background: var(--panel-soft);
   color: var(--text-secondary);
   line-height: 1.4;
+}
+
+/* The section heading already identifies its kind. Its plane definition stays close to
+   the measurement reveal, with the flex stack owning spacing rather than paragraph margins. */
+.object-inspector[data-inspects="section"] .object-inspector__body > .definition-card {
+  margin: 0;
 }
 
 .definition-card strong {
@@ -2738,6 +2777,46 @@ body:has(.modal-backdrop) .storage-warning--actions {
   width: 100%;
 }
 
+/* Keep the chosen givens above the lengths they determine; coordinate placement is
+   a separate, quieter choice below the mathematical data. */
+.figure-parameters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.figure-parameters__given {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.figure-parameters__values {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.figure-parameters .field,
+.figure-parameters__values > div {
+  min-width: 0;
+}
+
+.figure-parameters .field__label {
+  line-height: 1.4;
+}
+
+.figure-parameters .text-input,
+.figure-parameters .select {
+  font-size: var(--fs-body);
+}
+
+.figure-parameters__coordinates {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
 .switch {
   display: inline-flex;
   align-items: center;
@@ -2915,6 +2994,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
    browser draws no ::after on an input; the step buttons are at least a target wide, so
    their centres stand a whole target apart from the slider's ends. The row keeps its width
    while the plane moves: nothing appears beside the slider and pushes it under the finger. */
+.section-shift__content:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .section-shift__controls {
   display: flex;
   align-items: center;
@@ -4235,6 +4319,20 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .segment-end .text-input,
 .segment-end .btn {
   min-height: var(--target);
+}
+
+.segment-end__errors {
+  flex-basis: 100%;
+  font-size: var(--fs-body);
+  color: var(--danger);
+}
+
+.segment-end__errors:empty {
+  display: none;
+}
+
+.segment-end__errors p {
+  margin: 0;
 }
 
 /* The reveal slider: for a finger at the board, so the track and thumb are large. */
@@ -6321,42 +6419,23 @@ body:has(.modal-backdrop) .storage-warning--actions {
    * takes the whole workspace, and there is nothing to preserve there.
    */
   @media (min-width: 760px) {
+    .workspace {
+      --drawing-header-inset: var(--drawing-header-extent, calc(var(--target) + 10px));
+    }
+
+    /* The drawing header stays above both overlay drawers. Its intrinsic height can
+       change with the window or language, but never with a drawer's open state or width. */
+    .column--left,
+    .column--right {
+      top: var(--drawing-header-bottom, calc(12px + var(--target) + 12px));
+    }
+
     .workspace--panel-left {
       --drawer-left-inset: calc(var(--drawer-width) + 20px);
     }
 
     .workspace--panel-right {
       --drawer-right-inset: calc(var(--task-drawer-width) + 20px);
-    }
-
-    /* The task drawer comes over the right end of the drawing's header row, so the row lays
-       itself out in the width the drawer leaves: its padding is the inset. The tabs and the
-       group of annotations and the view list keep to that strip, and where they do not fit
-       side by side the ordinary wrap drops the group to a second line, still right-aligned
-       and clear of the tabs. (Shifting the group with a transform changed only where it was
-       drawn, not what the row believed it had room for, and put it over the tabs.) */
-    .workspace--panel-right .center-tabs {
-      padding-right: calc(8px + var(--drawer-right-inset));
-    }
-
-    /* With the drawer open the strip may wrap, and a tab fused with the drawing would hang
-       over the gap of the second line (see the centre-width query above): the tabs keep the
-       ordinary underlined look until the drawer closes. */
-    .workspace--panel-right .center-tabs {
-      padding-bottom: 5px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .workspace--panel-right .center-tabs::after {
-      content: none;
-    }
-
-    .workspace--panel-right .center-tabs__views {
-      align-self: auto;
-    }
-
-    .workspace--panel-right .center-tabs__views .segmented__item.is-active {
-      box-shadow: inset 0 -3px 0 var(--accent);
     }
 
     /* The task drawer comes over the right half of a pair, and the net, the projection or
@@ -6376,15 +6455,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
       padding-right: calc(8px + var(--drawer-right-inset));
     }
 
-    /* The construction drawer comes over the drawing tabs as well: the first of them sat
-       under it and the last was cut mid-word. Where the centre is wide enough, the tabs
-       start where the drawer ends, and the camera group still has its place to the right
-       of them. A narrower centre keeps the old order: the drawer closes to reach them. */
-    @container centercol (min-width: 1200px) {
-      .workspace--panel-left .center-tabs__views {
-        margin-left: calc(var(--drawer-left-inset) - 20px);
-      }
-    }
   }
 
   /* A closed column does not vanish here but slides past the edge: its content stays
@@ -6539,7 +6609,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   .workspace--walkthrough:not(.workspace--walkthrough-collapsed) > .column--left {
     grid-column: 1 / 2;
     grid-row: 2 / 3;
-    top: 0;
+    top: var(--drawing-header-inset, 0px);
     bottom: var(--center-status-height);
     left: 0;
   }

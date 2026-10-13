@@ -7,7 +7,7 @@ import { actionGroup, objectActions, type ActionGroup, type ObjectAction } from 
 import type { SceneObjectSelection } from './selection';
 import { createInitialState, reducer, type Action, type AppState } from './store';
 
-const GROUPS: readonly ActionGroup[] = ['construct', 'view', 'several', 'find', 'appearance', 'remove'];
+const GROUPS: readonly ActionGroup[] = ['construct', 'points', 'lines', 'sections', 'bodies', 'view', 'find', 'appearance', 'remove'];
 
 /** Every object of the state the inspector can be opened on. */
 function selectionsOf(state: AppState): { selection: SceneObjectSelection; faces: ReturnType<typeof computeFigure>['faces'] }[] {
@@ -64,12 +64,12 @@ describe('the inspector groups every action of every object', () => {
           seen.add(group);
           const where = `${name}: ${selection.kind} ${action.id}`;
           expect(GROUPS, where).toContain(group);
-          // Removals are what the divider is for, several-object actions are what their heading is for.
+          // Removals remain separate; multi-object requests have a mathematical category.
           expect(group === 'remove', `${where}: remove ⇔ danger`).toBe(Boolean(action.danger));
-          expect(group === 'several', `${where}: several ⇔ several`).toBe(Boolean(action.several) && !action.danger);
+          if (action.several) expect(['points', 'lines', 'sections', 'bodies', 'find'], where).toContain(group);
           // «Find» is every action that replaces the task with a question about this object.
-          const asksTask = dispatchedKinds(action).some((type) => type.startsWith('set-task-'));
-          expect(group === 'find', `${where}: find ⇔ asks a task`).toBe(asksTask && !action.several && !action.danger);
+          const asksTask = dispatchedKinds(action).some((type) => type.startsWith('set-task-')) || ['task-angle-lines', 'task-distance-point-plane'].includes(action.id);
+          expect(group === 'find', `${where}: find ⇔ asks a task`).toBe(asksTask && !action.danger);
         }
       }
     }

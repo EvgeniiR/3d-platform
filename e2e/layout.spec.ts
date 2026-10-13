@@ -493,7 +493,7 @@ test('a template input error remains visible after closing the figure drawer', a
   await tab.click();
   await openFigureEditor(page);
 
-  await page.getByLabel('Длина ребра').fill('0');
+  await page.getByLabel('Длина ребра', { exact: true }).fill('0');
   const exactError = 'Длина ребра: нужно положительное число';
   await expect(page.locator('.column--left .callout--error')).toHaveText(exactError);
 

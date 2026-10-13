@@ -1,3 +1,4 @@
+import { inspectorAction } from './helpers';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, sceneSwitch, waitForScene, openTaskFields, openAppearance} from './helpers';
@@ -130,7 +131,7 @@ test('a segment and an edge build the point they meet at beyond their ends', asy
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
   await clickScene(page, middle(a, m));
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'segment');
-  await page.getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true }).click();
+  await (await inspectorAction(page, 'Построить точку пересечения с другой прямой…')).click();
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
   await clickScene(page, middle(a1, b1));
 

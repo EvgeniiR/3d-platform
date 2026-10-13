@@ -37,19 +37,40 @@ The computational core works with closed convex polyhedra.
 - Faces recorded in an old document define nothing: on import they are checked against
   the hull, any mismatch goes into the remarks, and the figure is built from the vertices.
 
-Templates cover the regular bodies and five general ones: a parallelepiped, a triangular
-prism, a pyramid over a parallelogram, a triangular pyramid and a tetrahedron. A general body
-is given by exactly what a statement can state: two base sides, the angle between them, the
-height, and the point the top vertex projects to (`src/model/templates.ts`). The angle comes
-from a closed list (30°, 45°, 60°, 90°, 120°, 135°, 150°) because the cosine and sine of
-those angles lie in the exact radical field (D-003); 60°, 90° and 120° also keep every
-length exact for rational sides, while the others may make a diagonal a nested radical,
-which is then shown as an approximation or refused by the solver that needs it (D-069). The
-projection point is likewise a closed list (a vertex, an edge midpoint, the centre of a
-parallelogram, the centroid or circumcentre of a triangle), each option being a sentence a
-statement can say; a figure outside these lists is entered by coordinates. The angle is a
-choice and not a second symbolic parameter (D-004), so the problem variants (`src/tasks/classVariants.ts`) vary lengths only.
-The vertex order (base ring, then top ring or apex) is shared with the solvers that index it.
+Templates cover regular bodies, a parallelepiped, a triangular prism, pyramids over a
+parallelogram or triangle, a general tetrahedron, and a right prism over an isosceles
+trapezoid. Their definitions follow mathematical givens rather than a second coordinate
+editor: cube and cuboid diagonals, regular-base sides or circle radii, pyramid heights,
+lateral edges, apothems and supported inclination angles, triangle sides, and tetrahedron
+edges. Parallelogram bases accept two adjacent sides and the named diagonal AC as an
+alternative to the included angle, including acute and obtuse configurations. The
+trapezoid is specified by its two unequal bases and its height, leg or acute
+angle at the longer base. General prisms and pyramids use a height or a lateral edge and a
+named projection point; triangle projections include all vertices and side midpoints,
+centroid, circumcentre, incentre and orthocentre. These names are exact constructions,
+including when the projection lies outside the base.
+
+`src/model/templates.ts` is the registry; `templatesRegular.ts`, `templatesGeneral.ts`,
+`templatesTrapezoid.ts` and `templatesRound.ts` own their families' geometry.
+`templateParams.ts` defines conditional fields and the shared `activeParams`/`statedParams`
+selection. A mode is a stable choice code; every numeric key retains one mathematical
+meaning. Only active givens enter the scene. Missing mode codes in an older document select
+the original definition, and imported inactive fields are discarded with a path-specific
+remark. `resolveTemplateDimensions` derives canonical lengths for reasoning without saving
+them as extra givens. Coordinate and school explanations include the derivation before
+using a length obtained from alternative data.
+
+The supported base and inclination angles form closed lists with exact trigonometric
+values (D-003). Three-side triangle and side-diagonal parallelogram definitions remove that angle-list restriction where the inverse
+construction fits the exact radical field. Impossible or degenerate lengths and roots
+outside that field produce different refusals (D-069); no numeric construction substitutes
+for either. Inverse constructions cancel a common positive length scale before taking a
+root, avoiding an unnecessary unsupported expression when the normalized shape is exact.
+Eight-sided regular bases have exact side-based coordinates, but their circumradius need
+not fit the field. Supported side-based constructions remain available independently of
+that radius. Choices are not extra symbolic parameters (D-004); problem variants vary the
+active stated lengths only. Vertex order remains the base ring followed by the upper ring
+or apex, shared with the solvers that index it.
 
 The current exact section workflow supports planes perpendicular to a cylinder or cone
 axis and axial planes; every plane section of a sphere is circular. An unsupported
@@ -1247,15 +1268,43 @@ length (`a`, `b`, `c`, `h`, `r`) and takes the label through `dimensionalPlain`;
 is not a magnitude at all, an n-gon's side count or the coordinate origin, and stays bare
 under every scale including `symbol`. A choice may itself be a stated given (`given`: an
 angle, “vertex A₁ projects onto the midpoint of AB”); it is then rendered by its option label,
-never by the stored code and never with a unit, and `statedParams` is the list the
-generated statement enumerates. A `'phrase'` choice is stated as a whole clause
-(`statedClause`), through a `parameter` reference flagged `clause`: an option may carry its
-own wording, so the projection into the base vertex A reads “lateral edge AA₁ is perpendicular to
-the plane of the base”, and the clause follows the stored choice. `resolveStatementReference`'s
+never by the stored code and never with a unit. `statedParams(template, values)` is the
+active list the generated statement enumerates. Switching the set of givens regenerates
+untouched product wording. A known library recipe also becomes generated scene wording
+when its construction premises or completed task object selections change mathematically;
+renaming, appearance, equivalent selections and incomplete field entry retain the recipe.
+Teacher-authored text remains verbatim, with a now-inactive
+parameter reference marked unavailable and an explicit repair hint. Legacy prose without
+a generator identity remains verbatim even when its old edited flag is false. Generated
+givens use whole `parameter` references flagged `clause`, so both the mathematical label
+and its value remain live. A `'phrase'` choice may carry its own wording (`statedClause`),
+so projection into base vertex A reads “lateral edge AA₁ is perpendicular to the plane of
+the base”. `templatePresentation.ts` resolves explicit native-point label metadata against
+the current vertex names. The editor, statement references and variant labels share that
+presentation; a rename changes “AB” to “XB” without analysing translated prose or storing
+labels in the document. `resolveStatementReference`'s
 `'parameter'` case
 (`src/tasks/statement.ts`) and `parameterSummary` (`src/ui/FigurePanel.tsx`) both branch on
 that `kind` rather than on a list of parameter keys, so a template adding another length
 parameter is labelled without teaching either place its name.
+
+Round templates accept radius or diameter, a cone's height, slant height or supported
+inclination angle, and a cylinder's height or axial-section diagonal. `roundTemplateGivens`
+verifies radius and axis provenance separately against the exact template before those
+inputs may justify a dimension. Generated descriptions state the selected givens; derived
+radii and heights enter the proof through explicit prerequisites. Changing a body's radius
+or axis withdraws any template premise that depends on it. A derived height requiring the
+radius also includes the radius derivation, even when the final task does not ask for it.
+
+Generated scene statements identify the mathematical figure kind and include definitions
+of auxiliary points required by the task, in dependency order. Figure and point references
+may carry `definition: true`; the description is resolved from the current scene rather
+than stored as translated prose. This keeps a regenerated library task's construction
+premises after its selected givens change. A definition without a complete supported
+mathematical description is marked unavailable for explicit repair; resolved coordinates
+are never substituted as newly authored givens. Coordinates that a teacher explicitly
+entered remain coordinate givens. Authored statements and untouched library recipes keep
+their original wording.
 
 A round body states its sizes inside its own description rather than in a list beside it,
 so the rule reaches them there: `statementBodyText` (`src/tasks/bodyStatement.ts`) takes
@@ -2184,7 +2233,7 @@ nobody types it and a section drawn on another plane would change the mathematic
 
 ## State and persistence
 
-`DocumentState v21` has two layers. Lesson content contains the UUID, monotonic content
+`DocumentState v22` has two layers. Lesson content contains the UUID, monotonic content
 revision, mathematical scene, structured task fields, statement mode, length scale,
 provenance, the marker for a manually edited figure and, when the teacher printed or edited
 one, the set of problem variants (see «Problem variants»; it lives in the lesson layer but is not
@@ -2290,6 +2339,24 @@ that relies on points (task fields, the statement) survives a rebuild only when 
 preserved; a different template or a different number of base sides starts from a clean
 slate.
 
+`templateNativeSlots.ts` identifies template-owned points and bodies by their stable birth
+ids. Presentation, provenance checks and rebuilding share this mapping; array positions
+cannot turn an auxiliary construction into a missing native vertex. Arbitrary ids in a
+legacy file are recognized only when every native coordinate point has a unique exact
+position and role match; round figures also require their native bodies to retain those
+point references. Solvers and generated premises consume the mapped native points in
+template order, independently of storage order. A rebuild restores canonical storage order
+without changing identity. Native ids remain reserved after deletion
+while the scene retains its template. A newly constructed object cannot inherit a deleted
+anchor's ownership merely by reusing its name.
+
+Rebuilding a polyhedral template restores its native vertex set and coordinates. Added
+vertices and constructions that depend on them are removed; independent auxiliary
+constructions keep their identities. The rebuild's removal record supplies both the
+confirmation before restoring the template and the undoable notice afterwards. Round and
+empty templates own no polyhedral vertices, so rebuilding them preserves a separately
+constructed polyhedron.
+
 `SceneRepository` is the asynchronous storage boundary. Each instance is bound to a
 `device` or `account:<uid>` namespace. Within each, a draft, an unbounded number of named
 scenes, five recovery slots, drafts put aside as unreadable, an outbox, and confirmed
@@ -2366,18 +2433,20 @@ fills everything in when it writes; the short form exists for someone who writes
 document by hand or generates it programmatically.
 
 Older supported documents advance through an explicit migration chain in `parseDocument`.
-Each step rewrites raw JSON before parsing: v21 is an identity step that adds the optional
+Each step rewrites raw JSON before parsing: v22 is an identity step protecting alternative
+template givens and the trapezoid-prism template. Older clients must refuse these documents
+instead of dropping a mode code and interpreting its dimensions through legacy defaults
+(D-076). Existing v21 scenes retain their original definition through missing-selector
+defaults. v21 is an identity step that adds the optional
 `classVariants` (v20 having shipped, a v20 client would otherwise open a v21 lesson and erase the
 field on its next save, D-076); v20 introduces generated-statement recipes while
 preserving all existing text; v19 adds planes given by parallelism — a
 section's `form` and the `form` of a `cross-plane`, `foot-plane` or `reflect-plane`
 definition (D-097), and `along` on `cross-plane` and `cross-lines` — and, v18 having shipped, is its own identity step, so a v18 client
-refuses a v19 lesson instead of erasing those fields on its next save (D-076); a field added
-in this release joins v19's list — among them `scene.polyhedra`, a polyhedron on chosen points
-stored as its point ids (absent in an older document means none), a body task field or a
-statement reference holding a polyhedron's id, and the `polyhedron-kind` task kind — rather than adding a second number, because nothing ships
-between the additions and one boundary already separates them from everything released
-before. v18 adds the drawing size, a topology edge's own continuation and arrow (`extend`,
+refuses a v19 lesson instead of erasing those fields on its next save (D-076). That version
+also includes `scene.polyhedra`, a polyhedron on chosen points stored as its point ids
+(absent in an older document means none), body task fields and statement references naming
+a polyhedron, and the `polyhedron-kind` task kind. v18 adds the drawing size, a topology edge's own continuation and arrow (`extend`,
 `arrowTo`), `scene.sections`, face colours, a section's parallel `shift` and the way
 solution steps open (`presentation.stepReveal`);
 v17 saves the chosen explanation;
@@ -2525,7 +2594,20 @@ prevent that.
 Auth hydration completes before the namespace is chosen and the document is loaded.
 Switching users synchronously recreates the document session in the new namespace; the
 previous user's cache, recovery, and unconfirmed outbox are preserved, but are neither
-visible nor sent under someone else's account. Device draft and scenes are not carried over
+visible nor sent under someone else's account. The departing ordinary session's last
+committed document and local undo history finish writing before the new session reads its
+draft or library. `app/sessionHandoff.ts` serializes this write with autosave and explicit
+document replacement; it does not trigger a cloud exchange. Provider navigation awaits the
+same writer before leaving the page and stays on the account form if the write fails.
+An in-page account change still isolates the new namespace immediately when storage fails:
+the previous namespace retains its work in memory and, when available, session storage.
+Returning to that namespace retries the write; if storage remains unavailable, the work
+opens for file export with autosave disabled. A retained backup cannot replace a newer
+durable revision; ambiguous competing work keeps the backup on Recovery. Provider
+navigation also requires retained work from a previous namespace to be durable locally or
+carried in session storage.
+These are explicit authentication boundaries, not an unload or crash save: ordinary
+unmounts only cancel pending autosave. Device draft and scenes are not carried over
 automatically on sign-in. In an account session they are read from a separate “On this device”
 section; an explicit “Add to account”
 creates a named copy in the account namespace with a new `documentId` and a free name,
@@ -3501,16 +3583,32 @@ parallel to one edge of the figure that is perpendicular to the face holding the
 reading that disagrees with the classifier is a refusal. The figure's own kind is its
 definition, and the geometric method refuses it.
 
-The general bodies have no school argument in general: their oblique edges are not numbers of the
-statement (D-091). The geometric method answers three similarity questions on them
-(`src/solve/similarityBodySchool.ts`), each needing only the given sides, the angle and the height: the
+The geometric method supports three bounded similarity patterns on the general bodies
+(D-091). `src/solve/similarityBodySchool.ts` derives the required base area and, where
+needed, height from the selected givens: the
 triangle on the centres of a prism's lateral faces (every side a midline, so a quarter of the base), the
 tetrahedron on the centroids of a tetrahedron's faces (each edge a third of its opposite, so a
 twenty-seventh of the volume) and the tetrahedron of four pairwise non-adjacent vertices of a
-parallelepiped (the volume less four corner tetrahedra of a sixth each). The midlines come from the point-body
-helper above (`midlineSegment`); the proof is built with `SchoolProof`'s `general` option, which admits the
-general templates and seeds no lengths, so the pattern states the few it needs. Any other question on these
-bodies keeps its refusal.
+parallelepiped (the volume less four corner tetrahedra of a sixth each). Three-side
+triangle bases use Heron's formula; a parallelogram's named diagonal supplies the angle
+through the cosine rule. A lateral-edge definition establishes the selected projection
+before deriving the height by Pythagoras. For a tetrahedron given by six edges, the
+school method does not yet derive its height; that branch refuses the similarity proof
+and offers coordinates.
+The midlines come from the point-body helper above (`midlineSegment`); the proof is built
+with `SchoolProof`'s `general` option, which admits the general templates and seeds no
+lengths, so the pattern derives the few it needs. Other metric questions on these bodies
+keep their refusal.
+
+`src/solve/trapezoidPrismSchool.ts` owns volume and total-surface proofs for the whole
+right isosceles-trapezoid prism. It verifies native vertex identities, geometry and the
+six-face hull before using the selected givens. A leg or base angle first determines the
+trapezoid height; volume uses its area and the independent prism height. Surface area
+additionally derives the leg and perimeter, then sums two bases and four lateral
+rectangles. A measurement root that cannot be unnested retains its exact root expression
+through the shared `rootValue`/`rootSumValue` representation. Hull measurements certify
+the independently derived quantities. This bounded helper does not admit the template
+to `SchoolProof`'s regular-polygon premises or offer other metric questions on it.
 
 “Ratio in which a plane divides a segment” and “Length from an endpoint to the intersection with a
 plane” are two task kinds over one derivation (`segmentPlane.ts`, `solveSegmentPlane`),
@@ -4175,7 +4273,8 @@ made again from the document each time they are shown. A search alone writes not
 
 A task has variants only if its numbers belong to the figure. `classVariantsEligibility` refuses it,
 with a stable code whose words are chosen at display time, when the figure is not a template's or has
-no length; when the statement is plain text; when the scene holds points or solids set by numbers that
+no active length; when the statement is plain text or contains unavailable object or dimension
+references; when the scene holds points or solids set by numbers that
 do not follow the template (a vertex the teacher retyped, a point by coordinates, a body with a
 numeric radius; the template's own vertices are compared as numbers, so the typographic and the
 plain minus sign are one figure); when the statement states none of the lengths (a length is varied only if changing
@@ -4276,8 +4375,9 @@ solution confirms by every method it advertises.
 
 The dialog (`ClassVariantsModal`) is the engine's one consumer. «Problem variants» is a text
 button in the sticky action row at the bottom of the task column, beside «Solution walkthrough», in the editing and the solved state
-alike, and only while `classVariantsEligibility` says the task can have variants (memoised on what it
-reads: it rebuilds the figure a few times); it is offered in the problem column only. `App` draws the dialog above the columns, so a print or the folding of the task column neither closes it nor brings it back. The finer refusals
+alike. It remains visible and is disabled while task fields are incomplete or `classVariantsEligibility`
+refuses the task, with the reason in its tooltip (eligibility is memoised on what it reads: it rebuilds
+the figure a few times); it is offered in the problem column only. `App` draws the dialog above the columns, so a print or the folding of the task column neither closes it nor brings it back. The finer refusals
 (`too-few`, a method that does not solve the original, an answer the shape check does not read) are
 explained in the dialog itself, with the engine's own sentences. The dialog follows the board live,
 the task as well as the stored set: when the task changes while it is open (an undo, any edit) the
@@ -4689,9 +4789,10 @@ menu — shows at most one primary at a time: “Save” in the top bar only whi
 something to save, “Solve” before a task is solved and “Show answer” after it, the form's own
 submit in the add-object route, the leading action of an inspected object. A disabled primary
 keeps the primary's tint, so it still reads as “the main action, not yet available” rather
-than as a disabled ordinary button. An object's actions are drawn as a quiet list, like the
-context menu — full-width rows with a fill on hover, a divider between groups — and not as a
-column of outlined buttons.
+than as a disabled ordinary button. Inspector categories have filled, semibold disclosure
+headers. Actions have individual outlines and spacing, with an inset and a vertical guide
+inside disclosed categories, so their targets and grouping remain clear without hover.
+Primary, active and destructive actions retain their own emphasis.
 
 Inside a column a border belongs to inputs, outlined buttons and the column itself; sections
 are told apart by a heading, space and a one-pixel divider, so no bordered box nests inside
@@ -4710,15 +4811,25 @@ of a number or an expression typed into a field. An object's action hints follow
 rule — the reason an action is unavailable is shown, what an action does opens with the
 “?” of the section the action stands in.
 
-The object inspector is a header (Back, the object's name, a line saying what kind of object it is,
-and “Show dimensions”), the object's own fields and callouts, and then its actions in the
-sections the list is drawn in: Construct, Show, With other objects and Find, each with a heading
-and its own “?” that lists «<button> — <what it does>»; “Appearance and visibility” folds the
-actions that only change how the object looks (`ObjectAction.group`) together with the palette;
-the removals stand last behind a divider. The grouping is presentation only — `actionGroup` reads
-the action, and `objectActions` computes the same list in the same order for the context menu.
-The header's “?” keeps the sentence about the object itself. The inspector of a chosen set stays a
-flat list.
+The object inspector starts with Back, the object's name and definition, and “Show
+dimensions”. Immediate constructions stay visible. Further constructions are disclosed by
+mathematical result: Points and projections, Lines and segments, Sections, and Polyhedra.
+“Set a problem” keeps questions separate from constructions; view commands follow it.
+Each group's explanation belongs to that group. “Appearance and visibility” folds display
+actions together with the palette, and removals stand last behind a divider. An active
+request or a guided lesson opens the group containing its action. Disclosure is local reading
+state; it never enters the document. The inspector of a chosen set stays a flat list.
+
+`ObjectAction.group` assigns mathematical categories in the shared action catalogue.
+Grouping changes presentation only: the context menu keeps the original action order,
+and geometry, availability, confirmation and undo remain shared.
+
+“Add construction” opens a choice of point, segment, circle, section or body.
+Surface points and segment endpoints hand off to the existing drawing tools; other choices
+use their exact construction forms. The add route keeps one active form and its primary submit in a sticky footer. The form
+owns validation and dispatch; a local portal places its submit (and a section's refusal)
+in the footer without copying form state. The header’s “Back to overview” leaves the form;
+it does not submit or undo already created objects.
 
 The left column (“Construction”) uses progressive disclosure through one named route state:
 `overview | editor | add`, exposed as `data-figure-route` and never as a set of
@@ -4734,11 +4845,26 @@ coordinates), and the overview's object list and the inspector own scene objects
 two places by two different means; the document-wide length unit belongs to neither and sits
 in the overview, as one row under its cards.
 
-The overview is the first screen, so it holds only what the board has: the figure, a count of
-each kind of construction that exists (a kind with none is not listed), and the unit. The
-tools are the rail's, and the overview does not repeat them; what the rail cannot show — how
-an object's menu opens — is said by the hint under “Objects and constructions” while nothing is
-constructed.
+The figure editor groups its definition selectors above the active dimensions and keeps
+coordinate-origin placement separate. Vertex coordinates are initially folded for templates;
+manual figures, edited vertices and geometry diagnostics open them. The disclosure remains
+a reading choice while that editor is open. `planTemplateParamChange` is the shared preflight for
+the editor's loss confirmation and the reducer. On first activation, family-owned
+`deriveInput` functions initialize a new length from the current exact figure where
+possible; `deriveChoice` matches a newly required angle or projection against supported
+options using exact predicates. A remembered draft always wins, including an invalid one
+the teacher returned to repair. When an exact conversion cannot be made, the new field stays empty and the
+last valid figure stays visible with an explanation. Invalid syntax or a nonpositive
+length is associated with its field; relationships between individually valid lengths are
+reported for the figure. The overview describes committed givens, never a refused draft.
+Only the committed active subset is saved; changing the definition is one undoable edit.
+
+The overview prioritizes the committed figure and its givens, then the teacher’s
+constructions, then the folded catalogue of figure elements, and finally the length unit.
+Only existing kinds of constructions are listed, with counts and locally foldable groups
+that initially stay open. The empty state points to “Add construction” and ordinary object
+selection, which opens contextual actions in the same panel. The tool rail remains the
+direct drawing shortcut.
 
 A transient ordered `SceneObjectSelections` holds at most `MAX_SELECTED_OBJECTS` = three
 points, drawn segments, topology edges, faces, circles, or round solids — three because a
@@ -4787,10 +4913,10 @@ hit.
 
 `objectActions` appends `multiObjectActions(context, [selection])` after the object's
 individual actions and before removal actions. This shared list feeds the inspector and
-context menu. The inspector groups multi-object actions under “With other objects”;
+context menu. The inspector groups multi-object actions by mathematical result;
 the context menu offers sections and intersections, with the remaining actions available
 in the inspector. An inspector for an already selected set uses the same list without
-that heading.
+group disclosures.
 
 Pressing a `collect` entry starts an ordinary capture (D-042). `App` keeps only
 `collectingActionId` — the id of the action that is waiting — and everything the request
@@ -5128,11 +5254,11 @@ cannot acquire a label there. A hidden endpoint remains available only as mappin
 that hiding a point marker does not propagate to the visible segment (D-055).
 
 The overview's Objects list (`catalogGroups` and `CatalogGroupView` in `FigurePanel.tsx`) groups the
-teacher's own objects by kind under plain captions with counts, always open: lines, circles,
+teacher's own objects by kind under foldable headings with counts, initially open: lines, circles,
 polyhedra, sections, round solids and auxiliary points, each row with its eye. The figure's own
-topology (vertices, edges, faces) folds into a collapsed disclosure “Figure elements” inside the Figure
-card, each group collapsed too — a cube contributes 26 topology rows against a handful of
-built ones. “Remove constructed” and “+ Add” belong to the Objects section. Object errors are stated in the row that owns them, and the overview names any
+topology (vertices, edges, faces) folds into a collapsed disclosure “Figure elements” below the
+constructions, each group collapsed too — a cube contributes 26 topology rows against a handful of
+built ones. “Remove constructed” and “Add construction” belong to the Objects section. Object errors are stated in the row that owns them, and the overview names any
 object that failed to build, so editing figure sizes cannot silently break an inscribed
 solid out of sight. A figure warning names each problematic vertex and offers to open it;
 reporting that D lies inside the hull without a route to D would leave half the diagnosis
@@ -5613,8 +5739,10 @@ while it has focus (a wide screen, which has no tab strip, keeps the row). Its
 lower edge ends above the fixed status strip, using the same `--center-status-height` as
 that strip. While the task drawer is open, a flat drawing paired with the figure takes the
 whole centre (the figure is hidden until the drawer closes) and fits
-itself to the strip the drawer leaves; the construction drawer, on a wide enough centre,
-starts the drawing tabs where it ends. A scroller says that it scrolls: the drawers, the
+itself to the strip the drawer leaves. From 760 px, both drawers start below the full-width
+drawing header. Its measured bottom relative to the workspace includes the current tab
+strip, borders and any practice guide; opening or widening a drawer never reflows that
+header. Below 760 px, the phone's full overlay policy remains. A scroller says that it scrolls: the drawers, the
 help article and the task book fade their text at the edge that has more
 (scroll-driven, in CSS only). The compact shell
 therefore preserves complete guidance and unique warnings below either drawer. Only the
@@ -5807,9 +5935,10 @@ but it must contain the label a teacher sees; this keeps screen-reader output an
 input aligned with the written instructions.
 
 Compact-shell drawers overlay the drawing without resizing its camera. While a drawer is
-open, one workspace-level inset moves the corresponding controls into the still-visible
-canvas strip: the scene readout, camera and fit group, and the net/projection zoom, fit, and
-length switches all follow the same drawer edge. The inset changes overlay position only;
+open, one workspace-level inset moves canvas overlays into the still-visible strip: the
+scene readout and the net/projection zoom, fit, and length switches follow the same drawer
+edge. From 760 px the drawing tabs, annotations and view menu remain above the drawers in
+the full-width header. The inset changes overlay position only;
 the stage and canvas boxes remain unchanged. The 3D camera follows a drawer only while it is still
 the automatic framing (`AutoFrame`): when a drawer opens or closes, or the walkthrough starts with
 one open, a camera the teacher has not orbited, zoomed, panned, flown or set to a chosen view

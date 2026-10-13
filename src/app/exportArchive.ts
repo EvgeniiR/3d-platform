@@ -1,0 +1,21 @@
+/** Export the shown document independently of the debounced local draft write. */
+import { envelopeDocument, type DocumentState } from './document';
+import type { DocumentArchive } from './persist';
+import type { SceneRepository } from './repository';
+
+export async function createDocumentArchive(
+  current: DocumentState,
+  repository: Pick<SceneRepository, 'listAllScenes'>,
+  now = new Date().toISOString(),
+): Promise<DocumentArchive> {
+  // A single scoped read avoids page boundaries shifting while the library changes.
+  const scenes = await repository.listAllScenes();
+  const previous = scenes.find(scene => scene.documentId === current.documentId);
+  return {
+    format: 'stereometry-archive', version: 1, exportedAt: now,
+    draft: envelopeDocument(current, previous, now),
+    // The current draft does not become another named scene. An older named revision
+    // stays separate: exporting must not silently overwrite a teacher's saved task.
+    scenes,
+  };
+}

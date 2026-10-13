@@ -2,13 +2,13 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Window } from 'happy-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentEnvelope, DocumentState } from '../app/document';
 import type { FavoriteEntry, TaskbookTarget } from '../app/catalog';
 import type { FavoritesController } from '../app/useFavorites';
 import { createInitialState, toDocumentState } from '../app/store';
 import { LIBRARY } from '../tasks/library';
-import { HelpModal, ScenesModal } from './Modals';
+import { ExportModal, HelpModal, ScenesModal } from './Modals';
 import { initialTasksView, type TasksViewState } from './TasksModal';
 
 /** Markers verify each visible workflow, independently of content implementation. */
@@ -292,5 +292,64 @@ describe('ScenesModal', () => {
     expect(markup).toContain('Избранных задач здесь нет');
     expect(markup).toContain('Показать все задачи');
     expect(markup).toContain('Избранных готовых задач: 0');
+  });
+});
+
+
+describe('ExportModal', () => {
+  const button = (label: string): HTMLButtonElement => query('button').find(item => item.textContent === label) as HTMLButtonElement;
+
+  it('keeps the dialog open and disables repeated actions until the archive is ready', async () => {
+    let resolve!: () => void;
+    const onAll = vi.fn(() => new Promise<void>(done => { resolve = done; }));
+    const onClose = vi.fn();
+    await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={onAll} onClose={onClose} />));
+    await act(async () => { button('Все пользовательские задачи').click(); });
+    expect(onAll).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(query('[role="status"]')[0]?.textContent).toContain('Готовим файл');
+    expect(button('Все пользовательские задачи').disabled).toBe(true);
+    expect(button('Текущая задача').disabled).toBe(true);
+    await press('Escape');
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { resolve(); });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('shows an asynchronous failure and lets the teacher retry the same archive', async () => {
+    const onAll = vi.fn().mockRejectedValueOnce(new Error('Storage is unavailable')).mockResolvedValueOnce(undefined);
+    const onClose = vi.fn();
+    await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={onAll} onClose={onClose} />));
+    await act(async () => { button('Все пользовательские задачи').click(); });
+    expect(query('[role="alert"]')[0]?.textContent).toContain('Повторите экспорт');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(button('Все пользовательские задачи').disabled).toBe(false);
+    await act(async () => { button('Все пользовательские задачи').click(); });
+    expect(onAll).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(query('[role="alert"]')).toHaveLength(0);
+  });
+
+  it('keeps current-work export available after archive failure and handles synchronous download failure', async () => {
+    const onCurrent = vi.fn().mockImplementationOnce(() => { throw new Error('Download failed'); }).mockImplementationOnce(() => undefined);
+    const onClose = vi.fn();
+    await act(async () => root.render(<ExportModal onCurrent={onCurrent} onAll={async () => { throw new Error('Library read failed'); }} onClose={onClose} />));
+    await act(async () => { button('Все пользовательские задачи').click(); });
+    expect(button('Текущая задача').disabled).toBe(false);
+    await act(async () => { button('Текущая задача').click(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(query('[role="alert"]')).toHaveLength(1);
+    await act(async () => { button('Текущая задача').click(); });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('does not close a newer dialog if an export finishes after unmount', async () => {
+    let resolve!: () => void;
+    const onClose = vi.fn();
+    await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={() => new Promise<void>(done => { resolve = done; })} onClose={onClose} />));
+    await act(async () => { button('Все пользовательские задачи').click(); });
+    await act(async () => root.render(<div>A later dialog</div>));
+    await act(async () => { resolve(); });
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

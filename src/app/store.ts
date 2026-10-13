@@ -1,6 +1,7 @@
 import { plural } from '../i18n/plural';
 import { tr } from '../i18n/messages';
 import { hasMeaningfulTaskWork } from './taskChange';
+import { libraryPremisesChanged } from './libraryPremises';
 import { describeRemovalOf, dropMissingFromSlots, lostFieldObjects, removalCount, removalOf, type Removal } from './removal';
 /** The state of the board and every action over it. */
 
@@ -78,7 +79,8 @@ import {
   withoutPoint,
   withoutSection,
 } from '../model/scene';
-import { TEMPLATES, defaultParams, getTemplate } from '../model/templates';
+import { TEMPLATES, activeParams, defaultParams, getTemplate } from '../model/templates';
+import { planTemplateParamChange } from '../model/templateTransitions';
 import { getSketchPreset } from '../model/sketchPresets';
 import {
   addSketchBlob,
@@ -2062,7 +2064,18 @@ function rebuild(state: AppState, options: { keepWork: boolean; refit?: boolean 
     // question before the press promised it, and a board has no Ctrl+Z.
     message: losses === null ? null : undoableAs(tr("Заменено"), tr("Фигура заменена. Удалено: {{0}}", [losses])),
   };
-  if (keepWork) return next;
+  if (keepWork) {
+    // A changed set of givens needs new product wording. Authored prose remains
+    // untouched, including references to a quantity that is no longer given.
+    const activeKeys = (source: Scene): string => {
+      const template = source.template ? getTemplate(source.template.id) : undefined;
+      return template ? activeParams(template, source.template?.params).map((param) => param.key).join('|') : '';
+    };
+    const changedGivens = activeKeys(state.scene) !== activeKeys(scene);
+    return changedGivens && state.statement.mode === 'scene' && state.statement.generator && !state.statement.edited
+      ? { ...next, statement: createSceneStatement(next) }
+      : next;
+  }
   // A statement the teacher never touched (`edited: false`) is the platform's own default
   // wording, not the teacher's — regenerating it for the new, figureless scene is the same
   // move `createSceneStatement` already makes for any other different template, and it
@@ -2117,7 +2130,29 @@ function replacingTask(before: AppState, after: AppState): AppState {
   };
 }
 
+/** Keep the generated premise closure aligned before undo captures the action. */
 function baseReducer(state: AppState, action: Action): AppState {
+  const next = applyBaseAction(state, action);
+  const statement = next.statement;
+  if (next === state || (next.scene === state.scene && next.slots === state.slots)
+    || statement !== state.statement || statement.mode !== 'scene' || statement.edited) return next;
+  if (statement.generator?.kind === 'library') {
+    return libraryPremisesChanged(statement.generator.taskId, state, next)
+      ? { ...next, statement: createSceneStatement(next) }
+      : next;
+  }
+  if (statement.generator?.kind !== 'scene') return next;
+  const refreshed = createSceneStatement(next);
+  if (refreshed.mode !== 'scene') return next;
+  // Unrelated construction edits do not change the question's premises. Preserve
+  // the existing nodes and their editing identities when their meaning is equal.
+  const meaning = (nodes: StatementNode[]) => JSON.stringify(nodes.map(({ id: _id, ...node }) => node));
+  return meaning(statement.nodes) === meaning(refreshed.nodes)
+    ? next
+    : { ...next, statement: refreshed };
+}
+
+function applyBaseAction(state: AppState, action: Action): AppState {
   switch (action.type) {
     // The template and the dimensions apply at once — like the coordinates in the table beside
     // them. Asking, when a rebuild erases something, is the panel's job: the action arrives here already decided.
@@ -2130,12 +2165,14 @@ function baseReducer(state: AppState, action: Action): AppState {
       );
     }
 
-    case 'set-template-param':
+    case 'set-template-param': {
       if (state.templateParams[action.key] === action.value) return state;
-      return rebuild(
-        { ...state, templateParams: { ...state.templateParams, [action.key]: action.value } },
-        { keepWork: true },
-      );
+      const transition = planTemplateParamChange(state.scene, state.templateId, state.templateParams, action.key, action.value);
+      const next = rebuild({ ...state, templateParams: transition.params }, { keepWork: true });
+      return transition.error && next.templateError
+        ? { ...next, templateError: transition.error }
+        : next;
+    }
 
     // «Вернуть заготовку» brings back the template's own vertices at the sizes the figure on the
     // drawing was built with. The text in the size fields may be a refused one ("-3"): rebuilding
@@ -4130,6 +4167,7 @@ function baseReducer(state: AppState, action: Action): AppState {
         // figure; keeping the previous scene's template here named the wrong figure in the overview.
         templateId: scene.template?.id ?? 'empty',
         templateParams: scene.template?.params ?? {},
+        templateError: null,
         solved: false,
         solutionStale: false,
         revealed: 0,
@@ -4351,7 +4389,7 @@ const RESET_HISTORY = new Set<Action['type']>([
 ]);
 
 /** The edit key: successive changes of one field fold into a single undo step. */
-function editKey(action: Action): string | null {
+function editKey(action: Action, state: AppState): string | null {
   switch (action.type) {
     case 'set-point-coord':
       return `coord:${action.id}:${action.axis}`;
@@ -4360,7 +4398,9 @@ function editKey(action: Action): string | null {
     // A size is typed character by character while the figure is rebuilt on each — it should
     // undo in one press, like editing a coordinate.
     case 'set-template-param':
-      return `template:${action.key}`;
+      return getTemplate(state.templateId)?.params.find((parameter) => parameter.key === action.key)?.kind === 'choice'
+        ? null
+        : `template:${action.key}`;
     case 'rename-point':
       return `name:${action.id}`;
     case 'set-scene-title':
@@ -4988,7 +5028,12 @@ function returnToWalkthroughStart(source: AppState): AppState {
   if (checkpoint === null) return source;
   const state = settledTransientState(source);
   const start = checkpoint.document;
-  if (sameLessonDocument(start, snapshot(state))) return state;
+  if (sameLessonDocument(start, snapshot(state))) return state.templateError === null ? state : {
+    ...state,
+    templateId: state.scene.template?.id ?? 'empty',
+    templateParams: state.scene.template?.params ?? {},
+    templateError: null,
+  };
   const matches = state.solutionMethod === checkpoint.method && sameRoute(state.solutionRoute, checkpoint.route);
   const reveal: RevealCheckpoint = matches
     ? checkpoint.reveal
@@ -5000,6 +5045,7 @@ function returnToWalkthroughStart(source: AppState): AppState {
     scene,
     templateId: scene.template?.id ?? 'empty',
     templateParams: scene.template?.params ?? {},
+    templateError: null,
     taskKind: start.taskKind,
     slots: start.slots,
     activeSlot: null,
@@ -5267,7 +5313,7 @@ function reduce(state: AppState, action: Action): AppState {
           activeStepId: null,
         };
 
-  const key = editKey(action);
+  const key = editKey(action, state);
   const now = Date.now();
   if (key !== null && state.lastEdit?.key === key && (wholeGesture(action) || now - state.lastEdit.time < COALESCE_MS)) {
     // A gesture that came back to where it started leaves nothing to undo, and an Undo
@@ -5388,6 +5434,7 @@ function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
     // chooser must not keep naming the figure that has just left, nor a refused size typed over it.
     templateId: entry.scene.template?.id ?? 'empty',
     templateParams: entry.scene.template?.params ?? {},
+    templateError: null,
     taskKind: entry.taskKind,
     slots: entry.slots,
     /**
@@ -5574,6 +5621,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     // No template means the empty template, never the previous document's one.
     templateId: document.scene.template?.id ?? 'empty',
     templateParams: document.scene.template?.params ?? {},
+    templateError: null,
     taskKind: kind,
     solutionMethod: document.solutionMethod,
     solutionRoute: document.solutionRoute,

@@ -26,8 +26,10 @@ are in English.
 
 ## From a problem to a classroom explanation
 
-1. **Start with a figure.** Choose a school-geometry template or enter a closed convex
-   polyhedron manually.
+1. **Start with a figure.** Choose a school-geometry template and the data given in the
+   problem: edges, diagonals, base radii, slant heights, angles, or three sides of a
+   triangular base. A general tetrahedron can be defined by its six edges. You can also
+   enter a closed convex polyhedron manually.
 2. **Make the required constructions.** Add dependent points, segments, vectors,
    circles, sections, projections, or round solids.
 3. **Write the statement.** References in the text stay connected to the mathematical
@@ -83,7 +85,7 @@ along the edge of a dihedral angle, face on to a triangle.
   the dialog says how many it found and the found ones can repeat on the free cards. The set is saved
   with the task when it is printed or first edited, so the answers can be printed again later; if the
   task changes, the set is marked out of date. A task whose answer does not depend on the dimensions
-  has no variants, and the dialog says why.
+  has no variants. The button stays visible when unavailable; hover over it to read the reason.
 - **The solution walkthrough explains the solution beside an editable drawing.** The
   **Solution walkthrough** button of the problem column prepares the solution from the saved
   data and opens a large card with the statement and the steps next to the drawing; the
@@ -139,8 +141,10 @@ along the edge of a dihedral angle, face on to a triangle.
 - cubes, cuboids, regular prisms and pyramids, a regular tetrahedron, and a regular
   octahedron;
 - general parallelepipeds (right or oblique), triangular prisms, pyramids over a
-  parallelogram or a triangle, and tetrahedra, given by two sides, the angle between
-  them, the height and the point the top vertex projects to;
+  parallelogram or a triangle, and tetrahedra, defined by base dimensions, a height
+  or lateral edge, and a named projection point; a tetrahedron may also be defined by
+  its six edges;
+- right prisms whose bases are isosceles trapezoids;
 - manually entered closed convex polyhedra;
 - cylinders, cones, and spheres, including bodies defined relative to a polyhedron;
 - a polyhedron on chosen points — “polyhedron with vertices at the centres of the faces of a
@@ -287,7 +291,8 @@ figure, topic, learning level and supported solution method. Previewing a task l
 working lesson intact and keeps the answer hidden.
 
 Geometric explanations use certified school-theorem arguments and cover the cube, boxes,
-regular prisms and pyramids and the regular tetrahedron and octahedron (general bodies are
+regular prisms and pyramids, and the regular tetrahedron and octahedron. Right prisms with
+isosceles trapezoid bases have school volume and surface-area explanations (other general bodies are
 solved by coordinates, and their sections also by the trace method; three similarity tasks on them
 also have a geometric explanation); the trace method builds a
 section face by face, continuing edges to the trace of the cutting plane, where the pure

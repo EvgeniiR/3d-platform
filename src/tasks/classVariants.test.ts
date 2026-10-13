@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { setAppLocale } from '../i18n/locale';
+import { radToPlain } from '../math/format';
 import { resolveBodies } from '../model/bodies';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { resolvePolyhedra } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/scene';
-import { getTemplate } from '../model/templates';
+import { activeParams, getTemplate } from '../model/templates';
+import type { SceneBody } from '../model/types';
 import { answerShape } from '../solve/answerShape';
 import { solve, type SolveInput } from '../solve/solvers';
 import { answerKey, getTaskSpec, slotIds, type SolutionMethod, type TaskKind } from '../solve/types';
@@ -16,6 +18,7 @@ import {
   classVariantFromParams,
   classVariantsBasis,
   classVariantsEligibility,
+  classVariantsLengths,
   classVariantsRefusalText,
   generateClassVariants,
   looseAnswerText,
@@ -234,7 +237,7 @@ async function refusalOf(state: AppState, count = SAMPLE_COUNT): Promise<ClassVa
 
 /** Equal lengths stay equal, different ones keep their order, every ratio is within a factor of two, whole numbers stay whole. */
 function expectProfileKept(task: LibraryTask, params: Record<string, string>): void {
-  const keys = getTemplate(task.template.id)!.params.filter((param) => param.kind === 'expr').map((param) => param.key);
+  const keys = activeParams(getTemplate(task.template.id)!, task.template.params).filter((param) => param.kind === 'expr').map((param) => param.key);
   const value = (raw: string): number => (raw.includes('/') ? Number(raw.split('/')[0]) / Number(raw.split('/')[1]) : Number(raw));
   for (const key of keys) {
     const original = task.template.params[key];
@@ -258,7 +261,7 @@ function expectProfileKept(task: LibraryTask, params: Record<string, string>): v
 
 /** No two lengths of a variant are further apart than 6, unless that pair already was in the original. */
 function expectAspectCapped(task: LibraryTask, params: Record<string, string>): void {
-  const keys = getTemplate(task.template.id)!.params.filter((param) => param.kind === 'expr').map((param) => param.key);
+  const keys = activeParams(getTemplate(task.template.id)!, task.template.params).filter((param) => param.kind === 'expr').map((param) => param.key);
   const value = (raw: string): number => (raw.includes('/') ? Number(raw.split('/')[0]) / Number(raw.split('/')[1]) : Number(raw));
   const spread = (a: number, b: number) => Math.max(a / b, b / a);
   for (let i = 0; i < keys.length; i += 1) {
@@ -344,7 +347,7 @@ describe('problem variants over the task book', () => {
     expect(originalShape.kind, 'the original answer is classified').not.toBe('unknown');
 
     const template = getTemplate(task.template.id)!;
-    const choiceKeys = template.params.filter((param) => param.kind === 'choice').map((param) => param.key);
+    const choiceKeys = activeParams(template, state.scene.template!.params).filter((param) => param.kind === 'choice').map((param) => param.key);
     const originalStatement = statementText(state);
     const seen = new Set<string>([answerKey({ answerTex: original.answerTex, answerText: original.answerText })]);
 
@@ -982,6 +985,38 @@ describe("a teacher's own numbers", () => {
   const warningsOf = (params: Record<string, string>) => rawWarnings(params).map((warning) => warning.kind);
   const textsOf = (params: Record<string, string>, state: AppState = ownTask()) => rawWarnings(params, state).map(teacherVariantWarningText);
 
+  it('names renamed native vertices consistently in input labels, warnings and printed givens', () => {
+    const original = ownTask();
+    const state = reducer(original, { type: 'rename-point', id: original.scene.points[0].id, name: 'X' });
+    expect(classVariantsLengths(state).map(length => length.label)).toEqual(['XB', 'XD', 'XA₁']);
+    const warning = rawWarnings({ a: '3', b: '4', c: '100' }, state).find(item => item.kind === 'outside-profile');
+    expect(warning).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'range', length: 'XA₁' }) });
+    const result = classVariantFromParams(state, { a: '4', b: '5', c: '7' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(variantGivens(result.variant).map(given => given.label)).toEqual(['XB', 'XD', 'XA₁']);
+    expect(variantStatementText(result.variant)).toContain('XB = 4');
+    expect(variantStatementText(result.variant)).not.toContain('AB =');
+  });
+
+  it.each(['ru', 'en'] as const)('preserves mixed-case names in input, warnings and printed givens (%s)', (locale) => {
+    setAppLocale(locale);
+    const original = ownTask();
+    const state = run(original,
+      { type: 'rename-point', id: 'A', name: 'Alpha' },
+      { type: 'rename-point', id: 'B', name: 'Beta' },
+    );
+    expect(classVariantsLengths(state).map(length => length.label)).toEqual(['AlphaBeta', 'AlphaD', 'AlphaA₁']);
+    const warning = rawWarnings({ a: '3', b: '4', c: '100' }, state).find(item => item.kind === 'outside-profile');
+    expect(warning).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'range', length: 'AlphaA₁' }) });
+    const result = classVariantFromParams(state, { a: '4', b: '5', c: '7' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(variantGivens(result.variant).map(given => given.label)).toEqual(['AlphaBeta', 'AlphaD', 'AlphaA₁']);
+    expect(variantStatementText(result.variant)).toContain('AlphaBeta = 4');
+    expect(variantStatementText(result.variant)).not.toContain('alphaBeta');
+  });
+
   it("takes numbers inside the generator's range without a word", () => {
     const result = check({ a: '4', b: '5', c: '7' });
     expect(result.ok && result.warnings).toEqual([]);
@@ -1182,6 +1217,51 @@ describe('a stored variant', () => {
   it('refuses a task that has changed so that it has no variants', () => {
     const plain = run(ownTask(), { type: 'set-statement-mode', mode: 'plain' });
     expect(classVariantFromParams(plain, { a: '4', b: '5', c: '7' })).toMatchObject({ ok: false, code: 'no-variants', reason: 'plain-statement' });
+  });
+});
+
+describe('native round bodies and imported body order', () => {
+  const cylinder = () => boardTask(LIBRARY.find((task) => task.id === 'cylinder-volume')!);
+  const extraSphere = (state: AppState): SceneBody => ({
+    id: 'extra-sphere', kind: 'sphere', center: state.scene.points[0].id,
+    radius: { kind: 'to-point', from: state.scene.points[0].id, to: state.scene.points[1].id },
+  });
+
+  it('recognizes native bodies by identity and preserves relative extras in either array order', () => {
+    const state = cylinder();
+    const native = state.scene.bodies[0];
+    const extra = extraSphere(state);
+    const normal = { ...state, scene: { ...state.scene, bodies: [native, extra] } };
+    const imported = { ...state, scene: { ...state.scene, bodies: [extra, native] } };
+    expect(classVariantsEligibility(normal).ok).toBe(true);
+    expect(classVariantsEligibility(imported)).toEqual(classVariantsEligibility(normal));
+    expect(classVariantsBasis(imported)).toBe(classVariantsBasis(normal));
+    for (const task of [normal, imported]) {
+      const result = classVariantFromParams(task, { r: '4', h: '7' });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('relative extra must follow the template');
+      expect(result.variant.task.scene.bodies.map((body) => body.id).sort()).toEqual(['body-1', 'extra-sphere']);
+      expect(result.variant.task.scene.bodies.find((body) => body.id === 'extra-sphere')).toEqual(extra);
+      const resolved = resolveBodies(result.variant.task.scene, resolveScene(result.variant.task.scene));
+      const sphere = resolved.find((body) => body.id === 'extra-sphere');
+      expect(sphere?.error).toBeNull();
+      expect(sphere?.geometry ? radToPlain(sphere.geometry.radiusSq) : null).toBe('49');
+    }
+  });
+
+  it('does not hide a literal extra or an edited extra from validation and the stored question basis', () => {
+    const state = cylinder();
+    const native = state.scene.bodies[0];
+    const extra = extraSphere(state);
+    const imported = { ...state, scene: { ...state.scene, bodies: [extra, native] } };
+    const literal = { ...extra, radius: { kind: 'expr' as const, value: '2' } };
+    for (const bodies of [[literal, native], [native, literal]]) {
+      const task = { ...state, scene: { ...state.scene, bodies } };
+      expect(classVariantsEligibility(task)).toEqual({ ok: false, code: 'literal-points' });
+      expect(classVariantsBasis(task)).not.toBe(classVariantsBasis(imported));
+    }
+    const changed = { ...state, scene: { ...state.scene, bodies: [{ ...extra, center: state.scene.points[1].id }, native] } };
+    expect(classVariantsBasis(changed)).not.toBe(classVariantsBasis(imported));
   });
 });
 

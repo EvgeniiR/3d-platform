@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { figureFollowsTemplate } from '../model/scene';
+import { figureFollowsTemplate, resolveScene } from '../model/scene';
+import { computeFigure } from '../model/figure';
+import { TEMPLATES } from '../model/templates';
 import { LIBRARY } from '../tasks/library';
 import { statementParts } from '../tasks/statement';
-import { createInitialState, reducer, type Action, type AppState } from './store';
+import { createInitialState, describeLoss, rebuildLoss, reducer, type Action, type AppState } from './store';
 
 /** Coordinates are typed one at a time, a moment apart: each number is a step of its own in the history. */
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
@@ -93,6 +95,89 @@ describe('«Вернуть заготовку» while the size field holds a ref
   });
 });
 
+describe('restoring the template vertex set', () => {
+  it('removes added vertices at coincident, interior and exterior positions in every polyhedral template', () => {
+    const positions = [[0, 0, 0], [1, 1, 1], ...[0, 1, 2].flatMap(axis => [-99, 99].map(value => {
+      const position = [0, 0, 0];
+      position[axis] = value;
+      return position;
+    }))];
+    for (const template of TEMPLATES) {
+      const start = reducer(createInitialState(), { type: 'set-template', id: template.id });
+      if (!start.scene.points.some(point => point.role === 'vertex')) continue;
+      const [a, b] = start.scene.points;
+      const prepared = reducer(start, { type: 'add-derived-point', name: 'Kept', def: { kind: 'midpoint', a: a.id, b: b.id } });
+      for (const position of positions) {
+        let changed = reducer(prepared, { type: 'add-vertex' });
+        const id = changed.scene.points.at(-1)!.id;
+        changed = typed(changed, ...(['x', 'y', 'z'] as const).map((axis, index) => coordinate(id, axis, String(position[index]))));
+        expect(figureFollowsTemplate(changed.scene)).toBe(false);
+        const restored = reducer(changed, { type: 'restore-template' });
+        expect(restored.scene.points, `${template.id}/${position}`).toEqual(prepared.scene.points);
+        expect(restored.figureEdited).toBe(false);
+        expect(figureFollowsTemplate(restored.scene)).toBe(true);
+        expect(computeFigure(restored.scene, resolveScene(restored.scene)).analysis.issues).toEqual([]);
+        expect(reducer(restored, { type: 'undo' }).scene).toEqual(changed.scene);
+        expect(reducer(reducer(restored, { type: 'undo' }), { type: 'redo' }).scene).toEqual(restored.scene);
+      }
+    }
+  });
+
+  it('previews and removes dependent constructions and task references while keeping independent work', () => {
+    let changed = typed(createInitialState(),
+      { type: 'add-derived-point', name: 'Kept', def: { kind: 'midpoint', a: 'A', b: 'B' } },
+      { type: 'add-vertex' },
+    );
+    const id = changed.scene.points.at(-1)!.id;
+    changed = typed(changed,
+      coordinate(id, 'x', '9'),
+      { type: 'add-derived-point', name: 'M', def: { kind: 'midpoint', a: id, b: 'B' } },
+      { type: 'add-derived-point', name: 'N', def: { kind: 'midpoint', a: 'M', b: 'C' } },
+      { type: 'add-segment', a: 'M', b: 'C' },
+      { type: 'add-segment', a: 'Kept', b: 'D' },
+      { type: 'add-body', body: { kind: 'sphere', center: 'N', radius: { kind: 'expr', value: '1' } } },
+      { type: 'add-section', plane: { refs: [id, 'B', 'C'] } },
+    );
+    changed = { ...changed, slots: { l1: [id, 'B'], l2: ['Kept', 'D'] } };
+    const loss = rebuildLoss(changed, changed.templateId, changed.scene.template!.params)!;
+    expect(loss.scene.points.map(point => point.id)).toEqual([id, 'M', 'N']);
+    expect(loss.scene.segments).toHaveLength(1);
+    expect(loss.scene.bodies).toHaveLength(1);
+    expect(loss.scene.sections).toHaveLength(1);
+    expect(loss.taskFields).toBe(1);
+
+    const restored = reducer(changed, { type: 'restore-template' });
+    expect(restored.scene.points.map(point => point.id)).toEqual(['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1', 'Kept']);
+    expect(restored.scene.segments.map(segment => [segment.a, segment.b])).toEqual([['Kept', 'D']]);
+    expect(restored.scene.bodies).toEqual([]);
+    expect(restored.scene.sections).toEqual([]);
+    expect(restored.slots).toEqual({ l1: ['B'], l2: ['Kept', 'D'] });
+    expect(restored.message?.text).toContain(describeLoss(loss));
+    expect(figureFollowsTemplate(restored.scene)).toBe(true);
+    expect(reducer(restored, { type: 'undo' }).scene).toEqual(changed.scene);
+    expect(reducer(restored, { type: 'undo' }).slots).toEqual(changed.slots);
+  });
+
+  it('uses the same vertex-set restoration when dimensions change', () => {
+    const changed = typed(createInitialState(), { type: 'add-vertex' });
+    const loss = rebuildLoss(changed, 'cube', { a: '5' })!;
+    expect(loss.scene.points).toHaveLength(1);
+    const resized = reducer(changed, { type: 'set-template-param', key: 'a', value: '5' });
+    expect(resized.scene.points).toHaveLength(8);
+    expect(figureFollowsTemplate(resized.scene)).toBe(true);
+    expect(resized.figureEdited).toBe(false);
+  });
+
+  it('preserves a separate polyhedron beside a round or empty template', () => {
+    for (const id of ['empty', 'sphere', 'cylinder', 'cone']) {
+      const start = reducer(createInitialState(), { type: 'set-template', id });
+      const changed = typed(start, { type: 'add-vertex' }, { type: 'add-vertex' });
+      const restored = reducer(changed, { type: 'restore-template' });
+      expect(restored.scene.points).toEqual(changed.scene.points);
+    }
+  });
+});
+
 describe('the linked statement and the figure cannot silently disagree', () => {
   it('every library figure follows its template as it was opened', () => {
     for (const task of LIBRARY) {
@@ -103,17 +188,18 @@ describe('the linked statement and the figure cannot silently disagree', () => {
 
   it('a moved vertex makes the size the statement names unavailable, and the template brings it back', () => {
     const start = createInitialState();
-    expect(parameterReference(start)).toMatchObject({ valid: true, text: '4' });
+    const fullGiven = { valid: true, text: 'длина ребра = 4', reference: { kind: 'parameter', key: 'a', clause: true } };
+    expect(parameterReference(start)).toMatchObject(fullGiven);
 
     const moved = typed(start, coordinate('A1', 'x', '2'), coordinate('A1', 'y', '2'), coordinate('A1', 'z', '2'));
     expect(parameterReference(moved)).toMatchObject({ valid: false, broken: true, text: 'размер изменён вручную' });
 
     // A coordinate typed as an expression that equals the template's own number changes nothing.
     const same = typed(start, coordinate('A1', 'z', '2*2'));
-    expect(parameterReference(same)).toMatchObject({ valid: true, text: '4' });
+    expect(parameterReference(same)).toMatchObject(fullGiven);
 
     const restored = reducer(moved, { type: 'restore-template' });
-    expect(parameterReference(restored)).toMatchObject({ valid: true, text: '4' });
-    expect(parameterReference(reducer(moved, { type: 'undo-figure-edits' }))).toMatchObject({ valid: true, text: '4' });
+    expect(parameterReference(restored)).toMatchObject(fullGiven);
+    expect(parameterReference(reducer(moved, { type: 'undo-figure-edits' }))).toMatchObject(fullGiven);
   });
 });

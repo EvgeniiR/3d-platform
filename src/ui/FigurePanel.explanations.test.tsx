@@ -31,7 +31,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function renderFaceInspector(state: AppState): Promise<HTMLElement> {
+async function renderFaceInspector(state: AppState, taughtAction?: string): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   container = document.createElement('div');
   document.body.append(container);
@@ -44,6 +44,7 @@ async function renderFaceInspector(state: AppState): Promise<HTMLElement> {
     root!.render(
       <FigurePanel
         state={state}
+        taughtAction={taughtAction}
         resolved={resolved}
         circles={resolveCircles(state.scene, resolved)}
         polyhedra={resolvePolyhedra(state.scene, resolved)}
@@ -59,7 +60,6 @@ async function renderFaceInspector(state: AppState): Promise<HTMLElement> {
         onHover={() => undefined}
         route="overview"
         onRoute={() => undefined}
-        brand={null}
         dispatch={(action) => dispatched.push(action)}
       />,
     );
@@ -104,10 +104,21 @@ describe('a face inspector', () => {
     expect(inspector.textContent).not.toContain(action);
   });
 
+  it('opens the mathematical group requested by the guided lesson', async () => {
+    const inspector = await renderFaceInspector(createInitialState(), 'reflect-plane');
+    const group = inspector.querySelector('[data-action-group="points"]')!.closest('.panel-disclosure')!;
+    expect(group.querySelector('button')!.getAttribute('aria-expanded')).toBe('true');
+    expect(group.querySelector('[data-practice-target="reflect-plane"]')).not.toBeNull();
+  });
+
   it('draws the sections in order, with appearance behind its disclosure and removals last', async () => {
     const inspector = await renderFaceInspector(createInitialState());
     const order = [...inspector.querySelectorAll('[data-action-group]')].map((node) => node.getAttribute('data-action-group'));
-    expect(order.slice(0, 2)).toEqual(['construct', 'view']);
+    expect(order[0]).toBe('construct');
+    expect(order.indexOf('view')).toBeGreaterThan(order.indexOf('points'));
+    for (const toggle of inspector.querySelectorAll('.action-list .panel-disclosure > button')) {
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    }
     const disclosure = inspector.querySelector<HTMLButtonElement>('.appearance-disclosure > button');
     expect(disclosure?.textContent).toBe('Оформление и видимость');
     expect(disclosure!.getAttribute('aria-expanded')).toBe('false');

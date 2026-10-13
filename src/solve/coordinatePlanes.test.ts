@@ -242,7 +242,9 @@ describe('the section of a round solid by a plane given by parallelism', () => {
     const solution = run('cylinder', { r: '2', h: '5' }, [...base, ['M', '0', '0', '2']], (id) => ({ refs: [id('M'), id('O'), id('P'), id('Q')], form: 'parallel-plane' }));
     expect(solution.answerTex).toBe('S = 4\\pi \\approx 12,5664');
     expect(solution.question).toContain('плоскостью (M ∥ OPQ)');
-    expect(solution.steps.map((s) => s.id)).toEqual(['coords', 'cutting-plane-normal', 'cutting-plane', 'body-section-axis-intersection', 'body-section-circle', 'body-section-area']);
+    expect(solution.steps.map((s) => s.id)).toEqual(['coordinate-round-axis', 'coords', 'cutting-plane-normal', 'cutting-plane', 'body-section-axis-intersection', 'body-section-circle', 'body-section-area']);
+    expect(solution.steps[0].lines).toContain('O=(0;0;0)');
+    expect(solution.steps.find(step => step.id === 'coords')!.cues.some(cue => cue.kind === 'point' && cue.label === 'O')).toBe(false);
     expect(solution.steps.some((s) => s.id === 'body-section-level')).toBe(false);
   });
 

@@ -6,7 +6,7 @@
  * The overview is what a teacher reads before anything else, so it carries only what the
  * board in front of them has: the figure, the constructions that exist, and the document's
  * length unit as one quiet row. The tools belong to the rail beside the column, and an
- * empty board is told how to open an object's menu instead of being shown a second copy
+ * empty board is told how to select an object instead of being shown a second copy
  * of those tools.
  */
 
@@ -67,7 +67,6 @@ async function renderOverview(
         onHover={() => undefined}
         route="overview"
         onRoute={() => undefined}
-        brand={null}
         dispatch={(action) => dispatched.push(action)}
       />,
     );
@@ -87,7 +86,7 @@ function buttonNames(host: HTMLElement): string[] {
 
 /** The captions of the Objects list: one per kind the scene has, with its count. */
 function groupCaptions(host: HTMLElement): string[] {
-  return [...host.querySelectorAll('.catalog-group__caption')].map((node) => (node.textContent ?? '').trim());
+  return [...host.querySelectorAll('.catalog-group__toggle')].map((node) => (node.textContent ?? '').trim());
 }
 
 /** Rows of one group of the list, by the marker the specs and this test share. */
@@ -118,19 +117,18 @@ describe('the figure summary', () => {
     const overview = await renderOverview(reducer(createInitialState(), { type: 'set-template', id: 'pyramid' }));
     const summary = overview.textContent ?? '';
     // The summary opens with the side count, and it is named: not «Изменить4 · …».
-    expect(summary).toContain('Изменитьсторон в основании 4 · ');
+    expect(summary).toContain('Изменить фигурусторон в основании 4 · ');
   });
 });
 
 describe('“Construction” overview on a clean board', () => {
-  it('lists no counters when nothing is constructed, and says how to open an object menu', async () => {
+  it('lists no counters when nothing is constructed, and explains how to reach object actions', async () => {
     const overview = await renderOverview(createInitialState());
-    expect(overview.querySelector('.catalog-group__caption')).toBeNull();
+    expect(overview.querySelector('.catalog-group__toggle')).toBeNull();
     const text = overview.textContent ?? '';
     expect(text).toContain('Пока ничего не построено');
-    expect(text).toContain('правая кнопка мыши');
-    expect(text).toContain('долгое нажатие пальцем');
-    expect(text).toContain('клавиша Menu');
+    expect(text).toContain('выберите точку, ребро или грань на чертеже');
+    expect(text).toContain('в этой панели появятся действия');
   });
 
   it('keeps the tools in the rail: no quick-start card and no second copy of its buttons', async () => {
@@ -139,7 +137,7 @@ describe('“Construction” overview on a clean board', () => {
     const names = buttonNames(overview);
     expect(names).not.toContain('Поставить точку');
     expect(names).not.toContain('Построить отрезок');
-    expect(names).toEqual(expect.arrayContaining(['Изменить', '+ Добавить']));
+    expect(names).toEqual(expect.arrayContaining(['Изменить фигуру', 'Добавить построение']));
   });
 
   it('ends with the length unit as a row, not as a card or a named region', async () => {
@@ -184,6 +182,24 @@ describe('“Construction” overview on a clean board', () => {
 });
 
 describe('“Construction” overview Objects list', () => {
+  it('lets the teacher fold constructions before reaching the figure elements without editing the document', async () => {
+    const initial = createInitialState();
+    const [a, b] = vertexIds(initial);
+    const state = reducer(initial, { type: 'add-derived-point', def: { kind: 'midpoint', a, b } });
+    const dispatched: Action[] = [];
+    const overview = await renderOverview(state, { dispatched });
+    const objects = overview.querySelector('#objects-overview-heading')!.closest('section')!;
+    expect(objects.nextElementSibling?.classList.contains('figure-elements')).toBe(true);
+    const toggle = objects.querySelector<HTMLButtonElement>('.catalog-group__toggle')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => toggle.click());
+    expect(rowsOf(overview, 'aux')).toBe(0);
+    expect(toggle.textContent).toContain('1');
+    await act(async () => toggle.click());
+    expect(rowsOf(overview, 'aux')).toBe(1);
+    expect(dispatched).toEqual([]);
+  });
+
   it('shows only the kinds the scene has, one row per object', async () => {
     const [a, b, , , , , c] = vertexIds(createInitialState());
     const withPoint = reducer(createInitialState(), { type: 'add-derived-point', def: { kind: 'midpoint', a, b } });

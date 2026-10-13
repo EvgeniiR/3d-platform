@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialState } from '../app/store';
+import { createInitialState, reducer } from '../app/store';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/scene';
 import { resolveStatementReference } from '../tasks/statement';
@@ -35,5 +35,21 @@ describe('statement reference options', () => {
     for (const option of lines) {
       expect(option.label).toBe(`Прямая ${resolveStatementReference(state, option.reference).text}`);
     }
+  });
+
+  it('offers template parameters and projection choices under their live vertex names', () => {
+    let state = reducer(createInitialState(), { type: 'set-template', id: 'general-prism' });
+    state = reducer(state, { type: 'set-template-param', key: 'foot', value: 'mid-AB' });
+    state = reducer(state, { type: 'rename-point', id: 'A', name: 'X' });
+    state = reducer(state, { type: 'rename-point', id: 'A1', name: 'Y' });
+    const faces = computeFigure(state.scene, resolveScene(state.scene)).faces;
+    const options = referenceOptions(state, faces);
+    expect(options.find((option) => option.key === 'parameter:a')?.label).toBe('XB (4)');
+    expect(options.find((option) => option.key === 'parameter:b')?.label).toBe('XC (3)');
+    expect(options.find((option) => option.key === 'parameter:angle')?.label).toBe('∠BXC (60°)');
+    const projection = options.find((option) => option.key === 'parameter:foot');
+    expect(projection?.label).toContain('Вершина Y проектируется в');
+    expect(projection?.label).toContain('XB');
+    expect(projection?.reference).toEqual({ kind: 'parameter', key: 'foot', clause: true });
   });
 });

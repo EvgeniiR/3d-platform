@@ -3,7 +3,7 @@ import { test, expect } from './fixtures';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 import { addPoint } from '../src/model/scene';
 import { LIBRARY } from '../src/tasks/library';
-import { nextFrames, openFigureEditor, openObjectCatalog, useCoarsePointer, waitForScene, openWalkthrough, stepRows } from './helpers';
+import { nextFrames, openFigureEditor, openObjectCatalog, useCoarsePointer, waitForScene, waitForStoredWork, openWalkthrough, stepRows } from './helpers';
 
 for (const profile of ['desktop', 'touch'] as const) {
   test.describe(`${profile} coordinate-derived body dimensions`, () => {
@@ -42,6 +42,51 @@ for (const profile of ['desktop', 'touch'] as const) {
     }
   });
 }
+
+test.describe('selected round-body dimensions', () => {
+  test.use({ viewport: { width: 1920, height: 1080 }, hasTouch: true });
+
+  for (const kind of ['cone', 'cylinder'] as const) {
+    test(`${kind} preserves its diameter and alternate height givens through reload and proof`, async ({ page }) => {
+      if (kind === 'cylinder') await useCoarsePointer(page);
+      await page.goto('/');
+      await waitForScene(page);
+      await openFigureEditor(page);
+      await page.getByLabel('Заготовка фигуры').selectOption(kind);
+      await page.getByLabel('Радиус основания', { exact: true }).fill('3');
+      await page.getByLabel('Высота', { exact: true }).fill(kind === 'cone' ? '4' : '8');
+      await page.getByLabel('Основание задано', { exact: true }).selectOption('diameter');
+      await expect(page.getByLabel('Диаметр основания', { exact: true })).toHaveValue('6');
+      const alternate = kind === 'cone' ? 'slant' : 'axial-diagonal';
+      const label = kind === 'cone' ? 'Образующая' : 'Диагональ осевого сечения';
+      await page.getByLabel('Высота определяется', { exact: true }).selectOption(alternate);
+      await expect(page.getByLabel(label, { exact: true })).toHaveValue(kind === 'cone' ? '5' : '10');
+      await expect(page.getByLabel('Высота', { exact: true })).toHaveCount(0);
+      await expect(page.getByLabel('Радиус основания', { exact: true })).toHaveCount(0);
+      await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
+      await waitForStoredWork(page);
+      await page.reload();
+      await expect(page.locator('.viewport canvas')).toBeVisible();
+      await openFigureEditor(page);
+      await expect(page.getByLabel('Основание задано', { exact: true })).toHaveValue('diameter');
+      await expect(page.getByLabel('Высота определяется', { exact: true })).toHaveValue(alternate);
+      const card = await openWalkthrough(page);
+      await expect(card.locator('.statement--linked-view')).toContainText('диаметром основания 6');
+      await expect(card.locator('.statement--linked-view')).toContainText(kind === 'cone' ? 'образующая равна 5' : 'диагональ осевого сечения равна 10');
+      await expect(card.locator('.statement--linked-view')).not.toContainText('высота равна');
+      await expect(card.locator('.statement--linked-view')).not.toContainText('системе координат');
+      await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
+      const radius = stepRows(page, 'Радиус по диаметру');
+      await radius.locator('button.step').click();
+      await expect(radius).toContainText('D=6');
+      const height = stepRows(page, 'Высота по заданным размерам');
+      await height.locator('button.step').click();
+      await expect(height).toContainText(kind === 'cone' ? 'h=4' : 'h=8');
+      await expect(height).toContainText('по теореме Пифагора');
+      await expect(page.locator('.answer__value')).toHaveCount(0);
+    });
+  }
+});
 
 
 for (const profile of ['desktop', 'touch'] as const) {

@@ -1,3 +1,4 @@
+import { inspectorAction } from './helpers';
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { addPointByCoords, canvas, clickScene, displaySwitch, nextFrames, openFigureEditor, openObjectCatalog, pointCentres, openTaskFields, waitForScene, waitForStoredWork, openAppearance, openWalkthrough } from './helpers';
@@ -54,7 +55,7 @@ test('the polyhedron on the six face centres of a cube is named on the drawing a
   // Choose one centre in the catalogue, start the construction from it, and name the rest.
   await page.locator('[data-testid="point-row"]').first().click();
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'point');
-  await inspector(page).getByRole('button', { name: 'Построить многогранник на точках…' }).click();
+  await (await inspectorAction(page, 'Построить многогранник на точках…')).click();
   const bar = page.locator('.capture-bar');
   await expect(bar).toContainText('Многогранник на точках');
   await expect(bar).toContainText('1 точка (нужно не меньше 4)');
@@ -106,7 +107,7 @@ test('hiding the polyhedron takes its sides away as a place to press', async ({ 
   await wireframe(page);
   const spots = await pointCentres(page, centres.slice(1));
   await page.locator('[data-testid="point-row"]').first().click();
-  await inspector(page).getByRole('button', { name: 'Построить многогранник на точках…' }).click();
+  await (await inspectorAction(page, 'Построить многогранник на точках…')).click();
   for (const spot of spots) await clickScene(page, spot);
   await page.locator('.capture-bar').getByRole('button', { name: 'Готово' }).click();
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron');
@@ -132,7 +133,7 @@ test('points that span no body are refused with the reason, and the request stay
   const base = ['A', 'B', 'C', 'D'];
   const spots = await pointCentres(page, base);
   await clickScene(page, spots[0]);
-  await inspector(page).getByRole('button', { name: 'Построить многогранник на точках…' }).click();
+  await (await inspectorAction(page, 'Построить многогранник на точках…')).click();
   for (const spot of spots.slice(1)) await clickScene(page, spot);
   const bar = page.locator('.capture-bar');
   await bar.getByRole('button', { name: 'Готово' }).click();
@@ -150,7 +151,7 @@ async function buildOctahedron(page: Page): Promise<void> {
   await wireframe(page);
   const spots = await pointCentres(page, centres.slice(1));
   await page.locator('[data-testid="point-row"]').first().click();
-  await inspector(page).getByRole('button', { name: 'Построить многогранник на точках…' }).click();
+  await (await inspectorAction(page, 'Построить многогранник на точках…')).click();
   for (const spot of spots) await clickScene(page, spot);
   await page.locator('.capture-bar').getByRole('button', { name: 'Готово' }).click();
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron');

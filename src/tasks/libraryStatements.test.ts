@@ -3,7 +3,7 @@ import { taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { createInitialState, reducer } from '../app/store';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/scene';
-import { getTemplate } from '../model/templates';
+import { activeParams, getTemplate } from '../model/templates';
 import { LIBRARY, libraryStatementText, type LibraryTask } from './library';
 import { givenRoundBodyHeight } from './bodyStatement';
 import { statementParts, statementText } from './statement';
@@ -27,7 +27,7 @@ describe('complete authored task statements', () => {
 
     // Dimensions are actual linked givens, not numbers accidentally found in a point name.
     const explicit = [...task.statement.matchAll(/\{(?:param|given):([^}]+)\}/g)].map((match) => match[1]);
-    for (const parameter of getTemplate(task.template.id)!.params.filter((parameter) => parameter.kind === 'expr')) {
+    for (const parameter of activeParams(getTemplate(task.template.id)!, task.template.params).filter((parameter) => parameter.kind === 'expr')) {
       if (explicit.includes(parameter.key)) continue;
       if (parameter.key === 'r' && task.statement.includes('{body:')) continue;
       if (parameter.key === 'h' && task.statement.includes('{body:') && state.scene.bodies.some((body) => givenRoundBodyHeight(state.scene, body) === task.template.params.h)) continue;
@@ -38,7 +38,7 @@ describe('complete authored task statements', () => {
     }
 
     // A given choice (∠BAD, the projection point of a general body) is a stated datum like a length.
-    for (const parameter of getTemplate(task.template.id)!.params) {
+    for (const parameter of activeParams(getTemplate(task.template.id)!, task.template.params)) {
       if (parameter.kind === 'choice' && parameter.given) expect(explicit, `${task.id}: ${parameter.key}`).toContain(parameter.key);
     }
 

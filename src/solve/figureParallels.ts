@@ -31,7 +31,7 @@ import type { Scene } from '../model/types';
 /** A template figure whose vertices are exactly the template's, in the template's order. */
 export interface FigureReading {
   templateId: 'cube' | 'box' | 'prism' | 'pyramid' | 'tetrahedron' | 'octahedron'
-    | 'parallelepiped' | 'general-prism' | 'parallelogram-pyramid' | 'general-triangular-pyramid' | 'general-tetrahedron';
+    | 'parallelepiped' | 'general-prism' | 'trapezoid-prism' | 'parallelogram-pyramid' | 'general-triangular-pyramid' | 'general-tetrahedron';
   /** Sides of the base polygon for a prism or a pyramid, general ones included; 0 otherwise. */
   n: number;
   vertices: V3[];
@@ -39,11 +39,11 @@ export interface FigureReading {
 
 const TEMPLATES = [
   'cube', 'box', 'prism', 'pyramid', 'tetrahedron', 'octahedron',
-  'parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron',
+  'parallelepiped', 'general-prism', 'trapezoid-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron',
 ] as const;
 
 export type TemplateId = FigureReading['templateId'];
-export const isPrismLike = (id: TemplateId): boolean => id === 'prism' || id === 'general-prism' || id === 'parallelepiped';
+export const isPrismLike = (id: TemplateId): boolean => id === 'prism' || id === 'general-prism' || id === 'parallelepiped' || id === 'trapezoid-prism';
 export const isPyramidLike = (id: TemplateId): boolean => id === 'pyramid' || id === 'parallelogram-pyramid' || id === 'general-triangular-pyramid' || id === 'general-tetrahedron';
 /** The bodies whose base is a parallelogram, not a regular polygon. */
 const isParallelogramBased = (id: TemplateId): boolean => id === 'parallelepiped' || id === 'parallelogram-pyramid';
@@ -95,9 +95,10 @@ export function parallelFaceIndices(templateId: string, vertexCount: number, lat
       for (let i = 0; i < n / 2; i += 1) pairs.push([face(i), face(i + n / 2)]);
     }
   }
-  if (templateId === 'general-prism') {
+  if (templateId === 'general-prism' || templateId === 'trapezoid-prism') {
     const n = vertexCount / 2;
     pairs.push([Array.from({ length: n }, (_, i) => i), Array.from({ length: n }, (_, i) => n + i)]);
+    if (templateId === 'trapezoid-prism' && lateral) pairs.push([[0, 1, 5, 4], [3, 2, 6, 7]]);
   }
   if (templateId === 'cube' || templateId === 'box' || templateId === 'parallelepiped') {
     pairs.push([[0, 1, 2, 3], [4, 5, 6, 7]], [[0, 1, 5, 4], [3, 2, 6, 7]], [[0, 3, 7, 4], [1, 2, 6, 5]]);
@@ -111,6 +112,7 @@ export function parallelFacesReason(figure: FigureReading, first: readonly numbe
   if (figure.templateId === 'box') return tr("противоположные грани прямоугольного параллелепипеда");
   if (figure.templateId === 'parallelepiped') return tr("противоположные грани параллелепипеда");
   const base = first.every((index) => index < figure.n) || first.every((index) => index >= figure.n);
+  if (!base && figure.templateId === 'trapezoid-prism') return tr('боковые грани прямой призмы на параллельных основаниях трапеции');
   return base ? tr("основания призмы") : tr("противоположные боковые грани правильной призмы");
 }
 
@@ -156,7 +158,7 @@ export function parallelSegmentsPremise(figure: FigureReading, first: readonly [
   if (!prismLike && !isPyramidLike(templateId)) return null;
   // The solid in the genitive and the name of its base, as the reasons word them.
   const solid = templateId === 'parallelepiped' ? tr("параллелепипеда") : tr("призмы");
-  const baseName = isParallelogramBased(templateId) ? tr("параллелограмм") : ngonName(n);
+  const baseName = isParallelogramBased(templateId) ? tr("параллелограмм") : templateId === 'trapezoid-prism' ? tr('равнобедренная трапеция') : ngonName(n);
   const ring = (index: number) => (prismLike && index >= n ? 1 : 0);
   const lateral = (segment: readonly [number, number]) => prismLike && ring(segment[0]) !== ring(segment[1]);
   if (lateral(first) || lateral(second)) return lateral(first) && lateral(second) && isEdge(first) && isEdge(second) ? { kind: 'lateral-edges', text: tr("боковые рёбра {{0}}", [solid]) } : null;

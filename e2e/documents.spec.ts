@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
 import { addPointByCoords, clickScene, closeDisplayMenu, displaySwitch, faceSpot, openFigureEditor, openObjectCatalog, pointDefs, waitForSavedDraft, waitForScene, waitForStoredWork, openTaskFields, moreItem, openWalkthrough, exitWalkthrough } from './helpers';
 
@@ -264,6 +265,42 @@ test('the archive is exported and an incompatible JSON is explained', async ({ p
   // The file is not opened, and it says exactly what is wrong with it.
   await expect(page.locator('.toast')).toContainText('Файл не открыт');
   await expect(page.locator('.toast')).toContainText('format');
+});
+
+test('the archive protects the latest displayed work when its draft write is unavailable', async ({ page }) => {
+  await page.getByLabel('Название задачи').fill('Saved archive lesson');
+  await saveCurrent(page);
+  await waitForSavedDraft(page, 'Saved archive lesson');
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      const names = typeof stores === 'string' ? [stores] : [...stores];
+      if (mode === 'readwrite' && names.includes('draft')) throw new DOMException('The draft write is unavailable', 'QuotaExceededError');
+      return transaction.call(this, stores, mode, options);
+    };
+  });
+  await openFigureEditor(page);
+  await page.getByLabel('Длина ребра', { exact: true }).fill('9');
+  await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('9');
+  await page.getByLabel('Название задачи').fill('Latest work in memory');
+  await expect(page.locator('.save-status__detail')).toHaveText('не записано на устройстве');
+  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('dialog', { name: 'Экспорт файлом' }).getByRole('button', { name: 'Все пользовательские задачи' }).click();
+  const download = await downloaded;
+  const path = await download.path();
+  if (!path) throw new Error('The archive has no local file path');
+  const archive = JSON.parse(await readFile(path, 'utf8')) as {
+    draft: { revision: number; payload: { scene: { title: string; template: { params: { a: string } } } } };
+    scenes: { revision: number; payload: { scene: { title: string; template: { params: { a: string } } } } }[];
+  };
+  expect(archive.draft.payload.scene.title).toBe('Latest work in memory');
+  expect(archive.draft.payload.scene.template.params.a).toBe('9');
+  expect(archive.scenes).toHaveLength(1);
+  expect(archive.scenes[0].payload.scene.title).toBe('Saved archive lesson');
+  expect(archive.scenes[0].payload.scene.template.params.a).toBe('4');
+  expect(archive.draft.revision).toBeGreaterThan(archive.scenes[0].revision);
 });
 
 test('the primary actions of the tasks window are no smaller than 40 px', async ({ page }) => {

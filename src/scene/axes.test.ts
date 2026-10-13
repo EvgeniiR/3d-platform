@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { axisSpan, quantizeAxis, resolveFigureBox, type AxisFrame, type Box3Like } from './axes';
+import { axisHeadHeight, axisSpan, quantizeAxis, resolveFigureBox, type AxisFrame, type Box3Like } from './axes';
+import { LABEL_SCALE_STEPS } from './view';
 
 /**
  * Axis length is checked by sweeping over figures, not by eyeballing a single cube.
@@ -67,6 +68,39 @@ describe('coordinate axis length', () => {
         expect(forward >= outward + frame.unit * 0.25 || forward >= limit - frame.unit * 0.25, `${name}, axis ${axis}: arrowhead at ${forward} against the figure's ${outward}`).toBe(true);
       }
     }
+  });
+
+  it('clears axial vertex markers and keeps labels fitted across aspect ratios, scales and origins', () => {
+    const failures: string[] = [];
+    const aspects = [0.25, 1, 4, 12];
+    const scales = [0.05, 0.1, 0.25, 0.5, 1, 2, 8, 32];
+    const origins = [-1, 0, 1];
+    for (const x of aspects) for (const y of aspects) for (const z of aspects) for (const scale of scales) {
+      for (const ox of origins) for (const oy of origins) for (const oz of origins) {
+        const sizes = [x * scale, y * scale, z * scale];
+        const modes = [ox, oy, oz];
+        const min = sizes.map((size, index) => modes[index] <= 0 ? -size : 0) as AxisFrame['min'];
+        const max = sizes.map((size, index) => modes[index] >= 0 ? size : 0) as AxisFrame['max'];
+        const frame = frameOf(min, max);
+        // Match the viewport: all drawing sizes use the actual scene radius as their unit.
+        frame.unit = frame.radius;
+        for (const axis of [0, 1, 2] as const) for (const [labelScale, { factor }] of Object.entries(LABEL_SCALE_STEPS)) {
+          const tip = axisSpan(frame, axis).forward;
+          const head = axisHeadHeight(frame, axis, tip, factor);
+          const marker = Math.max(frame.unit * 0.017, 0.02) * factor;
+          const description = `${sizes.join(':')}, origin ${modes.join(':')}, axis ${axis}, ${labelScale}`;
+          if (!(head > 0 && tip - head >= max[axis] + marker + frame.unit * 0.02 - 1e-9)) failures.push(`overlap: ${description}`);
+          if (head > frame.unit * 0.07 * factor + 1e-9) failures.push(`oversized head: ${description}`);
+          const letter = [0, 0, 0];
+          letter[axis] = tip + frame.unit * 0.1;
+          const distance = Math.hypot(...letter.map((coordinate, index) => coordinate - frame.centre[index]));
+          // A sphere bound covers every viewing direction; only outward quarter-unit
+          // quantization is allowed beyond the frame reserved for the letter.
+          if (distance > frame.radius * 1.25 + 0.25 + 1e-9) failures.push(`outside frame: ${description}`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 
   it('the axis end stays inside the «fit to view» frame', () => {

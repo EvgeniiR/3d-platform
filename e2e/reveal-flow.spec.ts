@@ -69,6 +69,8 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
   await expect(followSwitch(page).locator('input')).toBeChecked();
   // The point moved along its edge: the card says so in words, and the answer is still there.
   await expect(taskColumn(page).getByTestId('lesson-changes')).toContainText('Сдвинуто: точка M');
+  await expect(taskColumn(page).locator('.statement--linked-view')).toContainText('1 : 1');
+  await expect(taskColumn(page).locator('.statement--linked-view')).not.toContainText('1 : 3');
 
   // A ratio the solver cannot read takes the answer's place; reading it again brings the answer back.
   const ratio = page.getByLabel('Вторая часть отношения для точки M', { exact: true });
@@ -91,6 +93,28 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
   await expect(taskColumn(page).locator('.answer__hidden')).toBeVisible();
   await expect(followSwitch(page)).toHaveCount(0);
   await expect(taskColumn(page).getByTestId('lesson-changes')).toContainText('Изменено: точка K');
+});
+
+test('a changed library ratio updates the premise through undo and reload', async ({ page }) => {
+  await openTask(page, PRISM);
+  const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
+  await expect(statement).toContainText('1 : 3');
+  await openObjectCatalog(page);
+  await page.getByTestId('point-row').filter({ hasText: /^M/ }).first().click();
+  const ratio = page.getByLabel('Первая часть отношения для точки M', { exact: true });
+  await ratio.fill('2');
+  await expect(statement).toContainText('2 : 3 от C');
+  await expect(statement).not.toContainText('1 : 3');
+  const history = page.getByLabel('История изменений');
+  await history.getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(statement).toContainText('1 : 3');
+  await history.getByRole('button', { name: 'Вернуть', exact: true }).click();
+  await expect(statement).toContainText('2 : 3 от C');
+  await waitForStoredWork(page);
+  await page.reload();
+  await expect(page.locator('.viewport canvas')).toBeVisible();
+  await expect(statement).toContainText('2 : 3 от C');
+  await expect(statement).not.toContainText('1 : 3');
 });
 
 test('in the walkthrough the followed answer follows a drag of “Move point”, and without following the drag hides it', async ({ page }) => {

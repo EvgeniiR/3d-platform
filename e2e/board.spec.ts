@@ -35,10 +35,9 @@ test('the left column starts as a compact overview', async ({ page }) => {
   // A clean board has nothing constructed, so no counter stands there reading zero.
   await expect(overview.locator('.object-counts')).toHaveCount(0);
   await expect(overview).not.toContainText(': 0');
-  // What the rail cannot show is how an object's menu opens — and that is said here.
+  // Ordinary selection is the primary entry to contextual actions.
   await expect(overview).toContainText('Пока ничего не построено');
-  await expect(overview).toContainText('правая кнопка мыши');
-  await expect(overview).toContainText('долгое нажатие пальцем');
+  await expect(overview).toContainText('выберите точку, ребро или грань на чертеже');
   await expect(overview.getByRole('combobox', { name: 'Единица длины' })).toBeVisible();
 });
 
@@ -210,6 +209,10 @@ test('the first visit and a reload both give a neutral workspace', async ({ page
     await expectMethod(page, 'coordinate');
     await expect(page.locator('.step'), stage).toHaveCount(0);
     await expect(walkthroughEntry(page), stage).toBeDisabled();
+    const variants = page.getByRole('button', { name: 'Варианты задачи', exact: true });
+    await expect(variants, stage).toBeVisible();
+    await expect(variants, stage).toBeDisabled();
+    await expect(variants, stage).toHaveAttribute('title', 'Заполните все данные задачи, чтобы подобрать варианты.');
   }
 });
 
@@ -260,8 +263,8 @@ test('an action over several objects is started and finished by finger alone', a
 
   await tap(at(a, b));
   // The first object chosen already says that actions over several objects exist.
-  const group = page.locator('.column--left [data-action-group="several"]');
-  await expect(group.locator('h4')).toHaveText('С другими объектами');
+  const group = page.locator('.column--left [data-action-group="find"]');
+  await expect(group.locator('h4')).toHaveText('Задать задачу');
   const question = group.getByRole('button', { name: 'Найти угол с другой прямой…', exact: true });
   await expect(question).toBeVisible();
   expect((await question.boundingBox())?.height).toBeGreaterThanOrEqual(48);
@@ -363,7 +366,9 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
   const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
   await expect(dialog.getByRole('tab', { name: 'Задачник', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await dialog.locator('.library-item').first().tap();
+  const firstTask = dialog.locator('.library-item').first();
+  const title = await firstTask.locator('.library-item__title').innerText();
+  await firstTask.tap();
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
   await dialog.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
   await expect(dialog).toHaveCount(0);
@@ -371,10 +376,9 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await expect(page.getByLabel('Название задачи')).toHaveValue('');
-  await expect(page.getByLabel('Название задачи')).not.toHaveAttribute('placeholder', '');
-  const title = await page.getByLabel('Название задачи').getAttribute('placeholder');
-  if (!title) throw new Error('A built-in problem has a generated display title');
-  await expect.poll(() => page.locator('.save-status').innerText()).not.toContain('сохраняем');
+  // The dialog closes before the task transition commits; an old nonempty title is not readiness.
+  await expect(page.getByLabel('Название задачи')).toHaveAttribute('placeholder', title);
+  await waitForStoredWork(page);
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('');

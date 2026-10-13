@@ -1,6 +1,7 @@
 import { chromium, type FullConfig } from '@playwright/test';
-import { existsSync } from 'node:fs';
-import { cpus } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
+import { cpus, homedir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * What draws the scene for the browser checks, and how many browsers that allows at once.
@@ -41,17 +42,67 @@ export const glArgs = hardwareGl
   : [];
 
 /**
+ * Playwright's own headless shell, when it has been downloaded (`playwright install`).
+ *
+ * It is the browser CI already runs, and it is the lighter one: the same four spec files
+ * measured 164 s of processor time and 880 MB of resident memory per browser on the
+ * system Chrome against 116 s and 520 MB on the shell, with the same graphics card
+ * drawing — the system Chrome in new headless mode is a whole browser, with a window
+ * stack nobody looks at. The shell is looked for in Playwright's own cache directory; a
+ * machine without it keeps the system Chrome.
+ */
+function headlessShell(): string | undefined {
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== '0'
+    ? process.env.PLAYWRIGHT_BROWSERS_PATH
+    : [join(homedir(), '.cache', 'ms-playwright'), join(homedir(), 'Library', 'Caches', 'ms-playwright')].find((path) => existsSync(path));
+  if (!cache || !existsSync(cache)) return undefined;
+  const binary = process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell';
+  const revisions = readdirSync(cache)
+    .filter((name) => name.startsWith('chromium_headless_shell-'))
+    .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  for (const revision of revisions) {
+    for (const folder of readdirSync(join(cache, revision)).filter((name) => name.startsWith('chrome-headless-shell'))) {
+      const path = join(cache, revision, folder, binary);
+      if (existsSync(path)) return path;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Which browser runs the suite.
+ *
+ * In CI the answer is Playwright's own Chromium — `undefined` — because a browser that
+ * arrives with the runner image changes underneath the checks without anyone deciding to
+ * change it. On a developer machine it is PLAYWRIGHT_CHROMIUM if set, else the downloaded
+ * headless shell, else the system Chrome standing next to the sandbox.
+ */
+const systemChromium = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => existsSync(path));
+const shell = process.env.CI ? undefined : headlessShell();
+export const executablePath: string | undefined =
+  process.env.PLAYWRIGHT_CHROMIUM || (process.env.CI ? undefined : shell ?? systemChromium);
+const lightBrowser = !process.env.PLAYWRIGHT_CHROMIUM && !!shell;
+
+/**
  * How many browsers at once.
  *
- * One browser needs roughly four cores of its own even when the card draws, so the count
- * follows the machine and stops at four: a fifth and a sixth took another minute off the
- * suite and the last gigabyte of memory with it, which is a bad trade on the laptop
- * someone is also working on. Without hardware drawing the count is one, for the reason
- * above — the parallelism is allowed by the very thing that makes it safe. E2E_WORKERS
- * overrides both, and so does `--workers` on the command line.
+ * Measured on this suite, a browser is not what loads the processor: four workers kept
+ * about a core and a half busy on sixteen, because a test mostly waits — for frames, for
+ * a draft to reach the disk, for the next round trip. Memory is what limits the count.
+ * The system Chrome costs ~880 MB a browser and stops at four; the headless shell costs
+ * ~520 MB, so six fit into the same ceiling: the full suite ran in 9 minutes against about
+ * 12 with four system browsers. The count also follows the machine at one browser per two cores for the shell and per four for the
+ * system Chrome, so a small laptop is not asked to run what it cannot draw. Without
+ * hardware drawing the count is one, for the reason above — the parallelism is allowed by
+ * the very thing that makes it safe. E2E_WORKERS overrides all of this, and so does
+ * `--workers` on the command line.
  */
 export const browsersAtOnce = Number(process.env.E2E_WORKERS)
-  || (hardwareGl ? Math.max(1, Math.min(4, Math.floor(cpus().length / 4))) : 1);
+  || (hardwareGl
+    ? Math.max(1, lightBrowser
+      ? Math.min(6, Math.floor(cpus().length / 2))
+      : Math.min(4, Math.floor(cpus().length / 4)))
+    : 1);
 
 /**
  * Say which of the two the run chose, once, to the person watching it.

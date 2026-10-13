@@ -14,7 +14,7 @@ async function start(page: Page, url = '/') {
 }
 async function chooseFigure(page: Page, touch = false) {
   await expectCardFits(page);
-  await click(page, 'Изменить', touch);
+  await click(page, 'Изменить фигуру', touch);
   await expectCardFits(page);
   await chooseTaughtValue(page, 'Заготовка фигуры', 'box');
   await expect(guide(page)).toHaveAttribute('data-phase', '1');
@@ -205,7 +205,7 @@ test('the lesson keeps the taskbook button where the ordinary top bar has it', a
 test('a step offering a list marks the one option it accepts and clears the mark afterwards', async ({ page }) => {
   await start(page);
   const template = page.getByLabel('Заготовка фигуры');
-  await click(page, 'Изменить');
+  await click(page, 'Изменить фигуру');
   await expect(page.locator('select[aria-label="Заготовка фигуры"]')).toHaveCount(1);
   await expect(page.locator('.taught-select')).toHaveCount(0);
   await expect(template.locator('option[data-practice-wanted]')).toHaveText('Прямоугольный параллелепипед');
@@ -365,7 +365,7 @@ test.describe('coarse touch interface practice', () => {
    */
   test('the field draws its own list, marks the taught value and lets nothing else answer', async ({ page }) => {
     await useCoarsePointer(page); await page.setViewportSize({ width: 1024, height: 768 });
-    await start(page); await click(page, 'Изменить', true);
+    await start(page); await click(page, 'Изменить фигуру', true);
     await expect(page.locator('select[aria-label="Заготовка фигуры"]')).toHaveCount(0);
     await page.getByLabel('Заготовка фигуры').tap();
     const rows = page.locator('.taught-select__option');

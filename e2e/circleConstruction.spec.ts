@@ -90,9 +90,20 @@ async function clickAlongFlatLine(page: Page, line: Locator, share: number): Pro
  */
 async function intersectCircleWithLine(page: Page, spot: readonly [number, number]): Promise<void> {
   const inspector = await inspectCircle(page);
-  await inspector.getByRole('button', { name: 'Построить точки пересечения с прямой…', exact: true }).click();
+  await (await intersectionButton(inspector)).click();
   await expect(page.locator('.capture-bar')).toContainText('Пересечение окружности и прямой');
   await clickScene(page, spot);
+}
+
+/**
+ * The circle's «intersection with a line» button. Further constructions are folded under
+ * their result («Points and projections»), so the section is opened first — and only when
+ * it is closed, because the inspector keeps it open for the same object.
+ */
+async function intersectionButton(inspector: Locator): Promise<Locator> {
+  const section = inspector.locator('.panel-disclosure > button', { hasText: 'Точки и проекции' });
+  if ((await section.getAttribute('aria-expanded')) !== 'true') await section.click();
+  return inspector.getByRole('button', { name: 'Построить точки пересечения с прямой…', exact: true });
 }
 
 async function inspectCircle(page: Page): Promise<Locator> {
@@ -124,8 +135,12 @@ test.beforeEach(async ({ page }) => {
 test('incircle contact points and radii are exact constructions with one-step undo and durable recovery', async ({ page }) => {
   await buildCircle(page, 'face-incircle');
   const inspector = await inspectCircle(page);
-  for (const name of ['Построить точки касания', 'Провести радиусы к точкам касания', 'Построить точки пересечения с прямой…']) {
-    const control = inspector.getByRole('button', { name, exact: true });
+  const intersection = await intersectionButton(inspector);
+  for (const control of [
+    inspector.getByRole('button', { name: 'Построить точки касания', exact: true }),
+    inspector.getByRole('button', { name: 'Провести радиусы к точкам касания', exact: true }),
+    intersection,
+  ]) {
     const bounds = await control.boundingBox();
     expect(bounds?.height).toBeGreaterThanOrEqual(40);
     expect(bounds?.width).toBeGreaterThanOrEqual(40);
@@ -449,7 +464,7 @@ test('a circle point offers an antipode and their diameter reuses both endpoints
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
 
   const inspector = await inspectCircle(page);
-  await inspector.getByRole('button', { name: 'Построить точки пересечения с прямой…', exact: true }).click();
+  await (await intersectionButton(inspector)).click();
   await clickAlongFlatLine(page, flatLine(page, diameter), 0.25);
 
   await expect(page.locator('.toast')).toContainText('Все точки пересечения уже отмечены.');

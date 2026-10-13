@@ -351,8 +351,8 @@ export async function openFigureRoute(page: Page, route: FigureRoute): Promise<v
   const column = page.locator('.column--left');
   const marker = column.locator('[data-figure-route]').first();
   const openers: Record<Exclude<FigureRoute, 'overview'>, string> = {
-    editor: 'Изменить',
-    add: '+ Добавить',
+    editor: 'Изменить фигуру',
+    add: 'Добавить построение',
   };
 
   for (let step = 0; step < 8; step += 1) {
@@ -388,9 +388,14 @@ export async function chooseTaughtValue(page: Page, label: string, value: string
   await expect(page.locator('.taught-select__list')).toHaveCount(0);
 }
 
-export async function openFigureEditor(page: Page): Promise<void> {
+export async function openFigureEditor(page: Page, coordinates = true): Promise<void> {
   await openFigureRoute(page, 'editor');
   await expect(page.getByLabel('Заготовка фигуры')).toBeVisible();
+  // Existing geometry journeys edit coordinates; overview tests request the compact editor.
+  if (coordinates) {
+    const toggle = page.getByRole('button', { name: 'Координаты вершин', exact: true });
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  }
 }
 
 /**
@@ -920,7 +925,7 @@ export function vertexInputs(page: Page): Locator {
 }
 
 /**
- * A point by coordinates: the form lives in «Добавить объект», while the list of ready points is in
+ * A point by coordinates: the form lives in «Добавить построение», while the list of ready points is in
  * the catalogue, so the helper returns the column to where the point is visible.
  */
 export async function addPointByCoords(page: Page, x: string, y: string, z: string): Promise<void> {
@@ -1222,4 +1227,16 @@ export async function exitWalkthrough(page: Page): Promise<void> {
   await way.click();
   await expect(walkthroughCard(page)).toHaveCount(0);
   await expect(page.locator('.step-remote')).toHaveCount(0);
+}
+
+/** Open the named mathematical group before using its action, as a teacher does. */
+export async function inspectorAction(page: Page, name: string): Promise<Locator> {
+  const inspector = page.locator('.column--left .object-inspector');
+  const action = page.getByRole('button', { name, exact: true, includeHidden: true });
+  const disclosure = inspector.locator('.panel-disclosure').filter({ has: action });
+  if (await disclosure.count()) {
+    const toggle = disclosure.locator(':scope > button');
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  }
+  return inspector.getByRole('button', { name, exact: true });
 }

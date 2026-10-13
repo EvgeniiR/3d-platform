@@ -121,6 +121,7 @@ const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] =
       await openObjectCatalog(page);
       await page.getByTestId('section-row').click();
       const row = page.getByTestId('section-shift');
+      await row.getByRole('button', { name: 'Параллельный перенос', exact: true }).click();
       await row.getByRole('button', { name: 'Перенести плоскость на шаг вперёд' }).click();
       await expect(row.getByRole('button', { name: 'Вернуть плоскость на место' })).toBeEnabled();
     },

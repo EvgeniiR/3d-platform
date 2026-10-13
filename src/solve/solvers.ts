@@ -375,7 +375,8 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
       : 'h^2=' + radToTex(measures.heightSq) + ',\\qquad h=' + rootValue(measures.heightSq).tex);
   }
   if (measures.slantSq && requested === 'surface') {
-    dimensionLines.push('l^2=r^2+h^2=' + signedSumTex([substitutedTerm(measures.radiusSq), substitutedTerm(measures.heightSq ?? RAD_ZERO)])
+    dimensionLines.push(evidence?.slantGiven ? 'l=' + rootValue(measures.slantSq).tex
+      : 'l^2=r^2+h^2=' + signedSumTex([substitutedTerm(measures.radiusSq), substitutedTerm(measures.heightSq ?? RAD_ZERO)])
       + '=' + radToTex(measures.slantSq) + ',\\qquad l=' + rootValue(measures.slantSq).tex);
   }
   const height = measures.heightSq ? rootValue(measures.heightSq) : null;
@@ -418,7 +419,7 @@ function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surface'): 
     title: body.geometry.kind === 'sphere' ? tr("Радиус шара") : tr("Размеры тела"),
     lines: dimensionLines,
     note: [...(evidence?.notes ?? [tr("Размеры вычислены из точного определения тела.")]),
-      ...(measures.slantSq && requested === 'surface'
+      ...(measures.slantSq && requested === 'surface' && !evidence?.slantGiven
         ? [tr("Образующая конуса — гипотенуза прямоугольного треугольника с катетами r и h.")] : []),
     ].join(' '),
     cues: dimensionCues,

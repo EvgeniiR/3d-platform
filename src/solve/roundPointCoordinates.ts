@@ -7,6 +7,7 @@ import { type V3, v3int, vAdd, vCross, vEq, vLenSq, vScale, vSub } from '../math
 import { bodyRefs, resolveBodyGeometry } from '../model/bodies';
 import { bodyFrame, bodySurfacePoint, type BodySurfaceDef } from '../model/bodySurface';
 import type { SceneBody } from '../model/types';
+import { roundTemplateGivens } from '../model/roundBodyGivens';
 import { coordinateSymbols } from './dimensions';
 import { equalityChainTex, productSubstitutionTex, quotientSubstitutionTex, vectorTex } from './helpers';
 import type { SolveInput } from './solvers';
@@ -76,10 +77,17 @@ function deriveRoundPoint(point: Pt, def: BodySurfaceDef, input: SolveInput, at:
   const axisSymbol = multiple ? `\\vec a_{${bodyNumber}}` : '\\vec a';
   const e = (index: number) => multiple ? `\\vec e_{${index},${bodyNumber}}` : `\\vec e_${index}`;
   const caption = multiple ? tr('тела {{0}}', [bodyNumber]) : tr('тела');
-  const radiusFormula = radiusLines(body, radius, at, radiusSymbol); if (!radiusFormula) return null;
+  const verified = roundTemplateGivens(input.scene!, body);
+  const diameter = verified?.radiusMatches && verified.params.radiusMode === 'diameter' ? verified.params.diameter : null;
+  const diameterSymbol = multiple ? `D_{${bodyNumber}}` : 'D';
+  const radiusFormula = diameter !== null
+    ? [`${diameterSymbol}=${radToTex(parseExact(diameter))}`, `${radiusSymbol}=\\dfrac{${diameterSymbol}}{2}=${radToTex(radius)}`]
+    : radiusLines(body, radius, at, radiusSymbol);
+  if (!radiusFormula) return null;
   const radiusId = `round-radius-${body.id}`, frameId = `round-frame-${body.id}`;
   const before: SolutionStep[] = [{ id: radiusId, title: tr('Радиус {{0}}', [caption]), lines: radiusFormula,
-    note: body.radius.kind === 'expr' ? tr('Радиус задан в условии.') : body.radius.kind === 'to-point'
+    note: diameter !== null ? tr('Радиус равен половине заданного диаметра.')
+      : body.radius.kind === 'expr' ? tr('Радиус задан в условии.') : body.radius.kind === 'to-point'
       ? tr('Радиус равен расстоянию между заданными точками.')
       : body.radius.kind === 'face-circumcircle' ? tr('Для треугольника радиус описанной окружности равен произведению сторон, делённому на четыре площади. Три вершины определяют ту же окружность грани.')
         : tr('Треугольники из центра вписанной окружности имеют общую высоту r. Поэтому площадь грани равна половине произведения её периметра и радиуса.'),

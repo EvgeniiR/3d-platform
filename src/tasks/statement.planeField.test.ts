@@ -62,8 +62,8 @@ describe('the statement of the plane-and-segment questions', () => {
   };
 
   it('names the plane, the segment and where the count starts', () => {
-    expect(statementText(filled('segment-plane-ratio', 'D1'))).toContain('найдите, в каком отношении плоскость A₁DC₁ делит отрезок BD₁, считая от точки B.');
-    expect(statementText(filled('segment-plane-length', 'B1'))).toContain('найдите длину отрезка от точки B до точки пересечения прямой BB₁ с плоскостью A₁DC₁.');
+    expect(statementText(filled('segment-plane-ratio', 'D1'))).toContain('Найдите, в каком отношении плоскость A₁DC₁ делит отрезок BD₁, считая от точки B.');
+    expect(statementText(filled('segment-plane-length', 'B1'))).toContain('Найдите длину отрезка от точки B до точки пересечения прямой BB₁ с плоскостью A₁DC₁.');
   });
 
   it('follows the field when it changes, never a copy of the old point', () => {

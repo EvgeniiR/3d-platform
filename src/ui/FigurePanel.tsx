@@ -14,7 +14,8 @@ import { tr } from '../i18n/messages';
 
 import { capitalize, displayName } from '../math/format';
 import { statementBodyText } from '../tasks/bodyStatement';
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { createContext, useContext, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { radSign, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { rat, ratCmp, ratSign, type Rat } from '../math/rational';
@@ -34,7 +35,11 @@ import { recognizeFaceCenter } from '../model/faceCenter';
 import { recognizePolyhedronCenter } from '../model/polyhedronCenter';
 import { FACE_KINDS, faceSupport, type FaceKind } from '../model/faceCircles';
 import { bodyMeasures, circleMeasures, faceMeasures, figureMeasures, pointMeasures, sectionMeasures, segmentMeasures, type Measurement } from '../model/measures';
-import { TEMPLATES, choiceLabel, defaultParams, getTemplate, lowerFirstWord, statedClause } from '../model/templates';
+import { TEMPLATES, activeParams, choiceLabel, defaultParams, getTemplate, parameterSentenceLabel, statedClause, type ParamDef } from '../model/templates';
+import { planTemplateParamChange } from '../model/templateTransitions';
+import { presentTemplate } from '../model/templatePresentation';
+import { templateNativeSlots } from '../model/templateNativeSlots';
+import { figureFollowsTemplate } from '../model/scene';
 import type { BodyRadius, NewBody, PointDef, ResolvedScene, Scene, SceneBody, SceneCircle, ScenePoint, SceneSection, Segment } from '../model/types';
 import { describeLoss, isLossless, rebuildLoss, type Action, type AppState } from '../app/store';
 import { dimensionalPlain, measuredLabel, PLAIN_SCALE, SYMBOL_SCALE, unitScale, type MeasureScale } from '../math/dimension';
@@ -48,7 +53,6 @@ import { unreachedLinePhrase, unreachedLines } from '../app/lineReach';
 import {
   multiObjectActions,
   NO_SEVERAL_ACTION_HINT,
-  SEVERAL_OBJECTS_HEADING,
 } from '../app/multiObjectActions';
 import {
   actionGroup,
@@ -155,13 +159,14 @@ export interface FigurePanelProps {
    */
   route: FigureRoute;
   onRoute: (route: FigureRoute) => void;
-  brand: ReactNode;
   /**
    * The template a guided lesson teaches, while that step lasts. The field needs it to
    * mark that value in a list a system popup would have left unmarked.
    */
   taughtTemplate?: string;
-  /** Optional first-visit guidance, shown under the product name and above the cards. */
+  /** The guided lesson opens the mathematical group containing its current action. */
+  taughtAction?: string | null;
+  /** Optional first-visit guidance, shown above the cards. */
   introduction?: ReactNode;
   dispatch: (action: Action) => void;
 }
@@ -228,8 +233,8 @@ export function FigurePanel(props: FigurePanelProps): ReactNode {
   if (route === 'add') {
     return (
       <div className="context-panel" data-figure-route="add">
-        <ContextPanelHeader title={tr("Добавить объект")} backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.add]} onBack={() => setRoute('overview')} />
-        <AddObjectPanel {...props} onDone={() => setRoute('overview')} />
+        <ContextPanelHeader title={tr("Добавить построение")} backLabel={ROUTE_BACK_LABEL[PARENT_ROUTE.add]} onBack={() => setRoute('overview')} />
+        <AddObjectPanel {...props} />
       </div>
     );
   }
@@ -259,8 +264,13 @@ function ContextPanelHeader({
   extra?: ReactNode;
 }): ReactNode {
   const heading = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (focusTitle) heading.current?.focus();
+  useLayoutEffect(() => {
+    if (!focusTitle || !heading.current) return;
+    // A new inspector replaces the catalog in the same scroll container. Its sticky title
+    // can already be visible while the first controls remain above the reading position.
+    const scroll = heading.current.closest<HTMLElement>('.column__scroll');
+    if (scroll) scroll.scrollTop = 0;
+    heading.current.focus({ preventScroll: true });
   }, [focusTitle]);
   return (
     <>
@@ -297,12 +307,13 @@ function FigureOverview({
   onSelect,
   onHover,
   onRoute,
-  brand,
   introduction,
   dispatch,
 }: FigurePanelProps): ReactNode {
   const { scene } = state;
-  const template = getTemplate(state.templateId);
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
+  const definition = getTemplate(state.templateId);
+  const template = definition ? presentTemplate(definition, scene) : null;
   const vertices = scene.points.filter((point) => point.role === 'vertex').length;
   // A click on a row leads away from the list, and `pointerleave` on a vanishing button will no
   // longer arrive: the list itself removes the highlight when it leaves the screen.
@@ -348,19 +359,20 @@ function FigureOverview({
   // not the text last typed into the editor. A size that was refused ("-3") stays in the field
   // with its reason; the overview must never describe a figure that does not exist.
   const builtParams = scene.template?.params ?? state.templateParams;
-  const parameterSummary = template?.params
+  const parameterSummary = (template ? activeParams(template, builtParams) : [])
+    .filter((parameter) => parameter.kind !== 'choice' || parameter.role !== 'givens')
     .map((parameter) => {
       const value = builtParams[parameter.key] ?? parameter.default;
       if (parameter.kind === 'choice') {
         const shown = choiceLabel(parameter, value);
         if (parameter.given === 'equals') return `${parameter.label} ${shown}`;
         if (parameter.given === 'phrase') return statedClause(parameter, value);
-        if (parameter.summary === 'labelled') return `${lowerFirstWord(parameter.label)} ${shown}`;
+        if (parameter.summary === 'labelled') return `${parameterSentenceLabel(parameter)} ${shown}`;
         return shown;
       }
       // Only a length carries the magnitude's label — the same rule the generated
       // statement follows for this parameter (`src/tasks/statement.ts`, `case 'parameter'`).
-      return `${lowerFirstWord(parameter.label)} ${dimensionalPlain(value, 1, state.scale)}`;
+      return `${parameterSentenceLabel(parameter)} ${dimensionalPlain(value, 1, state.scale)}`;
     })
     .join(' · ');
 
@@ -379,7 +391,6 @@ function FigureOverview({
 
   return (
     <div className="panel figure-overview" data-figure-route="overview" data-practice-target="select-edge">
-      {brand}
       {introduction}
       <section className="overview-card" aria-labelledby="figure-overview-heading">
         <div className="overview-card__head">
@@ -387,7 +398,7 @@ function FigureOverview({
             <span className="overview-card__eyebrow">{tr("Фигура")}</span>
             <h3 id="figure-overview-heading">{overviewTitle}</h3>
           </div>
-          <Button practiceTarget="figure-editor" size="sm" variant="ghost" onClick={() => onRoute('editor')}>{tr("Изменить")}</Button>
+          <Button practiceTarget="figure-editor" size="sm" variant="ghost" onClick={() => onRoute('editor')}>{tr("Изменить фигуру")}</Button>
         </div>
         <p className="overview-card__summary">
           {roundOverview
@@ -395,10 +406,9 @@ function FigureOverview({
             : tr("{{0}}вершины: {{1}}{{2}}", [parameterSummary ? `${parameterSummary} · ` : '', vertices, faces.length > 0 ? tr(" · грани: {{0}}", [faces.length]) : ''])}
         </p>
         {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
-        {state.figureEdited && scene.template ? <FigureEditedCallout dispatch={dispatch} /> : null}
+        {scene.template ? <FigureEditedCallout state={state} dispatch={dispatch} /> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
         <MeasureReveal measurements={figureSize} />
-        <FigureElements {...{ state, dispatch, onSelect, onHover }} groups={figureGroups} />
       </section>
 
       <section className="overview-card" aria-labelledby="objects-overview-heading">
@@ -409,13 +419,15 @@ function FigureOverview({
             <h3 id="objects-overview-heading">{tr("Объекты и построения")}</h3>
             {objectsExplanation ? <ExplainToggle explanation={objectsHelp} subject={tr("Объекты и построения")} /> : null}
           </div>
-          <Button size="sm" onClick={() => onRoute('add')}>{tr("+ Добавить")}</Button>
         </div>
+        <Button className="overview-add" onClick={() => onRoute('add')}>{tr("Добавить построение")}</Button>
         {objectsExplanation ? <Explanation explanation={objectsHelp}><p className="hint">{objectsExplanation}</p></Explanation> : null}
         {builtGroups.map((group) => (
           <CatalogGroupView
             key={group.id}
             group={group}
+            open={unfolded[group.id] !== false}
+            onToggle={() => setUnfolded(current => ({ ...current, [group.id]: current[group.id] === false }))}
             state={state}
             dispatch={dispatch}
             onSelect={onSelect}
@@ -425,11 +437,8 @@ function FigureOverview({
         {broken.length > 0 ? (
           <Callout kind="warning">{tr("Не удалось построить: ")}{broken.join(', ')}.</Callout>
         ) : null}
-        {/* The tools stand in the rail beside this column, so an empty board is told the
-            one thing the rail cannot show: where the menu of an object comes from. Once
-            something is built the sentence only described the list, and moved behind "?". */}
         {!constructed ? (
-          <p className="hint">{tr("Пока ничего не построено. Выберите вершину, ребро или грань на чертеже — правая кнопка мыши, долгое нажатие пальцем или клавиша Menu покажут, что с ними можно построить.")}</p>
+          <p className="hint">{tr("Пока ничего не построено. Добавьте построение или выберите точку, ребро или грань на чертеже — в этой панели появятся действия с выбранным объектом.")}</p>
         ) : null}
         {/* A one-off cleanup of everything drawn: the segments and the points created together with them. */}
         {scene.segments.some((segment) => segment.kind === 'drawn') ? (
@@ -441,6 +450,7 @@ function FigureOverview({
         ) : null}
       </section>
 
+      <FigureElements {...{ state, dispatch, onSelect, onHover }} groups={figureGroups} />
       <LengthUnitRow scale={state.scale} dispatch={dispatch} />
     </div>
   );
@@ -506,15 +516,34 @@ function scaleHint(scale: MeasureScale): ReactNode {
   return null;
 }
 
-function FigureEditedCallout({ dispatch }: { dispatch: (action: Action) => void }): ReactNode {
+function FigureEditedCallout({ state, dispatch }: { state: AppState; dispatch: (action: Action) => void }): ReactNode {
+  const [lost, setLost] = useState<string | null>(null);
+  const template = state.scene.template ? getTemplate(state.scene.template.id) : undefined;
+  const native = template ? templateNativeSlots(template, state.scene) : null;
+  // Older restores cleared the stored flag while retaining added vertices. Keep the
+  // recovery action reachable for those documents, using the same exact provenance check.
+  if (!state.figureEdited && (!native?.built.points.some(point => point.role === 'vertex')
+    || figureFollowsTemplate(state.scene))) return null;
+  const restore = (): void => {
+    const loss = rebuildLoss(state, state.templateId, state.scene.template?.params ?? state.templateParams);
+    if (loss && !isLossless(loss)) setLost(describeLoss(loss));
+    else dispatch({ type: 'restore-template' });
+  };
   return (
-    <Callout kind="warning">{tr("Вершины двигали вручную — фигура больше не совпадает с заготовкой.")}<div className="callout__action">
+    <Callout kind="warning">{tr("Вершины изменены вручную — фигура больше не совпадает с заготовкой.")}<div className="callout__action">
         <Button
           size="sm"
-          onClick={() => dispatch({ type: 'restore-template' })}
-          title={tr("Вернуть вершинам координаты заготовки. Дополнительные точки и отрезки останутся")}
+          onClick={restore}
+          title={tr("Восстановить вершины заготовки и убрать добавленные вершины. Независимые построения останутся")}
         >{tr("Вернуть заготовку")}</Button>
       </div>
+      {lost !== null ? <ConfirmModal
+        title={tr("Вернуть фигуру к заготовке?")}
+        lost={lost}
+        confirmLabel={tr("Вернуть заготовку")}
+        onConfirm={() => dispatch({ type: 'restore-template' })}
+        onClose={() => setLost(null)}
+      /> : null}
     </Callout>
   );
 }
@@ -560,6 +589,17 @@ function FigureIssueList({
 
 /* ───────────────────────────── figure editor ───────────────────────────── */
 
+/** Template dimensions and an explicit body radius must be positive exact lengths. */
+function positiveLengthError(value: string, label: string): string | null {
+  const parsed = tryParseExact(value);
+  if (!parsed.ok) return parsed.error;
+  try {
+    return radSign(parsed.value) > 0 ? null : tr("{{0}}: нужно положительное число", [label]);
+  } catch (error) {
+    return error instanceof Error ? error.message : tr("ошибка");
+  }
+}
+
 /**
  * The figure itself: the template, its dimensions and the vertex coordinates. What is built on
  * top of the figure lives in the catalogue and in the inspector — it is deliberately absent
@@ -567,8 +607,14 @@ function FigureIssueList({
  */
 function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, taughtTemplate }: FigurePanelProps): ReactNode {
   const { scene } = state;
-  const template = getTemplate(state.templateId);
+  const definition = getTemplate(state.templateId);
+  const template = definition ? presentTemplate(definition, scene) : null;
   const [confirm, setConfirm] = useState<{ action: Action; lost: string } | null>(null);
+  const parameterErrorId = useId();
+  const templateDescriptionId = useId();
+  // This name carries both the right-prism condition and the base shape; keep it readable
+  // when the native picker cannot wrap it in the narrow editor.
+  const showTemplateDescription = state.templateId === 'trapezoid-prism';
 
   /**
    * Changing the template or the number of base sides makes it a different figure already:
@@ -583,10 +629,8 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
     else dispatch(action);
   };
 
-  const paramsWith = (key: string, value: string): Record<string, string> => ({
-    ...state.templateParams,
-    [key]: value,
-  });
+  const paramsWith = (key: string, value: string): Record<string, string> =>
+    planTemplateParamChange(scene, state.templateId, state.templateParams, key, value).params;
 
   const defaultParamsOf = (id: string): Record<string, string> => {
     const next = getTemplate(id);
@@ -597,6 +641,56 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
   // but it is not a vertex of the polyhedron and does not belong in the vertex table.
   const vertices = scene.points.filter((p) => p.role === 'vertex' && p.def.kind === 'coords');
   const roundTemplate = state.templateId === 'cylinder' || state.templateId === 'cone' || state.templateId === 'sphere';
+  const parameters = template ? activeParams(template, state.templateParams) : [];
+  const givenSelectors = parameters.filter((param) => param.kind === 'choice' && param.role === 'givens');
+  const coordinateChoices = parameters.filter((param) => param.kind === 'choice' && param.role === 'coordinates');
+  const dimensions = parameters.filter((param) => param.kind !== 'choice' || !param.role);
+
+  const parameterField = (param: ParamDef): ReactNode => {
+    if (param.kind === 'choice') {
+      const value = state.templateParams[param.key] ?? param.default;
+      const invalid = !param.options.some((option) => option.value === value);
+      const errorId = `${parameterErrorId}-${param.key}`;
+      const options = param.options.map((option) => ({ value: option.value, label: option.label }));
+      return (
+        <div key={param.key} className={param.given === 'phrase' ? 'params__wide' : undefined}>
+          <Field label={param.label} error={invalid ? tr('Выберите значение.') : null} errorId={errorId}>
+            <Select
+              value={value}
+              invalid={invalid}
+              ariaDescribedBy={errorId}
+              onChange={(value) => ask(
+                { type: 'set-template-param', key: param.key, value },
+                state.templateId,
+                paramsWith(param.key, value),
+              )}
+              options={invalid ? [{ value: '', label: tr('Выберите…'), disabled: true }, ...options] : options}
+              ariaLabel={param.label}
+            />
+          </Field>
+        </div>
+      );
+    }
+    const value = state.templateParams[param.key] ?? param.default;
+    const error = positiveLengthError(value, param.label);
+    const errorId = `${parameterErrorId}-${param.key}`;
+    return (
+      <Field key={param.key} label={measuredLabel(param.label, state.scale)} error={error} errorId={errorId}>
+        <TextInput
+          mono
+          value={value}
+          invalid={error !== null}
+          onChange={(value) => ask(
+            { type: 'set-template-param', key: param.key, value },
+            state.templateId,
+            paramsWith(param.key, value),
+          )}
+          ariaLabel={measuredLabel(param.label, state.scale)}
+          ariaDescribedBy={errorId}
+        />
+      </Field>
+    );
+  };
 
   return (
     <div className="panel">
@@ -620,65 +714,53 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
           <>{tr("Единица длины: «")}{scaleSummary(state.scale)}{tr("». Изменить её можно в обзоре «Построения».")}</>,
         ]}
       >
-        <Field label={tr("Заготовка")}>
-          <Select
-            value={state.templateId}
-            onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
-            options={TEMPLATES.map((t) => ({ value: t.id, label: t.title, group: t.group }))}
-            ariaLabel={tr("Заготовка фигуры")}
-            taught={taughtTemplate}
-          />
-        </Field>
+        <div className="figure-parameters">
+          <Field label={tr("Заготовка")}>
+            <Select
+              value={state.templateId}
+              onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
+              options={TEMPLATES.map((t) => ({ value: t.id, label: t.title, group: t.group }))}
+              ariaLabel={tr("Заготовка фигуры")}
+              ariaDescribedBy={showTemplateDescription ? templateDescriptionId : undefined}
+              taught={taughtTemplate}
+            />
+            {showTemplateDescription ? (
+              <span id={templateDescriptionId} className="hint">{template?.title}</span>
+            ) : null}
+          </Field>
 
-        {template && template.params.length > 0 ? (
-          <div className="params">
-            {template.params.map((param) =>
-              param.kind === 'choice' ? (
-                <div key={param.key} className={param.given === 'phrase' ? 'params__wide' : undefined}>
-                <Field label={param.label}>
-                  <Select
-                    value={state.templateParams[param.key] ?? param.default}
-                    onChange={(value) =>
-                      ask(
-                        { type: 'set-template-param', key: param.key, value },
-                        state.templateId,
-                        paramsWith(param.key, value),
-                      )
-                    }
-                    options={param.options.map((option) => ({ value: option.value, label: option.label }))}
-                    ariaLabel={param.label}
-                  />
-                </Field>
-                </div>
-              ) : (
-                <Field key={param.key} label={measuredLabel(param.label, state.scale)}>
-                  <TextInput
-                    mono
-                    value={state.templateParams[param.key] ?? param.default}
-                    onChange={(value) => dispatch({ type: 'set-template-param', key: param.key, value })}
-                    ariaLabel={measuredLabel(param.label, state.scale)}
-                  />
-                </Field>
-              ),
-            )}
-          </div>
-        ) : null}
+          {givenSelectors.length > 0 ? (
+            <div className="figure-parameters__given">{givenSelectors.map(parameterField)}</div>
+          ) : null}
+          {dimensions.length > 0 ? (
+            <div className="figure-parameters__values params">{dimensions.map(parameterField)}</div>
+          ) : null}
+          {coordinateChoices.length > 0 ? (
+            <div className="figure-parameters__coordinates">{coordinateChoices.map(parameterField)}</div>
+          ) : null}
+        </div>
 
-        {template?.params.some((param) => param.kind !== 'choice')
+        {parameters.some((param) => param.kind !== 'choice')
           ? <p className="hint hint--tight">{tr("Примеры записи: 5/2, sqrt(3), корень(3), 2*sqrt(3).")}</p>
           : null}
 
-        {state.templateError ? <Callout kind="error">{state.templateError}</Callout> : null}
-        {state.figureEdited && scene.template ? <FigureEditedCallout dispatch={dispatch} /> : null}
+        {state.templateError ? <>
+          <Callout kind="error">{state.templateError}</Callout>
+          <p className="hint hint--tight">{tr("На чертеже остаётся последняя построенная фигура. Исправьте данные, чтобы перестроить её.")}</p>
+        </> : null}
+        {scene.template ? <FigureEditedCallout state={state} dispatch={dispatch} /> : null}
       </Section>
 
+      <PanelDisclosure title={tr("Координаты вершин")}
+        reveal={!scene.template || state.templateId === 'empty' || state.figureEdited
+          || figureAnalysis.issues.length > 0 || vertices.some(point => Boolean(resolved.byId.get(point.id)?.error))}>
       <Section
         title={roundTemplate ? tr("Вершины отдельного многогранника") : tr("Вершины многогранника")}
         actions={!roundTemplate || vertices.length > 0 ? (
           <Button size="sm" onClick={() => dispatch({ type: 'add-vertex' })}>{tr("+ вершина многогранника")}</Button>
         ) : null}
         explanation={[roundTemplate
-          ? tr("Эти вершины построят отдельный многогранник рядом с круглым телом и не изменят его. Обычную точку добавляйте через «+ Добавить».")
+          ? tr("Эти вершины построят отдельный многогранник рядом с круглым телом и не изменят его. Обычную точку добавляйте через «Добавить построение».")
           : tr("Координаты можно править прямо в таблице — фигура перестроится сразу.")]}
       >
         {/* Round-body anchors belong to their bodies; this table starts a separate polyhedron. */}
@@ -755,6 +837,7 @@ function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, tau
         {figureAnalysis.notice ? <Callout kind="info">{figureAnalysis.notice}</Callout> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
       </Section>
+      </PanelDisclosure>
     </div>
   );
 }
@@ -1092,7 +1175,7 @@ function CatalogGroupView({ group, state, open, onToggle, dispatch, onSelect, on
 }
 
 /**
- * The figure's own vertices, edges and faces: a disclosure under the figure card, each group
+ * The figure's own vertices, edges and faces: a disclosure after the constructions, each group
  * folded until it is asked for. Local state on purpose — it is a reading aid, not preparation.
  */
 function FigureElements(props: Pick<FigurePanelProps, 'state' | 'dispatch' | 'onSelect' | 'onHover'> & { groups: CatalogGroup[] }): ReactNode {
@@ -1126,9 +1209,22 @@ function FigureElements(props: Pick<FigurePanelProps, 'state' | 'dispatch' | 'on
 
 /* ───────────────────────────── adding ───────────────────────────── */
 
-function AddObjectPanel(props: FigurePanelProps & { onDone: () => void }): ReactNode {
-  const [kind, setKind] = useState<'point' | 'circle' | 'section' | 'body'>('point');
+const AddSubmitTarget = createContext<HTMLElement | null>(null);
+
+function AddSubmit({ children }: { children: ReactNode }): ReactNode {
+  const target = useContext(AddSubmitTarget);
+  return target ? createPortal(children, target) : null;
+}
+
+function AddObjectPanel(props: FigurePanelProps): ReactNode {
+  const [kind, setKind] = useState<'point' | 'segment' | 'circle' | 'section' | 'body'>('point');
+  const [submitTarget, setSubmitTarget] = useState<HTMLDivElement | null>(null);
+  const startTool = (mode: 'points' | 'draw') => {
+    props.dispatch({ type: 'set-mode', mode });
+    props.onRoute('overview');
+  };
   return (
+    <AddSubmitTarget.Provider value={submitTarget}>
     <div className="add-object-panel">
       <Segmented
         value={kind}
@@ -1136,6 +1232,7 @@ function AddObjectPanel(props: FigurePanelProps & { onDone: () => void }): React
         ariaLabel={tr("Тип нового объекта")}
         options={[
           { value: 'point', label: tr("Точка") },
+          { value: 'segment', label: tr("Отрезок") },
           { value: 'circle', label: tr("Окружность") },
           { value: 'section', label: tr("Сечение") },
           { value: 'body', label: tr("Тело") },
@@ -1143,8 +1240,13 @@ function AddObjectPanel(props: FigurePanelProps & { onDone: () => void }): React
       />
       {kind === 'point' ? (
         <>
-          <Callout kind="info">{tr("Для точки на поверхности выберите инструмент «Поставить точку» и укажите место на чертеже.")}</Callout>
+          <Button variant="ghost" className="btn--row" onClick={() => startTool('points')}>{tr("Поставить точку на поверхности")}</Button>
           <DerivedPointForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} scale={props.state.scale} dispatch={props.dispatch} />
+        </>
+      ) : kind === 'segment' ? (
+        <>
+          <p className="hint">{tr("Укажите два конца отрезка на чертеже: существующие точки или места на поверхности фигуры.")}</p>
+          <AddSubmit><Button variant="primary" onClick={() => startTool('draw')}>{tr("Выбрать концы на чертеже")}</Button></AddSubmit>
         </>
       ) : kind === 'circle' ? (
         <CircleForm scene={props.state.scene} faces={props.faces} dispatch={props.dispatch} />
@@ -1153,10 +1255,11 @@ function AddObjectPanel(props: FigurePanelProps & { onDone: () => void }): React
       ) : (
         <BodyForm scene={props.state.scene} faces={props.faces} dispatch={props.dispatch} />
       )}
-      <div className="context-panel__footer">
-        <Button variant="ghost" onClick={props.onDone}>{tr("Готово")}</Button>
+      <div className="context-panel__footer add-object-panel__footer">
+        <div className="add-object-panel__submit" ref={setSubmitTarget} />
       </div>
     </div>
+    </AddSubmitTarget.Provider>
   );
 }
 
@@ -1196,11 +1299,32 @@ function MeasurementList({ measurements }: { measurements: readonly Measurement[
  * closed. It does not reach the document either — it is not preparation of the lesson, but
  * one question asked.
  */
-function MeasureReveal({ measurements }: { measurements: readonly Measurement[] }): ReactNode {
+function MeasureReveal({ measurements, reserveWhenEmpty = false }: { measurements: readonly Measurement[]; reserveWhenEmpty?: boolean }): ReactNode {
   const [shown, setShown] = useState(false);
-  if (measurements.length === 0) return null;
+  const [reservedHeight, setReservedHeight] = useState<number | null>(null);
+  const slot = useRef<HTMLDivElement>(null);
+  const available = useRef(measurements.length > 0);
+  available.current = measurements.length > 0;
+  useLayoutEffect(() => {
+    if (!reserveWhenEmpty || !slot.current) return;
+    const element = slot.current;
+    const remember = () => {
+      if (!available.current) return;
+      const height = element.getBoundingClientRect().height;
+      if (height > 0) setReservedHeight(previous => previous === height ? previous : height);
+    };
+    remember();
+    const observer = new ResizeObserver(remember);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [reserveWhenEmpty, shown, measurements.length > 0]);
+  // A contact has no current measurement. Reserve the preceding reveal's actual height,
+  // including an opened list, without displaying its old values or moving the slider.
+  if (measurements.length === 0) return reserveWhenEmpty
+    ? <div ref={slot} className="measure-reveal" aria-hidden="true" style={{ height: reservedHeight ?? 'var(--target)' }} />
+    : null;
   return (
-    <div className="measure-reveal" data-testid="measure-reveal">
+    <div ref={slot} className="measure-reveal" data-testid="measure-reveal">
       <button
         type="button"
         className="measure-reveal__toggle"
@@ -1216,15 +1340,32 @@ function MeasureReveal({ measurements }: { measurements: readonly Measurement[] 
 }
 
 /** The words over the inspector's sections. The several-object heading is shared with the multi-object inspector. */
-const ACTION_GROUP_HEADINGS: Record<'construct' | 'view' | 'several' | 'find', string> = {
+const ACTION_GROUP_HEADINGS = {
   construct: tr("Построить"),
+  points: tr("Точки и проекции"),
+  lines: tr("Прямые и отрезки"),
+  sections: tr("Сечения"),
+  bodies: tr("Многогранники"),
+  find: tr("Задать задачу"),
   view: tr("Показать", [], undefined, 'actions.view'),
-  several: SEVERAL_OBJECTS_HEADING,
-  find: tr("Найти"),
 };
+const ACTION_GROUP_ORDER = ['construct', 'points', 'lines', 'sections', 'bodies', 'find', 'view'] as const;
+const FOLDED_ACTION_GROUPS = new Set(['points', 'lines', 'sections', 'bodies']);
 
-/** The order the inspector draws its sections in. «Appearance» and the removals have their own places. */
-const ACTION_GROUP_ORDER = ['construct', 'view', 'several', 'find'] as const;
+/** Local reading state, reset when another object takes this panel's place. */
+function PanelDisclosure({ title, children, reveal = false }: {
+  title: string; children: ReactNode; reveal?: boolean;
+}): ReactNode {
+  const [open, setOpen] = useState(reveal);
+  const regionId = useId();
+  useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
+  return (
+    <div className="panel-disclosure">
+      <Button variant="ghost" className="btn--row" ariaExpanded={open} ariaControls={regionId} onClick={() => setOpen(!open)}>{title}</Button>
+      <div id={regionId} hidden={!open}>{children}</div>
+    </div>
+  );
+}
 
 function ActionEntry({ action, armedActionId, showHint, onRun }: {
   action: ObjectAction;
@@ -1273,7 +1414,7 @@ function ActionGroupSection({ group, heading, items, armedActionId, onRun }: {
       {heading !== null || described.length > 0 ? (
         <div className="action-group__head">
           {heading !== null ? <h4 className="action-group__title">{heading}</h4> : null}
-          {described.length > 0 ? <ExplainToggle explanation={explanation} subject={heading ?? tr("Оформление и видимость")} /> : null}
+          {described.length > 0 ? <ExplainToggle explanation={explanation} subject={heading ?? (group === 'appearance' || group === 'remove' ? tr("Оформление и видимость") : ACTION_GROUP_HEADINGS[group])} /> : null}
         </div>
       ) : null}
       <Explanation explanation={explanation}>
@@ -1295,21 +1436,15 @@ type ActionGroupName = ReturnType<typeof actionGroup>;
  * computes it from the scene, and the context menu reads the very same list; here it is only
  * drawn — grouped by what the actions are about (`actionGroup`), or flat.
  *
- * Grouped, the actions stand in sections — construct, show, with other objects, find — each
- * under its heading and its own "?". The heading of «С другими объектами» is the whole point of
- * that group: a teacher must be able to *see* that such actions exist while looking at one
- * object, instead of discovering them by having chosen the right combination by accident. The
- * sections that stand apart — appearance behind its disclosure, the removals behind a divider —
- * are drawn by the inspector itself from the same list.
- *
- * Flat, the list has no headings: the inspector of a chosen set turns the grouping off, since
- * there the whole panel is about those objects already, and «С другими объектами» over the only
- * list it has would promise a fourth object. Its hints open with the panel's own "?" (`help`).
+ * Immediate constructions stay open; further constructions are disclosed by mathematical
+ * result. Questions and view commands have their own headings. An active guided action opens
+ * its group. A selected set keeps a flat list because the teacher has already supplied operands.
  */
 function ObjectActionButtons({
   actions,
   armedActionId,
   grouped = false,
+  taughtAction,
   help,
   onRun,
 }: {
@@ -1319,6 +1454,7 @@ function ObjectActionButtons({
   /** The action whose request is running: its button stays lit while it waits. */
   armedActionId?: string | null;
   grouped?: boolean;
+  taughtAction?: string | null;
   onRun: (action: ObjectAction) => void;
 }): ReactNode {
   if (!grouped) {
@@ -1334,9 +1470,15 @@ function ObjectActionButtons({
     <div className="action-list">
       {ACTION_GROUP_ORDER.map((group) => {
         const items = actions.filter((action) => actionGroup(action) === group);
-        return items.length > 0
-          ? <ActionGroupSection key={group} group={group} heading={ACTION_GROUP_HEADINGS[group]} items={items} armedActionId={armedActionId} onRun={onRun} />
-          : null;
+        if (items.length === 0) return null;
+        const folded = FOLDED_ACTION_GROUPS.has(group);
+        const section = <ActionGroupSection group={group} heading={folded ? null : ACTION_GROUP_HEADINGS[group]} items={items} armedActionId={armedActionId} onRun={onRun} />;
+        return folded ? (
+          <PanelDisclosure key={group} title={ACTION_GROUP_HEADINGS[group]}
+            reveal={items.some(action => action.id === armedActionId || action.id === taughtAction)}>
+            {section}
+          </PanelDisclosure>
+        ) : <div key={group}>{section}</div>;
       })}
     </div>
   );
@@ -1520,13 +1662,11 @@ function ObjectInspector(props: FigurePanelProps & {
     }
     runObjectAction(action.effect, dispatch, action.repeatable);
   };
-  // The same list, drawn in sections: construct, show, with other objects and find as buttons
-  // under headings; appearance and visibility behind their disclosure together with the palette;
-  // the removals last, behind a divider. Nothing is added or reordered — the context menu reads
-  // the list as it is.
+  // Group presentation by mathematical result; the context menu keeps the original action order.
   const main = (
     <ObjectActionButtons
       grouped
+      taughtAction={props.taughtAction}
       actions={actions.filter((action) => (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action)))}
       armedActionId={props.collectingActionId}
       onRun={run}
@@ -1571,7 +1711,7 @@ function ObjectInspector(props: FigurePanelProps & {
   const positionOf = (id: string) => props.resolved.byId.get(id)?.position ?? null;
   const title = describeSelection(scene, props.faces, selection) ?? tr("Объект");
 
-  const shell = (heading: string, body: ReactNode, measure: readonly Measurement[] = []): ReactNode => (
+  const shell = (heading: string, body: ReactNode, measure: readonly Measurement[] = [], reserveMeasureSlot = false): ReactNode => (
     <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind}>
       {confirm ? (
         <ConfirmModal
@@ -1588,8 +1728,8 @@ function ObjectInspector(props: FigurePanelProps & {
         onBack={onBack}
         focusTitle
         help={helpShown ? help : undefined}
-        subtitle={kindLine}
-        extra={measure.length > 0 ? <MeasureReveal measurements={measure} /> : null}
+        subtitle={selection.kind === 'section' ? undefined : kindLine}
+        extra={measure.length > 0 || reserveMeasureSlot ? <MeasureReveal measurements={measure} reserveWhenEmpty={reserveMeasureSlot} /> : null}
       />
       <div className="object-inspector__body">
         {helpShown ? <Explanation explanation={help}>{objectNote ? <p className="hint">{objectNote}</p> : null}</Explanation> : null}
@@ -1845,7 +1985,7 @@ function ObjectInspector(props: FigurePanelProps & {
         )}
         {removals}
       </>
-    ), resolved?.geometry ? sectionMeasures(resolved.geometry, state.scale) : []);
+    ), resolved?.geometry ? sectionMeasures(resolved.geometry, state.scale) : [], true);
   }
 
   const body = scene.bodies.find((candidate) => candidate.id === selection.id);
@@ -1957,6 +2097,8 @@ function SectionShiftControl({
   dispatch: (action: Action) => void;
 }): ReactNode {
   const legendId = useId();
+  const controlsId = useId();
+  const [expanded, setExpanded] = useState(() => sectionShifted(section));
   const plan = useMemo(
     () => planSectionShift(scene, resolved, faces, section, scale),
     [scene, resolved, faces, section, scale],
@@ -1997,71 +2139,88 @@ function SectionShiftControl({
   };
   const shareOf = (value: Rat | null): string => (value ? shareText(value) ?? '0' : '0');
 
+  const status = plan.offered ? (
+    <div className="section-shift__status">
+      <span className="hint hint--tight" data-testid="section-shift-distance">
+        {plan.distance
+          ? tr("На {{0}} от плоскости {{1}}", [plan.distance, plan.planeName])
+          : tr("Исходное положение: плоскость {{0}}", [plan.planeName])}
+      </span>
+      <Button
+        ariaLabel={tr("Вернуть плоскость на место")}
+        title={tr("Вернуть плоскость {{0}}", [plan.planeName])}
+        disabled={!plan.shifted}
+        onClick={() => move('0', false)}
+      >{tr("Вернуть")}</Button>
+    </div>
+  ) : (
+    <div className="section-shift__status">
+      <span className="hint hint--tight" data-testid="section-shift-refusal">{plan.reason}</span>
+      {plan.shifted ? (
+        <Button ariaLabel={tr("Вернуть плоскость на место")} onClick={() => move('0', false)}>{tr("Вернуть")}</Button>
+      ) : null}
+    </div>
+  );
+
   return (
-    <fieldset className="segment-inspector__fieldset section-shift" data-testid="section-shift">
-      <legend id={legendId}>{tr("Параллельный перенос")}</legend>
-      {plan.offered ? (
-        <>
-          <div className="section-shift__controls">
-            <Button
-              ariaLabel={tr("Перенести плоскость на шаг назад")}
-              title={tr("На шаг назад")}
-              disabled={plan.lower === null}
-              onClick={() => { if (plan.lower) move(shareOf(plan.lower), false); }}
-            >
-              −
-            </Button>
-            <input
-              type="range"
-              className="section-shift__range"
-              min={0}
-              max={plan.stops.length - 1}
-              step={1}
-              value={plan.index}
-              aria-labelledby={legendId}
-              aria-valuetext={plan.distance ? tr("на {{0}} от плоскости {{1}}", [plan.distance, plan.planeName]) : tr("плоскость {{0}}", [plan.planeName])}
-              onFocus={() => { if (!gesture.current.pointer) nextGesture(); }}
-              onPointerDown={() => {
-                gesture.current.pointer = true;
-                nextGesture();
-              }}
-              onChange={(event) => {
-                const stop = plan.stops[Number(event.target.value)];
-                if (stop) move(shareOf(stop), true);
-              }}
-            />
-            <Button
-              ariaLabel={tr("Перенести плоскость на шаг вперёд")}
-              title={tr("На шаг вперёд")}
-              disabled={plan.higher === null}
-              onClick={() => { if (plan.higher) move(shareOf(plan.higher), false); }}
-            >
-              +
-            </Button>
-          </div>
-          <div className="section-shift__status">
-            <span className="hint hint--tight" data-testid="section-shift-distance">
-              {plan.distance
-                ? tr("На {{0}} от плоскости {{1}}", [plan.distance, plan.planeName])
-                : tr("Исходное положение: плоскость {{0}}", [plan.planeName])}
-            </span>
-            <Button
-              ariaLabel={tr("Вернуть плоскость на место")}
-              title={tr("Вернуть плоскость {{0}}", [plan.planeName])}
-              disabled={!plan.shifted}
-              onClick={() => move('0', false)}
-            >{tr("Вернуть")}</Button>
-          </div>
-        </>
-      ) : (
-        <div className="section-shift__status">
-          <span className="hint hint--tight" data-testid="section-shift-refusal">{plan.reason}</span>
-          {plan.shifted ? (
-            <Button ariaLabel={tr("Вернуть плоскость на место")} onClick={() => move('0', false)}>{tr("Вернуть")}</Button>
-          ) : null}
-        </div>
-      )}
-    </fieldset>
+    <div className="segment-inspector__fieldset section-shift" data-testid="section-shift">
+      <Button
+        variant="ghost"
+        className="btn--row"
+        ariaExpanded={expanded}
+        ariaControls={controlsId}
+        onClick={() => setExpanded(!expanded)}
+      ><span id={legendId}>{tr("Параллельный перенос")}</span></Button>
+      <div id={controlsId} className="section-shift__content" hidden={!expanded}>
+        {expanded ? (
+          <>
+            {plan.offered ? (
+              <div className="section-shift__controls">
+                <Button
+                  ariaLabel={tr("Перенести плоскость на шаг назад")}
+                  title={tr("На шаг назад")}
+                  disabled={plan.lower === null}
+                  onClick={() => { if (plan.lower) move(shareOf(plan.lower), false); }}
+                >
+                  −
+                </Button>
+                <input
+                  type="range"
+                  className="section-shift__range"
+                  min={0}
+                  max={plan.stops.length - 1}
+                  step={1}
+                  value={plan.index}
+                  aria-labelledby={legendId}
+                  aria-valuetext={plan.distance ? tr("на {{0}} от плоскости {{1}}", [plan.distance, plan.planeName]) : tr("плоскость {{0}}", [plan.planeName])}
+                  onFocus={() => { if (!gesture.current.pointer) nextGesture(); }}
+                  onPointerDown={() => {
+                    gesture.current.pointer = true;
+                    nextGesture();
+                  }}
+                  onChange={(event) => {
+                    const stop = plan.stops[Number(event.target.value)];
+                    if (stop) move(shareOf(stop), true);
+                  }}
+                />
+                <Button
+                  ariaLabel={tr("Перенести плоскость на шаг вперёд")}
+                  title={tr("На шаг вперёд")}
+                  disabled={plan.higher === null}
+                  onClick={() => { if (plan.higher) move(shareOf(plan.higher), false); }}
+                >
+                  +
+                </Button>
+              </div>
+            ) : null}
+            {status}
+          </>
+        ) : null}
+      </div>
+      {/* A teacher may fold the controls after moving the plane; the displacement and
+          its recovery stay visible without changing the remembered disclosure state. */}
+      {!expanded && plan.shifted ? status : null}
+    </div>
   );
 }
 
@@ -2256,6 +2415,7 @@ function PointEditor({
   scale: MeasureScale;
   dispatch: (action: Action) => void;
 }): ReactNode {
+  const ratioErrorId = useId();
   if (point.def.kind === 'coords') {
     const def = point.def;
     return (
@@ -2356,28 +2516,41 @@ function PointEditor({
 
   if (point.def.kind === 'ratio') {
     const def = point.def;
+    const m = parseRatioPart(def.m);
+    const n = parseRatioPart(def.n);
+    const bothZero = m.ok && n.ok && ratSign(m.value) === 0 && ratSign(n.value) === 0;
+    const sharedError = bothZero ? tr("Обе части отношения не могут быть нулём одновременно") : null;
+    const mErrorId = `${ratioErrorId}-m`;
+    const nErrorId = `${ratioErrorId}-n`;
     return (
-      <div className="point-list__edit point-list__edit--ratio">
-        <span className="hint hint--tight">
-          {lineNameForDisplay(scene, def.a, def.b)}{tr(", от ")}{pointName(scene, def.a)}
-        </span>
-        <TextInput
-          mono
-          width="3.2em"
-          value={def.m}
-          invalid={!tryParseExact(def.m).ok}
-          onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 'm', value })}
-          ariaLabel={tr("Первая часть отношения для точки {{0}}", [displayName(point.name)])}
-        />
-        <span aria-hidden="true">:</span>
-        <TextInput
-          mono
-          width="3.2em"
-          value={def.n}
-          invalid={!tryParseExact(def.n).ok}
-          onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 'n', value })}
-          ariaLabel={tr("Вторая часть отношения для точки {{0}}", [displayName(point.name)])}
-        />
+      <div className="field">
+        <div className="point-list__edit point-list__edit--ratio">
+          <span className="hint hint--tight">
+            {lineNameForDisplay(scene, def.a, def.b)}{tr(", от ")}{pointName(scene, def.a)}
+          </span>
+          <TextInput
+            mono
+            width="3.2em"
+            value={def.m}
+            invalid={!m.ok || bothZero}
+            ariaDescribedBy={!m.ok ? mErrorId : bothZero ? ratioErrorId : undefined}
+            onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 'm', value })}
+            ariaLabel={tr("Первая часть отношения для точки {{0}}", [displayName(point.name)])}
+          />
+          <span aria-hidden="true">:</span>
+          <TextInput
+            mono
+            width="3.2em"
+            value={def.n}
+            invalid={!n.ok || bothZero}
+            ariaDescribedBy={!n.ok ? nErrorId : bothZero ? ratioErrorId : undefined}
+            onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 'n', value })}
+            ariaLabel={tr("Вторая часть отношения для точки {{0}}", [displayName(point.name)])}
+          />
+        </div>
+        {!m.ok ? <span id={mErrorId} className="field__error" role="status">{m.error}</span> : null}
+        {!n.ok ? <span id={nErrorId} className="field__error" role="status">{n.error}</span> : null}
+        {sharedError ? <span id={ratioErrorId} className="field__error" role="status">{sharedError}</span> : null}
       </div>
     );
   }
@@ -2515,6 +2688,7 @@ function CircleForm({
       {available.length === 0 && choices.some((choice) => choice.support.supported) ? (
         <p className="hint hint--tight">{tr("Все доступные окружности этого вида уже построены.")}</p>
       ) : null}
+      <AddSubmit>
       <Button
         size="sm"
         variant="primary"
@@ -2525,6 +2699,7 @@ function CircleForm({
           setFaceKey('');
         }}
       >{tr("Построить окружность")}</Button>
+      </AddSubmit>
     </div>
   );
 }
@@ -2716,6 +2891,7 @@ function SectionForm({
           />
         </Field>
       ))}
+      <AddSubmit>
       <div className="derived-form__submit">
         {reason ? <p className="hint hint--tight" data-testid="section-refusal">{reason}</p> : null}
         <Button
@@ -2732,6 +2908,7 @@ function SectionForm({
           }}
         >{tr("Построить сечение")}</Button>
       </div>
+      </AddSubmit>
     </div>
   );
 }
@@ -2783,6 +2960,7 @@ function BodyForm({
   const [radiusExpr, setRadiusExpr] = useState('2');
   const [radiusPoint, setRadiusPoint] = useState('');
   const [radiusFace, setRadiusFace] = useState('');
+  const radiusErrorId = useId();
 
   const pointOptions = useMemo(
     () => [{ value: '', label: tr("— точка —") }, ...scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }))],
@@ -2798,10 +2976,10 @@ function BodyForm({
   const needed = BODY_ANCHORS[kind];
   const filled = needed.every((anchor) => (anchors[anchor.key] ?? '') !== '');
   const distinct = new Set(needed.map((anchor) => anchors[anchor.key])).size === needed.length;
-  const parsedRadius = radiusKind === 'expr' ? tryParseExact(radiusExpr) : null;
+  const radiusError = radiusKind === 'expr' ? positiveLengthError(radiusExpr, tr("Радиус")) : null;
   const radiusReady =
     radiusKind === 'expr'
-      ? Boolean(parsedRadius?.ok && radSign(parsedRadius.value) > 0)
+      ? radiusError === null
       : radiusKind === 'to-point'
         ? radiusPoint !== '' && radiusPoint !== anchors[needed[0].key]
         : radiusFace !== '';
@@ -2819,7 +2997,7 @@ function BodyForm({
 
   const add = () => {
     const radius = radiusOf();
-    if (!radius || !filled || !distinct) return;
+    if (!radius || !filled || !distinct || !radiusReady) return;
     const body: NewBody | null =
       kind === 'sphere'
         ? { kind: 'sphere', center: anchors.center, radius }
@@ -2873,14 +3051,17 @@ function BodyForm({
       </Field>
 
       {radiusKind === 'expr' ? (
-        <TextInput
-          mono
-          value={radiusExpr}
-          invalid={!parsedRadius?.ok || radSign(parsedRadius.value) <= 0}
-          onChange={setRadiusExpr}
-          onEnter={add}
-          ariaLabel={tr("Радиус тела")}
-        />
+        <Field label={tr("Радиус тела")} error={radiusError} errorId={radiusErrorId}>
+          <TextInput
+            mono
+            value={radiusExpr}
+            invalid={radiusError !== null}
+            onChange={setRadiusExpr}
+            onEnter={add}
+            ariaLabel={tr("Радиус тела")}
+            ariaDescribedBy={radiusErrorId}
+          />
+        </Field>
       ) : radiusKind === 'to-point' ? (
         <Select
           value={radiusPoint}
@@ -2906,9 +3087,6 @@ function BodyForm({
       {filled && !distinct ? (
         <p className="hint hint--tight">{tr("Опорные точки тела должны быть разными.")}</p>
       ) : null}
-      {radiusKind === 'expr' && parsedRadius?.ok && radSign(parsedRadius.value) <= 0 ? (
-        <p className="hint hint--tight">{tr("Радиус должен быть положительным.")}</p>
-      ) : null}
       {radiusKind === 'to-point' && radiusPoint !== '' && radiusPoint === anchors[needed[0].key] ? (
         <p className="hint hint--tight">{tr("Точка радиуса не должна совпадать с его началом.")}</p>
       ) : null}
@@ -2927,7 +3105,7 @@ function BodyForm({
                   : tr("Выберите грань, окружность которой задаёт радиус.")}
         </p>
       ) : null}
-      <Button size="sm" variant="primary" disabled={!filled || !distinct || !radiusReady} onClick={add}>{tr("Построить тело")}</Button>
+      <AddSubmit><Button size="sm" variant="primary" disabled={!filled || !distinct || !radiusReady} onClick={add}>{tr("Построить тело")}</Button></AddSubmit>
     </div>
   );
 }
@@ -3330,7 +3508,7 @@ function DerivedPointForm({
         </p>
       ) : null}
 
-      <Button size="sm" variant="primary" onClick={add} disabled={!canAdd}>{tr("Добавить точку")}</Button>
+      <AddSubmit><Button size="sm" variant="primary" onClick={add} disabled={!canAdd}>{tr("Добавить точку")}</Button></AddSubmit>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { openDocumentState, openFigureEditor, openObjectCatalog, vertexInputs, waitForScene } from './helpers';
+import { openDocumentState, openFigureEditor, openObjectCatalog, vertexInputs, waitForScene, waitForStoredWork } from './helpers';
 import { createInitialState, reducer, type Action, type AppState } from '../src/app/store';
 
 /*
@@ -66,4 +66,60 @@ test('a refused edge is not described by the overview, and the template can be r
   await expect(page.locator('.callout--error')).toBeHidden();
   await expect(page.getByLabel('z вершины A₁', { exact: true })).toHaveValue('4');
   await expect(page.getByLabel(/^Длина ребра/)).toHaveValue('4');
+});
+
+test('restoring a template removes an added coincident vertex and survives undo and reload', async ({ page }) => {
+  await openFigureEditor(page);
+  await page.getByRole('button', { name: '+ вершина многогранника', exact: true }).click();
+  await expect(page.getByLabel('x вершины E', { exact: true })).toHaveValue('0');
+  await openObjectCatalog(page);
+  await expect(page.getByText('Вершины E и A стоят в одной точке', { exact: true })).toBeVisible();
+  await expect(page.locator('.column--left .callout--warning').filter({ hasText: 'Вершины изменены вручную — фигура больше не совпадает с заготовкой.' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Вернуть фигуру к заготовке?' });
+  await expect(dialog).toContainText('E');
+  await dialog.getByRole('button', { name: 'Оставить как есть' }).click();
+  await expect(page.getByRole('button', { name: 'Открыть E', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Открыть E', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Вернуть заготовку', exact: true })).toHaveCount(0);
+
+  await page.locator('.center-status').getByRole('button', { name: 'Отменить', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Открыть E', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await expect(page.getByRole('button', { name: 'Открыть E', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Вернуть заготовку', exact: true })).toHaveCount(0);
+  await openFigureEditor(page);
+  await expect(page.getByLabel('Имя вершины E', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.coords tbody tr')).toHaveCount(8);
+});
+
+test('restoring from the editor lists dependent objects and task data before removing them', async ({ page }) => {
+  const prepared = run(createInitialState(),
+    { type: 'add-vertex' },
+    { type: 'set-point-coord', id: 'E', axis: 'x', value: '9' },
+    { type: 'add-derived-point', name: 'M', def: { kind: 'midpoint', a: 'E', b: 'B' } },
+    { type: 'add-derived-point', name: 'Kept', def: { kind: 'midpoint', a: 'A', b: 'B' } },
+    { type: 'add-segment', a: 'M', b: 'C' },
+  );
+  // An older restore could persist this false flag with the extra vertex still present.
+  await openDocumentState(page, { ...prepared, figureEdited: false, slots: { l1: ['E', 'B'], l2: ['A', 'C'] } });
+  await openFigureEditor(page);
+  await page.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Вернуть фигуру к заготовке?' });
+  await expect(dialog).toContainText('E');
+  await expect(dialog).toContainText('M');
+  await expect(dialog).toContainText('данные задачи');
+  await expect(dialog).not.toContainText('Kept');
+  await dialog.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
+  await expect(page.getByLabel('Имя вершины E', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('removal-notice')).toContainText('M');
+  await openObjectCatalog(page);
+  await expect(page.locator('.column--left .figure-overview')).toContainText('Kept');
 });

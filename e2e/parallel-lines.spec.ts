@@ -1,3 +1,4 @@
+import { inspectorAction } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { SPOT, canvas, chooseCameraView, clickScene, pointLabelAnchors, steadyReading, nextFrames, openObjectCatalog, pointCentres, pointDefs, waitForScene } from './helpers';
@@ -53,7 +54,6 @@ const middle = (one: readonly [number, number], two: readonly [number, number]):
   [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
 
 const objectInspector = (page: Page): Locator => page.locator('.column--left .object-inspector');
-const severalGroup = (page: Page): Locator => page.locator('.column--left [data-action-group="several"]');
 const captureBar = (page: Page): Locator => page.locator('.capture-bar');
 
 /** A point of the scene chosen from the catalogue: derived points are not under a cursor. */
@@ -78,9 +78,7 @@ test('from K on SB, a line parallel to SC is drawn to the edge BC, in one undoab
   const [s, c] = await pointCentres(page, ['S', 'C']);
   await chooseFromCatalog(page, 'K');
 
-  await severalGroup(page)
-    .getByRole('button', { name: 'Провести через эту точку прямую, параллельную…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Провести через эту точку прямую, параллельную…')).click();
   await expect(captureBar(page).locator('strong')).toHaveText('Прямая через точку параллельно прямой');
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
 
@@ -106,9 +104,7 @@ test('from K on SB, a line parallel to SD is a chord through the interior ending
   ]), 'S');
   const [s, d] = await pointCentres(page, ['S', 'D']);
   await chooseFromCatalog(page, 'K');
-  await severalGroup(page)
-    .getByRole('button', { name: 'Провести через эту точку прямую, параллельную…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Провести через эту точку прямую, параллельную…')).click();
   await clickScene(page, middle(s, d));
   await expect(captureBar(page)).toHaveCount(0);
 
@@ -125,9 +121,7 @@ test('a line through K parallel to SB itself is refused and nothing is built', a
   ]), 'S');
   const [s, b] = await pointCentres(page, ['S', 'B']);
   await chooseFromCatalog(page, 'K');
-  await severalGroup(page)
-    .getByRole('button', { name: 'Провести через эту точку прямую, параллельную…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Провести через эту точку прямую, параллельную…')).click();
   // Not the middle of the edge: that is where K stands, and a press there names K.
   await clickScene(page, [s[0] + (b[0] - s[0]) * 0.8, s[1] + (b[1] - s[1]) * 0.8]);
   await expect(page.locator('.toast')).toContainText('K лежит на прямой BS: прямая через K параллельно BS — сама BS');
@@ -140,9 +134,7 @@ test('the projection of A₁ along AB onto BB₁C₁C is B₁, which stands ther
   const [a, b, a1] = await pointCentres(page, ['A', 'B', 'A1']);
   await clickScene(page, a1);
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'point');
-  await severalGroup(page)
-    .getByRole('button', { name: 'Спроектировать точку на плоскость вдоль прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Спроектировать точку на плоскость вдоль прямой…')).click();
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 3');
 
   await clickScene(page, middle(a, b));
@@ -163,9 +155,7 @@ test('the projection of a point of A₁D₁ along AB onto BB₁C₁C is a new po
   ]), 'N');
   const [a, b] = await pointCentres(page, ['A', 'B']);
   await chooseFromCatalog(page, 'N');
-  await severalGroup(page)
-    .getByRole('button', { name: 'Спроектировать точку на плоскость вдоль прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Спроектировать точку на плоскость вдоль прямой…')).click();
   await clickScene(page, middle(a, b));
   await clickScene(page, SPOT.rightFace);
   await expect(captureBar(page)).toHaveCount(0);
@@ -180,9 +170,7 @@ test('the projection of a point of A₁D₁ along AB onto BB₁C₁C is a new po
 test('a projection along a line parallel to the face is refused in the platform’s words', async ({ page }) => {
   const [a, b, a1] = await pointCentres(page, ['A', 'B', 'A1']);
   await clickScene(page, a1);
-  await severalGroup(page)
-    .getByRole('button', { name: 'Спроектировать точку на плоскость вдоль прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Спроектировать точку на плоскость вдоль прямой…')).click();
   // AB is perpendicular to BB₁C₁C but parallel to the top face A₁B₁C₁D₁.
   await clickScene(page, middle(a, b));
   await clickScene(page, SPOT.topFace);
@@ -218,9 +206,7 @@ test('the segment between two skew medians of a tetrahedron, parallel to a third
   await openObjectCatalog(page);
   await expect(drawnSegments(page)).toHaveCount(3);
   await drawnSegments(page).filter({ hasText: /^AL/ }).click();
-  await severalGroup(page)
-    .getByRole('button', { name: 'Построить отрезок между этой и другой прямой параллельно прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Построить отрезок между этой и другой прямой параллельно прямой…')).click();
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 3');
   await clickScene(page, along(d, n, 0.6));
   await expect(page.locator('.capture-bar__progress')).toHaveText('2 из 3');
@@ -249,9 +235,7 @@ test('a segment is projected along AB onto BB₁C₁C by its ends, in one undoab
   const [a, b] = await pointCentres(page, ['A', 'B']);
   await openObjectCatalog(page);
   await drawnSegments(page).filter({ hasText: /^CN/ }).click();
-  await severalGroup(page)
-    .getByRole('button', { name: 'Спроектировать отрезок на плоскость вдоль прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Спроектировать отрезок на плоскость вдоль прямой…')).click();
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 3');
   await clickScene(page, middle(a, b));
   await clickScene(page, SPOT.rightFace);
@@ -281,9 +265,7 @@ test('a section is projected along a diagonal onto the top face by its corners, 
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'section');
   // The document holds one drawn line, the diagonal A₁B; the section's own sides are not drawn yet.
   const before = 1;
-  await severalGroup(page)
-    .getByRole('button', { name: 'Спроектировать сечение на плоскость вдоль прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Спроектировать сечение на плоскость вдоль прямой…')).click();
   // The diagonal A₁B of the front face — not parallel to the cut, whose plane holds the
   // direction of BB₁ and of KL — and then the top face.
   await clickScene(page, [a1[0] + (b[0] - a1[0]) * 0.3, a1[1] + (b[1] - a1[1]) * 0.3]);

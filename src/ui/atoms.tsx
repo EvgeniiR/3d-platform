@@ -327,6 +327,7 @@ export function TextInput({
   width,
   title,
   ariaLabel,
+  ariaDescribedBy,
   inputRef,
 }: {
   value: string;
@@ -339,6 +340,8 @@ export function TextInput({
   width?: string;
   title?: string;
   ariaLabel?: string;
+  /** Connects the input to visible guidance or a field validation message. */
+  ariaDescribedBy?: string;
   /**
    * Lets a caller focus this field imperatively from its own effect — e.g. `SketchInspector`
    * putting the caret straight into a freshly placed label's text field, where a plain
@@ -359,6 +362,8 @@ export function TextInput({
       style={width ? { width } : undefined}
       title={title}
       aria-label={ariaLabel}
+      aria-invalid={invalid || undefined}
+      aria-describedby={ariaDescribedBy}
       spellCheck={false}
       autoComplete="off"
     />
@@ -392,12 +397,16 @@ export function Select<T extends string>({
   ariaLabel,
   disabled,
   taught,
+  invalid,
+  ariaDescribedBy,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: { value: T; label: string; group?: string; disabled?: boolean }[];
   ariaLabel?: string;
   disabled?: boolean;
+  invalid?: boolean;
+  ariaDescribedBy?: string;
   /**
    * The value a guided lesson teaches here. The mark on it has to be visible, so while the
    * step lasts and the pointer is coarse the list is drawn by the page instead of by the
@@ -413,7 +422,7 @@ export function Select<T extends string>({
   }, new Map());
 
   if (taught !== undefined && coarse && !disabled) {
-    return <TaughtSelect value={value} onChange={onChange} groups={groups} ariaLabel={ariaLabel} taught={taught} />;
+    return <TaughtSelect value={value} onChange={onChange} groups={groups} ariaLabel={ariaLabel} taught={taught} invalid={invalid} ariaDescribedBy={ariaDescribedBy} />;
   }
 
   return (
@@ -422,6 +431,8 @@ export function Select<T extends string>({
       value={value}
       onChange={(event) => onChange(event.target.value as T)}
       aria-label={ariaLabel}
+      aria-invalid={invalid || undefined}
+      aria-describedby={ariaDescribedBy}
       disabled={disabled}
     >
       {[...groups.entries()].map(([group, items]) =>
@@ -457,12 +468,16 @@ function TaughtSelect<T extends string>({
   groups,
   ariaLabel,
   taught,
+  invalid,
+  ariaDescribedBy,
 }: {
   value: T;
   onChange: (value: T) => void;
   groups: Map<string, { value: T; label: string; group?: string; disabled?: boolean }[]>;
   ariaLabel?: string;
   taught: T;
+  invalid?: boolean;
+  ariaDescribedBy?: string;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const host = useRef<HTMLDivElement>(null);
@@ -564,6 +579,8 @@ function TaughtSelect<T extends string>({
         type="button"
         className={`select select--taught${open ? ' is-open' : ''}`}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
+        aria-describedby={ariaDescribedBy}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? `${id}-list` : undefined}

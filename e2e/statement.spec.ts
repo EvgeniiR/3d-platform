@@ -22,9 +22,9 @@ test('visible control labels are their accessible names', async ({ page }) => {
 });
 
 test("the live objects of the starting template follow the figure's parameters", async ({ page }) => {
-  await expect(page.getByRole('button', { name: 'Объект условия, параметр: 4' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Объект условия, параметр: длина ребра = 4' })).toBeVisible();
   await page.getByLabel('Длина ребра', { exact: true }).fill('5');
-  await expect(page.getByRole('button', { name: 'Объект условия, параметр: 5' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Объект условия, параметр: длина ребра = 5' })).toBeVisible();
 
   const heights = await page.locator('.statement-token button').evaluateAll((buttons) =>
     buttons.map((button) => button.getBoundingClientRect().height),

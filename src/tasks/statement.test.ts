@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { statementReferenceNode, statementTextNode } from '../app/document';
 import { createInitialState, reducer } from '../app/store';
-import { choiceLabel, defaultParams, TEMPLATES } from '../model/templates';
+import { activeParams, choiceLabel, defaultParams, TEMPLATES } from '../model/templates';
+import { presentTemplate } from '../model/templatePresentation';
 import { LIBRARY, libraryStatementText } from './library';
 import {
   resolveStatementReference,
@@ -35,15 +36,14 @@ describe('document statement', () => {
   it('“Solid volume” names the measured body as a task field, and the words follow the choice', () => {
     const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
     const text = statementText(state);
-    // The blank's dimensions are a separate sentence, the body itself is a field: the figure's name is not
-    // repeated twice, and the question starts with a capital letter.
-    expect(text).toBe('Дана фигура с параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.');
+    // The givens state the figure's mathematical kind; the measured object stays a live field.
+    expect(text).toBe('Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами длина ребра = 4. Найдите объём тела: ABCDA₁B₁C₁D₁.');
     expect(text).not.toContain('круглого тела');
     expect(text).not.toMatch(/\s\./);
 
     const surface = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-surface-area' });
     expect(statementText(surface))
-      .toBe('Дана фигура с параметрами длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.');
+      .toBe('Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.');
   });
 
   it('on a scene with a polyhedron and a round body the statement follows the chosen body', () => {
@@ -256,7 +256,7 @@ describe('a figure parameter carries the quantity label', () => {
       for (const scale of scales) {
         let state = reducer(createInitialState(), { type: 'set-template', id: template.id });
         state = reducer(state, { type: 'set-scale', scale });
-        for (const param of template.params) {
+        for (const param of activeParams(presentTemplate(template, state.scene), values)) {
           const where = `${template.id}.${param.key} @ ${scale.kind}`;
           const result = resolveStatementReference(state, { kind: 'parameter', key: param.key });
           const value = values[param.key];
@@ -273,6 +273,14 @@ describe('a figure parameter carries the quantity label', () => {
         }
       }
     }
+  });
+
+  it('keeps an ordinary choice reference short while the generated given states the full mathematical premise', () => {
+    const state = reducer(createInitialState(), { type: 'set-template', id: 'general-triangular-pyramid' });
+    expect(resolveStatementReference(state, { kind: 'parameter', key: 'foot' }).text).toBe('пересечение медиан');
+    expect(resolveStatementReference(state, { kind: 'parameter', key: 'foot', clause: true }).text)
+      .toBe('вершина S проектируется в точку пересечения медиан треугольника ABC');
+    expect(statementText(state)).toContain('вершина S проектируется в точку пересечения медиан треугольника ABC');
   });
 });
 
@@ -315,16 +323,16 @@ describe('toggles set in the statement', () => {
     expect(statementText(state)).toContain('вершина A₁ проектируется в середину AC');
   });
 
-  it('keeps a common-noun label lower-case inside the sentence and puts the comma before the clause', () => {
+  it('keeps a common-noun label lower-case and starts the question after the givens', () => {
     const state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'parallelepiped' }), { type: 'set-task-kind', kind: 'angle-lines' });
     const text = statementText(state);
-    expect(text).toMatch(/с параметрами AB = 4, AD = 3, ∠BAD = \d+°, высота = 4, вершина A₁ проектируется в [^,]+, найдите угол/);
+    expect(text).toMatch(/с параметрами AB = 4, AD = 3, ∠BAD = \d+°, высота = 4, вершина A₁ проектируется в [^,]+\. Найдите угол/);
     expect(text).not.toContain('Высота');
-    // A point-name label keeps its letters, and the same comma stands after a core template's sizes.
+    // A point-name label keeps its letters, and the question follows the core template's sizes.
     expect(textFor('cube', { a: '4' })).toContain('параметрами длина ребра = 4.');
     const cube = reducer(reducer(createInitialState(), { type: 'set-template', id: 'cube' }), { type: 'set-task-kind', kind: 'angle-lines' });
     expect(statementText(cube)).toContain('с параметрами длина ребра = ');
-    expect(statementText(cube)).toMatch(/длина ребра = [^,]+, найдите угол/);
+    expect(statementText(cube)).toMatch(/длина ребра = [^,]+\. Найдите угол/);
   });
 
   it('does not state a choice that only shapes the drawing', () => {

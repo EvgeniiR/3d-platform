@@ -435,7 +435,7 @@ test('a new edge size applies at once and keeps the point on the face', async ({
 
   // There is no «Построить» button any more — the figure is rebuilt on input, without confirmation.
   await openFigureEditor(page);
-  await page.getByLabel('Длина ребра').fill('6');
+  await page.getByLabel('Длина ребра', { exact: true }).fill('6');
 
   // The figure became larger: the vertex opposite A now has coordinate 6, not 4.
   const values = await vertexInputs(page).evaluateAll((els) =>

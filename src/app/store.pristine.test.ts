@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SYMBOL_SCALE } from '../math/dimension';
 import { LIBRARY } from '../tasks/library';
+import { activeParams, getTemplate } from '../model/templates';
 import { copyDocument } from './document';
 import type { DraftHistoryRecord } from './history';
 import { isMeaningfulDocument } from './share';
@@ -52,9 +53,12 @@ const LOOKS: readonly Action[] = [
 /** Changes of the content itself: the figure, its points, the task, the statement, the scale. */
 function edits(state: AppState): readonly [string, Action][] {
   const a = state.scene.points[0].id;
+  const dimension = activeParams(getTemplate(state.templateId)!, state.templateParams).find(parameter => parameter.kind === 'expr');
+  if (!dimension) throw new Error('the initial figure must have an active dimension');
   return [
     ['rename a point', { type: 'rename-point', id: a, name: 'X' }],
-    ['resize the figure', { type: 'set-template-param', key: Object.keys(state.templateParams)[0], value: '7' }],
+    ['resize the figure', { type: 'set-template-param', key: dimension.key, value: '7' }],
+    ['choose alternate givens', { type: 'set-template-param', key: 'definition', value: 'face-diagonal' }],
     ['title the scene', { type: 'set-scene-title', title: 'Урок' }],
     ['choose another task', { type: 'set-task-kind', kind: 'distance-point-line' }],
     ['change the scale', { type: 'set-scale', scale: SYMBOL_SCALE }],

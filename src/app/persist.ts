@@ -34,7 +34,7 @@ import {
   normalizeSketchLabelPlacement,
   sketchAreaIssue,
 } from '../model/sketch';
-import { getTemplate } from '../model/templates';
+import { activeParams, getTemplate, type ParamDef } from '../model/templates';
 import type { RouteCode } from '../solve/routes';
 import type { BodyRadius, EdgeStyleOverride, FaceStyleOverride, NewBody, PointDef, Scene, SceneBody, SceneCircle, ScenePoint, ScenePolyhedron, SceneSection, Segment, Sketch, SketchAngle, SketchArea, SketchBlob, SketchCircle, SketchLabel, SketchLabelPlacement, SketchLine, SketchPoint, SketchStroke } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
@@ -545,38 +545,59 @@ function parseTemplate(
 
   const params: Record<string, string> = {};
   const given = isRecord(raw.params) ? raw.params : {};
-  for (const spec of definition.params) {
+  const read = (spec: ParamDef): void => {
     const value = given[spec.key];
     if (value === undefined) {
-      params[spec.key] = spec.default;
-      continue;
+      // New selectors have legacy defaults. Keeping an omitted selector omitted also
+      // preserves older canonical documents without inventing additional givens.
+      if (spec.kind !== 'choice' || spec.role !== 'givens') params[spec.key] = spec.default;
+      return;
     }
     if (!isString(value)) {
       report(`${path}.params.${spec.key}`, tr("значение параметра должно быть строкой"));
       params[spec.key] = spec.default;
-      continue;
+      return;
     }
     if (spec.kind === 'choice') {
       if (!spec.options.some((option) => option.value === value)) {
         report(`${path}.params.${spec.key}`, tr("недопустимое значение «{{0}}»", [value]));
         params[spec.key] = spec.default;
-        continue;
+        return;
       }
       params[spec.key] = value;
-      continue;
+      return;
     }
     const text = canonicalExpression(value);
     const parsed = tryParseExact(text);
     if (!parsed.ok) {
       report(`${path}.params.${spec.key}`, tr("«{{0}}» не разбирается: {{1}}", [value, parsed.error]));
       params[spec.key] = spec.default;
-      continue;
+      return;
     }
     params[spec.key] = text;
-  }
+  };
+  // Resolve discriminators before choosing a branch. Inactive numeric drafts must
+  // neither reject a valid figure nor quietly become extra mathematical givens.
+  const selectors = new Set(definition.params.flatMap((spec) => Object.keys(spec.when ?? {})));
+  const readSelectors = new Set<string>();
+  const readSelector = (key: string): void => {
+    if (readSelectors.has(key)) return;
+    readSelectors.add(key);
+    const spec = definition.params.find((candidate) => candidate.key === key);
+    if (!spec) return;
+    for (const dependency of Object.keys(spec.when ?? {})) readSelector(dependency);
+    if (activeParams(definition, params).includes(spec)) read(spec);
+  };
+  for (const key of selectors) readSelector(key);
+  const active = activeParams(definition, params);
+  const activeKeys = new Set(active.map((spec) => spec.key));
+  for (const spec of active) if (!selectors.has(spec.key)) read(spec);
+  for (const key of selectors) if (!activeKeys.has(key)) delete params[key];
   for (const key of Object.keys(given)) {
     if (!definition.params.some((spec) => spec.key === key)) {
       issues.warn(`${path}.params.${key}`, tr("заготовка не знает такого параметра — значение отброшено"));
+    } else if (!activeKeys.has(key)) {
+      issues.warn(`${path}.params.${key}`, tr("параметр не используется при выбранных исходных данных — значение отброшено"));
     }
   }
   return { id: raw.id, params };
@@ -1809,16 +1830,29 @@ function parseStatementReference(
   issues: Issues,
 ): StatementReference | null {
   if (!isRecord(value)) return issues.error(path, tr("нужен объект ссылки"));
+  if (value.clause !== undefined) {
+    if (value.kind !== 'parameter') {
+      return issues.error(`${path}.clause`, tr('Полная запись исходных данных доступна только для ссылки на параметр.'));
+    }
+    if (typeof value.clause !== 'boolean') return issues.error(`${path}.clause`, tr('нужно true или false'));
+  }
+  if (value.definition !== undefined) {
+    if (value.kind !== 'figure' && value.kind !== 'point') {
+      return issues.error(`${path}.definition`, tr('Определение можно включить только в ссылку на фигуру или точку.'));
+    }
+    if (typeof value.definition !== 'boolean') return issues.error(`${path}.definition`, tr('нужно true или false'));
+  }
+  const definition = value.definition === true ? { definition: true as const } : {};
   const known = (id: string, at: string): boolean => {
     if (!ids.has(id)) issues.warn(at, tr("ссылка на точку «{{0}}», которой нет в сцене — её нужно заменить или удалить", [id]));
     return true;
   };
   switch (value.kind) {
     case 'figure':
-      return { kind: 'figure' };
+      return { kind: 'figure', ...definition };
     case 'point':
       if (!isString(value.pointId) || value.pointId === '') return issues.error(path, tr("нужен pointId"));
-      return known(value.pointId, path) ? { kind: 'point', pointId: value.pointId } : null;
+      return known(value.pointId, path) ? { kind: 'point', pointId: value.pointId, ...definition } : null;
     case 'line':
       if (!isString(value.a) || !isString(value.b) || value.a === value.b) return issues.error(path, tr("нужны две разные точки прямой"));
       return known(value.a, path) && known(value.b, path) ? { kind: 'line', a: value.a, b: value.b } : null;
@@ -2250,6 +2284,13 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   //
   // A field added to this release joins that list, as with v18.
   20: (raw) => ({ ...raw, version: 21 }),
+  // v22 adds alternate figure givens under existing template ids. Older clients
+  // would discard those input keys and rebuild a different figure on the next edit.
+  // Legacy documents keep their original meanings through selector defaults; the
+  // migration changes only the version, never coordinates or teacher-authored text.
+  // Dynamic figure-kind and point-construction statement references also use this
+  // boundary, so an older client cannot save them back as plain object names.
+  21: (raw) => ({ ...raw, version: 22 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -2389,7 +2430,7 @@ function parseClassVariants(value: unknown, path: string, issues: Issues): Class
     return params;
   };
   const { basis, count, perPage, drawing, repeat, print, variants, excluded } = value;
-  // Added to the unreleased version 21 in place: a set stored without the line keeps it.
+  // A set stored without an explicit name-line preference keeps the line.
   const nameLine = value.nameLine ?? true;
   if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr("не распознана основа набора"));
   if (typeof count !== 'number' || !Number.isInteger(count) || count < VARIANTS_COUNT.min || count > VARIANTS_COUNT.max) return dropped(tr("число вариантов вне допустимых пределов"));

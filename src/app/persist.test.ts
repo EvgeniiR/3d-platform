@@ -3,7 +3,9 @@ import { createInitialState, reducer, toDocumentState, type Action, type AppStat
 import { canonicalDocument, parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
 import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 import { emptySketch } from '../model/sketch';
-import { sectionId } from '../model/scene';
+import { resolveScene, sceneFromTemplate, sectionId } from '../model/scene';
+import { defaultParams, TEMPLATES } from '../model/templates';
+import { vEq } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
 
 function base() {
@@ -1685,7 +1687,7 @@ describe('a plane given by parallelism in the document', () => {
   });
 
   it('writes the current version and refuses a newer version', () => {
-    expect(DOCUMENT_VERSION).toBe(21);
+    expect(DOCUMENT_VERSION).toBe(22);
     const future = parseDocument({ ...base(), version: DOCUMENT_VERSION + 1 });
     expect(future.ok).toBe(false);
   });
@@ -1803,5 +1805,149 @@ describe('general body templates', () => {
     expect(flagged(parsed.document)).toBe(true);
     const again = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
     expect(again.ok && flagged(again.document)).toBe(true);
+  });
+});
+
+
+describe('alternate-given document version boundary', () => {
+  it('exports alternate givens as version 22 so older clients cannot reinterpret their inputs', () => {
+    let state = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
+    state = reducer(state, { type: 'set-template-param', key: 'definition', value: 'space-diagonal' });
+    const written = canonicalDocument(toDocumentState(state));
+    expect(written.version).toBe(22);
+    expect(written.scene.template?.params.definition).toBe('space-diagonal');
+    expect(written.scene.template?.params).toHaveProperty('spaceDiagonal');
+    expect(written.scene.template?.params).not.toHaveProperty('a');
+    expect(parseDocument(JSON.parse(JSON.stringify(written))).ok).toBe(true);
+  });
+
+  it('advances every legacy template from version 21 without adding alternate givens or changing exact geometry', () => {
+    for (const template of TEMPLATES.filter((template) => template.id !== 'trapezoid-prism')) {
+      const params = defaultParams(template);
+      for (const parameter of template.params) if (parameter.kind === 'choice' && parameter.role === 'givens') delete params[parameter.key];
+      const original = sceneFromTemplate(template.id, params);
+      if (!original.ok) throw new Error(original.error);
+      const raw = authored({ version: 21, scene: { template: { id: template.id, params }, bodies: original.scene.bodies }, taskKind: 'solid-volume', slots: {}, statement: 'Teacher wording remains verbatim.' });
+      const parsed = parseDocument(raw);
+      expect(parsed.ok, template.id).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.document.version, template.id).toBe(22);
+      expect(parsed.document.scene.template?.params, template.id).toEqual(params);
+      const before = resolveScene(original.scene);
+      const after = resolveScene(parsed.document.scene);
+      expect(after.valid.map((point) => point.id), template.id).toEqual(before.valid.map((point) => point.id));
+      for (const point of before.valid) expect(vEq(after.byId.get(point.id)!.position!, point.position), `${template.id}: ${point.name}`).toBe(true);
+      expect(parsed.document.scene.bodies, template.id).toEqual(original.scene.bodies);
+      expect(parsed.document.statement.mode === 'scene' && parsed.document.statement.nodes.map((node) => node.kind === 'text' ? node.text : '').join(''), template.id).toBe('Teacher wording remains verbatim.');
+    }
+  });
+
+  it('preserves listed coordinates, constructions, and generator-free teacher prose in a version 21 lesson', () => {
+    let state = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
+    state = reducer(state, { type: 'add-section', plane: { refs: ['B', 'D', 'A1'] } });
+    const written = canonicalDocument(toDocumentState(state));
+    const raw = JSON.parse(JSON.stringify(written));
+    raw.version = 21;
+    delete raw.scene.template.params.definition;
+    raw.scene.points[0].name = 'Teacher vertex';
+    raw.scene.points[0].def.x = '1/7';
+    raw.statement = { mode: 'scene', edited: false, nodes: [
+      { id: 'teacher-text', kind: 'text', text: 'A teacher-authored statement with its own wording: ' },
+      { id: 'teacher-reference', kind: 'reference', reference: { kind: 'parameter', key: 'a' } },
+    ] };
+    const parsed = parseDocument(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.document.version).toBe(22);
+    expect(parsed.document.scene.points).toEqual(raw.scene.points);
+    expect(parsed.document.scene.sections).toEqual(raw.scene.sections);
+    expect(parsed.document.statement).toEqual(raw.statement);
+    expect(parsed.document.scene.template).toEqual({ id: 'cube', params: { a: '4' } });
+  });
+});
+
+
+describe('dynamic mathematical premise references', () => {
+  const withReference = (reference: Record<string, unknown>) => authored({
+    statement: { mode: 'scene', edited: true, nodes: [{ id: 'premise', kind: 'reference', reference }] },
+  });
+
+  it('preserves optional figure-kind and point-construction flags through version 22 writing and reading', () => {
+    for (const reference of [{ kind: 'figure', definition: true }, { kind: 'point', pointId: 'A', definition: true }]) {
+      const parsed = parseDocument(withReference(reference));
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) continue;
+      const written = canonicalDocument(parsed.document);
+      expect(written.version).toBe(22);
+      const reopened = parseDocument(JSON.parse(JSON.stringify(written)));
+      expect(reopened.ok).toBe(true);
+      if (!reopened.ok) continue;
+      expect(reopened.document.statement.mode === 'scene' && reopened.document.statement.nodes[0]).toEqual({ id: 'premise', kind: 'reference', reference });
+    }
+  });
+
+  it('keeps ordinary references ordinary and normalizes an explicit false flag to absence', () => {
+    for (const definition of [undefined, false]) {
+      for (const reference of [{ kind: 'figure' }, { kind: 'point', pointId: 'A' }]) {
+        const parsed = parseDocument(withReference({ ...reference, definition }));
+        expect(parsed.ok).toBe(true);
+        if (!parsed.ok) continue;
+        expect(parsed.document.statement.mode === 'scene' && parsed.document.statement.nodes[0]).toEqual({ id: 'premise', kind: 'reference', reference });
+      }
+    }
+  });
+
+  it('rejects a malformed definition flag at its own path instead of discarding its meaning', () => {
+    for (const definition of [null, 'true', 'definition', 1, [], {}]) {
+      for (const reference of [{ kind: 'figure' }, { kind: 'point', pointId: 'A' }]) {
+        expect(errorPaths(withReference({ ...reference, definition }))).toContain('statement.nodes[0].reference.definition');
+      }
+    }
+    for (const reference of [
+      { kind: 'line', a: 'A', b: 'B' }, { kind: 'face', refs: ['A', 'B', 'C'] },
+      { kind: 'parameter', key: 'a' }, { kind: 'taskField', key: 'l1' },
+    ]) expect(errorPaths(withReference({ ...reference, definition: true }))).toContain('statement.nodes[0].reference.definition');
+  });
+
+  it('preserves whole-given parameter references and normalizes false to ordinary value references', () => {
+    for (const key of ['a', 'definition']) for (const clause of [undefined, false, true]) {
+      const parsed = parseDocument(withReference({ kind: 'parameter', key, clause }));
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) continue;
+      const written = canonicalDocument(parsed.document);
+      const reopened = parseDocument(JSON.parse(JSON.stringify(written)));
+      expect(reopened.ok).toBe(true);
+      if (!reopened.ok) continue;
+      expect(reopened.document.statement.mode === 'scene' && reopened.document.statement.nodes[0]).toEqual({
+        id: 'premise', kind: 'reference', reference: { kind: 'parameter', key, ...(clause === true ? { clause: true } : {}) },
+      });
+    }
+  });
+
+  it('rejects malformed whole-given flags instead of silently reducing a premise to its value', () => {
+    for (const clause of [null, 'true', 'clause', 1, [], {}]) {
+      expect(errorPaths(withReference({ kind: 'parameter', key: 'a', clause })))
+        .toContain('statement.nodes[0].reference.clause');
+    }
+  });
+
+  it('rejects a whole-given flag attached to a different mathematical reference kind', () => {
+    for (const reference of [
+      { kind: 'figure' }, { kind: 'point', pointId: 'A' }, { kind: 'line', a: 'A', b: 'B' },
+      { kind: 'face', refs: ['A', 'B', 'C'] }, { kind: 'body', bodyId: 'body-1' },
+      { kind: 'polyhedron', polyhedronId: 'polyhedron-1' }, { kind: 'taskField', key: 'l1' },
+    ]) for (const clause of [false, true]) {
+      expect(errorPaths(withReference({ ...reference, clause })))
+        .toContain('statement.nodes[0].reference.clause');
+    }
+  });
+
+  it('preserves a missing point construction reference with the ordinary repair warning', () => {
+    const reference = { kind: 'point', pointId: 'gone', definition: true };
+    const parsed = parseDocument(withReference(reference));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.warnings.some((issue) => issue.path === 'statement.nodes[0].reference')).toBe(true);
+    expect(parsed.document.statement.mode === 'scene' && parsed.document.statement.nodes[0]).toEqual({ id: 'premise', kind: 'reference', reference });
   });
 });

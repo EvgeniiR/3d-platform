@@ -4,7 +4,7 @@ import { vApprox } from '../math/vec3';
 import { isDraggable } from '../model/drag';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/scene';
-import { getTemplate } from '../model/templates';
+import { activeParams, getTemplate } from '../model/templates';
 import type { PointDef, Scene } from '../model/types';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { questionScene, questionShape } from './questionScene';
@@ -69,7 +69,7 @@ describe('questionShape keeps what a teacher can move', () => {
       const state = reducer(createInitialState(), { type: 'load-library-task', task });
       const template = getTemplate(task.template.id);
       if (!template || !state.scene.template) continue;
-      for (const param of template.params) {
+      for (const param of activeParams(template, state.scene.template.params)) {
         if (param.kind !== 'expr') continue;
         const value = state.templateParams[param.key] === '7' ? '9' : '7';
         const next = reducer(state, { type: 'set-template-param', key: param.key, value });

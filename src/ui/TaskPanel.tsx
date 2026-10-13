@@ -21,7 +21,7 @@ import type { FigureFace } from '../model/figure';
 import type { ResolvedScene, Scene } from '../model/types';
 import { statementNamesTaskField, taskFieldsMissingFromStatement } from '../app/statementTokens';
 import { generatedStatementWarning } from '../tasks/statement';
-import { classVariantsEligibility } from '../tasks/classVariants';
+import { classVariantsEligibility, classVariantsRefusalText } from '../tasks/classVariants';
 import { Button, Callout, Chip, ExplainToggle, Explanation, Field, Section, Select, useExplanation } from './atoms';
 import { ConfirmModal } from './Modals';
 import { useClassVariantsTask } from './useClassVariantsTask';
@@ -102,7 +102,7 @@ export function TaskPanel({
   const hasTaskData = Object.values(state.slots).some(slotHasValue);
   const [pendingKind, setPendingKind] = useState<TaskKind | null>(null);
   /*
-   * «Варианты задачи» is offered while the task on the board can have variants at all; the finer
+   * The variants button stays visible; structural refusals explain its disabled state. The finer
    * refusals are explained in the dialog itself. The check rebuilds the figure a few times (a couple of
    * milliseconds), and this panel renders on every keystroke in the statement, so it is memoised on what it
    * reads. The dialog follows the task live: when it changes while the dialog is open (an undo, any edit) the
@@ -110,7 +110,10 @@ export function TaskPanel({
    * document object that means nothing (a title saved) from restarting anything.
    */
   const classVariantsTask = useClassVariantsTask(state);
-  const classVariantsOffered = useMemo(() => classVariantsEligibility(classVariantsTask).ok, [classVariantsTask]);
+  const variantsEligibility = useMemo(() => classVariantsEligibility(classVariantsTask), [classVariantsTask]);
+  const variantsBlocked = !ready
+    ? tr("Заполните все данные задачи, чтобы подобрать варианты.")
+    : !variantsEligibility.ok ? classVariantsRefusalText(variantsEligibility.code) : null;
   // What each block of the setup does is read on request, from a "?" in its heading.
   const statementHelp = useExplanation();
   const dataHelp = useExplanation();
@@ -502,8 +505,12 @@ export function TaskPanel({
           >{tr("Разбор решения")}</Button>
           {/* Beside the walkthrough, not in the section header: the header is hidden, and an action there
               made a whole row for one small button at the far edge. */}
-          {classVariantsOffered && onOpenClassVariants
-            ? <Button onClick={onOpenClassVariants}>{tr("Варианты задачи")}</Button>
+          {onOpenClassVariants
+            ? <Button
+                onClick={onOpenClassVariants}
+                disabled={variantsBlocked !== null}
+                title={variantsBlocked ?? tr("Подобрать варианты этой задачи с другими числовыми данными.")}
+              >{tr("Варианты задачи")}</Button>
             : null}
           <span className="hint hint--tight solve-row__hint" data-testid="walkthrough-hint">{walkthroughHint}</span>
         </div>

@@ -7,7 +7,7 @@ const cue = (page: Page) => page.locator('.practice-callout');
 async function begin(page: Page) {
   await page.goto('/'); await waitForScene(page, false);
   await page.getByRole('button', { name: 'Начать знакомство', exact: true }).click();
-  await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+  await page.getByRole('button', { name: 'Изменить фигуру', exact: true }).click();
   await chooseTaughtValue(page, 'Заготовка фигуры', 'box');
   await page.locator('.tool[aria-label^="Построить отрезок"]').click();
   await expect(cue(page)).toHaveAttribute('data-subaction', '1:endpoint:');

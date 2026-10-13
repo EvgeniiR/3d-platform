@@ -1,3 +1,4 @@
+import { inspectorAction } from './helpers';
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { SPOT, canvas, clickScene, openObjectCatalog, pointCentres, pointDefs, waitForScene } from './helpers';
@@ -34,7 +35,7 @@ const centerTab = (page: Page, name: string): Locator =>
   page.locator('.center-tabs').getByRole('button', { name, exact: true });
 
 /** The group of actions over several objects, in the inspector of a single one. */
-const severalGroup = (page: Page): Locator => page.locator('.column--left [data-action-group="several"]');
+const severalGroup = (page: Page): Locator => page.locator('.column--left .object-inspector .action-list');
 
 /** The inspector of a chosen set of objects. */
 const severalInspector = (page: Page): Locator => page.locator('.column--left [data-inspects="several"]');
@@ -77,18 +78,19 @@ test('the first click on an edge already offers what it can do with another obje
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
 
   const group = severalGroup(page);
-  await expect(group.locator('h4')).toHaveText('С другими объектами');
+  await expect(group.locator('.panel-disclosure > button')).toHaveText(['Точки и проекции', 'Прямые и отрезки', 'Сечения']);
+  for (const toggle of await group.locator('.panel-disclosure > button').all()) await toggle.click();
   // Every button names the whole result and ends in an ellipsis — the mark that pressing
   // it will ask for the object that is still missing.
-  await expect(group.getByRole('button')).toHaveText([
+  await expect(group.locator('.object-action-entry > button').filter({ hasText: /…$/ })).toHaveText([
+    'Построить точку пересечения с другой прямой…',
+    'Спроектировать отрезок на плоскость вдоль прямой…',
+    'Построить проекцию точки на эту прямую…',
+    'Провести через точку прямую, параллельную этой…',
+    'Построить отрезок между этой и другой прямой параллельно прямой…',
     'Построить сечение через эту прямую и точку…',
     'Построить сечение через эту прямую параллельно другой прямой…',
     'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…',
-    'Построить точку пересечения с другой прямой…',
-    'Провести через точку прямую, параллельную этой…',
-    'Спроектировать отрезок на плоскость вдоль прямой…',
-    'Построить отрезок между этой и другой прямой параллельно прямой…',
-    'Построить проекцию точки на эту прямую…',
     'Найти угол с другой прямой…',
   ]);
 });
@@ -193,9 +195,7 @@ for (const drawing of ['figure', 'net', 'projection'] as const) {
 
     await clickScene(page, middle(a, m));
     await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'segment');
-    await severalGroup(page)
-      .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
-      .click();
+    await (await inspectorAction(page, 'Построить точку пересечения с другой прямой…')).click();
 
     // The request in the strip below the drawing names the action, says where to look for the object and
     // counts the steps; it stands in the strip, not over the figure.
@@ -234,7 +234,7 @@ test('a section through three points is collected from the first of them', async
 
   await clickScene(page, a);
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'point');
-  await severalGroup(page).getByRole('button', { name: 'Построить сечение по трём точкам…', exact: true }).click();
+  await (await inspectorAction(page, 'Построить сечение по трём точкам…')).click();
   await expect(captureBar(page).locator('strong')).toHaveText('Сечение по трём точкам');
   expect(await requestPrompt(page)).toContain('вторую точку');
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 3');
@@ -275,9 +275,7 @@ test('a click the waiting step cannot take is answered, and the request stands',
   const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
   const edgeAB = middle(a, b);
   await clickScene(page, edgeAB);
-  await severalGroup(page)
-    .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Построить точку пересечения с другой прямой…')).click();
   const prompt = await requestPrompt(page);
 
   // A face cannot answer a request for a line, so while it waits a face does not take the
@@ -312,9 +310,7 @@ test('a click the waiting step cannot take is answered, and the request stands',
 test('Escape cancels a running request and the drawing goes back to ordinary selection', async ({ page }) => {
   const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
   await clickScene(page, middle(a, b));
-  await severalGroup(page)
-    .getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })
-    .click();
+  await (await inspectorAction(page, 'Построить точку пересечения с другой прямой…')).click();
   await expect(captureBar(page)).toBeVisible();
 
   await page.keyboard.press('Escape');
@@ -399,7 +395,7 @@ test('a set with no common action says which combinations do have one', async ({
 test('a right press during a request names the object and opens no menu', async ({ page }) => {
   const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
   await clickScene(page, middle(a, b));
-  await severalGroup(page).getByRole('button', { name: 'Найти угол с другой прямой…', exact: true }).click();
+  await (await inspectorAction(page, 'Найти угол с другой прямой…')).click();
   await expect(captureBar(page)).toBeVisible();
 
   const box = await canvas(page).boundingBox();

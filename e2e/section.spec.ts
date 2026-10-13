@@ -1,3 +1,4 @@
+import { inspectorAction } from './helpers';
 import { expect, test } from './fixtures';
 import { canvas, clickScene, findPointSpot, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
@@ -124,7 +125,7 @@ async function sectionThroughEdgeAB(
 ): Promise<void> {
   await openObjectCatalog(page);
   await row();
-  await page.getByRole('button', { name: 'Построить сечение через эту точку и прямую…', exact: true }).click();
+  await (await inspectorAction(page, 'Построить сечение через эту точку и прямую…')).click();
   await expect(page.locator('.capture-bar')).toContainText('Сечение через точку и прямую');
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
   await clickScene(page, spot);

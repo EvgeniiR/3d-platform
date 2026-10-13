@@ -67,6 +67,16 @@ browser first asks the browser itself what draws it, and refuses to go on if the
 software. The combination nobody wants is the unannounced one: four browsers on the
 processor, reported later as «the touch tests are flaky again».
 
+Which browser it is matters as much as how many. Where Playwright's headless shell has been
+downloaded (`playwright install`), a local run uses it instead of the system Chrome — the
+browser CI already uses, at about 520 MB resident per browser against 880 MB, and about
+30% less processor time for the same checks. The suite does not load the processor much —
+four system browsers keep roughly a core and a half busy on sixteen, because a test mostly
+waits for frames and writes — so memory is what bounds the count: six shells fit where four
+system browsers did, and one browser is started per two cores for the shell, per four for
+the system Chrome. `PLAYWRIGHT_CHROMIUM` names a browser explicitly and keeps the
+system-Chrome count.
+
 `E2E_GPU=0` returns any machine to software drawing, which is how a failure seen on a
 runner is reproduced locally; `E2E_WORKERS` and `--workers` override the count. CI is
 unaffected: runners have no render node, their parallelism is the shards, and one browser
