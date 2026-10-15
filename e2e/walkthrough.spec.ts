@@ -4,13 +4,15 @@ import {
   chooseMethod,
   exitWalkthrough,
   expectOpenedTask,
+  libraryButton,
+  libraryDialog,
   nextFrames,
   openTaskFields,
   openViewMenu,
   openWalkthrough,
   pointLabelAnchors,
-  walkthroughCard,
   waitForScene,
+  walkthroughCard,
 } from './helpers';
 
 /**
@@ -35,12 +37,15 @@ async function fillAngleLines(page: Page): Promise<void> {
 }
 
 async function openLibraryTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const library = libraryDialog(page);
   await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
   await library.getByRole('button', { name: 'Все задачи' }).click();
   await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  await library.locator('.library-item').filter({ has: page.getByText(title, { exact: true }) }).click();
+  await library
+    .locator('.library-item')
+    .filter({ has: page.getByText(title, { exact: true }) })
+    .click();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expectOpenedTask(page, title);
   await page.waitForSelector('.viewport canvas');
@@ -52,7 +57,9 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('the entry puts the construction column to its stub and the card in place of the problem, and the way back restores both', async ({ page }) => {
+test('the entry puts the construction column to its stub and the card in place of the problem, and the way back restores both', async ({
+  page,
+}) => {
   await fillAngleLines(page);
   await expect(page.locator('.column--left')).toBeInViewport();
   await expect(page.locator('.column--right')).toBeInViewport();
@@ -127,7 +134,11 @@ test('next and back walk the steps the card counts, and back is the exact invers
   const dots = card(page).locator('.walkthrough__dot');
   await expect(dots).toHaveCount(total);
   await expect(card(page).locator('.walkthrough__dot.is-open')).toHaveCount(2);
-  expect(await card(page).locator('.walkthrough__dots').evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none');
+  expect(
+    await card(page)
+      .locator('.walkthrough__dots')
+      .evaluate((element) => getComputedStyle(element).pointerEvents),
+  ).toBe('none');
   await expect(card(page).locator('.walkthrough__dots button, .walkthrough__dots [tabindex]')).toHaveCount(0);
 
   // Every step to the end: the button becomes a quiet statement, never another action.
@@ -176,12 +187,17 @@ test('every control of the card is at least 40 px, and the step is written large
   expect(buttons.length).toBeGreaterThanOrEqual(6);
   for (const button of buttons) {
     const box = (await button.boundingBox())!;
-    expect(box.height, await button.textContent() ?? '').toBeGreaterThanOrEqual(39.5);
-    expect(box.width, await button.textContent() ?? '').toBeGreaterThanOrEqual(39.5);
+    expect(box.height, (await button.textContent()) ?? '').toBeGreaterThanOrEqual(39.5);
+    expect(box.width, (await button.textContent()) ?? '').toBeGreaterThanOrEqual(39.5);
   }
-  const title = await card(page).locator('.step.is-current .step__title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+  const title = await card(page)
+    .locator('.step.is-current .step__title')
+    .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
   expect(title).toBeGreaterThanOrEqual(24);
-  const formula = await card(page).locator('.walkthrough__lines .katex').first().evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+  const formula = await card(page)
+    .locator('.walkthrough__lines .katex')
+    .first()
+    .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
   expect(formula).toBeGreaterThanOrEqual(27);
 });
 
@@ -189,7 +205,10 @@ test('the size follows “View → Size”', async ({ page }) => {
   await fillAngleLines(page);
   await openWalkthrough(page);
   await next(page).click();
-  const size = () => card(page).locator('.step.is-current .step__title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+  const size = () =>
+    card(page)
+      .locator('.step.is-current .step__title')
+      .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
   const normal = await size();
   const panel = await openViewMenu(page);
   await panel.getByRole('button', { name: 'крупно', exact: true }).click();
@@ -318,7 +337,9 @@ test.describe('a long step', () => {
     const scroll = card(page).locator('.walkthrough__scroll');
     const metrics = await scroll.evaluate((element) => ({ scroll: element.scrollHeight, client: element.clientHeight }));
     expect(metrics.scroll).toBeGreaterThan(metrics.client);
-    await scroll.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await scroll.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
     expect(await scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     // The page itself does not scroll and the controls stay on the screen.
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1)).toBe(true);

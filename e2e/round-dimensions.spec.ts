@@ -1,9 +1,20 @@
 import { mkdirSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
-import { addPoint } from '../src/model/scene';
+import { addPoint } from '../src/model/sceneObjects';
 import { LIBRARY } from '../src/tasks/library';
-import { nextFrames, openFigureEditor, openObjectCatalog, useCoarsePointer, waitForScene, waitForStoredWork, openWalkthrough, stepRows } from './helpers';
+import {
+  libraryButton,
+  libraryDialog,
+  nextFrames,
+  openFigureEditor,
+  openObjectCatalog,
+  openWalkthrough,
+  stepRows,
+  useCoarsePointer,
+  waitForScene,
+  waitForStoredWork,
+} from './helpers';
 
 for (const profile of ['desktop', 'touch'] as const) {
   test.describe(`${profile} coordinate-derived body dimensions`, () => {
@@ -11,13 +22,17 @@ for (const profile of ['desktop', 'touch'] as const) {
     for (const body of ['cylinder', 'cone'] as const) {
       test(`a moved ${body} axis has an explicit readable height derivation`, async ({ page }) => {
         if (profile === 'touch') await useCoarsePointer(page);
-        await page.goto('/'); await waitForScene(page);
+        await page.goto('/');
+        await waitForScene(page);
         await openFigureEditor(page);
         await page.getByLabel('Заготовка фигуры').selectOption(body);
         await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
         await openObjectCatalog(page);
         const name = body === 'cylinder' ? 'O₁' : 'S';
-        await page.locator('.object-row').filter({ has: page.getByText(name, { exact: true }) }).click();
+        await page
+          .locator('.object-row')
+          .filter({ has: page.getByText(name, { exact: true }) })
+          .click();
         await page.getByLabel(`x точки ${name}`, { exact: true }).fill(profile === 'touch' ? '-3' : '3');
         await page.getByLabel(`z точки ${name}`, { exact: true }).fill('4');
         await openWalkthrough(page);
@@ -29,11 +44,16 @@ for (const profile of ['desktop', 'touch'] as const) {
         await expect(height).toContainText('Квадрат расстояния');
         await expect(height).toContainText('h=5');
         await expect(page.locator('.answer__value')).toHaveCount(0);
-        const overflow = await height.locator('.katex-display').evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth + 2).map(element => element.textContent));
+        const overflow = await height
+          .locator('.katex-display')
+          .evaluateAll((elements) =>
+            elements.filter((element) => element.scrollWidth > element.clientWidth + 2).map((element) => element.textContent),
+          );
         expect(overflow).toEqual([]);
-        const directory = 'walkthrough/2026-09-13-round-dimensions';
+        const directory = '.runs/walkthrough/2026-09-13-round-dimensions';
         mkdirSync(directory, { recursive: true });
-        await page.waitForSelector('.viewport canvas'); await nextFrames(page);
+        await page.waitForSelector('.viewport canvas');
+        await nextFrames(page);
         await page.screenshot({ path: `${directory}/${profile}-${body}-height.png` });
         await height.screenshot({ path: `${directory}/${profile}-${body}-height-detail.png` });
         await page.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
@@ -72,7 +92,9 @@ test.describe('selected round-body dimensions', () => {
       await expect(page.getByLabel('Высота определяется', { exact: true })).toHaveValue(alternate);
       const card = await openWalkthrough(page);
       await expect(card.locator('.statement--linked-view')).toContainText('диаметром основания 6');
-      await expect(card.locator('.statement--linked-view')).toContainText(kind === 'cone' ? 'образующая равна 5' : 'диагональ осевого сечения равна 10');
+      await expect(card.locator('.statement--linked-view')).toContainText(
+        kind === 'cone' ? 'образующая равна 5' : 'диагональ осевого сечения равна 10',
+      );
       await expect(card.locator('.statement--linked-view')).not.toContainText('высота равна');
       await expect(card.locator('.statement--linked-view')).not.toContainText('системе координат');
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
@@ -88,26 +110,33 @@ test.describe('selected round-body dimensions', () => {
   }
 });
 
-
 for (const profile of ['desktop', 'touch'] as const) {
   test.describe(`${profile} section dimension provenance`, () => {
     test.use({ viewport: { width: 1920, height: 1080 }, hasTouch: profile === 'touch', deviceScaleFactor: profile === 'touch' ? 2 : 1 });
     for (const dependent of [false, true]) {
-      test(`a transverse cylinder section explains its ${dependent ? 'dependent limitation' : 'authored endpoint radius'}`, async ({ page }) => {
+      test(`a transverse cylinder section explains its ${dependent ? 'dependent limitation' : 'authored endpoint radius'}`, async ({
+        page,
+      }) => {
         if (profile === 'touch') await useCoarsePointer(page);
-        const task = LIBRARY.find(candidate => candidate.id === 'cylinder-transverse-section')!;
+        const task = LIBRARY.find((candidate) => candidate.id === 'cylinder-transverse-section')!;
         let state = reducer(createInitialState(), { type: 'load-library-task', task });
         let scene = addPoint(state.scene, { name: 'I', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } }).scene;
         scene = addPoint(scene, { name: 'J', role: 'aux', def: { kind: 'coords', x: '0', y: '6', z: '8' } }).scene;
         scene = addPoint(scene, { name: 'T', role: 'aux', def: { kind: 'midpoint', a: 'I', b: 'J' } }).scene;
-        scene = { ...scene, bodies: scene.bodies.map(body => ({ ...body, radius: { kind: 'to-point', from: 'I', to: dependent ? 'T' : 'J' } })) };
+        scene = {
+          ...scene,
+          bodies: scene.bodies.map((body) => ({ ...body, radius: { kind: 'to-point', from: 'I', to: dependent ? 'T' : 'J' } })),
+        };
         state = { ...state, scene };
-        await page.goto('/'); await waitForScene(page);
-        await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-        const modal = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+        await page.goto('/');
+        await waitForScene(page);
+        await libraryButton(page).click();
+        const modal = libraryDialog(page);
         const chooser = page.waitForEvent('filechooser');
         await modal.getByRole('button', { name: 'Открыть файл', exact: true }).click();
-        await (await chooser).setFiles({ name: 'section.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
+        await (
+          await chooser
+        ).setFiles({ name: 'section.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
         await expect(modal).toBeHidden();
         const overview = page.locator('.overview-card').filter({ has: page.locator('#figure-overview-heading') });
         await expect(overview).toContainText(dependent ? 'радиуса IT' : 'радиуса IJ');
@@ -116,16 +145,24 @@ for (const profile of ['desktop', 'touch'] as const) {
         await openWalkthrough(page);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);
-        if (dependent) await expect(page.locator('.callout').filter({ hasText: 'Вычисление радиуса из зависимого построения здесь не расписано' })).toBeVisible();
+        if (dependent)
+          await expect(
+            page.locator('.callout').filter({ hasText: 'Вычисление радиуса из зависимого построения здесь не расписано' }),
+          ).toBeVisible();
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
         const proof = stepRows(page, dependent ? 'Сечение — круг' : 'Радиус по координатам');
         await proof.locator('button.step').click();
         await expect(proof).toContainText(dependent ? 'R=r=5' : 'r=10');
         await expect(proof.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
-        expect(await proof.locator('.katex-display').evaluateAll(elements => elements.some(element => element.scrollWidth > element.clientWidth + 2))).toBe(false);
-        const directory = 'walkthrough/2026-09-13-round-section-dimensions';
+        expect(
+          await proof
+            .locator('.katex-display')
+            .evaluateAll((elements) => elements.some((element) => element.scrollWidth > element.clientWidth + 2)),
+        ).toBe(false);
+        const directory = '.runs/walkthrough/2026-09-13-round-section-dimensions';
         mkdirSync(directory, { recursive: true });
-        await page.waitForSelector('.viewport canvas'); await nextFrames(page);
+        await page.waitForSelector('.viewport canvas');
+        await nextFrames(page);
         const name = `${profile}-${dependent ? 'dependent' : 'endpoints'}`;
         await page.screenshot({ path: `${directory}/${name}.png` });
         await proof.screenshot({ path: `${directory}/${name}-detail.png` });

@@ -12,23 +12,10 @@ import type { FoldPlan } from '../geometry/foldPlan';
 import type { Vec } from '../geometry/vec';
 import { sceneCover } from './drawerCover';
 import type { MeasureScale } from '../math/dimension';
-import {
-  Viewport,
-  type DragAxis,
-  type DragFreezeReason,
-  type BodyPreview,
-  type BodyPickHit,
-  type FacePickHit,
-  type FacePreview,
-  type LabelScale,
-  type Projection,
-  type PickKind,
-  type PracticeTarget,
-  type RenderFigure,
-  type ScenePickHit,
-  type StandardView,
-  type ViewportFlags,
-} from '../scene/viewport';
+import type { BodyPickHit, BodyPreview, FacePickHit, FacePreview, PracticeTarget, RenderFigure, ScenePickHit } from '../scene/renderFigure';
+import type { DragAxis, LabelScale, PickKind, Projection, StandardView, ViewportFlags } from '../scene/view';
+import type { DragFreezeReason } from '../scene/pointerController';
+import { Viewport } from '../scene/viewport';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
@@ -276,8 +263,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),
       onPickBody: (id, hit, additive) => latest.current.onPickBody(id, hit, additive),
       onPickNothing: () => latest.current.onPickNothing(),
-      onContextObject: (selection, hit, clientX, clientY) =>
-        latest.current.onContextObject(selection, hit, clientX, clientY),
+      onContextObject: (selection, hit, clientX, clientY) => latest.current.onContextObject(selection, hit, clientX, clientY),
       onHoverPoint: (id) => {
         setFocused(id);
         latest.current.onHoverPoint(id);
@@ -361,9 +347,13 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // The lesson rebuilds its answer on every render, so the scene is told about it by what
   // it says rather than by the identity of the object that says it.
   const practiceTargetKey = props.practiceTarget
-    ? props.practiceTarget.kind === 'point' ? `p:${props.practiceTarget.id}` : `l:${props.practiceTarget.a}:${props.practiceTarget.b}`
+    ? props.practiceTarget.kind === 'point'
+      ? `p:${props.practiceTarget.id}`
+      : `l:${props.practiceTarget.a}:${props.practiceTarget.b}`
     : '';
-  useEffect(() => { viewportRef.current?.setPracticeTarget(props.practiceTarget ?? null); }, [practiceTargetKey]);
+  useEffect(() => {
+    viewportRef.current?.setPracticeTarget(props.practiceTarget ?? null);
+  }, [practiceTargetKey]);
 
   // The point ids the task data, an unfinished segment and a statement reference stand on
   // — not the chosen objects, which `selectedObjectsKey` below writes out.
@@ -406,7 +396,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
         : props.referencePickActive
           ? REFERENCE_PICK_ORDER
           : props.taskPickActive
-            ? props.planePickActive ? TASK_PLANE_PICK_ORDER : TASK_PICK_ORDER
+            ? props.planePickActive
+              ? TASK_PLANE_PICK_ORDER
+              : TASK_PICK_ORDER
             : wanted
               ? operandPickOrder(wanted)
               : PICK_ORDER[props.mode],
@@ -445,9 +437,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   const activeFoldT = foldPlanKey.current === props.foldPlan.key ? foldT : 0;
 
   useEffect(() => {
-    viewportRef.current?.setFold(
-      activeFoldT > 0 ? { plan: props.foldPlan, t: activeFoldT } : null,
-    );
+    viewportRef.current?.setFold(activeFoldT > 0 ? { plan: props.foldPlan, t: activeFoldT } : null);
   }, [activeFoldT, props.foldPlan]);
 
   // Replacing fold geometry closes the demonstration immediately. Comparing the key
@@ -526,13 +516,15 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     setStandardView: (view: StandardView) => viewportRef.current?.setStandardView(view),
     fitView: () => viewportRef.current?.fitView(),
     // The flight aims into what an overlay drawer leaves of the canvas, read off the page.
-    flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) => viewportRef.current?.flyAlong(direction, {
-      ...options,
-      cover: () => sceneCover(hostRef.current),
-    }),
-    turnToFace: (ids: readonly string[]) => viewportRef.current?.turnToFace(ids, {
-      cover: () => sceneCover(hostRef.current),
-    }),
+    flyAlong: (direction: Vec, options?: { up?: Vec | null; aim?: Vec | null }) =>
+      viewportRef.current?.flyAlong(direction, {
+        ...options,
+        cover: () => sceneCover(hostRef.current),
+      }),
+    turnToFace: (ids: readonly string[]) =>
+      viewportRef.current?.turnToFace(ids, {
+        cover: () => sceneCover(hostRef.current),
+      }),
     focusCanvas: () => viewportRef.current?.focus(),
     openNotes: () => {
       const box = hostRef.current?.getBoundingClientRect();
@@ -559,7 +551,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   return (
     <div className="scene-panel">
       <div className="viewport" ref={hostRef}>
-        {props.notes.visible && hostRef.current ? <SceneInk host={hostRef.current} session={props.notes} onChange={props.onNotesChange} controller={props.notesController} /> : null}
+        {props.notes.visible && hostRef.current ? (
+          <SceneInk host={hostRef.current} session={props.notes} onChange={props.onNotesChange} controller={props.notesController} />
+        ) : null}
         <div className="canvas-overlay canvas-overlay--top">
           {/* The coordinates of the point being talked about right now: under the cursor, under a
               finger or in a move. In the corner, so as not to clutter the drawing itself. */}
@@ -571,9 +565,25 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
               </div>
             ) : null}
           </div>
-        {!props.allowPracticePick && !props.notes.editing && props.notes.history.present.length > 0 ? <div className="overlay-group overlay-group--plain scene-ink-launch">
-          {props.notes.visible ? <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: false }))}>{tr("Скрыть пометки")}</NotesButton> : <NotesButton className="btn hit-target btn--ghost btn--sm" onClick={() => props.onNotesChange((current) => ({ ...current, visible: true }))}>{tr("Показать пометки")}</NotesButton>}
-        </div> : null}
+          {!props.allowPracticePick && !props.notes.editing && props.notes.history.present.length > 0 ? (
+            <div className="overlay-group overlay-group--plain scene-ink-launch">
+              {props.notes.visible ? (
+                <NotesButton
+                  className="btn hit-target btn--ghost btn--sm"
+                  onClick={() => props.onNotesChange((current) => ({ ...current, visible: false }))}
+                >
+                  {tr('Скрыть пометки')}
+                </NotesButton>
+              ) : (
+                <NotesButton
+                  className="btn hit-target btn--ghost btn--sm"
+                  onClick={() => props.onNotesChange((current) => ({ ...current, visible: true }))}
+                >
+                  {tr('Показать пометки')}
+                </NotesButton>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className="canvas-overlay canvas-overlay--bottom">
@@ -595,7 +605,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                   foldPlanKey.current = props.foldPlan.key;
                   setFoldT(Number(event.target.value) / 100);
                 }}
-                aria-label={tr("Степень раскрытия фигуры")}
+                aria-label={tr('Степень раскрытия фигуры')}
               />
             ) : props.onStopPracticeCapture ? (
               /*
@@ -607,28 +617,25 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                * words, so in the lesson the strip stays away and only its button comes
                * here, beside the one that cancels an unfinished segment.
                */
-              <Button practiceTarget="capture-stop" onClick={props.onStopPracticeCapture}>{tr("Остановить выбор")}</Button>
+              <Button practiceTarget="capture-stop" onClick={props.onStopPracticeCapture}>
+                {tr('Остановить выбор')}
+              </Button>
             ) : props.awaitingSegmentEnd && props.allowPracticePick ? (
-              <Button practiceTarget="cancel-segment" onClick={props.onCancelSegment}>{tr("Отменить отрезок")}</Button>
+              <Button practiceTarget="cancel-segment" onClick={props.onCancelSegment}>
+                {tr('Отменить отрезок')}
+              </Button>
             ) : props.awaitingSegmentEnd ? (
-              <SegmentEndForm
-                onSubmit={props.onFinishSegmentAt}
-                onCancel={props.onCancelSegment}
-                scale={props.scale}
-              />
+              <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} scale={props.scale} />
             ) : (
               <>
                 {props.mode === 'select' || props.allowPracticePick ? null : (
                   <Switch
                     checked={props.faceSnap}
                     onChange={props.onFaceSnapChange}
-                    label={tr("К характерным точкам")}
-                    title={
-                      tr("Щелчок притягивается к именуемой точке: вершина, середина ребра, центр грани, узел сетки. ")
-                      + tr("Поэтому с ней можно ставить точки и на то, чего не видно, — на отрезок за фигурой, внутри ")
-                      + tr("шара: результат назван и виден в списке. Без привязки точка встаёт ровно туда, куда ")
-                      + tr("щёлкнули, и остаётся безымянной.")
-                    }
+                    label={tr('К характерным точкам')}
+                    title={tr(
+                      'Щелчок притягивается к именуемой точке: вершина, середина ребра, центр грани, узел сетки. Поэтому с ней можно ставить точки и на то, чего не видно, — на отрезок за фигурой, внутри шара: результат назван и виден в списке. Без привязки точка встаёт ровно туда, куда щёлкнули, и остаётся безымянной.',
+                    )}
                   />
                 )}
                 {props.mode === 'move' ? (
@@ -636,8 +643,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                     value={props.dragAxis}
                     onChange={props.onDragAxisChange}
                     options={[
-                      { value: 'plane', label: tr("по горизонтали"), title: tr("Точка ходит по плоскости, высота не меняется") },
-                      { value: 'vertical', label: tr("вверх и вниз"), title: tr("Точка меняет только высоту") },
+                      { value: 'plane', label: tr('по горизонтали'), title: tr('Точка ходит по плоскости, высота не меняется') },
+                      { value: 'vertical', label: tr('вверх и вниз'), title: tr('Точка меняет только высоту') },
                     ]}
                   />
                 ) : null}

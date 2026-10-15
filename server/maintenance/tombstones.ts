@@ -36,14 +36,14 @@ export const TOMBSTONE_HORIZON_DAYS = 90;
  * teacher's write that landed on the same page would wait for all of it. A batch of five
  * hundred rows is a transaction of a few milliseconds; between batches the connection returns to the pool.
  */
-export const TOMBSTONE_BATCH_ROWS = 500;
+const TOMBSTONE_BATCH_ROWS = 500;
 
 /**
  * The limit of batches per run. Needed not for performance but for finishability: a run must
  * finish some day, even if something unforeseen returns to the selection rows that are not
  * deleted. The remainder is collected by the next start — the horizon does not shift by a second because of it.
  */
-export const TOMBSTONE_MAX_BATCHES = 200;
+const TOMBSTONE_MAX_BATCHES = 200;
 
 export interface TombstoneOptions {
   /** The age of a tombstone from which it is collected. By default — the contract horizon. */
@@ -69,10 +69,7 @@ interface RemovedRow {
  * affected users. Returns how many rows were collected: the caller writes that to the log, and
  * a test checks the result by it without waiting for the timer.
  */
-export async function collectTombstones(
-  db: Database,
-  options: TombstoneOptions = {},
-): Promise<TombstoneCollection> {
+export async function collectTombstones(db: Database, options: TombstoneOptions = {}): Promise<TombstoneCollection> {
   const horizonDays = options.horizonDays ?? TOMBSTONE_HORIZON_DAYS;
   const batchRows = options.batchRows ?? TOMBSTONE_BATCH_ROWS;
   const maxBatches = options.maxBatches ?? TOMBSTONE_MAX_BATCHES;

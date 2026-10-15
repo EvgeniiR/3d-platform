@@ -25,7 +25,7 @@ import { ApiError } from './errors';
 /** Methods that change state. `GET`/`HEAD` are not included: following an address is not a write. */
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-export function forbiddenOrigin(): ApiError {
+function forbiddenOrigin(): ApiError {
   // A correctly working client never receives this response: it means a malfunction or a forged
   // request, and a retry will not fix it.
   return new ApiError(
@@ -35,7 +35,7 @@ export function forbiddenOrigin(): ApiError {
   );
 }
 
-export function isSameOrigin(request: FastifyRequest, publicOrigin: string): boolean {
+function isSameOrigin(request: FastifyRequest, publicOrigin: string): boolean {
   if (request.headers.origin === publicOrigin) return true;
   return request.headers['sec-fetch-site'] === 'same-origin';
 }

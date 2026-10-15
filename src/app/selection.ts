@@ -12,7 +12,7 @@ import type { MeasureScale } from '../math/dimension';
 import type { V3 } from '../math/vec3';
 import { faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures, type Measurement } from '../model/measures';
-import { faceRefsForDisplay } from '../model/scene';
+import { faceRefsForDisplay } from '../model/sceneNames';
 import type { Scene } from '../model/types';
 import { getTaskSpec, type SlotValue, type TaskKind } from '../solve/types';
 
@@ -118,10 +118,8 @@ export interface PairTask {
 
 const faceKey = (ids: readonly string[]): string => [...ids].sort().join('|');
 
-const samePointPair = (one: readonly [string, string], two: readonly [string, string]): boolean => (
-  (one[0] === two[0] && one[1] === two[1])
-  || (one[0] === two[1] && one[1] === two[0])
-);
+const samePointPair = (one: readonly [string, string], two: readonly [string, string]): boolean =>
+  (one[0] === two[0] && one[1] === two[1]) || (one[0] === two[1] && one[1] === two[0]);
 
 /** Semantic equality is independent of face traversal and line direction. */
 export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelection): boolean {
@@ -178,18 +176,12 @@ export function liveSelection(
       const segment = scene.segments.find((candidate) => candidate.id === selection.id);
       if (!segment) return null;
       const pointIds: [string, string] = [segment.a, segment.b];
-      return samePointPair(selection.pointIds, pointIds)
-        ? selection
-        : { kind: 'segment', id: segment.id, pointIds };
+      return samePointPair(selection.pointIds, pointIds) ? selection : { kind: 'segment', id: segment.id, pointIds };
     }
     case 'edge': {
-      const endpoints = faceBoundaryEdges(faces).find(([a, b]) => (
-        (a < b ? `${a}|${b}` : `${b}|${a}`) === selection.key
-      ));
+      const endpoints = faceBoundaryEdges(faces).find(([a, b]) => (a < b ? `${a}|${b}` : `${b}|${a}`) === selection.key);
       if (!endpoints) return null;
-      return samePointPair(selection.pointIds, endpoints)
-        ? selection
-        : { kind: 'edge', key: selection.key, pointIds: endpoints };
+      return samePointPair(selection.pointIds, endpoints) ? selection : { kind: 'edge', key: selection.key, pointIds: endpoints };
     }
     case 'circle':
       return scene.circles.some((circle) => circle.id === selection.id) ? selection : null;
@@ -203,8 +195,7 @@ export function liveSelection(
       const key = faceKey(selection.ids);
       const face = faces.find((candidate) => faceKey(candidate.ids) === key);
       if (!face) return null;
-      return selection.ids.length === face.ids.length
-        && selection.ids.every((id, index) => id === face.ids[index])
+      return selection.ids.length === face.ids.length && selection.ids.every((id, index) => id === face.ids[index])
         ? selection
         : { kind: 'face', ids: [...face.ids] };
     }
@@ -212,11 +203,7 @@ export function liveSelection(
 }
 
 /** Apply the one liveness rule to every member, compacting and de-duplicating the set. */
-export function liveSelections(
-  selections: SceneObjectSelections,
-  scene: Scene,
-  faces: readonly FigureFace[],
-): SceneObjectSelections {
+export function liveSelections(selections: SceneObjectSelections, scene: Scene, faces: readonly FigureFace[]): SceneObjectSelections {
   const live: SceneObjectSelection[] = [];
   for (const selection of selections) {
     const current = liveSelection(selection, scene, faces);
@@ -234,8 +221,7 @@ export type LineSelection = Extract<SceneObjectSelection, { kind: 'segment' | 'e
 export const isLineSelection = (selection: SceneObjectSelection): selection is LineSelection =>
   selection.kind === 'segment' || selection.kind === 'edge';
 
-const canonicalLine = (scene: Scene, selection: LineSelection): string[] =>
-  faceRefsForDisplay(scene, selection.pointIds);
+const canonicalLine = (scene: Scene, selection: LineSelection): string[] => faceRefsForDisplay(scene, selection.pointIds);
 
 /**
  * How many points this task's field holds — the field's own answer, not a number repeated
@@ -258,10 +244,7 @@ function planePoints(kind: TaskKind, key: string, refs: readonly string[]): stri
  * uses the canonical task slot keys and canonical endpoint/face traversals expected by the
  * existing solvers and statement builder, and never more points than a field can hold.
  */
-export function pairTask(
-  selections: SceneObjectSelections,
-  scene: Scene,
-): PairTask | null {
+export function pairTask(selections: SceneObjectSelections, scene: Scene): PairTask | null {
   if (selections.length !== 2) return null;
   const [first, second] = selections;
   if (isLineSelection(first) && isLineSelection(second)) {
@@ -270,8 +253,8 @@ export function pairTask(
     const lines = [canonicalLine(scene, first), canonicalLine(scene, second)];
     return {
       kind: 'angle-lines',
-      label: tr("Найти угол между прямыми"),
-      nextStep: tr("можно найти угол между прямыми"),
+      label: tr('Найти угол между прямыми'),
+      nextStep: tr('можно найти угол между прямыми'),
       slots: { l1: lines[0], l2: lines[1] },
     };
   }
@@ -280,8 +263,8 @@ export function pairTask(
   if (!point || !face) return null;
   return {
     kind: 'distance-point-plane',
-    label: tr("Найти расстояние до плоскости"),
-    nextStep: tr("можно найти расстояние до плоскости"),
+    label: tr('Найти расстояние до плоскости'),
+    nextStep: tr('можно найти расстояние до плоскости'),
     slots: {
       point: [point.id],
       plane: planePoints('distance-point-plane', 'plane', faceRefsForDisplay(scene, face.ids)),

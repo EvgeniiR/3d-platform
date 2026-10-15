@@ -26,8 +26,12 @@ describe('theme', () => {
 
   it('a denied localStorage falls back to light instead of throwing', () => {
     vi.stubGlobal('localStorage', {
-      getItem() { throw new Error('denied'); },
-      setItem() { throw new Error('denied'); },
+      getItem() {
+        throw new Error('denied');
+      },
+      setItem() {
+        throw new Error('denied');
+      },
     });
     expect(readStoredTheme()).toBe('light');
     vi.unstubAllGlobals();
@@ -47,8 +51,12 @@ describe('theme', () => {
 
   it('a denied localStorage still lets the current tab switch theme', () => {
     vi.stubGlobal('localStorage', {
-      getItem() { throw new Error('denied'); },
-      setItem() { throw new Error('denied'); },
+      getItem() {
+        throw new Error('denied');
+      },
+      setItem() {
+        throw new Error('denied');
+      },
     });
     expect(() => storeTheme('dark')).not.toThrow();
     expect(document.documentElement.dataset.theme).toBe('dark');
@@ -75,7 +83,14 @@ describe('theme', () => {
       ['a stored light choice', { getItem: () => 'light' }],
       ['no choice', { getItem: () => null }],
       ['an unknown value', { getItem: () => 'sepia' }],
-      ['a denied storage', { getItem() { throw new Error('denied'); } }],
+      [
+        'a denied storage',
+        {
+          getItem() {
+            throw new Error('denied');
+          },
+        },
+      ],
     ];
     for (const [name, storage] of cases) {
       it(`paints what readStoredTheme returns for ${name}`, () => {

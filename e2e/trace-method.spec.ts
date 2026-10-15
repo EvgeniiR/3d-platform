@@ -1,6 +1,19 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, nextFrames, waitForScene, expectOpenedTask, expectMethod, expectMethodAvailable, openLibraryTaskWithMethod, openWalkthrough, stepRows, walkthroughEntry } from './helpers';
+import {
+  chooseMethod,
+  expectMethod,
+  expectMethodAvailable,
+  libraryButton,
+  libraryDialog,
+  nextFrames,
+  openLibraryTaskWithMethod,
+  openTaskbookTask,
+  openWalkthrough,
+  stepRows,
+  waitForScene,
+  walkthroughEntry,
+} from './helpers';
 import { createInitialState, reducer, toDocumentState, type Action, type AppState } from '../src/app/store';
 
 /*
@@ -9,30 +22,18 @@ import { createInitialState, reducer, toDocumentState, type Action, type AppStat
  * with has the same exact area every other argument gives the task (D-091).
  */
 
-async function openTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  // By the exact title: “…: diagonal section” is also the start of “…: diagonal section BB₁D”.
-  await library.locator('.library-item').filter({ has: page.getByText(title, { exact: true }) }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expectOpenedTask(page, title);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
-}
-
 /** Opens a document built from store actions, as a teacher's saved file would open. */
 async function openDocument(page: Page, state: AppState): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const library = libraryDialog(page);
   const chooser = page.waitForEvent('filechooser');
   await library.getByRole('button', { name: 'Открыть файл', exact: true }).click();
-  await (await chooser).setFiles({ name: 'section.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
+  await (
+    await chooser
+  ).setFiles({ name: 'section.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
   const confirm = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   const title = page.getByRole('textbox', { name: 'Название задачи', exact: true });
-  await expect.poll(async () => await confirm.isVisible() || await title.inputValue() === state.scene.title).toBe(true);
+  await expect.poll(async () => (await confirm.isVisible()) || (await title.inputValue()) === state.scene.title).toBe(true);
   if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(title).toHaveValue(state.scene.title);
   await page.waitForSelector('.viewport canvas');
@@ -43,11 +44,22 @@ async function openDocument(page: Page, state: AppState): Promise<void> {
 function pyramidThroughKLParallelToSC(): AppState {
   const run = (state: AppState, ...actions: Action[]) => actions.reduce(reducer, state);
   const id = (state: AppState, name: string) => state.scene.points.find((point) => point.name === name)!.id;
-  let state = run(createInitialState(), { type: 'set-template', id: 'pyramid' }, { type: 'set-template-param', key: 'n', value: '3' }, { type: 'set-template-param', key: 'a', value: '6' }, { type: 'set-template-param', key: 'h', value: '6' });
-  state = run(state,
+  let state = run(
+    createInitialState(),
+    { type: 'set-template', id: 'pyramid' },
+    { type: 'set-template-param', key: 'n', value: '3' },
+    { type: 'set-template-param', key: 'a', value: '6' },
+    { type: 'set-template-param', key: 'h', value: '6' },
+  );
+  state = run(
+    state,
     { type: 'add-derived-point', def: { kind: 'ratio', a: id(state, 'S'), b: id(state, 'A'), m: '1', n: '2' }, name: 'K' },
-    { type: 'add-derived-point', def: { kind: 'midpoint', a: id(state, 'S'), b: id(state, 'B') }, name: 'L' });
-  state = run(state, { type: 'add-section', plane: { refs: [id(state, 'K'), id(state, 'L'), id(state, 'S'), id(state, 'C')], form: 'parallel-line' } });
+    { type: 'add-derived-point', def: { kind: 'midpoint', a: id(state, 'S'), b: id(state, 'B') }, name: 'L' },
+  );
+  state = run(state, {
+    type: 'add-section',
+    plane: { refs: [id(state, 'K'), id(state, 'L'), id(state, 'S'), id(state, 'C')], form: 'parallel-line' },
+  });
   state = run(state, { type: 'set-task-from-section', id: state.scene.sections[0].id });
   return { ...state, scene: { ...state.scene, title: 'Пирамида: сечение через K и L ∥ SC' } };
 }
@@ -60,7 +72,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the trace method builds the hexagonal section step by step and answers like the geometric argument', async ({ page }) => {
-  await openTask(page, 'Куб: сечение через середины рёбер');
+  await openTaskbookTask(page, 'Куб: сечение через середины рёбер', { exact: true });
   await expectMethodAvailable(page, 'traces', true);
   await chooseMethod(page, 'traces');
   await expectMethod(page, 'traces');
@@ -108,7 +120,7 @@ test('the trace method builds the hexagonal section step by step and answers lik
 });
 
 test('the trace method builds a diagonal section with a parallel trace', async ({ page }) => {
-  await openTask(page, 'Параллелепипед: диагональное сечение');
+  await openTaskbookTask(page, 'Параллелепипед: диагональное сечение', { exact: true });
   await expectMethodAvailable(page, 'traces', true);
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
@@ -159,10 +171,13 @@ test('the trace method builds a section through two points parallel to a line fr
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
 
-  // The coordinate argument reaches the very same exact answer; the geometric one argues from three points only.
-  await expectMethodAvailable(page, 'synthetic', false);
-  await chooseMethod(page, 'coordinate');
-  await expect(page.locator('.answer__value')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
-  expect(await page.locator('.answer__value').textContent()).toBe(traced);
+  // The coordinate argument reaches the very same exact answer, and so does the geometric one: it locates the corners from
+  // the same traces, and its solution is within one and a half times the length of the coordinate-vector one, so it is shown.
+  for (const method of ['coordinate', 'synthetic'] as const) {
+    await expectMethodAvailable(page, method, true);
+    await chooseMethod(page, method);
+    await expect(page.locator('.answer__value')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+    expect(await page.locator('.answer__value').textContent()).toBe(traced);
+  }
 });

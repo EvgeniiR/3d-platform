@@ -10,25 +10,44 @@ const target = { source: 'builtin', id: 'cube-angle' } as const;
 function publication(): CatalogDetail {
   const payload = toDocumentState(createInitialState());
   return {
-    publicationId, title: 'Cube lesson', description: 'A prepared lesson',
-    authorName: 'Teacher One', publishedAt: '2026-09-10T12:00:00.000Z',
-    taskKind: payload.taskKind, templateId: 'cube', views: 0,
-    status: 'published', payload,
+    publicationId,
+    title: 'Cube lesson',
+    description: 'A prepared lesson',
+    authorName: 'Teacher One',
+    publishedAt: '2026-09-10T12:00:00.000Z',
+    taskKind: payload.taskKind,
+    templateId: 'cube',
+    views: 0,
+    status: 'published',
+    payload,
   };
 }
 
 function backend(body: unknown, status = 200) {
-  const request = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), {
-    status, headers: { 'content-type': 'application/json' },
-  }));
+  const request = vi.fn<typeof fetch>(
+    async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      }),
+  );
   return { client: new HttpCatalogBackend(request), request };
 }
 
 function discussion(): TaskbookDiscussion {
-  return { summary: { likes: 2, dislikes: 1, myVote: 0, commentCount: 1 }, comments: [{
-    commentId: publicationId, authorName: 'Teacher One', text: '<b>Plain text</b>',
-    createdAt: '2026-09-10T12:00:00Z', canDelete: false,
-  }], nextCursor: null };
+  return {
+    summary: { likes: 2, dislikes: 1, myVote: 0, commentCount: 1 },
+    comments: [
+      {
+        commentId: publicationId,
+        authorName: 'Teacher One',
+        text: '<b>Plain text</b>',
+        createdAt: '2026-09-10T12:00:00Z',
+        canDelete: false,
+      },
+    ],
+    nextCursor: null,
+  };
 }
 
 describe('catalog HTTP trust boundary', () => {
@@ -84,7 +103,9 @@ describe('catalog HTTP trust boundary', () => {
     try {
       const { client } = backend({ error: { code: 'unauthenticated', message: 'Нет сессии' } }, 401);
       await expect(client.recordView(publicationId, 'QrStUvWxYz012345')).rejects.toMatchObject({
-        status: 401, code: 'unauthenticated', message: 'Нет сессии',
+        status: 401,
+        code: 'unauthenticated',
+        message: 'Нет сессии',
       });
       expect(changed).not.toHaveBeenCalled();
     } finally {
@@ -122,8 +143,12 @@ describe('catalog HTTP trust boundary', () => {
     const { client, request } = backend({ favorites: [entry] });
     await expect(client.listFavorites()).resolves.toEqual([entry]);
     expect(String(request.mock.calls[0][0])).toMatch(/\/favorites$/);
-    for (const broken of [{ ...entry, source: 'scene' }, { ...entry, id: '' },
-      { ...entry, addedAt: 'вчера' }, { ...entry, id: 'x'.repeat(129) }]) {
+    for (const broken of [
+      { ...entry, source: 'scene' },
+      { ...entry, id: '' },
+      { ...entry, addedAt: 'вчера' },
+      { ...entry, id: 'x'.repeat(129) },
+    ]) {
       await expect(backend({ favorites: [broken] }).client.listFavorites()).rejects.toBeInstanceOf(CatalogError);
     }
     await expect(backend({ favorites: 'нет' }).client.listFavorites()).rejects.toBeInstanceOf(CatalogError);
@@ -150,9 +175,7 @@ describe('catalog HTTP trust boundary', () => {
     const input = { commentId: publicationId, text: 'Teacher comment' };
     await client.addComment(target, input);
     await client.addComment(target, input);
-    expect(request.mock.calls.map((call) => call[1]?.body)).toEqual([
-      JSON.stringify(input), JSON.stringify(input),
-    ]);
+    expect(request.mock.calls.map((call) => call[1]?.body)).toEqual([JSON.stringify(input), JSON.stringify(input)]);
   });
 });
 
@@ -166,7 +189,7 @@ describe('default sender', () => {
   it('calls the global fetch with a receiver a browser accepts', async () => {
     const seen: string[] = [];
     const original = globalThis.fetch;
-    globalThis.fetch = function(this: unknown, input: unknown) {
+    globalThis.fetch = function (this: unknown, input: unknown) {
       if (this !== undefined && this !== globalThis) {
         throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
       }

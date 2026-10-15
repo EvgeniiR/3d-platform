@@ -33,7 +33,10 @@ if (config.geoDatabase !== null) {
 
 const app = await createApp({ db, config, locate });
 if (locationProblem !== null) {
-  app.log.warn({ err: locationProblem, path: config.geoDatabase }, 'Location database unavailable; visitors are counted without country and region');
+  app.log.warn(
+    { err: locationProblem, path: config.geoDatabase },
+    'Location database unavailable; visitors are counted without country and region',
+  );
 }
 
 const applied = await migrate(db);
@@ -53,7 +56,10 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     // be cut off in the middle of writing a document. The schedule is cancelled first so that a
     // new run does not begin after the pool has been closed.
     maintenance.stop();
-    void app.close().then(() => db.close()).then(() => process.exit(0));
+    void app
+      .close()
+      .then(() => db.close())
+      .then(() => process.exit(0));
   });
 }
 

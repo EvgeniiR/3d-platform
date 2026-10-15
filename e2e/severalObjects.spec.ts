@@ -20,8 +20,10 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
-  [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] => [
+  (one[0] + two[0]) / 2,
+  (one[1] + two[1]) / 2,
+];
 
 /** A segment between two places on the canvas: two clicks with the segment tool. */
 async function drawSegment(page: Page, from: [number, number], to: [number, number]): Promise<void> {
@@ -31,8 +33,7 @@ async function drawSegment(page: Page, from: [number, number], to: [number, numb
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
 }
 
-const centerTab = (page: Page, name: string): Locator =>
-  page.locator('.center-tabs').getByRole('button', { name, exact: true });
+const centerTab = (page: Page, name: string): Locator => page.locator('.center-tabs').getByRole('button', { name, exact: true });
 
 /** The group of actions over several objects, in the inspector of a single one. */
 const severalGroup = (page: Page): Locator => page.locator('.column--left .object-inspector .action-list');
@@ -119,7 +120,9 @@ test('the menu of an edge offers the parallel constructions and starts the same 
   ]) {
     await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
   }
-  await menu.getByRole('menuitem', { name: 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…', exact: true }).click();
+  await menu
+    .getByRole('menuitem', { name: 'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…', exact: true })
+    .click();
   await expect(captureBar(page)).toBeVisible();
   await expect(captureBar(page).locator('strong')).toHaveText('Пара параллельных сечений');
 });
@@ -145,7 +148,7 @@ test('the menu of a point offers the polyhedron on points and starts its request
   if (!frame) throw new Error('The menu is not drawn');
   expect(frame.y).toBeGreaterThanOrEqual(0);
   expect(frame.y + frame.height).toBeLessThanOrEqual(768 + 1);
-  await page.screenshot({ path: process.env.MENU_SHOT ?? 'test-results-s5m/point-menu.png' });
+  await page.screenshot({ path: process.env.MENU_SHOT ?? '.runs/walkthrough/point-menu.png' });
   await item.click();
   await expect(captureBar(page)).toBeVisible();
   await expect(captureBar(page).locator('strong')).toHaveText('Многогранник на точках');
@@ -162,14 +165,16 @@ const nameSecondLine: Record<string, (page: Page, top: [number, number]) => Prom
   },
   net: async (page) => {
     await centerTab(page, 'Развёртка').click();
-    await page.locator('.net-svg')
+    await page
+      .locator('.net-svg')
       .locator('[data-line-a="A1"][data-line-b="B1"], [data-line-a="B1"][data-line-b="A1"]')
       .first()
       .click({ force: true });
   },
   projection: async (page) => {
     await centerTab(page, 'Проекция').click();
-    await page.getByTestId('projection')
+    await page
+      .getByTestId('projection')
       .locator('[data-line-a="A1"][data-line-b="B1"], [data-line-a="B1"][data-line-b="A1"]')
       .first()
       .click({ force: true });

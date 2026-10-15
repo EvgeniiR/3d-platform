@@ -15,8 +15,13 @@ import { radEq, radFromInt } from '../math/rad';
 import { bodyRefs } from '../model/bodies';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { computeFigure } from '../model/figure';
-import { canonicalEdgeKey, definitionBodyId, definitionCircleId, definitionRefs, describeDefinition, describePlane, describePolyhedron, faceRefsForDisplay, figureFollowsTemplate, lineEndsForDisplay, onLineEquationParts, planeShare, resolveScene } from '../model/scene';
-import { sceneCylinderSectionLevel } from '../model/roundSectionPremises';
+import { definitionBodyId, definitionCircleId, definitionRefs, planeShare } from '../model/definitions';
+import { resolveScene } from '../model/resolveScene';
+import { faceRefsForDisplay, lineEndsForDisplay } from '../model/sceneNames';
+import { canonicalEdgeKey } from '../model/sceneObjects';
+import { figureFollowsTemplate } from '../model/sceneTemplate';
+import { describeDefinition, describePlane, describePolyhedron, onLineEquationParts } from '../model/sceneWording';
+import { sceneCylinderSectionLevel, sceneSectionLevel } from '../model/roundSectionPremises';
 import { activeParams, choiceLabel, getTemplate, lowerFirstWord, statedGiven, statedParams, statedPrefix } from '../model/templates';
 import { presentTemplate } from '../model/templatePresentation';
 import { templateNativeSlots } from '../model/templateNativeSlots';
@@ -29,8 +34,8 @@ import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotFilled, isPolyhedronI
  * board's state satisfies it, and so does a task that was never loaded onto the board (a
  * class variant); without the solution's progress no object wears an accent.
  */
-export type StatementSource = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'slots' | 'statement'>
-  & Partial<Pick<AppState, 'solved' | 'revealed' | 'walkthrough'>>;
+export type StatementSource = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 'slots' | 'statement'> &
+  Partial<Pick<AppState, 'solved' | 'revealed' | 'walkthrough'>>;
 
 export interface ResolvedStatementReference {
   text: string;
@@ -156,12 +161,15 @@ function sameFace(a: readonly string[], b: readonly string[]): boolean {
 const definitionGeometry = new WeakMap<Scene, ReturnType<typeof resolveScene>>();
 function resolvedDefinitions(scene: Scene): ReturnType<typeof resolveScene> {
   let resolved = definitionGeometry.get(scene);
-  if (!resolved) { resolved = resolveScene(scene); definitionGeometry.set(scene, resolved); }
+  if (!resolved) {
+    resolved = resolveScene(scene);
+    definitionGeometry.set(scene, resolved);
+  }
   return resolved;
 }
 
 function coordinateTuple(state: StatementSource, def: Extract<ScenePoint['def'], { kind: 'coords' }>): string {
-  return [def.x, def.y, def.z].map(value => dimensionalPlain(value, 1, state.scale)).join('; ');
+  return [def.x, def.y, def.z].map((value) => dimensionalPlain(value, 1, state.scale)).join('; ');
 }
 
 /** Full defining relations only: an inspector's abbreviated surface label is not a premise. */
@@ -171,53 +179,93 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
   const def = point.def;
   if (!resolvedDefinitions(scene).byId.get(point.id)?.position) return null;
   if (def.kind === 'coords') return tr('в прямоугольной системе координат: ({{0}})', [coordinateTuple(state, def)]);
-  const edges = new Set(scene.segments.filter(segment => segment.kind === 'edge').map(segment => canonicalEdgeKey(segment.a, segment.b)));
+  const edges = new Set(
+    scene.segments.filter((segment) => segment.kind === 'edge').map((segment) => canonicalEdgeKey(segment.a, segment.b)),
+  );
   const description = describeDefinition(scene, edges, def, point.id);
-  const name = (id: string): string => displayName(scene.points.find(candidate => candidate.id === id)!.name);
-  if (def.kind === 'face-center' || def.kind === 'on-face' || def.kind === 'face-incenter'
-    || def.kind === 'face-circumcenter' || def.kind === 'face-common-circle-center') {
+  const name = (id: string): string => displayName(scene.points.find((candidate) => candidate.id === id)!.name);
+  if (
+    def.kind === 'face-center' ||
+    def.kind === 'on-face' ||
+    def.kind === 'face-incenter' ||
+    def.kind === 'face-circumcenter' ||
+    def.kind === 'face-common-circle-center'
+  ) {
     let faces = validFaces ?? definitionFaces.get(scene);
-    if (!faces) { faces = computeFigure(scene, resolvedDefinitions(scene)).faces.map(face => face.ids); definitionFaces.set(scene, faces); }
-    if (!faces.some(face => sameFace(face, def.refs))) return null;
+    if (!faces) {
+      faces = computeFigure(scene, resolvedDefinitions(scene)).faces.map((face) => face.ids);
+      definitionFaces.set(scene, faces);
+    }
+    if (!faces.some((face) => sameFace(face, def.refs))) return null;
   }
   if (def.kind === 'on-line') {
     const { from, subject, vector } = onLineEquationParts(scene, def, point.id);
-    return tr('на прямой {{0}}, вектор {{1}}{{2}} = {{3}}·вектор {{4}}', [lineEndsForDisplay(scene, def.a, def.b).map(name).join(''), from, subject, valueInContextPlain(def.t, 'factor'), vector]);
+    return tr('на прямой {{0}}, вектор {{1}}{{2}} = {{3}}·вектор {{4}}', [
+      lineEndsForDisplay(scene, def.a, def.b).map(name).join(''),
+      from,
+      subject,
+      valueInContextPlain(def.t, 'factor'),
+      vector,
+    ]);
   }
   if (def.kind === 'on-face') {
-    const [a, b] = def.refs, d = def.refs.at(-1)!;
-    return tr('на грани {{0}}, вектор {{1}}{{2}} = {{3}}·вектор {{1}}{{4}} + {{5}}·вектор {{1}}{{6}}', [def.refs.map(name).join(''), name(a), name(point.id), valueInContextPlain(def.u, 'factor'), name(b), valueInContextPlain(def.v, 'factor'), name(d)]);
+    const [a, b] = def.refs,
+      d = def.refs.at(-1)!;
+    return tr('на грани {{0}}, вектор {{1}}{{2}} = {{3}}·вектор {{1}}{{4}} + {{5}}·вектор {{1}}{{6}}', [
+      def.refs.map(name).join(''),
+      name(a),
+      name(point.id),
+      valueInContextPlain(def.u, 'factor'),
+      name(b),
+      valueInContextPlain(def.v, 'factor'),
+      name(d),
+    ]);
   }
   if (def.kind === 'face-center') {
-    const corners = def.refs.map(id => resolvedDefinitions(scene).byId.get(id)!.position!);
+    const corners = def.refs.map((id) => resolvedDefinitions(scene).byId.get(id)!.position!);
     const recognized = recognizeFaceCenter(corners);
     if (!recognized.supported || recognized.definition !== def.definition) return null;
     const face = def.refs.map(name).join('');
-    return def.definition === 'triangle-medians' ? tr('точка пересечения медиан треугольника {{0}}', [face])
-      : def.definition === 'parallelogram-diagonals' ? tr('точка пересечения диагоналей параллелограмма {{0}}', [face])
+    return def.definition === 'triangle-medians'
+      ? tr('точка пересечения медиан треугольника {{0}}', [face])
+      : def.definition === 'parallelogram-diagonals'
+        ? tr('точка пересечения диагоналей параллелограмма {{0}}', [face])
         : tr('центр правильного многоугольника {{0}}', [face]);
   }
   if (def.kind === 'sphere-angle') {
     const latitude = tryParseExact(def.latitude);
     if (!latitude.ok || (!radEq(latitude.value, radFromInt(90)) && !radEq(latitude.value, radFromInt(-90)))) return null;
-    return tr('{{0}}, полюс в {{1}} направлении оси Oz', [description, radEq(latitude.value, radFromInt(90)) ? tr('положительном') : tr('отрицательном')]);
+    return tr('{{0}}, полюс в {{1}} направлении оси Oz', [
+      description,
+      radEq(latitude.value, radFromInt(90)) ? tr('положительном') : tr('отрицательном'),
+    ]);
   }
-  if (def.kind === 'on-circle' || def.kind === 'cross-circle'
-    || def.kind === 'rim-angle' || def.kind === 'side-angle'
-    || (def.kind === 'cross-plane' && planeShare(def.shift)?.n !== 0n)) return null;
+  if (
+    def.kind === 'on-circle' ||
+    def.kind === 'cross-circle' ||
+    def.kind === 'rim-angle' ||
+    def.kind === 'side-angle' ||
+    (def.kind === 'cross-plane' && planeShare(def.shift)?.n !== 0n)
+  )
+    return null;
   if (def.kind === 'on-body') {
     // A common level on distinct cylinder generators fully determines this section;
     // arbitrary surface charts do not have a complete school-language statement yet.
     const held = state.slots.plane;
-    const plane = isPlaneSlotValue(held) ? null : held ?? [];
-    const level = state.taskKind === 'section' && taskTarget(state.taskKind, state.slots) === def.bodyId && plane
-      ? sceneCylinderSectionLevel(scene, def.bodyId, plane) : null;
+    const plane = isPlaneSlotValue(held) ? null : (held ?? []);
+    const level =
+      state.taskKind === 'section' && taskTarget(state.taskKind, state.slots) === def.bodyId && plane
+        ? sceneCylinderSectionLevel(scene, def.bodyId, plane)
+        : null;
     if (level === null || def.surface !== 'side' || !plane?.includes(point.id)) return null;
-    const body = scene.bodies.find(candidate => candidate.id === def.bodyId)!;
+    const body = scene.bodies.find((candidate) => candidate.id === def.bodyId)!;
     const bodyText = bodyGenitiveName(scene, body);
     const relation = tr('на образующей {{0}}, доля высоты от нижнего основания равна {{1}}', [bodyText, radToPlain(level)]);
     return plane[0] === point.id
-      ? tr('{{0}}; образующие точек {{1}} попарно различны', [relation, plane.map(id => displayName(scene.points.find(candidate => candidate.id === id)!.name)).join(', ')])
+      ? tr('{{0}}; образующие точек {{1}} попарно различны', [
+          relation,
+          plane.map((id) => displayName(scene.points.find((candidate) => candidate.id === id)!.name)).join(', '),
+        ])
       : relation;
   }
   if (def.kind === 'polyhedron-center') {
@@ -243,21 +291,32 @@ export function resolveStatementReference(
       const template = getTemplate(state.scene.template?.id ?? '');
       const verified = template !== undefined && figureFollowsTemplate(state.scene);
       const native = template && verified ? templateNativeSlots(template, state.scene) : null;
-      const vertices = native ? native.points.flatMap(point => point?.role === 'vertex' ? [point] : [])
-        : state.scene.points.filter(point => point.role === 'vertex');
-      const designation = vertices.map(point => displayName(point.name)).join('');
+      const vertices = native
+        ? native.points.flatMap((point) => (point?.role === 'vertex' ? [point] : []))
+        : state.scene.points.filter((point) => point.role === 'vertex');
+      const designation = vertices.map((point) => displayName(point.name)).join('');
       // Only a figure authored without a template has coordinate givens. A changed
       // template must not turn its calculated vertices into newly asserted data.
-      const explicit = !state.scene.template && vertices.every(point => point.def.kind === 'coords');
+      const explicit = !state.scene.template && vertices.every((point) => point.def.kind === 'coords');
       const valid = vertices.length > 0 && (!reference.definition || verified || explicit);
-      const text = !valid ? tr("фигура не задана")
-        : !reference.definition ? designation
-          : verified ? `${lowerFirstWord(tr(template.title))} ${designation}`
-            : tr('многогранник {{0}} с вершинами в прямоугольной системе координат: {{1}}', [designation,
-              vertices.map(point => `${displayName(point.name)}(${coordinateTuple(state, point.def as Extract<ScenePoint['def'], { kind: 'coords' }> )})`).join(', ')]);
+      const text = !valid
+        ? tr('фигура не задана')
+        : !reference.definition
+          ? designation
+          : verified
+            ? `${lowerFirstWord(tr(template.title))} ${designation}`
+            : tr('многогранник {{0}} с вершинами в прямоугольной системе координат: {{1}}', [
+                designation,
+                vertices
+                  .map(
+                    (point) =>
+                      `${displayName(point.name)}(${coordinateTuple(state, point.def as Extract<ScenePoint['def'], { kind: 'coords' }>)})`,
+                  )
+                  .join(', '),
+              ]);
       return {
         text,
-        label: tr("Обозначение фигуры"),
+        label: tr('Обозначение фигуры'),
         valid,
         broken: !valid,
         pointIds: vertices.map((point) => point.id),
@@ -268,8 +327,8 @@ export function resolveStatementReference(
       const body = state.scene.bodies.find((item) => item.id === reference.bodyId);
       if (!body) {
         return {
-          text: tr("удалённое тело"),
-          label: tr("Тело больше не существует"),
+          text: tr('удалённое тело'),
+          label: tr('Тело больше не существует'),
           valid: false,
           broken: true,
           pointIds: [],
@@ -277,11 +336,7 @@ export function resolveStatementReference(
         };
       }
       const text = statementBodyText(state.scene, body, state.scale);
-      const anchors = body.kind === 'sphere'
-        ? [body.center]
-        : body.kind === 'cylinder'
-          ? [body.base, body.top]
-          : [body.base, body.apex];
+      const anchors = body.kind === 'sphere' ? [body.center] : body.kind === 'cylinder' ? [body.base, body.top] : [body.base, body.apex];
       return {
         text,
         label: text.charAt(0).toUpperCase() + text.slice(1),
@@ -295,8 +350,8 @@ export function resolveStatementReference(
       const polyhedron = state.scene.polyhedra.find((item) => item.id === reference.polyhedronId);
       if (!polyhedron) {
         return {
-          text: tr("удалённый многогранник"),
-          label: tr("Многогранник больше не существует"),
+          text: tr('удалённый многогранник'),
+          label: tr('Многогранник больше не существует'),
           valid: false,
           broken: true,
           pointIds: [],
@@ -318,12 +373,18 @@ export function resolveStatementReference(
       const definition = point && reference.definition ? pointDefinitionText(state, point, validFaces) : undefined;
       const valid = point !== undefined && definition !== null;
       return {
-        text: !point ? tr("удалённая точка") : definition === null
-          ? tr('определение точки {{0}} недоступно', [displayName(point.name)])
-          : definition === undefined ? displayName(point.name) : `${displayName(point.name)} — ${definition}`,
-        label: !point ? tr("Точка больше не существует") : definition === null
-          ? tr('Автоматическое условие не может точно описать эту точку. Замените ссылку полным математическим определением в условии.')
-          : tr("Точка {{0}}", [displayName(point.name)]),
+        text: !point
+          ? tr('удалённая точка')
+          : definition === null
+            ? tr('определение точки {{0}} недоступно', [displayName(point.name)])
+            : definition === undefined
+              ? displayName(point.name)
+              : `${displayName(point.name)} — ${definition}`,
+        label: !point
+          ? tr('Точка больше не существует')
+          : definition === null
+            ? tr('Автоматическое условие не может точно описать эту точку. Замените ссылку полным математическим определением в условии.')
+            : tr('Точка {{0}}', [displayName(point.name)]),
         valid,
         broken: !valid,
         pointIds: point ? [point.id] : [],
@@ -337,8 +398,8 @@ export function resolveStatementReference(
       // the status strip under the drawing has always used for a selected edge.
       const ends = valid ? lineEndsForDisplay(state.scene, reference.a, reference.b) : [reference.a, reference.b];
       return {
-        text: valid ? displayNames(ends).join('') : tr("линия удалена"),
-        label: valid ? tr("Прямая через {{0}}", [displayNames(ends).join(tr(" и "))]) : tr("Концы линии больше не существуют"),
+        text: valid ? displayNames(ends).join('') : tr('линия удалена'),
+        label: valid ? tr('Прямая через {{0}}', [displayNames(ends).join(tr(' и '))]) : tr('Концы линии больше не существуют'),
         valid,
         broken: !valid,
         pointIds: valid ? ends : found.map((point) => point.id),
@@ -356,8 +417,8 @@ export function resolveStatementReference(
       const goesRound = validFaces?.some((face) => sameFace(reference.refs, face)) === true;
       const shownRefs = goesRound ? reference.refs : faceRefsForDisplay(state.scene, reference.refs);
       return {
-        text: valid ? displayNames(shownRefs).join('') : tr("грань недоступна"),
-        label: valid ? tr("Грань {{0}}", [displayNames(shownRefs).join('')]) : tr("Эта грань больше не является гранью фигуры"),
+        text: valid ? displayNames(shownRefs).join('') : tr('грань недоступна'),
+        label: valid ? tr('Грань {{0}}', [displayNames(shownRefs).join('')]) : tr('Эта грань больше не является гранью фигуры'),
         valid,
         broken: !valid,
         pointIds: found.map((point) => point.id),
@@ -377,25 +438,40 @@ export function resolveStatementReference(
       // it; the teacher repairs it by restoring the template or by rewording (D-061).
       const moved = definition !== undefined && value !== undefined && !figureFollowsTemplate(state.scene);
       const valid = definition !== undefined && value !== undefined && !moved;
-      // A given is stated in the same magnitude as the answer (docs/architecture.md,
+      // A given is stated in the same magnitude as the answer (docs/architecture/model.md,
       // «Dimensions and the magnitude of length»): only a length carries the label, never
       // a choice such as the n-gon's side count or the coordinate origin. A choice shows
       // its option label, never the stored code.
       // Generated givens keep their label and value in one live reference. Ordinary
       // value references still fit teacher wording such as "the length is <value>".
-      const text = moved ? tr("размер изменён вручную")
-        : inactive ? inactive.kind === 'expr' ? tr('размер не задан') : tr('данные не заданы')
-        : !valid ? tr("параметр недоступен")
-        : definition.kind === 'expr' ? `${reference.clause ? statedPrefix(definition) : ''}${dimensionalPlain(value, 1, state.scale)}`
-        : reference.clause && definition.kind === 'choice' ? statedGiven(definition, value)
-        : choiceLabel(definition, value);
+      const text = moved
+        ? tr('размер изменён вручную')
+        : inactive
+          ? inactive.kind === 'expr'
+            ? tr('размер не задан')
+            : tr('данные не заданы')
+          : !valid
+            ? tr('параметр недоступен')
+            : definition.kind === 'expr'
+              ? `${reference.clause ? statedPrefix(definition) : ''}${dimensionalPlain(value, 1, state.scale)}`
+              : reference.clause && definition.kind === 'choice'
+                ? statedGiven(definition, value)
+                : choiceLabel(definition, value);
       return {
         text,
-        label: moved ? tr("Вершины фигуры сдвинуты: размер «{{0}}» заготовка больше не задаёт. Верните заготовку или перепишите условие.", [definition?.label ?? ''])
-          : inactive ? inactive.kind === 'expr'
-            ? tr('Этот размер больше не задан выбранными данными фигуры. Замените ссылку в условии или выберите прежний способ задания.')
-            : tr('Эти данные больше не заданы выбранным способом задания фигуры. Замените ссылку в условии или выберите прежний способ задания.')
-          : valid ? `${definition.label}: ${text}` : tr("Параметр больше не существует"),
+        label: moved
+          ? tr('Вершины фигуры сдвинуты: размер «{{0}}» заготовка больше не задаёт. Верните заготовку или перепишите условие.', [
+              definition?.label ?? '',
+            ])
+          : inactive
+            ? inactive.kind === 'expr'
+              ? tr('Этот размер больше не задан выбранными данными фигуры. Замените ссылку в условии или выберите прежний способ задания.')
+              : tr(
+                  'Эти данные больше не заданы выбранным способом задания фигуры. Замените ссылку в условии или выберите прежний способ задания.',
+                )
+            : valid
+              ? `${definition.label}: ${text}`
+              : tr('Параметр больше не существует'),
         valid,
         broken: !valid,
         pointIds: valid ? state.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id) : [],
@@ -410,19 +486,34 @@ export function resolveStatementReference(
         const target = ids[0] ?? (targetTakes(field.target, 'figure') ? 'figure' : null);
         if (target === 'figure') {
           const resolved = resolveStatementReference(state, { kind: 'figure' }, validFaces);
-          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind, accent: resolved.valid ? accent : undefined };
+          return {
+            ...resolved,
+            label: `${field.label}: ${resolved.text}`,
+            type: reference.kind,
+            accent: resolved.valid ? accent : undefined,
+          };
         }
         if (target && isPolyhedronId(target)) {
           const resolved = resolveStatementReference(state, { kind: 'polyhedron', polyhedronId: target }, validFaces);
-          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind, accent: resolved.valid ? accent : undefined };
+          return {
+            ...resolved,
+            label: `${field.label}: ${resolved.text}`,
+            type: reference.kind,
+            accent: resolved.valid ? accent : undefined,
+          };
         }
         if (target) {
           const resolved = resolveStatementReference(state, { kind: 'body', bodyId: target }, validFaces);
-          return { ...resolved, label: `${field.label}: ${resolved.text}`, type: reference.kind, accent: resolved.valid ? accent : undefined };
+          return {
+            ...resolved,
+            label: `${field.label}: ${resolved.text}`,
+            type: reference.kind,
+            accent: resolved.valid ? accent : undefined,
+          };
         }
         return {
-          text: tr("тело не выбрано"),
-          label: tr("{{0}}: не заполнено", [field.label]),
+          text: tr('тело не выбрано'),
+          label: tr('{{0}}: не заполнено', [field.label]),
           valid: false,
           broken: false,
           pointIds: [],
@@ -433,7 +524,7 @@ export function resolveStatementReference(
        * A task field shows what it holds, in the order it holds it.
        *
        * The order is settled where the object enters the field — a line arriving as a
-       * line is stored in the figure's own order (`pick-segment`, `store.ts`) — and it is
+       * line is stored in the figure's own order (`pick-segment` in `app/store/tools.ts`) — and it is
        * not settled a second time here: the chips of «Данные задачи», the label the solver
        * draws on the direction vector and the question over the solution all read the same
        * field, and a name invented at display time would disagree with every one of them.
@@ -448,7 +539,7 @@ export function resolveStatementReference(
         const valid = field.planeDefinitions === true && slotFilled(field, held) && found.length === ids.length;
         return {
           text,
-          label: `${field.label}: ${valid ? text : tr("не заполнено")}`,
+          label: `${field.label}: ${valid ? text : tr('не заполнено')}`,
           valid,
           broken: found.length !== ids.length,
           accent: valid ? accent : undefined,
@@ -459,8 +550,10 @@ export function resolveStatementReference(
       const valid = field !== undefined && ids.length === field.count && found.length === ids.length;
       const broken = field === undefined || found.length !== ids.length;
       return {
-        text: found.length > 0 ? found.map((point) => displayName(point.name)).join('') : tr("объект не выбран"),
-        label: field ? `${field.label}: ${valid ? found.map((point) => displayName(point.name)).join('') : tr("не заполнено")}` : tr("Поле задачи больше не существует"),
+        text: found.length > 0 ? found.map((point) => displayName(point.name)).join('') : tr('объект не выбран'),
+        label: field
+          ? `${field.label}: ${valid ? found.map((point) => displayName(point.name)).join('') : tr('не заполнено')}`
+          : tr('Поле задачи больше не существует'),
         valid,
         broken,
         accent: valid ? accent : undefined,
@@ -474,26 +567,126 @@ export function resolveStatementReference(
 type TemplateChunk = string | StatementReference;
 
 const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
-  'angle-lines': [tr(" найдите угол между прямыми "), { kind: 'taskField', key: 'l1' }, tr(" и "), { kind: 'taskField', key: 'l2' }, '.'],
-  'angle-line-plane': [tr(" найдите угол между прямой "), { kind: 'taskField', key: 'line' }, tr(" и плоскостью "), { kind: 'taskField', key: 'plane' }, '.'],
-  'angle-planes': [tr(" найдите угол между плоскостями "), { kind: 'taskField', key: 'plane1' }, tr(" и "), { kind: 'taskField', key: 'plane2' }, '.'],
-  'dihedral-edge': [tr(" найдите двугранный угол при ребре "), { kind: 'taskField', key: 'edge' }, '; ', { kind: 'taskField', key: 'p1' }, tr(" задаёт первую грань, "), { kind: 'taskField', key: 'p2' }, tr(" — вторую.")],
-  'distance-point-plane': [tr(" найдите расстояние от точки "), { kind: 'taskField', key: 'point' }, tr(" до плоскости "), { kind: 'taskField', key: 'plane' }, '.'],
-  'distance-point-line': [tr(" найдите расстояние от точки "), { kind: 'taskField', key: 'point' }, tr(" до прямой "), { kind: 'taskField', key: 'line' }, '.'],
-  'distance-skew-lines': [tr(" найдите расстояние между прямыми "), { kind: 'taskField', key: 'l1' }, tr(" и "), { kind: 'taskField', key: 'l2' }, '.'],
-  'segment-length': [tr(" найдите длину отрезка "), { kind: 'taskField', key: 'segment' }, '.'],
-  'segment-ratio': [tr(" найдите отношение длин отрезков "), { kind: 'taskField', key: 's1' }, tr(" и "), { kind: 'taskField', key: 's2' }, '.'],
-  'lines-position': [tr(" определите взаимное расположение прямых "), { kind: 'taskField', key: 'l1' }, tr(" и "), { kind: 'taskField', key: 'l2' }, '.'],
-  'prove-lines-parallel': [tr(" докажите, что прямые "), { kind: 'taskField', key: 'l1' }, tr(" и "), { kind: 'taskField', key: 'l2' }, tr(" параллельны.")],
-  'prove-line-plane-parallel': [tr(" докажите, что прямая "), { kind: 'taskField', key: 'line' }, tr(" параллельна плоскости "), { kind: 'taskField', key: 'plane' }, '.'],
-  'prove-planes-parallel': [tr(" докажите, что плоскости "), { kind: 'taskField', key: 'plane1' }, tr(" и "), { kind: 'taskField', key: 'plane2' }, tr(" параллельны.")],
-  'prove-lines-skew': [tr(" докажите, что прямые "), { kind: 'taskField', key: 'l1' }, tr(" и "), { kind: 'taskField', key: 'l2' }, tr(" скрещиваются.")],
-  'prove-segments-concurrent': [tr(" докажите, что отрезки "), { kind: 'taskField', key: 's1' }, ', ', { kind: 'taskField', key: 's2' }, tr(" и "), { kind: 'taskField', key: 's3' }, tr(" пересекаются в одной точке.")],
-  'segment-plane-ratio': [tr(" найдите, в каком отношении плоскость "), { kind: 'taskField', key: 'plane' }, tr(" делит отрезок "), { kind: 'taskField', key: 'from' }, { kind: 'taskField', key: 'to' }, tr(", считая от точки "), { kind: 'taskField', key: 'from' }, '.'],
-  'segment-plane-length': [tr(" найдите длину отрезка от точки "), { kind: 'taskField', key: 'from' }, tr(" до точки пересечения прямой "), { kind: 'taskField', key: 'from' }, { kind: 'taskField', key: 'to' }, tr(" с плоскостью "), { kind: 'taskField', key: 'plane' }, '.'],
-  'plane-equation': [tr(" составьте уравнение плоскости "), { kind: 'taskField', key: 'plane' }, '.'],
-  'triangle-area': [tr(" найдите площадь треугольника "), { kind: 'taskField', key: 'tri' }, '.'],
-  'tetrahedron-volume': [tr(" найдите объём тетраэдра "), { kind: 'taskField', key: 'tetra' }, '.'],
+  'angle-lines': [tr(' найдите угол между прямыми '), { kind: 'taskField', key: 'l1' }, tr(' и '), { kind: 'taskField', key: 'l2' }, '.'],
+  'angle-line-plane': [
+    tr(' найдите угол между прямой '),
+    { kind: 'taskField', key: 'line' },
+    tr(' и плоскостью '),
+    { kind: 'taskField', key: 'plane' },
+    '.',
+  ],
+  'angle-planes': [
+    tr(' найдите угол между плоскостями '),
+    { kind: 'taskField', key: 'plane1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'plane2' },
+    '.',
+  ],
+  'dihedral-edge': [
+    tr(' найдите двугранный угол при ребре '),
+    { kind: 'taskField', key: 'edge' },
+    '; ',
+    { kind: 'taskField', key: 'p1' },
+    tr(' задаёт первую грань, '),
+    { kind: 'taskField', key: 'p2' },
+    tr(' — вторую.'),
+  ],
+  'distance-point-plane': [
+    tr(' найдите расстояние от точки '),
+    { kind: 'taskField', key: 'point' },
+    tr(' до плоскости '),
+    { kind: 'taskField', key: 'plane' },
+    '.',
+  ],
+  'distance-point-line': [
+    tr(' найдите расстояние от точки '),
+    { kind: 'taskField', key: 'point' },
+    tr(' до прямой '),
+    { kind: 'taskField', key: 'line' },
+    '.',
+  ],
+  'distance-skew-lines': [
+    tr(' найдите расстояние между прямыми '),
+    { kind: 'taskField', key: 'l1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'l2' },
+    '.',
+  ],
+  'segment-length': [tr(' найдите длину отрезка '), { kind: 'taskField', key: 'segment' }, '.'],
+  'segment-ratio': [
+    tr(' найдите отношение длин отрезков '),
+    { kind: 'taskField', key: 's1' },
+    tr(' и '),
+    { kind: 'taskField', key: 's2' },
+    '.',
+  ],
+  'lines-position': [
+    tr(' определите взаимное расположение прямых '),
+    { kind: 'taskField', key: 'l1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'l2' },
+    '.',
+  ],
+  'prove-lines-parallel': [
+    tr(' докажите, что прямые '),
+    { kind: 'taskField', key: 'l1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'l2' },
+    tr(' параллельны.'),
+  ],
+  'prove-line-plane-parallel': [
+    tr(' докажите, что прямая '),
+    { kind: 'taskField', key: 'line' },
+    tr(' параллельна плоскости '),
+    { kind: 'taskField', key: 'plane' },
+    '.',
+  ],
+  'prove-planes-parallel': [
+    tr(' докажите, что плоскости '),
+    { kind: 'taskField', key: 'plane1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'plane2' },
+    tr(' параллельны.'),
+  ],
+  'prove-lines-skew': [
+    tr(' докажите, что прямые '),
+    { kind: 'taskField', key: 'l1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'l2' },
+    tr(' скрещиваются.'),
+  ],
+  'prove-segments-concurrent': [
+    tr(' докажите, что отрезки '),
+    { kind: 'taskField', key: 's1' },
+    ', ',
+    { kind: 'taskField', key: 's2' },
+    tr(' и '),
+    { kind: 'taskField', key: 's3' },
+    tr(' пересекаются в одной точке.'),
+  ],
+  'segment-plane-ratio': [
+    tr(' найдите, в каком отношении плоскость '),
+    { kind: 'taskField', key: 'plane' },
+    tr(' делит отрезок '),
+    { kind: 'taskField', key: 'from' },
+    { kind: 'taskField', key: 'to' },
+    tr(', считая от точки '),
+    { kind: 'taskField', key: 'from' },
+    '.',
+  ],
+  'segment-plane-length': [
+    tr(' найдите длину отрезка от точки '),
+    { kind: 'taskField', key: 'from' },
+    tr(' до точки пересечения прямой '),
+    { kind: 'taskField', key: 'from' },
+    { kind: 'taskField', key: 'to' },
+    tr(' с плоскостью '),
+    { kind: 'taskField', key: 'plane' },
+    '.',
+  ],
+  'plane-equation': [tr(' составьте уравнение плоскости '), { kind: 'taskField', key: 'plane' }, '.'],
+  'triangle-area': [tr(' найдите площадь треугольника '), { kind: 'taskField', key: 'tri' }, '.'],
+  'tetrahedron-volume': [tr(' найдите объём тетраэдра '), { kind: 'taskField', key: 'tetra' }, '.'],
   /*
    * These two are the wording of last resort, for a scene with nothing to name at all
    * («Пустая сцена»). Everywhere else `measuredSolidNodes` builds the sentence, because
@@ -501,28 +694,48 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
    * многогранника» after the teacher switched the field to a cone standing in the same
    * scene, and that is not a stale hint but a false statement.
    */
-  'solid-volume': [tr(" найдите объём тела.")],
-  'solid-surface-area': [tr(" найдите площадь полной поверхности тела.")],
-  'polyhedron-kind': [tr(" определите вид многогранника "), { kind: 'taskField', key: 'body' }, '.'],
-  section: [tr(" постройте сечение плоскостью "), { kind: 'taskField', key: 'plane' }, tr(" и найдите его площадь.")],
-  'section-kind': [tr(" постройте сечение плоскостью "), { kind: 'taskField', key: 'plane' }, tr(" и определите его вид.")],
-  'construct-section': [tr(" постройте сечение плоскостью "), { kind: 'taskField', key: 'plane' }, '.'],
-  'construct-parallel-sections': [tr(" постройте две параллельные плоскости, проходящие через прямые "), { kind: 'taskField', key: 'l1' }, tr(" и "), { kind: 'taskField', key: 'l2' }, tr(", и сечения ими фигуры.")],
-  'construct-parallel-line': [tr(" постройте прямую, проходящую через точку "), { kind: 'taskField', key: 'point' }, tr(" параллельно прямой "), { kind: 'taskField', key: 'line' }, '.'],
-  'construct-projection': [tr(" постройте проекцию точки "), { kind: 'taskField', key: 'point' }, tr(" на плоскость "), { kind: 'taskField', key: 'plane' }, tr(" вдоль прямой "), { kind: 'taskField', key: 'direction' }, '.'],
+  'solid-volume': [tr(' найдите объём тела.')],
+  'solid-surface-area': [tr(' найдите площадь полной поверхности тела.')],
+  'polyhedron-kind': [tr(' определите вид многогранника '), { kind: 'taskField', key: 'body' }, '.'],
+  section: [tr(' постройте сечение плоскостью '), { kind: 'taskField', key: 'plane' }, tr(' и найдите его площадь.')],
+  'section-kind': [tr(' постройте сечение плоскостью '), { kind: 'taskField', key: 'plane' }, tr(' и определите его вид.')],
+  'construct-section': [tr(' постройте сечение плоскостью '), { kind: 'taskField', key: 'plane' }, '.'],
+  'construct-parallel-sections': [
+    tr(' постройте две параллельные плоскости, проходящие через прямые '),
+    { kind: 'taskField', key: 'l1' },
+    tr(' и '),
+    { kind: 'taskField', key: 'l2' },
+    tr(', и сечения ими фигуры.'),
+  ],
+  'construct-parallel-line': [
+    tr(' постройте прямую, проходящую через точку '),
+    { kind: 'taskField', key: 'point' },
+    tr(' параллельно прямой '),
+    { kind: 'taskField', key: 'line' },
+    '.',
+  ],
+  'construct-projection': [
+    tr(' постройте проекцию точки '),
+    { kind: 'taskField', key: 'point' },
+    tr(' на плоскость '),
+    { kind: 'taskField', key: 'plane' },
+    tr(' вдоль прямой '),
+    { kind: 'taskField', key: 'direction' },
+    '.',
+  ],
 };
 
 function nodesFromChunks(chunks: readonly TemplateChunk[]): StatementNode[] {
-  return chunks.map((chunk) =>
-    typeof chunk === 'string' ? statementTextNode(chunk) : statementReferenceNode(chunk),
-  );
+  return chunks.map((chunk) => (typeof chunk === 'string' ? statementTextNode(chunk) : statementReferenceNode(chunk)));
 }
 
 /** The template's own sizes, as the sentence lists them: «длина ребра = 4, высота = 5». */
 function templateParameterChunks(state: AppState): TemplateChunk[] {
   const template = getTemplate(state.scene.template?.id ?? '');
   const parameters = template
-    ? statedParams(template, state.scene.template?.params ?? {}).filter((parameter) => state.scene.template?.params[parameter.key] !== undefined)
+    ? statedParams(template, state.scene.template?.params ?? {}).filter(
+        (parameter) => state.scene.template?.params[parameter.key] !== undefined,
+      )
     : [];
   return parameters.flatMap((parameter, index): TemplateChunk[] => [
     { kind: 'parameter', key: parameter.key, clause: true },
@@ -532,9 +745,9 @@ function templateParameterChunks(state: AppState): TemplateChunk[] {
 
 /** A round template remains the source figure when imported extra bodies precede it. */
 function statementSceneBody(scene: Scene): SceneBody | null {
-  if (scene.points.some(point => point.role === 'vertex')) return null;
+  if (scene.points.some((point) => point.role === 'vertex')) return null;
   const template = scene.template ? getTemplate(scene.template.id) : undefined;
-  const native = template ? templateNativeSlots(template, scene)?.bodies.find(body => body !== null) : undefined;
+  const native = template ? templateNativeSlots(template, scene)?.bodies.find((body) => body !== null) : undefined;
   return native ?? scene.bodies[0] ?? null;
 }
 
@@ -545,8 +758,7 @@ function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] 
   const slots = template ? templateNativeSlots(template, scene) : null;
   // Template-owned round centres/apices are constructed from the selected givens. Stating
   // their computed coordinates would disclose a derived height as an additional given.
-  const native = new Set(slots?.complete && figureFollowsTemplate(scene)
-    ? slots.points.flatMap(point => point ? [point.id] : []) : []);
+  const native = new Set(slots?.complete && figureFollowsTemplate(scene) ? slots.points.flatMap((point) => (point ? [point.id] : [])) : []);
   const visited = new Set<string>();
   const references: StatementReference[] = [];
   const target = taskTarget(kind, state.slots);
@@ -554,27 +766,31 @@ function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] 
   const visit = (id: string): void => {
     if (visited.has(id)) return;
     visited.add(id);
-    const point = scene.points.find(candidate => candidate.id === id);
+    const point = scene.points.find((candidate) => candidate.id === id);
     if (point) {
       definitionRefs(point.def).forEach(visit);
-      const body = definitionBodyId(point.def), circle = definitionCircleId(point.def);
+      const body = definitionBodyId(point.def),
+        circle = definitionCircleId(point.def);
       if (body) visit(body);
       if (circle) visit(circle);
       if (point.role === 'aux' && !native.has(id)) references.push({ kind: 'point', pointId: id, definition: true });
       return;
     }
-    const body = scene.bodies.find(candidate => candidate.id === id);
+    const body = scene.bodies.find((candidate) => candidate.id === id);
     if (body) {
       bodyRefs(body).forEach(visit);
       if (id !== target && id !== shownBody) references.push({ kind: 'body', bodyId: id });
       return;
     }
-    const polyhedron = scene.polyhedra.find(candidate => candidate.id === id);
-    if (polyhedron) { polyhedron.refs.forEach(visit); return; }
-    scene.circles.find(circle => circle.id === id)?.refs.forEach(visit);
+    const polyhedron = scene.polyhedra.find((candidate) => candidate.id === id);
+    if (polyhedron) {
+      polyhedron.refs.forEach(visit);
+      return;
+    }
+    scene.circles.find((circle) => circle.id === id)?.refs.forEach(visit);
   };
   for (const slot of getTaskSpec(kind).slots) slotIds(state.slots[slot.key]).forEach(visit);
-  return references.flatMap(reference => [reference, '. ']);
+  return references.flatMap((reference) => [reference, '. ']);
 }
 
 function standaloneClause(kind: TaskKind): TemplateChunk[] {
@@ -596,22 +812,26 @@ function measuredSolidNodes(state: AppState, kind: BodyQuestionKind): StatementN
   // a separate live field: it can be a polyhedron built on the figure or a round body.
   const parameters = templateParameterChunks(state);
   const definitions = taskDefinitionChunks(state, kind);
-  const ask = kind === 'solid-volume'
-    ? tr("Найдите объём тела: ")
-    : kind === 'solid-surface-area'
-      ? tr("Найдите площадь полной поверхности тела: ")
-      : tr("Определите вид тела: ");
+  const ask =
+    kind === 'solid-volume'
+      ? tr('Найдите объём тела: ')
+      : kind === 'solid-surface-area'
+        ? tr('Найдите площадь полной поверхности тела: ')
+        : tr('Определите вид тела: ');
   return nodesFromChunks([
-    tr('Дана фигура: '), { kind: 'figure', definition: true },
-    ...(parameters.length > 0 ? [tr(' с параметрами '), ...parameters] : []), '. ',
-    ...definitions, ask,
+    tr('Дана фигура: '),
+    { kind: 'figure', definition: true },
+    ...(parameters.length > 0 ? [tr(' с параметрами '), ...parameters] : []),
+    '. ',
+    ...definitions,
+    ask,
     { kind: 'taskField', key: 'body' },
     '.',
   ]);
 }
 
 /** The starting wording is an editable statement, not a separate automatic mode. */
-export function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKind): StatementNode[] {
+function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKind): StatementNode[] {
   // A scene without a polyhedron starts with its own body: «фигура не задана» there would be
   // not a hint but an untruth — the figure is given, it just is not a polyhedron.
   const hasVertices = state.scene.points.some((point) => point.role === 'vertex');
@@ -620,21 +840,37 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
   // through «Пустая сцена» in the template picker — lands here routinely and has nothing to
   // open the sentence with either.
   // «Для фигуры {фигура не задана}» would not be a placeholder waiting to be filled in;
-  // it would be a permanent, self-contradicting claim (see `docs/architecture.md`,
-  // «Набросок»). The statement starts at the task's own clause instead.
+  // it would be a permanent, self-contradicting claim (see `docs/architecture/sketch.md`,
+  // “Sketch”). The statement starts at the task's own clause instead.
   const figureless = !hasVertices && !solid;
   const definitions = taskDefinitionChunks(state, kind);
   // The subject is the live target field itself. Repeating a separate body reference
   // would duplicate its dimensions and become misleading after selecting another body.
   if (solid && (kind === 'solid-volume' || kind === 'solid-surface-area')) {
-    if (definitions.length > 0) return nodesFromChunks([tr('Дан '), { kind: 'taskField', key: 'body' }, '. ', ...definitions,
-      kind === 'solid-volume' ? tr('Найдите его объём.') : tr('Найдите площадь его полной поверхности.')]);
-    return nodesFromChunks([tr("Дан "), { kind: 'taskField', key: 'body' },
-      kind === 'solid-volume' ? tr(", найдите его объём.") : tr(", найдите площадь его полной поверхности.")]);
+    if (definitions.length > 0)
+      return nodesFromChunks([
+        tr('Дан '),
+        { kind: 'taskField', key: 'body' },
+        '. ',
+        ...definitions,
+        kind === 'solid-volume' ? tr('Найдите его объём.') : tr('Найдите площадь его полной поверхности.'),
+      ]);
+    return nodesFromChunks([
+      tr('Дан '),
+      { kind: 'taskField', key: 'body' },
+      kind === 'solid-volume' ? tr(', найдите его объём.') : tr(', найдите площадь его полной поверхности.'),
+    ]);
   }
   if (solid && kind === 'section') {
-    return nodesFromChunks([tr("Дан "), { kind: 'taskField', key: 'target' },
-      '. ', ...definitions, tr("Постройте сечение плоскостью через точки "), { kind: 'taskField', key: 'plane' }, tr(" и найдите его площадь.")]);
+    return nodesFromChunks([
+      tr('Дан '),
+      { kind: 'taskField', key: 'target' },
+      '. ',
+      ...definitions,
+      tr('Постройте сечение плоскостью через точки '),
+      { kind: 'taskField', key: 'plane' },
+      tr(' и найдите его площадь.'),
+    ]);
   }
   // A scene with a polyhedron, with or without round bodies beside it: the field names
   // the object, so the sentence follows whichever one the teacher measures.
@@ -644,12 +880,12 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
   const chunks: TemplateChunk[] = figureless
     ? []
     : solid
-      ? [tr("Дан "), { kind: 'body', bodyId: solid.id }]
+      ? [tr('Дан '), { kind: 'body', bodyId: solid.id }]
       : [tr('Дана фигура: '), { kind: 'figure', definition: true }];
   // For a body the dimensions are already named in it — «шар с центром O и радиусом 5»; repeating them
   // as a separate list would write the radius twice and break the phrase into «, Радиус = 5 найдите».
   const parameters = solid || figureless ? [] : templateParameterChunks(state);
-  if (parameters.length > 0) chunks.push(tr(" с параметрами "), ...parameters);
+  if (parameters.length > 0) chunks.push(tr(' с параметрами '), ...parameters);
   if (!figureless) chunks.push('. ');
   chunks.push(...definitions, ...standaloneClause(kind));
   return nodesFromChunks(chunks);
@@ -662,53 +898,31 @@ export function createTaskStatementNodes(state: AppState, kind: TaskKind = state
  * the phrase around it may have been rewritten since. So the field is returned as a separate
  * sentence at the end — it is named again, and the teacher edits the wording as ordinary text.
  */
-export function statementWithTaskFieldMention(
-  nodes: readonly StatementNode[],
-  key: string,
-  label: string,
-): StatementNode[] {
-  return [
-    ...nodes,
-    statementTextNode(` ${label}: `),
-    statementReferenceNode({ kind: 'taskField', key }),
-    statementTextNode('.'),
-  ];
+export function statementWithTaskFieldMention(nodes: readonly StatementNode[], key: string, label: string): StatementNode[] {
+  return [...nodes, statementTextNode(` ${label}: `), statementReferenceNode({ kind: 'taskField', key }), statementTextNode('.')];
 }
 
 export function createSceneStatement(state: AppState, kind: TaskKind = state.taskKind): StatementState {
   return { mode: 'scene', nodes: createTaskStatementNodes(state, kind), edited: false, generator: { kind: 'scene' } };
 }
 
-export function statementParts(
-  state: StatementSource,
-  validFaces?: readonly (readonly string[])[],
-): StatementPart[] {
+export function statementParts(state: StatementSource, validFaces?: readonly (readonly string[])[]): StatementPart[] {
   if (state.statement.mode === 'plain') {
     return [{ id: 'plain-text', kind: 'text', text: state.statement.text }];
   }
   return state.statement.nodes.map((node) =>
-    node.kind === 'text'
-      ? node
-      : { ...node, ...resolveStatementReference(state, node.reference, validFaces) },
+    node.kind === 'text' ? node : { ...node, ...resolveStatementReference(state, node.reference, validFaces) },
   );
 }
 
 export function statementText(state: StatementSource): string {
-  return statementParts(state).map((part) => part.text).join('');
-}
-
-export function flattenStatement(state: AppState): StatementState {
-  return { mode: 'plain', text: statementText(state), edited: true };
-}
-
-export function statementHasReferences(statement: StatementState): boolean {
-  return statement.mode === 'scene' && statement.nodes.some((node) => node.kind === 'reference');
+  return statementParts(state)
+    .map((part) => part.text)
+    .join('');
 }
 
 export function statementReferences(statement: StatementState): StatementReference[] {
-  return statement.mode === 'scene'
-    ? statement.nodes.flatMap((node) => node.kind === 'reference' ? [node.reference] : [])
-    : [];
+  return statement.mode === 'scene' ? statement.nodes.flatMap((node) => (node.kind === 'reference' ? [node.reference] : [])) : [];
 }
 
 /**
@@ -724,8 +938,7 @@ function namesFigureItself(reference: StatementReference): boolean {
 
 /** Does a scene-mode statement name the figure itself or one of its own parameters? A plain-text statement is never analysed. */
 export function statementReferencesFigure(statement: StatementState): boolean {
-  return statement.mode === 'scene'
-    && statement.nodes.some((node) => node.kind === 'reference' && namesFigureItself(node.reference));
+  return statement.mode === 'scene' && statement.nodes.some((node) => node.kind === 'reference' && namesFigureItself(node.reference));
 }
 
 /**
@@ -753,8 +966,15 @@ export function statementWithoutFigureReference(statement: StatementState): Stat
 /** Generated wording has a bounded givens contract; authored text is never guessed from prose. */
 export function generatedStatementWarning(state: AppState): string | null {
   if (state.statement.mode !== 'scene' || state.statement.edited) return null;
-  if (state.statement.nodes.some(node => node.kind === 'reference' && node.reference.kind === 'point'
-    && node.reference.definition && resolveStatementReference(state, node.reference).broken)) {
+  if (
+    state.statement.nodes.some(
+      (node) =>
+        node.kind === 'reference' &&
+        node.reference.kind === 'point' &&
+        node.reference.definition &&
+        resolveStatementReference(state, node.reference).broken,
+    )
+  ) {
     return tr('Автоматическое условие не может точно описать эту точку. Замените ссылку полным математическим определением в условии.');
   }
   // Only a round body has declared givens to check. The polyhedron — the default of the
@@ -764,23 +984,30 @@ export function generatedStatementWarning(state: AppState): string | null {
   const body = state.scene.bodies.find((candidate) => candidate.id === target);
   if (!body) return null;
   let { missing } = roundBodyGivens(state.scene, body);
-  if (state.taskKind === 'section' && body.kind === 'cylinder' && missing.includes('axis')) {
+  if (state.taskKind === 'section' && body.kind !== 'sphere' && missing.includes('axis')) {
     // Equal generator fractions suffice independently of the actual axis height. Only three
     // points on generators say so; a plane given by parallelism is no such premise.
     const plane = state.slots.plane;
-    if (!isPlaneSlotValue(plane) && sceneCylinderSectionLevel(state.scene, body.id, plane ?? []) !== null) {
-      missing = missing.filter(kind => kind !== 'axis');
+    if (!isPlaneSlotValue(plane) && sceneSectionLevel(state.scene, body.id, plane ?? []) !== null) {
+      missing = missing.filter((kind) => kind !== 'axis');
     }
   }
   const at = (id: string) => displayName(state.scene.points.find((point) => point.id === id)?.name ?? '?');
   const descriptions = missing.map((kind) => {
-    if (kind === 'axis' && body.kind !== 'sphere') return body.kind === 'cylinder'
-      ? tr("положение центров оснований {{0}} и {{1}}", [at(body.base), at(body.top)])
-      : tr("положение вершины {{0}} относительно центра основания {{1}}", [at(body.apex), at(body.base)]);
-    return body.radius.kind === 'to-point' ? tr("длину радиуса {{0}}{{1}}", [at(body.radius.from), at(body.radius.to)])
+    if (kind === 'axis' && body.kind !== 'sphere')
+      return body.kind === 'cylinder'
+        ? tr('положение центров оснований {{0}} и {{1}}', [at(body.base), at(body.top)])
+        : tr('положение вершины {{0}} относительно центра основания {{1}}', [at(body.apex), at(body.base)]);
+    return body.radius.kind === 'to-point'
+      ? tr('длину радиуса {{0}}{{1}}', [at(body.radius.from), at(body.radius.to)])
       : body.radius.kind === 'face-incircle' || body.radius.kind === 'face-circumcircle'
-        ? tr("размеры грани {{0}}, определяющей радиус", [body.radius.refs.map(at).join('')]) : tr("радиус");
+        ? tr('размеры грани {{0}}, определяющей радиус', [body.radius.refs.map(at).join('')])
+        : tr('радиус');
   });
-  return descriptions.length === 0 ? null
-    : tr("Автоматическое условие не задаёт {{0}}. Допишите исходные размеры или определения нужных точек. Вычисляемое решение использует построенную фигуру.", [descriptions.join('; ')]);
+  return descriptions.length === 0
+    ? null
+    : tr(
+        'Автоматическое условие не задаёт {{0}}. Допишите исходные размеры или определения нужных точек. Вычисляемое решение использует построенную фигуру.',
+        [descriptions.join('; ')],
+      );
 }

@@ -15,28 +15,37 @@ import { canvas, chooseCameraView, nextFrames, openFigureEditor, pointLabelAncho
 /** Dark teal pixels of the outline, counted on the left and the right of `centre` inside a ring. */
 async function ringInk(page: Page, centre: { x: number; y: number }): Promise<{ left: number; right: number; radius: number }> {
   const png = await page.screenshot();
-  return page.evaluate(async ({ data, cx, cy }) => {
-    const bitmap = await createImageBitmap(new Blob([new Uint8Array(data)], { type: 'image/png' }));
-    const surface = document.createElement('canvas');
-    surface.width = bitmap.width; surface.height = bitmap.height;
-    const context = surface.getContext('2d')!;
-    context.drawImage(bitmap, 0, 0);
-    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-    const ink = (x: number, y: number): boolean => {
-      const i = (Math.round(y) * bitmap.width + Math.round(x)) * 4;
-      return pixels[i] < 70 && pixels[i + 1] > 90 && pixels[i + 2] > 110;
-    };
-    // The top circle is the outer solid ring: its radius is the farthest ink along the centre row.
-    let radius = 0;
-    for (let x = 0; x < 400; x += 1) if (ink(cx + x, cy)) radius = x;
-    let left = 0, right = 0;
-    for (let y = cy - radius; y <= cy + radius; y += 1) for (let x = cx - radius; x <= cx + radius; x += 1) {
-      const distance = Math.hypot(x - cx, y - cy);
-      if (distance < radius * 0.5 || distance > radius * 0.85) continue;
-      if (ink(x, y)) { if (x < cx) left += 1; else right += 1; }
-    }
-    return { left, right, radius };
-  }, { data: [...png], cx: Math.round(centre.x), cy: Math.round(centre.y) });
+  return page.evaluate(
+    async ({ data, cx, cy }) => {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(data)], { type: 'image/png' }));
+      const surface = document.createElement('canvas');
+      surface.width = bitmap.width;
+      surface.height = bitmap.height;
+      const context = surface.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const ink = (x: number, y: number): boolean => {
+        const i = (Math.round(y) * bitmap.width + Math.round(x)) * 4;
+        return pixels[i] < 70 && pixels[i + 1] > 90 && pixels[i + 2] > 110;
+      };
+      // The top circle is the outer solid ring: its radius is the farthest ink along the centre row.
+      let radius = 0;
+      for (let x = 0; x < 400; x += 1) if (ink(cx + x, cy)) radius = x;
+      let left = 0,
+        right = 0;
+      for (let y = cy - radius; y <= cy + radius; y += 1)
+        for (let x = cx - radius; x <= cx + radius; x += 1) {
+          const distance = Math.hypot(x - cx, y - cy);
+          if (distance < radius * 0.5 || distance > radius * 0.85) continue;
+          if (ink(x, y)) {
+            if (x < cx) left += 1;
+            else right += 1;
+          }
+        }
+      return { left, right, radius };
+    },
+    { data: [...png], cx: Math.round(centre.x), cy: Math.round(centre.y) },
+  );
 }
 
 test.use({ viewport: { width: 1680, height: 1000 } });

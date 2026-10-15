@@ -4,15 +4,19 @@ import { add, centroid, cross, dot, length, reject, scale, sub, unit, type Vec }
 import { vApprox } from '../math/vec3';
 import { TEMPLATES, defaultParams } from '../model/templates';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { DIMETRIC_NORMAL, ISO_SIDE, LATERAL_LIMIT, frontViewOffset } from './frontView';
 
 /** Unit directions: `count` around the vertical axis at each height in `lift`. */
-const around = (count: number, lift: readonly number[]): Vec[] => lift.flatMap((z) => Array.from({ length: count }, (_, i) => {
-  const angle = (2 * Math.PI * i) / count;
-  const r = Math.sqrt(Math.max(0, 1 - z * z));
-  return [r * Math.cos(angle), r * Math.sin(angle), z] as Vec;
-}));
+const around = (count: number, lift: readonly number[]): Vec[] =>
+  lift.flatMap((z) =>
+    Array.from({ length: count }, (_, i) => {
+      const angle = (2 * Math.PI * i) / count;
+      const r = Math.sqrt(Math.max(0, 1 - z * z));
+      return [r * Math.cos(angle), r * Math.sin(angle), z] as Vec;
+    }),
+  );
 
 const Z: Vec = [0, 0, 1];
 const horizontal = (v: Vec): Vec => [v[0], v[1], 0];
@@ -35,7 +39,11 @@ function image(o: Vec, v: Vec): [number, number] {
   return [dot(v, right), dot(v, up)];
 }
 
-interface Face { name: string; corners: Vec[]; centre: Vec }
+interface Face {
+  name: string;
+  corners: Vec[];
+  centre: Vec;
+}
 
 /** Every face of every polyhedral template, with the centre of its figure. */
 function templateFaces(): Face[] {
@@ -54,10 +62,7 @@ function templateFaces(): Face[] {
   return faces;
 }
 
-const CURRENT: Vec[] = [
-  ...around(12, [-0.99, -0.6, 0, 0.6, 0.99]),
-  [0, 0, 1], [0, 0, -1], [0, 0, 20], [1e-12, 0, -5],
-];
+const CURRENT: Vec[] = [...around(12, [-0.99, -0.6, 0, 0.6, 0.99]), [0, 0, 1], [0, 0, -1], [0, 0, 20], [1e-12, 0, -5]];
 
 describe('the school view of a face', () => {
   const faces = templateFaces();
@@ -71,7 +76,7 @@ describe('the school view of a face', () => {
     expect(heights.some((h) => h > 1 - 1e-9)).toBe(true);
   });
 
-  it('puts every face at the dimetric angle, keeps a lateral face upright, and sees a base from above on the teacher\'s side', () => {
+  it("puts every face at the dimetric angle, keeps a lateral face upright, and sees a base from above on the teacher's side", () => {
     let checked = 0;
     for (const face of faces) {
       const outward = outwardNormal(face.corners, face.centre) as Vec;
@@ -116,29 +121,35 @@ describe('the school view of a face', () => {
 
         // Seen along the offset, the face is turned to the camera — and never from below.
         if (!lateral) expect(o[2], label).toBeGreaterThan(0.4);
-        expect(frontFaces([{ ids: [], corners: face.corners }], face.centre, { kind: 'parallel', direction: scale(o, -1) })[0], label).toBe(outward === n);
+        expect(frontFaces([{ ids: [], corners: face.corners }], face.centre, { kind: 'parallel', direction: scale(o, -1) })[0], label).toBe(
+          outward === n,
+        );
       }
     }
     expect(checked).toBe(faces.length * CURRENT.length);
   });
 
-  it('sees a base from above and on the teacher\'s side over every tilt of the normal', () => {
+  it("sees a base from above and on the teacher's side over every tilt of the normal", () => {
     // Normals from lateral through the limit (0.94) up to exactly vertical, both signs. From
     // the limit on the camera's own horizontal part beats the normal's tilt, so the base
     // stays on the teacher's side; and the camera is above the base plane whether the base is
     // a top or a bottom.
-    const normals = around(16, [-1, -0.99, -0.97, -0.95, -0.94, -0.93, -0.91, -0.89, -0.5, 0.5, 0.89, 0.91, 0.93, 0.94, 0.95, 0.97, 0.99, 1]);
+    const normals = around(
+      16,
+      [-1, -0.99, -0.97, -0.95, -0.94, -0.93, -0.91, -0.89, -0.5, 0.5, 0.89, 0.91, 0.93, 0.94, 0.95, 0.97, 0.99, 1],
+    );
     let checked = 0;
     let bottoms = 0;
-    for (const n of normals) for (const current of CURRENT) {
-      if (Math.abs(n[2]) <= LATERAL_LIMIT || Math.hypot(current[0], current[1]) < 1e-9) continue;
-      const o = frontViewOffset(n, current) as Vec;
-      expect(Math.abs(Math.abs(dot(o, n)) - DIMETRIC_NORMAL), `${n}`).toBeLessThan(1e-12);
-      expect(o[2], `${n} from ${current}`).toBeGreaterThan(0.4);
-      expect(dot(horizontal(o), horizontal(current)), `${n} from ${current}`).toBeGreaterThan(0);
-      if (n[2] < 0) bottoms += 1;
-      checked += 1;
-    }
+    for (const n of normals)
+      for (const current of CURRENT) {
+        if (Math.abs(n[2]) <= LATERAL_LIMIT || Math.hypot(current[0], current[1]) < 1e-9) continue;
+        const o = frontViewOffset(n, current) as Vec;
+        expect(Math.abs(Math.abs(dot(o, n)) - DIMETRIC_NORMAL), `${n}`).toBeLessThan(1e-12);
+        expect(o[2], `${n} from ${current}`).toBeGreaterThan(0.4);
+        expect(dot(horizontal(o), horizontal(current)), `${n} from ${current}`).toBeGreaterThan(0);
+        if (n[2] < 0) bottoms += 1;
+        checked += 1;
+      }
     expect(checked).toBeGreaterThan(2000);
     expect(bottoms).toBeGreaterThan(1000);
   });

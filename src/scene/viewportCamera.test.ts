@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * The scene is drawn in perspective or in parallel projection, and both are driven through
- * one orbit rig: the perspective camera `this.camera`, which `OrbitControls` moves. The rig
+ * one orbit rig (`cameraRig.ts`): the perspective camera, which `OrbitControls` moves. The rig
  * is not always the camera the scene is seen through — drawing, projecting to the screen
  * and casting rays go through `view()`, and the shared visibility rule is asked with
  * `eye()` (`eyeOf`).
@@ -16,7 +16,9 @@ import { describe, expect, it } from 'vitest';
  * such call names the derived camera», and the count of those calls keeps a renamed
  * pattern from passing an empty list.
  */
-const source = readFileSync(fileURLToPath(new URL('./viewport.ts', import.meta.url)), 'utf-8');
+const source = ['./viewport.ts', './fold.ts', './dashing.ts', './labelLayer.ts', './picker.ts', './pointerController.ts']
+  .map((file) => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf-8'))
+  .join('\n');
 
 /** The argument of every call matched by `pattern` (its first capture group). */
 function argumentsOf(pattern: RegExp): string[] {
@@ -29,12 +31,12 @@ describe('the viewport draws and picks through the chosen camera', () => {
     // `seen` is the fold's probe: the rig clone, or the camera derived from it.
     expect(cameras.filter((camera) => camera !== 'view' && camera !== 'seen')).toEqual([]);
     expect(cameras.filter((camera) => camera === 'view').length).toBeGreaterThanOrEqual(6);
-    expect(source).not.toMatch(/\.project\(\s*this\.camera\s*\)/);
+    expect(source).not.toMatch(/\.project\(\s*this\.(?:rig\.|host\.)?camera\s*\)/);
   });
 
   it('casts the pointer ray through view()', () => {
     const cameras = argumentsOf(/\.setFromCamera\([^,]+,([^)]*\)?)\)/g);
-    expect(cameras).toEqual(['this.view()']);
+    expect(cameras).toEqual(['this.host.view()']);
   });
 
   it('renders the scene and its labels through view()', () => {
@@ -43,13 +45,13 @@ describe('the viewport draws and picks through the chosen camera', () => {
   });
 
   it('takes every camera for drawing from view() once per method', () => {
-    const taken = source.match(/const view = this\.view\(\);/g) ?? [];
+    const taken = source.match(/const view = this\.(?:rig|host)\.view\(\);/g) ?? [];
     expect(taken.length).toBeGreaterThanOrEqual(6);
   });
 
   it('asks the visibility rule with eye(), never a hand-built eye at the rig', () => {
     expect(source).not.toMatch(/kind:\s*'point',\s*at:/);
     expect(source).not.toMatch(/kind:\s*'parallel',\s*direction:/);
-    expect((source.match(/const eye = this\.eye\(\);/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((source.match(/this\.(?:host\.)?eye\(\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });

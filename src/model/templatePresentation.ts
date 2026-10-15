@@ -29,14 +29,16 @@ export function presentTemplate(template: TemplateDef, scene: Scene): TemplateDe
     note: template.noteFor?.(name) ?? template.note,
     params: template.params.map((parameter) => {
       const presented = { ...parameter, label: parameter.labelFor?.(name) ?? parameter.label };
-      return presented.kind === 'expr' ? presented : {
-        ...presented,
-        options: presented.options.map((option) => ({
-          ...option,
-          label: option.labelFor?.(name) ?? option.label,
-          ...(option.statedFor ? { stated: option.statedFor(name) } : {}),
-        })),
-      };
+      return presented.kind === 'expr'
+        ? presented
+        : {
+            ...presented,
+            options: presented.options.map((option) => ({
+              ...option,
+              label: option.labelFor?.(name) ?? option.label,
+              ...(option.statedFor ? { stated: option.statedFor(name) } : {}),
+            })),
+          };
     }),
   };
 }

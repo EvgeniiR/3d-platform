@@ -1,10 +1,15 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { viteSingleFile } from 'vite-plugin-singlefile';
 import { randomUUID } from 'node:crypto';
 import {
-  HEAD_FENCE, HEAD_PLACEHOLDER, INTRO_FENCE, INTRO_PLACEHOLDER,
-  renderHtmlOpen, renderSiteHead, renderSiteIntro, siteVariantLocale,
+  HEAD_FENCE,
+  HEAD_PLACEHOLDER,
+  INTRO_FENCE,
+  INTRO_PLACEHOLDER,
+  renderHtmlOpen,
+  renderSiteHead,
+  renderSiteIntro,
+  siteVariantLocale,
 } from './src/i18n/sitePage';
 import { renderThemeBoot, THEME_BOOT_PLACEHOLDER } from './src/app/themeStorage';
 
@@ -15,9 +20,8 @@ const buildId = randomUUID();
  *
  * `index.html` holds three placeholders; the first hook fills them — the head block and the
  * introduction with the bare address's variant, and the stored-theme script (`themeStorage.ts`) —
- * in `npm run dev` too. The second hook runs after the single-file plugin has
- * inlined everything, takes the finished page and emits the two explicit-language
- * documents from it, by swapping the fenced head block, the fenced introduction and the
+ * in `npm run dev` too. The second hook takes the finished page and emits the two
+ * explicit-language documents from it, by swapping the fenced head block, the fenced introduction and the
  * `<html>` tag. Each swap must hit exactly once: a page that silently kept the wrong
  * language's canonical address would be indexed under the wrong URL.
  */
@@ -31,9 +35,10 @@ function sitePages(): Plugin {
         for (const placeholder of [THEME_BOOT_PLACEHOLDER, HEAD_PLACEHOLDER, INTRO_PLACEHOLDER]) {
           if (html.split(placeholder).length !== 2) throw new Error(`index.html must hold ${placeholder} exactly once`);
         }
-        // The theme script stays outside the fenced head block on purpose: the packed offline
-        // page (`scripts/pack.mjs`) drops that block but keeps the rest of the head.
-        return html.replace(THEME_BOOT_PLACEHOLDER, () => renderThemeBoot())
+        // The theme script stays outside the fenced head block: the language variants swap
+        // that block, and every variant needs the script.
+        return html
+          .replace(THEME_BOOT_PLACEHOLDER, () => renderThemeBoot())
           .replace(HEAD_PLACEHOLDER, () => renderSiteHead('bare'))
           .replace(INTRO_PLACEHOLDER, () => renderSiteIntro('ru'));
       },
@@ -63,31 +68,64 @@ function sitePages(): Plugin {
 }
 
 /**
- * The build produces one self-contained index.html: it can be put on a flash drive or into a
- * folder on a school computer and opened with a double click — without the internet, a
- * server or installing anything.
+ * An ordinary asset build: the three documents plus hashed scripts, the stylesheet and the
+ * help pictures under `assets/`, with `base: './'` so that the same files work at
+ * `/stereometry/`, under `npm run preview` and in the browser tests. `public/sw.js` keeps
+ * the files for offline opening from the list the `site-version` plugin emits.
+ *
+ * Googlebot reads only the first 2 MB of an HTML file and of each script or stylesheet it
+ * loads, so every emitted file stays under about 1.9 MB. The heavy parts therefore have
+ * chunks of their own: the 3D library, the formula typesetter, the exact solver and the
+ * translation table. A chunk assigned by name pulls in the dependencies nothing else
+ * claims, so the translation table must be named too — otherwise it follows the solver
+ * into a 2 MB chunk. The translations stay together with `locale.ts`, whose
+ * `localeReady` the table awaits (`messages.ts`).
  */
 export default defineConfig({
   base: './',
   define: { 'import.meta.env.VITE_BUILD_ID': JSON.stringify(buildId) },
-  plugins: [react(), viteSingleFile({ removeViteModuleLoader: true }), {
-    name: 'site-version',
-    apply: 'build',
-    generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ buildId }) });
+  plugins: [
+    react(),
+    {
+      name: 'site-version',
+      apply: 'build',
+      // After the stylesheet and the page have been added to the bundle.
+      enforce: 'post',
+      generateBundle(_options, bundle) {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ buildId }) });
+        // Everything under `assets/`, including the scripts reached only by a dynamic import and
+        // the pictures a script refers to: the service worker cannot find those in the page.
+        const assets = Object.keys(bundle)
+          .filter((name) => name.startsWith('assets/'))
+          .sort();
+        this.emitFile({ type: 'asset', fileName: 'precache.json', source: JSON.stringify({ assets }) });
+      },
     },
-  }, sitePages()],
+    sitePages(),
+  ],
   // The license comments of three.js and KaTeX are not needed in the finished page:
   // they are extra bytes and extra hints about what is inside.
   esbuild: { legalComments: 'none' },
+  // The dependency scan globs every *.html under the root unless told its entries; browser runs
+  // keep built bundles under `.runs/`, which made a cold start scan dozens of them.
+  optimizeDeps: { entries: ['index.html'] },
+  // Browser-run builds and artifacts are rewritten constantly and are never part of the dev page.
+  server: { watch: { ignored: ['**/.runs/**'] } },
   build: {
     target: 'es2022',
     minify: 'esbuild',
     cssCodeSplit: false,
-    assetsInlineLimit: Number.MAX_SAFE_INTEGER,
-    chunkSizeWarningLimit: 8000,
+    // Vite counts kB as 1000 bytes: the build warns about a chunk the crawler would cut off.
+    chunkSizeWarningLimit: 1900,
     rollupOptions: {
-      output: { inlineDynamicImports: true },
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/three/')) return 'three';
+          if (id.includes('/node_modules/katex/')) return 'katex';
+          if (id.includes('/src/solve/')) return 'solve';
+          if (id.includes('/src/i18n/')) return 'i18n';
+        },
+      },
     },
   },
 });

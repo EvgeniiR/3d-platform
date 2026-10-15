@@ -1,6 +1,17 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, expectMethodAvailable, clickScene, findPointSpot, openObjectCatalog, openTaskFields, waitForScene, openWalkthrough, exitWalkthrough } from './helpers';
+import {
+  chooseMethod,
+  clickScene,
+  exitWalkthrough,
+  expectMethodAvailable,
+  findPointSpot,
+  libraryButton,
+  openObjectCatalog,
+  openTaskFields,
+  openWalkthrough,
+  waitForScene,
+} from './helpers';
 
 /**
  * The construction tasks: the answer is the construction itself, and only the press
@@ -72,7 +83,9 @@ test('parallel sections through two lines: the answer names both, the press buil
 test('parallel sections through two lines that meet: the press says why it builds nothing', async ({ page }) => {
   await askTwoLines(page, ['A', 'B'], ['B', 'C']);
   await expect(page.getByRole('button', { name: 'Построить сечения на чертеже' })).toBeDisabled();
-  await expect(page.getByTestId('construction-from-task-hint')).toHaveText('Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.');
+  await expect(page.getByTestId('construction-from-task-hint')).toHaveText(
+    'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.',
+  );
 });
 
 test('a section as a task: the answer is the polygon built, and the press puts it on the drawing', async ({ page }) => {
@@ -91,7 +104,7 @@ test('a section as a task: the answer is the polygon built, and the press puts i
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечение [A-Z0-9₀-₉]+ — треугольник$/);
 });
 
-test('on a notebook screen the press hands the screen to the section\'s own column instead of opening both drawers', async ({ page }) => {
+test("on a notebook screen the press hands the screen to the section's own column instead of opening both drawers", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const tabs = page.locator('.workspace__tabs');
   await tabs.getByRole('button', { name: 'Задача', exact: true }).click();
@@ -129,7 +142,7 @@ function askedLesson(
 }
 
 async function openDocument(page: Page, document: object, vertex: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await libraryButton(page).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл' }).click();
   await (await chooser).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });
@@ -139,12 +152,16 @@ async function openDocument(page: Page, document: object, vertex: string): Promi
 }
 
 test('a line through a point: both methods answer alike, and the press draws the segment in one undoable step', async ({ page }) => {
-  await openDocument(page, askedLesson(
-    { id: 'pyramid', params: { n: '4', a: '6', h: '6' } },
-    [{ name: 'K', def: { kind: 'midpoint', a: 'S', b: 'B' } }],
-    'construct-parallel-line',
-    { point: ['K'], line: ['S', 'C'] },
-  ), 'S');
+  await openDocument(
+    page,
+    askedLesson(
+      { id: 'pyramid', params: { n: '4', a: '6', h: '6' } },
+      [{ name: 'K', def: { kind: 'midpoint', a: 'S', b: 'B' } }],
+      'construct-parallel-line',
+      { point: ['K'], line: ['S', 'C'] },
+    ),
+    'S',
+  );
   await expect(page.getByLabel('Что найти')).toHaveValue('construct-parallel-line');
 
   const press = page.getByRole('button', { name: 'Построить прямую на чертеже' });
@@ -173,12 +190,15 @@ test('a line through a point: both methods answer alike, and the press draws the
 });
 
 test('a projection: the centre of a cube along AB onto a face lands in that face', async ({ page }) => {
-  await openDocument(page, askedLesson(
-    { id: 'cube', params: { a: '6' } },
-    [{ name: 'O', def: { kind: 'midpoint', a: 'A', b: 'C1' } }],
-    'construct-projection',
-    { point: ['O'], direction: ['A', 'B'], plane: ['B', 'C', 'C1'] },
-  ), 'A');
+  await openDocument(
+    page,
+    askedLesson({ id: 'cube', params: { a: '6' } }, [{ name: 'O', def: { kind: 'midpoint', a: 'A', b: 'C1' } }], 'construct-projection', {
+      point: ['O'],
+      direction: ['A', 'B'],
+      plane: ['B', 'C', 'C1'],
+    }),
+    'A',
+  );
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(/^Проекция точки O — точка [A-Z0-9₀-₉]+ в грани [A-Z0-9₀-₉]+$/);

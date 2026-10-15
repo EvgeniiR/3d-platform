@@ -23,12 +23,7 @@ function netOf(solid: NetSolid): SolidNet {
 // ─────────── what it means to be inside a piece, and how to sample one ───────────
 
 function inRect(rect: NetRect, at: Pt2): boolean {
-  return (
-    at[0] >= rect.at[0] &&
-    at[0] <= rect.at[0] + rect.width &&
-    at[1] >= rect.at[1] &&
-    at[1] <= rect.at[1] + rect.height
-  );
+  return at[0] >= rect.at[0] && at[0] <= rect.at[0] + rect.width && at[1] >= rect.at[1] && at[1] <= rect.at[1] + rect.height;
 }
 
 function inDisk(circle: NetCircle, at: Pt2): boolean {
@@ -40,7 +35,7 @@ function inSector(sector: NetSector, at: Pt2): boolean {
   if (reach > sector.radius) return false;
   const angle = Math.atan2(at[1] - sector.center[1], at[0] - sector.center[0]);
   // atan2 answers in (−π, π], while `from` may sit anywhere, so compare turns from `from`.
-  const turned = ((angle - sector.from) % TAU + TAU) % TAU;
+  const turned = (((angle - sector.from) % TAU) + TAU) % TAU;
   return turned <= sector.to - sector.from;
 }
 
@@ -65,10 +60,7 @@ function diskPoints(circle: NetCircle, rings = 8, spokes = 40): Pt2[] {
     const reach = (circle.radius * SHRINK * ring) / rings;
     for (let spoke = 0; spoke < spokes; spoke += 1) {
       const angle = (TAU * spoke) / spokes;
-      points.push([
-        circle.center[0] + reach * Math.cos(angle),
-        circle.center[1] + reach * Math.sin(angle),
-      ]);
+      points.push([circle.center[0] + reach * Math.cos(angle), circle.center[1] + reach * Math.sin(angle)]);
     }
   }
   return points;
@@ -81,10 +73,7 @@ function sectorPoints(sector: NetSector, rings = 8, spokes = 60): Pt2[] {
     const reach = (sector.radius * SHRINK * ring) / rings;
     for (let spoke = 0; spoke <= spokes; spoke += 1) {
       const angle = middle + SHRINK * (sector.from + ((sector.to - sector.from) * spoke) / spokes - middle);
-      points.push([
-        sector.center[0] + reach * Math.cos(angle),
-        sector.center[1] + reach * Math.sin(angle),
-      ]);
+      points.push([sector.center[0] + reach * Math.cos(angle), sector.center[1] + reach * Math.sin(angle)]);
     }
   }
   return points;
@@ -138,27 +127,26 @@ function trespassers(net: SolidNet): string[] {
 function outline(net: SolidNet, steps = 180): Pt2[] {
   const points: Pt2[] = [];
   for (const rect of net.rects) {
-    for (const [dx, dy] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+    for (const [dx, dy] of [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ]) {
       points.push([rect.at[0] + rect.width * dx, rect.at[1] + rect.height * dy]);
     }
   }
   for (const circle of net.circles) {
     for (let step = 0; step < steps; step += 1) {
       const angle = (TAU * step) / steps;
-      points.push([
-        circle.center[0] + circle.radius * Math.cos(angle),
-        circle.center[1] + circle.radius * Math.sin(angle),
-      ]);
+      points.push([circle.center[0] + circle.radius * Math.cos(angle), circle.center[1] + circle.radius * Math.sin(angle)]);
     }
   }
   for (const sector of net.sectors) {
     points.push(sector.center);
     for (let step = 0; step <= steps; step += 1) {
       const angle = sector.from + ((sector.to - sector.from) * step) / steps;
-      points.push([
-        sector.center[0] + sector.radius * Math.cos(angle),
-        sector.center[1] + sector.radius * Math.sin(angle),
-      ]);
+      points.push([sector.center[0] + sector.radius * Math.cos(angle), sector.center[1] + sector.radius * Math.sin(angle)]);
     }
   }
   return points;
@@ -203,14 +191,24 @@ describe('nets of round solids', () => {
   });
 
   it('keeps the pieces of a cylinder net from overlapping', () => {
-    for (const [radius, height] of [[3, 5], [1, 0.2], [0.5, 12], [4, 4]]) {
+    for (const [radius, height] of [
+      [3, 5],
+      [1, 0.2],
+      [0.5, 12],
+      [4, 4],
+    ]) {
       expect(trespassers(netOf({ kind: 'cylinder', radius, height }))).toEqual([]);
     }
   });
 
   it('keeps the pieces of a cone net from overlapping', () => {
     // Including a flat cone, whose sector nearly closes into a full disk.
-    for (const [radius, height] of [[2, 4.5], [3, 1], [1, 8], [5, 0.3]]) {
+    for (const [radius, height] of [
+      [2, 4.5],
+      [3, 1],
+      [1, 8],
+      [5, 0.3],
+    ]) {
       expect(trespassers(netOf({ kind: 'cone', radius, height }))).toEqual([]);
     }
   });
@@ -347,7 +345,11 @@ describe('round-solid net surface mapping', () => {
     const solid = { kind: 'cone' as const, radius: 2, height: 5 };
     const net = netOf(solid);
     expect(solidNetHit(net, solid, net.sectors[0].center)).toEqual({
-      surface: 'side', chart: 'positive', u: 0, v: 0, t: 1,
+      surface: 'side',
+      chart: 'positive',
+      u: 0,
+      v: 0,
+      t: 1,
     });
   });
 

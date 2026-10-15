@@ -102,7 +102,12 @@ describe('every configuration marks the relation its statement names', () => {
 
   it('4. square and trapezoid: every square side has an equal-length tick, AD and KL are marked and genuinely parallel, MKLN is a true parallelogram, and BC is dashed behind the square', () => {
     const sketch = getSketchPreset('square-trapezoid')!.build();
-    for (const [a, b] of [['M', 'K'], ['K', 'L'], ['L', 'N'], ['N', 'M']] as const) {
+    for (const [a, b] of [
+      ['M', 'K'],
+      ['K', 'L'],
+      ['L', 'N'],
+      ['N', 'M'],
+    ] as const) {
       expect(lineByNames(sketch, a, b).equalMarks).toBeGreaterThan(0);
     }
     expect(lineByNames(sketch, 'D', 'A').parallelMarks).toBeGreaterThan(0);
@@ -144,7 +149,15 @@ describe('every configuration marks the relation its statement names', () => {
     // BC is the one genuinely hidden edge — behind the square's plane — and is dashed;
     // nothing else in this configuration is.
     expect(lineByNames(sketch, 'B', 'C').dashed).toBe(true);
-    for (const [a, b] of [['M', 'K'], ['K', 'L'], ['L', 'N'], ['N', 'M'], ['A', 'B'], ['C', 'D'], ['A', 'D']] as const) {
+    for (const [a, b] of [
+      ['M', 'K'],
+      ['K', 'L'],
+      ['L', 'N'],
+      ['N', 'M'],
+      ['A', 'B'],
+      ['C', 'D'],
+      ['A', 'D'],
+    ] as const) {
       expect(lineByNames(sketch, a, b).dashed).toBe(false);
     }
   });
@@ -166,13 +179,25 @@ describe('every configuration marks the relation its statement names', () => {
   it('6. quadrilateral midpoints: each half-side is tick-marked equal, the far side is dashed, EMFN stays unmarked', () => {
     const sketch = getSketchPreset('quad-midpoints')!.build();
     for (const [a, b] of [
-      ['A', 'E'], ['E', 'D'], ['D', 'M'], ['M', 'C'], ['C', 'F'], ['F', 'B'], ['B', 'N'], ['N', 'A'],
+      ['A', 'E'],
+      ['E', 'D'],
+      ['D', 'M'],
+      ['M', 'C'],
+      ['C', 'F'],
+      ['F', 'B'],
+      ['B', 'N'],
+      ['N', 'A'],
     ] as const) {
       expect(lineByNames(sketch, a, b).equalMarks).toBeGreaterThan(0);
     }
     expect(lineByNames(sketch, 'D', 'M').dashed).toBe(true);
     expect(lineByNames(sketch, 'M', 'C').dashed).toBe(true);
-    for (const [a, b] of [['E', 'M'], ['M', 'F'], ['F', 'N'], ['N', 'E']] as const) {
+    for (const [a, b] of [
+      ['E', 'M'],
+      ['M', 'F'],
+      ['F', 'N'],
+      ['N', 'E'],
+    ] as const) {
       const line = lineByNames(sketch, a, b);
       expect(line.dashed).toBe(false);
       expect(line.equalMarks).toBe(0);

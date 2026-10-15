@@ -24,8 +24,7 @@ export type Precondition =
   /** "There is no row, I am creating it." Succeeds only if there is no row at all. */
   | { readonly kind: 'create' };
 
-const MISSING_PRECONDITION =
-  'Работа не отправлена: запрос собран неверно. Она сохранена локально — обновите страницу и повторите.';
+const MISSING_PRECONDITION = 'Работа не отправлена: запрос собран неверно. Она сохранена локально — обновите страницу и повторите.';
 
 function missingPrecondition(message: string): ApiError {
   return new ApiError(400, 'missing-precondition', MISSING_PRECONDITION, {

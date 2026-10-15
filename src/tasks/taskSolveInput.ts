@@ -1,19 +1,28 @@
 /**
- * The solver's input for a task that is not on the board: the same assembly the board makes
- * (`solveInput` in `App.tsx`, which builds it piece by piece for drawing as well), done in one
- * call for code that has only the document's scene, task and statement in hand — the class
- * variants (`classVariants.ts`) solve many such tasks one after another.
+ * The one assembly of the solver's input (`assembleSolveInput`) and the solutions of a task
+ * that is not on the board.
  */
-import { resolveBodies } from '../model/bodies';
-import { capabilityError, computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolvePolyhedra } from '../model/polyhedra';
+import type { StatementState } from '../app/document';
+import { PLAIN_SCALE, type MeasureScale } from '../math/dimension';
+import { resolveBodies, type ResolvedBody } from '../model/bodies';
+import { capabilityError, computeFigure, slotsToPoints, toSolvePoints, type FigureGeometry } from '../model/figure';
+import { resolvePolyhedra, type ResolvedPolyhedron } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
-import { resolveScene } from '../model/scene';
-import { solve, type SolveInput } from '../solve/solvers';
-import { FIGURE_TARGET, getTaskSpec, slotIds } from '../solve/types';
-import type { SolutionMethod, SolveOutcome } from '../solve/types';
+import { resolveScene } from '../model/resolveScene';
+import type { ResolvedScene, Scene } from '../model/types';
 import type { RouteCode } from '../solve/routes';
-import type { MeasureScale } from '../math/dimension';
+import { solve } from '../solve/solvers';
+import {
+  FIGURE_TARGET,
+  getTaskSpec,
+  slotIds,
+  type Pt,
+  type SlotValue,
+  type SolutionMethod,
+  type SolveOutcome,
+  type TaskKind,
+  type SolveInput,
+} from '../solve/types';
 import { planeNamingSources } from './planeNaming';
 import { resolveStatementReference, type StatementSource } from './statement';
 
@@ -21,35 +30,128 @@ import { resolveStatementReference, type StatementSource } from './statement';
 export type SolvableTask = StatementSource;
 
 /**
- * The input of the task, or `null` when the scene does not resolve (a point has no coordinates:
- * the board draws such a figure with an error and has nothing to hand the solver).
+ * What a solve input needs from a task: the scene, the kind and its fields. The statement
+ * (it names the round bodies and the planes) and the scale default to an empty plain
+ * statement in plain numbers. A fixture that asks about a figure and nothing else leaves the
+ * kind out: it then has no object target and no plane the task itself names.
  */
-export function taskSolveInput(task: SolvableTask): SolveInput | null {
-  const resolved = resolveScene(task.scene);
-  if (resolved.errors.length > 0) return null;
-  const geometry = computeFigure(task.scene, resolved);
-  const points = toSolvePoints(geometry);
-  const { slots, planes, unresolved } = slotsToPoints(task.slots, points, resolved);
+export interface SolveSource {
+  scene: Scene;
+  taskKind?: TaskKind;
+  slots: Record<string, SlotValue>;
+  statement?: StatementState;
+  scale?: MeasureScale;
+}
+
+/** What a scene resolves to, once: the parts every solve input and the drawing both read. */
+export interface SolveParts {
+  resolved: ResolvedScene;
+  geometry: FigureGeometry;
+  points: Pt[];
+  bodies: ResolvedBody[];
+  polyhedra: ResolvedPolyhedron[];
+}
+
+export function solveParts(scene: Scene): SolveParts {
+  const resolved = resolveScene(scene);
+  const geometry = computeFigure(scene, resolved);
+  return {
+    resolved,
+    geometry,
+    points: toSolvePoints(geometry),
+    bodies: resolveBodies(scene, resolved),
+    polyhedra: resolvePolyhedra(scene, resolved),
+  };
+}
+
+const EMPTY_STATEMENT: StatementState = { mode: 'plain', text: '', edited: false };
+
+/** The round bodies as the solver and the task column read them: the caption comes from the statement. */
+export function solveBodiesOf(
+  source: SolveSource,
+  bodies: readonly ResolvedBody[],
+): (NonNullable<SolveInput['bodies']>[number] & { kind: ResolvedBody['kind'] })[] {
+  // A body's caption does not depend on the kind: it is read only to colour a solution on screen.
+  const task = {
+    ...source,
+    taskKind: source.taskKind ?? 'segment-length',
+    statement: source.statement ?? EMPTY_STATEMENT,
+    scale: source.scale ?? PLAIN_SCALE,
+  };
+  return bodies.flatMap((body) =>
+    body.geometry
+      ? [
+          {
+            id: body.id,
+            kind: body.kind,
+            label: resolveStatementReference(task, { kind: 'body', bodyId: body.id }).text,
+            geometry: body.geometry,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * The exact task every solver receives: the one assembly of a solve input, read by the board,
+ * the class variants, the library sweeps and the tests alike, so none of them solves an input
+ * the others never build.
+ *
+ * `options.parts` hands in a scene already resolved (the board resolves it once for the drawing
+ * as well). `options.view` is a scene with some of the objects left out (`questionView` in the
+ * app: what the teacher drew after the walkthrough began and the question does not name is
+ * absent, D-024); the points, bodies and polyhedra are pruned to it and the plane names are
+ * given from it, because a solver reads everything it receives (reserved names, the letters a
+ * coincident point lends a constructed one) and an addition it still saw would leave a stale
+ * solution on screen. The scene the solver holds is then the view.
+ */
+export function assembleSolveInput(source: SolveSource, options: { parts?: SolveParts; view?: Scene } = {}): SolveInput {
+  const parts = options.parts ?? solveParts(source.scene);
+  const scene = options.view ?? source.scene;
+  const pruned = scene !== source.scene;
+  const pointIds = pruned ? new Set(scene.points.map((point) => point.id)) : null;
+  const points = pointIds ? parts.points.filter((point) => pointIds.has(point.id)) : parts.points;
+  const bodyIds = pruned ? new Set(scene.bodies.map((body) => body.id)) : null;
+  const bodies = solveBodiesOf(source, bodyIds ? parts.bodies.filter((body) => bodyIds.has(body.id)) : parts.bodies);
+  const polyhedraIds = pruned ? new Set(scene.polyhedra.map((polyhedron) => polyhedron.id)) : null;
+  const polyhedra = polyhedronSolveInputs(
+    scene,
+    polyhedraIds ? parts.polyhedra.filter((polyhedron) => polyhedraIds.has(polyhedron.id)) : parts.polyhedra,
+  );
+  // A point of the task that failed to resolve is refused by its own reason, not by the
+  // count of the points left — which is what a followed answer shows when a ratio is
+  // being typed (D-024).
+  const { slots, planes, unresolved } = slotsToPoints(source.slots, points, parts.resolved);
   const targets: Record<string, string> = {};
-  for (const slot of getTaskSpec(task.taskKind).slots) {
-    if (slot.target) targets[task.taskKind] = slotIds(task.slots[slot.key])[0] ?? FIGURE_TARGET;
+  const { taskKind } = source;
+  for (const slot of taskKind ? getTaskSpec(taskKind).slots : []) {
+    if (slot.target) targets[taskKind!] = slotIds(source.slots[slot.key])[0] ?? FIGURE_TARGET;
   }
-  const nodes = task.statement.mode === 'scene' ? task.statement.nodes : [];
+  const statement = source.statement ?? EMPTY_STATEMENT;
   return {
     slots,
     planes,
     targets,
-    bodies: resolveBodies(task.scene, resolved).flatMap((body) => body.geometry
-      ? [{ id: body.id, kind: body.kind, label: resolveStatementReference(task, { kind: 'body', bodyId: body.id }).text, geometry: body.geometry }]
-      : []),
-    polyhedra: polyhedronSolveInputs(task.scene, resolvePolyhedra(task.scene, resolved)),
-    faces: geometry.faces.map((face) => face.positions),
-    surfaceError: capabilityError(geometry.analysis, 'sections'),
+    bodies,
+    polyhedra,
+    faces: parts.geometry.faces.map((face) => face.positions),
+    surfaceError: capabilityError(parts.geometry.analysis, 'sections'),
     unresolved,
     allPoints: points,
-    scene: task.scene,
-    planeNames: planeNamingSources(task.scene, task.taskKind, task.slots, nodes, points),
+    scene,
+    planeNames: planeNamingSources(scene, taskKind ?? null, source.slots, statement.mode === 'scene' ? statement.nodes : [], points),
   };
+}
+
+/**
+ * The input of a task that is not on the board, or `null` when the scene does not resolve (a
+ * point has no coordinates: the board draws such a figure with an error and has nothing to hand
+ * the solver). The class variants (`classVariants.ts`) solve many such tasks one after another.
+ */
+export function taskSolveInput(task: SolvableTask): SolveInput | null {
+  const parts = solveParts(task.scene);
+  if (parts.resolved.errors.length > 0) return null;
+  return assembleSolveInput(task, { parts });
 }
 
 /** One solution of the task by one method, in the given quantity (`null`: the dimensionless coefficients). */

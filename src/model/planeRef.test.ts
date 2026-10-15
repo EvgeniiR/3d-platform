@@ -8,7 +8,6 @@ import {
   formatPlane,
   planeParallelThrough,
   planeRefKey,
-  planeRefOf,
   readPlaneRef,
   resolvePlaneDef,
   samePlaneRef,
@@ -16,7 +15,8 @@ import {
   type PlaneNames,
   type PlaneRef,
 } from './planeRef';
-import { resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { sceneFromTemplate } from './sceneTemplate';
 
 const SAMPLES: PlaneRef[] = [
   { refs: ['A', 'B', 'C'] },
@@ -27,14 +27,9 @@ const SAMPLES: PlaneRef[] = [
   { refs: ['M', 'A', 'B', 'C', 'D'], form: 'parallel-plane' },
 ];
 
-describe('readPlaneRef and planeRefOf', () => {
-  it('round-trips every form, and writes no form key for through-points', () => {
-    for (const ref of SAMPLES) {
-      const def = readPlaneRef(ref);
-      expect(typeof def).not.toBe('string');
-      expect(planeRefOf(def as Exclude<typeof def, string>)).toEqual(ref);
-    }
-    expect('form' in planeRefOf(readPlaneRef({ refs: ['A', 'B', 'C'] }) as never)).toBe(false);
+describe('readPlaneRef', () => {
+  it('reads every form', () => {
+    for (const ref of SAMPLES) expect(typeof readPlaneRef(ref)).not.toBe('string');
     expect(new Set(SAMPLES.map((r) => r.form)).size).toBe(PLANE_FORMS.length + 1);
   });
 
@@ -47,7 +42,10 @@ describe('readPlaneRef and planeRefOf', () => {
     expect(readPlaneRef({ refs: ['M', 'S', 'C', 'A', 'B'], form: 'parallel-lines' })).toEqual({
       form: 'parallel-lines',
       point: 'M',
-      lines: [['S', 'C'], ['A', 'B']],
+      lines: [
+        ['S', 'C'],
+        ['A', 'B'],
+      ],
     });
     expect(readPlaneRef({ refs: ['M', 'A', 'B', 'S'], form: 'parallel-plane' })).toEqual({
       form: 'parallel-plane',
@@ -110,10 +108,14 @@ describe('planeRefKey and samePlaneRef', () => {
   });
 
   it('samePlaneRef needs equal keys and equal forms', () => {
-    expect(samePlaneRef({ refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' }, { refs: ['L', 'K', 'C', 'S'], form: 'parallel-line' })).toBe(true);
+    expect(samePlaneRef({ refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' }, { refs: ['L', 'K', 'C', 'S'], form: 'parallel-line' })).toBe(
+      true,
+    );
     expect(samePlaneRef({ refs: ['A', 'B', 'C'] }, { refs: ['C', 'B', 'A'] })).toBe(true);
     expect(samePlaneRef({ refs: ['A', 'B', 'C'] }, { refs: ['A', 'B', 'C'], form: 'parallel-plane' })).toBe(false);
-    expect(samePlaneRef({ refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' }, { refs: ['K', 'L', 'S', 'D'], form: 'parallel-line' })).toBe(false);
+    expect(samePlaneRef({ refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' }, { refs: ['K', 'L', 'S', 'D'], form: 'parallel-line' })).toBe(
+      false,
+    );
   });
 });
 
@@ -163,10 +165,7 @@ function world(name: string, id: string, params: Record<string, string>): World 
   return { name, positions, vertices, grid, faces: figure.faces.map((f) => f.ids) };
 }
 
-const WORLDS = [
-  world('cube a=6', 'cube', { a: '6' }),
-  world('regular 4-pyramid a=6 h=6', 'pyramid', { n: '4', a: '6', h: '6' }),
-];
+const WORLDS = [world('cube a=6', 'cube', { a: '6' }), world('regular 4-pyramid a=6 h=6', 'pyramid', { n: '4', a: '6', h: '6' })];
 
 const atOf = (w: World) => (id: string) => {
   const position = w.positions.get(id);
@@ -249,12 +248,25 @@ describe('resolvePlaneDef', () => {
   });
 
   it('refuses coincident points by position, with the plan sentences', () => {
-    const at = (id: string) => ({ position: id === 'K' || id === 'L' ? v3int(1, 1, 1) : id === 'S' || id === 'C' ? v3int(2, 0, 0) : v3int(0, 0, id.length) });
+    const at = (id: string) => ({
+      position: id === 'K' || id === 'L' ? v3int(1, 1, 1) : id === 'S' || id === 'C' ? v3int(2, 0, 0) : v3int(0, 0, id.length),
+    });
     const line = resolvePlaneDef({ form: 'parallel-line', points: ['K', 'L'], line: ['A', 'B'] }, at, nameOf);
     expect(line).toEqual({ ok: false, reason: 'Точки K и L совпадают: плоскость через них не задана' });
     const ends = resolvePlaneDef({ form: 'parallel-line', points: ['K', 'A'], line: ['S', 'C'] }, at, nameOf);
     expect(ends).toEqual({ ok: false, reason: 'Точки S и C совпадают: прямая SC не задана' });
-    const lines = resolvePlaneDef({ form: 'parallel-lines', point: 'A', lines: [['S', 'C'], ['A', 'B']] }, at, nameOf);
+    const lines = resolvePlaneDef(
+      {
+        form: 'parallel-lines',
+        point: 'A',
+        lines: [
+          ['S', 'C'],
+          ['A', 'B'],
+        ],
+      },
+      at,
+      nameOf,
+    );
     expect(lines).toEqual({ ok: false, reason: 'Точки S и C совпадают: прямая SC не задана' });
   });
 });
@@ -334,9 +346,7 @@ describe('resolvePlaneDef swept over the figure grids', () => {
           expect(result, label).toEqual({
             ok: false,
             reason: `Прямая ${join(...inside)} ${
-              vIsZero(vCross(vSub(pos(w, m), pos(w, inside[0])), vec(w, inside)))
-                ? `проходит через ${m}, поэтому лежит`
-                : 'лежит'
+              vIsZero(vCross(vSub(pos(w, m), pos(w, inside[0])), vec(w, inside))) ? `проходит через ${m}, поэтому лежит` : 'лежит'
             } в плоскости через ${m} параллельно ${join(...l1)} и ${join(...l2)}, а не параллельна ей`,
           });
         } else {
@@ -403,9 +413,27 @@ describe('formatPlane', () => {
   const read = (ref: PlaneRef) => readPlaneRef(ref) as PlaneDef;
   const forms: [PlaneRef, string, string, string, string][] = [
     [{ refs: ['M', 'N', 'K'] }, 'MNK', 'MNK', 'MNK', 'MNK'],
-    [{ refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' }, '(K, L ∥ SC)', 'через K и L ∥ SC', '(K, L \\parallel SC)', 'через K и L \\parallel SC'],
-    [{ refs: ['M', 'S', 'C', 'A', 'B'], form: 'parallel-lines' }, '(M ∥ SC, AB)', 'через M ∥ SC и AB', '(M \\parallel SC, AB)', 'через M \\parallel SC и AB'],
-    [{ refs: ['M', 'A', 'B', 'S'], form: 'parallel-plane' }, '(M ∥ ABS)', 'через M ∥ (ABS)', '(M \\parallel ABS)', 'через M \\parallel (ABS)'],
+    [
+      { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' },
+      '(K, L ∥ SC)',
+      'через K и L ∥ SC',
+      '(K, L \\parallel SC)',
+      'через K и L \\parallel SC',
+    ],
+    [
+      { refs: ['M', 'S', 'C', 'A', 'B'], form: 'parallel-lines' },
+      '(M ∥ SC, AB)',
+      'через M ∥ SC и AB',
+      '(M \\parallel SC, AB)',
+      'через M \\parallel SC и AB',
+    ],
+    [
+      { refs: ['M', 'A', 'B', 'S'], form: 'parallel-plane' },
+      '(M ∥ ABS)',
+      'через M ∥ (ABS)',
+      '(M \\parallel ABS)',
+      'через M \\parallel (ABS)',
+    ],
   ];
   it.each(forms)('%j', (ref, field, phrase, texField, texPhrase) => {
     expect(formatPlane(read(ref), names, 'field')).toBe(field);

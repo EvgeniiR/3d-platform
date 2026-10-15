@@ -1,15 +1,15 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { accountRow, expectAuth, waitForScene } from './helpers';
+import { accountRow, expectAuth, libraryButton, libraryDialog, waitForScene } from './helpers';
 import { envelopeDocument } from '../src/app/document';
 import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 
 const builtinTitle = 'Куб: угол между AC₁ и BD';
-const tasks = (page: Page) => page.getByRole('dialog', { name: 'Библиотека', exact: true });
+const tasks = (page: Page) => libraryDialog(page);
 const preview = (page: Page) => tasks(page).getByRole('complementary', { name: 'Просмотр задачи' });
 
 async function openTasks(page: Page, section: 'Сохранённые задачи' | 'Задачник' | 'Мои публикации' = 'Задачник') {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await libraryButton(page).click();
   await tasks(page).getByRole('tab', { name: section, exact: true }).click();
   return tasks(page);
 }
@@ -41,7 +41,7 @@ async function delayNextDraftAcknowledgment(page: Page) {
     Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
       ...descriptor,
       set(this: IDBTransaction, callback: ((this: IDBTransaction, event: Event) => unknown) | null) {
-        descriptor.set!.call(this, function(this: IDBTransaction, event: Event) {
+        descriptor.set!.call(this, function (this: IDBTransaction, event: Event) {
           if (armed && this.mode === 'readwrite' && this.objectStoreNames.contains('draft')) {
             armed = false;
             (window as typeof window & { __releaseDraft?: () => void }).__releaseDraft = () => {
@@ -123,9 +123,12 @@ test('task previews and combined filters preserve the working board', async ({ p
 test('imported lessons beyond the first page remain searchable after reload', async ({ page }) => {
   test.setTimeout(90_000);
   const documents = Array.from({ length: 65 }, (_, index) => {
-    const document = toDocumentState(reducer(createInitialState(), {
-      type: 'set-scene-title', title: index === 0 ? 'Older lesson unique search' : `Imported lesson ${index}`,
-    }));
+    const document = toDocumentState(
+      reducer(createInitialState(), {
+        type: 'set-scene-title',
+        title: index === 0 ? 'Older lesson unique search' : `Imported lesson ${index}`,
+      }),
+    );
     return envelopeDocument(document);
   });
   const archive = { format: 'stereometry-archive', version: 1, createdAt: new Date().toISOString(), scenes: documents, draft: null };
@@ -176,61 +179,68 @@ test('public profile, publication withdrawal and known-address opening form one 
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Публичное сечение куба');
   await page.goto(url);
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Просмотры: 1');
-  await page.getByRole('dialog', { name: 'Задача из задачника', exact: true }).getByRole('button', { name: 'Закрыть', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Задача из задачника', exact: true })
+    .getByRole('button', { name: 'Закрыть', exact: true })
+    .click();
   await signIn(page, 'catalog-author@example.test');
   await openTasks(page, 'Мои публикации');
-  await tasks(page).locator('.tasks-publication-card').filter({ hasText: 'Публичное сечение куба' }).getByRole('button', { name: 'Вернуть в задачник', exact: true }).click();
+  await tasks(page)
+    .locator('.tasks-publication-card')
+    .filter({ hasText: 'Публичное сечение куба' })
+    .getByRole('button', { name: 'Вернуть в задачник', exact: true })
+    .click();
   await expect(tasks(page).locator('.tasks-publication-card')).not.toContainText('Снята с публикации');
 });
 
 for (const source of ['builtin', 'publication'] as const) {
   test(`a signed-in teacher can vote and manage only their own comments on a ${source} task`, async ({ page }) => {
-  await signIn(page, 'comment-author@example.test');
-  await setProfile(page, 'Автор комментария');
-  if (source === 'publication') {
-    await publish(page, 'Обсуждаемая задача');
-    await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
-  }
-  const openDiscussion = async () => {
-    if (source === 'builtin') await openBuiltinPreview(page);
-    else {
-      await openTasks(page);
-      await tasks(page).getByRole('button', { name: 'Задачи учителей', exact: true }).click();
-      await tasks(page).locator('.tasks-result').filter({ hasText: 'Обсуждаемая задача' }).click();
-      await expect(preview(page).getByRole('heading', { name: 'Обсуждаемая задача', exact: true })).toBeVisible();
+    await signIn(page, 'comment-author@example.test');
+    await setProfile(page, 'Автор комментария');
+    if (source === 'publication') {
+      await publish(page, 'Обсуждаемая задача');
+      await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
     }
-  };
-  await openDiscussion();
-  const discussion = preview(page).getByRole('region', { name: 'Оценки и обсуждение' });
-  const like = discussion.getByRole('button', { name: /^Нравится ·/ });
-  const dislike = discussion.getByRole('button', { name: /^Не нравится ·/ });
-  await expect(like).toBeEnabled();
-  await like.click();
-  await expect(like).toHaveAttribute('aria-pressed', 'true');
-  await expect(like).toHaveText('Нравится · 1');
-  await dislike.click();
-  await expect(like).toHaveText('Нравится · 0');
-  await expect(dislike).toHaveText('Не нравится · 1');
-  await dislike.click();
-  await expect(dislike).toHaveText('Не нравится · 0');
-  await discussion.getByLabel('Ваш комментарий').fill('<b>Можно решить координатным методом.</b>');
-  await discussion.getByRole('button', { name: 'Отправить комментарий', exact: true }).click();
-  await expect(discussion.locator('.task-comment__text')).toHaveText('<b>Можно решить координатным методом.</b>');
-  await expect(discussion.locator('.task-comment__text b')).toHaveCount(0);
-  await discussion.getByRole('button', { name: 'Удалить свой комментарий', exact: true }).click();
-  await discussion.getByRole('button', { name: 'Удалить комментарий', exact: true }).click();
-  await expect(discussion.getByRole('heading', { name: 'Комментарии · 0', exact: true })).toBeVisible();
-  await discussion.getByLabel('Ваш комментарий').fill('Комментарий для другого учителя');
-  await discussion.getByRole('button', { name: 'Отправить комментарий', exact: true }).click();
-  await expect(discussion.locator('.task-comment__text')).toHaveText('Комментарий для другого учителя');
-  await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
-  await page.reload();
-  await waitForScene(page);
-  await signIn(page, 'comment-reader@example.test');
-  await openDiscussion();
-  await expect(preview(page).locator('.task-comment__text')).toHaveText('Комментарий для другого учителя');
-  await expect(preview(page).getByRole('button', { name: 'Удалить свой комментарий', exact: true })).toHaveCount(0);
-});
+    const openDiscussion = async () => {
+      if (source === 'builtin') await openBuiltinPreview(page);
+      else {
+        await openTasks(page);
+        await tasks(page).getByRole('button', { name: 'Задачи учителей', exact: true }).click();
+        await tasks(page).locator('.tasks-result').filter({ hasText: 'Обсуждаемая задача' }).click();
+        await expect(preview(page).getByRole('heading', { name: 'Обсуждаемая задача', exact: true })).toBeVisible();
+      }
+    };
+    await openDiscussion();
+    const discussion = preview(page).getByRole('region', { name: 'Оценки и обсуждение' });
+    const like = discussion.getByRole('button', { name: /^Нравится ·/ });
+    const dislike = discussion.getByRole('button', { name: /^Не нравится ·/ });
+    await expect(like).toBeEnabled();
+    await like.click();
+    await expect(like).toHaveAttribute('aria-pressed', 'true');
+    await expect(like).toHaveText('Нравится · 1');
+    await dislike.click();
+    await expect(like).toHaveText('Нравится · 0');
+    await expect(dislike).toHaveText('Не нравится · 1');
+    await dislike.click();
+    await expect(dislike).toHaveText('Не нравится · 0');
+    await discussion.getByLabel('Ваш комментарий').fill('<b>Можно решить координатным методом.</b>');
+    await discussion.getByRole('button', { name: 'Отправить комментарий', exact: true }).click();
+    await expect(discussion.locator('.task-comment__text')).toHaveText('<b>Можно решить координатным методом.</b>');
+    await expect(discussion.locator('.task-comment__text b')).toHaveCount(0);
+    await discussion.getByRole('button', { name: 'Удалить свой комментарий', exact: true }).click();
+    await discussion.getByRole('button', { name: 'Удалить комментарий', exact: true }).click();
+    await expect(discussion.getByRole('heading', { name: 'Комментарии · 0', exact: true })).toBeVisible();
+    await discussion.getByLabel('Ваш комментарий').fill('Комментарий для другого учителя');
+    await discussion.getByRole('button', { name: 'Отправить комментарий', exact: true }).click();
+    await expect(discussion.locator('.task-comment__text')).toHaveText('Комментарий для другого учителя');
+    await tasks(page).getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await page.reload();
+    await waitForScene(page);
+    await signIn(page, 'comment-reader@example.test');
+    await openDiscussion();
+    await expect(preview(page).locator('.task-comment__text')).toHaveText('Комментарий для другого учителя');
+    await expect(preview(page).getByRole('button', { name: 'Удалить свой комментарий', exact: true })).toHaveCount(0);
+  });
 }
 
 /**
@@ -282,8 +292,12 @@ test('a delayed accepted open finishes before a newer publication hash is previe
   await delayNextDraftAcknowledgment(page);
   await incoming.getByRole('button', { name: 'Открыть копию', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Открываем задачу', exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => typeof (window as typeof window & { __releaseDraft?: unknown }).__releaseDraft)).toBe('function');
-  await page.evaluate((url) => { location.hash = new URL(url).hash; }, second);
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as typeof window & { __releaseDraft?: unknown }).__releaseDraft))
+    .toBe('function');
+  await page.evaluate((url) => {
+    location.hash = new URL(url).hash;
+  }, second);
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toHaveCount(0);
   await page.evaluate(() => (window as typeof window & { __releaseDraft?: () => void }).__releaseDraft?.());
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Первая выбранная задача');
@@ -306,12 +320,14 @@ test('sign-in from a public discussion returns to the same publication', async (
   await page.evaluate(() => {
     (window as typeof window & { __cloudE2eIdentity?: string }).__cloudE2eIdentity = 'signin-reader@example.test';
   });
-  await page.getByRole('dialog', { name: 'Вход в аккаунт', exact: true }).getByRole('button', { name: 'Через Google', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Вход в аккаунт', exact: true })
+    .getByRole('button', { name: 'Через Google', exact: true })
+    .click();
   await expectAuth(page, 'signed-in');
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Задача для входа из обсуждения');
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true }).getByLabel('Ваш комментарий')).toBeVisible();
 });
-
 
 test('an accepted legacy share does not erase a newer catalog address', async ({ page }) => {
   await signIn(page, 'share-navigation@example.test');
@@ -329,8 +345,12 @@ test('an accepted legacy share does not erase a newer catalog address', async ({
   await delayNextDraftAcknowledgment(page);
   await page.goto(prior);
   await expect(page.getByRole('dialog', { name: 'Открываем задачу', exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => typeof (window as typeof window & { __releaseDraft?: unknown }).__releaseDraft)).toBe('function');
-  await page.evaluate((url) => { location.hash = new URL(url).hash; }, next);
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as typeof window & { __releaseDraft?: unknown }).__releaseDraft))
+    .toBe('function');
+  await page.evaluate((url) => {
+    location.hash = new URL(url).hash;
+  }, next);
   await page.evaluate(() => (window as typeof window & { __releaseDraft?: () => void }).__releaseDraft?.());
   await expect(page.getByLabel('Название задачи', { exact: true })).toHaveValue('Сцена по прежней ссылке');
   await expect(page.getByRole('dialog', { name: 'Задача из задачника', exact: true })).toContainText('Следующая публичная задача');
@@ -341,21 +361,31 @@ test.describe('Tasks on touch and narrow screens', () => {
   test.use({ hasTouch: true });
   test('keeps primary targets and task previews reachable across widths', async ({ page }) => {
     const session = await page.context().newCDPSession(page);
-    await session.send('Emulation.setEmulatedMedia', { features: [
-      { name: 'pointer', value: 'coarse' }, { name: 'any-pointer', value: 'coarse' },
-      { name: 'hover', value: 'none' }, { name: 'any-hover', value: 'none' },
-    ] });
+    await session.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'pointer', value: 'coarse' },
+        { name: 'any-pointer', value: 'coarse' },
+        { name: 'hover', value: 'none' },
+        { name: 'any-hover', value: 'none' },
+      ],
+    });
     for (const width of [1920, 1280, 768, 390]) {
       await page.setViewportSize({ width, height: 1080 });
-      await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
+      await libraryButton(page).tap();
       const dialog = tasks(page);
       await dialog.getByRole('tab', { name: 'Задачник', exact: true }).tap();
       await dialog.getByRole('button', { name: 'Все задачи' }).tap();
-      await expect.poll(() => dialog.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `Dialog overflow at ${width}px` }).toBeLessThanOrEqual(1);
-      const shortTargets = await dialog.locator('button:visible, input:visible, select:visible').evaluateAll((elements) => elements.map((element) => ({
-        label: element.getAttribute('aria-label') || element.textContent?.trim(),
-        height: element.getBoundingClientRect().height,
-      })).filter((item) => item.height < 40));
+      await expect
+        .poll(() => dialog.evaluate((element) => element.scrollWidth - element.clientWidth), { message: `Dialog overflow at ${width}px` })
+        .toBeLessThanOrEqual(1);
+      const shortTargets = await dialog.locator('button:visible, input:visible, select:visible').evaluateAll((elements) =>
+        elements
+          .map((element) => ({
+            label: element.getAttribute('aria-label') || element.textContent?.trim(),
+            height: element.getBoundingClientRect().height,
+          }))
+          .filter((item) => item.height < 40),
+      );
       expect(shortTargets, `Primary control sizes at ${width}px`).toEqual([]);
       await dialog.locator('.library-item').filter({ hasText: builtinTitle }).tap();
       await expect(preview(page).getByRole('button', { name: 'Открыть задачу', exact: true })).toBeVisible();

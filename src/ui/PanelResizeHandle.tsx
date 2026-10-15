@@ -28,11 +28,14 @@ export function usePanelWidth(mode: PanelMode) {
   }, []);
   const { min, max } = panelLimits(mode, windowWidth);
   const width = effectivePanelWidth(stored[mode], mode, windowWidth);
-  const commit = useCallback((next: number | null) => {
-    const value = next === null ? null : clampPanelWidth(next, mode, window.innerWidth);
-    storePanelWidth(mode, value);
-    setStored((was) => ({ ...was, [mode]: value }));
-  }, [mode]);
+  const commit = useCallback(
+    (next: number | null) => {
+      const value = next === null ? null : clampPanelWidth(next, mode, window.innerWidth);
+      storePanelWidth(mode, value);
+      setStored((was) => ({ ...was, [mode]: value }));
+    },
+    [mode],
+  );
   // Set only for a remembered choice: without one the stylesheet's own width stands, so a
   // device that never touched the handle is laid out exactly as before it existed.
   const style = (stored[mode] === null ? undefined : { '--task-width': `${width}px` }) as CSSProperties | undefined;
@@ -68,28 +71,34 @@ export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
   const lastTap = useRef<{ time: number; x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  const finish = useCallback((event: PointerEvent<HTMLDivElement>) => {
-    const current = drag.current;
-    if (!current || current.id !== event.pointerId) return;
-    drag.current = null;
-    setDragging(false);
-    if (ref.current?.hasPointerCapture(event.pointerId)) ref.current.releasePointerCapture(event.pointerId);
-    if (current.live !== current.from) {
-      lastTap.current = null;
-      onCommit(current.live);
-      return;
-    }
-    // Pressed and released without moving: a tap, and two of them reset the width.
-    const now = event.timeStamp;
-    const previous = lastTap.current;
-    if (previous && now - previous.time <= DOUBLE_TAP_MS
-      && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= DOUBLE_TAP_PX) {
-      lastTap.current = null;
-      onCommit(null);
-    } else {
-      lastTap.current = { time: now, x: event.clientX, y: event.clientY };
-    }
-  }, [onCommit]);
+  const finish = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      const current = drag.current;
+      if (!current || current.id !== event.pointerId) return;
+      drag.current = null;
+      setDragging(false);
+      if (ref.current?.hasPointerCapture(event.pointerId)) ref.current.releasePointerCapture(event.pointerId);
+      if (current.live !== current.from) {
+        lastTap.current = null;
+        onCommit(current.live);
+        return;
+      }
+      // Pressed and released without moving: a tap, and two of them reset the width.
+      const now = event.timeStamp;
+      const previous = lastTap.current;
+      if (
+        previous &&
+        now - previous.time <= DOUBLE_TAP_MS &&
+        Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= DOUBLE_TAP_PX
+      ) {
+        lastTap.current = null;
+        onCommit(null);
+      } else {
+        lastTap.current = { time: now, x: event.clientX, y: event.clientY };
+      }
+    },
+    [onCommit],
+  );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? PANEL_STEP_BIG : PANEL_STEP;
@@ -109,7 +118,7 @@ export function PanelResizeHandle({ width, min, max, onCommit }: Props) {
       className={`panel-resize${dragging ? ' panel-resize--dragging' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label={tr("Ширина панели «Задача»")}
+      aria-label={tr('Ширина панели «Задача»')}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}

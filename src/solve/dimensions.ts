@@ -61,11 +61,7 @@ export function coordinateSymbols(scale?: MeasureScale | null): CoordinateSymbol
  * is shown as a step. For “cm” there is nothing to divide by: the numbers are real from the
  * start, so exactly a label is added to the answer, with no filler steps.
  */
-export function applyMeasureScale(
-  solution: Solution,
-  kind: TaskKind,
-  scale: MeasureScale,
-): Solution {
+export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: MeasureScale): Solution {
   if (!hasLabel(scale)) return solution;
   const power = RESULT_DIMENSION[kind] ?? 0;
 
@@ -78,14 +74,22 @@ export function applyMeasureScale(
   const symbol = scale.kind === 'symbol' ? scale.symbol : 'a';
   const normalization: SolutionStep = {
     id: 'scale-normalization',
-    title: tr("Нормировка масштаба"),
-    lines: [solution.method && solution.method !== 'coordinate'
-      ? `${symbol}>0,\\qquad \\ell_0=\\dfrac{\\ell}{${symbol}}`
-      : `${symbol}>0,\\qquad X=\\dfrac{x}{${symbol}},\\quad Y=\\dfrac{y}{${symbol}},\\quad Z=\\dfrac{z}{${symbol}}`,
+    title: tr('Нормировка масштаба'),
+    lines: [
+      solution.method && solution.method !== 'coordinate'
+        ? `${symbol}>0,\\qquad \\ell_0=\\dfrac{\\ell}{${symbol}}`
+        : `${symbol}>0,\\qquad X=\\dfrac{x}{${symbol}},\\quad Y=\\dfrac{y}{${symbol}},\\quad Z=\\dfrac{z}{${symbol}}`,
     ],
-    note: solution.method && solution.method !== 'coordinate'
-      ? tr("Все промежуточные длины ниже записаны в единицах {{0}}: работаем с коэффициентами при общем положительном масштабе. В конце возвращаем нужную степень масштаба.", [symbol])
-      : tr("Все координаты и промежуточные длины ниже записаны в единицах {{0}}. Геометрия считается по их точным безразмерным коэффициентам.", [symbol]),
+    note:
+      solution.method && solution.method !== 'coordinate'
+        ? tr(
+            'Все промежуточные длины ниже записаны в единицах {{0}}: работаем с коэффициентами при общем положительном масштабе. В конце возвращаем нужную степень масштаба.',
+            [symbol],
+          )
+        : tr(
+            'Все координаты и промежуточные длины ниже записаны в единицах {{0}}. Геометрия считается по их точным безразмерным коэффициентам.',
+            [symbol],
+          ),
     /*
      * The normalisation speaks about the coordinates the solution's first step lists, so its
      * drawing is taken. The final set does not fit here: as step number one it would show the
@@ -113,16 +117,14 @@ export function applyMeasureScale(
   const name = /[_{}\\]/.test(bare) ? `{${bare}}` : bare;
   const restore: SolutionStep = {
     id: 'scale-restore',
-    title: tr("Возвращаем масштаб"),
-    lines: [
-      `${name}=${name}_0\\,${scaleLabelTex(scale, power)}`,
-      answerTex,
-    ],
-    note: power === 1
-      ? tr("Все линейные размеры растут вместе с масштабом.")
-      : power === 2
-        ? tr("Площадь растёт как квадрат линейного масштаба.")
-        : tr("Объём растёт как куб линейного масштаба."),
+    title: tr('Возвращаем масштаб'),
+    lines: [`${name}=${name}_0\\,${scaleLabelTex(scale, power)}`, answerTex],
+    note:
+      power === 1
+        ? tr('Все линейные размеры растут вместе с масштабом.')
+        : power === 2
+          ? tr('Площадь растёт как квадрат линейного масштаба.')
+          : tr('Объём растёт как куб линейного масштаба.'),
     cues: solution.cues,
   };
 

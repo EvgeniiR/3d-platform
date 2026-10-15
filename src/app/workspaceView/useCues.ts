@@ -1,0 +1,97 @@
+import { useMemo } from 'react';
+import type { DrawingBase } from '../../geometry/project';
+import type { ResolvedCircle } from '../../model/circles';
+import type { FigureGeometry } from '../../model/figure';
+import type { ResolvedPolyhedron } from '../../model/polyhedra';
+import type { ResolvedSection } from '../../model/sections';
+import type { RenderFigure } from '../../scene/renderFigure';
+import type { Cue } from '../../solve/types';
+import type { Theme } from '../theme';
+import { projectCues } from '../../ui/projectionCues';
+import type { ProjectionOverlay } from '../../ui/ProjectionPanel';
+import type { StatementReference } from '../document';
+import type { SceneObjectSelection } from '../selection';
+import { statementFocus } from '../statementFocus';
+import type { AppState } from '../store';
+import type { HiddenObjects } from '../visibility';
+import { buildContactCues, buildHoverCues, buildProjectionRayCues } from './cues';
+
+/**
+ * Everything drawn over the figure besides the solution's own cues: the statement's reference,
+ * the object under the cursor in the list, the touch of a grazing plane and the projection
+ * rays; and what the orthographic drawing receives of them.
+ */
+export function useCues(input: {
+  state: AppState;
+  statementReference: StatementReference | null;
+  hoveredObject: SceneObjectSelection | null;
+  geometry: FigureGeometry;
+  polyhedra: ResolvedPolyhedron[];
+  sections: ResolvedSection[];
+  circles: ResolvedCircle[];
+  hidden: HiddenObjects;
+  figure: RenderFigure;
+  projection: Parameters<typeof projectCues>[0] & { baseFace: number | null };
+  drawingBase: DrawingBase | null;
+  /** The cues of the solution step on screen. */
+  stepCues: readonly Cue[];
+  /** The introduction compares views before it teaches projection planes and rays. */
+  practice: boolean;
+  theme: Theme;
+}) {
+  const { state, statementReference, hoveredObject, geometry, polyhedra, sections, circles, hidden, figure, drawingBase, stepCues } = input;
+  const {
+    resolved: statementReferenceResolved,
+    cues: statementCues,
+    flat: statementFlatFocus,
+  } = useMemo(
+    () => statementFocus(state, statementReference, geometry, polyhedra, sections, hidden),
+    [state, statementReference, geometry, polyhedra, sections, hidden],
+  );
+  const hoverCues = useMemo(
+    () => buildHoverCues({ scene: state.scene, hovered: hoveredObject, hidden, geometry, circles, polyhedra, sections }),
+    [circles, polyhedra, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene],
+  );
+  const contactCues = useMemo(() => buildContactCues(sections, hidden.sections), [hidden, sections]);
+
+  /**
+   * The step's drawing on the orthographic drawing too: its points lettered, its sides
+   * named, its angle marked, projected like the figure (`projectCues`). A letter the figure
+   * already writes at the same place is not written twice.
+   */
+  const projectionOverlay = useMemo<ProjectionOverlay[]>(
+    () =>
+      projectCues(
+        input.projection,
+        [...stepCues, ...contactCues, ...statementCues, ...hoverCues],
+        state.presentation.flags.labels ? figure.points : [],
+      ),
+    // `theme` is not read here, but the cue colours `projectCues` writes down are.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contactCues, stepCues, figure.points, hoverCues, input.projection, state.presentation.flags.labels, statementCues, input.theme],
+  );
+
+  // The hints go to the scene — computing them when there is no scene beside the drawing is pointless.
+  const raysShown = !input.practice && state.presentation.centerView === 'projection' && state.presentation.withFigure;
+  const projectionCues = useMemo(
+    () => buildProjectionRayCues({ geometry, drawingBase, baseFace: input.projection.baseFace, shown: raysShown }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the face of the projection is what is read of it
+    [geometry, input.projection, drawingBase, raysShown],
+  );
+
+  /** The drawing plane and the rays go to the scene together with the highlight of a solution step. */
+  const sceneCues = useMemo<readonly Cue[]>(
+    () => [...stepCues, ...contactCues, ...projectionCues, ...statementCues, ...hoverCues],
+    [contactCues, stepCues, hoverCues, projectionCues, statementCues],
+  );
+  return {
+    statementReferenceResolved,
+    statementCues,
+    statementFlatFocus,
+    hoverCues,
+    contactCues,
+    projectionOverlay,
+    projectionCues,
+    sceneCues,
+  };
+}

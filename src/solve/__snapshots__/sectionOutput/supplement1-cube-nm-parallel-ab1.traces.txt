@@ -1,0 +1,62 @@
+question: Сечение плоскостью (N, M ∥ AB₁)
+answer: S = \dfrac{3\sqrt{17}}{2} \approx 6,1847
+warnings: none
+
+1. След на грани A₁B₁C₁D₁  [traces-face-A1B1C1D1]
+   \alpha=(N, M \parallel AB_{1})
+   N\in A_{1}D_{1}\subset(A_{1}B_{1}C_{1}D_{1})
+   M\in A_{1}B_{1}\subset(A_{1}B_{1}C_{1}D_{1})
+   \alpha\cap(A_{1}B_{1}C_{1}D_{1})=NM
+   note: N лежит на ребре A₁D₁, M лежит на ребре A₁B₁: обе точки лежат в секущей плоскости и в плоскости грани A₁B₁C₁D₁, поэтому прямая NM — след α на этой грани. Внутри грани след — сторона сечения NM.
+2. След на грани AA₁B₁B параллелен AB₁  [traces-face-AA1B1B]
+   M\in A_{1}B_{1}\subset(AA_{1}B_{1}B)
+   AB_{1}\parallel\alpha
+   AB_{1}\subset(AA_{1}B_{1}B)
+   \alpha\cap(AA_{1}B_{1}B)=MP_{1}\parallel AB_{1}
+   P_{1}\in AA_{1}
+   note: Плоскость α параллельна AB₁ по условию, а AB₁ лежит в плоскости грани AA₁B₁B, поэтому α пересекает её по прямой, параллельной AB₁, — проводим её через M. Сторона сечения — MP₁; P₁ на ребре AA₁.
+3. След на грани AA₁D₁D  [traces-face-AA1D1D]
+   N\in A_{1}D_{1}\subset(AA_{1}D_{1}D)
+   P_{1}\in AA_{1}\subset(AA_{1}D_{1}D)
+   \alpha\cap(AA_{1}D_{1}D)=NP_{1}
+   note: N лежит на ребре A₁D₁, P₁ лежит на ребре AA₁: обе точки лежат в секущей плоскости и в плоскости грани AA₁D₁D, поэтому прямая NP₁ — след α на этой грани. Внутри грани след — сторона сечения NP₁.
+4. Замыкаем многоугольник сечения  [traces-close]
+   \alpha\cap ABCDA_{1}B_{1}C_{1}D_{1}=MP_{1}N
+   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — треугольник MP₁N.
+5. Средняя линия MP₁ треугольника A₁B₁A  [trace-similarity-P1]
+   MP_{1}\parallel AB_{1}
+   \triangle A_{1}MP_{1}\sim\triangle A_{1}B_{1}A
+   \dfrac{A_{1}P_{1}}{A_{1}A}=\dfrac{A_{1}M}{A_{1}B_{1}}=\dfrac{1}{2}
+   \dfrac{AP_{1}}{P_{1}A_{1}}=1
+   note: MP₁ ∥ AB₁ — так проведён след, поэтому прямая MP₁ отсекает от сторон угла A₁ пропорциональные отрезки: A₁P₁ : A₁A = A₁M : A₁B₁.
+6. Система координат  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0)
+   Ox\uparrow\uparrow AB,\quad Oy\uparrow\uparrow AD,\quad Oz\uparrow\uparrow AA_{1}
+   note: Начало координат — вершина A; оси Ox, Oy, Oz направлены вдоль рёбер AB, AD, AA₁. Основание лежит в плоскости Oxy (z = 0).
+7. Координаты вершин  [traces-coordinate-box]
+   A_{1}\left(0;\ 0;\ 6\right)
+   B_{1}\left(6;\ 0;\ 6\right)
+   D_{1}\left(0;\ 6;\ 6\right)
+   A\left(0;\ 0;\ 0\right)
+   note: У куба с ребром 6 каждая координата вершины равна нулю или длине ребра.
+8. Точка M  [traces-derive-M]
+   \begin{aligned}M&=\dfrac{A_{1}+B_{1}}2\\&=\dfrac{\left(0;\ 0;\ 6\right)+\left(6;\ 0;\ 6\right)}{2}\\&=\left(3;\ 0;\ 6\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+9. Точка N  [traces-derive-N]
+   t=\dfrac{1}{1+2}=\dfrac{1}{3}
+   \begin{aligned}N&=A_{1}+\dfrac{1}{3}\,\overrightarrow{A_{1}D_{1}}\\&=\left(0;\ 0;\ 6\right)+\dfrac{1}{3}\,\left(0;\ 6;\ 0\right)\\&=\left(0;\ 2;\ 6\right)\end{aligned}
+   note: Точка N отрезка A₁D₁ имеет вид A₁ + t(D₁ − A₁). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+10. Вершина сечения из построения  [traces-ratio-corners]
+   P_{1}=A+\dfrac{1}{2}\,\overrightarrow{AA_{1}}=\left(0;\ 0;\ 3\right)
+   note: Вершину сечения на ребре берём из построения: отношение, в котором она делит ребро, найдено выше.
+11. Площадь сечения  [section-area]
+   \vec{u} = \overrightarrow{MP_{1}} \times \overrightarrow{MN}
+   \vec{u} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-3 & 0 & -3\\-3 & 2 & 0\end{vmatrix}
+   \vec{u} = \left(6;\ 9;\ -6\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=6^2+9^2\\&{}+\left(-6\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{153}=3\sqrt{17}
+   S = \dfrac{1}{2}\cdot3\sqrt{17}
+   S = \dfrac{3\sqrt{17}}{2}
+   note: Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть удвоенной площади треугольника. Половина этой длины и есть ответ.

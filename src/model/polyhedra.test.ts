@@ -14,7 +14,9 @@ import {
   withoutPolyhedron,
   withPolyhedron,
 } from './polyhedra';
-import { canonicalEdgeKey, describePolyhedron, describeRemoval, resolveScene, withoutPoint } from './scene';
+import { resolveScene } from './resolveScene';
+import { canonicalEdgeKey, withoutPoint } from './sceneObjects';
+import { describePolyhedron, describeRemoval } from './sceneWording';
 import { aux, cubeWithCentres, MID_NAMES, subsetsOf, tetrahedronWithMidpoints } from './polyhedra.testSupport';
 import type { Scene } from './types';
 
@@ -66,9 +68,15 @@ function inHullOf(p: Vec, others: Vec[]): boolean {
       continue;
     }
     const gram = legs.map((a) => legs.map((b) => dot(a, b)));
-    const weights = solve(gram, legs.map((a) => dot(a, target)));
+    const weights = solve(
+      gram,
+      legs.map((a) => dot(a, target)),
+    );
     if (!weights) continue;
-    const back = legs.reduce<Vec>((sum, leg, i) => [sum[0] + weights[i] * leg[0], sum[1] + weights[i] * leg[1], sum[2] + weights[i] * leg[2]], [0, 0, 0]);
+    const back = legs.reduce<Vec>(
+      (sum, leg, i) => [sum[0] + weights[i] * leg[0], sum[1] + weights[i] * leg[1], sum[2] + weights[i] * leg[2]],
+      [0, 0, 0],
+    );
     const miss = sub(target, back);
     if (dot(miss, miss) > EPS * EPS) continue;
     if (weights.every((w) => w >= -EPS) && weights.reduce((a, b) => a + b, 0) <= 1 + EPS) return true;
@@ -97,7 +105,13 @@ function truth(points: Vec[]): 'coincident' | 'flat' | 'inner' | 'ok' {
   }
   if (coplanar(points)) return 'flat';
   for (let i = 0; i < points.length; i += 1) {
-    if (inHullOf(points[i], points.filter((_, j) => j !== i))) return 'inner';
+    if (
+      inHullOf(
+        points[i],
+        points.filter((_, j) => j !== i),
+      )
+    )
+      return 'inner';
   }
   return 'ok';
 }
@@ -115,7 +129,10 @@ function sweep(scene: Scene, pool: string[], seed: number) {
     expect(result.error === null, where).toBe(expected === 'ok');
     if (result.error === null) {
       const hull = convexHullFaces(refs.map((id) => ({ id, position: resolved.byId.get(id)!.position as V3 })));
-      expect(result.faces.map((face) => face.ids), where).toEqual(hull.faces);
+      expect(
+        result.faces.map((face) => face.ids),
+        where,
+      ).toEqual(hull.faces);
       expect(new Set(result.faces.flatMap((face) => face.ids)).size, where).toBe(refs.length);
     } else {
       expect(result.faces).toEqual([]);

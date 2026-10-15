@@ -22,36 +22,14 @@ import {
   peekEmailToken,
 } from '../auth/emailTokens';
 import { dummyPasswordHash, hashPassword, passwordProblem, verifyPassword } from '../auth/password';
-import {
-  clearRegistrationBinding,
-  readRegistrationBinding,
-  setRegistrationBinding,
-} from '../auth/registrationBinding';
+import { clearRegistrationBinding, readRegistrationBinding, setRegistrationBinding } from '../auth/registrationBinding';
 import { accountExistsLetter, registrationLetter, setPasswordLetter } from '../mail/letters';
 import { requestLocale } from '../requestLocale';
 import type { Letter } from '../mail/mailer';
-import {
-  beginLogin,
-  clearLoginCookies,
-  readLoginCookies,
-  safeNextPath,
-} from '../auth/loginState';
-import {
-  PROVIDER_TITLES,
-  isProviderName,
-  oauthProviders,
-  type OAuthProvider,
-  type ProviderName,
-} from '../auth/oauthProviders';
+import { beginLogin, clearLoginCookies, readLoginCookies, safeNextPath } from '../auth/loginState';
+import { PROVIDER_TITLES, isProviderName, oauthProviders, type OAuthProvider, type ProviderName } from '../auth/oauthProviders';
 import { missingEnvNames } from '../auth/providerEnv';
-import {
-  destroyAllSessions,
-  destroySession,
-  readSession,
-  requireSession,
-  rotateSession,
-  safeEqual,
-} from '../auth/session';
+import { destroyAllSessions, destroySession, readSession, requireSession, rotateSession, safeEqual } from '../auth/session';
 import { ApiError, unauthenticated } from '../errors';
 import { passwordFormRateKey, sessionRateKey } from '../rateLimit';
 
@@ -68,13 +46,7 @@ import { passwordFormRateKey, sessionRateKey } from '../rateLimit';
  * sign-in cleared, and none of these branches leaves a single row in the database behind.
  */
 /** Routes under the common ceiling: only those where guessing happens and `scrypt` is computed. */
-const CEILING_PATHS = new Set([
-  '/api/auth/send-link',
-  '/api/auth/register',
-  '/api/auth/confirm',
-  '/api/auth/login',
-  '/api/auth/reset',
-]);
+const CEILING_PATHS = new Set(['/api/auth/send-link', '/api/auth/register', '/api/auth/confirm', '/api/auth/login', '/api/auth/reset']);
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   // Cookies are marked `Secure` if the platform runs over https. Local development goes over
@@ -176,7 +148,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       // An unknown address is the creation of an account; a taken but unverified one is no
       // obstacle: such a record has no rights to the address, and the letter simply goes to
       // the mailbox owner. `null` — a parallel request created the row first; its letter stands.
-      const userId = account?.id ?? await createPasswordAccount(app.db, email);
+      const userId = account?.id ?? (await createPasswordAccount(app.db, email));
       if (userId !== null) {
         const token = await issueRegistrationToken(app.db, userId, passwordHash, bindingSecret);
         await sendQuietly(app, registrationLetter(email, app.config.publicOrigin, token, locale), request);
@@ -255,7 +227,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
     // An unknown address is the creation of an account; a taken but unverified one is no
     // obstacle: such a record has no rights to the address, and the letter simply goes to the mailbox owner.
-    const userId = account?.id ?? await createPasswordAccount(app.db, email);
+    const userId = account?.id ?? (await createPasswordAccount(app.db, email));
     if (userId !== null) {
       const token = await issueEmailToken(app.db, userId);
       const isNew = !account?.emailVerified;
@@ -273,25 +245,21 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
    * reason the comparison runs even when there is nothing to compare with: otherwise the
    * response time would give the difference away.
    */
-  app.post<{ Body: { email?: unknown; password?: unknown } }>(
-    '/login',
-    passwordLimit,
-    async (request, reply) => {
-      const email = readEmail(request.body?.email);
-      const password = readPassword(request.body?.password, { checkStrength: false });
+  app.post<{ Body: { email?: unknown; password?: unknown } }>('/login', passwordLimit, async (request, reply) => {
+    const email = readEmail(request.body?.email);
+    const password = readPassword(request.body?.password, { checkStrength: false });
 
-      const account = await findByEmail(app.db, email);
-      const stored = account?.passwordHash ?? await dummyPasswordHash();
-      const matches = await verifyPassword(password, stored);
-      if (!account || account.passwordHash === null || !matches || !account.emailVerified) {
-        request.log.info({ ip: request.ip }, 'password sign-in failed');
-        throw new ApiError(401, 'bad-credentials', 'Неверный адрес или пароль.');
-      }
+    const account = await findByEmail(app.db, email);
+    const stored = account?.passwordHash ?? (await dummyPasswordHash());
+    const matches = await verifyPassword(password, stored);
+    if (!account || account.passwordHash === null || !matches || !account.emailVerified) {
+      request.log.info({ ip: request.ip }, 'password sign-in failed');
+      throw new ApiError(401, 'bad-credentials', 'Неверный адрес или пароль.');
+    }
 
-      await rotateSession(app.db, request, reply, account.id, secureCookies);
-      return reply.status(204).send();
-    },
-  );
+    await rotateSession(app.db, request, reply, account.id, secureCookies);
+    return reply.status(204).send();
+  });
 
   /**
    * A password by the link from the letter — it is both sign-in and address confirmation.
@@ -301,38 +269,33 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
    * ones: a password is recovered exactly when someone has got into the account, and leaving
    * their session alive means doing nothing.
    */
-  app.post<{ Body: { token?: unknown; password?: unknown } }>(
-    '/reset',
-    passwordLimit,
-    async (request, reply) => {
-      const token = typeof request.body?.token === 'string' ? request.body.token : '';
-      // Strength is checked before the token is consumed: a failed attempt does not burn the link.
-      const password = readPassword(request.body?.password);
+  app.post<{ Body: { token?: unknown; password?: unknown } }>('/reset', passwordLimit, async (request, reply) => {
+    const token = typeof request.body?.token === 'string' ? request.body.token : '';
+    // Strength is checked before the token is consumed: a failed attempt does not burn the link.
+    const password = readPassword(request.body?.password);
 
-      const userId = token ? await consumeEmailToken(app.db, token) : null;
-      if (userId === null) {
-        throw new ApiError(400, 'reset-token', 'Ссылка недействительна или устарела. Запросите её заново.');
-      }
+    const userId = token ? await consumeEmailToken(app.db, token) : null;
+    if (userId === null) {
+      throw new ApiError(400, 'reset-token', 'Ссылка недействительна или устарела. Запросите её заново.');
+    }
 
-      // The hash is computed before the transaction is opened: `scrypt` takes tens of
-      // milliseconds, and there is no reason to hold a database connection for them.
-      const passwordHash = await hashPassword(password);
+    // The hash is computed before the transaction is opened: `scrypt` takes tens of
+    // milliseconds, and there is no reason to hold a database connection for them.
+    const passwordHash = await hashPassword(password);
 
-      // Taking the address and the new password — in one transaction. Separately, a break
-      // between them would leave the account half taken away: the address is already verified
-      // while the previous holder's links are intact — and a retry does not fix it, because
-      // the takeover works only on an unverified account. Inside, the order matters too: first
-      // take (that removes the previous password), then set the new one, otherwise it would be erased right after.
-      await app.db.transaction(async (tx) => {
-        await claimUnverifiedAccount(tx, userId);
-        await setPassword(tx, userId, passwordHash);
-      });
-      await destroyAllSessions(app.db, userId);
-      await rotateSession(app.db, request, reply, userId, secureCookies);
-      return reply.status(204).send();
-    },
-  );
-
+    // Taking the address and the new password — in one transaction. Separately, a break
+    // between them would leave the account half taken away: the address is already verified
+    // while the previous holder's links are intact — and a retry does not fix it, because
+    // the takeover works only on an unverified account. Inside, the order matters too: first
+    // take (that removes the previous password), then set the new one, otherwise it would be erased right after.
+    await app.db.transaction(async (tx) => {
+      await claimUnverifiedAccount(tx, userId);
+      await setPassword(tx, userId, passwordHash);
+    });
+    await destroyAllSessions(app.db, userId);
+    await rotateSession(app.db, request, reply, userId, secureCookies);
+    return reply.status(204).send();
+  });
 
   /**
    * Changing the password from inside a session. The previous password is required if there is
@@ -343,30 +306,26 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
    * The other sessions of the account are closed: a password change is usually started exactly
    * because someone else has taken over access.
    */
-  app.post<{ Body: { current?: unknown; next?: unknown } }>(
-    '/password',
-    sessionLimit,
-    async (request, reply) => {
-      const userId = await requireSession(app.db, request);
-      const account = await findById(app.db, userId);
-      if (!account) throw unauthenticated();
+  app.post<{ Body: { current?: unknown; next?: unknown } }>('/password', sessionLimit, async (request, reply) => {
+    const userId = await requireSession(app.db, request);
+    const account = await findById(app.db, userId);
+    if (!account) throw unauthenticated();
 
-      if (account.passwordHash !== null) {
-        const current = typeof request.body?.current === 'string' ? request.body.current : '';
-        if (!await verifyPassword(current, account.passwordHash)) {
-          throw new ApiError(403, 'bad-credentials', 'Прежний пароль не совпал.');
-        }
+    if (account.passwordHash !== null) {
+      const current = typeof request.body?.current === 'string' ? request.body.current : '';
+      if (!(await verifyPassword(current, account.passwordHash))) {
+        throw new ApiError(403, 'bad-credentials', 'Прежний пароль не совпал.');
       }
+    }
 
-      await setPassword(app.db, userId, await hashPassword(readPassword(request.body?.next)));
-      // The point of changing a password is usually that access has leaked. Leaving a foreign
-      // session alive for all its thirty days means doing nothing; one's own survives the change
-      // because it is issued again right away.
-      await destroyAllSessions(app.db, userId);
-      await rotateSession(app.db, request, reply, userId, secureCookies);
-      return reply.status(204).send();
-    },
-  );
+    await setPassword(app.db, userId, await hashPassword(readPassword(request.body?.next)));
+    // The point of changing a password is usually that access has leaked. Leaving a foreign
+    // session alive for all its thirty days means doing nothing; one's own survives the change
+    // because it is issued again right away.
+    await destroyAllSessions(app.db, userId);
+    await rotateSession(app.db, request, reply, userId, secureCookies);
+    return reply.status(204).send();
+  });
 
   /**
    * Unlink a way to sign in.
@@ -384,32 +343,24 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
     const outcome = await unlinkProvider(app.db, userId, request.params.provider);
     if (outcome === 'last-way-in') {
-      throw new ApiError(
-        409,
-        'last-way-in',
-        'Это единственный способ войти в аккаунт. Сначала задайте пароль или добавьте другой сервис.',
-      );
+      throw new ApiError(409, 'last-way-in', 'Это единственный способ войти в аккаунт. Сначала задайте пароль или добавьте другой сервис.');
     }
     return reply.status(204).send();
   });
 
   // 302 to the provider; the cookies `oauth_state` and `oauth_verifier` (PKCE) are set here.
-  app.get<{ Params: { provider: string }; Querystring: { next?: string } }>(
-    '/:provider',
-    loginLimit,
-    async (request, reply) => {
-      const provider = resolveProvider(request, request.params.provider);
-      const challenge = beginLogin(reply, secureCookies, safeNextPath(request.query.next));
-      return reply.redirect(
-        provider.authorizationUrl({
-          state: challenge.state,
-          codeChallenge: challenge.codeChallenge,
-          redirectUri: callbackUri(app.config.publicOrigin, provider.name),
-        }),
-        302,
-      );
-    },
-  );
+  app.get<{ Params: { provider: string }; Querystring: { next?: string } }>('/:provider', loginLimit, async (request, reply) => {
+    const provider = resolveProvider(request, request.params.provider);
+    const challenge = beginLogin(reply, secureCookies, safeNextPath(request.query.next));
+    return reply.redirect(
+      provider.authorizationUrl({
+        state: challenge.state,
+        codeChallenge: challenge.codeChallenge,
+        redirectUri: callbackUri(app.config.publicOrigin, provider.name),
+      }),
+      302,
+    );
+  });
 
   // The return from the provider: `state` check, code exchange on the server, session rotation.
   app.get<{ Params: { provider: string }; Querystring: Record<string, string | undefined> }>(

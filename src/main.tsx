@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { notePageStart, sessionStore } from './app/crashRecovery';
 import { startAuthCheck } from './auth/authRequest';
 import { localeReady } from './i18n/locale';
-// KaTeX fonts are inlined as data URIs for offline formulas.
+// KaTeX fonts are inlined as data URIs, so formulas need no request of their own.
 import './vendor/katex-inlined.css';
 import './styles.css';
 
@@ -12,9 +12,12 @@ if (!container) throw new Error('Application root element is missing');
 
 const ANALYTICS_HASH = '#analytics';
 
-function Root({ App, AnalyticsPage }: {
-  App: typeof import('./app/App')['App'];
-  AnalyticsPage: typeof import('./admin/AnalyticsPage')['AnalyticsPage'];
+function Root({
+  App,
+  AnalyticsPage,
+}: {
+  App: (typeof import('./app/App'))['App'];
+  AnalyticsPage: (typeof import('./admin/AnalyticsPage'))['AnalyticsPage'];
 }) {
   const [analytics, setAnalytics] = useState(() => location.hash === ANALYTICS_HASH);
   useEffect(() => {
@@ -36,7 +39,9 @@ startAuthCheck();
 async function start() {
   await localeReady;
   const [{ App }, { AnalyticsPage }, { CrashBoundary }] = await Promise.all([
-    import('./app/App'), import('./admin/AnalyticsPage'), import('./ui/CrashScreen'),
+    import('./app/App'),
+    import('./admin/AnalyticsPage'),
+    import('./ui/CrashScreen'),
   ]);
   createRoot(container!).render(
     <StrictMode>
@@ -58,8 +63,7 @@ void start();
  * follow it. The wide scope needs `Service-Worker-Allowed` from the host
  * (`infra/Caddyfile`); where that header is absent the registration is retried for the
  * worker's own folder, which is where `npm run dev` and `npm run preview` serve the
- * application from anyway. On `file://` there is no `serviceWorker` at all — nor any need
- * for one: the packed page carries everything inside it.
+ * application from anyway.
  */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

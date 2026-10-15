@@ -5,15 +5,13 @@ import { vCross, vDot, vEq, vIsZero, vSub, vTriple, type V3 } from '../math/vec3
 import { computeFigure, topologyEdgeKeys, type FigureFace } from '../model/figure';
 import { lineThroughBody } from '../model/parallelLine';
 import { resolveSections } from '../model/sections';
-import { addPoint, canonicalEdgeKey, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint, canonicalEdgeKey } from '../model/sceneObjects';
 import type { ResolvedScene, Scene } from '../model/types';
-import {
-  MOVED_ROUND_SECTION_TARGET,
-  planParallelLine,
-  planProjection,
-  planSegmentAlong,
-} from './parallelConstructions';
-import { createInitialState, reducer, type Action, type AppState } from './store';
+import { MOVED_ROUND_SECTION_TARGET, planParallelLine, planProjection, planSegmentAlong } from './parallelConstructions';
+import { createInitialState, reducer, type AppState } from './store';
+import { run } from '../test/storeHarness';
+import { templateScene } from '../test/scenes';
 
 /**
  * The lines and projections along a direction, swept: every probe point against every
@@ -33,9 +31,7 @@ interface World {
 }
 
 function world(name: string, template: string, params: Record<string, string>, extra = true): World {
-  const built = sceneFromTemplate(template, params);
-  if (!built.ok) throw new Error(built.error);
-  let scene = built.scene;
+  let scene = templateScene(template, params);
   const faces0 = computeFigure(scene, resolveScene(scene)).faces;
   const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
   const probes = [...vertices];
@@ -156,7 +152,10 @@ describe('a line through a point parallel to a line', () => {
             `${label}: the segment's ends`,
           ).toBe(true);
           const drawnId = plan.select.id;
-          expect(plan.scene.segments.some((segment) => segment.id === drawnId), label).toBe(true);
+          expect(
+            plan.scene.segments.some((segment) => segment.id === drawnId),
+            label,
+          ).toBe(true);
           // A vertex end is the vertex, never a point beside it.
           for (const end of [near, far]) {
             if (end.kind === 'vertex' && !vEq(end.at, kAt)) {
@@ -205,8 +204,9 @@ describe('a line through a point parallel to a line', () => {
 });
 
 function midOf(w: World, a: string, b: string): string {
-  const found = w.scene.points.find((point) => point.def.kind === 'midpoint'
-    && [point.def.a, point.def.b].sort().join() === [a, b].sort().join());
+  const found = w.scene.points.find(
+    (point) => point.def.kind === 'midpoint' && [point.def.a, point.def.b].sort().join() === [a, b].sort().join(),
+  );
   if (!found) throw new Error('no midpoint');
   return found.id;
 }
@@ -221,10 +221,7 @@ describe('the projection of a point along a direction', () => {
           for (const face of w.faces) {
             const label = `${w.name} ${k} along ${line} onto ${face.ids}`;
             const plane = planeFromPoints(face.positions[0], face.positions[1], face.positions[2])!;
-            const plan = planProjection(
-              w.scene, w.resolved, w.faces,
-              { kind: 'point', id: k }, line, { kind: 'face', refs: face.ids },
-            );
+            const plan = planProjection(w.scene, w.resolved, w.faces, { kind: 'point', id: k }, line, { kind: 'face', refs: face.ids });
             if (radIsZero(vDot(plane.normal, d))) {
               stats.parallel += 1;
               expect(plan.ok, label).toBe(false);
@@ -264,10 +261,6 @@ describe('the projection of a point along a direction', () => {
     }, 240_000);
   }
 });
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 const stateOf = (w: World): AppState => ({ ...createInitialState(), scene: w.scene });
 
@@ -324,7 +317,12 @@ describe('the reducer builds what the planners planned, in one history step', ()
     expect(section.scene.segments.length).toBeGreaterThan(cut.scene.segments.length);
     expect(reducer(section, { type: 'undo' }).scene).toEqual(cut.scene);
 
-    const between = run(state, { type: 'add-segment-along', first: [id('A'), id('B')], second: [id('C'), id('C1')], along: [id('A'), id('D1')] });
+    const between = run(state, {
+      type: 'add-segment-along',
+      first: [id('A'), id('B')],
+      second: [id('C'), id('C1')],
+      along: [id('A'), id('D1')],
+    });
     expect(between.scene.segments.length).toBe(state.scene.segments.length + 1);
     expect(reducer(between, { type: 'undo' }).scene).toEqual(state.scene);
   });
@@ -337,10 +335,11 @@ describe('the reducer builds what the planners planned, in one history step', ()
 
 describe('the words of the refusals', () => {
   it('names a moved section of a round solid as not a plane to project onto', () => {
-    expect(MOVED_ROUND_SECTION_TARGET).toBe('Верните плоскость сечения на место кнопкой «Вернуть»: перенос сечения круглого тела точкой не задаётся');
+    expect(MOVED_ROUND_SECTION_TARGET).toBe(
+      'Верните плоскость сечения на место кнопкой «Вернуть»: перенос сечения круглого тела точкой не задаётся',
+    );
   });
 });
-
 
 /* ─────────────────────────────── the segment between two lines ─────────────────────────────── */
 
@@ -472,7 +471,14 @@ describe('the segment between two lines parallel to a third', () => {
 /* ───────────────────────────── the projection of a segment and a section ───────────────────────────── */
 
 describe('the projection of a segment along a direction', () => {
-  for (const w of WORLDS.map((one) => world(one.name, one.name === 'cube' ? 'cube' : one.name.includes('pyramid') ? 'pyramid' : 'prism', one.name === 'cube' ? { a: '4' } : one.name.includes('pyramid') ? { n: '4', a: '6', h: '6' } : { n: '3', a: '4', h: '5' }, false))) {
+  for (const w of WORLDS.map((one) =>
+    world(
+      one.name,
+      one.name === 'cube' ? 'cube' : one.name.includes('pyramid') ? 'pyramid' : 'prism',
+      one.name === 'cube' ? { a: '4' } : one.name.includes('pyramid') ? { n: '4', a: '6', h: '6' } : { n: '3', a: '4', h: '5' },
+      false,
+    ),
+  )) {
     it(`has images in the plane, each on the line through its end, over ${w.name}`, () => {
       const stats = { ok: 0, point: 0, parallel: 0 };
       const segments = directions(w);
@@ -522,8 +528,7 @@ describe('the projection of a segment along a direction', () => {
 describe('the projection of a section along a direction', () => {
   const cube = world('cube', 'cube', { a: '4' }, false);
   const id = (name: string) => cube.scene.points.find((point) => point.name === name)!.id;
-  const stateWithSection = (names: string[]): AppState =>
-    run(stateOf(cube), { type: 'add-section', plane: { refs: names.map(id) } });
+  const stateWithSection = (names: string[]): AppState => run(stateOf(cube), { type: 'add-section', plane: { refs: names.map(id) } });
 
   it('lettering the corners, then projecting each: the images lie in the plane and along the direction', () => {
     const state = stateWithSection(['A', 'C', 'B1']);
@@ -558,7 +563,7 @@ describe('the projection of a section along a direction', () => {
         for (const image of images) {
           const position = after.byId.get(image.id)!.position as V3;
           expect(radIsZero(vDot(plane.normal, vSub(position, plane.point)))).toBe(true);
-          const from = image.def.kind === 'cross-plane' ? after.byId.get(image.def.a)!.position as V3 : position;
+          const from = image.def.kind === 'cross-plane' ? (after.byId.get(image.def.a)!.position as V3) : position;
           expect(vIsZero(vCross(vSub(position, from), d))).toBe(true);
         }
         expect(images.length).toBeLessThanOrEqual(corners);
@@ -576,7 +581,10 @@ describe('the projection of a section along a direction', () => {
     const resolved = resolveScene(state.scene);
     const faces = computeFigure(state.scene, resolved).faces;
     const base = faces.find((face) => ['A', 'B', 'C', 'D'].every((name) => face.ids.includes(id(name))))!;
-    const plan = planProjection(state.scene, resolved, faces, { kind: 'section', id: cut.id }, [id('A'), id('A1')], { kind: 'face', refs: base.ids });
+    const plan = planProjection(state.scene, resolved, faces, { kind: 'section', id: cut.id }, [id('A'), id('A1')], {
+      kind: 'face',
+      refs: base.ids,
+    });
     expect(plan.ok).toBe(false);
     if (!plan.ok) expect(plan.reason).toMatch(/лежит в плоскости .+: его проекция — оно само$/);
   });
@@ -623,7 +631,10 @@ describe('the projection of a section along a direction', () => {
     );
     const [p, q, r] = state.scene.points.slice(before).map((point) => point.id);
     expect(r).toBeTruthy();
-    const plan = planProjection(state.scene, resolveScene(state.scene), [], { kind: 'point', id: p }, [q, r], { kind: 'section', id: cut.id });
+    const plan = planProjection(state.scene, resolveScene(state.scene), [], { kind: 'point', id: p }, [q, r], {
+      kind: 'section',
+      id: cut.id,
+    });
     expect(plan).toEqual({ ok: false, reason: MOVED_ROUND_SECTION_TARGET });
   });
 });

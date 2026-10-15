@@ -109,7 +109,9 @@ function loadMail(env: NodeJS.ProcessEnv, problems: string[]): MailConfig | null
   const given = Object.entries(fields).filter(([, value]) => Boolean(value));
   if (given.length === 0) return null;
   if (given.length < 4) {
-    const missing = Object.entries(fields).filter(([, value]) => !value).map(([name]) => name.toUpperCase());
+    const missing = Object.entries(fields)
+      .filter(([, value]) => !value)
+      .map(([name]) => name.toUpperCase());
     problems.push(`email is partially configured; missing: ${missing.join(', ')} (configure all email settings or none)`);
     return null;
   }
@@ -155,9 +157,11 @@ function isOrigin(value: string): boolean {
   } catch {
     return false;
   }
-  return (url.protocol === 'http:' || url.protocol === 'https:')
-    && url.pathname === '/'
-    && !value.endsWith('/')
-    && url.search === ''
-    && url.hash === '';
+  return (
+    (url.protocol === 'http:' || url.protocol === 'https:') &&
+    url.pathname === '/' &&
+    !value.endsWith('/') &&
+    url.search === '' &&
+    url.hash === ''
+  );
 }

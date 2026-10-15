@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { trRich } from './trRich';
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from 'react';
 import type { StatementReference } from '../app/document';
 import { lessonChangesText, type LessonChanges } from '../app/lessonChanges';
@@ -16,6 +17,7 @@ import type { FullscreenControl } from './fullscreen';
 import { MethodChooser } from './MethodChooser';
 import { StatementView } from './StatementEditor';
 import { stepProgress } from './stepProgress';
+import './walkthrough.css';
 
 /**
  * The longest short name of a step's plane that «Вынести на плоскость …» writes out in full.
@@ -29,16 +31,16 @@ import { stepProgress } from './stepProgress';
 const VISIBLE_PLANE_NAME = 12;
 
 /** «Вынести на плоскость ABC»: the press that stands the flat drawing on a step's plane. */
-export function FlattenButton({ plane, onPress, size = 'sm' }: { plane: StepPlane; onPress: () => void; size?: 'md' | 'sm' }): ReactNode {
+function FlattenButton({ plane, onPress, size = 'sm' }: { plane: StepPlane; onPress: () => void; size?: 'md' | 'sm' }): ReactNode {
   const visible = [...plane.short].length <= VISIBLE_PLANE_NAME;
   return (
     <Button
       size={size}
-      ariaLabel={visible ? undefined : tr("Вынести на плоскость: {{0}}", [plane.name])}
-      title={tr("Плоский чертёж рядом с фигурой: {{0}} в истинную величину", [plane.name])}
+      ariaLabel={visible ? undefined : tr('Вынести на плоскость: {{0}}', [plane.name])}
+      title={tr('Плоский чертёж рядом с фигурой: {{0}} в истинную величину', [plane.name])}
       onClick={onPress}
     >
-      {visible ? tr("Вынести на плоскость {{0}}", [plane.short]) : tr("Вынести на плоскость")}
+      {visible ? tr('Вынести на плоскость {{0}}', [plane.short]) : tr('Вынести на плоскость')}
     </Button>
   );
 }
@@ -73,28 +75,38 @@ export function StepRemote({
   const stepIds = (solution?.steps ?? []).map((step) => step.id);
   const { total, revealed, allOpen, nextLabel, focus } = stepProgress(state, stepIds);
   return (
-    <span className="step-remote" role="group" aria-label={tr("Шаги решения")}>
+    <span className="step-remote" role="group" aria-label={tr('Шаги решения')}>
       {solution ? (
         <>
-          <Button className="step-remote__back" disabled={revealed === 0} onClick={() => dispatch({ type: 'reveal-prev', stepIds })}>{tr("‹ Шаг назад")}</Button>
+          <Button className="step-remote__back" disabled={revealed === 0} onClick={() => dispatch({ type: 'reveal-prev', stepIds })}>
+            {tr('‹ Шаг назад')}
+          </Button>
           {total > 0 ? (
             allOpen ? (
-              <span className="step-remote__done">{tr("Все шаги показаны")}</span>
+              <span className="step-remote__done">{tr('Все шаги показаны')}</span>
             ) : (
-              <Button variant="primary" className="step-remote__next" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>{nextLabel}</Button>
+              <Button variant="primary" className="step-remote__next" onClick={() => dispatch({ type: 'reveal-next', stepIds })}>
+                {nextLabel}
+              </Button>
             )
           ) : null}
           {total > 0 ? (
-            <span className="step-remote__counter" role="status" aria-live="polite">{tr("шаг ")}{focus + 1}{tr(" из ")}{total}</span>
+            <span className="step-remote__counter" role="status" aria-live="polite">
+              {trRich('шаг {{0}} из {{1}}', [focus + 1, total])}
+            </span>
           ) : null}
           <Button className="step-remote__answer" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-            {state.hideAnswer ? tr("Показать ответ") : tr("Скрыть ответ")}
+            {state.hideAnswer ? tr('Показать ответ') : tr('Скрыть ответ')}
           </Button>
         </>
       ) : null}
       <span className="step-remote__ways">
-        <Button variant="ghost" className="step-remote__expand" onClick={onExpand}>{tr("Развернуть разбор")}</Button>
-        <Button variant="ghost" className="step-remote__exit" onClick={onExit}>{tr("Вернуться к задаче")}</Button>
+        <Button variant="ghost" className="step-remote__expand" onClick={onExpand}>
+          {tr('Развернуть разбор')}
+        </Button>
+        <Button variant="ghost" className="step-remote__exit" onClick={onExit}>
+          {tr('Вернуться к задаче')}
+        </Button>
       </span>
     </span>
   );
@@ -117,11 +129,16 @@ export function StepCaption({
   solution: Solution;
 }): ReactNode {
   // The step in focus is the one `stepProgress` names; with the final drawing chosen there is none to caption.
-  const { focus: index } = stepProgress(state, solution.steps.map((step) => step.id));
+  const { focus: index } = stepProgress(
+    state,
+    solution.steps.map((step) => step.id),
+  );
   if (index < 0 || state.activeStepId !== solution.steps[index].id) return null;
   return (
     <div className="step-caption" data-testid="step-caption" role="status" aria-live="polite">
-      <span className="step-caption__number">{index + 1}/{solution.steps.length}</span>
+      <span className="step-caption__number">
+        {index + 1}/{solution.steps.length}
+      </span>
       <span className="step-caption__title">{solution.steps[index].title}</span>
     </div>
   );
@@ -195,7 +212,7 @@ export function WalkthroughCard({
   const { total, revealed, waiting, allOpen, nextLabel, focus: index } = stepProgress(state, stepIds);
   const refusal = followedRefusal(state, outcome);
   const methodBlocked = methodBlockReason(methodOptions, state.solutionMethod, ready, refusal);
-  const scale = labelScaleFactor(state.labelScale) / labelScaleFactor('normal');
+  const scale = labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal');
   const spec = getTaskSpec(state.taskKind);
   const listRef = useRef<HTMLOListElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -297,46 +314,59 @@ export function WalkthroughCard({
   const followOffered = state.exploring || (solution !== null && !state.hideAnswer);
   const current = index >= 0 ? steps[index] : null;
   const atQuestion = waiting && index === revealed - 1;
-  const statement = statementParts(state, faces.map((face) => face.ids));
+  const statement = statementParts(
+    state,
+    faces.map((face) => face.ids),
+  );
 
   return (
     <section
       className="walkthrough"
-      aria-label={tr("Разбор решения")}
+      aria-label={tr('Разбор решения')}
       data-testid="walkthrough"
       style={{ '--walkthrough-scale': scale } as CSSProperties}
     >
       <header className="walkthrough__head">
-        <h2 className="walkthrough__heading">{tr("Разбор")}</h2>
+        <h2 className="walkthrough__heading">{tr('Разбор')}</h2>
         <div className="walkthrough__tools">
           {fullscreen.available ? (
-            <Button onClick={fullscreen.toggle}>{fullscreen.active ? tr("Выйти из полноэкранного режима") : tr("Во весь экран")}</Button>
+            <Button onClick={fullscreen.toggle}>{fullscreen.active ? tr('Выйти из полноэкранного режима') : tr('Во весь экран')}</Button>
           ) : null}
-          <Button onClick={onCollapse} title={tr("Убрать карточку: шаги останутся на нижней панели")}>{tr("Свернуть")}</Button>
-          <Button className="walkthrough__exit" onClick={onExit}>{tr("Вернуться к задаче")}</Button>
+          <Button onClick={onCollapse} title={tr('Убрать карточку: шаги останутся на нижней панели')}>
+            {tr('Свернуть')}
+          </Button>
+          <Button className="walkthrough__exit" onClick={onExit}>
+            {tr('Вернуться к задаче')}
+          </Button>
         </div>
       </header>
 
-      <div className="walkthrough__scroll" ref={scrollRef} onScroll={measurePlace} tabIndex={0} aria-label={tr("Решение")}>
+      <div className="walkthrough__scroll" ref={scrollRef} onScroll={measurePlace} tabIndex={0} aria-label={tr('Решение')}>
         <StatementView parts={statement} activePointId={sceneHoverPointId} onFocus={onStatementReferenceFocus} />
 
         {!ready ? (
           <Callout kind="info">
-            <p>{tr("Данные задачи заполнены не полностью.")}</p>
-            <Button onClick={onExit}>{tr("Вернуться к задаче")}</Button>
+            <p>{tr('Данные задачи заполнены не полностью.')}</p>
+            <Button onClick={onExit}>{tr('Вернуться к задаче')}</Button>
           </Callout>
         ) : (
           <>
             {solution ? <p className="solution__question">{solution.question}</p> : null}
             {solution && solution.warnings.length > 0 ? (
-              <Callout kind="info">{solution.warnings.map((warning) => <div key={warning}>{warning}</div>)}</Callout>
+              <Callout kind="info">
+                {solution.warnings.map((warning) => (
+                  <div key={warning}>{warning}</div>
+                ))}
+              </Callout>
             ) : null}
 
             <MethodChooser
               method={state.solutionMethod}
               options={methodOptions}
               ready={ready}
-              formulaOnly={spec.slots.some((field) => field.target !== undefined && usesBodyFormulas(state.taskKind, targetFieldValue(state, field)))}
+              formulaOnly={spec.slots.some(
+                (field) => field.target !== undefined && usesBodyFormulas(state.taskKind, targetFieldValue(state, field)),
+              )}
               reason={methodBlocked}
               onChange={onMethod}
               routes={solution?.routes}
@@ -345,7 +375,11 @@ export function WalkthroughCard({
               onRoute={onRoute}
             />
 
-            {outcome && !outcome.ok && !methodBlocked && !refusal ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
+            {outcome && !outcome.ok && !methodBlocked && !refusal ? (
+              <Callout kind="error" live="assertive">
+                {outcome.error}
+              </Callout>
+            ) : null}
 
             {solution ? (
               <>
@@ -366,24 +400,37 @@ export function WalkthroughCard({
                             aria-current={isCurrent ? 'step' : undefined}
                             onClick={() => turn({ type: 'set-active-step', id: step.id })}
                           >
-                            <span className="step__head"><span className="step__number">{at + 1}</span><span className="step__title">{step.title}</span></span>
+                            <span className="step__head">
+                              <span className="step__number">{at + 1}</span>
+                              <span className="step__title">{step.title}</span>
+                            </span>
                           </button>
                           {isCurrent ? (
-                            <div className="walkthrough__step" data-testid="walkthrough-step" data-step-stage={atQuestion ? 'question' : 'full'}>
+                            <div
+                              className="walkthrough__step"
+                              data-testid="walkthrough-step"
+                              data-step-stage={atQuestion ? 'question' : 'full'}
+                            >
                               {atQuestion ? (
-                                <p className="step__closed">{tr("Вычисление пока скрыто")}</p>
+                                <p className="step__closed">{tr('Вычисление пока скрыто')}</p>
                               ) : (
                                 <>
                                   <div className="walkthrough__lines">
-                                    {step.lines.map((line, lineIndex) => <Formula key={lineIndex} tex={line} block fit />)}
+                                    {step.lines.map((line, lineIndex) => (
+                                      <Formula key={lineIndex} tex={line} block fit />
+                                    ))}
                                   </div>
                                   {step.note ? <p className="step__note">{step.note}</p> : null}
                                 </>
                               )}
                               {step.view && (onLookAlong || onFlatten) ? (
                                 <div className="walkthrough__views">
-                                  {onLookAlong ? <Button onClick={() => onLookAlong(step)}>{tr("Взглянуть {{0}}", [step.view.along])}</Button> : null}
-                                  {onFlatten && step.view.trueShape ? <FlattenButton size="md" plane={step.view.plane} onPress={() => onFlatten(step)} /> : null}
+                                  {onLookAlong ? (
+                                    <Button onClick={() => onLookAlong(step)}>{tr('Взглянуть {{0}}', [step.view.along])}</Button>
+                                  ) : null}
+                                  {onFlatten && step.view.trueShape ? (
+                                    <FlattenButton size="md" plane={step.view.plane} onPress={() => onFlatten(step)} />
+                                  ) : null}
                                 </div>
                               ) : null}
                             </div>
@@ -393,21 +440,32 @@ export function WalkthroughCard({
                     })}
                   </ol>
                 ) : (
-                  <p className="walkthrough__closed">{tr("Нажмите «")}{nextLabel}{tr("», чтобы открыть первый шаг.")}</p>
+                  <p className="walkthrough__closed">{trRich('Нажмите «{{0}}», чтобы открыть первый шаг.', [nextLabel])}</p>
                 )}
                 {revealed > 0 ? (
                   <div className="steps-footer">
-                    <Button size="sm" variant={state.activeStepId === null ? 'default' : 'ghost'} onClick={() => turn({ type: 'set-active-step', id: null })}>{tr("Итоговый чертёж")}</Button>
+                    <Button
+                      size="sm"
+                      variant={state.activeStepId === null ? 'default' : 'ghost'}
+                      onClick={() => turn({ type: 'set-active-step', id: null })}
+                    >
+                      {tr('Итоговый чертёж')}
+                    </Button>
                     <span className="legend">
-                      <span className="legend__item" style={{ color: 'var(--cue-a)' }}>{tr("первый объект")}</span>
-                      <span className="legend__item" style={{ color: 'var(--cue-b)' }}>{tr("второй объект")}</span>
-                      <span className="legend__item" style={{ color: 'var(--cue-result)' }}>{tr("ответ")}</span>
+                      <span className="legend__item" style={{ color: 'var(--cue-a)' }}>
+                        {tr('первый объект')}
+                      </span>
+                      <span className="legend__item" style={{ color: 'var(--cue-b)' }}>
+                        {tr('второй объект')}
+                      </span>
+                      <span className="legend__item" style={{ color: 'var(--cue-result)' }}>
+                        {tr('ответ')}
+                      </span>
                     </span>
                   </div>
                 ) : null}
               </>
             ) : null}
-
           </>
         )}
       </div>
@@ -415,14 +473,20 @@ export function WalkthroughCard({
       {ready && (solution || refusal !== null) ? (
         <div className="walkthrough__answer">
           <div className="answer" aria-live="polite" data-practice-target="answer" data-testid="walkthrough-answer">
-            <span className="answer__label">{tr("Ответ")}</span>
+            <span className="answer__label">{tr('Ответ')}</span>
             {refusal !== null ? (
-              <span className="answer__refusal" data-testid="answer-refusal">{refusal}</span>
+              <span className="answer__refusal" data-testid="answer-refusal">
+                {refusal}
+              </span>
             ) : state.hideAnswer || !solution ? (
-              <span className="answer__hidden">{tr("скрыт")}</span>
+              <span className="answer__hidden">{tr('скрыт')}</span>
             ) : (
               <span className="answer__value">
-                {solution.answerText !== undefined ? <span className="answer__words" data-testid="answer-words">{solution.answerText}</span> : null}
+                {solution.answerText !== undefined ? (
+                  <span className="answer__words" data-testid="answer-words">
+                    {solution.answerText}
+                  </span>
+                ) : null}
                 <Formula tex={solution.answerTex} />
               </span>
             )}
@@ -433,10 +497,12 @@ export function WalkthroughCard({
               <Switch
                 checked={state.exploring}
                 onChange={(value) => dispatch({ type: 'set-exploring', value })}
-                label={tr("Следить за ответом")}
+                label={tr('Следить за ответом')}
               />
               {state.exploring ? (
-                <p className="hint hint--tight">{tr("Двигайте точку или меняйте размер — ответ и открытые шаги пересчитаются. Другая правка задачи снова скроет ответ.")}</p>
+                <p className="hint hint--tight">
+                  {tr('Двигайте точку или меняйте размер — ответ и открытые шаги пересчитаются. Другая правка задачи снова скроет ответ.')}
+                </p>
               ) : null}
             </div>
           ) : null}
@@ -446,25 +512,31 @@ export function WalkthroughCard({
       {changes ? (
         <div className="walkthrough__changes" data-testid="lesson-changes" role="status">
           <div className="walkthrough__changes-text">
-            <strong>{tr("Изменено во время разбора")}</strong>
+            <strong>{tr('Изменено во время разбора')}</strong>
             <span>{lessonChangesText(changes)}</span>
           </div>
-          <Button onClick={onReturnToStart}>{tr("Вернуть чертёж к началу разбора")}</Button>
+          <Button onClick={onReturnToStart}>{tr('Вернуть чертёж к началу разбора')}</Button>
         </div>
       ) : null}
 
       {solution ? (
-        <div className="walkthrough__nav" role="group" aria-label={tr("Шаги решения")} data-practice-target="solution-next">
+        <div className="walkthrough__nav" role="group" aria-label={tr('Шаги решения')} data-practice-target="solution-next">
           <div className="walkthrough__steps">
-            <Button onClick={() => turn({ type: 'reveal-prev', stepIds })} disabled={revealed === 0}>{tr("‹ Шаг назад")}</Button>
+            <Button onClick={() => turn({ type: 'reveal-prev', stepIds })} disabled={revealed === 0}>
+              {tr('‹ Шаг назад')}
+            </Button>
             <span className="walkthrough__progress">
               <span className="walkthrough__counter" role="status" aria-live="polite">
-                {current ? tr("Шаг {{0}} из {{1}}", [index + 1, total]) : tr("Шагов: {{0}}", [total])}
+                {current ? tr('Шаг {{0}} из {{1}}', [index + 1, total]) : tr('Шагов: {{0}}', [total])}
               </span>
               {/* An indicator, not controls: no presses, and no place in the Tab order. */}
-              <span className="walkthrough__dots" role="img" aria-label={tr("Открыто шагов: {{0}} из {{1}}", [revealed, total])}>
+              <span className="walkthrough__dots" role="img" aria-label={tr('Открыто шагов: {{0}} из {{1}}', [revealed, total])}>
                 {stepIds.map((id, dot) => (
-                  <span key={id} className={`walkthrough__dot${dot < revealed ? ' is-open' : ''}${dot === index ? ' is-current' : ''}`} aria-hidden="true" />
+                  <span
+                    key={id}
+                    className={`walkthrough__dot${dot < revealed ? ' is-open' : ''}${dot === index ? ' is-current' : ''}`}
+                    aria-hidden="true"
+                  />
                 ))}
               </span>
             </span>
@@ -474,19 +546,30 @@ export function WalkthroughCard({
               disabled={allOpen}
               onClick={() => turn({ type: 'reveal-next', stepIds }, true)}
             >
-              {allOpen ? tr("Все шаги показаны") : <>{nextLabel}<span aria-hidden="true"> ›</span></>}
+              {allOpen ? (
+                tr('Все шаги показаны')
+              ) : (
+                <>
+                  {nextLabel}
+                  <span aria-hidden="true"> ›</span>
+                </>
+              )}
             </Button>
           </div>
           <div className="walkthrough__more-controls">
             {refusal === null ? (
               <Button practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-                {state.hideAnswer ? tr("Показать ответ") : tr("Скрыть ответ")}
+                {state.hideAnswer ? tr('Показать ответ') : tr('Скрыть ответ')}
               </Button>
             ) : null}
             {!allOpen ? (
-              <Button variant="ghost" onClick={() => turn({ type: 'reveal-all', stepIds }, true)}>{tr("Показать все шаги")}</Button>
+              <Button variant="ghost" onClick={() => turn({ type: 'reveal-all', stepIds }, true)}>
+                {tr('Показать все шаги')}
+              </Button>
             ) : (
-              <Button variant="ghost" onClick={() => turn({ type: 'collapse-steps' })}>{tr("Свернуть шаги")}</Button>
+              <Button variant="ghost" onClick={() => turn({ type: 'collapse-steps' })}>
+                {tr('Свернуть шаги')}
+              </Button>
             )}
           </div>
         </div>

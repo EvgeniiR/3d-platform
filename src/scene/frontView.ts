@@ -30,7 +30,7 @@ import { add, cross, dot, reject, scale, unit, type Vec } from '../geometry/vec'
 /** Cosine between the viewing direction and the normal of the face put in front. */
 export const DIMETRIC_NORMAL = Math.sqrt(7) / 3;
 /** Cosine between the viewing direction and each of the face's two own axes. */
-export const DIMETRIC_SIDE = 1 / 3;
+const DIMETRIC_SIDE = 1 / 3;
 /** The horizontal side of the standard isometric view — the fallback when the camera looks straight down or up. */
 export const ISO_SIDE: Vec = unit([0.95, -1.35, 0]) as Vec;
 

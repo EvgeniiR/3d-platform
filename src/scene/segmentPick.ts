@@ -24,7 +24,7 @@ export interface PickSpan {
 }
 
 /** Where a scene point lands on screen (CSS pixels of the canvas) and how far it is from the viewer. */
-export interface Projected {
+interface Projected {
   x: number;
   y: number;
   depth: number;
@@ -64,9 +64,7 @@ export function chooseSegment(
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const lengthSq = dx * dx + dy * dy;
-    const share = lengthSq > 1e-12
-      ? Math.min(1, Math.max(0, ((at[0] - from.x) * dx + (at[1] - from.y) * dy) / lengthSq))
-      : 0;
+    const share = lengthSq > 1e-12 ? Math.min(1, Math.max(0, ((at[0] - from.x) * dx + (at[1] - from.y) * dy) / lengthSq)) : 0;
     const distance = Math.hypot(from.x + share * dx - at[0], from.y + share * dy - at[1]);
     if (distance > radius) continue;
     const reach = Math.max(0, distance - ON_LINE_PX);
@@ -78,12 +76,7 @@ export function chooseSegment(
   return best?.choice ?? null;
 }
 
-function better(
-  reach: number,
-  depth: number,
-  id: string,
-  current: { span: PickSpan; reach: number; depth: number },
-): boolean {
+function better(reach: number, depth: number, id: string, current: { span: PickSpan; reach: number; depth: number }): boolean {
   if (Math.abs(reach - current.reach) > 1e-9) return reach < current.reach;
   const scale = Math.max(Math.abs(depth), Math.abs(current.depth), 1);
   if (Math.abs(depth - current.depth) > scale * DEPTH_EPSILON) return depth < current.depth;

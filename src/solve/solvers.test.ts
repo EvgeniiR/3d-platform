@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
-import { radToPlain } from '../math/format';
+import { radToPlain, radToTex, simplifyDirection, vecToTex } from '../math/format';
+import { radAbs } from '../math/rad';
+import { vCross, vSub } from '../math/vec3';
 import { SYMBOL_SCALE, type MeasureScale } from '../math/dimension';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { computeFigure, faceBoundaryEdges, toSolvePoints } from '../model/figure';
 import { solve } from './solvers';
-import { TASK_SPECS, type Pt, type SolveOutcome, type TaskKind } from './types';
+import { NOTE_BUDGET, TASK_SPECS, type Pt, type SolveOutcome, type TaskKind } from './types';
+import { templateScene } from '../test/scenes';
 
 function P(name: string, x: string, y: string, z: string): Pt {
   return { id: name, name, position: { x: parseExact(x), y: parseExact(y), z: parseExact(z) } };
@@ -64,8 +69,11 @@ describe('angles', () => {
     it('a line parallel to the plane: sin φ = 0 gives φ = 0°', () => {
       const { step, answerTex } = lastStep('angle-line-plane', { line: [A, B], plane: [A1, B1, C1] });
       expect(step.lines.at(-1)).toBe('\\varphi = \\arcsin 0 = 0^\\circ');
-      expect(step.note).toContain('параллельна плоскости или лежит в ней');
+      expect(step.note).toContain('угол равен 0°');
       expect(answerTex).toBe('\\varphi = 0^\\circ');
+      // One substitution of a point of the line decides, before the sine, that the line is parallel to the plane and not in it.
+      const decided = solve('angle-line-plane', { slots: { line: [A, B], plane: [A1, B1, C1] }, method: 'coordinate' });
+      expect(decided.ok && decided.solution.steps.map((step) => step.title)).toContain('Прямая параллельна плоскости');
     });
 
     it('a line perpendicular to the plane: sin φ = 1 gives φ = 90°', () => {
@@ -127,39 +135,39 @@ describe('angles', () => {
 });
 
 describe('distances', () => {
-  it('introduces both vector aliases before using the cross and scalar triple products', () => {
-    for (const names of [['A', 'B', 'C', 'D'], ['P1', 'Q2', 'R3', 'S4']]) {
-      const points = [P(names[0], '0', '0', '0'), P(names[1], '0', '0', '4'),
-        P(names[2], '4', '0', '0'), P(names[3], '0', '4', '0')];
-      for (const reverseFirst of [false, true]) for (const reverseSecond of [false, true]) {
-        const l1 = points.slice(0, 2), l2 = points.slice(2);
-        if (reverseFirst) l1.reverse();
-        if (reverseSecond) l2.reverse();
-        const result = solve('distance-skew-lines', { slots: { l1, l2 } });
-        if (!result.ok) throw Error(result.error);
-        const steps = result.solution.steps;
-        const definitions = steps.findIndex(step => step.id === 'direction-vectors');
-        expect(steps[definitions].lines[0]).toMatch(/^\\vec\{a\} = \\overrightarrow\{/);
-        expect(steps[definitions].lines[1]).toMatch(/^\\vec\{b\} = \\overrightarrow\{/);
-        expect(definitions).toBeLessThan(steps.findIndex(step => step.id === 'common-perpendicular'));
-        expect(definitions).toBeLessThan(steps.findIndex(step => step.id === 'distance'));
-        expect(result.solution.answerTex).toBe('d = 2\\sqrt{2} \\approx 2,8284');
-      }
+  it('introduces both vector aliases (u and v, never the edge letters a and b) before using the cross and scalar triple products', () => {
+    for (const names of [
+      ['A', 'B', 'C', 'D'],
+      ['P1', 'Q2', 'R3', 'S4'],
+    ]) {
+      const points = [P(names[0], '0', '0', '0'), P(names[1], '0', '0', '4'), P(names[2], '4', '0', '0'), P(names[3], '0', '4', '0')];
+      for (const reverseFirst of [false, true])
+        for (const reverseSecond of [false, true]) {
+          const l1 = points.slice(0, 2),
+            l2 = points.slice(2);
+          if (reverseFirst) l1.reverse();
+          if (reverseSecond) l2.reverse();
+          const result = solve('distance-skew-lines', { slots: { l1, l2 } });
+          if (!result.ok) throw Error(result.error);
+          const steps = result.solution.steps;
+          const definitions = steps.findIndex((step) => step.id === 'direction-vectors');
+          expect(steps[definitions].lines[0]).toMatch(/^\\vec\{u\} = \\overrightarrow\{/);
+          expect(steps[definitions].lines[1]).toMatch(/^\\vec\{v\} = \\overrightarrow\{/);
+          expect(definitions).toBeLessThan(steps.findIndex((step) => step.id === 'common-perpendicular'));
+          expect(definitions).toBeLessThan(steps.findIndex((step) => step.id === 'distance'));
+          expect(result.solution.answerTex).toBe('d = 2\\sqrt{2} \\approx 2,8284');
+        }
     }
   });
 
   it('from the vertex A to the plane BDC₁ in a cube with edge 4', () => {
     // x + y − z − 4 = 0, d = 4/√3 = 4√3/3
-    expect(answer('distance-point-plane', { point: [A], plane: [B, D, C1] })).toBe(
-      'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
-    );
+    expect(answer('distance-point-plane', { point: [A], plane: [B, D, C1] })).toBe('d = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094');
   });
 
   it('from the vertex A to the plane A₁BD', () => {
     // n = (1;1;1), plane x + y + z − 4 = 0, d = 4/√3
-    expect(answer('distance-point-plane', { point: [A], plane: [A1, B, D] })).toBe(
-      'd = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094',
-    );
+    expect(answer('distance-point-plane', { point: [A], plane: [A1, B, D] })).toBe('d = \\dfrac{4\\sqrt{3}}{3} \\approx 2,3094');
   });
 
   it('from a point to a line', () => {
@@ -231,7 +239,8 @@ describe('lengths and ratios of segments', () => {
     ] as [TaskKind, Record<string, Pt[]>][]) {
       const coordinate = solve(kind, { ...input, slots, method: 'coordinate' });
       const geometric = solve(kind, { ...input, slots, method: 'synthetic' });
-      if (!coordinate.ok || !geometric.ok) throw new Error(`${kind}: ${!coordinate.ok ? coordinate.error : !geometric.ok ? geometric.error : ''}`);
+      if (!coordinate.ok || !geometric.ok)
+        throw new Error(`${kind}: ${!coordinate.ok ? coordinate.error : !geometric.ok ? geometric.error : ''}`);
       expect(geometric.solution.answerTex, kind).toBe(coordinate.solution.answerTex);
     }
   });
@@ -332,7 +341,13 @@ describe('the mutual position of two lines', () => {
 });
 
 describe('a plane and a segment', () => {
-  const ask = (kind: 'segment-plane-ratio' | 'segment-plane-length', plane: Pt[], from: Pt, to: Pt, extra: Partial<Parameters<typeof solve>[1]> = {}) => {
+  const ask = (
+    kind: 'segment-plane-ratio' | 'segment-plane-length',
+    plane: Pt[],
+    from: Pt,
+    to: Pt,
+    extra: Partial<Parameters<typeof solve>[1]> = {},
+  ) => {
     const result = solve(kind, { slots: { plane, from: [from], to: [to] }, ...extra });
     if (!result.ok) throw new Error(result.error);
     return result.solution;
@@ -341,11 +356,23 @@ describe('a plane and a segment', () => {
   it('divides BD₁ by the plane A₁DC₁ two to one, in the steps of the method', () => {
     const solution = ask('segment-plane-ratio', [A1, D, C1], B, D1);
     expect(solution.answerTex).toBe('BK:KD_{1} = 2:1');
-    expect(solution.steps.map((step) => step.id)).toEqual(['coords', 'plane-equation-normal', 'plane-equation', 'line-parameter', 'meeting-parameter', 'division-ratio']);
+    expect(solution.steps.map((step) => step.id)).toEqual([
+      'coords',
+      'plane-equation-normal',
+      'plane-equation',
+      'line-parameter',
+      'meeting-parameter',
+      'division-ratio',
+    ]);
     expect(solution.steps[2].title).toBe('Плоскость A₁DC₁');
     // K is drawn from the step that finds it, and named as the step that defines it.
     expect(solution.steps.map((step) => step.defines)).toEqual([undefined, undefined, undefined, undefined, 'K', undefined]);
-    expect(solution.steps.slice(0, 4).flatMap((step) => step.cues).some((cue) => cue.kind === 'point' && cue.label === 'K')).toBe(false);
+    expect(
+      solution.steps
+        .slice(0, 4)
+        .flatMap((step) => step.cues)
+        .some((cue) => cue.kind === 'point' && cue.label === 'K'),
+    ).toBe(false);
     expect(solution.question).toBe('Отношение, в котором плоскость A₁DC₁ делит отрезок BD₁, считая от B');
   });
 
@@ -371,7 +398,8 @@ describe('a plane and a segment', () => {
     }
     const outside = solve('segment-plane-ratio', { slots: { plane: [A1, D, C1], from: [B], to: [B1] } });
     expect(outside.ok).toBe(false);
-    if (!outside.ok) expect(outside.error).toContain('Расстояние до этой точки находит задача «Длина отрезка до точки пересечения с плоскостью».');
+    if (!outside.ok)
+      expect(outside.error).toContain('Расстояние до этой точки находит задача «Длина отрезка до точки пересечения с плоскостью».');
     const same = solve('segment-plane-length', { slots: { plane: [A, B, C], from: [A1], to: [A1] } });
     expect(same.ok).toBe(false);
   });
@@ -379,7 +407,7 @@ describe('a plane and a segment', () => {
   it('refuses the geometric method on a bare set of points, with the way out', () => {
     const result = solve('segment-plane-ratio', { method: 'synthetic', slots: { plane: [A1, D, C1], from: [B], to: [D1] } });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/выберите координатно-векторный метод, а сечение можно построить и методом следов\.$/);
+    if (!result.ok) expect(result.error).toMatch(/Выберите метод следов или координатно-векторный\.$/);
   });
 
   it('takes the next free letter when K is a point of the scene', () => {
@@ -431,7 +459,7 @@ describe('planes, areas, volumes', () => {
     if (result.ok) {
       expect(result.solution.answerTex).toBe('V = 0');
       expect(result.solution.warnings).toEqual([]);
-      expect(result.solution.steps.find(step => step.id === 'triple-product')?.note).toContain('одной плоскости');
+      expect(result.solution.steps.find((step) => step.id === 'triple-product')?.note).toContain('одной плоскости');
     }
   });
 });
@@ -543,15 +571,9 @@ describe('figure templates', () => {
     const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
     const pointOf = (name: string): Pt => ({ id: name, name, position: byName.get(name)! });
     // All six edges: length 4 ⇒ the area of each face is 4√3
-    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('C')] })).toBe(
-      'S = 4\\sqrt{3} \\approx 6,9282',
-    );
-    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('D')] })).toBe(
-      'S = 4\\sqrt{3} \\approx 6,9282',
-    );
-    expect(answer('triangle-area', { tri: [pointOf('B'), pointOf('C'), pointOf('D')] })).toBe(
-      'S = 4\\sqrt{3} \\approx 6,9282',
-    );
+    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('C')] })).toBe('S = 4\\sqrt{3} \\approx 6,9282');
+    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('D')] })).toBe('S = 4\\sqrt{3} \\approx 6,9282');
+    expect(answer('triangle-area', { tri: [pointOf('B'), pointOf('C'), pointOf('D')] })).toBe('S = 4\\sqrt{3} \\approx 6,9282');
   });
 
   it('a regular octahedron has edges of the given length', () => {
@@ -559,9 +581,7 @@ describe('figure templates', () => {
     const byName = new Map(resolved.valid.map((p) => [p.name, p.position]));
     const pointOf = (name: string): Pt => ({ id: name, name, position: byName.get(name)! });
     // A face of a regular octahedron is an equilateral triangle with side 2: S = √3
-    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('S')] })).toBe(
-      'S = \\sqrt{3} \\approx 1,7321',
-    );
+    expect(answer('triangle-area', { tri: [pointOf('A'), pointOf('B'), pointOf('S')] })).toBe('S = \\sqrt{3} \\approx 1,7321');
   });
 
   it('rejects non-positive parameters', () => {
@@ -593,7 +613,7 @@ describe('sections', () => {
     if (!result.ok) return;
     expect(result.solution.answerTex).toBe('S = 8\\sqrt{3} \\approx 13,8564');
     expect(result.solution.warnings).toEqual([]);
-    expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('треугольник');
+    expect(result.solution.steps.find((step) => step.id === 'section-polygon')?.note).toContain('треугольник');
   });
 
   it('the section of a cube through edge midpoints is a regular hexagon', () => {
@@ -608,7 +628,7 @@ describe('sections', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.solution.warnings).toEqual([]);
-    expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('шестиугольник');
+    expect(result.solution.steps.find((step) => step.id === 'section-polygon')?.note).toContain('шестиугольник');
     expect(result.solution.answerTex).toBe('S = 12\\sqrt{3} \\approx 20,7846');
   });
 
@@ -622,7 +642,7 @@ describe('sections', () => {
     if (!result.ok) return;
     expect(result.solution.answerTex).toBe('S = 16');
     expect(result.solution.warnings).toEqual([]);
-    expect(result.solution.steps.find(step => step.id === 'section-polygon')?.note).toContain('четырёхугольник');
+    expect(result.solution.steps.find((step) => step.id === 'section-polygon')?.note).toContain('четырёхугольник');
   });
 
   it('reports when the plane does not meet the figure', () => {
@@ -696,11 +716,13 @@ describe('stable step names', () => {
       const lost = before.filter((id) => !after.includes(id));
 
       expect(lost, kind).toEqual([]);
-      expect(added.every((id) => id === 'scale-normalization' || id === 'scale-restore'), kind).toBe(true);
+      expect(
+        added.every((id) => id === 'scale-normalization' || id === 'scale-restore'),
+        kind,
+      ).toBe(true);
     }
   });
 });
-
 
 describe('section of a round body', () => {
   const O = P('O', '0', '0', '0');
@@ -743,10 +765,10 @@ describe('section of a round body', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.solution.steps.find((step) => step.id === 'body-section-circle')?.lines.join('\n'))
-      .toContain('R = r = \\sqrt{2}');
-    expect(result.solution.steps.find((step) => step.id === 'body-section-area')?.lines.join('\n'))
-      .toContain('S = \\pi R^2 = \\pi\\cdot\\left(\\sqrt{2}\\right)^2 = 2\\pi');
+    expect(result.solution.steps.find((step) => step.id === 'body-section-circle')?.lines.join('\n')).toContain('R = r = \\sqrt{2}');
+    expect(result.solution.steps.find((step) => step.id === 'body-section-area')?.lines.join('\n')).toContain(
+      'S_{\\alpha} = \\pi R^2 = \\pi\\cdot\\left(\\sqrt{2}\\right)^2 = 2\\pi',
+    );
   });
 
   it('the axial section of a cylinder is a rectangle without π', () => {
@@ -816,9 +838,7 @@ describe('section of a round body', () => {
    * transverse cut returns a circle and an axial or tilted cut returns a polygon.
    */
   it('heading names the body and the cutting plane, alike for a circular and a polygonal cut', () => {
-    const built = sceneFromTemplate('cylinder', { r: '2', h: '5' });
-    if (!built.ok) throw new Error(built.error);
-    const scene = built.scene;
+    const scene = templateScene('cylinder', { r: '2', h: '5' });
     const bodyId = scene.bodies[0].id;
     const bodies = [{ id: bodyId, label: cylinder.label, geometry: cylinder.geometry }];
 
@@ -831,7 +851,7 @@ describe('section of a round body', () => {
     if (axial.ok) expect(axial.solution.question).toBe('Сечение цилиндра OO₁ плоскостью OO₁M');
   });
 
-  it('heading falls back to the body\'s own label without a scene, alike for both branches', () => {
+  it("heading falls back to the body's own label without a scene, alike for both branches", () => {
     const circular = solve('section', { slots: { plane: [M, N, K] }, targets: { section: cylinder.id }, bodies: [cylinder] });
     expect(circular.ok).toBe(true);
     if (circular.ok) expect(circular.solution.question).toBe(`Сечение ${cylinder.label} плоскостью MNK`);
@@ -966,20 +986,40 @@ describe('step drawing', () => {
     { name: 'угол прямой с плоскостью', kind: 'angle-line-plane', input: { slots: { line: [A, A1], plane: [B, D, C1] } } },
     { name: 'угол между плоскостями', kind: 'angle-planes', input: { slots: { plane1: [A, B, C], plane2: [B, D, C1] } } },
     { name: 'двугранный угол', kind: 'dihedral-edge', input: { slots: { edge: [A, B], p1: [D], p2: [A1] } } },
-    { name: 'расстояние до плоскости, целые коэффициенты', kind: 'distance-point-plane', input: { slots: { point: [A], plane: [B, D, C1] } } },
-    { name: 'расстояние до плоскости, иррациональная нормаль', kind: 'distance-point-plane', input: { slots: { point: [at('A1')], plane: [at('A'), at('C'), at('D1')] } } },
+    {
+      name: 'расстояние до плоскости, целые коэффициенты',
+      kind: 'distance-point-plane',
+      input: { slots: { point: [A], plane: [B, D, C1] } },
+    },
+    {
+      name: 'расстояние до плоскости, иррациональная нормаль',
+      kind: 'distance-point-plane',
+      input: { slots: { point: [at('A1')], plane: [at('A'), at('C'), at('D1')] } },
+    },
     { name: 'расстояние до прямой', kind: 'distance-point-line', input: { slots: { point: [A], line: [B, D] } } },
     { name: 'расстояние между скрещивающимися', kind: 'distance-skew-lines', input: { slots: { l1: [A, A1], l2: [B, D] } } },
     { name: 'length of a segment', kind: 'segment-length', input: { slots: { segment: [A, C1] } } },
     { name: 'ratio of two lengths', kind: 'segment-ratio', input: { slots: { s1: [A, C1], s2: [A, B] } } },
     { name: 'proof: parallel lines', kind: 'prove-lines-parallel', input: { slots: { l1: [A, B], l2: [D, C] } } },
-    { name: 'proof: a line parallel to a plane', kind: 'prove-line-plane-parallel', input: { slots: { line: [A, A1], plane: [D, D1, C1] } } },
+    {
+      name: 'proof: a line parallel to a plane',
+      kind: 'prove-line-plane-parallel',
+      input: { slots: { line: [A, A1], plane: [D, D1, C1] } },
+    },
     { name: 'proof: parallel planes', kind: 'prove-planes-parallel', input: { slots: { plane1: [A, B, C], plane2: [A1, B1, C1] } } },
     { name: 'proof: skew lines', kind: 'prove-lines-skew', input: { slots: { l1: [A, B], l2: [C, C1] } } },
     { name: 'proof: three segments meet', kind: 'prove-segments-concurrent', input: { slots: { s1: [A, C1], s2: [B, D1], s3: [C, A1] } } },
     { name: 'plane divides a segment', kind: 'segment-plane-ratio', input: { slots: { plane: [A1, D, C1], from: [B], to: [D1] } } },
-    { name: 'length to the meeting on an extension', kind: 'segment-plane-length', input: { slots: { plane: [A1, D, C1], from: [B], to: [B1] } } },
-    { name: 'length to a plane through the start', kind: 'segment-plane-length', input: { slots: { plane: [A, B, C1], from: [A], to: [A1] } } },
+    {
+      name: 'length to the meeting on an extension',
+      kind: 'segment-plane-length',
+      input: { slots: { plane: [A1, D, C1], from: [B], to: [B1] } },
+    },
+    {
+      name: 'length to a plane through the start',
+      kind: 'segment-plane-length',
+      input: { slots: { plane: [A, B, C1], from: [A], to: [A1] } },
+    },
     { name: 'skew lines', kind: 'lines-position', input: { slots: { l1: [A, B], l2: [C, C1] } } },
     { name: 'intersecting lines', kind: 'lines-position', input: { slots: { l1: [A, C1], l2: [B, D1] } } },
     { name: 'parallel lines', kind: 'lines-position', input: { slots: { l1: [A, B], l2: [D, C] } } },
@@ -991,18 +1031,58 @@ describe('step drawing', () => {
     { name: 'вырожденный треугольник', kind: 'triangle-area', input: { slots: { tri: [A, B, P('X', '8', '0', '0')] } } },
     { name: 'объём тетраэдра', kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, D, A1] } } },
     { name: 'компланарный тетраэдр', kind: 'tetrahedron-volume', input: { slots: { tetra: [A, B, C, D] } } },
-    { name: 'объём круглого тела', kind: 'solid-volume', input: { slots: { body: [] }, targets: { 'solid-volume': 'cylinder' }, bodies: [cylinder] } },
-    { name: 'поверхность круглого тела', kind: 'solid-surface-area', input: { slots: { body: [] }, targets: { 'solid-surface-area': 'cylinder' }, bodies: [cylinder] } },
+    {
+      name: 'объём круглого тела',
+      kind: 'solid-volume',
+      input: { slots: { body: [] }, targets: { 'solid-volume': 'cylinder' }, bodies: [cylinder] },
+    },
+    {
+      name: 'поверхность круглого тела',
+      kind: 'solid-surface-area',
+      input: { slots: { body: [] }, targets: { 'solid-surface-area': 'cylinder' }, bodies: [cylinder] },
+    },
     { name: 'сечение многогранника', kind: 'section', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
     { name: 'вид многогранника — куб', kind: 'polyhedron-kind', input: { slots: { body: [] }, faces: cubeFaces, allPoints: cubePoints } },
-    { name: 'вид сечения — треугольник', kind: 'section-kind', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
-    { name: 'вид сечения — прямоугольник', kind: 'section-kind', input: { slots: { plane: [A, C, C1] }, faces: cubeFaces, allPoints: cubePoints } },
-    { name: 'построить сечение — треугольник', kind: 'construct-section', input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints } },
-    { name: 'построить сечение — прямоугольник', kind: 'construct-section', input: { slots: { plane: [A, C, C1] }, faces: cubeFaces, allPoints: cubePoints } },
-    { name: 'параллельные сечения через скрещивающиеся прямые', kind: 'construct-parallel-sections', input: { slots: { l1: [A, C], l2: [B, C1] }, faces: cubeFaces, allPoints: cubePoints } },
-    { name: 'прямая через точку параллельно прямой', kind: 'construct-parallel-line', input: { slots: { point: [centre], line: [A, B] }, ...centreBase } },
-    { name: 'проекция точки на грань вдоль ребра', kind: 'construct-projection', input: { slots: { point: [centre], direction: [A, B], plane: [B, C, C1] }, ...centreBase } },
-    { name: 'точка уже в плоскости проекции', kind: 'construct-projection', input: { slots: { point: [A], direction: [A, A1], plane: [A, B, C] }, ...centreBase } },
+    {
+      name: 'вид сечения — треугольник',
+      kind: 'section-kind',
+      input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints },
+    },
+    {
+      name: 'вид сечения — прямоугольник',
+      kind: 'section-kind',
+      input: { slots: { plane: [A, C, C1] }, faces: cubeFaces, allPoints: cubePoints },
+    },
+    {
+      name: 'построить сечение — треугольник',
+      kind: 'construct-section',
+      input: { slots: { plane: [B, D, A1] }, faces: cubeFaces, allPoints: cubePoints },
+    },
+    {
+      name: 'построить сечение — прямоугольник',
+      kind: 'construct-section',
+      input: { slots: { plane: [A, C, C1] }, faces: cubeFaces, allPoints: cubePoints },
+    },
+    {
+      name: 'параллельные сечения через скрещивающиеся прямые',
+      kind: 'construct-parallel-sections',
+      input: { slots: { l1: [A, C], l2: [B, C1] }, faces: cubeFaces, allPoints: cubePoints },
+    },
+    {
+      name: 'прямая через точку параллельно прямой',
+      kind: 'construct-parallel-line',
+      input: { slots: { point: [centre], line: [A, B] }, ...centreBase },
+    },
+    {
+      name: 'проекция точки на грань вдоль ребра',
+      kind: 'construct-projection',
+      input: { slots: { point: [centre], direction: [A, B], plane: [B, C, C1] }, ...centreBase },
+    },
+    {
+      name: 'точка уже в плоскости проекции',
+      kind: 'construct-projection',
+      input: { slots: { point: [A], direction: [A, A1], plane: [A, B, C] }, ...centreBase },
+    },
     {
       name: 'сечение тела — круг',
       kind: 'section',
@@ -1124,5 +1204,115 @@ describe('name in the solution', () => {
     const step = outcome.solution.steps.find((candidate) => candidate.id === 'section-polygon');
     expect(step?.lines.join(' ')).toContain('A_{1}');
     expect(step?.cues.some((cue) => cue.kind === 'point' && cue.label === 'A₁')).toBe(true);
+  });
+});
+
+/*
+ * A plane that is a coordinate plane has the coordinate for its distance, and the solution says so
+ * instead of building a normal, an equation and a quotient by one. Every face plane of the box,
+ * through each of its other vertices, over three sizes.
+ */
+describe('the distance to a coordinate plane', () => {
+  const vertices = (a: string, b: string, c: string) => ({
+    A: P('A', '0', '0', '0'),
+    B: P('B', a, '0', '0'),
+    C: P('C', a, b, '0'),
+    D: P('D', '0', b, '0'),
+    A1: P('A1', '0', '0', c),
+    B1: P('B1', a, '0', c),
+    C1: P('C1', a, b, c),
+    D1: P('D1', '0', b, c),
+  });
+  it('reads the coordinate off for the three planes through the origin', () => {
+    for (const [a, b, c] of [
+      ['4', '4', '4'],
+      ['3', '4', '12'],
+      ['1', '√3', '5/2'],
+    ]) {
+      const v = vertices(a, b, c);
+      const planes: [Pt[], 'x' | 'y' | 'z'][] = [
+        [[v.A, v.B, v.C], 'z'],
+        [[v.A, v.B, v.B1], 'y'],
+        [[v.A, v.D, v.D1], 'x'],
+      ];
+      for (const [plane, axis] of planes)
+        for (const point of Object.values(v)) {
+          if (plane.includes(point)) continue;
+          const result = solve('distance-point-plane', { slots: { point: [point], plane }, method: 'coordinate' });
+          if (!result.ok) throw new Error(result.error);
+          const ids = result.solution.steps.map((step) => step.id);
+          expect(ids, `${a},${b},${c} ${point.name} ${axis}`).toContain('distance-coordinate-plane');
+          expect(ids).not.toContain('plane-normal');
+          expect(ids).not.toContain('substitute-distance');
+          expect(
+            result.solution.answerTex.startsWith(`d = ${radToTex(radAbs(point.position[axis]))}`),
+            `${a},${b},${c} ${point.name} ${axis}`,
+          ).toBe(true);
+        }
+    }
+  });
+
+  it('keeps the formula for a plane that is not a coordinate plane and writes the zero free term', () => {
+    const result = solve('distance-point-plane', { slots: { point: [B1], plane: [A, D1, C] }, method: 'coordinate' });
+    if (!result.ok) throw new Error(result.error);
+    const line = result.solution.steps.find((step) => step.id === 'substitute-distance')!.lines[1];
+    expect(line).toContain('+1\\cdot4+0\\right|');
+  });
+});
+
+/*
+ * No explanation of the three angle formulas outgrows its column, whichever branch of the
+ * sentence is printed: parallel and perpendicular directions, a negative scalar product that
+ * reverses a vector, a projection that is a point. The sweep is every line against every line,
+ * every line against every plane and every plane against every plane of a box.
+ */
+describe('the angle notes stay inside the reading budget', () => {
+  const box = (() => {
+    const built = sceneFromTemplate('box', { a: '3', b: '4', c: '12' });
+    if (!built.ok) throw new Error(built.error);
+    return toSolvePoints(computeFigure(built.scene, resolveScene(built.scene)));
+  })();
+  const pairs = box.flatMap((p, i) => box.slice(i + 1).map((q) => [p, q]));
+  const triples = box.flatMap((p, i) => box.slice(i + 1).flatMap((q, j) => box.slice(i + j + 2).map((r) => [p, q, r])));
+  const longNotes = (kind: Parameters<typeof solve>[0], slots: Record<string, Pt[]>): string[] => {
+    const result = solve(kind, { slots, method: 'coordinate' });
+    if (!result.ok) return [];
+    return result.solution.steps.filter((step) => (step.note ?? '').length > NOTE_BUDGET).map((step) => `${kind} ${step.title}`);
+  };
+  it('holds for lines, line and plane, and two planes', () => {
+    const long = new Set<string>();
+    for (const [i, l1] of pairs.entries()) {
+      for (const l2 of pairs.slice(i + 1)) longNotes('angle-lines', { l1, l2 }).forEach((entry) => long.add(entry));
+      for (const plane of triples) longNotes('angle-line-plane', { line: l1, plane }).forEach((entry) => long.add(entry));
+    }
+    for (const [i, plane1] of triples.entries())
+      for (const plane2 of triples.slice(i + 1)) {
+        longNotes('angle-planes', { plane1, plane2 }).forEach((entry) => long.add(entry));
+      }
+    expect([...long]).toEqual([]);
+  });
+});
+
+describe('a plane equation with roots is divided by the common rational factor', () => {
+  it('prints the reduced normal and no parenthesised negative free term, for every prism size', () => {
+    for (const a of ['2', '6', '3/2', '10'])
+      for (const h of ['1', '8', '7/3']) {
+        const built = sceneFromTemplate('prism', { n: '3', a, h });
+        if (!built.ok) throw new Error(built.error);
+        const points = toSolvePoints(computeFigure(built.scene, resolveScene(built.scene)));
+        const [pa1, pb, pc] = [points[3], points[1], points[2]];
+        const result = solve('plane-equation', {
+          slots: { plane: [pa1, pb, pc] },
+          scene: built.scene,
+          allPoints: points,
+          method: 'coordinate',
+        });
+        if (!result.ok) throw new Error(result.error);
+        const raw = vCross(vSub(pb.position, pa1.position), vSub(pc.position, pa1.position));
+        const reduced = simplifyDirection(raw).vector;
+        const normal = result.solution.steps.find((step) => step.id === 'plane-normal')!;
+        expect(normal.lines.at(-1), `${a}/${h}`).toBe(`\\vec{n} = ${vecToTex(reduced)}`);
+        expect(result.solution.answerTex).not.toMatch(/\\left\(-/);
+      }
   });
 });

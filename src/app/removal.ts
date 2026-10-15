@@ -8,18 +8,10 @@
  * record is the difference between the scene before and after, not a list kept beside it.
  */
 import { tr } from '../i18n/messages';
-import { describeSceneRemoval } from '../model/scene';
+import { describeSceneRemoval } from '../model/sceneWording';
 import { sceneRemoval, sceneRemovalCount, type SceneRemoval } from '../model/removal';
 import type { Scene } from '../model/types';
-import {
-  getTaskSpec,
-  isPlaneSlotValue,
-  slotIds,
-  targetObjectOf,
-  targetTakes,
-  type SlotValue,
-  type TaskKind,
-} from '../solve/types';
+import { getTaskSpec, isPlaneSlotValue, slotIds, targetObjectOf, targetTakes, type SlotValue, type TaskKind } from '../solve/types';
 
 export interface Removal {
   /** The scene the removal was read from: the letters in the words are its points'. */
@@ -44,10 +36,7 @@ export interface RemovalBasis {
  * A plane given by a construction without one of its points is no plane at all — not a partly
  * named one to finish by clicks — so the field is emptied as a whole.
  */
-export function dropMissingFromSlots(
-  state: Pick<RemovalBasis, 'taskKind' | 'slots'>,
-  scene: Scene,
-): Record<string, SlotValue> {
+export function dropMissingFromSlots(state: Pick<RemovalBasis, 'taskKind' | 'slots'>, scene: Scene): Record<string, SlotValue> {
   const points = new Set(scene.points.map((point) => point.id));
   const bodies = new Set(scene.bodies.map((body) => body.id));
   const polyhedra = new Set(scene.polyhedra.map((polyhedron) => polyhedron.id));
@@ -60,26 +49,24 @@ export function dropMissingFromSlots(
     }
     slots[spec.key] = spec.target
       ? values.filter((value) => {
-        const object = targetObjectOf(value);
-        return targetTakes(spec.target, object)
-          && (object === 'figure' || (object === 'body' ? bodies : polyhedra).has(value));
-      })
+          const object = targetObjectOf(value);
+          return targetTakes(spec.target, object) && (object === 'figure' || (object === 'body' ? bodies : polyhedra).has(value));
+        })
       : values.filter((id) => points.has(id));
   }
   return slots;
 }
 
 /** How many objects the fields held in `before` that `after` no longer holds. */
-export function lostFieldObjects(
-  before: Record<string, SlotValue>,
-  after: Record<string, SlotValue | undefined>,
-): number {
+export function lostFieldObjects(before: Record<string, SlotValue>, after: Record<string, SlotValue | undefined>): number {
   let lost = 0;
   for (const [key, value] of Object.entries(before)) {
     const kept = after[key];
     // A plane that was emptied as a whole is one object lost, as it was one field held.
     lost += isPlaneSlotValue(value)
-      ? (kept !== undefined && isPlaneSlotValue(kept) ? 0 : 1)
+      ? kept !== undefined && isPlaneSlotValue(kept)
+        ? 0
+        : 1
       : Math.max(0, slotIds(value).length - (kept === undefined ? 0 : slotIds(kept).length));
   }
   return lost;
@@ -89,7 +76,11 @@ export function lostFieldObjects(
 export function removalOf(
   state: RemovalBasis,
   after: Scene,
-  options: { targets?: Iterable<string>; figure?: { points: ReadonlySet<string>; bodies: ReadonlySet<string> }; figureReference?: boolean } = {},
+  options: {
+    targets?: Iterable<string>;
+    figure?: { points: ReadonlySet<string>; bodies: ReadonlySet<string> };
+    figureReference?: boolean;
+  } = {},
 ): Removal {
   const slots = dropMissingFromSlots(state, after);
   return {
@@ -110,8 +101,8 @@ export function describeRemovalOf(removal: Removal): string | null {
   const parts: string[] = [];
   const scene = describeSceneRemoval(removal.before, removal.scene);
   if (scene) parts.push(scene);
-  if (removal.figureReference) parts.push(tr("упоминание фигуры в условии"));
-  if (removal.taskFields > 0) parts.push(tr("данные задачи"));
+  if (removal.figureReference) parts.push(tr('упоминание фигуры в условии'));
+  if (removal.taskFields > 0) parts.push(tr('данные задачи'));
   return parts.length > 0 ? parts.join(', ') : null;
 }
 

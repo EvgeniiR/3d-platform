@@ -14,22 +14,16 @@ import { ReplaceDocumentModal, type ReplaceDocumentKind } from './Modals';
  */
 const KINDS: readonly ReplaceDocumentKind[] = ['scene', 'share', 'new-task'];
 
-const markup = (kind: ReplaceDocumentKind): string => renderToStaticMarkup(
-  <ReplaceDocumentModal
-    kind={kind}
-    incomingTitle="Куб с сечением"
-    currentTitle="Пирамида"
-    onConfirm={() => {}}
-    onClose={() => {}}
-  />,
-);
+const markup = (kind: ReplaceDocumentKind): string =>
+  renderToStaticMarkup(
+    <ReplaceDocumentModal kind={kind} incomingTitle="Куб с сечением" currentTitle="Пирамида" onConfirm={() => {}} onClose={() => {}} />,
+  );
 
 /** The dialog heading and the labels of its two buttons, in the order they are read. */
 function words(kind: ReplaceDocumentKind): { title: string; buttons: string[] } {
   const html = markup(kind);
   const title = /<h2>([^<]*)<\/h2>/.exec(html)?.[1] ?? '';
-  const buttons = [...html.matchAll(/<button[^>]*class="btn[^"]*"[^>]*>([^<]*)<\/button>/g)]
-    .map((match) => match[1]);
+  const buttons = [...html.matchAll(/<button[^>]*class="btn[^"]*"[^>]*>([^<]*)<\/button>/g)].map((match) => match[1]);
   return { title, buttons };
 }
 

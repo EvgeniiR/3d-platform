@@ -40,12 +40,7 @@ const forward = new Vector3();
  *
  * Reads `rig.position` and `rig.quaternion`, not `matrixWorld`, which may be a frame old.
  */
-export function syncParallelCamera(
-  rig: PerspectiveCamera,
-  target: Vector3,
-  reach: number,
-  parallel: OrthographicCamera,
-): void {
+export function syncParallelCamera(rig: PerspectiveCamera, target: Vector3, reach: number, parallel: OrthographicCamera): void {
   const distance = rig.position.distanceTo(target);
   const halfHeight = parallelHalfHeight(distance, rig.fov);
   const halfWidth = halfHeight * rig.aspect;

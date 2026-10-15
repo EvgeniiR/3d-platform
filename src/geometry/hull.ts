@@ -49,10 +49,10 @@ export function convexHullFaces(points: readonly HullInput[]): HullResult {
   }
 
   if (unique.length < 4) {
-    return failed(tr("Для объёмной фигуры нужно не меньше четырёх вершин"), coincident);
+    return failed(tr('Для объёмной фигуры нужно не меньше четырёх вершин'), coincident);
   }
   if (unique.length > MAX_VERTICES) {
-    return failed(tr("Автоматический подбор граней работает до {{0}} вершин", [MAX_VERTICES]), coincident);
+    return failed(tr('Автоматический подбор граней работает до {{0}} вершин', [MAX_VERTICES]), coincident);
   }
 
   const n = unique.length;
@@ -65,10 +65,7 @@ export function convexHullFaces(points: readonly HullInput[]): HullResult {
         if (found.some((f) => f.indices.includes(i) && f.indices.includes(j) && f.indices.includes(k))) {
           continue;
         }
-        const normal = vCross(
-          vSub(unique[j].position, unique[i].position),
-          vSub(unique[k].position, unique[i].position),
-        );
+        const normal = vCross(vSub(unique[j].position, unique[i].position), vSub(unique[k].position, unique[i].position));
         if (vIsZero(normal)) continue;
 
         let positive = false;
@@ -92,12 +89,12 @@ export function convexHullFaces(points: readonly HullInput[]): HullResult {
   }
 
   if (found.length === 0) {
-    return failed(tr("Вершины лежат на одной прямой — объёмной фигуры нет"), coincident);
+    return failed(tr('Вершины лежат на одной прямой — объёмной фигуры нет'), coincident);
   }
   // A flat set is caught here rather than by counting faces: one supporting plane
   // holding every vertex is exactly what "a figure without volume" means.
   if (found.some((facet) => facet.indices.length === n)) {
-    return failed(tr("Вершины лежат в одной плоскости — объёмной фигуры нет"), coincident);
+    return failed(tr('Вершины лежат в одной плоскости — объёмной фигуры нет'), coincident);
   }
 
   const centre = vCentroid(unique.map((p) => p.position));
@@ -138,11 +135,7 @@ interface PlanePoint {
  * really does have a vertex there, and the edge is split in two by it. Only what
  * lies strictly inside drops out.
  */
-function facetPolygon(
-  facet: Facet,
-  points: readonly HullInput[],
-  centre: V3,
-): { ids: string[]; inside: string[] } | null {
+function facetPolygon(facet: Facet, points: readonly HullInput[], centre: V3): { ids: string[]; inside: string[] } | null {
   const origin = points[facet.indices[0]].position;
   let u: V3 | null = null;
   for (const index of facet.indices) {
@@ -188,10 +181,5 @@ function chain(list: readonly PlanePoint[]): PlanePoint[] {
 
 /** Sign of the turn a → b → c in the plane basis; zero means the three are in line. */
 function turn(a: PlanePoint, b: PlanePoint, c: PlanePoint): -1 | 0 | 1 {
-  return radSign(
-    radSub(
-      radMul(radSub(b.x, a.x), radSub(c.y, a.y)),
-      radMul(radSub(b.y, a.y), radSub(c.x, a.x)),
-    ),
-  );
+  return radSign(radSub(radMul(radSub(b.x, a.x), radSub(c.y, a.y)), radMul(radSub(b.y, a.y), radSub(c.x, a.x))));
 }

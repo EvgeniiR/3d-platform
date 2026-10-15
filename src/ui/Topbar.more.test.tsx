@@ -14,37 +14,68 @@ const SIGNED_OUT: AuthState = { user: null, status: 'signed-out' };
 const UNAVAILABLE: AuthState = { user: null, status: 'unavailable' };
 
 function useWidth(narrow: boolean) {
-  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
-    matches: narrow,
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  }) as unknown as MediaQueryList);
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query: string) =>
+      ({
+        matches: narrow,
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }) as unknown as MediaQueryList,
+  );
 }
 
 function handlers() {
   return {
-    onTitle: vi.fn(), onLibrary: vi.fn(), onNew: vi.fn(), onOpenFile: vi.fn(), onSaveToFile: vi.fn(),
-    onSave: vi.fn(), onShare: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(), onPresentation: vi.fn(),
-    onHelp: vi.fn(), onAccount: vi.fn(), onRetry: vi.fn(), onThemeChange: vi.fn(),
+    onTitle: vi.fn(),
+    onLibrary: vi.fn(),
+    onNew: vi.fn(),
+    onOpenFile: vi.fn(),
+    onSaveToFile: vi.fn(),
+    onSave: vi.fn(),
+    onShare: vi.fn(),
+    onUndo: vi.fn(),
+    onRedo: vi.fn(),
+    onPresentation: vi.fn(),
+    onHelp: vi.fn(),
+    onAccount: vi.fn(),
+    onRetry: vi.fn(),
+    onThemeChange: vi.fn(),
   };
 }
 
 async function render(auth: AuthState, calls = handlers()) {
-  await act(async () => root.render(<div className="app"><Topbar
-    appTitle="App" title="" placeholder="Task" documentId="d" revision={1} stage="saved"
-    save={describeSaveState({ local: 'saved', durability: null, queued: false, documentId: 'd', revision: 1, namedRevision: null })}
-    emphasizeSave={false} canUndo canRedo auth={auth} theme="light" {...calls} /></div>));
+  await act(async () =>
+    root.render(
+      <div className="app">
+        <Topbar
+          appTitle="App"
+          title=""
+          placeholder="Task"
+          documentId="d"
+          revision={1}
+          stage="saved"
+          save={describeSaveState({ local: 'saved', durability: null, queued: false, documentId: 'd', revision: 1, namedRevision: null })}
+          emphasizeSave={false}
+          canUndo
+          canRedo
+          auth={auth}
+          theme="light"
+          {...calls}
+        />
+      </div>,
+    ),
+  );
   return calls;
 }
 
 const buttons = (scope: ParentNode = host) => [...scope.querySelectorAll<HTMLButtonElement>('button')];
-const byName = (name: string, scope: ParentNode = host) => buttons(scope).find(button => button.textContent?.trim().startsWith(name));
-const trigger = () => byName(tr("Ещё"))!;
+const byName = (name: string, scope: ParentNode = host) => buttons(scope).find((button) => button.textContent?.trim().startsWith(name));
+const trigger = () => byName(tr('Ещё'))!;
 const panel = () => host.querySelector<HTMLElement>('.topbar__panel')!;
 async function click(element: Element) {
   await act(async () => element.dispatchEvent(new MouseEvent('click', { bubbles: true })));
@@ -56,7 +87,14 @@ async function openMore() {
 
 beforeEach(() => {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -74,7 +112,15 @@ describe('the top bar and its "More" disclosure', () => {
     useWidth(false);
     const calls = await render(SIGNED_OUT);
     const bar = host.querySelector('.topbar')!;
-    for (const name of [tr("Библиотека"), tr("Сохранить"), tr("Отменить"), tr("Вернуть", [], undefined, 'history.redo'), tr("Поделиться"), tr("Справка"), tr("Ещё")]) {
+    for (const name of [
+      tr('Библиотека'),
+      tr('Сохранить'),
+      tr('Отменить'),
+      tr('Вернуть', [], undefined, 'history.redo'),
+      tr('Поделиться'),
+      tr('Справка'),
+      tr('Ещё'),
+    ]) {
       const control = byName(name);
       expect(control, name).toBeTruthy();
       expect(panel().contains(control!), `${name} is on the bar`).toBe(false);
@@ -82,22 +128,22 @@ describe('the top bar and its "More" disclosure', () => {
     expect(panel().hidden).toBe(true);
     await openMore();
     expect(panel().hidden).toBe(false);
-    for (const name of [tr("Новая задача"), tr("Открыть файл…"), tr("Сохранить в файл…"), tr("Аккаунт и облако")]) {
+    for (const name of [tr('Новая задача'), tr('Открыть файл…'), tr('Сохранить в файл…'), tr('Аккаунт и облако')]) {
       expect(byName(name, panel()), name).toBeTruthy();
     }
     expect(bar.querySelector('select.language-select')).toBeTruthy();
     expect(panel().querySelectorAll('[data-control-value]').length).toBe(2);
-    await click(byName(tr("Открыть файл…"), panel())!);
+    await click(byName(tr('Открыть файл…'), panel())!);
     expect(calls.onOpenFile).toHaveBeenCalledTimes(1);
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
     await openMore();
-    await click(byName(tr("Сохранить в файл…"), panel())!);
+    await click(byName(tr('Сохранить в файл…'), panel())!);
     expect(calls.onSaveToFile).toHaveBeenCalledTimes(1);
     await openMore();
-    await click(byName(tr("Новая задача"), panel())!);
+    await click(byName(tr('Новая задача'), panel())!);
     expect(calls.onNew).toHaveBeenCalledTimes(1);
     await openMore();
-    await click(byName(tr("Аккаунт и облако"), panel())!);
+    await click(byName(tr('Аккаунт и облако'), panel())!);
     expect(calls.onAccount).toHaveBeenCalledTimes(1);
   });
 
@@ -106,19 +152,28 @@ describe('the top bar and its "More" disclosure', () => {
     const calls = await render(SIGNED_OUT);
     await openMore();
     const inside = (name: string) => byName(name, panel());
-    for (const name of [tr("Сохранить"), tr("Поделиться"), tr("Отменить"), tr("Вернуть", [], undefined, 'history.redo'), tr("Справка"),
-      tr("Новая задача"), tr("Открыть файл…"), tr("Сохранить в файл…"), tr("Аккаунт и облако")]) {
+    for (const name of [
+      tr('Сохранить'),
+      tr('Поделиться'),
+      tr('Отменить'),
+      tr('Вернуть', [], undefined, 'history.redo'),
+      tr('Справка'),
+      tr('Новая задача'),
+      tr('Открыть файл…'),
+      tr('Сохранить в файл…'),
+      tr('Аккаунт и облако'),
+    ]) {
       expect(inside(name), name).toBeTruthy();
     }
-    expect(byName(tr("Библиотека"))).toBeTruthy();
-    expect(panel().contains(byName(tr("Библиотека"))!)).toBe(false);
-    await click(inside(tr("Поделиться"))!);
+    expect(byName(tr('Библиотека'))).toBeTruthy();
+    expect(panel().contains(byName(tr('Библиотека'))!)).toBe(false);
+    await click(inside(tr('Поделиться'))!);
     expect(calls.onShare).toHaveBeenCalledTimes(1);
     await openMore();
-    await click(inside(tr("Отменить"))!);
+    await click(inside(tr('Отменить'))!);
     expect(calls.onUndo).toHaveBeenCalledTimes(1);
     await openMore();
-    await click(inside(tr("Справка"))!);
+    await click(inside(tr('Справка'))!);
     expect(calls.onHelp).toHaveBeenCalledTimes(1);
   });
 
@@ -128,7 +183,7 @@ describe('the top bar and its "More" disclosure', () => {
     await openMore();
     const settings = panel().querySelector<HTMLElement>('.topbar__settings')!;
     expect(settings.getAttribute('aria-labelledby')).toBeTruthy();
-    expect(document.getElementById(settings.getAttribute('aria-labelledby')!)?.textContent).toBe(tr("Настройки этого устройства"));
+    expect(document.getElementById(settings.getAttribute('aria-labelledby')!)?.textContent).toBe(tr('Настройки этого устройства'));
     expect(settings.querySelector('select.language-select')).toBeTruthy();
     await click(settings.querySelector('[data-control-value="dark"]')!);
     expect(calls.onThemeChange).toHaveBeenCalledWith('dark');
@@ -139,17 +194,18 @@ describe('the top bar and its "More" disclosure', () => {
     useWidth(false);
     await render(UNAVAILABLE);
     await openMore();
-    expect(byName(tr("Аккаунт и облако"), panel())).toBeUndefined();
-    expect(byName(tr("Новая задача"), panel())).toBeTruthy();
+    expect(byName(tr('Аккаунт и облако'), panel())).toBeUndefined();
+    expect(byName(tr('Новая задача'), panel())).toBeTruthy();
   });
 
   it('closes on Escape and returns the focus to its button', async () => {
     useWidth(false);
     await render(SIGNED_OUT);
     await openMore();
-    byName(tr("Новая задача"), panel())!.focus();
-    await act(async () => byName(tr("Новая задача"), panel())!
-      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    byName(tr('Новая задача'), panel())!.focus();
+    await act(async () =>
+      byName(tr('Новая задача'), panel())!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    );
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger());
   });

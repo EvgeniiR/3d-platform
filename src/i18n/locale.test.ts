@@ -32,7 +32,15 @@ describe('automatic interface language', () => {
 
   it('awaits country information before deciding, and recovers from an unavailable lookup', async () => {
     expect(await resolveLocale({ preference: null, languages: ['en'], country: async () => 'KZ' })).toBe('ru');
-    expect(await resolveLocale({ preference: null, languages: ['en'], country: async () => { throw new Error('offline'); } })).toBe('en');
+    expect(
+      await resolveLocale({
+        preference: null,
+        languages: ['en'],
+        country: async () => {
+          throw new Error('offline');
+        },
+      }),
+    ).toBe('en');
     const country = vi.fn(async () => null);
     expect(await resolveLocale({ preference: null, languages: ['ru-RU'], country })).toBe('ru');
     expect(country).not.toHaveBeenCalled();
@@ -40,7 +48,7 @@ describe('automatic interface language', () => {
 
   describe('the remembered detection', () => {
     /** Lets the background refresh run to its end; it is not awaited by the opening itself. */
-    const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+    const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     it('stores the first lookup under the detected result and waits for it', async () => {
       const onDetected = vi.fn();
@@ -57,7 +65,12 @@ describe('automatic interface language', () => {
 
     it('refreshes in the background after start, for the next open, and never changes this session', async () => {
       let released: () => void = () => {};
-      const afterStart = vi.fn(() => new Promise<void>(resolve => { released = resolve; }));
+      const afterStart = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            released = resolve;
+          }),
+      );
       const country = vi.fn(async () => 'US');
       const onDetected = vi.fn();
       const locale = await resolveLocale({ preference: null, languages: ['en-US'], country, detected: 'ru', onDetected, afterStart });
@@ -72,7 +85,12 @@ describe('automatic interface language', () => {
     });
 
     it('keeps the remembered language when the refresh fails or has no answer', async () => {
-      for (const country of [async () => { throw new Error('offline'); }, async () => null]) {
+      for (const country of [
+        async () => {
+          throw new Error('offline');
+        },
+        async () => null,
+      ]) {
         const onDetected = vi.fn();
         const locale = await resolveLocale({ preference: null, languages: ['en-US'], country, detected: 'ru', onDetected });
         expect(locale).toBe('ru');
@@ -83,7 +101,9 @@ describe('automatic interface language', () => {
 
     it('does not remember a guess made without any answer', async () => {
       const onDetected = vi.fn();
-      expect(await resolveLocale({ preference: null, languages: ['en-US'], country: async () => null, detected: null, onDetected })).toBe('en');
+      expect(await resolveLocale({ preference: null, languages: ['en-US'], country: async () => null, detected: null, onDetected })).toBe(
+        'en',
+      );
       expect(onDetected).not.toHaveBeenCalled();
     });
 

@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, nextFrames, openMoreViewSettings, openViewMenu, waitForScene } from './helpers';
+import { drawerSettled, libraryButton, libraryDialog, nextFrames, openMoreViewSettings, openViewMenu, waitForScene } from './helpers';
 
 /**
  * The board on a 1366×768 notebook: every control has to be reachable without a scroll the
@@ -33,17 +33,19 @@ test('“View” opens whole: every setting is in view and nothing scrolls', asy
 
 test('the taskbook shows at least three cards whole, each with a 40 px favorites star', async ({ page }) => {
   await start(page);
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const library = libraryDialog(page);
   await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
   await library.getByRole('button', { name: 'Все задачи' }).click();
   const list = library.locator('.tasks-browser__list');
   await expect(list).toBeVisible();
   const frame = (await list.boundingBox())!;
-  const cards = await library.locator('.tasks-publication-card').evaluateAll((items) => items.map((item) => {
-    const box = item.getBoundingClientRect();
-    return { top: box.top, bottom: box.bottom };
-  }));
+  const cards = await library.locator('.tasks-publication-card').evaluateAll((items) =>
+    items.map((item) => {
+      const box = item.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom };
+    }),
+  );
   const whole = cards.filter((card) => card.top >= frame.y - 1 && card.bottom <= frame.y + frame.height + 1);
   expect(whole.length).toBeGreaterThanOrEqual(3);
   for (const mark of await library.getByRole('button', { name: /^(Добавить в избранное|Убрать из избранного): / }).all()) {

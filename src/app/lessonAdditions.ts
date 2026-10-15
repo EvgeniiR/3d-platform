@@ -1,10 +1,5 @@
-import {
-  bodyAnchorIds,
-  definitionBodyId,
-  definitionCircleId,
-  definitionRefs,
-  segmentId,
-} from '../model/scene';
+import { definitionBodyId, definitionCircleId, definitionRefs } from '../model/definitions';
+import { bodyAnchorIds, segmentId } from '../model/sceneObjects';
 import type { Scene } from '../model/types';
 import { FIGURE_TARGET, slotIds, type SlotValue, type TaskKind } from '../solve/types';
 import { statementReferences } from '../tasks/statement';
@@ -41,8 +36,14 @@ const NONE: LessonAdditions = {
 };
 
 function isEmpty(additions: LessonAdditions): boolean {
-  return additions.points.size === 0 && additions.segments.size === 0 && additions.circles.size === 0
-    && additions.polyhedra.size === 0 && additions.sections.size === 0 && additions.bodies.size === 0;
+  return (
+    additions.points.size === 0 &&
+    additions.segments.size === 0 &&
+    additions.circles.size === 0 &&
+    additions.polyhedra.size === 0 &&
+    additions.sections.size === 0 &&
+    additions.bodies.size === 0
+  );
 }
 
 interface Cached {
@@ -76,11 +77,11 @@ export function excludedLessonAdditions(
 ): LessonAdditions {
   if (scene === checkpoint) return NONE;
   let byCheckpoint = byScene.get(scene);
-  if (!byCheckpoint) byScene.set(scene, byCheckpoint = new WeakMap());
+  if (!byCheckpoint) byScene.set(scene, (byCheckpoint = new WeakMap()));
   let bySlots = byCheckpoint.get(checkpoint);
-  if (!bySlots) byCheckpoint.set(checkpoint, bySlots = new WeakMap());
+  if (!bySlots) byCheckpoint.set(checkpoint, (bySlots = new WeakMap()));
   let byStatement = bySlots.get(slots);
-  if (!byStatement) bySlots.set(slots, byStatement = new WeakMap());
+  if (!byStatement) bySlots.set(slots, (byStatement = new WeakMap()));
   const cached = byStatement.get(statement);
   if (cached && cached.taskKind === taskKind) return cached.excluded;
   const excluded = computeExcluded(scene, checkpoint, slots, statement);
@@ -88,12 +89,7 @@ export function excludedLessonAdditions(
   return excluded;
 }
 
-function computeExcluded(
-  scene: Scene,
-  checkpoint: Scene,
-  slots: Record<string, SlotValue>,
-  statement: StatementState,
-): LessonAdditions {
+function computeExcluded(scene: Scene, checkpoint: Scene, slots: Record<string, SlotValue>, statement: StatementState): LessonAdditions {
   const had = {
     points: new Set(checkpoint.points.map((point) => point.id)),
     segments: new Set(checkpoint.segments.map((segment) => segment.id)),
@@ -116,7 +112,8 @@ function computeExcluded(
   };
   const queue: { kind: 'point' | 'circle' | 'polyhedron' | 'body'; id: string }[] = [];
   const reach = (kind: 'point' | 'circle' | 'polyhedron' | 'body', id: string): void => {
-    const set = kind === 'point' ? reached.points : kind === 'circle' ? reached.circles : kind === 'polyhedron' ? reached.polyhedra : reached.bodies;
+    const set =
+      kind === 'point' ? reached.points : kind === 'circle' ? reached.circles : kind === 'polyhedron' ? reached.polyhedra : reached.bodies;
     if (set.has(id)) return;
     set.add(id);
     queue.push({ kind, id });
@@ -191,9 +188,9 @@ function computeExcluded(
 
   const excluded: LessonAdditions = {
     points: new Set(scene.points.filter((point) => !reached.points.has(point.id)).map((point) => point.id)),
-    segments: new Set(scene.segments
-      .filter((segment) => !had.segments.has(segment.id) && !reached.segments.has(segment.id))
-      .map((segment) => segment.id)),
+    segments: new Set(
+      scene.segments.filter((segment) => !had.segments.has(segment.id) && !reached.segments.has(segment.id)).map((segment) => segment.id),
+    ),
     circles: new Set(scene.circles.filter((circle) => !reached.circles.has(circle.id)).map((circle) => circle.id)),
     polyhedra: new Set(scene.polyhedra.filter((polyhedron) => !reached.polyhedra.has(polyhedron.id)).map((polyhedron) => polyhedron.id)),
     // No task field holds a section: the plane is what a field names, never the object.
@@ -212,7 +209,7 @@ const pruned = new WeakMap<LessonAdditions, WeakMap<Scene, Scene>>();
 export function withoutLessonAdditions(scene: Scene, excluded: LessonAdditions): Scene {
   if (isEmpty(excluded)) return scene;
   let byScene = pruned.get(excluded);
-  if (!byScene) pruned.set(excluded, byScene = new WeakMap());
+  if (!byScene) pruned.set(excluded, (byScene = new WeakMap()));
   const known = byScene.get(scene);
   if (known) return known;
   const copy: Scene = {

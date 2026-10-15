@@ -62,7 +62,10 @@ function parse(file: string, text: string): CssRule[] {
       let close = open + 1;
       let nested = false;
       for (; close < to && depth > 0; close += 1) {
-        if (source[close] === '{') { depth += 1; nested = true; }
+        if (source[close] === '{') {
+          depth += 1;
+          nested = true;
+        }
         if (source[close] === '}') depth -= 1;
       }
       const body = source.slice(open + 1, close - 1);
@@ -145,7 +148,8 @@ export function color(name: string, theme: Theme, over?: string, alpha = 1): str
 /** WCAG 2.1 contrast of two `#rrggbb` colours. */
 export function contrast(one: string, two: string): number {
   const luminance = (hex: string) => {
-    const [r, g, b] = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
+    const [r, g, b] = [1, 3, 5]
+      .map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
       .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };

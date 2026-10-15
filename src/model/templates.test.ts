@@ -5,9 +5,23 @@ import { RAD_ZERO, radEq, radMul, radMulRat } from '../math/rad';
 import { type V3, v3, vCentroid, vCross, vDot, vEq, vLenSq, vMid, vSub } from '../math/vec3';
 import { computeFigure } from './figure';
 import { measuresOfPolyhedron } from './polyhedronMeasures';
-import { rebuildFromTemplate, resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { positiveLengthError } from './templateGeometry';
+import { rebuildFromTemplate, sceneFromTemplate } from './sceneTemplate';
 import type { Scene } from './types';
-import { activeParams, choiceLabel, defaultParams, getTemplate, lowerFirstWord, statedClause, statedParams, statedPrefix, TEMPLATES, type ChoiceParamDef } from './templates';
+import {
+  activeParams,
+  choiceLabel,
+  defaultParams,
+  getTemplate,
+  isRoundTemplate,
+  lowerFirstWord,
+  statedClause,
+  statedParams,
+  statedPrefix,
+  TEMPLATES,
+  type ChoiceParamDef,
+} from './templates';
 
 describe('stated parameter words', () => {
   it('lowercases only a leading Russian word', () => {
@@ -91,7 +105,9 @@ describe('general bodies', () => {
       const foot = template.params.find((param) => param.key === 'foot') as ChoiceParamDef;
       expect(foot.given).toBe('phrase');
       expect(foot.options.map((o) => o.value)).toEqual(
-        SHAPE[id].parallelogram ? ['A', 'B', 'C', 'D', 'mid-AB', 'mid-AD', 'mid-BC', 'mid-CD', 'center'] : ['A', 'B', 'C', 'mid-AB', 'mid-AC', 'mid-BC', 'centroid', 'circumcenter', 'incenter', 'orthocenter'],
+        SHAPE[id].parallelogram
+          ? ['A', 'B', 'C', 'D', 'mid-AB', 'mid-AD', 'mid-BC', 'mid-CD', 'center']
+          : ['A', 'B', 'C', 'mid-AB', 'mid-AC', 'mid-BC', 'centroid', 'circumcenter', 'incenter', 'orthocenter'],
       );
     }
   });
@@ -113,9 +129,11 @@ describe('general bodies', () => {
         const at = positions(built.scene);
         expect(at.size, cell.where).toBe(shape.vertices);
         const [a, b, h] = [cell.params.a, cell.params.b, cell.params.h].map((v) => parseExact(v));
-        const A = at.get('A')!, B = at.get('B')!;
+        const A = at.get('A')!,
+          B = at.get('B')!;
         const D = at.get(shape.parallelogram ? 'D' : 'C')!;
-        const ab = vSub(B, A), ad = vSub(D, A);
+        const ab = vSub(B, A),
+          ad = vSub(D, A);
         expect(radEq(vLenSq(ab), radMul(a, a)), `${cell.where} |AB|`).toBe(true);
         expect(radEq(vLenSq(ad), radMul(b, b)), `${cell.where} |AD|`).toBe(true);
         const cosine = cosDeg(rat(BigInt(cell.angle)));
@@ -143,7 +161,10 @@ describe('general bodies', () => {
         }
         // The foot is the point the code names; A is the origin.
         const expected: V3 | undefined = {
-          A: ring[0], B: ring[1], C: ring[2], D: ring[3],
+          A: ring[0],
+          B: ring[1],
+          C: ring[2],
+          D: ring[3],
           'mid-BC': vMid(ring[1], ring[2]),
           ...(shape.parallelogram ? { 'mid-CD': vMid(ring[2], ring[3]) } : {}),
           'mid-AB': vMid(ring[0], ring[1]),
@@ -161,7 +182,11 @@ describe('general bodies', () => {
             const side = vSub(ring[(index + 1) % ring.length], point);
             return { numerator: vLenSq(vCross(vSub(foot, point), side)), denominator: vLenSq(side) };
           });
-          for (const distance of distances.slice(1)) expect(radEq(radMul(distance.numerator, distances[0].denominator), radMul(distances[0].numerator, distance.denominator)), cell.where).toBe(true);
+          for (const distance of distances.slice(1))
+            expect(
+              radEq(radMul(distance.numerator, distances[0].denominator), radMul(distances[0].numerator, distance.denominator)),
+              cell.where,
+            ).toBe(true);
         } else {
           const [pa, pb, pc] = ring;
           expect(radEq(vLenSq(vSub(foot, pa)), vLenSq(vSub(foot, pb))), `${cell.where} |HA|=|HB|`).toBe(true);
@@ -197,8 +222,29 @@ describe('general bodies', () => {
     }
     const triangle = sceneFromTemplate('general-triangular-pyramid', defaultParams(getTemplate('general-triangular-pyramid')!));
     if (!triangle.ok) throw new Error(triangle.error);
-    const other = rebuildFromTemplate(triangle.scene, 'parallelogram-pyramid', defaultParams(getTemplate('parallelogram-pyramid')!), { keepWork: true });
+    const other = rebuildFromTemplate(triangle.scene, 'parallelogram-pyramid', defaultParams(getTemplate('parallelogram-pyramid')!), {
+      keepWork: true,
+    });
     if (!other.ok) throw new Error(other.error);
     expect(other.rebuilt.keptIdentity).toBe(false);
+  });
+});
+
+describe('typed dimensions', () => {
+  it('names the reason a typed length is not a positive exact number', () => {
+    expect(positiveLengthError('5/2', 'a')).toBeNull();
+    expect(positiveLengthError('sqrt(3)', 'a')).toBeNull();
+    expect(positiveLengthError('0', 'a')).toContain('a');
+    expect(positiveLengthError('-2', 'a')).toContain('a');
+    expect(positiveLengthError('1 +', 'a')).not.toBeNull();
+  });
+
+  it('knows which templates build a round body', () => {
+    expect(TEMPLATES.filter((template) => isRoundTemplate(template.id)).map((template) => template.id)).toEqual([
+      'cylinder',
+      'cone',
+      'sphere',
+    ]);
+    expect(isRoundTemplate('missing')).toBe(false);
   });
 });

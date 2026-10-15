@@ -30,7 +30,11 @@ const SET: ClassVariantsSet = {
   excluded: [{ a: '2', b: '3', c: '5' }],
 };
 
-const store = (set: ClassVariantsSet | null, settings = false): Action => ({ type: 'set-class-variants', set, ...(settings ? { settings: true as const } : {}) });
+const store = (set: ClassVariantsSet | null, settings = false): Action => ({
+  type: 'set-class-variants',
+  set,
+  ...(settings ? { settings: true as const } : {}),
+});
 
 function withSet(set: ClassVariantsSet | null = SET): AppState {
   return reducer(createInitialState(), store(set));
@@ -111,7 +115,9 @@ describe('the stored set of problem variants in the document', () => {
       expect(parsed.warnings.map((issue) => issue.path)).toEqual(['classVariants']);
     }
     // Every variant is printed, so a set whose count is below the number of its variants is read with the count raised to it.
-    const crowded = JSON.parse(JSON.stringify({ ...SET, count: 2, variants: [...SET.variants, { params: { a: '6', b: '7', c: '8' }, source: 'generated' }] }));
+    const crowded = JSON.parse(
+      JSON.stringify({ ...SET, count: 2, variants: [...SET.variants, { params: { a: '6', b: '7', c: '8' }, source: 'generated' }] }),
+    );
     const raised = parseDocument({ ...plain, classVariants: crowded });
     expect(raised.ok && raised.document.classVariants?.count).toBe(3);
     // The limits themselves are allowed.
@@ -136,7 +142,12 @@ describe('the stored set of problem variants in the document', () => {
 
   it('is dropped by the server on publication, whichever client sends it, and kept by the cloud copy', () => {
     const document = toDocumentState(withSet());
-    const submission = parseCatalogSubmission({ publicationId: createPublicationId(), title: 'Параллелепипед', description: 'Найдите диагональ.', payload: document });
+    const submission = parseCatalogSubmission({
+      publicationId: createPublicationId(),
+      title: 'Параллелепипед',
+      description: 'Найдите диагональ.',
+      payload: document,
+    });
     expect(JSON.parse(submission.payload)).not.toHaveProperty('classVariants');
     // The document the server stores for the account is the parsed one and keeps it.
     const stored = parseDocument(JSON.parse(JSON.stringify(document)));

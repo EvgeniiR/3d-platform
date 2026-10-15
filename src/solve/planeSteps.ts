@@ -18,9 +18,9 @@ export function coordsStep(points: Pt[]): SolutionStep {
   for (const p of points) if (!unique.some((q) => q.id === p.id)) unique.push(p);
   return {
     id: 'coords',
-    title: tr("Координаты точек"),
+    title: tr('Координаты точек'),
     lines: unique.map(coordsTex),
-    note: tr("Выписываем координаты всех точек, которые участвуют в решении."),
+    note: tr('Выписываем координаты всех точек, которые участвуют в решении.'),
     cues: unique.map((p) => ({ kind: 'point', at: p.position, label: displayName(p.name), color: 'aux' }) as Cue),
   };
 }
@@ -30,17 +30,12 @@ export function vectorLine(from: Pt, to: Pt, value: V3): string {
 }
 
 /** Keep the computed cross product distinct from the chosen proportional normal. */
-export function normalOfPlane(
-  p: Pt,
-  q: Pt,
-  r: Pt,
-  name: 'n' | 'n_1' | 'n_2',
-): { normal: V3; lines: string[]; note: string } | null {
+export function normalOfPlane(p: Pt, q: Pt, r: Pt, name: 'n' | 'n_1' | 'n_2'): { normal: V3; lines: string[]; note: string } | null {
   return normalOfVectors(vSub(q.position, p.position), vSub(r.position, p.position), vectorTex(p, q), vectorTex(p, r), name);
 }
 
 /** The normal as the cross product of two plane directions, written under their own names. */
-export function normalOfVectors(
+function normalOfVectors(
   u: V3,
   v: V3,
   uTex: string,
@@ -71,22 +66,19 @@ export function normalOfVectors(
    * — the part the class cannot read off the lines — is the first two sentences.
    */
   const why =
-    tr("Два непараллельных вектора из одной точки задают плоскость. Векторное произведение ")
-    + tr("перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, ")
-    + tr("оно перпендикулярно и всей плоскости.");
+    tr('Два непараллельных вектора из одной точки задают плоскость. Векторное произведение ') +
+    tr('перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, ') +
+    tr('оно перпендикулярно и всей плоскости.');
   if (changed) {
-    const axis = (['x', 'y', 'z'] as const).find(axis => !radIsZero(raw[axis]))!;
+    const axis = (['x', 'y', 'z'] as const).find((axis) => !radIsZero(raw[axis]))!;
     // A changed simplifyDirection result has rational components; the chosen divisor is nonzero.
     const factor = radDiv(vector[axis], raw[axis])!;
-    lines.push(
-      `${nameTex} = ${valueInContextTex(factor, 'factor')}\\cdot ${productTex}`,
-      `${nameTex} = ${vecToTex(vector)}`,
-    );
+    lines.push(`${nameTex} = ${valueInContextTex(factor, 'factor')}\\cdot ${productTex}`, `${nameTex} = ${vecToTex(vector)}`);
     return {
       normal: vector,
       lines,
       // Why the reduction is allowed at all is the only part of it the lines do not show.
-      note: tr("{{0}} Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.", [why]),
+      note: tr('{{0}} Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.', [why]),
     };
   }
   return { normal: vector, lines, note: why };
@@ -108,7 +100,11 @@ export function cuttingPlaneStep(
   scale: MeasureScale | null | undefined,
   outline?: V3[],
   /** How the step is named and, for three points, what its note says; the section's by default. */
-  options: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2' } = { id: 'cutting-plane', title: tr("Секущая плоскость"), pointsNote: tr("Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.") },
+  options: { id: string; title: string; pointsNote: string; normal?: 'n' | 'n_1' | 'n_2' } = {
+    id: 'cutting-plane',
+    title: tr('Секущая плоскость'),
+    pointsNote: tr('Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.'),
+  },
 ): { points: Pt[]; normal: V3; step: SolutionStep; steps: SolutionStep[] } | null {
   const [p, q, r] = given.through;
   const name = (point: Pt) => displayName(point.name);
@@ -124,28 +120,48 @@ export function cuttingPlaneStep(
       break;
     case 'parallel-line': {
       const [line] = given.lines;
-      derived = normalOfVectors(vSub(q.position, p.position), vSub(line[1].position, line[0].position),
-        vectorTex(p, q), vectorTex(line[0], line[1]), options.normal ?? 'n');
+      derived = normalOfVectors(
+        vSub(q.position, p.position),
+        vSub(line[1].position, line[0].position),
+        vectorTex(p, q),
+        vectorTex(line[0], line[1]),
+        options.normal ?? 'n',
+      );
       points = [p, q, line[0], line[1]];
-      note = tr("Плоскость проходит через {{0}} и {{1}} параллельно {{2}}: ", [name(p), name(q), pair(line)])
-        + tr("векторы {{0}}{{1}} и {{2}} ей параллельны, их векторное произведение — нормаль.", [name(p), name(q), pair(line)]);
+      note =
+        tr('Плоскость проходит через {{0}} и {{1}} параллельно {{2}}: ', [name(p), name(q), pair(line)]) +
+        tr('векторы {{0}}{{1}} и {{2}} ей параллельны, их векторное произведение — нормаль.', [name(p), name(q), pair(line)]);
       break;
     }
     case 'parallel-lines': {
       const [first, second] = given.lines;
-      derived = normalOfVectors(vSub(first[1].position, first[0].position), vSub(second[1].position, second[0].position),
-        vectorTex(first[0], first[1]), vectorTex(second[0], second[1]), options.normal ?? 'n');
+      derived = normalOfVectors(
+        vSub(first[1].position, first[0].position),
+        vSub(second[1].position, second[0].position),
+        vectorTex(first[0], first[1]),
+        vectorTex(second[0], second[1]),
+        options.normal ?? 'n',
+      );
       points = [p, first[0], first[1], second[0], second[1]];
-      note = tr("Плоскость проходит через {{0}} параллельно прямым {{1}} и {{2}}: ", [name(p), pair(first), pair(second)])
-        + tr("векторы этих прямых ей параллельны, их векторное произведение — нормаль.");
+      note =
+        tr('Плоскость проходит через {{0}} параллельно прямым {{1}} и {{2}}: ', [name(p), pair(first), pair(second)]) +
+        tr('векторы этих прямых ей параллельны, их векторное произведение — нормаль.');
       break;
     }
     case 'parallel-plane': {
       const [a, b, c] = given.parallelTo!;
-      derived = normalOfVectors(vSub(b.position, a.position), vSub(c.position, a.position),
-        vectorTex(a, b), vectorTex(a, c), options.normal ?? 'n');
+      derived = normalOfVectors(
+        vSub(b.position, a.position),
+        vSub(c.position, a.position),
+        vectorTex(a, b),
+        vectorTex(a, c),
+        options.normal ?? 'n',
+      );
       points = [p, ...given.parallelTo!];
-      note = tr("Параллельные плоскости имеют общую нормаль: берём нормаль плоскости {{0}} и проводим плоскость через {{1}}.", [given.parallelTo!.map(name).join(''), name(p)]);
+      note = tr('Параллельные плоскости имеют общую нормаль: берём нормаль плоскости {{0}} и проводим плоскость через {{1}}.', [
+        given.parallelTo!.map(name).join(''),
+        name(p),
+      ]);
       break;
     }
   }
@@ -156,16 +172,25 @@ export function cuttingPlaneStep(
   return {
     points,
     normal: derived.normal,
-    steps: [{
-      id: `${options.id}-normal`, title: tr('Нормаль плоскости'), lines: derived.lines, note: derived.note,
-      cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],
-    }, {
-      id: options.id, title: options.title,
-      lines: [`\\vec{${options.normal ?? 'n'}}\\cdot((${coordinateSymbols(scale).join(';')})-${vecToTex(p.position)})=0`,
-        ...(integers ? [planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(scale))] : [])],
-      note,
-      cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],
-    }],
+    steps: [
+      {
+        id: `${options.id}-normal`,
+        title: tr('Нормаль плоскости'),
+        lines: derived.lines,
+        note: derived.note,
+        cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],
+      },
+      {
+        id: options.id,
+        title: options.title,
+        lines: [
+          `\\vec{${options.normal ?? 'n'}}\\cdot((${coordinateSymbols(scale).join(';')})-${vecToTex(p.position)})=0`,
+          ...(integers ? [planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(scale))] : []),
+        ],
+        note,
+        cues: [{ kind: 'plane', plane: given.plane, ...(cueOutline ? { outline: cueOutline } : {}), color: 'a' }],
+      },
+    ],
     step: {
       id: options.id,
       title: options.title,

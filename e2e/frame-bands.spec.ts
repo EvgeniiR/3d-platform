@@ -1,6 +1,16 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, nextFrames, pointCentres, pointLabelAnchors, steadyReading, waitForScene, expectOpenedTask, openWalkthrough } from './helpers';
+import {
+  canvas,
+  clickScene,
+  nextFrames,
+  openTaskbookTask,
+  openWalkthrough,
+  pointCentres,
+  pointLabelAnchors,
+  steadyReading,
+  waitForScene,
+} from './helpers';
 
 /**
  * What stands over the drawing, and what the frame does for it.
@@ -16,16 +26,7 @@ import { canvas, clickScene, nextFrames, pointCentres, pointLabelAnchors, steady
  */
 
 async function openTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  await library.locator('.library-item').filter({ hasText: title }).first().click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expectOpenedTask(page, title);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
+  await openTaskbookTask(page, title);
   const toggle = page.getByRole('button', { name: 'Задача', exact: true });
   if (await toggle.isVisible()) await toggle.click();
 }
@@ -34,7 +35,8 @@ async function openTask(page: Page, title: string): Promise<void> {
 async function figureShare(page: Page, names: readonly string[]): Promise<{ width: number; height: number }> {
   const box = (await canvas(page).boundingBox())!;
   const places = (await pointLabelAnchors(page)).filter(({ id }) => names.includes(id));
-  const xs = places.map(({ x }) => x), ys = places.map(({ y }) => y);
+  const xs = places.map(({ x }) => x),
+    ys = places.map(({ y }) => y);
   return { width: (Math.max(...xs) - Math.min(...xs)) / box.width, height: (Math.max(...ys) - Math.min(...ys)) / box.height };
 }
 
@@ -58,8 +60,11 @@ test.describe('the frame of a far construction', () => {
 
     // Revealing the far step widens the frame, and every cue label stays inside the canvas.
     await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-    await expect.poll(async () => (await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']))).height,
-      { message: 'the frame widened for the far step' }).toBeLessThan(opening.height * 0.8);
+    await expect
+      .poll(async () => (await steadyReading(page, () => figureShare(page, ['A', 'B', 'C', 'D']))).height, {
+        message: 'the frame widened for the far step',
+      })
+      .toBeLessThan(opening.height * 0.8);
     // Centred on the figure and the far point together, not on the figure: the far construction
     // costs room on its own side only, and the figure keeps about a third of the canvas.
     expect((await figureShare(page, ['A', 'B', 'C', 'D'])).height).toBeGreaterThan(0.28);
@@ -95,7 +100,10 @@ test.describe('the frame of a far construction', () => {
 });
 
 test.describe('the step caption of the folded walkthrough', () => {
-  for (const size of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+  for (const size of [
+    { width: 1920, height: 1080 },
+    { width: 1366, height: 768 },
+  ]) {
     test(`covers no vertex at ${size.width}×${size.height}`, async ({ page }) => {
       await page.setViewportSize(size);
       await page.goto('/');
@@ -151,15 +159,16 @@ test('the statement names two lines in the order they were picked', async ({ pag
   await page.goto('/');
   await waitForScene(page);
   const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
-  const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
-    [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+  const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] => [
+    (one[0] + two[0]) / 2,
+    (one[1] + two[1]) / 2,
+  ];
   // BB₁ first, then AB: the reverse of their alphabetical order.
   await clickScene(page, middle(b, b1));
   await page.keyboard.down('Control');
   await clickScene(page, middle(a, b));
   await page.keyboard.up('Control');
-  await page.locator('.column--left [data-inspects="several"]')
-    .getByRole('button', { name: 'Найти угол между прямыми' }).click();
+  await page.locator('.column--left [data-inspects="several"]').getByRole('button', { name: 'Найти угол между прямыми' }).click();
   const lines = page.locator('.statement-token--taskField');
   await expect(lines).toHaveCount(2);
   await expect(lines.nth(0)).toHaveText(/^BB₁/);
@@ -173,8 +182,10 @@ test.describe('a drawer opened by a press on the drawing', () => {
     await page.goto('/');
     await waitForScene(page);
     const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
-    const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
-      [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+    const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] => [
+      (one[0] + two[0]) / 2,
+      (one[1] + two[1]) / 2,
+    ];
     const before = await steadyReading(page, () => figureShare(page, ['A', 'B', 'B1']));
     await clickScene(page, middle(a, b));
     await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'edge');

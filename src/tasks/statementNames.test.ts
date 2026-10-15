@@ -15,19 +15,16 @@ import { describe, expect, it } from 'vitest';
 import { selectionDescription } from '../app/objectActions';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { displayName } from '../math/format';
-import { computeFigure, faceBoundaryEdges } from '../model/figure';
-import { canonicalEdgeKey, resolveScene } from '../model/scene';
+import { faceBoundaryEdges } from '../model/figure';
+import { canonicalEdgeKey } from '../model/sceneObjects';
 import { resolveStatementReference, statementText } from './statement';
+import { facesOf } from '../test/scenes';
 
 function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reducer, state);
 }
 
 const cube = (): AppState => createInitialState();
-
-function facesOf(state: AppState) {
-  return computeFigure(state.scene, resolveScene(state.scene)).faces;
-}
 
 /** Every edge of the figure, and both ways round each of them. */
 function edgeClicks(state: AppState): { pair: [string, string]; reversed: [string, string] }[] {
@@ -126,12 +123,7 @@ describe('the name of a line in the statement', () => {
   it('keeps points chosen one at a time in the order they were chosen', () => {
     const start = run(cube(), { type: 'set-task-kind', kind: 'triangle-area' }, { type: 'set-active-slot', key: 'tri' });
     const [a, b, c] = start.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
-    const chosen = run(
-      start,
-      { type: 'pick-point', id: c },
-      { type: 'pick-point', id: a },
-      { type: 'pick-point', id: b },
-    );
+    const chosen = run(start, { type: 'pick-point', id: c }, { type: 'pick-point', id: a }, { type: 'pick-point', id: b });
     expect(chosen.slots.tri).toEqual([c, a, b]);
   });
 });

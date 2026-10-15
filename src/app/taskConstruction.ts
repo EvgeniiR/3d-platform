@@ -11,7 +11,7 @@ import { tr } from '../i18n/messages';
  */
 
 import type { FigureFace } from '../model/figure';
-import { describeSection } from '../model/scene';
+import { describeSection } from '../model/sceneWording';
 import type { ResolvedScene, Scene } from '../model/types';
 import { readPlaneRef } from '../model/planeRef';
 import { slotIds, slotPlaneRef, type SlotValue, type TaskKind } from '../solve/types';
@@ -40,8 +40,11 @@ export function planTaskConstruction(
     const second = slotIds(slots.l2);
     if (first.length !== 2 || second.length !== 2) return null;
     return {
-      label: tr("Построить сечения на чертеже"),
-      plan: planParallelSectionPair(scene, resolved, faces, [[first[0], first[1]], [second[0], second[1]]]),
+      label: tr('Построить сечения на чертеже'),
+      plan: planParallelSectionPair(scene, resolved, faces, [
+        [first[0], first[1]],
+        [second[0], second[1]],
+      ]),
     };
   }
   if (kind === 'construct-parallel-line') {
@@ -49,7 +52,7 @@ export function planTaskConstruction(
     const line = slotIds(slots.line);
     if (point === undefined || line.length !== 2) return null;
     return {
-      label: tr("Построить прямую на чертеже"),
+      label: tr('Построить прямую на чертеже'),
       plan: planParallelLine(scene, resolved, faces, point, [line[0], line[1]]),
     };
   }
@@ -57,10 +60,20 @@ export function planTaskConstruction(
     const [point] = slotIds(slots.point);
     const direction = slotIds(slots.direction);
     const plane = slotPlaneRef(slots.plane);
-    if (point === undefined || direction.length !== 2 || !plane || typeof readPlaneRef(plane, { exactlyThree: plane.form === undefined }) === 'string') return null;
+    if (
+      point === undefined ||
+      direction.length !== 2 ||
+      !plane ||
+      typeof readPlaneRef(plane, { exactlyThree: plane.form === undefined }) === 'string'
+    )
+      return null;
     return {
-      label: tr("Построить проекцию на чертеже"),
-      plan: planProjection(scene, resolved, faces, { kind: 'point', id: point }, [direction[0], direction[1]], { kind: 'plane', refs: plane.refs, form: plane.form }),
+      label: tr('Построить проекцию на чертеже'),
+      plan: planProjection(scene, resolved, faces, { kind: 'point', id: point }, [direction[0], direction[1]], {
+        kind: 'plane',
+        refs: plane.refs,
+        form: plane.form,
+      }),
     };
   }
   return null;
@@ -76,7 +89,7 @@ export function taskConstructionHint(scene: Scene, built: TaskConstruction): str
   if (!plan.done) return null;
   if ('sections' in plan) {
     const names = plan.sections.map((section) => describeSection(scene, { plane: [...section.ref.refs], form: section.ref.form }));
-    return tr("Уже на чертеже: {{0}} и {{1}}", [names[0], names[1]]);
+    return tr('Уже на чертеже: {{0}} и {{1}}', [names[0], names[1]]);
   }
-  return tr("Уже на чертеже: {{0}}", [plan.message]);
+  return tr('Уже на чертеже: {{0}}', [plan.message]);
 }

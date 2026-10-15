@@ -5,12 +5,14 @@ import {
   RAD_ZERO,
   type Rad,
   radAdd,
+  radEq,
   radFromInt,
   radIsZero,
   radMul,
   radMulRat,
   radNeg,
   radSqrt,
+  radSign,
   radSub,
   radSum,
   radToNumber,
@@ -86,7 +88,7 @@ export function vIsZero(a: V3): boolean {
 }
 
 export function vEq(a: V3, b: V3): boolean {
-  return vIsZero(vSub(a, b));
+  return radEq(a.x, b.x) && radEq(a.y, b.y) && radEq(a.z, b.z);
 }
 
 /** Collinearity (including when one of the vectors is zero). */
@@ -101,16 +103,30 @@ export function vMid(a: V3, b: V3): V3 {
 /** The point dividing AB in the ratio m : n from A. */
 export function vDivide(a: V3, b: V3, m: Rat, n: Rat): V3 {
   const total = { n: m.n * n.d + n.n * m.d, d: m.d * n.d };
-  if (total.n === 0n) throw new Error(tr("Сумма частей отношения не может быть нулём"));
+  if (total.n === 0n) throw new Error(tr('Сумма частей отношения не может быть нулём'));
   const t = rat(m.n * n.d, total.n * m.d);
   return vAdd(a, vScaleRat(vSub(b, a), t));
 }
 
 export function vCentroid(points: readonly V3[]): V3 {
-  if (points.length === 0) throw new Error(tr("Нужна хотя бы одна точка"));
+  if (points.length === 0) throw new Error(tr('Нужна хотя бы одна точка'));
   let sum = V3_ZERO;
   for (const p of points) sum = vAdd(sum, p);
   return vScaleRat(sum, rat(1n, BigInt(points.length)));
+}
+
+/**
+ * Whether `at`, a point of the plane of the convex polygon `corners` (with that plane's `normal`),
+ * lies inside it: on one side of every edge line. The border counts as inside unless `strict`.
+ * Exact; the point is not checked to be in the plane.
+ */
+export function insideConvex(corners: readonly V3[], normal: V3, at: V3, options: { strict?: boolean } = {}): boolean {
+  const sides = corners.map((corner, index) =>
+    radSign(vDot(vCross(vSub(corners[(index + 1) % corners.length], corner), vSub(at, corner)), normal)),
+  );
+  return options.strict
+    ? sides.every((side) => side > 0) || sides.every((side) => side < 0)
+    : sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
 }
 
 export function vApprox(a: V3): [number, number, number] {

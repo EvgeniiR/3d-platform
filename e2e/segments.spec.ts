@@ -1,7 +1,18 @@
 import { inspectorAction } from './helpers';
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, findPointSpot, openObjectCatalog, pointCentres, pointDefs, sceneSwitch, waitForScene, openTaskFields, openAppearance} from './helpers';
+import {
+  canvas,
+  clickScene,
+  findPointSpot,
+  openObjectCatalog,
+  pointCentres,
+  pointDefs,
+  sceneSwitch,
+  waitForScene,
+  openTaskFields,
+  openAppearance,
+} from './helpers';
 
 /**
  * Points on segments: along a face diagonal, along a segment inside the figure, at an intersection
@@ -118,8 +129,10 @@ test('an edge is extended by an action, and a point is placed on the extension',
  * of it back.
  */
 test('a segment and an edge build the point they meet at beyond their ends', async ({ page }) => {
-  const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
-    [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+  const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] => [
+    (one[0] + two[0]) / 2,
+    (one[1] + two[1]) / 2,
+  ];
   const [a, b, b1, a1] = await pointCentres(page, ['A', 'B', 'B1', 'A1']);
 
   // A line from A to a point on the edge BB₁ leaves the cube's own directions: whatever
@@ -197,8 +210,7 @@ test('Esc first cancels what was begun, then returns the workspace to its initia
   // The second one — there is nothing to cancel any more: the “Select” tool and the overview in the left column.
   await page.keyboard.press('Escape');
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.column--left [data-figure-route]').first())
-    .toHaveAttribute('data-figure-route', 'overview');
+  await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
 });
 
 test('Esc clears the object selection and closes its inspector', async ({ page }) => {
@@ -209,8 +221,7 @@ test('Esc clears the object selection and closes its inspector', async ({ page }
 
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('segment-inspector')).toHaveCount(0);
-  await expect(page.locator('.column--left [data-figure-route]').first())
-    .toHaveAttribute('data-figure-route', 'overview');
+  await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
 });
 
 /**
@@ -228,7 +239,11 @@ test('a reload does not switch on picking of task data, and Esc stops it', async
   // Waiting for data is switched on by an explicit action — a click on a slot row in the right column.
   // The rows of task data are folded while the statement names every field.
   await openTaskFields(page);
-  await page.locator('.column--right').getByRole('button', { name: /Выбрать на чертеже/ }).first().click();
+  await page
+    .locator('.column--right')
+    .getByRole('button', { name: /Выбрать на чертеже/ })
+    .first()
+    .click();
   await expect(page.locator('.capture-bar')).toBeVisible();
 
   await page.keyboard.press('Escape');
@@ -259,42 +274,43 @@ test('a segment drawn in the opposite direction is named the same on all surface
   await expect(drawnRows(page)).toHaveCount(1);
 
   const names: Record<string, string> = {};
-  names['catalogue row'] = ((await drawnRows(page).first().locator('.object-row__copy strong').innerText())).trim();
+  names['catalogue row'] = (await drawnRows(page).first().locator('.object-row__copy strong').innerText()).trim();
 
   // The row opens the inspector of that very segment: its heading and its «Вектор» switch.
   await drawnRows(page).first().click();
   const inspector = page.getByTestId('segment-inspector');
   await expect(inspector).toHaveCount(1);
-  names['inspector heading'] = ((await page.locator('.context-panel__head strong').innerText()))
-    .replace('Отрезок ', '').trim();
+  names['inspector heading'] = (await page.locator('.context-panel__head strong').innerText()).replace('Отрезок ', '').trim();
   await openAppearance(page.locator('.column--left'));
-  names['«Вектор» toggle'] = ((await inspector.getByRole('radio', { name: /^Отрезок / })
-    .or(inspector.getByRole('button', { name: /^Отрезок / })).first().innerText()))
-    .replace('Отрезок ', '').trim();
+  names['«Вектор» toggle'] = (
+    await inspector
+      .getByRole('radio', { name: /^Отрезок / })
+      .or(inspector.getByRole('button', { name: /^Отрезок / }))
+      .first()
+      .innerText()
+  )
+    .replace('Отрезок ', '')
+    .trim();
 
   // The strip under the drawing, for the same segment picked on the drawing itself.
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
   const middle: [number, number] = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
   await clickScene(page, middle);
   await expect(page.locator('.center-status')).toContainText('Выбран отрезок');
-  names['status row'] = ((await page.locator('.center-status__text').first().innerText()))
-    .replace(/^.*Выбран отрезок /s, '').replace(/ —.*$/s, '').trim();
+  names['status row'] = (await page.locator('.center-status__text').first().innerText())
+    .replace(/^.*Выбран отрезок /s, '')
+    .replace(/ —.*$/s, '')
+    .trim();
 
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
-  await page.mouse.click(
-    bounds.x + bounds.width * middle[0],
-    bounds.y + bounds.height * middle[1],
-    { button: 'right' },
-  );
+  await page.mouse.click(bounds.x + bounds.width * middle[0], bounds.y + bounds.height * middle[1], { button: 'right' });
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
-  names['menu heading'] = ((await menu.locator('.scene-context-menu__title').innerText()))
-    .replace('Отрезок ', '').trim();
+  names['menu heading'] = (await menu.locator('.scene-context-menu__title').innerText()).replace('Отрезок ', '').trim();
 
   // The same line inside the sentence, filled from the object's own menu.
   await menu.getByRole('menuitem', { name: /В условие: Первая прямая/ }).click();
-  names['statement token'] = ((await page
-    .locator('.statement-token--taskField .statement-token__value').first().innerText())).trim();
+  names['statement token'] = (await page.locator('.statement-token--taskField .statement-token__value').first().innerText()).trim();
 
   sameNameEverywhere(names);
 });
@@ -318,26 +334,34 @@ test('a vector is named by its arrow — both in words and in letters — in the
   await drawSegment(page, c, a);
   const row = () => drawnRows(page).first();
   await expect(drawnRows(page)).toHaveCount(1);
-  const undirected = ((await row().locator('.object-row__copy strong').innerText())).trim();
+  const undirected = (await row().locator('.object-row__copy strong').innerText()).trim();
   await expect(row()).toContainText('построенный отрезок');
 
   await row().click();
   const inspector = page.getByTestId('segment-inspector');
   await expect(inspector).toHaveCount(1);
   await openAppearance(page.locator('.column--left'));
-  const arrow = inspector.getByRole('radio', { name: /^Вектор .+ → .+$/ })
-    .or(inspector.getByRole('button', { name: /^Вектор .+ → .+$/ })).first();
+  const arrow = inspector
+    .getByRole('radio', { name: /^Вектор .+ → .+$/ })
+    .or(inspector.getByRole('button', { name: /^Вектор .+ → .+$/ }))
+    .first();
   await arrow.click();
 
-  const [from, to] = ((await arrow.innerText()).replace('Вектор ', '')).split('→').map((end) => end.trim());
+  const [from, to] = (await arrow.innerText())
+    .replace('Вектор ', '')
+    .split('→')
+    .map((end) => end.trim());
   expect(from).not.toBe('');
   // The arrow reverses the canonical pair, and that is the whole point of reading it here.
   expect(`${from}${to}`).not.toBe(undirected);
   await expect(page.locator('.context-panel__head strong')).toHaveText(`Вектор ${from}${to}`);
   // The off position of the same switch keeps the undirected word and the canonical letters.
-  await expect(inspector.getByRole('radio', { name: /^Отрезок / })
-    .or(inspector.getByRole('button', { name: /^Отрезок / })).first())
-    .toHaveText(`Отрезок ${undirected}`);
+  await expect(
+    inspector
+      .getByRole('radio', { name: /^Отрезок / })
+      .or(inspector.getByRole('button', { name: /^Отрезок / }))
+      .first(),
+  ).toHaveText(`Отрезок ${undirected}`);
 
   await openObjectCatalog(page);
   await expect(row().locator('.object-row__copy strong')).toHaveText(`${from}${to}`);
@@ -353,7 +377,7 @@ test('hide and delete messages name the segment the same way the catalogue does'
   const [c, a] = await pointCentres(page, ['C', 'A']);
   await drawSegment(page, c, a);
   const row = drawnRows(page).first();
-  const name = ((await row.locator('.object-row__copy strong').innerText())).trim();
+  const name = (await row.locator('.object-row__copy strong').innerText()).trim();
 
   // An undoable loss is announced under the drawing, beside its «Отменить».
   const notice = page.getByTestId('removal-notice');
@@ -382,13 +406,13 @@ test('an edge is named the same in the catalogue, in the heading and in the list
   const titles = (await rows.locator('.object-row__copy strong').allInnerTexts()).map((title) => title.trim());
 
   await rows.first().click();
-  const heading = ((await page.locator('.context-panel__head strong').innerText()))
-    .replace('Ребро ', '').trim();
+  const heading = (await page.locator('.context-panel__head strong').innerText()).replace('Ребро ', '').trim();
   expect(heading).toBe(titles[0]);
 
   // Every edge at once: the statement offers its own list of lines, built by the same rule.
   await page.getByRole('button', { name: 'Вставить объект' }).click();
-  const offered = (await page.locator('.statement-picker__group[aria-label="Прямые"] button').allInnerTexts())
-    .map((label) => label.replace('Прямая ', '').trim());
+  const offered = (await page.locator('.statement-picker__group[aria-label="Прямые"] button').allInnerTexts()).map((label) =>
+    label.replace('Прямая ', '').trim(),
+  );
   for (const title of titles) expect(offered, title).toContain(title);
 });

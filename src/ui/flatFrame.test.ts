@@ -64,8 +64,7 @@ function overlaps(
   a: { left: number; top: number; right: number; bottom: number },
   b: { left: number; top: number; right: number; bottom: number },
 ): boolean {
-  return a.right > b.left + 0.001 && a.left < b.right - 0.001
-    && a.bottom > b.top + 0.001 && a.top < b.bottom - 0.001;
+  return a.right > b.left + 0.001 && a.left < b.right - 0.001 && a.bottom > b.top + 0.001 && a.top < b.bottom - 0.001;
 }
 
 describe('fitFrame', () => {
@@ -89,8 +88,7 @@ describe('fitFrame', () => {
     for (const stage of STAGES) {
       for (const ink of INKS) {
         const shown = inkOnStage(ink, fitFrame(centreOf(ink), ink, stage, controls(stage)), stage);
-        if (shown.left < -0.001 || shown.top < -0.001
-          || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
+        if (shown.left < -0.001 || shown.top < -0.001 || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
           clipped.push(`${stage.width}×${stage.height}, drawing ${ink.w}×${ink.h}: ${JSON.stringify(shown)}`);
         }
       }
@@ -158,8 +156,7 @@ describe('fitFrame', () => {
       for (const geometry of INKS) {
         const ink = withLabels(geometry);
         const shown = inkOnStage(ink, fitFrame(centreOf(geometry), ink, stage, controls(stage)), stage);
-        if (shown.left < -0.001 || shown.top < -0.001
-          || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
+        if (shown.left < -0.001 || shown.top < -0.001 || shown.right > stage.width + 0.001 || shown.bottom > stage.height + 0.001) {
           clipped.push(`${stage.width}×${stage.height}, drawing ${geometry.w}×${geometry.h}`);
         }
       }
@@ -224,9 +221,15 @@ describe('fitFrame beside an overlay drawer', () => {
         for (const cover of covers(stage)) {
           const ink = withLabels(geometry);
           const shown = inkOnStage(ink, fitFrame(centreOf(geometry), ink, stage, stripControls(stage, cover), cover), stage);
-          if (shown.left < cover.left - 0.001 || shown.right > stage.width - cover.right + 0.001
-            || shown.top < -0.001 || shown.bottom > stage.height + 0.001) {
-            outside.push(`${stage.width}×${stage.height}, drawing ${geometry.w}×${geometry.h}, cover ${JSON.stringify(cover)}: ${JSON.stringify(shown)}`);
+          if (
+            shown.left < cover.left - 0.001 ||
+            shown.right > stage.width - cover.right + 0.001 ||
+            shown.top < -0.001 ||
+            shown.bottom > stage.height + 0.001
+          ) {
+            outside.push(
+              `${stage.width}×${stage.height}, drawing ${geometry.w}×${geometry.h}, cover ${JSON.stringify(cover)}: ${JSON.stringify(shown)}`,
+            );
           }
           // Two rows of controls over a canvas this low leave it less than a quarter of its
           // height, and the drawing is then shown smaller under them rather than not at all.
@@ -281,7 +284,6 @@ describe('fitFrame beside an overlay drawer', () => {
     expect(coverOf({ left: 108, right: 1668 }, workspace, { left: 0, right: 0 })).toEqual({ left: 0, right: 0 });
   });
 });
-
 
 describe('readableFont', () => {
   // A sweep of screen scales, from a sheet shown huge to one squeezed into a few points.

@@ -7,8 +7,8 @@ import { radToNumber } from '../math/rad';
 import type { V3 } from '../math/vec3';
 import type { ClaimKind } from './claims';
 import { givenPlane } from './givenPlane';
-import type { SolveInput } from './solvers';
-import type { GivenPlane, Pt } from './types';
+
+import type { GivenPlane, Pt, SolveInput } from './types';
 import { at, combos, cross, dot, len, spread, sub, world, type Extra, type Vec, type World } from './worlds.testSupport';
 
 const EPS = 1e-9;
@@ -29,7 +29,11 @@ export const CLAIM_FIGURES = (): World[] => [
   world('cube', { a: '6' }, withEdges(BOX_EDGES)),
   world('box', { a: '4', b: '3', c: '5' }, withEdges(BOX_EDGES)),
   world('pyramid', { n: '4', a: '6', h: '6', origin: 'center' }, withEdges(['AB', 'BC', 'CD', 'DA', 'SA', 'SB', 'SC', 'SD'].map(edgeOf))),
-  world('prism', { n: '3', a: '6', h: '6', origin: 'vertex' }, withEdges(['AB', 'BC', 'AC', 'A1B1', 'B1C1', 'A1C1', 'AA1', 'BB1', 'CC1'].map(edgeOf))),
+  world(
+    'prism',
+    { n: '3', a: '6', h: '6', origin: 'vertex' },
+    withEdges(['AB', 'BC', 'AC', 'A1B1', 'B1C1', 'A1C1', 'AA1', 'BB1', 'CC1'].map(edgeOf)),
+  ),
   world('tetrahedron', { a: '6' }, withEdges(['AB', 'AC', 'AD', 'BC', 'BD', 'CD'].map(edgeOf))),
 ];
 
@@ -45,7 +49,7 @@ const pairsOf = (points: Pt[]): Pt[][] => combos(points, 2);
 const lineOf = (pair: Pt[]): { p: Vec; u: Vec } => ({ p: at(pair[0]), u: sub(at(pair[1]), at(pair[0])) });
 const names = (points: Pt[]): string => points.map((point) => point.name).join('');
 
-export function linesTruth(l1: Pt[], l2: Pt[]): 'coincident' | 'parallel' | 'intersect' | 'skew' {
+function linesTruth(l1: Pt[], l2: Pt[]): 'coincident' | 'parallel' | 'intersect' | 'skew' {
   const a = lineOf(l1);
   const b = lineOf(l2);
   const ac = sub(b.p, a.p);
@@ -54,7 +58,7 @@ export function linesTruth(l1: Pt[], l2: Pt[]): 'coincident' | 'parallel' | 'int
 }
 
 /** Every plane the figure names — three points or a construction — with its float plane. */
-export function planesWithFloats(w: World): { label: string; given: GivenPlane; n: Vec; p: Vec }[] {
+function planesWithFloats(w: World): { label: string; given: GivenPlane; n: Vec; p: Vec }[] {
   const byId = new Map(w.points.map((point) => [point.id, point]));
   const out: { label: string; given: GivenPlane; n: Vec; p: Vec }[] = [];
   const push = (label: string, refs: Pt[], form?: 'parallel-line'): void => {
@@ -73,7 +77,7 @@ export function planesWithFloats(w: World): { label: string; given: GivenPlane; 
  * The point where the segments' lines meet and whether it lies strictly inside every one of
  * them; null when the first two lines do not meet in one point or the third misses it.
  */
-export function commonPoint(segments: Pt[][]): { k: Vec; inside: boolean } | null {
+function commonPoint(segments: Pt[][]): { k: Vec; inside: boolean } | null {
   const [s1, s2, s3] = segments.map(lineOf);
   const ac = sub(s2.p, s1.p);
   const n = cross(s1.u, s2.u);
@@ -99,7 +103,11 @@ export function claimCases(kind: ClaimKind): ClaimCase[] {
         // The parallel and coincident pairs are rare in a random sample, so they are gathered by direction.
         const directed = combos(pairs, 2).filter(([a, b]) => len(cross(lineOf(a).u, lineOf(b).u)) < EPS);
         for (const [l1, l2] of [...spread(combos(spread(pairs, 90), 2), 250), ...spread(directed, 120)]) {
-          out.push({ where: `${w.label} ${names(l1)}/${names(l2)}`, input: { ...w.input, slots: { l1, l2 } }, holds: linesTruth(l1, l2) === (kind === 'prove-lines-parallel' ? 'parallel' : 'skew') });
+          out.push({
+            where: `${w.label} ${names(l1)}/${names(l2)}`,
+            input: { ...w.input, slots: { l1, l2 } },
+            holds: linesTruth(l1, l2) === (kind === 'prove-lines-parallel' ? 'parallel' : 'skew'),
+          });
         }
         break;
       }
@@ -126,13 +134,27 @@ export function claimCases(kind: ClaimKind): ClaimCase[] {
       }
       case 'prove-planes-parallel': {
         const planes = planesWithFloats(w);
-        const parallel = (a: (typeof planes)[number], b: (typeof planes)[number]): boolean => len(cross(a.n, b.n)) < EPS * len(a.n) * len(b.n);
+        const parallel = (a: (typeof planes)[number], b: (typeof planes)[number]): boolean =>
+          len(cross(a.n, b.n)) < EPS * len(a.n) * len(b.n);
         const all = combos(planes, 2);
-        for (const [a, b] of [...spread(all.filter(([x, y]) => parallel(x, y)), 200), ...spread(all.filter(([x, y]) => !parallel(x, y)), 200)]) {
+        for (const [a, b] of [
+          ...spread(
+            all.filter(([x, y]) => parallel(x, y)),
+            200,
+          ),
+          ...spread(
+            all.filter(([x, y]) => !parallel(x, y)),
+            200,
+          ),
+        ]) {
           const coincide = parallel(a, b) && Math.abs(dot(a.n, sub(b.p, a.p))) < EPS * len(a.n);
           out.push({
             where: `${w.label} ${a.label} / ${b.label}`,
-            input: { ...w.input, slots: { plane1: a.given.through, plane2: b.given.through }, planes: { plane1: a.given, plane2: b.given } },
+            input: {
+              ...w.input,
+              slots: { plane1: a.given.through, plane2: b.given.through },
+              planes: { plane1: a.given, plane2: b.given },
+            },
             holds: parallel(a, b) && !coincide,
           });
         }
@@ -147,7 +169,10 @@ export function claimCases(kind: ClaimKind): ClaimCase[] {
           const key = meet.k.map((c) => c.toFixed(6)).join(',');
           through.set(key, [...(through.get(key) ?? []), s1, s2]);
         }
-        const family = [...through.values()].map((list) => [...new Set(list)]).filter((list) => list.length >= 3).flatMap((list) => combos(list, 3));
+        const family = [...through.values()]
+          .map((list) => [...new Set(list)])
+          .filter((list) => list.length >= 3)
+          .flatMap((list) => combos(list, 3));
         for (const triple of [...spread(family, 150), ...spread(combos(spread(pairs, 60), 3), 250)]) {
           out.push({
             where: `${w.label} ${triple.map(names).join(' ')}`,

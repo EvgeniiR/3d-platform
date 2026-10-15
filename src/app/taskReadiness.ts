@@ -11,10 +11,7 @@ import type { AppState } from './store';
  * `figure` there, and the field must ask for a body instead of offering an object the scene
  * does not contain.
  */
-export function targetFieldValue(
-  state: Pick<AppState, 'scene' | 'slots'>,
-  field: SlotSpec,
-): string {
+export function targetFieldValue(state: Pick<AppState, 'scene' | 'slots'>, field: SlotSpec): string {
   if (field.target === undefined) return '';
   const hasFigure = state.scene.points.some((point) => point.role === 'vertex');
   return slotIds(state.slots[field.key])[0] ?? (targetTakes(field.target, 'figure') && hasFigure ? FIGURE_TARGET : '');
@@ -22,8 +19,8 @@ export function targetFieldValue(
 
 /** Whether every field of the task holds what it needs: the one answer for the problem column and the walkthrough. */
 export function taskIsReady(state: Pick<AppState, 'scene' | 'slots' | 'taskKind'>): boolean {
-  return getTaskSpec(state.taskKind).slots.every(
-    (field) => (field.target ? targetFieldValue(state, field) !== '' : slotFilled(field, state.slots[field.key])),
+  return getTaskSpec(state.taskKind).slots.every((field) =>
+    field.target ? targetFieldValue(state, field) !== '' : slotFilled(field, state.slots[field.key]),
   );
 }
 
@@ -36,7 +33,7 @@ export function followedRefusal(
   state: Pick<AppState, 'exploring' | 'solved'>,
   outcome: { ok: boolean; error?: string } | null,
 ): string | null {
-  return state.exploring && state.solved && outcome && !outcome.ok ? outcome.error ?? null : null;
+  return state.exploring && state.solved && outcome && !outcome.ok ? (outcome.error ?? null) : null;
 }
 
 /**
@@ -54,9 +51,9 @@ export function methodBlockReason(
   refusal: string | null,
 ): string | null {
   const selected = options.find((option) => option.method === method);
-  const refusedByEveryMethod = refusal !== null && options.length > 0
-    && options.every((option) => !option.available && option.reason === refusal);
+  const refusedByEveryMethod =
+    refusal !== null && options.length > 0 && options.every((option) => !option.available && option.reason === refusal);
   return ready && selected?.available === false && !refusedByEveryMethod
-    ? selected.reason ?? tr("Этот метод недоступен для выбранных данных.")
+    ? (selected.reason ?? tr('Этот метод недоступен для выбранных данных.'))
     : null;
 }

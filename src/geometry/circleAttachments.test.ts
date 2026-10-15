@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { circlePointFrame, pointOnCircle } from '../model/onCircle';
 import { circlePath } from './circle';
 import { project, spaceToFlat as projectPoint } from './project';
@@ -55,12 +56,21 @@ describe('circle construction attachments on unfolded faces', () => {
     const circles = geometry.faces.map((face, index) => {
       const frame = circlePointFrame({ id: `c${index}`, kind: 'face-circumcircle', refs: face.ids }, face.positions);
       if (typeof frame === 'string') throw new Error(frame);
-      return { id: `c${index}`, faceIds: face.ids, center: vApprox(frame.center), normal: vApprox(frame.normal), radius: Math.hypot(...vApprox(frame.first)) };
+      return {
+        id: `c${index}`,
+        faceIds: face.ids,
+        center: vApprox(frame.center),
+        normal: vApprox(frame.normal),
+        radius: Math.hypot(...vApprox(frame.first)),
+      };
     });
     const input = {
       points: geometry.points.map((point) => ({ id: point.id, name: point.name, role: point.role, xyz: vApprox(point.position) })),
       faces: geometry.faces.map((face) => ({ ids: face.ids, corners: face.positions.map(vApprox) })),
-      segments: [], bodies: [], sections: [], circles,
+      segments: [],
+      bodies: [],
+      sections: [],
+      circles,
     };
     const bases = [
       ...geometry.faces.map((face) => ({ kind: 'face' as const, ids: face.ids })),
@@ -79,5 +89,4 @@ describe('circle construction attachments on unfolded faces', () => {
       }
     }
   });
-
 });

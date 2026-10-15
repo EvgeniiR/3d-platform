@@ -13,15 +13,15 @@ import { Button, ExplainedTitle, Popover, Segmented, Switch } from './atoms';
  * cannot — what happens on the lower base.
  */
 const STANDARD_VIEWS: readonly { value: StandardView; label: string; title: string }[] = [
-  { value: 'iso', label: tr("изометрия"), title: tr("Изометрия") },
-  { value: 'top', label: tr("сверху"), title: tr("Вид сверху, вдоль Oz") },
-  { value: 'bottom', label: tr("снизу"), title: tr("Вид снизу, вдоль Oz") },
-  { value: 'front', label: tr("спереди"), title: tr("Вид спереди, вдоль Oy") },
-  { value: 'side', label: tr("сбоку"), title: tr("Вид сбоку, вдоль Ox") },
+  { value: 'iso', label: tr('изометрия'), title: tr('Изометрия') },
+  { value: 'top', label: tr('сверху'), title: tr('Вид сверху, вдоль Oz') },
+  { value: 'bottom', label: tr('снизу'), title: tr('Вид снизу, вдоль Oz') },
+  { value: 'front', label: tr('спереди'), title: tr('Вид спереди, вдоль Oy') },
+  { value: 'side', label: tr('сбоку'), title: tr('Вид сбоку, вдоль Ox') },
 ];
 
 /** The four quick looks of the drawing; the guided lesson names them by `id` (`normal` for the first). */
-export const DISPLAY_PRESETS: {
+const DISPLAY_PRESETS: {
   id: string;
   label: string;
   title: string;
@@ -29,26 +29,26 @@ export const DISPLAY_PRESETS: {
 }[] = [
   {
     id: 'default',
-    label: tr("По умолчанию"),
-    title: tr("Исходный вид: подписи, грани, невидимые линии, оси и сетка"),
+    label: tr('По умолчанию'),
+    title: tr('Исходный вид: подписи, грани, невидимые линии, оси и сетка'),
     flags: { labels: true, coords: false, dashed: true, faces: true, axes: true, grid: true },
   },
   {
     id: 'clean',
-    label: tr("Чистый чертёж"),
-    title: tr("Фигура с подписями и невидимыми линиями, без координатной сетки"),
+    label: tr('Чистый чертёж'),
+    title: tr('Фигура с подписями и невидимыми линиями, без координатной сетки'),
     flags: { labels: true, coords: false, dashed: true, faces: true, axes: false, grid: false },
   },
   {
     id: 'coordinates',
-    label: tr("Координатный"),
-    title: tr("Показать координаты точек, оси и сетку"),
+    label: tr('Координатный'),
+    title: tr('Показать координаты точек, оси и сетку'),
     flags: { labels: true, coords: true, dashed: true, faces: true, axes: true, grid: true },
   },
   {
     id: 'wireframe',
-    label: tr("Каркас"),
-    title: tr("Снять заливку поверхностей и координатную сетку; останутся линии, точки и очерки тел"),
+    label: tr('Каркас'),
+    title: tr('Снять заливку поверхностей и координатную сетку; останутся линии, точки и очерки тел'),
     flags: { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false },
   },
 ];
@@ -59,12 +59,12 @@ export const DISPLAY_PRESETS: {
  * language-independent.
  */
 const LABEL_SCALE_LABELS: Record<LabelScale, string> = {
-  normal: tr("обычный"),
-  large: tr("крупнее"),
-  huge: tr("крупно"),
+  normal: tr('обычный'),
+  large: tr('крупнее'),
+  huge: tr('крупно'),
 };
 
-const LABEL_SCALE_TITLE = tr("Размер подписей, точек и линий на всех чертежах: крупнее — чтобы чертёж читался с последних парт");
+const LABEL_SCALE_TITLE = tr('Размер подписей, точек и линий на всех чертежах: крупнее — чтобы чертёж читался с последних парт');
 
 export interface ViewMenuProps {
   /** The volumetric scene is on screen: only then there is a camera and a look to set. */
@@ -100,8 +100,13 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
   const moreId = useId();
   return (
     <Popover
-      label={<>{tr("Вид", [], undefined, 'view.menu')}<span aria-hidden="true"> ▾</span></>}
-      title={tr("Ракурс, оформление и подписи чертежа")}
+      label={
+        <>
+          {tr('Вид', [], undefined, 'view.menu')}
+          <span aria-hidden="true"> ▾</span>
+        </>
+      }
+      title={tr('Ракурс, оформление и подписи чертежа')}
       wide
       placement="below"
       practiceTarget="view-menu"
@@ -110,7 +115,7 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
       <div className="display-settings view-menu">
         {withFigure ? (
           <div className="display-settings__group">
-            <span className="display-settings__title">{tr("Ракурс")}</span>
+            <span className="display-settings__title">{tr('Ракурс')}</span>
             <div className="view-menu__views">
               {STANDARD_VIEWS.map((view) => (
                 <Button key={view.value} size="sm" onClick={() => props.onStandardView(view.value)} title={view.title}>
@@ -120,19 +125,19 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
               {/* Fitting answers the same question as "isometry" — how am I looking at the
                   figure. No "+" and "−" beside it: the wheel and a pinch change the zoom, and at
                   a board one press of "вписать" settles it. */}
-              <Button size="sm" onClick={props.onFit} title={tr("Показать фигуру целиком")}>{tr("вписать")}</Button>
+              <Button size="sm" onClick={props.onFit} title={tr('Показать фигуру целиком')}>
+                {tr('вписать')}
+              </Button>
             </div>
           </div>
         ) : null}
 
         {withFigure ? (
           <div className="display-settings__group view-menu__looks">
-            <span className="display-settings__title">{tr("Оформление")}</span>
+            <span className="display-settings__title">{tr('Оформление')}</span>
             <div className="display-settings__presets">
               {DISPLAY_PRESETS.map((preset) => {
-                const active = Object.entries(preset.flags).every(
-                  ([key, value]) => flags[key as keyof ViewportFlags] === value,
-                );
+                const active = Object.entries(preset.flags).every(([key, value]) => flags[key as keyof ViewportFlags] === value);
                 return (
                   <Button
                     key={preset.id}
@@ -151,18 +156,18 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
         ) : null}
 
         <div className="display-settings__group">
-          <span className="display-settings__title">{tr("Подписи")}</span>
+          <span className="display-settings__title">{tr('Подписи')}</span>
           <Switch
             checked={flags.labels}
             onChange={(value) => dispatch({ type: 'set-flag', key: 'labels', value })}
-            label={tr("Названия вершин")}
+            label={tr('Названия вершин')}
           />
           <Switch
             checked={flags.coords}
             onChange={(value) => dispatch({ type: 'set-flag', key: 'coords', value })}
-            label={tr("Координаты")}
+            label={tr('Координаты')}
             disabled={!flags.labels}
-            title={tr("Показывать координаты рядом с каждой точкой")}
+            title={tr('Показывать координаты рядом с каждой точкой')}
           />
           {/* A size is written at the line being spoken about, not only in the column on the
               left: the back row does not read the column. Off until asked for: a selection is a
@@ -171,10 +176,12 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
           {withFigure ? (
             <Switch
               checked={props.sceneMeasures}
-              onChange={(value) => dispatch({ type: 'set-scene-measures', value })}
-              label={tr("Длины и площади")}
+              onChange={(value) => dispatch({ type: 'set-presentation', key: 'sceneMeasures', value: value })}
+              label={tr('Длины и площади')}
               disabled={!flags.labels}
-              title={tr("Подписывать длину выбранного отрезка и площадь выбранной грани прямо в сцене. Обычно это и есть ответ задачи, поэтому по умолчанию подписи выключены")}
+              title={tr(
+                'Подписывать длину выбранного отрезка и площадь выбранной грани прямо в сцене. Обычно это и есть ответ задачи, поэтому по умолчанию подписи выключены',
+              )}
             />
           ) : null}
           {/* There is one reason — «not visible from the back desk» — hence one step: it
@@ -182,11 +189,11 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
               all three drawings at once. The setting is prepared with the lesson and does not
               switch itself on when the walkthrough starts: the class must see the drawing the
               teacher prepared. */}
-          <span className="display-settings__title">{tr("Размер")}</span>
+          <span className="display-settings__title">{tr('Размер')}</span>
           <Segmented
             value={props.labelScale}
-            onChange={(scale) => dispatch({ type: 'set-label-scale', scale })}
-            ariaLabel={tr("Размер чертежа")}
+            onChange={(scale) => dispatch({ type: 'set-presentation', key: 'labelScale', value: scale })}
+            ariaLabel={tr('Размер чертежа')}
             options={LABEL_SCALES.map((value) => ({
               value,
               label: LABEL_SCALE_LABELS[value],
@@ -204,35 +211,42 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
             ariaControls={moreId}
             onClick={() => setMore(!more)}
           >
-            <span aria-hidden="true">{more ? '▾' : '▸'}</span> {tr("Другие настройки")}
+            <span aria-hidden="true">{more ? '▾' : '▸'}</span> {tr('Другие настройки')}
           </Button>
         </div>
         {/* Its groups flow into the list's columns like the ones above (`display: contents`). */}
         <div id={moreId} className="view-menu__rest" hidden={!more}>
           {withFigure ? (
             <div className="display-settings__group">
-              <ExplainedTitle title={tr("Изображение фигуры")}>{tr("Параллельные рёбра остаются параллельными, как на рисунке в учебнике.")}</ExplainedTitle>
+              <ExplainedTitle title={tr('Изображение фигуры')}>
+                {tr('Параллельные рёбра остаются параллельными, как на рисунке в учебнике.')}
+              </ExplainedTitle>
               <Switch
                 checked={props.projection === 'parallel'}
-                onChange={(value) =>
-                  dispatch({ type: 'set-projection', projection: value ? 'parallel' : 'perspective' })}
-                label={tr("Параллельная проекция")}
-                title={tr("Как в учебнике: параллельные прямые изображаются параллельными, середины отрезков — серединами. Выключено — перспектива, как видит глаз")}
+                onChange={(value) => dispatch({ type: 'set-presentation', key: 'projection', value: value ? 'parallel' : 'perspective' })}
+                label={tr('Параллельная проекция')}
+                title={tr(
+                  'Как в учебнике: параллельные прямые изображаются параллельными, середины отрезков — серединами. Выключено — перспектива, как видит глаз',
+                )}
               />
             </div>
           ) : null}
 
           <div className="display-settings__group">
-            <ExplainedTitle title={tr("Геометрия")}>{tr("Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.")}</ExplainedTitle>
+            <ExplainedTitle title={tr('Геометрия')}>
+              {tr(
+                'Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.',
+              )}
+            </ExplainedTitle>
             <Switch
               checked={flags.dashed}
               onChange={(value) => dispatch({ type: 'set-flag', key: 'dashed', value })}
-              label={tr("Невидимые — пунктиром")}
+              label={tr('Невидимые — пунктиром')}
               disabled={!props.dashedAvailable}
               title={
                 props.dashedAvailable
-                  ? tr("Невидимые рёбра и отрезки — штриховой линией, как на чертеже")
-                  : tr("Пунктир доступен только для проверенной выпуклой фигуры")
+                  ? tr('Невидимые рёбра и отрезки — штриховой линией, как на чертеже')
+                  : tr('Пунктир доступен только для проверенной выпуклой фигуры')
               }
             />
             {/* A fill belongs to a face and to a round body, and means one thing — that the
@@ -241,24 +255,16 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
             <Switch
               checked={flags.faces}
               onChange={(value) => dispatch({ type: 'set-flag', key: 'faces', value })}
-              label={tr("Заливка поверхностей")}
-              title={tr("Заливать грани и круглые тела: залитая поверхность непрозрачна и принимает щелчок")}
+              label={tr('Заливка поверхностей')}
+              title={tr('Заливать грани и круглые тела: залитая поверхность непрозрачна и принимает щелчок')}
             />
           </div>
 
           {withFigure ? (
             <div className="display-settings__group">
-              <span className="display-settings__title">{tr("Координатная система")}</span>
-              <Switch
-                checked={flags.axes}
-                onChange={(value) => dispatch({ type: 'set-flag', key: 'axes', value })}
-                label={tr("Оси")}
-              />
-              <Switch
-                checked={flags.grid}
-                onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })}
-                label={tr("Сетка")}
-              />
+              <span className="display-settings__title">{tr('Координатная система')}</span>
+              <Switch checked={flags.axes} onChange={(value) => dispatch({ type: 'set-flag', key: 'axes', value })} label={tr('Оси')} />
+              <Switch checked={flags.grid} onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })} label={tr('Сетка')} />
             </div>
           ) : null}
 
@@ -266,11 +272,13 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
               adds no button to the lesson screen: «Следующий шаг» simply takes two presses per
               step, and says which one comes next. */}
           <div className="display-settings__group">
-            <ExplainedTitle title={tr("Решение")}>{tr("Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.")}</ExplainedTitle>
+            <ExplainedTitle title={tr('Решение')}>
+              {tr('Сначала заголовок шага и подсказки на чертеже, вычисление — следующим нажатием.')}
+            </ExplainedTitle>
             <Switch
               checked={props.stepReveal === 'question'}
-              onChange={(value) => dispatch({ type: 'set-step-reveal', value: value ? 'question' : 'full' })}
-              label={tr("Шаг в два касания")}
+              onChange={(value) => dispatch({ type: 'set-presentation', key: 'stepReveal', value: value ? 'question' : 'full' })}
+              label={tr('Шаг в два касания')}
             />
           </div>
         </div>

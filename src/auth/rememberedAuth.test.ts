@@ -29,8 +29,12 @@ function memoryStorage(initial: Record<string, string> = {}) {
   return {
     items,
     getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => { items.set(key, value); },
-    removeItem: (key: string) => { items.delete(key); },
+    setItem: (key: string, value: string) => {
+      items.set(key, value);
+    },
+    removeItem: (key: string) => {
+      items.delete(key);
+    },
   };
 }
 
@@ -164,16 +168,31 @@ describe('the record on the device', () => {
   });
 
   it('treats anything that is not an AuthUser as nothing remembered', () => {
-    for (const text of ['', 'not json', '42', 'null', '{}', '{"user":"anna"}', '{"user":{"uid":"","email":"a@b"}}', '{"user":{"uid":"u"}}']) {
+    for (const text of [
+      '',
+      'not json',
+      '42',
+      'null',
+      '{}',
+      '{"user":"anna"}',
+      '{"user":{"uid":"","email":"a@b"}}',
+      '{"user":{"uid":"u"}}',
+    ]) {
       expect(readRemembered(memoryStorage({ [REMEMBERED_AUTH_KEY]: text })), text).toBeNull();
     }
   });
 
   it('survives a denied storage in both directions', () => {
     const denied = {
-      getItem() { throw new Error('denied'); },
-      setItem() { throw new Error('denied'); },
-      removeItem() { throw new Error('denied'); },
+      getItem() {
+        throw new Error('denied');
+      },
+      setItem() {
+        throw new Error('denied');
+      },
+      removeItem() {
+        throw new Error('denied');
+      },
     };
     expect(readRemembered(denied)).toBeNull();
     expect(() => writeRemembered({ user: ANNA }, denied)).not.toThrow();
@@ -212,9 +231,15 @@ describe('the return from a sign-in', () => {
 
   it('survives a denied storage', () => {
     const denied = {
-      getItem() { throw new Error('denied'); },
-      setItem() { throw new Error('denied'); },
-      removeItem() { throw new Error('denied'); },
+      getItem() {
+        throw new Error('denied');
+      },
+      setItem() {
+        throw new Error('denied');
+      },
+      removeItem() {
+        throw new Error('denied');
+      },
     };
     expect(returningFromSignIn('', denied)).toBe(false);
     expect(() => markSignInAttempt(denied)).not.toThrow();

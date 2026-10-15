@@ -20,19 +20,30 @@ async function load() {
 /** Answers by path: the form post, then whatever `/auth/me` should say. */
 function host(form: () => Response, me: () => Response | Promise<Response>) {
   const calls: string[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    calls.push(url);
-    return url.endsWith('/auth/me') ? me() : form();
-  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return url.endsWith('/auth/me') ? me() : form();
+    }),
+  );
   return calls;
 }
 
-beforeEach(() => { vi.unstubAllGlobals(); });
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+  vi.unstubAllGlobals();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe('a sign-in by form reaches the interface without a reload', () => {
   it('a password sign-in re-reads the user and tells the listeners', async () => {
-    const calls = host(() => reply(204), () => reply(200, USER));
+    const calls = host(
+      () => reply(204),
+      () => reply(200, USER),
+    );
     const { signInWithPassword, subscribeAuthUser } = await load();
     const heard = vi.fn();
     subscribeAuthUser(heard);
@@ -44,19 +55,27 @@ describe('a sign-in by form reaches the interface without a reload', () => {
   });
 
   it('a refused password changes nothing and does not ask who is signed in', async () => {
-    const calls = host(() => reply(401, { error: { code: 'invalid-credentials', message: 'Неверный пароль.' } }), () => reply(200, USER));
-    const { signInWithPassword, subscribeAuthUser, AuthFormError } = await load();
+    const calls = host(
+      () => reply(401, { error: { code: 'invalid-credentials', message: 'Неверный пароль.' } }),
+      () => reply(200, USER),
+    );
+    const { signInWithPassword, subscribeAuthUser } = await load();
     const heard = vi.fn();
     subscribeAuthUser(heard);
 
-    await expect(signInWithPassword('anna@example.test', 'wrong')).rejects.toBeInstanceOf(AuthFormError);
+    await expect(signInWithPassword('anna@example.test', 'wrong')).rejects.toMatchObject({ name: 'AuthFormError' });
 
     expect(calls).toEqual(['/api/auth/login']);
     expect(heard).not.toHaveBeenCalled();
   });
 
   it('a successful login whose re-read fails is an error, not a quiet "still signed out"', async () => {
-    host(() => reply(204), () => { throw new TypeError('offline'); });
+    host(
+      () => reply(204),
+      () => {
+        throw new TypeError('offline');
+      },
+    );
     const { signInWithPassword, subscribeAuthUser } = await load();
     const heard = vi.fn();
     subscribeAuthUser(heard);
@@ -65,12 +84,18 @@ describe('a sign-in by form reaches the interface without a reload', () => {
     expect(heard).not.toHaveBeenCalled();
 
     // Server errors of the re-read count the same.
-    host(() => reply(204), () => reply(500));
+    host(
+      () => reply(204),
+      () => reply(500),
+    );
     await expect(signInWithPassword('anna@example.test', 'secret')).rejects.toMatchObject({ code: 'check-failed' });
   });
 
   it('the emailed link signs in too, and the spent token leaves the address before the state changes', async () => {
-    host(() => reply(204), () => reply(200, USER));
+    host(
+      () => reply(204),
+      () => reply(200, USER),
+    );
     const { resetPassword, subscribeAuthUser, replaceState } = await load();
     const order: string[] = [];
     replaceState.mockImplementation(() => order.push('address'));
@@ -83,7 +108,10 @@ describe('a sign-in by form reaches the interface without a reload', () => {
   });
 
   it('a reset whose re-read says 401 reports signed out', async () => {
-    host(() => reply(204), () => reply(401));
+    host(
+      () => reply(204),
+      () => reply(401),
+    );
     const { resetPassword, subscribeAuthUser } = await load();
     const heard = vi.fn();
     subscribeAuthUser(heard);
@@ -98,11 +126,14 @@ describe('registration', () => {
   it('sends the address and the password to the register route and signs nobody in', async () => {
     const bodies: unknown[] = [];
     const calls: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(url);
-      bodies.push(JSON.parse(String(init?.body)));
-      return reply(204);
-    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push(url);
+        bodies.push(JSON.parse(String(init?.body)));
+        return reply(204);
+      }),
+    );
     const { registerWithPassword, subscribeAuthUser } = await load();
     const heard = vi.fn();
     subscribeAuthUser(heard);
@@ -115,7 +146,10 @@ describe('registration', () => {
   });
 
   it('a confirmed link signs in, and the spent token leaves the address before the state changes', async () => {
-    const calls = host(() => reply(204), () => reply(200, USER));
+    const calls = host(
+      () => reply(204),
+      () => reply(200, USER),
+    );
     const { confirmRegistration, subscribeAuthUser, replaceState } = await load();
     const order: string[] = [];
     replaceState.mockImplementation(() => order.push('address'));
@@ -145,7 +179,10 @@ describe('registration', () => {
   });
 
   it('an invalid link is an error with the server text', async () => {
-    host(() => reply(400, { error: { code: 'reset-token', message: 'Ссылка недействительна.' } }), () => reply(200, USER));
+    host(
+      () => reply(400, { error: { code: 'reset-token', message: 'Ссылка недействительна.' } }),
+      () => reply(200, USER),
+    );
     const { confirmRegistration } = await load();
 
     await expect(confirmRegistration('abc')).rejects.toMatchObject({ code: 'reset-token', message: 'Ссылка недействительна.' });

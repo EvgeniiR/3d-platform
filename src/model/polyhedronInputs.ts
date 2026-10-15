@@ -8,7 +8,8 @@ import { tr } from '../i18n/messages';
  */
 
 import type { V3 } from '../math/vec3';
-import { describePolyhedron, pointName } from './scene';
+import { pointName } from './sceneNames';
+import { describePolyhedron } from './sceneWording';
 import type { ResolvedPolyhedron } from './polyhedra';
 import type { Scene } from './types';
 
@@ -35,7 +36,7 @@ export function polyhedronSolveInputs(scene: Scene, resolved: readonly ResolvedP
       name: polyhedron.refs.map((ref) => pointName(scene, ref)).join(''),
       refs: [...polyhedron.refs],
       faces: found && found.error === null ? found.faces.map((face) => [...face.positions]) : [],
-      error: found ? found.error : tr("Многогранник не удалось построить"),
+      error: found ? found.error : tr('Многогранник не удалось построить'),
     };
   });
 }

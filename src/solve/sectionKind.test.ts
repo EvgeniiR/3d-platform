@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { boundFor, budgetFor } from '../test/tier';
 import { classifyPolygon, polygonKindLabel } from '../geometry/polygonKind';
 import { crossSection, planeFromPoints } from '../geometry/section';
 import { radAdd, radMulRat } from '../math/rad';
 import { rat } from '../math/rational';
 import { type V3, v3, v3int, vApprox } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { NOTE_BUDGET, answerKey, type Pt } from './types';
 import { KIND_METHODS } from './methodSupport';
 import { solve } from './solvers';
 import { sectionKindSteps } from './sectionKind';
+
+/** The fast tier takes a sixth of the planes of each body. */
+const DIVISOR = 6;
 
 const pt = (name: string, position: V3): Pt => ({ id: name, name, position });
 
@@ -37,7 +42,17 @@ describe('“Shape of the section” on a cube', () => {
     if (!triangle.ok) return;
     expect(triangle.solution.answerText).toBe('Сечение DBA₁ — равносторонний треугольник');
     expect(triangle.solution.answerTex).toMatch(/^DB=/);
-    expect(triangle.solution.steps.map((step) => step.id)).toEqual(['coords', 'coords-2', 'cutting-plane-normal', 'cutting-plane', 'section-signs', 'section-on-plane', 'section-polygon', 'section-sides', 'section-kind']);
+    expect(triangle.solution.steps.map((step) => step.id)).toEqual([
+      'coords',
+      'coords-2',
+      'cutting-plane-normal',
+      'cutting-plane',
+      'section-signs',
+      'section-on-plane',
+      'section-polygon',
+      'section-sides',
+      'section-kind',
+    ]);
     for (const step of triangle.solution.steps) expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
     expect(triangle.solution.method).toBe('coordinate');
 
@@ -67,7 +82,7 @@ describe('“Shape of the section” on a cube', () => {
     expect(outcome.ok, outcome.ok ? '' : outcome.error).toBe(true);
     if (!outcome.ok || !reference.ok) return;
     expect(answerKey(outcome.solution)).toBe(answerKey(reference.solution));
-    expect(outcome.solution.steps.flatMap(step => step.lines).join(' ')).not.toMatch(/\\vec|\\overrightarrow/);
+    expect(outcome.solution.steps.flatMap((step) => step.lines).join(' ')).not.toMatch(/\\vec|\\overrightarrow/);
     expect(KIND_METHODS['section-kind']).toEqual(['coordinate', 'synthetic', 'traces']);
   });
 
@@ -79,7 +94,8 @@ describe('“Shape of the section” on a cube', () => {
     expect(coordinate.ok && traces.ok).toBe(true);
     if (!coordinate.ok || !traces.ok) return;
     expect(answerKey(traces.solution)).toBe(answerKey(coordinate.solution));
-    expect(traces.solution.steps.at(-1)?.id).toBe('section-kind');
+    // The kind is the last step: the exact classifier's, or the geometric proof's where that is not longer.
+    expect(traces.solution.steps.at(-1)?.id).toMatch(/^(section-kind|school-step-\d+)$/);
   });
 });
 
@@ -87,12 +103,18 @@ function spread<T>(list: readonly T[], cap: number): T[] {
   if (list.length <= cap) return [...list];
   const index = list.map((_, i) => i);
   let state = 20260930;
-  const next = (): number => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
+  const next = (): number => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
   for (let i = index.length - 1; i > 0; i -= 1) {
     const j = Math.floor(next() * (i + 1));
     [index[i], index[j]] = [index[j], index[i]];
   }
-  return index.slice(0, cap).sort((a, b) => a - b).map((i) => list[i]);
+  return index
+    .slice(0, cap)
+    .sort((a, b) => a - b)
+    .map((i) => list[i]);
 }
 
 const bodies: [string, string, Record<string, string>][] = [
@@ -130,12 +152,14 @@ describe('the kind of a section, over every plane of a grid', () => {
     const points = candidatePoints(faces);
     const named = toSolvePoints(figure);
     const triples: [V3, V3, V3][] = [];
-    for (let i = 0; i < points.length; i += 1) for (let j = i + 1; j < points.length; j += 1) for (let k = j + 1; k < points.length; k += 1) triples.push([points[i], points[j], points[k]]);
+    for (let i = 0; i < points.length; i += 1)
+      for (let j = i + 1; j < points.length; j += 1)
+        for (let k = j + 1; k < points.length; k += 1) triples.push([points[i], points[j], points[k]]);
     const seen = new Set<string>();
     let polygons = 0;
     let contacts = 0;
     let traced = 0;
-    for (const [a, b, c] of spread(triples, 300)) {
+    for (const [a, b, c] of spread(triples, budgetFor(300, DIVISOR))) {
       const plane = planeFromPoints(a, b, c);
       if (!plane) continue;
       const cut = crossSection(faces, plane);
@@ -167,11 +191,11 @@ describe('the kind of a section, over every plane of a grid', () => {
         expect(answerKey(byTraces.solution)).toBe(answerKey(outcome.solution));
       }
     }
-    expect(polygons).toBeGreaterThan(50);
-    expect(traced).toBeGreaterThan(10);
+    expect(polygons).toBeGreaterThan(boundFor(50, DIVISOR));
+    expect(traced).toBeGreaterThan(boundFor(10, DIVISOR));
     expect(contacts).toBeGreaterThanOrEqual(0);
     // The trace method tries every diagonal section of the figure as a route: several seconds on a hexagonal prism.
-  }, 30000);
+  });
 });
 
 describe('sectionKindSteps on a shape the templates never cut', () => {

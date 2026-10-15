@@ -37,17 +37,17 @@
  * number standing where the letters were is the whole of the substitution.
  */
 import { describe, expect, it } from 'vitest';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolveBodies } from '../model/bodies';
-import { resolvePolyhedra } from '../model/polyhedra';
-import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { printedArithmetic } from '../math/printedArithmetic.testSupport';
-import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
-import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
+import { LIBRARY, type LibraryTask } from '../tasks/library';
+import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
-import { getTaskSpec, type SolutionMethod, type SolutionStep, type TaskKind } from './types';
-import { slotIds } from './types';
+import { type SolutionMethod, type SolutionStep, type TaskKind } from './types';
+import { atLeast, BOOK } from '../tasks/libraryTier.testSupport';
+import { boundFor, FAST_TIER } from '../test/tier';
 
 const TERM = String.raw`(?:\d+|\\sqrt\{\d+\}|\d+\\sqrt\{\d+\})`;
 const BODY = String.raw`-?${TERM}(?:[+-]${TERM})*`;
@@ -93,7 +93,9 @@ function evaluate(clause: string): { value: number; signed: boolean } | null {
 function evaluateOnce(clause: string): { value: number; signed: boolean } | null {
   try {
     return { value: printedArithmetic(clause), signed: true };
-  } catch { /* an absolute value is arithmetic too, and its sign is not what is read here */ }
+  } catch {
+    /* an absolute value is arithmetic too, and its sign is not what is read here */
+  }
   if (!/\\left\|/.test(clause)) return null;
   const bars = clause.replace(/\\left\|/g, '\\left(').replace(/\\right\|/g, '\\right)');
   try {
@@ -130,7 +132,7 @@ function printedNumber(clause: string): boolean {
       common = a;
     }
   }
-  return new Set(radicands).size === radicands.length && common !== 1n === (shape.groups?.under === undefined);
+  return new Set(radicands).size === radicands.length && (common !== 1n) === (shape.groups?.under === undefined);
 }
 
 /** The named quantities a clause relates, the TeX commands around them left out. */
@@ -142,9 +144,14 @@ function kindOf(clause: string): Kind {
   const seen = readings.get(clause);
   if (seen !== undefined) return seen;
   const read = evaluate(clause);
-  const kind: Kind = read !== null
-    ? (printedNumber(clause) ? 'value' : 'calculation')
-    : OPERATOR.test(clause) && quantities(clause).length > 0 && !QUOTIENT.test(clause) ? 'formula' : 'other';
+  const kind: Kind =
+    read !== null
+      ? printedNumber(clause)
+        ? 'value'
+        : 'calculation'
+      : OPERATOR.test(clause) && quantities(clause).length > 0 && !QUOTIENT.test(clause)
+        ? 'formula'
+        : 'other';
   readings.set(clause, kind);
   return kind;
 }
@@ -161,14 +168,17 @@ function read(step: SolutionStep): Reading | null {
   const kinds = chains.map((chain) => chain.map(kindOf));
   const calculations: Reading['calculations'] = [];
   const printed: number[] = [];
-  chains.forEach((chain, at) => chain.forEach((clause, i) => {
-    if (kinds[at][i] === 'value') printed.push(evaluate(clause)!.value);
-    if (kinds[at][i] === 'calculation') calculations.push({ clause, ...evaluate(clause)! });
-  }));
+  chains.forEach((chain, at) =>
+    chain.forEach((clause, i) => {
+      if (kinds[at][i] === 'value') printed.push(evaluate(clause)!.value);
+      if (kinds[at][i] === 'calculation') calculations.push({ clause, ...evaluate(clause)! });
+    }),
+  );
   // A formula is answered inside its own chain of equalities, or by another chain of the
   // step that starts where it starts — which is a substitution written on its own line.
-  const answered = (at: number, i: number): boolean => kinds[at].slice(i + 1).includes('value')
-    || chains.some((other, index) => index !== at && other[0] === chains[at][0] && kinds[index].includes('value'));
+  const answered = (at: number, i: number): boolean =>
+    kinds[at].slice(i + 1).includes('value') ||
+    chains.some((other, index) => index !== at && other[0] === chains[at][0] && kinds[index].includes('value'));
   const derives = kinds.some((kind, at) => kind.some((k, i) => k === 'formula' && answered(at, i)));
   return { derives, calculations, values: printed };
 }
@@ -186,7 +196,8 @@ function missing(label: string, step: SolutionStep): string[] {
     if (!signed) return [];
     const scale = Math.max(1, Math.abs(value));
     return reading.values.some((printed) => Math.abs(printed - value) < 1e-8 * scale)
-      ? [] : [`${where} [«${clause}» comes out at ${value}, which the step never prints]`];
+      ? []
+      : [`${where} [«${clause}» comes out at ${value}, which the step never prints]`];
   });
 }
 
@@ -201,29 +212,7 @@ function judge(steps: { label: string; step: SolutionStep }[]): { wrong: string[
 }
 
 function solution(task: LibraryTask, method: SolutionMethod) {
-  const loaded = loadLibraryTask(task);
-  if (!loaded.ok) throw new Error(loaded.error);
-  const scene = loaded.loaded.scene;
-  const resolved = resolveScene(scene);
-  const figure = computeFigure(scene, resolved);
-  const points = toSolvePoints(figure);
-  const { slots, planes } = slotsToPoints(loaded.loaded.slots, points);
-  const targets: Record<string, string> = {};
-  for (const slot of getTaskSpec(task.kind).slots) {
-    if (slot.target && slotIds(loaded.loaded.slots[slot.key])[0]) targets[task.kind] = slotIds(loaded.loaded.slots[slot.key])[0];
-  }
-  const result = solve(task.kind, {
-    slots,
-    planes: givenPlanes(planes),
-    allPoints: points,
-    scene,
-    method,
-    targets,
-    faces: figure.faces.map((face) => face.positions),
-    bodies: resolveBodies(scene, resolved)
-      .flatMap((body) => (body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : [])),
-    polyhedra: polyhedronSolveInputs(scene, resolvePolyhedra(scene, resolved)),
-  });
+  const result = solve(task.kind, { ...libraryInput(task).input, method });
   expect(result.ok, `${task.id}/${method}: ${result.ok ? '' : result.error}`).toBe(true);
   if (!result.ok) throw new Error(result.error);
   return result.solution;
@@ -240,7 +229,7 @@ it('accepts exact nested-root values while still requiring arithmetic under a ro
 
 it('substitutes into every school formula of the task book before printing its value', () => {
   const steps: { label: string; step: SolutionStep }[] = [];
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     for (const method of task.methods ?? ['coordinate']) {
       for (const step of solution(task, method).steps) steps.push({ label: `${task.id}/${method}`, step });
     }
@@ -249,31 +238,42 @@ it('substitutes into every school formula of the task book before printing its v
   expect(wrong.slice(0, 5)).toEqual([]);
   // The reading has to reach a large part of the task book, or the property above passes
   // by finding nothing that derives anything.
-  expect(checked).toBeGreaterThan(200);
-}, 60000);
+  expect(checked).toBeGreaterThan(atLeast(200));
+});
 
 it('substitutes into trapezoid-prism measurements for every base definition', () => {
-  const original = LIBRARY.find(task => task.id === 'school-trapezoid-prism-volume')!;
+  const original = LIBRARY.find((task) => task.id === 'school-trapezoid-prism-volume')!;
   const definitions: Record<string, string>[] = [
-    { baseGiven: 'height', k: '4' }, { baseGiven: 'leg', l: '5' },
-    ...['30', '45', '60'].map(baseAngle => ({ baseGiven: 'angle', baseAngle })),
+    { baseGiven: 'height', k: '4' },
+    { baseGiven: 'leg', l: '5' },
+    ...['30', '45', '60'].map((baseAngle) => ({ baseGiven: 'angle', baseAngle })),
   ];
   const steps: { label: string; step: SolutionStep }[] = [];
-  for (const definition of definitions) for (const factor of ['1', '1+√2']) {
-    const unscaled = { a: '8', b: '2', h: '6', ...definition };
-    const params = Object.fromEntries(Object.entries(unscaled).map(([key, value]) => [key,
-      key === 'baseGiven' || key === 'baseAngle' ? value : `(${value})*(${factor})`]));
-    for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
-      const task: LibraryTask = { ...original, id: 'trapezoid-substitution-grid', kind, expected: undefined,
-        template: { ...original.template, params } };
-      const label = `${definition.baseGiven}/${definition.baseAngle ?? ''}/${factor}/${kind}`;
-      steps.push(...solution(task, 'synthetic').steps.map(step => ({ label, step })));
+  for (const definition of definitions)
+    for (const factor of ['1', '1+√2']) {
+      const unscaled = { a: '8', b: '2', h: '6', ...definition };
+      const params = Object.fromEntries(
+        Object.entries(unscaled).map(([key, value]) => [
+          key,
+          key === 'baseGiven' || key === 'baseAngle' ? value : `(${value})*(${factor})`,
+        ]),
+      );
+      for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
+        const task: LibraryTask = {
+          ...original,
+          id: 'trapezoid-substitution-grid',
+          kind,
+          expected: undefined,
+          template: { ...original.template, params },
+        };
+        const label = `${definition.baseGiven}/${definition.baseAngle ?? ''}/${factor}/${kind}`;
+        steps.push(...solution(task, 'synthetic').steps.map((step) => ({ label, step })));
+      }
     }
-  }
   const { wrong, checked } = judge(steps);
   expect(wrong).toEqual([]);
   expect(checked).toBeGreaterThan(20);
-}, 30_000);
+});
 
 /**
  * The same property over a grid of figures, dimensions and constructed points.
@@ -291,6 +291,8 @@ it('substitutes into trapezoid-prism measurements for every base definition', ()
  * pair to print — and the grid does not ask it to.
  */
 describe('a school formula over a grid of figures', () => {
+  const STRIDE = 5;
+  let asked = 0;
   const steps: { label: string; step: SolutionStep }[] = [];
   const titles = new Set<string>();
   for (const [template, params] of [
@@ -311,11 +313,17 @@ describe('a school formula over a grid of figures', () => {
       const points = toSolvePoints(figure);
       const ids = points.map((point) => point.id);
       const base = {
-        allPoints: points, scene, targets: {}, method: 'synthetic' as const,
-        faces: figure.faces.map((face) => face.positions), bodies: [],
+        allPoints: points,
+        scene,
+        targets: {},
+        method: 'synthetic' as const,
+        faces: figure.faces.map((face) => face.positions),
+        bodies: [],
       };
       const label = `${template} ${JSON.stringify(params)} t=${t}`;
       const ask = (kind: TaskKind, slots: Record<string, string[]>): void => {
+        // The fast tier asks every fifth question of the grid.
+        if (asked++ % STRIDE !== 0 && FAST_TIER) return;
         const result = solve(kind, { ...base, slots: slotsToPoints(slots, points).slots });
         if (!result.ok) return;
         for (const step of result.solution.steps) {
@@ -324,10 +332,11 @@ describe('a school formula over a grid of figures', () => {
         }
       };
       const pairs: string[][] = [];
-      for (let i = 0; i < ids.length; i += 1) for (let j = i + 1; j < ids.length; j += 1) {
-        pairs.push([ids[i], ids[j]]);
-        for (let k = j + 1; k < ids.length; k += 1) ask('triangle-area', { tri: [ids[i], ids[j], ids[k]] });
-      }
+      for (let i = 0; i < ids.length; i += 1)
+        for (let j = i + 1; j < ids.length; j += 1) {
+          pairs.push([ids[i], ids[j]]);
+          for (let k = j + 1; k < ids.length; k += 1) ask('triangle-area', { tri: [ids[i], ids[j], ids[k]] });
+        }
       // Every first line against a fan of second ones through one vertex, rather than
       // against every other pair: the angle does not depend on which line is named first,
       // and a fan already reaches each branch the angle can take while the full square of
@@ -343,17 +352,25 @@ describe('a school formula over a grid of figures', () => {
   it('substitutes whatever the quantities come out at', () => {
     const { wrong, checked } = judge(steps);
     expect(wrong.slice(0, 5)).toEqual([]);
-    expect(checked).toBeGreaterThan(1000);
+    expect(checked).toBeGreaterThan(boundFor(1000, STRIDE));
   }, 300000);
 
   it('reaches the school theorems whose formulas the sweep is about', () => {
     // Not a list the property is checked against — a guard that the grid is not degenerate.
     for (const theorem of [
-      'Теорема косинусов в треугольнике', 'Теорема о медиане', 'через теорему косинусов',
-      'Высота равнобедренного треугольника', 'по формуле Герона', 'Теорема Пифагора',
-      'Подобие треугольников', 'Положение основания высоты',
+      'Теорема косинусов в треугольнике',
+      'Длина медианы',
+      'по теореме косинусов',
+      'Высота равнобедренного треугольника',
+      'по формуле Герона',
+      'Теорема Пифагора',
+      'Подобие треугольников',
+      'Положение основания высоты',
     ]) {
-      expect([...titles].some((title) => title.includes(theorem)), `${theorem} is never reached`).toBe(true);
+      expect(
+        [...titles].some((title) => title.includes(theorem)),
+        `${theorem} is never reached`,
+      ).toBe(true);
     }
   });
 });

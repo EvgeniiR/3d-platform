@@ -3,7 +3,8 @@ import { crossSection } from '../geometry/section';
 import { radIsZero } from '../math/rad';
 import { vDot, vEq, vSub } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { defaultParams, getTemplate } from '../model/templates';
 import { readFigure } from './figureParallels';
 import { nameLabel } from './helpers';
@@ -46,12 +47,19 @@ describe('the catalogue of diagonal sections', () => {
       for (const section of sections) {
         const inPlane = (at: (typeof section.vertices)[number]) => radIsZero(vDot(section.plane.normal, vSub(at, section.plane.point)));
         expect(section.vertices.every(inPlane), section.name.display).toBe(true);
-        expect(faces.some((face) => face.every(inPlane)), `${section.name.display} is a face`).toBe(false);
+        expect(
+          faces.some((face) => face.every(inPlane)),
+          `${section.name.display} is a face`,
+        ).toBe(false);
         const cut = crossSection(faces, section.plane);
         expect(cut.ok, section.name.display).toBe(true);
         if (!cut.ok || cut.section.kind !== 'polygon') continue;
         expect(cut.section.polygon).toHaveLength(section.vertices.length);
-        for (const corner of section.vertices) expect(cut.section.polygon.some((at) => vEq(at, corner)), section.name.display).toBe(true);
+        for (const corner of section.vertices)
+          expect(
+            cut.section.polygon.some((at) => vEq(at, corner)),
+            section.name.display,
+          ).toBe(true);
         expect(section.sides).toHaveLength(section.vertices.length);
         for (const side of section.sides) {
           // A side is an edge or a diagonal of a face exactly when a face holds both of its ends.
@@ -70,6 +78,8 @@ describe('the catalogue of diagonal sections', () => {
     expect(bdd?.reason).toBe('Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм — диагональное сечение.');
     const pyramid = catalogue('pyramid', { n: '4', a: '2', h: '4' }).sections;
     expect(pyramid.map((section) => section.name.display).sort()).toEqual(['SAC', 'SBD']);
-    expect(pyramid.find((section) => section.name.display === 'SBD')?.reason).toBe('Плоскость SBD проходит через вершину и диагональ BD основания — диагональное сечение.');
+    expect(pyramid.find((section) => section.name.display === 'SBD')?.reason).toBe(
+      'Плоскость SBD проходит через вершину и диагональ BD основания — диагональное сечение.',
+    );
   });
 });

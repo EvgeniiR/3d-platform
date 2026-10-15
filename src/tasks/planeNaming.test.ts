@@ -3,7 +3,7 @@ import { displayName } from '../math/format';
 import { vEq } from '../math/vec3';
 import { createInitialState, reducer } from '../app/store';
 import { computeFigure } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { statementParts } from './statement';
 import { namedPlane } from '../solve/planeNames';
 import type { Cue, SolutionStep } from '../solve/types';
@@ -19,8 +19,10 @@ const SUBSCRIPT = '₀₁₂₃₄₅₆₇₈₉';
 const TOKEN = /(?<![a-z\\])[A-Z][₀-₉]*(?![a-z])/gy;
 
 function spelling(steps: readonly SolutionStep[]): string[] {
-  const labels = (cues: readonly Cue[] | undefined): string[] => (cues ?? []).flatMap((cue) => ('label' in cue && typeof cue.label === 'string' ? [cue.label] : []));
-  return steps.flatMap((step) => [step.title, ...step.lines, step.note ?? '', ...labels(step.cues)])
+  const labels = (cues: readonly Cue[] | undefined): string[] =>
+    (cues ?? []).flatMap((cue) => ('label' in cue && typeof cue.label === 'string' ? [cue.label] : []));
+  return steps
+    .flatMap((step) => [step.title, ...step.lines, step.note ?? '', ...labels(step.cues)])
     .map((piece) => piece.replace(/_\{(\d)\}/g, (_m, digit: string) => SUBSCRIPT[Number(digit)]));
 }
 
@@ -31,7 +33,11 @@ function runs(piece: string): string[][] {
   for (let at = 0; at < piece.length;) {
     TOKEN.lastIndex = at;
     const token = TOKEN.exec(piece);
-    if (token) { run.push(token[0]); at += token[0].length; continue; }
+    if (token) {
+      run.push(token[0]);
+      at += token[0].length;
+      continue;
+    }
     if (run.length > 0) found.push(run);
     run = [];
     at += 1;
@@ -85,7 +91,9 @@ describe('the names a task gives its faces and planes', () => {
         if (seen.has(set)) continue; // a weaker source of a face the statement already names
         seen.add(set);
         // A source that does not go round the face it spells names no face: the caller keeps today's name.
-        const face = (input.faces ?? []).find((corners) => corners.length === source.length && source.every((point) => corners.some((corner) => vEq(corner, point.position))));
+        const face = (input.faces ?? []).find(
+          (corners) => corners.length === source.length && source.every((point) => corners.some((corner) => vEq(corner, point.position))),
+        );
         if (face && !namedPlane(face, [source])) continue;
         checked += 1;
         const own = names.join('');
@@ -96,7 +104,8 @@ describe('the names a task gives its faces and planes', () => {
             // A run longer than the name is a longer polygon («CAA₁C₁» holds the letters of «ACA₁»).
             if (run.length === names.length) {
               const window = run;
-              if ([...window].sort().join(',') === set && allowed.has(window.join(''))) bad.push(`${task.id}/${method}: ${window.join('')} for ${own}`);
+              if ([...window].sort().join(',') === set && allowed.has(window.join('')))
+                bad.push(`${task.id}/${method}: ${window.join('')} for ${own}`);
             }
           }
         }

@@ -1,0 +1,12 @@
+# Prose and data kept as written.
+*.md
+package-lock.json
+package.json
+public/
+infra/
+docs/
+.github/
+*.html
+*.json
+**/__snapshots__/
+src/vendor/

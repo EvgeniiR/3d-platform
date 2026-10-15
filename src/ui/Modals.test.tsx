@@ -23,9 +23,21 @@ const TOPIC_MARKERS: readonly { title: string; marker: string }[] = [
 ];
 
 const DOM_GLOBALS = [
-  'window', 'document', 'navigator', 'Element', 'HTMLElement', 'HTMLButtonElement',
-  'HTMLInputElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'FocusEvent',
-  'requestAnimationFrame', 'cancelAnimationFrame', 'IS_REACT_ACT_ENVIRONMENT',
+  'window',
+  'document',
+  'navigator',
+  'Element',
+  'HTMLElement',
+  'HTMLButtonElement',
+  'HTMLInputElement',
+  'Node',
+  'Event',
+  'MouseEvent',
+  'KeyboardEvent',
+  'FocusEvent',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'IS_REACT_ACT_ENVIRONMENT',
 ] as const;
 
 let testWindow: Window;
@@ -113,7 +125,9 @@ describe('HelpModal', () => {
   it('replaces the visible topic when a chip is pressed, one topic at a time', async () => {
     await openHelp();
     for (const [index, topic] of TOPIC_MARKERS.entries()) {
-      await act(async () => { (tabs()[index] as unknown as HTMLElement).click(); });
+      await act(async () => {
+        (tabs()[index] as unknown as HTMLElement).click();
+      });
       expect(panels()).toHaveLength(1);
       expect(visibleText()).toContain(topic.marker);
       for (const other of TOPIC_MARKERS) {
@@ -125,7 +139,9 @@ describe('HelpModal', () => {
 
   it('says which topic is open without asking for a hover', async () => {
     await openHelp();
-    await act(async () => { (tabs()[4] as unknown as HTMLElement).click(); });
+    await act(async () => {
+      (tabs()[4] as unknown as HTMLElement).click();
+    });
     const selected = tabs().filter((tab) => tab.getAttribute('aria-selected') === 'true');
     expect(selected).toHaveLength(1);
     expect(selected[0].querySelector('.help-navigation__title')?.textContent).toBe(TOPIC_MARKERS[4].title);
@@ -136,7 +152,9 @@ describe('HelpModal', () => {
 
   it('reaches every topic from the keyboard alone', async () => {
     await openHelp();
-    await act(async () => { (tabs()[0] as unknown as HTMLElement).focus(); });
+    await act(async () => {
+      (tabs()[0] as unknown as HTMLElement).focus();
+    });
     // One Tab stop for the whole strip, arrows inside it: the roving-tabindex pattern.
     expect(tabs().map((tab) => tab.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1', '-1', '-1']);
 
@@ -160,15 +178,18 @@ describe('HelpModal', () => {
   it('returns from a teacher reference to the guide without stranding keyboard focus', async () => {
     await openHelp();
     const link = query('button').find((button) => button.getAttribute('aria-label') === 'Построить и изменить')!;
-    await act(async () => { (link as HTMLElement).click(); });
+    await act(async () => {
+      (link as HTMLElement).click();
+    });
     expect(visibleText()).toContain('Постройте середину ребра');
     expect(testWindow.document.activeElement).toBe(panels()[0]);
     const back = query('button').find((button) => button.textContent?.includes('Вернуться к знакомству'))!;
-    await act(async () => { (back as HTMLElement).click(); });
+    await act(async () => {
+      (back as HTMLElement).click();
+    });
     expect(visibleText()).toContain('Первый чертёж для урока');
     expect(testWindow.document.activeElement).toBe(panels()[0]);
   });
-
 });
 
 const CURRENT: DocumentState = toDocumentState(createInitialState());
@@ -240,8 +261,9 @@ function scenesMarkup(override: {
 
 /** Which tab greets the teacher: it has `aria-selected="true"`. */
 function openTab(markup: string): 'mine' | 'library' {
-  const mine = /aria-selected="true"[^>]*>\s*Сохранённые задачи/.test(markup)
-    || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые задачи/.test(markup);
+  const mine =
+    /aria-selected="true"[^>]*>\s*Сохранённые задачи/.test(markup) ||
+    /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Сохранённые задачи/.test(markup);
   const library = /aria-selected="true"[^>]*>\s*Задачник/.test(markup);
   if (mine === library) throw new Error('Ровно одна вкладка должна быть выбрана');
   return mine ? 'mine' : 'library';
@@ -295,16 +317,22 @@ describe('ScenesModal', () => {
   });
 });
 
-
 describe('ExportModal', () => {
-  const button = (label: string): HTMLButtonElement => query('button').find(item => item.textContent === label) as HTMLButtonElement;
+  const button = (label: string): HTMLButtonElement => query('button').find((item) => item.textContent === label) as HTMLButtonElement;
 
   it('keeps the dialog open and disables repeated actions until the archive is ready', async () => {
     let resolve!: () => void;
-    const onAll = vi.fn(() => new Promise<void>(done => { resolve = done; }));
+    const onAll = vi.fn(
+      () =>
+        new Promise<void>((done) => {
+          resolve = done;
+        }),
+    );
     const onClose = vi.fn();
     await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={onAll} onClose={onClose} />));
-    await act(async () => { button('Все пользовательские задачи').click(); });
+    await act(async () => {
+      button('Все пользовательские задачи').click();
+    });
     expect(onAll).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();
     expect(query('[role="status"]')[0]?.textContent).toContain('Готовим файл');
@@ -312,7 +340,9 @@ describe('ExportModal', () => {
     expect(button('Текущая задача').disabled).toBe(true);
     await press('Escape');
     expect(onClose).not.toHaveBeenCalled();
-    await act(async () => { resolve(); });
+    await act(async () => {
+      resolve();
+    });
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -320,36 +350,77 @@ describe('ExportModal', () => {
     const onAll = vi.fn().mockRejectedValueOnce(new Error('Storage is unavailable')).mockResolvedValueOnce(undefined);
     const onClose = vi.fn();
     await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={onAll} onClose={onClose} />));
-    await act(async () => { button('Все пользовательские задачи').click(); });
+    await act(async () => {
+      button('Все пользовательские задачи').click();
+    });
     expect(query('[role="alert"]')[0]?.textContent).toContain('Повторите экспорт');
     expect(onClose).not.toHaveBeenCalled();
     expect(button('Все пользовательские задачи').disabled).toBe(false);
-    await act(async () => { button('Все пользовательские задачи').click(); });
+    await act(async () => {
+      button('Все пользовательские задачи').click();
+    });
     expect(onAll).toHaveBeenCalledTimes(2);
     expect(onClose).toHaveBeenCalledOnce();
     expect(query('[role="alert"]')).toHaveLength(0);
   });
 
   it('keeps current-work export available after archive failure and handles synchronous download failure', async () => {
-    const onCurrent = vi.fn().mockImplementationOnce(() => { throw new Error('Download failed'); }).mockImplementationOnce(() => undefined);
+    const onCurrent = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('Download failed');
+      })
+      .mockImplementationOnce(() => undefined);
     const onClose = vi.fn();
-    await act(async () => root.render(<ExportModal onCurrent={onCurrent} onAll={async () => { throw new Error('Library read failed'); }} onClose={onClose} />));
-    await act(async () => { button('Все пользовательские задачи').click(); });
+    await act(async () =>
+      root.render(
+        <ExportModal
+          onCurrent={onCurrent}
+          onAll={async () => {
+            throw new Error('Library read failed');
+          }}
+          onClose={onClose}
+        />,
+      ),
+    );
+    await act(async () => {
+      button('Все пользовательские задачи').click();
+    });
     expect(button('Текущая задача').disabled).toBe(false);
-    await act(async () => { button('Текущая задача').click(); });
+    await act(async () => {
+      button('Текущая задача').click();
+    });
     expect(onClose).not.toHaveBeenCalled();
     expect(query('[role="alert"]')).toHaveLength(1);
-    await act(async () => { button('Текущая задача').click(); });
+    await act(async () => {
+      button('Текущая задача').click();
+    });
     expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('does not close a newer dialog if an export finishes after unmount', async () => {
     let resolve!: () => void;
     const onClose = vi.fn();
-    await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={() => new Promise<void>(done => { resolve = done; })} onClose={onClose} />));
-    await act(async () => { button('Все пользовательские задачи').click(); });
+    await act(async () =>
+      root.render(
+        <ExportModal
+          onCurrent={() => undefined}
+          onAll={() =>
+            new Promise<void>((done) => {
+              resolve = done;
+            })
+          }
+          onClose={onClose}
+        />,
+      ),
+    );
+    await act(async () => {
+      button('Все пользовательские задачи').click();
+    });
     await act(async () => root.render(<div>A later dialog</div>));
-    await act(async () => { resolve(); });
+    await act(async () => {
+      resolve();
+    });
     expect(onClose).not.toHaveBeenCalled();
   });
 });

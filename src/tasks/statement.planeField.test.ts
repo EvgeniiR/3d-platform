@@ -11,8 +11,7 @@ describe('the statement token of a plane field holding a plane given by parallel
   const start = reducer(createInitialState(), { type: 'set-task-kind', kind: 'section' });
   const id = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
   const held = (value: PlaneSlotValue | string[]) => ({ ...start, slots: { ...start.slots, plane: value } });
-  const token = (value: PlaneSlotValue | string[]) =>
-    resolveStatementReference(held(value), { kind: 'taskField', key: 'plane' });
+  const token = (value: PlaneSlotValue | string[]) => resolveStatementReference(held(value), { kind: 'taskField', key: 'plane' });
 
   const forms: { form: PlaneSlotValue['form']; names: string[]; text: string }[] = [
     { form: 'parallel-line', names: ['A', 'B', 'C', 'C1'], text: '(A, B ∥ CC₁)' },
@@ -62,8 +61,12 @@ describe('the statement of the plane-and-segment questions', () => {
   };
 
   it('names the plane, the segment and where the count starts', () => {
-    expect(statementText(filled('segment-plane-ratio', 'D1'))).toContain('Найдите, в каком отношении плоскость A₁DC₁ делит отрезок BD₁, считая от точки B.');
-    expect(statementText(filled('segment-plane-length', 'B1'))).toContain('Найдите длину отрезка от точки B до точки пересечения прямой BB₁ с плоскостью A₁DC₁.');
+    expect(statementText(filled('segment-plane-ratio', 'D1'))).toContain(
+      'Найдите, в каком отношении плоскость A₁DC₁ делит отрезок BD₁, считая от точки B.',
+    );
+    expect(statementText(filled('segment-plane-length', 'B1'))).toContain(
+      'Найдите длину отрезка от точки B до точки пересечения прямой BB₁ с плоскостью A₁DC₁.',
+    );
   });
 
   it('follows the field when it changes, never a copy of the old point', () => {

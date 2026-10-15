@@ -1,0 +1,270 @@
+import { tr } from '../i18n/messages';
+import type { AppLocale } from '../i18n/locale';
+import type { DocumentEnvelope } from './document';
+import { validateDocumentState } from './persist';
+import type { CloudSyncPoint, DocumentDurability, DurableKind, OutboxOperation, RejectedOperation, ScenePage } from './repository';
+
+/**
+ * The rules of the repository that do not depend on where the bytes lie.
+ *
+ * `IndexedDbSceneRepository` and `MemorySceneRepository` both implement the `SceneRepository`
+ * contract; every rule that decides what is kept, dropped, ordered or queued is written once
+ * here as a pure function over plain records, and the two adapters only move records in and out
+ * of their storage.
+ */
+
+/**
+ * The check at the read boundary.
+ *
+ * Storage outlives the format, so every record is read through the parser rather than trusted.
+ * What comes back is the parsed document, not the stored bytes: a record of an older version is
+ * migrated on the way in (`parseDocument`), and handing the caller the raw payload would hand it
+ * the shape the current app no longer speaks. A record the parser cannot read at all stays
+ * visible and marked, to be exported as a file.
+ */
+export function checkFormat(envelope: DocumentEnvelope | null): DocumentEnvelope | null {
+  if (!envelope) return null;
+  const document = validateDocumentState(envelope.payload);
+  return document ? { ...envelope, payload: document } : { ...envelope, incompatible: true };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Titles
+
+export function cleanSceneTitle(title: string): string {
+  return title.normalize('NFC').trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * The uniqueness key of a title.
+ *
+ * Case folding is deliberately locale-independent: `toLocaleLowerCase('ru-RU')` would mean
+ * that the same title is unique for one user and repeats for another — and the key is also
+ * stored (an index here, a lock document in the cloud), so the rule can no longer be changed
+ * retroactively. `toLowerCase` is the Unicode rule common to all, identical in any browser and
+ * in any interface language.
+ */
+export function sceneTitleKey(title: string): string {
+  return cleanSceneTitle(title).toLowerCase();
+}
+
+/** An untitled scene (import, recovery) takes no part in uniqueness: its key is its own id. */
+export function storedTitleKey(envelope: DocumentEnvelope): string {
+  return envelope.title ? sceneTitleKey(envelope.title) : `\u0000${envelope.documentId}`;
+}
+
+/** The keys other scenes already hold; the scene being renamed does not collide with itself. */
+export function usedTitleKeys(scenes: readonly DocumentEnvelope[], excludeDocumentId?: string): Set<string> {
+  return new Set(scenes.filter((item) => item.documentId !== excludeDocumentId).map(storedTitleKey));
+}
+
+export function nextUniqueTitle(baseTitle: string, usedKeys: ReadonlySet<string>, forceSuffix = false): string {
+  const base = cleanSceneTitle(baseTitle) || tr('Без названия');
+  if (!forceSuffix && !usedKeys.has(sceneTitleKey(base))) return base;
+  let suffix = 2;
+  while (usedKeys.has(sceneTitleKey(`${base} (${suffix})`))) suffix += 1;
+  return `${base} (${suffix})`;
+}
+
+/** Newest first; equal moments fall back to the id so that the order never depends on storage. */
+export function byRecency(a: DocumentEnvelope, b: DocumentEnvelope): number {
+  return b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId);
+}
+
+const SCENE_PAGE_LIMIT = 50;
+
+export function pageOf(all: readonly DocumentEnvelope[], cursor: string | null, limit: number): ScenePage {
+  const start = cursor ? Math.max(0, all.findIndex((item) => item.documentId === cursor) + 1) : 0;
+  const items = all.slice(start, start + Math.max(1, Math.min(limit, SCENE_PAGE_LIMIT)));
+  return { items, cursor: start + items.length < all.length ? (items.at(-1)?.documentId ?? null) : null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The recovery shelf
+
+const RECOVERY_LIMIT = 5;
+
+/** The shelf is read newest first; equal moments fall back to the id, as for the library. */
+const recoveryOrder = byRecency;
+
+/** The part of the shelf a reader gets: newest first, never more than the shelf holds. */
+export function recoveryView<T extends DocumentEnvelope>(shelved: readonly T[], limit: number = RECOVERY_LIMIT): T[] {
+  return [...shelved].sort(recoveryOrder).slice(0, Math.max(0, Math.min(RECOVERY_LIMIT, limit)));
+}
+
+/**
+ * What putting `envelope` on the shelf does to the entries already there.
+ *
+ * Five recovery slots hold five different works, not five snapshots of one. Every replacement
+ * stamps a fresh `updatedAt`, so moving between two scenes would shelve the same two documents
+ * again and again: the list would offer one scene several times in an identical state and evict
+ * the works that really have nowhere else to live. A document therefore occupies a single slot
+ * holding its latest shelved state — the same rule for a draft put aside on open and for a
+ * remote branch preserved by cloud exchange. A snapshot older than the one already shelved for
+ * its work is ignored (`null`). Otherwise `remove` lists the entries to delete (the earlier
+ * snapshots of this work and whatever the limit pushes off, oldest first) and `saved` is the
+ * entry to store, or null when it is itself the oldest of a full shelf.
+ */
+export function planRecoveryShelving<T extends DocumentEnvelope>(
+  shelved: readonly T[],
+  envelope: DocumentEnvelope,
+): { saved: DocumentEnvelope | null; remove: T[] } | null {
+  if (shelved.some((item) => item.documentId === envelope.documentId && item.updatedAt.localeCompare(envelope.updatedAt) > 0)) {
+    return null;
+  }
+  const saved: DocumentEnvelope = { ...envelope, source: 'recovery' };
+  const earlier = shelved.filter((item) => item.documentId === envelope.documentId);
+  const others = shelved.filter((item) => item.documentId !== envelope.documentId);
+  const ranked = [...others, saved].sort(recoveryOrder);
+  const overflow = ranked.slice(RECOVERY_LIMIT);
+  return {
+    saved: overflow.includes(saved) ? null : saved,
+    remove: [...earlier, ...others.filter((item) => overflow.includes(item))],
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drafts this version could not read
+
+const UNREADABLE_LIMIT = 5;
+
+/** A draft put aside, with the moment it was put aside. */
+export interface ShelvedUnreadable {
+  envelope: DocumentEnvelope;
+  shelvedAt: string;
+}
+
+/** Most recently put aside first; equal moments fall back to the id. */
+export function unreadableOrder(a: ShelvedUnreadable, b: ShelvedUnreadable): number {
+  return b.shelvedAt.localeCompare(a.shelvedAt) || a.envelope.documentId.localeCompare(b.envelope.documentId);
+}
+
+/**
+ * What putting a draft the parser refused aside does to the ones already there.
+ *
+ * What is put aside follows the rule of the saved scenes, not the five-slot recovery shelf: it
+ * appears through an event the teacher did not cause and leaves through their own «Delete». The
+ * limit only keeps the space finite; it is reached where a teacher loses work week after week,
+ * a situation a shelf is the wrong cure for anyway. Reading the same unreadable record again
+ * neither refreshes it nor adds a second copy (`null`); otherwise the entries beyond the limit
+ * are returned for deletion.
+ */
+export function planUnreadableShelving<T extends ShelvedUnreadable>(
+  shelved: readonly T[],
+  incoming: ShelvedUnreadable,
+): { remove: T[] } | null {
+  if (shelved.some((item) => item.envelope.documentId === incoming.envelope.documentId)) return null;
+  const ranked = [...shelved, incoming].sort(unreadableOrder);
+  return { remove: ranked.slice(UNREADABLE_LIMIT).filter((item): item is T => item !== incoming) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The outbox
+
+/** An operation before the storage gives it its id. */
+export type NewOutboxOperation = OutboxOperation extends infer O ? (O extends unknown ? Omit<O, 'id' | 'lastError'> : never) : never;
+
+export function putOperation(envelope: DocumentEnvelope, createdAt: string = envelope.updatedAt): NewOutboxOperation {
+  return { operation: 'put', documentId: envelope.documentId, envelope, createdAt };
+}
+
+/** A deletion carries away the `seq` the cloud had confirmed for the row, or null when it had none. */
+export function deleteOperation(documentId: string, seq: number | null): NewOutboxOperation {
+  return { operation: 'delete', documentId, seq, createdAt: new Date().toISOString() };
+}
+
+export function putDraftOperation(envelope: DocumentEnvelope): NewOutboxOperation {
+  return { operation: 'put-draft', documentId: envelope.documentId, envelope, createdAt: envelope.updatedAt };
+}
+
+/**
+ * The outbox needs only the last draft snapshot: intermediate autosaves are not user history.
+ * A new draft operation replaces every queued one.
+ */
+export function isSupersededByDraft(operation: OutboxOperation): boolean {
+  return operation.operation === 'put-draft';
+}
+
+/** The queue is read in the order the changes appeared. */
+export function firstOperations<T extends { id: number }>(operations: readonly T[], limit: number): T[] {
+  return [...operations].sort((a, b) => a.id - b.id).slice(0, Math.max(1, limit));
+}
+
+/** A rejected operation remembers the work's title: a person reads the list, not a machine. */
+export function rejectedEntry(
+  operation: OutboxOperation,
+  reason: string,
+  code?: string,
+  locale?: AppLocale,
+): Omit<RejectedOperation, 'id'> {
+  return {
+    operation: operation.operation,
+    documentId: operation.documentId,
+    revision: operation.operation === 'delete' ? null : operation.envelope.revision,
+    title: operation.operation === 'delete' ? '' : operation.envelope.title,
+    reason,
+    ...(code ? { code } : {}),
+    ...(locale ? { locale } : {}),
+    rejectedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * What «Send again» queues for a rejected operation.
+ *
+ * It is the current local copy, not the rejected one: the queue must remain the history of what
+ * lies on disk. When the work no longer exists (it was deleted after the refusal) there is
+ * nothing to send, and the record leaves the list anyway — it no longer says anything.
+ */
+export function retryOperation(
+  entry: RejectedOperation,
+  local: { draft: DocumentEnvelope | null; scene: DocumentEnvelope | null },
+): NewOutboxOperation | null {
+  if (entry.operation === 'delete') return deleteOperation(entry.documentId, null);
+  if (entry.operation === 'put-draft') return local.draft ? putDraftOperation(local.draft) : null;
+  return local.scene ? putOperation(local.scene, new Date().toISOString()) : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Durability
+
+/** What the cloud exchange knows about one account namespace, as the durability question needs it. */
+export interface DurabilityFacts {
+  pending: readonly OutboxOperation[];
+  rejected: readonly RejectedOperation[];
+  synced: CloudSyncPoint | null;
+}
+
+/**
+ * Where a written revision lies: on the device alone, queued for the cloud, refused by it or
+ * confirmed by it. `null` when the revision is no longer the one stored. `account` is null for
+ * the device namespace, which has no cloud to wait for.
+ */
+export async function resolveDurability(
+  kind: DurableKind,
+  documentId: string,
+  revision: number,
+  current: DocumentEnvelope | null,
+  account: (() => Promise<DurabilityFacts>) | null,
+): Promise<DocumentDurability | null> {
+  if (!current || current.documentId !== documentId || current.revision !== revision) return null;
+  const at = (location: DocumentDurability['location'], error: string | null = null): DocumentDurability => ({
+    kind,
+    documentId,
+    revision,
+    location,
+    error,
+  });
+  if (!account) return at('device');
+  const facts = await account();
+  const wanted = kind === 'draft' ? 'put-draft' : 'put';
+  const pending = facts.pending.find(
+    (operation) => operation.documentId === documentId && operation.operation === wanted && operation.envelope.revision === revision,
+  );
+  if (pending) return pending.lastError ? at('failed', pending.lastError) : at('queued');
+  const rejected = facts.rejected.find((item) => item.operation === wanted && item.documentId === documentId && item.revision === revision);
+  if (rejected) return at('failed', rejected.reason);
+  // A revision has arrived only if the cloud confirmed it for exactly this document.
+  const arrived = facts.synced?.documentId === documentId && facts.synced.revision === revision;
+  return at(arrived ? 'synced' : 'queued');
+}

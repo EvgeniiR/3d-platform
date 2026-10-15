@@ -1,0 +1,101 @@
+question: Сечение плоскостью A₁B₁D
+answer: S = 3\sqrt{21} \approx 13,7477
+warnings: none
+
+1. Система координат  [coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0),\quad Ox\uparrow\uparrow AB
+   note: Начало координат — вершина A; Ox — вдоль AB, Oy — в плоскости основания, Oz — вдоль бокового ребра AA₁. Основание лежит в плоскости Oxy (z = 0).
+2. Координаты вершин основания  [coordinate-base]
+   \ell=AB=2,\quad n=6,\quad\theta=\dfrac{360^\circ}{n}=60^\circ
+   B=(\ell;0;0)=\left(2;\ 0;\ 0\right)
+   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)\\&=\left(3;\ \sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)\\&=\left(2;\ 2\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}E&=\ell\left(\sum_{j=0}^{3}\cos j\theta;\ \sum_{j=0}^{3}\sin j\theta;\ 0\right)\\&=\left(0;\ 2\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}F&=\ell\left(\sum_{j=0}^{4}\cos j\theta;\ \sum_{j=0}^{4}\sin j\theta;\ 0\right)\\&=\left(-1;\ \sqrt{3};\ 0\right)\end{aligned}
+   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox.
+3. Координаты верхних вершин  [coordinate-height]
+   h=3
+   A_{1}=A+(0;0;h)=\left(0;\ 0;\ 3\right)
+   B_{1}=B+(0;0;h)=\left(2;\ 0;\ 3\right)
+   C_{1}=C+(0;0;h)=\left(3;\ \sqrt{3};\ 3\right)
+   D_{1}=D+(0;0;h)=\left(2;\ 2\sqrt{3};\ 3\right)
+   E_{1}=E+(0;0;h)=\left(0;\ 2\sqrt{3};\ 3\right)
+   F_{1}=F+(0;0;h)=\left(-1;\ \sqrt{3};\ 3\right)
+   note: Боковые рёбра правильной призмы перпендикулярны основанию и равны h, поэтому у вершины верхнего основания те же x и y, что у соответствующей вершины нижнего, а z = h.
+4. Нормаль плоскости  [cutting-plane-normal]
+   \vec{w} = \overrightarrow{A_{1}B_{1}} \times \overrightarrow{A_{1}D}
+   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\2 & 0 & 0\\2 & 2\sqrt{3} & -3\end{vmatrix}
+   \vec{w} = \left(0;\ 6;\ 4\sqrt{3}\right)
+   \vec{n} = \dfrac{1}{2}\cdot \vec{w}
+   \vec{n} = \left(0;\ 3;\ 2\sqrt{3}\right)
+   note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
+5. Секущая плоскость  [cutting-plane]
+   \vec{n}\cdot((x;y;z)-\left(0;\ 0;\ 3\right))=0
+   note: Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.
+6. Положение вершин относительно плоскости  [section-signs]
+   \begin{aligned}f(x;y;z)&=\left(0;\ 3;\ 2\sqrt{3}\right)\\&{}\cdot((x;y;z)-\left(0;\ 0;\ 3\right))\end{aligned}
+   f(E)=f(D)=f(B_{1})=0
+   f(A_{1})=0
+   f(C)=f(F)=-3\sqrt{3}
+   f(B)=f(A)=-6\sqrt{3}
+   f(F_{1})=f(C_{1})=3\sqrt{3}
+   f(D_{1})=f(E_{1})=6\sqrt{3}
+   note: Подставляем вершины в уравнение плоскости. Нулевое значение означает принадлежность плоскости; ребро с разными знаками на концах пересекает её внутри отрезка. При двух нулях всё ребро лежит в плоскости.
+7. Вершины и рёбра в плоскости  [section-on-plane]
+   E,\;D,\;B_{1}\in\alpha
+   A_{1}\in\alpha
+   ED,\;B_{1}A_{1}\subset\alpha
+   note: Вершины с нулевой подстановкой уже принадлежат сечению. Если оба конца ребра лежат в плоскости, всё ребро входит в пересечение; его концы учитываем по одному разу.
+8. Пересечение ребра с плоскостью  [section-intersection-rule]
+   \vec r(t)=\vec a+t(\vec b-\vec a),\qquad 0\le t\le1
+   f(\vec r(t))=f(\vec a)+t(f(\vec b)-f(\vec a))=0
+   note: Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.
+9. Пересечение с ребром F₁F  [section-edge-F-F1]
+   P_{2}=F_{1}+t\,\overrightarrow{F_{1}F}
+   3\sqrt{3}+t\cdot\left(-6\sqrt{3}\right)=0
+   t=\dfrac{-3\sqrt{3}}{-6\sqrt{3}}=\dfrac{1}{2}
+   0<t<1
+   z_{P_{2}}=3+\dfrac{1}{2}\cdot\left(-3\right)=\dfrac{3}{2}
+   P_{2}=\left(-1;\ \sqrt{3};\ \dfrac{3}{2}\right)
+   note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
+10. Пересечение с ребром CC₁  [section-edge-C-C1]
+   P_{1}=C+t\,\overrightarrow{CC_{1}}
+   -3\sqrt{3}+t\cdot6\sqrt{3}=0
+   t=\dfrac{3\sqrt{3}}{6\sqrt{3}}=\dfrac{1}{2}
+   0<t<1
+   z_{P_{1}}=0+\dfrac{1}{2}\cdot3=\dfrac{3}{2}
+   P_{1}=\left(3;\ \sqrt{3};\ \dfrac{3}{2}\right)
+   note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
+11. Вершины сечения  [section-polygon]
+   E\to D\to P_{1}\to B_{1}\to A_{1}\to P_{2}
+   note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — шестиугольник EDP₁B₁A₁P₂.
+12. Векторное произведение для треугольника EDP₁  [section-area-triangle-1]
+   \vec{u_{1}}=\overrightarrow{ED}\times\overrightarrow{EP_{1}}
+   \begin{aligned}\vec{u_{1}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\2 & 0 & 0\\3 & -\sqrt{3} & \dfrac{3}{2}\end{vmatrix}\\&=\left(0;\ -3;\ -2\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+13. Векторное произведение для треугольника EP₁B₁  [section-area-triangle-2]
+   \vec{u_{2}}=\overrightarrow{EP_{1}}\times\overrightarrow{EB_{1}}
+   \begin{aligned}\vec{u_{2}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\3 & -\sqrt{3} & \dfrac{3}{2}\\2 & -2\sqrt{3} & 3\end{vmatrix}\\&=\left(0;\ -6;\ -4\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+14. Векторное произведение для треугольника EB₁A₁  [section-area-triangle-3]
+   \vec{u_{3}}=\overrightarrow{EB_{1}}\times\overrightarrow{EA_{1}}
+   \begin{aligned}\vec{u_{3}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\2 & -2\sqrt{3} & 3\\0 & -2\sqrt{3} & 3\end{vmatrix}\\&=\left(0;\ -6;\ -4\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+15. Векторное произведение для треугольника EA₁P₂  [section-area-triangle-4]
+   \vec{u_{4}}=\overrightarrow{EA_{1}}\times\overrightarrow{EP_{2}}
+   \begin{aligned}\vec{u_{4}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\0 & -2\sqrt{3} & 3\\-1 & -\sqrt{3} & \dfrac{3}{2}\end{vmatrix}\\&=\left(0;\ -3;\ -2\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+16. Сумма векторных произведений  [section-area-sum]
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   \qquad{}+ \vec{u_{3}}+\vec{u_{4}}
+   \vec{u}=\left(0;\ -18;\ -12\sqrt{3}\right)
+   note: Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.
+17. Площадь сечения  [section-area]
+   \vec{u} = \left(0;\ -18;\ -12\sqrt{3}\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=0^2+\left(-18\right)^2\\&{}+\left(-12\sqrt{3}\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{756}=6\sqrt{21}
+   S = \dfrac{1}{2}\cdot6\sqrt{21}
+   S = 3\sqrt{21}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

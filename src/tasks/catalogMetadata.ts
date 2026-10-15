@@ -7,14 +7,26 @@ import type { LibraryTask } from './library';
 export type LibraryMethodFilter = SolutionMethod | 'formula';
 export type LibraryLevel = NonNullable<LibraryTask['level']>;
 export type LibraryFigure =
-  | 'cube' | 'box' | 'parallelepiped' | 'triangular-prism' | 'polygonal-prism' | 'general-prism' | 'trapezoid-prism'
-  | 'triangular-pyramid' | 'polygonal-pyramid' | 'parallelogram-pyramid'
-  | 'tetrahedron' | 'general-tetrahedron' | 'octahedron' | 'coordinates' | 'round';
+  | 'cube'
+  | 'box'
+  | 'parallelepiped'
+  | 'triangular-prism'
+  | 'polygonal-prism'
+  | 'general-prism'
+  | 'trapezoid-prism'
+  | 'triangular-pyramid'
+  | 'polygonal-pyramid'
+  | 'parallelogram-pyramid'
+  | 'tetrahedron'
+  | 'general-tetrahedron'
+  | 'octahedron'
+  | 'coordinates'
+  | 'round';
 export type LibraryCollection = NonNullable<LibraryTask['collection']>;
 export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
-  { id: 'foundation', label: tr("Основы") },
-  { id: 'standard', label: tr("Практика") },
-  { id: 'exam', label: tr("Повышенный уровень") },
+  { id: 'foundation', label: tr('Основы') },
+  { id: 'standard', label: tr('Практика') },
+  { id: 'exam', label: tr('Повышенный уровень') },
 ];
 /**
  * The taskbook's collections, in the order the rail shows them. A task without a stored
@@ -22,29 +34,29 @@ export const LIBRARY_LEVELS: { id: LibraryLevel; label: string }[] = [
  * label — the label is chosen here, at display time).
  */
 export const LIBRARY_COLLECTIONS: { id: LibraryCollection; label: string; subtitle?: string; isNew?: boolean }[] = [
-  { id: 'core', label: tr("Основной сборник") },
-  { id: 'supplement-1', label: tr("Дополнение 1"), subtitle: tr("Параллельность в пространстве"), isNew: true },
+  { id: 'core', label: tr('Основной сборник') },
+  { id: 'supplement-1', label: tr('Дополнение 1'), subtitle: tr('Параллельность в пространстве'), isNew: true },
 ];
 export const LIBRARY_METHODS: { id: LibraryMethodFilter; label: string }[] = [
   ...(['synthetic', 'traces', 'volume', 'coordinate'] as const).map((id) => ({ id, label: getSolutionMethodSpec(id).label })),
   { id: 'formula', label: getSolutionMethodSpec('coordinate', 'solid-volume', true).label },
 ];
 export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [
-  { id: 'cube', label: tr("Куб") },
-  { id: 'box', label: tr("Прямоугольный параллелепипед") },
-  { id: 'parallelepiped', label: tr("Параллелепипед") },
-  { id: 'triangular-prism', label: tr("Правильная треугольная призма") },
-  { id: 'polygonal-prism', label: tr("Другие правильные призмы") },
-  { id: 'general-prism', label: tr("Произвольная треугольная призма") },
+  { id: 'cube', label: tr('Куб') },
+  { id: 'box', label: tr('Прямоугольный параллелепипед') },
+  { id: 'parallelepiped', label: tr('Параллелепипед') },
+  { id: 'triangular-prism', label: tr('Правильная треугольная призма') },
+  { id: 'polygonal-prism', label: tr('Другие правильные призмы') },
+  { id: 'general-prism', label: tr('Произвольная треугольная призма') },
   { id: 'trapezoid-prism', label: tr('Прямая призма с равнобедренной трапецией в основании') },
-  { id: 'triangular-pyramid', label: tr("Правильная треугольная пирамида") },
-  { id: 'polygonal-pyramid', label: tr("Другие правильные пирамиды") },
-  { id: 'parallelogram-pyramid', label: tr("Пирамида с параллелограммом в основании") },
-  { id: 'tetrahedron', label: tr("Правильный тетраэдр") },
-  { id: 'general-tetrahedron', label: tr("Произвольный тетраэдр") },
-  { id: 'octahedron', label: tr("Октаэдр") },
-  { id: 'coordinates', label: tr("Многогранник по координатам") },
-  { id: 'round', label: tr("Круглые тела") },
+  { id: 'triangular-pyramid', label: tr('Правильная треугольная пирамида') },
+  { id: 'polygonal-pyramid', label: tr('Другие правильные пирамиды') },
+  { id: 'parallelogram-pyramid', label: tr('Пирамида с параллелограммом в основании') },
+  { id: 'tetrahedron', label: tr('Правильный тетраэдр') },
+  { id: 'general-tetrahedron', label: tr('Произвольный тетраэдр') },
+  { id: 'octahedron', label: tr('Октаэдр') },
+  { id: 'coordinates', label: tr('Многогранник по координатам') },
+  { id: 'round', label: tr('Круглые тела') },
 ];
 /**
  * The filter family a task belongs to. Every template is listed on purpose: an id this
@@ -54,14 +66,30 @@ export const LIBRARY_FIGURES: { id: LibraryFigure; label: string }[] = [
 export function libraryFigure(task: LibraryTask): LibraryFigure {
   if (task.vertices) return 'coordinates';
   switch (task.template.id) {
-    case 'cube': case 'box': case 'tetrahedron': case 'octahedron': case 'parallelepiped': case 'general-prism': case 'trapezoid-prism': case 'parallelogram-pyramid':
+    case 'cube':
+    case 'box':
+    case 'tetrahedron':
+    case 'octahedron':
+    case 'parallelepiped':
+    case 'general-prism':
+    case 'trapezoid-prism':
+    case 'parallelogram-pyramid':
       return task.template.id;
-    case 'general-triangular-pyramid': case 'general-tetrahedron': return 'general-tetrahedron';
-    case 'prism': return task.template.params.n === '3' ? 'triangular-prism' : 'polygonal-prism';
-    case 'pyramid': return task.template.params.n === '3' ? 'triangular-pyramid' : 'polygonal-pyramid';
-    case 'empty': return 'coordinates';
-    case 'cylinder': case 'cone': case 'sphere': return 'round';
-    default: throw new Error(`Unknown template «${task.template.id}» has no task-book figure family`);
+    case 'general-triangular-pyramid':
+    case 'general-tetrahedron':
+      return 'general-tetrahedron';
+    case 'prism':
+      return task.template.params.n === '3' ? 'triangular-prism' : 'polygonal-prism';
+    case 'pyramid':
+      return task.template.params.n === '3' ? 'triangular-pyramid' : 'polygonal-pyramid';
+    case 'empty':
+      return 'coordinates';
+    case 'cylinder':
+    case 'cone':
+    case 'sphere':
+      return 'round';
+    default:
+      throw new Error(`Unknown template «${task.template.id}» has no task-book figure family`);
   }
 }
 export function libraryMethods(task: LibraryTask): readonly SolutionMethod[] {
@@ -74,7 +102,7 @@ export function libraryMethods(task: LibraryTask): readonly SolutionMethod[] {
  * полной поверхности» now also measure a polyhedron, and those exercises belong with the
  * coordinate arguments, not with the body formulas.
  */
-export function libraryUsesBodyFormulas(task: LibraryTask): boolean {
+function libraryUsesBodyFormulas(task: LibraryTask): boolean {
   return usesBodyFormulas(task.kind, taskTarget(task.kind, task.slots));
 }
 export function libraryMethodLabel(task: LibraryTask, method: SolutionMethod): string {
@@ -122,9 +150,11 @@ export interface LibraryFilters {
   collection?: LibraryCollection | '';
 }
 export function matchesLibraryFilters(task: LibraryTask, filters: LibraryFilters): boolean {
-  return (!filters.kind || task.kind === filters.kind)
-    && (!filters.figure || libraryFigure(task) === filters.figure)
-    && (!filters.method || libraryMatchesMethod(task, filters.method))
-    && (!filters.level || libraryLevel(task) === filters.level)
-    && (!filters.collection || libraryCollection(task) === filters.collection);
+  return (
+    (!filters.kind || task.kind === filters.kind) &&
+    (!filters.figure || libraryFigure(task) === filters.figure) &&
+    (!filters.method || libraryMatchesMethod(task, filters.method)) &&
+    (!filters.level || libraryLevel(task) === filters.level) &&
+    (!filters.collection || libraryCollection(task) === filters.collection)
+  );
 }

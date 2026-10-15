@@ -4,13 +4,24 @@ import { continuationSpans, standingReach } from './continuation';
 
 /** A grid of lines, so the rule is not read off one lucky direction. */
 const LINES: [Vec, Vec][] = [
-  [[0, 0, 0], [1, 0, 0]],
-  [[0, 0, 0], [4, 0, 5]],
-  [[-2, 3, 1], [1, -1, 4]],
-  [[2, 2, 2], [2, 2, 7]],
+  [
+    [0, 0, 0],
+    [1, 0, 0],
+  ],
+  [
+    [0, 0, 0],
+    [4, 0, 5],
+  ],
+  [
+    [-2, 3, 1],
+    [1, -1, 4],
+  ],
+  [
+    [2, 2, 2],
+    [2, 2, 7],
+  ],
 ];
-const along = (a: Vec, b: Vec, t: number): Vec =>
-  [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const along = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 /** The same place, pushed off the line by a share of its length. */
 const aside = (a: Vec, b: Vec, t: number, off: number): Vec => {
   const at = along(a, b, t);
@@ -18,13 +29,9 @@ const aside = (a: Vec, b: Vec, t: number, off: number): Vec => {
   // Any direction across the line will do: the cross product with a vector it is not
   // parallel to, whichever of the two that is.
   const other: Vec = Math.abs(leg[0]) < Math.abs(leg[2]) ? [1, 0, 0] : [0, 0, 1];
-  const across: Vec = [
-    leg[1] * other[2] - leg[2] * other[1],
-    leg[2] * other[0] - leg[0] * other[2],
-    leg[0] * other[1] - leg[1] * other[0],
-  ];
+  const across: Vec = [leg[1] * other[2] - leg[2] * other[1], leg[2] * other[0] - leg[0] * other[2], leg[0] * other[1] - leg[1] * other[0]];
   const norm = Math.hypot(...across) || 1;
-  const step = off * Math.hypot(leg[0], leg[1], leg[2]) / norm;
+  const step = (off * Math.hypot(leg[0], leg[1], leg[2])) / norm;
   return [at[0] + across[0] * step, at[1] + across[1] * step, at[2] + across[2] * step];
 };
 
@@ -70,8 +77,21 @@ describe('how far a continued line runs inside the frame', () => {
   const distance = (a: Vec, b: Vec): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   /** Segments inside the frame sphere in a grid of positions and directions, short and long. */
   const segments: [Vec, Vec][] = [];
-  for (const start of [[2, 2, 2], [0, 0, 0], [4, 0, 2], [1, 3, 0.5]] as Vec[]) {
-    for (const leg of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 1], [-2, 1, 3], [0.3, 0.2, 0.1]] as Vec[]) {
+  for (const start of [
+    [2, 2, 2],
+    [0, 0, 0],
+    [4, 0, 2],
+    [1, 3, 0.5],
+  ] as Vec[]) {
+    for (const leg of [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+      [1, 1, 0],
+      [1, -1, 1],
+      [-2, 1, 3],
+      [0.3, 0.2, 0.1],
+    ] as Vec[]) {
       for (const scale of [0.5, 1, 2]) {
         segments.push([start, [start[0] + leg[0] * scale, start[1] + leg[1] * scale, start[2] + leg[2] * scale]]);
       }

@@ -21,9 +21,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
-import { computeFigure, topologyEdgeKeys } from './figure';
-import { addPoint, describeDefinition, faceRefsForDisplay, lineNameForDisplay, pointName, resolveScene, sceneFromTemplate, withBody } from './scene';
+import { topologyEdgeKeys } from './figure';
+import { resolveScene } from './resolveScene';
+import { faceRefsForDisplay, lineNameForDisplay, pointName } from './sceneNames';
+import { addPoint, withBody } from './sceneObjects';
+import { sceneFromTemplate } from './sceneTemplate';
+import { describeDefinition } from './sceneWording';
 import type { BodyRadius, PointDef, Scene } from './types';
+import { facesOf } from '../test/scenes';
 
 /**
  * A cube plus two constructed points whose names run against the order they were built in:
@@ -44,10 +49,6 @@ function figure(): Scene {
     role: 'aux',
     def: { kind: 'on-face', refs: face, u: '1/3', v: '1/4' },
   }).scene;
-}
-
-function facesOf(scene: Scene) {
-  return computeFigure(scene, resolveScene(scene)).faces;
 }
 
 function edgesOf(scene: Scene): Set<string> {
@@ -140,7 +141,10 @@ describe('a directed definition still says where its point is', () => {
     const pattern = new RegExp(`^на (?:ребре|отрезке) (${name})(${name}), (\\d+) : (\\d+) от (${name})$`);
     const sentences = new Map<string, string>();
     for (const [a, b] of pointPairs(scene)) {
-      for (const [m, n] of [['1', '3'], ['2', '1']]) {
+      for (const [m, n] of [
+        ['1', '3'],
+        ['2', '1'],
+      ]) {
         const built = addPoint(scene, { name: 'Q', role: 'aux', def: { kind: 'ratio', a, b, m, n } });
         const text = describeDefinition(built.scene, edgesOf(built.scene), built.scene.points.at(-1)!.def);
         const read = pattern.exec(text);
@@ -175,12 +179,7 @@ describe('a directed definition still says where its point is', () => {
         // fixed «P» this once printed is a name of no scene at all.
         const name = names(built.scene);
         const pattern = new RegExp(`^на прямой (${name})(${name}), (${name})(${name}) = (\\S+)·(${name})(${name})$`);
-        const text = describeDefinition(
-          built.scene,
-          edgesOf(built.scene),
-          built.scene.points.at(-1)!.def,
-          built.id,
-        );
+        const text = describeDefinition(built.scene, edgesOf(built.scene), built.scene.points.at(-1)!.def, built.id);
         const read = pattern.exec(text);
         expect(read, text).not.toBeNull();
         if (!read) continue;
@@ -258,8 +257,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
 
   /** Can this run of letters be read as point names one after another — «ABCD», «CQ»? */
   const spellable = (names: readonly string[], token: string): boolean =>
-    token === ''
-      || names.some((name) => token.startsWith(name) && spellable(names, token.slice(name.length)));
+    token === '' || names.some((name) => token.startsWith(name) && spellable(names, token.slice(name.length)));
 
   const strangers = (scene: Scene, text: string): string[] => {
     const shown = scene.points.map((point) => pointName(scene, point.id));
@@ -366,13 +364,27 @@ describe('a plane given by parallelism is spoken in its field style', () => {
     scene = addPoint(scene, { name: 'L', role: 'aux', def: { kind: 'midpoint', a: idOf('B'), b: idOf('S') } }).scene;
     const edges = edgesOf(scene);
     const plane = { refs: ['K', 'L', idOf('S'), idOf('C')], form: 'parallel-line' as const };
-    expect(describeDefinition(scene, edges, { kind: 'cross-plane', a: idOf('A'), b: idOf('C'), ...plane }))
-      .toBe('пересечение AC с плоскостью (K, L ∥ SC)');
-    expect(describeDefinition(scene, edges, { kind: 'cross-plane', a: idOf('A'), b: idOf('C'), ...plane, shift: '1/8' }))
-      .toBe('пересечение AC с плоскостью, параллельной (K, L ∥ SC)');
-    expect(describeDefinition(scene, edges, { kind: 'foot-plane', point: idOf('A'), refs: ['K', idOf('A'), idOf('B'), idOf('B'), idOf('C')], form: 'parallel-lines' }))
-      .toBe('проекция A на плоскость (K ∥ AB, BC)');
-    expect(describeDefinition(scene, edges, { kind: 'reflect-plane', point: idOf('S'), refs: ['K', idOf('A'), idOf('B'), idOf('C')], form: 'parallel-plane' }))
-      .toBe('симметрична S относительно плоскости (K ∥ ABC)');
+    expect(describeDefinition(scene, edges, { kind: 'cross-plane', a: idOf('A'), b: idOf('C'), ...plane })).toBe(
+      'пересечение AC с плоскостью (K, L ∥ SC)',
+    );
+    expect(describeDefinition(scene, edges, { kind: 'cross-plane', a: idOf('A'), b: idOf('C'), ...plane, shift: '1/8' })).toBe(
+      'пересечение AC с плоскостью, параллельной (K, L ∥ SC)',
+    );
+    expect(
+      describeDefinition(scene, edges, {
+        kind: 'foot-plane',
+        point: idOf('A'),
+        refs: ['K', idOf('A'), idOf('B'), idOf('B'), idOf('C')],
+        form: 'parallel-lines',
+      }),
+    ).toBe('проекция A на плоскость (K ∥ AB, BC)');
+    expect(
+      describeDefinition(scene, edges, {
+        kind: 'reflect-plane',
+        point: idOf('S'),
+        refs: ['K', idOf('A'), idOf('B'), idOf('C')],
+        form: 'parallel-plane',
+      }),
+    ).toBe('симметрична S относительно плоскости (K ∥ ABC)');
   });
 });

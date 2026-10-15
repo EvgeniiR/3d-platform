@@ -30,13 +30,6 @@ export const PANEL_MIN = 360;
 export const PANEL_CEILING = 720;
 
 /**
- * Under this window width the drawer takes 92 % of the window (`--drawer-width`) and there
- * is nothing to trade, so the handle is not offered (the same breakpoint as the drawer
- * insets in `styles.css`).
- */
-export const PANEL_HANDLE_MIN_WINDOW = 760;
-
-/**
  * What the wide layout must keep for the drawing: the left column (348) and the paddings
  * and gaps between the three columns (48) are fixed, and the drawing keeps at least 480
  * of the rest. At 1401 px that is 525 for the panel; from 1596 px the ceiling above rules.
@@ -48,9 +41,7 @@ const WIDE_SCENE_MIN = 480;
 const DRAWER_SCENE_SHARE = 0.4;
 
 export function panelLimits(mode: PanelMode, windowWidth: number): { min: number; max: number } {
-  const room = mode === 'wide'
-    ? windowWidth - WIDE_FIXED - WIDE_SCENE_MIN
-    : Math.floor(windowWidth * (1 - DRAWER_SCENE_SHARE));
+  const room = mode === 'wide' ? windowWidth - WIDE_FIXED - WIDE_SCENE_MIN : Math.floor(windowWidth * (1 - DRAWER_SCENE_SHARE));
   // The default is always reachable, whatever the window: a range that excluded the width
   // the panel starts with would let the first keypress jump past it.
   const max = Math.max(PANEL_DEFAULT[mode], Math.min(PANEL_CEILING, room));

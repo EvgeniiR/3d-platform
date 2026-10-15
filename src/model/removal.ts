@@ -50,6 +50,12 @@ export function sceneRemoval(before: Scene, after: Scene, options: RemovalOption
 
 /** How many objects the removal names. */
 export function sceneRemovalCount(removal: SceneRemoval): number {
-  return removal.points.length + removal.segments.length + removal.circles.length
-    + removal.polyhedra.length + removal.sections.length + removal.bodies.length;
+  return (
+    removal.points.length +
+    removal.segments.length +
+    removal.circles.length +
+    removal.polyhedra.length +
+    removal.sections.length +
+    removal.bodies.length
+  );
 }

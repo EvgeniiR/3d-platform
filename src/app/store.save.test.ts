@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../tasks/library';
 import { copyDocument, type DocumentState } from './document';
-import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
+import { createInitialState, reducer, toDocumentState, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
-const run = (state: AppState, ...actions: Action[]): AppState => actions.reduce(reducer, state);
 const stepIds = ['coordinates', 'distance', 'answer'];
 
 function preparedLesson(): AppState {
-  return run(createInitialState(),
+  return run(
+    createInitialState(),
     { type: 'load-library-task', task: LIBRARY[0] },
     { type: 'solve' },
     { type: 'reveal-next', stepIds },
@@ -29,11 +30,22 @@ function savedVersion(state: AppState, copy = false): DocumentState {
 }
 
 function beginExactLine(state: AppState): AppState {
-  return run(state,
+  return run(
+    state,
     { type: 'set-mode', mode: 'draw' },
-    { type: 'pick-face', ids: ['A', 'B', 'C', 'D'], hit: {
-      corners: [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]], at: [1, 1, 0],
-    } },
+    {
+      type: 'pick-face',
+      ids: ['A', 'B', 'C', 'D'],
+      hit: {
+        corners: [
+          [0, 0, 0],
+          [4, 0, 0],
+          [4, 4, 0],
+          [0, 4, 0],
+        ],
+        at: [1, 1, 0],
+      },
+    },
   );
 }
 
@@ -61,7 +73,8 @@ describe('save acknowledgment preserves the live lesson', () => {
   it('retains workspace actions performed while the save is in flight', () => {
     const start = preparedLesson();
     const saved = savedVersion(start);
-    const current = run(start,
+    const current = run(
+      start,
       { type: 'reveal-next', stepIds },
       { type: 'set-active-slot', key: 'l1' },
       { type: 'refit' },
@@ -114,7 +127,11 @@ describe('save acknowledgment preserves the live lesson', () => {
   });
 
   it('keeps a provisional sketch line and its chosen tools through save and completion', () => {
-    const start = run(createInitialState(), { type: 'set-center-view', view: 'sketch' }, { type: 'set-mode', mode: 'draw' });
+    const start = run(
+      createInitialState(),
+      { type: 'set-presentation', key: 'centerView', value: 'sketch' },
+      { type: 'set-mode', mode: 'draw' },
+    );
     const live = reducer(start, { type: 'sketch-draw-at', x: 1, y: 2 });
     const endpoint = live.pendingSketchLineStart;
     expect(endpoint).not.toBeNull();
@@ -130,8 +147,10 @@ describe('save acknowledgment preserves the live lesson', () => {
   });
 
   it.each([
-    { move: false, finish: 'drag-end' }, { move: false, finish: 'drag-cancel' },
-    { move: true, finish: 'drag-end' }, { move: true, finish: 'drag-cancel' },
+    { move: false, finish: 'drag-end' },
+    { move: false, finish: 'drag-cancel' },
+    { move: true, finish: 'drag-end' },
+    { move: true, finish: 'drag-cancel' },
   ] as const)('preserves a drag and its saved title on $finish (moved: $move)', ({ move, finish }) => {
     const start = createInitialState();
     let live = run(start, { type: 'set-mode', mode: 'move' }, { type: 'drag-start', id: 'A' });
@@ -179,8 +198,7 @@ describe('save acknowledgment preserves the live lesson', () => {
     const current = beginExactLine(reducer(source, { type: 'apply-document', document: otherDocument }));
     expect(current.documentId).not.toBe(source.documentId);
     expect(current.pendingSegmentStart).not.toBeNull();
-    const after = reducer(current, { type: 'apply-saved', document: saved, base: source.revision,
-      sourceDocumentId: source.documentId });
+    const after = reducer(current, { type: 'apply-saved', document: saved, base: source.revision, sourceDocumentId: source.documentId });
     expect(after).toBe(current);
   });
 

@@ -11,18 +11,15 @@
 
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { LIBRARY } from '../tasks/library';
-import { createInitialState, reducer, type Action, type AppState } from '../app/store';
+import { createInitialState, type Action, type AppState } from '../app/store';
 import { cleanup, renderCard, solutionOf } from './walkthroughRender.testSupport';
+import { run } from '../test/storeHarness';
 
 afterEach(cleanup);
 
 const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 function stepIds(state: AppState): string[] {
   return solutionOf(state).steps.map((step) => step.id);
@@ -34,10 +31,10 @@ function solvedPrism(...actions: Action[]): AppState {
 
 const followSwitch = (host: HTMLElement): HTMLInputElement | null =>
   [...host.querySelectorAll<HTMLLabelElement>('label.switch')]
-    .find((label) => label.textContent?.includes('Следить за ответом'))?.querySelector('input') ?? null;
+    .find((label) => label.textContent?.includes('Следить за ответом'))
+    ?.querySelector('input') ?? null;
 
-const buttonTexts = (host: HTMLElement): string[] =>
-  [...host.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '');
+const buttonTexts = (host: HTMLElement): string[] => [...host.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '');
 
 describe('“Update answer as you edit” in the answer card', () => {
   it('is offered over a shown answer only', async () => {
@@ -86,15 +83,16 @@ describe('“Update answer as you edit” in the answer card', () => {
     // method field does not repeat the answer card.
     expect(host.querySelector('.solution-method__reason')).toBeNull();
     // Once on the page's face: the method list is folded, so no row of it repeats the reason.
-    const said = [...host.querySelectorAll<HTMLElement>('*')].filter((node) => node.children.length === 0
-      && node.textContent?.includes(`Точка M: ${cause}`));
+    const said = [...host.querySelectorAll<HTMLElement>('*')].filter(
+      (node) => node.children.length === 0 && node.textContent?.includes(`Точка M: ${cause}`),
+    );
     expect(said).toHaveLength(1);
   });
 });
 
 describe('“Reveal steps in two taps” in the step list', () => {
   it("shows the waiting step's title over a closed computation, and names the next press", async () => {
-    const solved = solvedPrism({ type: 'set-step-reveal', value: 'question' });
+    const solved = solvedPrism({ type: 'set-presentation', key: 'stepReveal', value: 'question' });
     const ids = stepIds(solved);
     const waiting = run(solved, { type: 'reveal-next', stepIds: ids });
     const { host } = await renderCard(waiting);
@@ -117,7 +115,7 @@ describe('“Reveal steps in two taps” in the step list', () => {
   });
 
   it("keeps the press open until the last step's computation is shown", async () => {
-    const solved = solvedPrism({ type: 'set-step-reveal', value: 'question' });
+    const solved = solvedPrism({ type: 'set-presentation', key: 'stepReveal', value: 'question' });
     const ids = stepIds(solved);
     let state = solved;
     for (let press = 0; press < ids.length * 2 - 1; press += 1) state = run(state, { type: 'reveal-next', stepIds: ids });

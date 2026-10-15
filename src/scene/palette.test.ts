@@ -5,7 +5,8 @@ import { bodyColor, cssColor, PALETTE, SEGMENT_COLORS, segmentColor, setPaletteT
 /** WCAG 2.1 contrast of two colours given as numbers. */
 function contrast(one: number, two: number): number {
   const luminance = (value: number) => {
-    const [r, g, b] = [16, 8, 0].map((shift) => ((value >> shift) & 0xff) / 255)
+    const [r, g, b] = [16, 8, 0]
+      .map((shift) => ((value >> shift) & 0xff) / 255)
       .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
@@ -62,7 +63,10 @@ describe('theme switch', () => {
     // can give a segment, the figure's edges — against the canvas it is drawn on: 3:1, the
     // WCAG floor for graphics, on the light canvas, and 4.5:1 on the dark one, where a
     // projector loses contrast first.
-    for (const [theme, floor] of [['light', 3], ['dark', 4.5]] as const) {
+    for (const [theme, floor] of [
+      ['light', 3],
+      ['dark', 4.5],
+    ] as const) {
       setPaletteTheme(theme);
       const inks = [
         ...(['a', 'b', 'result', 'aux', 'focus'] as const).map((key) => [`cue.${key}`, PALETTE.cue[key]] as const),

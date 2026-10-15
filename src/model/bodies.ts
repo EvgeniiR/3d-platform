@@ -38,13 +38,10 @@ export interface ResolvedBody {
 }
 
 /** Resolve one body against an arbitrary point provider (also used by dependent points). */
-export function resolveBodyGeometry(
-  body: NewBody | SceneBody,
-  at: (id: string) => V3 | string,
-): BodyGeometry | string {
+export function resolveBodyGeometry(body: NewBody | SceneBody, at: (id: string) => V3 | string): BodyGeometry | string {
   const radiusSq = resolveRadius(body.radius, at);
   if (typeof radiusSq === 'string') return radiusSq;
-  if (radSign(radiusSq) <= 0) return tr("Радиус должен быть положительным");
+  if (radSign(radiusSq) <= 0) return tr('Радиус должен быть положительным');
 
   if (body.kind === 'sphere') {
     const center = at(body.center);
@@ -57,8 +54,8 @@ export function resolveBodyGeometry(
   if (typeof other === 'string') return other;
   if (vEq(bottom, other)) {
     return body.kind === 'cylinder'
-      ? tr("Основания цилиндра стоят в одной точке: высоты нет")
-      : tr("Вершина конуса совпала с центром основания: высоты нет");
+      ? tr('Основания цилиндра стоят в одной точке: высоты нет')
+      : tr('Вершина конуса совпала с центром основания: высоты нет');
   }
   return body.kind === 'cylinder'
     ? { kind: 'cylinder', base: bottom, top: other, radiusSq }
@@ -88,8 +85,8 @@ export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBo
 
     const at = (id: string): V3 | string => {
       const point = resolved.byId.get(id);
-      if (!point) return tr("Точка {{0}} не найдена", [id]);
-      if (!point.position) return tr("Точка {{0}} не вычислена", [displayName(point.name)]);
+      if (!point) return tr('Точка {{0}} не найдена', [id]);
+      if (!point.position) return tr('Точка {{0}} не вычислена', [displayName(point.name)]);
       return point.position;
     };
 
@@ -104,10 +101,10 @@ function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string): Rad
     case 'expr': {
       try {
         const value = parseExact(radius.value);
-        if (radSign(value) <= 0) return tr("Радиус должен быть положительным");
+        if (radSign(value) <= 0) return tr('Радиус должен быть положительным');
         return radMul(value, value);
       } catch (error) {
-        return error instanceof ExprError ? tr("Радиус: {{0}}", [error.message]) : tr("Радиус не вычисляется");
+        return error instanceof ExprError ? tr('Радиус: {{0}}', [error.message]) : tr('Радиус не вычисляется');
       }
     }
     case 'to-point': {
@@ -125,18 +122,16 @@ function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string): Rad
         positions.push(point);
       }
       const outcome = radius.kind === 'face-incircle' ? faceIncircle(positions) : faceCircumcircle(positions);
-      return outcome.ok ? outcome.circle.radiusSq : tr("Радиус не определён: {{0}}", [outcome.reason]);
+      return outcome.ok ? outcome.circle.radiusSq : tr('Радиус не определён: {{0}}', [outcome.reason]);
     }
   }
 }
 
 /** The points the body rests on: if any of them disappears, so does the body. */
-export function bodyRefs(body: SceneBody): string[] {
+export function bodyRefs(body: NewBody | SceneBody): string[] {
   const radius = radiusRefs(body.radius);
   if (body.kind === 'sphere') return [body.center, ...radius];
-  return body.kind === 'cylinder'
-    ? [body.base, body.top, ...radius]
-    : [body.base, body.apex, ...radius];
+  return body.kind === 'cylinder' ? [body.base, body.top, ...radius] : [body.base, body.apex, ...radius];
 }
 
 /**

@@ -30,10 +30,17 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Format
+        run: npm run format:check
+
+      # Unused exports, files and dependencies (knip.json); a test is a consumer too.
+      - name: Unused code
+        run: npm run lint:unused
+
       - name: Unit tests
         run: npm test
 
-      # A separate step, so that a build or packaging breakage is visible at once and does not
+      # A separate step, so that a build breakage is visible at once and does not
       # hide behind "webServer did not start".
       - name: Build
         run: npm run build
@@ -91,7 +98,7 @@ jobs:
       # Screenshots and traces are kept only on failure — we collect them only then.
       # The report alone: it copies the attachments from test-results into itself anyway.
       #
-      # Three days, not a week. A private repository's report consumes the shared storage quota
+      # One day, not a week. A private repository's report consumes the shared storage quota
       # (500 MB on the free plan), and one failed run is four reports of about sixty megabytes
       # each. With a one-week retention two such runs are enough to hit the limit, and then the
       # upload itself fails: `Artifact storage quota has been hit`.

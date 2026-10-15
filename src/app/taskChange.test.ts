@@ -14,7 +14,8 @@ describe('task replacement confirmation', () => {
     const edited = reducer(plain, { type: 'set-plain-statement', text: 'Авторское условие' });
     const expected = {
       title: 'Изменить тип задачи?',
-      consequence: 'Условие и заполненные данные будут заменены шаблоном «Расстояние от точки до плоскости». Фигура и построения останутся без изменений.',
+      consequence:
+        'Условие и заполненные данные будут заменены шаблоном «Расстояние от точки до плоскости». Фигура и построения останутся без изменений.',
       confirmLabel: 'Заменить условие и данные',
     };
     expect(taskReplacementConfirmation(filled, 'distance-point-plane')).toEqual(expected);

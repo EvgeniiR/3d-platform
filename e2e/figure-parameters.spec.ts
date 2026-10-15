@@ -33,7 +33,9 @@ test('a cube diagonal is the only given dimension and survives undo, reload, and
   await expect(diagonal).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('.figure-parameters__values .field__error')).toContainText(/скоб|выраж|числ/i);
   await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('6');
-  await expect(page.getByText('На чертеже остаётся последняя построенная фигура. Исправьте данные, чтобы перестроить её.', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('На чертеже остаётся последняя построенная фигура. Исправьте данные, чтобы перестроить её.', { exact: true }),
+  ).toBeVisible();
 
   await openFigureRoute(page, 'overview');
   const summary = page.locator('.overview-card__summary').first();
@@ -66,7 +68,12 @@ test('pyramid radii and apothem stay separate from coordinate placement and malf
   await expect(page.getByLabel('Высота', { exact: true })).toHaveCount(0);
   await expect(page.locator('.figure-parameters__coordinates').getByLabel('Начало координат')).toHaveValue('center');
 
-  for (const control of [radius, apothem, page.getByLabel('Основание задано', { exact: true }), page.getByLabel('Вершина задана', { exact: true })]) {
+  for (const control of [
+    radius,
+    apothem,
+    page.getByLabel('Основание задано', { exact: true }),
+    page.getByLabel('Вершина задана', { exact: true }),
+  ]) {
     const bounds = await control.boundingBox();
     expect(bounds?.height).toBeGreaterThanOrEqual(40);
     expect(bounds?.width).toBeGreaterThanOrEqual(40);

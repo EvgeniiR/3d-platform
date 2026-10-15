@@ -1,6 +1,18 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, chooseScale, exitWalkthrough, nextFrames, waitForScene, openTaskFields, openWalkthrough, walkthroughCard, walkthroughEntry } from './helpers';
+import {
+  chooseMethod,
+  chooseScale,
+  exitWalkthrough,
+  libraryButton,
+  libraryDialog,
+  nextFrames,
+  openTaskFields,
+  openWalkthrough,
+  waitForScene,
+  walkthroughCard,
+  walkthroughEntry,
+} from './helpers';
 
 /**
  * Showing a solution to the class. Checks what the module does not see: that the opened steps
@@ -27,8 +39,8 @@ async function solveAngleLines(page: Page): Promise<void> {
 
 /** Open one fully prepared fixture so the drawing receives its real solution cues. */
 async function openLibraryTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Библиотека' });
+  await libraryButton(page).click();
+  const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник' }).click();
   await dialog.getByRole('button', { name: 'Все задачи' }).click();
   await dialog.locator('.library-item').filter({ hasText: title }).click();
@@ -152,7 +164,6 @@ test('switching off the unit of length restores the original solution', async ({
   expect(plain).toEqual(withScale.slice(1));
 });
 
-
 /**
  * The word in the statement and the line on the figure are one gesture.
  *
@@ -172,7 +183,7 @@ test('a task field token wears the accent its own object has in the drawing', as
   // the point coordinates): walk on to the first step whose drawing gives the lines their
   // own accents, instead of assuming it is the second.
   const accented = page.locator('.viewport-labels .scene-label--cue-a');
-  for (let opened = 1; opened < 6 && await accented.count() === 0; opened += 1) {
+  for (let opened = 1; opened < 6 && (await accented.count()) === 0; opened += 1) {
     await page.getByRole('button', { name: 'Следующий шаг' }).click();
     await nextFrames(page);
   }
@@ -182,9 +193,12 @@ test('a task field token wears the accent its own object has in the drawing', as
 
   // Not merely «some colour»: the same colour the drawing gave that object.
   for (const accent of ['a', 'b']) {
-    const token = await walkthroughCard(page).locator(`.statement-token--cue-${accent}`)
+    const token = await walkthroughCard(page)
+      .locator(`.statement-token--cue-${accent}`)
       .evaluate((element) => getComputedStyle(element).borderTopColor);
-    const drawn = await page.locator(`.viewport-labels .scene-label--cue-${accent}`).first()
+    const drawn = await page
+      .locator(`.viewport-labels .scene-label--cue-${accent}`)
+      .first()
       .evaluate((element) => getComputedStyle(element).color);
     expect(token, accent).toBe(drawn);
   }
@@ -192,7 +206,11 @@ test('a task field token wears the accent its own object has in the drawing', as
   // The accent belongs to the solution and leaves with it: a question that changed has no
   // drawing to point at any more.
   await exitWalkthrough(page);
-  await page.locator('.task-panel').getByRole('button', { name: /Убрать точку .* из поля/ }).first().click();
+  await page
+    .locator('.task-panel')
+    .getByRole('button', { name: /Убрать точку .* из поля/ })
+    .first()
+    .click();
   await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.statement-token--cue-a')).toHaveCount(0);
   await expect(page.locator('.statement-token--cue-b')).toHaveCount(0);
@@ -229,19 +247,29 @@ test('the reveal control holds one place and brings every opened step into view'
     const column = (await card.boundingBox())!;
     // The press itself never asks for a scroll: the button is whole inside the card.
     expect(place.y, `the button of step ${opened} is wholly inside the card`).toBeGreaterThanOrEqual(column.y - 1);
-    expect(place.y + place.height, `the button of step ${opened} is wholly inside the card`).toBeLessThanOrEqual(column.y + column.height + 1);
+    expect(place.y + place.height, `the button of step ${opened} is wholly inside the card`).toBeLessThanOrEqual(
+      column.y + column.height + 1,
+    );
     pressed.push(place);
 
     await reveal.click();
     await expect(card.locator('button.step')).toHaveCount(opened);
 
     // What the press opened arrives on screen, and its end stays clear of the controls.
-    await expect.poll(async () => {
-      const step = (await card.locator('.steps > li').nth(opened - 1).boundingBox())!;
-      const row = (await controls.boundingBox())!;
-      const view = (await scroll.boundingBox())!;
-      return step.y + step.height <= row.y + 1 && step.y + step.height > view.y;
-    }, { message: `the end of step ${opened} is visible in the card and clear of the buttons` }).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          const step = (await card
+            .locator('.steps > li')
+            .nth(opened - 1)
+            .boundingBox())!;
+          const row = (await controls.boundingBox())!;
+          const view = (await scroll.boundingBox())!;
+          return step.y + step.height <= row.y + 1 && step.y + step.height > view.y;
+        },
+        { message: `the end of step ${opened} is visible in the card and clear of the buttons` },
+      )
+      .toBe(true);
     await expect(counter).toHaveText(`Шаг ${opened} из ${total}`);
   }
 

@@ -18,9 +18,21 @@ describe('answerShape', () => {
       ['V = \\dfrac{256}{3}\\pi \\approx 268,0826', undefined, 'fraction·pi', 3],
       ['\\varphi = 30^\\circ', undefined, 'degrees', 2],
       ['\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right) \\approx 70^\\circ32^{\\prime}', undefined, 'arccos(fraction)', 1],
-      ['\\varphi = \\operatorname{arccos}\\left(-\\dfrac{1}{3}\\right) \\approx 109^\\circ28^{\\prime}', undefined, 'arccos(neg:fraction)', 1],
-      ['\\varphi = \\operatorname{arcsin}\\left(\\dfrac{2\\sqrt{34}}{17}\\right) \\approx 43^\\circ19^{\\prime}', undefined, 'arcsin(fraction(radical))', 2],
+      [
+        '\\varphi = \\operatorname{arccos}\\left(-\\dfrac{1}{3}\\right) \\approx 109^\\circ28^{\\prime}',
+        undefined,
+        'arccos(neg:fraction)',
+        1,
+      ],
+      [
+        '\\varphi = \\operatorname{arcsin}\\left(\\dfrac{2\\sqrt{34}}{17}\\right) \\approx 43^\\circ19^{\\prime}',
+        undefined,
+        'arcsin(fraction(radical))',
+        2,
+      ],
       ['\\varphi = \\operatorname{arctg}\\left(\\sqrt{2}\\right) \\approx 54^\\circ44^{\\prime}', undefined, 'arctg(radical)', 1],
+      ['\\varphi = \\operatorname{arctg}\\left(2\\right) \\approx 63^\\circ26^{\\prime}', undefined, 'arctg(rational)', 1],
+      ['\\varphi = \\operatorname{arctg}\\left(\\dfrac{1}{8}\\right) \\approx 7^\\circ08^{\\prime}', undefined, 'arctg(rational)', 1],
       ['AK:KC = 5:2', undefined, 'ratio', 1],
       ['CN:NM = 30:17', undefined, 'ratio', 2],
       ['\\dfrac{AC_{1}}{BD} = \\dfrac{\\sqrt{6}}{2} \\approx 1,2247', undefined, 'radical', 1],
@@ -46,7 +58,9 @@ describe('answerShape', () => {
     expect(kind('d = 3\\sqrt{2}')).toBe(kind('d = \\dfrac{7\\sqrt{11}}{6}'));
     expect(kind('d = 5')).not.toBe(kind('d = 3\\sqrt{2}'));
     expect(kind('V = 12\\pi')).not.toBe(kind('V = \\dfrac{32}{3}\\pi'));
-    expect(kind('\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right)')).not.toBe(kind('\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)'));
+    expect(kind('\\varphi = \\operatorname{arccos}\\left(\\dfrac{1}{3}\\right)')).not.toBe(
+      kind('\\varphi = \\operatorname{arccos}\\left(\\dfrac{\\sqrt{3}}{3}\\right)'),
+    );
   });
 
   it('puts an answer in words by its sentence with the numbers blanked, and measures the numbers of its facts', () => {

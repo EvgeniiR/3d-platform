@@ -12,12 +12,7 @@
 
 import { createHash } from 'node:crypto';
 
-import {
-  CLOUD_PAYLOAD_MAX_BYTES,
-  CLOUD_TITLE_MAX_BYTES,
-  isCloudTimestamp,
-  utf8ByteSize,
-} from '../../src/app/cloudLimits';
+import { CLOUD_PAYLOAD_MAX_BYTES, CLOUD_TITLE_MAX_BYTES, isCloudTimestamp, utf8ByteSize } from '../../src/app/cloudLimits';
 import { isShareId } from '../../src/app/share';
 import { parseDocument } from '../../src/app/persist';
 import { ApiError } from '../errors';
@@ -69,21 +64,14 @@ export function parseShareSubmission(body: unknown): ShareSubmission {
     throw invalid('Ссылку не удалось создать: название публикации записано неверно.');
   }
   if (utf8ByteSize(record.title) > CLOUD_TITLE_MAX_BYTES) {
-    throw new ApiError(
-      413,
-      'title-too-large',
-      'Название работы слишком длинное для облака. Сократите его и повторите публикацию.',
-    );
+    throw new ApiError(413, 'title-too-large', 'Название работы слишком длинное для облака. Сократите его и повторите публикацию.');
   }
 
   const parsed = parseDocument(record.payload);
   if (!parsed.ok) {
-    throw new ApiError(
-      400,
-      'invalid-document',
-      'Ссылку не удалось создать: содержимое работы не читается этой версией площадки.',
-      { details: parsed.errors },
-    );
+    throw new ApiError(400, 'invalid-document', 'Ссылку не удалось создать: содержимое работы не читается этой версией площадки.', {
+      details: parsed.errors,
+    });
   }
 
   const payload = JSON.stringify(parsed.document);
@@ -91,8 +79,7 @@ export function parseShareSubmission(body: unknown): ShareSubmission {
     throw new ApiError(
       413,
       'payload-too-large',
-      'Работа слишком большая для облака. Она сохранена локально: уменьшите условие или число '
-      + 'построений и повторите публикацию.',
+      'Работа слишком большая для облака. Она сохранена локально: уменьшите условие или число ' + 'построений и повторите публикацию.',
     );
   }
 

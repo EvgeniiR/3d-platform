@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { addPoint, resolveScene, sceneFromTemplate, withCircle } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint, withCircle } from '../model/sceneObjects';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { circlePlacement } from './circlePlacement';
 
 function fixture() {
@@ -28,7 +30,10 @@ describe('circle point placement', () => {
     const { scene, id } = fixture();
     const added = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'on-circle', circleId: id, chart: 'positive', u: '1/4' } });
     const position = resolveScene(added.scene).byId.get(added.id)!.position!;
-    expect(circlePlacement(added.scene, id, vApprox(position), { snap: true }, new Set())?.spot).toEqual({ kind: 'existing', id: added.id });
+    expect(circlePlacement(added.scene, id, vApprox(position), { snap: true }, new Set())?.spot).toEqual({
+      kind: 'existing',
+      id: added.id,
+    });
     expect(circlePlacement(added.scene, id, vApprox(position), { snap: true }, new Set([added.id]))?.spot.kind).toBe('new');
   });
 });

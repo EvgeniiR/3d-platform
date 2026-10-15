@@ -26,9 +26,7 @@ export function useFullscreen(): FullscreenControl {
   }, [available]);
   const toggle = useCallback(() => {
     if (!available) return;
-    const result = document.fullscreenElement != null
-      ? document.exitFullscreen()
-      : document.documentElement.requestFullscreen();
+    const result = document.fullscreenElement != null ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     // A rejected promise is a refusal of the browser, not an error of the application.
     void Promise.resolve(result).catch(() => undefined);
   }, [available]);

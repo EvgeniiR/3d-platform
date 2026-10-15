@@ -3,7 +3,23 @@
  * a fraction with a common denominator, the root in the numerator, an answer such as arccos(√2/3) ≈ 61°53′.
  */
 
-import { type Rad, RAD_ZERO, radAdd, radDiv, radEq, radFromInt, radIsOne, radIsZero, radMul, radMulRat, radNeg, radSign, radSqrt, radToNumber } from './rad';
+import {
+  type Rad,
+  RAD_ZERO,
+  radAdd,
+  radAsRat,
+  radDiv,
+  radEq,
+  radFromInt,
+  radIsOne,
+  radIsZero,
+  radMul,
+  radMulRat,
+  radSign,
+  radSqrt,
+  radSub,
+  radToNumber,
+} from './rad';
 import { bigAbs, bigGcd, bigLcm, type Rat, rat, ratIsZero, ratToNumber } from './rational';
 import { cosDeg, sinDeg } from './parse';
 import type { V3 } from './vec3';
@@ -83,7 +99,9 @@ export function radToTex(x: Rad): string {
   if (radIsZero(x)) return '0';
   const common = toCommonForm(x);
   const { sign, numerators } = signBeforeFraction(common.denominator, common.numerators);
-  const body = positiveTermFirst(numerators).map((t, i) => termToTex(t.n, t.r, i === 0)).join('');
+  const body = positiveTermFirst(numerators)
+    .map((t, i) => termToTex(t.n, t.r, i === 0))
+    .join('');
   return common.denominator === 1n ? body : `${sign}\\dfrac{${body}}{${common.denominator}}`;
 }
 
@@ -91,7 +109,9 @@ export function radToTex(x: Rad): string {
 export function radToPlain(x: Rad): string {
   if (radIsZero(x)) return '0';
   const { denominator, numerators } = toCommonForm(x);
-  const body = positiveTermFirst(numerators).map((t, i) => termToPlain(t.n, t.r, i === 0)).join('');
+  const body = positiveTermFirst(numerators)
+    .map((t, i) => termToPlain(t.n, t.r, i === 0))
+    .join('');
   if (denominator === 1n) return body;
   return numerators.length > 1 ? `(${body})/${denominator}` : `${body}/${denominator}`;
 }
@@ -108,9 +128,7 @@ export function radToPlain(x: Rad): string {
 const LABEL_DIGITS = 9999n;
 
 export function radIsReadable(x: Rad): boolean {
-  return x.terms.every((term) => (
-    bigAbs(term.c.n) <= LABEL_DIGITS && term.c.d <= LABEL_DIGITS && term.r <= LABEL_DIGITS
-  ));
+  return x.terms.every((term) => bigAbs(term.c.n) <= LABEL_DIGITS && term.c.d <= LABEL_DIGITS && term.r <= LABEL_DIGITS);
 }
 
 /** A number for a label: the exact form while it is readable, otherwise a decimal. */
@@ -134,16 +152,8 @@ export function needsApprox(x: Rad): boolean {
   return true;
 }
 
-export function radWithApprox(x: Rad, digits = 4): string {
-  return needsApprox(x) ? `${radToTex(x)} \\approx ${formatNumber(radToNumber(x), digits)}` : radToTex(x);
-}
-
 export function vecToTex(v: V3): string {
   return `\\left(${radToTex(v.x)};\\ ${radToTex(v.y)};\\ ${radToTex(v.z)}\\right)`;
-}
-
-export function vecToPlain(v: V3): string {
-  return `(${radToPlain(v.x)}; ${radToPlain(v.y)}; ${radToPlain(v.z)})`;
 }
 
 /**
@@ -203,14 +213,6 @@ export function escapeName(name: string): string {
   return m ? `${m[1]}_{${m[2]}}` : ascii;
 }
 
-export function vectorNameTex(from: string, to: string): string {
-  return `\\overrightarrow{${escapeName(from)}${escapeName(to)}}`;
-}
-
-export function segmentNameTex(from: string, to: string): string {
-  return `${escapeName(from)}${escapeName(to)}`;
-}
-
 /** The value of a square root: exact if it can be extracted, otherwise the symbolic √(…). */
 export interface DisplayValue {
   exact: Rad | null;
@@ -227,7 +229,8 @@ type ValueContext = 'factor' | 'power-base' | 'subtrahend';
 
 /** Group an already generated scalar expression without interpreting its algebra. */
 function expressionNeedsGrouping(text: string, context: ValueContext): boolean {
-  let depth = 0, sum = false;
+  let depth = 0,
+    sum = false;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if ('{(['.includes(char)) depth++;
@@ -269,8 +272,12 @@ export function valueInContextTex(
   } else {
     const symbolic = value as Pick<DisplayValue, 'tex' | 'sum' | 'form'>;
     // Unknown symbolic structure is grouped conservatively. Known producers declare it.
-    grouped = symbolic.sum === true || symbolic.form === 'sum' || symbolic.form === 'signed' || !symbolic.form
-      || (context === 'power-base' && symbolic.form === 'product');
+    grouped =
+      symbolic.sum === true ||
+      symbolic.form === 'sum' ||
+      symbolic.form === 'signed' ||
+      !symbolic.form ||
+      (context === 'power-base' && symbolic.form === 'product');
   }
   return grouped ? `\\left(${tex}\\right)` : tex;
 }
@@ -282,7 +289,15 @@ export interface RootValue extends DisplayValue {
 
 export function rootValue(underRoot: Rad): RootValue {
   const exact = radSqrt(underRoot);
-  if (exact) return { exact, tex: radToTex(exact), plain: radToPlain(exact), approx: radToNumber(exact), underRoot, sum: exact.terms.length > 1 && toCommonForm(exact).denominator === 1n };
+  if (exact)
+    return {
+      exact,
+      tex: radToTex(exact),
+      plain: radToPlain(exact),
+      approx: radToNumber(exact),
+      underRoot,
+      sum: exact.terms.length > 1 && toCommonForm(exact).denominator === 1n,
+    };
   return {
     exact: null,
     tex: `\\sqrt{${radToTex(underRoot)}}`,
@@ -347,14 +362,21 @@ export function rootSumValue(terms: readonly RootSumTerm[]): DisplayValue {
       sum: exact.terms.length > 1 && toCommonForm(exact).denominator === 1n,
     };
   }
-  return { exact: null, tex: tex.join('+'), plain: plain.join('+'), approx, sum: terms.length > 1,
-    form: terms.length > 1 ? 'sum' : (terms[0]?.coefficient.n ?? 0n) < 0n ? 'signed' : terms[0]?.coefficient.d === 1n && terms[0]?.coefficient.n !== 1n ? 'product' : 'atom' };
-}
-
-/** Degrees and minutes: 61,8788° → 61°53′. */
-export function degMin(deg: number): string {
-  const { degrees, minutes } = degreesAndMinutes(deg);
-  return minutes === 0 ? `${degrees}°` : `${degrees}°${minutes.toString().padStart(2, '0')}′`;
+  return {
+    exact: null,
+    tex: tex.join('+'),
+    plain: plain.join('+'),
+    approx,
+    sum: terms.length > 1,
+    form:
+      terms.length > 1
+        ? 'sum'
+        : (terms[0]?.coefficient.n ?? 0n) < 0n
+          ? 'signed'
+          : terms[0]?.coefficient.d === 1n && terms[0]?.coefficient.n !== 1n
+            ? 'product'
+            : 'atom',
+  };
 }
 
 /**
@@ -363,9 +385,7 @@ export function degMin(deg: number): string {
  */
 export function degMinTex(deg: number): string {
   const { degrees, minutes } = degreesAndMinutes(deg);
-  return minutes === 0
-    ? `${degrees}^\\circ`
-    : `${degrees}^\\circ${minutes.toString().padStart(2, '0')}^{\\prime}`;
+  return minutes === 0 ? `${degrees}^\\circ` : `${degrees}^\\circ${minutes.toString().padStart(2, '0')}^{\\prime}`;
 }
 
 function degreesAndMinutes(deg: number): { degrees: number; minutes: number } {
@@ -406,8 +426,28 @@ function recognizeDegrees(fn: AngleFunction, value: Rad): Rat | null {
   return null;
 }
 
-/** An angle answer: exact degrees if the angle is a table one, otherwise arccos(…) ≈ …°…′. */
-export function angleAnswer(fn: AngleFunction, value: Rad): AngleAnswer {
+/**
+ * The function an acute non-table angle is written with. A teacher writes arctg(2), not
+ * arcsin(2√5/5), whenever the tangent is rational and the sine or cosine is not: the form is a
+ * property of the exact value, never of the method that found it, so every method of one task
+ * prints the same answer (the task-book test compares them with `expected`). A rational sine or
+ * cosine keeps its own function, and so does an irrational tangent (arcsin(√3/3), tg = √2/2).
+ */
+export function preferredAngle(fn: AngleFunction, value: Rad): { fn: AngleFunction; value: Rad } {
+  const unchanged = { fn, value };
+  if (fn === 'arctg' || radSign(value) <= 0 || radSign(radSub(value, radFromInt(1))) >= 0) return unchanged;
+  if (recognizeDegrees(fn, value) !== null || radAsRat(value) !== null) return unchanged;
+  const square = radMul(value, value);
+  const sineSquared = fn === 'arcsin' ? square : radSub(radFromInt(1), square);
+  const cosineSquared = radSub(radFromInt(1), sineSquared);
+  const tangentSquared = radDiv(sineSquared, cosineSquared);
+  const tangent = tangentSquared && radSqrt(tangentSquared);
+  return tangent && radAsRat(tangent) !== null ? { fn: 'arctg', value: tangent } : unchanged;
+}
+
+/** An angle answer: exact degrees if the angle is a table one, otherwise arccos(…) ≈ …°…′ (arctg where `preferredAngle` says so). */
+export function angleAnswer(requestedFn: AngleFunction, requestedValue: Rad): AngleAnswer {
+  const { fn, value } = preferredAngle(requestedFn, requestedValue);
   const exactDegrees = recognizeDegrees(fn, value);
   const v = radToNumber(value);
   const clamp = (t: number) => Math.min(1, Math.max(-1, t));
@@ -473,11 +513,8 @@ export function piValue(factor: DisplayValue, pi = true): PiValue {
 export function piValueTex(value: PiValue): string {
   if (!value.pi) return value.factor.tex;
   // A unit before π is not written: «π», not «1π».
-  const factor = value.factor.exact && radIsOne(value.factor.exact)
-    ? ''
-    : value.factor.sum
-      ? `\\left(${value.factor.tex}\\right)`
-      : value.factor.tex;
+  const factor =
+    value.factor.exact && radIsOne(value.factor.exact) ? '' : value.factor.sum ? `\\left(${value.factor.tex}\\right)` : value.factor.tex;
   return `${factor}\\pi`;
 }
 
@@ -533,27 +570,41 @@ export function toSmallestIntegers(values: readonly Rad[]): bigint[] | null {
 }
 
 /**
+ * The same quantities divided by their common positive rational factor, with the first non-zero
+ * one made positive. This is what remains of "the smallest integers" when roots stand in the
+ * way: `(24√3; 24; 18√3)` becomes `(4√3; 4; 3√3)`. `null` when there is nothing to divide by.
+ */
+export function reduceByRationalFactor(values: readonly Rad[]): Rad[] | null {
+  const coefficients = values.flatMap((value) => value.terms.map((term) => term.c));
+  if (coefficients.length === 0) return null;
+  let denominatorLcm = 1n;
+  for (const q of coefficients) denominatorLcm = bigLcm(denominatorLcm, q.d);
+  let g = 0n;
+  for (const q of coefficients) g = g === 0n ? bigAbs(q.n * (denominatorLcm / q.d)) : bigGcd(g, bigAbs(q.n * (denominatorLcm / q.d)));
+  if (g === 0n) return null;
+  const first = values.find((value) => !radIsZero(value))!;
+  const factor = rat(radSign(first) < 0 ? -denominatorLcm : denominatorLcm, g);
+  return values.map((value) => radMulRat(value, factor));
+}
+
+/**
  * A normal/direction vector in the smallest integers.
- * If it cannot be reduced (there are roots), returns the original vector.
+ * If it has roots, it is divided by the common rational factor of its coordinates instead.
  */
 export function simplifyDirection(v: V3): { vector: V3; changed: boolean } {
   const ints = toSmallestIntegers([v.x, v.y, v.z]);
-  if (!ints) return { vector: v, changed: false };
-  const simplified: V3 = { x: radFromInt(ints[0]), y: radFromInt(ints[1]), z: radFromInt(ints[2]) };
-  const changed = !(
-    radEq(simplified.x, v.x) && radEq(simplified.y, v.y) && radEq(simplified.z, v.z)
-  );
+  const reduced = ints ? ints.map(radFromInt) : reduceByRationalFactor([v.x, v.y, v.z]);
+  if (!reduced) return { vector: v, changed: false };
+  const simplified: V3 = { x: reduced[0], y: reduced[1], z: reduced[2] };
+  const changed = !(radEq(simplified.x, v.x) && radEq(simplified.y, v.y) && radEq(simplified.z, v.z));
   return { vector: simplified, changed };
 }
 
-export function radAbsTex(x: Rad): string {
-  return radToTex(radSign(x) < 0 ? radNeg(x) : x);
-}
-
-/** A plane equation Ax + By + Cz + D = 0 in a tidy form. */
+/** The three coordinate variables an equation is written in. */
 export type CoordinateSymbols = readonly [string, string, string];
 
-export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint, variables: CoordinateSymbols = ['x', 'y', 'z']): string {
+/** The left side of a plane equation, `ax + by + cz + d`, in a tidy form: a coefficient of 1 is not written. */
+export function linearFormTex(a: bigint, b: bigint, c: bigint, d: bigint, variables: CoordinateSymbols = ['x', 'y', 'z']): string {
   const parts: string[] = [];
   const push = (coefficient: bigint, variable: string) => {
     if (coefficient === 0n) return;
@@ -566,5 +617,10 @@ export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint, var
   push(b, variables[1]);
   push(c, variables[2]);
   push(d, '');
-  return `${parts.join('') || '0'} = 0`;
+  return parts.join('') || '0';
+}
+
+/** A plane equation `ax + by + cz + d = 0`. */
+export function planeEquationTex(a: bigint, b: bigint, c: bigint, d: bigint, variables: CoordinateSymbols = ['x', 'y', 'z']): string {
+  return `${linearFormTex(a, b, c, d, variables)} = 0`;
 }

@@ -5,18 +5,21 @@
  */
 import { describe, expect, it } from 'vitest';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
-import type { PointDef, Scene } from '../model/types';
-import { solve, type SolveInput } from './solvers';
-import { answerKey, NOTE_BUDGET } from './types';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import type { PointDef } from '../model/types';
+import { solve } from './solvers';
+import { answerKey, NOTE_BUDGET, type SolveInput } from './types';
+import { templateScene } from '../test/scenes';
 
-interface Made { name: string; def: (id: (name: string) => string) => PointDef }
+interface Made {
+  name: string;
+  def: (id: (name: string) => string) => PointDef;
+}
 
 /** A regular tetrahedron with the named points added in order, and the solver input for two segments. */
 function tetrahedron(made: Made[], s1: [string, string], s2: [string, string]): SolveInput {
-  const built = sceneFromTemplate('tetrahedron', { a: '6' });
-  if (!built.ok) throw new Error(built.error);
-  let scene: Scene = built.scene;
+  let scene = templateScene('tetrahedron', { a: '6' });
   const idOf = (name: string): string => scene.points.find((point) => point.name === name)!.id;
   for (const point of made) scene = addPoint(scene, { name: point.name, role: 'aux', def: point.def(idOf) }).scene;
   const geometry = computeFigure(scene, resolveScene(scene));
@@ -36,7 +39,10 @@ const onMedians = (e: [number, number], f: [number, number]): Made[] => [
 ];
 
 function both(input: SolveInput) {
-  return { school: solve('segment-ratio', { ...input, method: 'synthetic' }), exact: solve('segment-ratio', { ...input, method: 'coordinate' }) };
+  return {
+    school: solve('segment-ratio', { ...input, method: 'synthetic' }),
+    exact: solve('segment-ratio', { ...input, method: 'coordinate' }),
+  };
 }
 
 describe('the altitudes of two faces of a tetrahedron (textbook: AG : GE = 3 : 1)', () => {
@@ -53,7 +59,7 @@ describe('the altitudes of two faces of a tetrahedron (textbook: AG : GE = 3 : 1
     expect(school.solution.steps.map((step) => step.title)).toEqual([
       'Сечение через ребро AB и середину L ребра CD',
       'Подобие треугольников LBA и LEF',
-      'Песочные часы: треугольники AGB и EGF',
+      'Подобные треугольники AGB и EGF',
     ]);
     expect(answerKey(school.solution)).toBe(answerKey(exact.solution));
     expect(school.solution.answerTex).toBe('AG:GE = 3:1');
@@ -72,7 +78,16 @@ describe('the altitudes of two faces of a tetrahedron (textbook: AG : GE = 3 : 1
 });
 
 describe('E and F on the medians BL and AL: G = AE ∩ BF over a grid of ratios', () => {
-  const grid: [number, number][] = [[1, 1], [1, 2], [2, 1], [1, 3], [3, 1], [2, 3], [3, 2], [1, 4]];
+  const grid: [number, number][] = [
+    [1, 1],
+    [1, 2],
+    [2, 1],
+    [1, 3],
+    [3, 1],
+    [2, 3],
+    [3, 2],
+    [1, 4],
+  ];
   const cases = grid.flatMap((e) => grid.map((f): [[number, number], [number, number]] => [e, f]));
   let answered = 0;
 

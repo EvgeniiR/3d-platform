@@ -10,7 +10,7 @@ import { tr } from '../i18n/messages';
  * sentence stands in the catalogue beside an object that has stopped being buildable.
  */
 
-import { pointName } from '../model/scene';
+import { pointName } from '../model/sceneNames';
 import { polyhedronId, polyhedronOnPoints, resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
 import type { ResolvedScene, Scene } from '../model/types';
 
@@ -27,8 +27,19 @@ export const LEAST_POLYHEDRON_POINTS = 4;
 export function pointsProgress(named: number, atLeast: number): string {
   const lastTwo = named % 100;
   const last = named % 10;
-  const noun = appLocale() === 'en' ? (named === 1 ? tr('точка') : tr('точек')) : lastTwo >= 11 && lastTwo <= 14 ? tr("точек") : last === 1 ? tr("точка") : last >= 2 && last <= 4 ? tr("точки") : tr("точек");
-  return tr("{{0}} {{1}} (нужно не меньше {{2}})", [named, noun, atLeast]);
+  const noun =
+    appLocale() === 'en'
+      ? named === 1
+        ? tr('точка')
+        : tr('точек')
+      : lastTwo >= 11 && lastTwo <= 14
+        ? tr('точек')
+        : last === 1
+          ? tr('точка')
+          : last >= 2 && last <= 4
+            ? tr('точки')
+            : tr('точек');
+  return tr('{{0}} {{1}} (нужно не меньше {{2}})', [named, noun, atLeast]);
 }
 
 export type PolyhedronPlan =
@@ -44,22 +55,18 @@ export type PolyhedronPlan =
     }
   | { ok: false; reason: string };
 
-export function planPolyhedron(
-  scene: Scene,
-  resolved: ResolvedScene,
-  refs: readonly string[],
-): PolyhedronPlan {
+export function planPolyhedron(scene: Scene, resolved: ResolvedScene, refs: readonly string[]): PolyhedronPlan {
   if (refs.length < LEAST_POLYHEDRON_POINTS) {
-    return { ok: false, reason: tr("Для многогранника нужно не меньше четырёх точек") };
+    return { ok: false, reason: tr('Для многогранника нужно не меньше четырёх точек') };
   }
   if (refs.length > MOST_POLYHEDRON_POINTS) {
-    return { ok: false, reason: tr("Многогранник строится не больше чем на {{0}} точках", [MOST_POLYHEDRON_POINTS]) };
+    return { ok: false, reason: tr('Многогранник строится не больше чем на {{0}} точках', [MOST_POLYHEDRON_POINTS]) };
   }
   if (new Set(refs).size !== refs.length) {
-    return { ok: false, reason: tr("Каждая точка называется один раз") };
+    return { ok: false, reason: tr('Каждая точка называется один раз') };
   }
   const missing = refs.find((ref) => !scene.points.some((point) => point.id === ref));
-  if (missing !== undefined) return { ok: false, reason: tr("Одной из точек в сцене больше нет") };
+  if (missing !== undefined) return { ok: false, reason: tr('Одной из точек в сцене больше нет') };
 
   const existing = polyhedronOnPoints(scene, refs) !== null;
   const trial = existing ? scene : withPolyhedron(scene, refs);

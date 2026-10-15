@@ -1,7 +1,17 @@
-import { inspectorAction } from './helpers';
+import { inspectorAction, libraryButton } from './helpers';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, nextFrames, openFigureRoute, openObjectCatalog, openTaskFields, pointCentres, waitForScene, waitForStoredWork, openWalkthrough } from './helpers';
+import {
+  clickScene,
+  nextFrames,
+  openFigureRoute,
+  openObjectCatalog,
+  openTaskFields,
+  pointCentres,
+  waitForScene,
+  waitForStoredWork,
+  openWalkthrough,
+} from './helpers';
 
 /**
  * The plane field of “Plane section” holding a plane given by parallelism (D-097).
@@ -37,10 +47,12 @@ function lesson(withSection: boolean, filled: boolean) {
 }
 
 async function openLesson(page: Page, document: object): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await libraryButton(page).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл' }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'lesson.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(document)),
@@ -70,7 +82,11 @@ test('a click on the section fill puts its plane into the waiting field as one c
   const names = Object.keys(weights);
   const spots = await pointCentres(page, names);
   const centre = [0, 1].map((axis) => spots.reduce((sum, spot, index) => sum + spot[axis] * weights[names[index]], 0));
-  await page.locator('.slot').filter({ hasText: FIELD }).getByRole('button', { name: /Выбрать на чертеже/ }).click();
+  await page
+    .locator('.slot')
+    .filter({ hasText: FIELD })
+    .getByRole('button', { name: /Выбрать на чертеже/ })
+    .click();
   const box = (await page.locator('.viewport canvas').boundingBox())!;
   await page.mouse.click(box.x + box.width * centre[0], box.y + box.height * centre[1]);
   await nextFrames(page);
@@ -81,7 +97,9 @@ test('a click on the section fill puts its plane into the waiting field as one c
   await expect(page.locator('.slot').filter({ hasText: FIELD }).locator('.slot__count')).toHaveCount(0);
 
   // «×» on the chip takes the whole plane out.
-  await chips(page).getByRole('button', { name: /Убрать плоскость/ }).click();
+  await chips(page)
+    .getByRole('button', { name: /Убрать плоскость/ })
+    .click();
   await expect(chips(page)).toHaveCount(0);
 });
 
@@ -118,7 +136,11 @@ test('a press on the section in the projection fills the waiting field as well',
   await openLesson(page, lesson(true, false));
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(page.getByTestId('projection')).toBeVisible();
-  await page.locator('.slot').filter({ hasText: FIELD }).getByRole('button', { name: /Выбрать на чертеже/ }).click();
+  await page
+    .locator('.slot')
+    .filter({ hasText: FIELD })
+    .getByRole('button', { name: /Выбрать на чертеже/ })
+    .click();
   // A press on the middle of the cut's first side; its transparent hit line sits under the
   // drawn stroke, so the press is dispatched at the point rather than at the element.
   await page.getByTestId('projection-section').locator('line').first().click({ force: true });
@@ -133,8 +155,10 @@ test('a press on the section in the projection fills the waiting field as well',
  * the cube: a rectangle a × a√2, so the answer is known without the program.
  */
 
-const middleOf = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
-  [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+const middleOf = (one: readonly [number, number], two: readonly [number, number]): [number, number] => [
+  (one[0] + two[0]) / 2,
+  (one[1] + two[1]) / 2,
+];
 
 const objectInspector = (page: Page) => page.locator('.column--left .object-inspector');
 const sectionNames = (page: Page) => page.getByTestId('section-def');
@@ -150,8 +174,7 @@ test('a section through two points parallel to an edge is built on the drawing a
   await expect(page.locator('.capture-bar')).toHaveCount(0);
 
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'section');
-  await expect(objectInspector(page).locator('.definition-card'))
-    .toContainText('Секущая плоскость: через A и C₁ ∥ BB₁');
+  await expect(objectInspector(page).locator('.definition-card')).toContainText('Секущая плоскость: через A и C₁ ∥ BB₁');
   await openObjectCatalog(page);
   await expect(sectionNames(page)).toHaveText(['сечение через A и C₁ ∥ BB₁']);
 

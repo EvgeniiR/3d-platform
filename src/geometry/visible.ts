@@ -50,7 +50,7 @@ export function edgeKey(a: string, b: string): string {
 }
 
 /** The normal of a face from its first three non-degenerate vertices. */
-export function faceNormal(corners: readonly Vec[]): Vec | null {
+function faceNormal(corners: readonly Vec[]): Vec | null {
   if (corners.length < 3) return null;
   const base = sub(corners[1], corners[0]);
   for (let i = 2; i < corners.length; i += 1) {
@@ -81,11 +81,7 @@ function lookAt(eye: Eye, at: Vec): Vec {
  * its plane) does not count as facing: it has no area of its own in the drawing, and its
  * edges will go to the neighbouring faces anyway.
  */
-export function frontFaces(
-  faces: readonly VisibleFace[],
-  centre: Vec,
-  eye: Eye,
-): boolean[] {
+export function frontFaces(faces: readonly VisibleFace[], centre: Vec, eye: Eye): boolean[] {
   return faces.map((face) => {
     const normal = outwardNormal(face.corners, centre);
     if (!normal) return false;
@@ -94,10 +90,7 @@ export function frontFaces(
 }
 
 /** Edges with at least one face facing the viewer — they are the visible ones. */
-export function visibleEdgeKeys(
-  faces: readonly VisibleFace[],
-  front: readonly boolean[],
-): Set<string> {
+export function visibleEdgeKeys(faces: readonly VisibleFace[], front: readonly boolean[]): Set<string> {
   const keys = new Set<string>();
   for (const [index, face] of faces.entries()) {
     if (!front[index]) continue;
@@ -124,12 +117,7 @@ export function occluded(scene: Occluders, eye: Eye, at: Vec): boolean {
   return occludedByFaces(scene.faces, scene.centre, eye, at);
 }
 
-function occludedByFaces(
-  faces: readonly VisibleFace[],
-  centre: Vec,
-  eye: Eye,
-  at: Vec,
-): boolean {
+function occludedByFaces(faces: readonly VisibleFace[], centre: Vec, eye: Eye, at: Vec): boolean {
   const planes: { normal: Vec; corner: Vec }[] = [];
   for (const face of faces) {
     const normal = outwardNormal(face.corners, centre);
@@ -185,11 +173,7 @@ function occludedByFaces(
 
 /** A point of the segment with parameter t from 0 to 1. */
 function along(from: Vec, direction: Vec, t: number): Vec {
-  return [
-    from[0] + direction[0] * t,
-    from[1] + direction[1] * t,
-    from[2] + direction[2] * t,
-  ];
+  return [from[0] + direction[0] * t, from[1] + direction[1] * t, from[2] + direction[2] * t];
 }
 
 /**
@@ -199,12 +183,7 @@ function along(from: Vec, direction: Vec, t: number): Vec {
  * drawn from the viewer through the silhouette edges. The planes of all edges can be taken:
  * the extra cuts are glued back afterwards, and the silhouette need not be reconstructed separately.
  */
-export function splitByVisibility(
-  scene: Occluders,
-  eye: Eye,
-  from: Vec,
-  to: Vec,
-): VisibilitySpan[] {
+export function splitByVisibility(scene: Occluders, eye: Eye, from: Vec, to: Vec): VisibilitySpan[] {
   const { faces, centre } = scene;
   const direction = sub(to, from);
   if (length(direction) < EPS) return [];

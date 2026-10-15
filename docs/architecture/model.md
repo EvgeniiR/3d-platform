@@ -1,0 +1,349 @@
+# Exact model: geometry, dimensions and lines
+
+The exact mathematical model and what it holds: supported figures, templates, round bodies, polyhedra on chosen points, dimensions, number and name formatting, lines and vectors, and plane sections. Code: `src/math/`, `src/model/`, `src/geometry/`. The module map, data flow and shared invariants are in [the architecture](../architecture.md).
+
+## Supported geometry
+
+The computational core works with closed convex polyhedra.
+
+- Faces are always the convex hull of the vertices (`src/model/figure.ts`, hull in
+  `src/geometry/hull.ts`), for a template and for hand-entered vertices alike. The face list is
+  not stored in the scene (D-030); faces in an old document are only checked against the hull
+  on import and mismatches go into the remarks.
+- A vertex inside the body, inside a face or coincident with another does not invalidate the
+  figure: the surface is built from the rest and the vertex gets a warning. Only a missing
+  surface is an error: an unreadable coordinate, fewer than four vertices, all vertices on one
+  plane or one line.
+- The analysis result decides the capabilities: sections, the net, the projection and hidden
+  lines do not run on a surface whose correctness cannot be guaranteed.
+- The hull's protective limit is 40 vertices. Non-convex topology, concave faces, several
+  section contours and holes are not modeled.
+
+Templates (`src/model/templates.ts` is the registry; `templatesRegular`, `templatesGeneral`,
+`templatesTrapezoid` and `templatesRound` own the geometry of their families,
+`templateParams.ts` the conditional fields) are defined by mathematical givens, not by a second
+coordinate editor. A mode is a stable choice code and every numeric key keeps one mathematical
+meaning; only the active givens enter the scene, a missing mode code in an old document selects
+the original definition, and imported inactive fields are discarded with a remark. Canonical
+lengths for reasoning are derived on demand, never saved as extra givens; coordinate and school
+explanations show the derivation before using a length obtained from alternative data. Vertex
+order is the base ring followed by the upper ring or apex, shared with the solvers that index it.
+
+Constructions that invert a given (an angle, a diagonal, a projection point) are exact only
+where the result stays in the radical field. Supported base and inclination angles are closed
+lists with exact trigonometric values (D-003). An impossible or degenerate length and a root
+outside the field are different refusals (D-069); no numeric construction stands in for either.
+Choices are not extra symbolic parameters (D-004): problem variants vary only the active stated
+lengths.
+
+Round bodies are separate bodies (D-001, `src/model/bodies.ts`). The exact section workflow
+covers planes perpendicular to a cylinder or cone axis, axial planes, and every plane of a
+sphere; an oblique conic is refused, not drawn with a substitute curve (D-069). A section task
+has one target body and one answer; where the same plane meets another body the drawing shows
+that intersection as context.
+
+Polyhedron-plane intersection has an explicit exact dimension: point contact, segment contact or
+a polygon. Contacts have zero area and use point/segment cues; only polygons are triangulated;
+no intersection is a separate refusal. School section proofs require a nondegenerate polygon and
+say so for contacts. Context intersections use the same classification.
+
+A **polyhedron on chosen points** (`Scene.polyhedra`, `src/model/polyhedra.ts`) is a second
+polyhedral body beside the figure. It is stored as the ordered point ids that span it, its id is
+derived from the sorted set (D-039), and its faces are recomputed by the same exact hull on every
+pass (D-030). An object that spans no body stays in the document with the reason, like a section
+that misses the figure (D-092, D-069). It is drawn and measured and is not a figure: no sections,
+net, face picking or points on its surface (D-001), and the figure's own capabilities never read
+it. Its sides join the render model as derived segments so every drawing and the hit test take
+them with the other lines. Its kind, volume and surface area are answered from its own inspector
+(see «Solvers and visualization» in [solver.md](solver.md)).
+
+The model is `src/model/`, exact operations are in `src/geometry/`, and the scene representation
+is built by `src/app/workspaceView/renderFigure.ts`.
+
+## The exact model and numeric visualization
+
+`src/math/` uses rationals on `BigInt` and finite sums of radicals Σ cᵢ√rᵢ. Coordinates,
+vectors, products and semantic predicates stay exact wherever possible.
+
+- The sign of a radical sum is certified (fixed-point root bounds); an unresolved sign is
+  refused, never guessed.
+- The set is a field: division is written out for up to four independent radicals. Radicals are
+  not independent by default (√6 = √2·√3), so radicands are compared multiplicatively first.
+  Beyond four generators the division says it did not compute instead of suggesting the number
+  is outside the set.
+- Number formatting (`src/math/format.ts`) preserves arithmetic precedence and groups the
+  completed coefficient before the common scale is appended; it never introduces symbolic algebra.
+
+Not all on-screen geometry belongs to this class:
+
+- the camera and Three.js work with `number`;
+- the net's layout and the projection's basis use normalized vectors and `number`;
+- visibility uses small tolerances for stability near tangent positions;
+- a click on a flat drawing is translated back into space and stored as a relative definition;
+- a length not expressible in the supported radicals gets `≈` in its label.
+
+"Exact" in code and documentation refers to the exact model or an exact predicate, never to a
+pixel position.
+
+## Dimensions and the magnitude of length
+
+Geometry is always computed in dimensionless coefficients, and a magnitude is restored where the
+result is presented. `MeasureScale` has three kinds that differ in a label and a normalizing step:
+
+- `plain` — numbers as they are, no label;
+- `symbol` — coefficients of an unknown `a > 0`; the solution begins with the step `X=x/a`, so the
+  pupil sees where the dimensionless numbers came from;
+- `unit` — an ordinary unit of length (mm, cm, dm, m); coordinates are already real numbers, so
+  there is no normalizing step, only a label.
+
+Length is first power, area second, volume third; angles and ratios are dimensionless. A plane
+equation is not a length: `symbol` rewrites it in normalized coordinates, `unit` labels nothing.
+Coordinate-equation emitters choose variable symbols structurally: X/Y/Z in
+symbolic scale, x/y/z otherwise; finished TeX and point names are never rewritten with a
+token-matching regex. The unit is stored as a code and labelled at output time; `a` is a
+mathematical variable (italic), the unit upright. A full algebra with independent `a`, `b`, `h`
+is deliberately absent. Code: `src/math/dimension.ts`, `src/solve/dimensions.ts`.
+
+A given is stated in the same magnitude as the answer it leads to ("edge length = 4 cm" beside
+"V = 48 cm³"). `ParamDef.kind` decides what gets a label: `'expr'` is a length, `'choice'` is not
+a magnitude (side count, origin) and stays bare under every scale. Every place that labels a
+template parameter branches on that kind, never on a list of parameter keys, so a new length
+parameter needs no change elsewhere. A round body states its sizes inside its own description;
+only a number is labelled, a name or a frame-reading coordinate triple stays bare. The task-book
+previews entries in plain numbers; the magnitude belongs to the document they are opened into.
+
+## Lines and vectors
+
+**Edges are not constructions.** The hull's faces are the sole source of topological edges (D-030).
+`Scene.segments` stores only the teacher's own constructions, while an edge's presentation
+(colour, thickness, extension, arrow end) lives in `edgeStyles`, keyed canonically by the two
+endpoints. Deleting a construction therefore never changes the wireframe, and the scene, the net and
+the projection get the same edges. The scene refuses a second segment over an edge (one line must not
+have two colours and two answers to "is it visible"), and an edge can be neither hidden nor deleted
+(D-055). An arrow at end `b` makes a directed vector; a vector and an extended line are mutually
+exclusive, enforced by the store and the parser. One naming rule (`src/app/segmentNames.ts`) covers
+edge, extended line and vector everywhere, so no panel calls a line by a second noun.
+
+**Continuation.** "Extend the line" is one `ObjectAction` for an edge and a segment (D-072); the
+arrow direction stays an inspector choice. The 3D scene and the orthographic drawing both draw the
+dashed continuation by one rule — far enough to leave the figure, at least half the line's own
+length, never endless, and far enough to reach whatever stands on the line
+(`src/geometry/continuation.ts`; a trace past the line's end must not look off the line). The
+span is a share of the line's own length, so space and the flat drawing agree (a parallel projection is
+affine). Dashes, click picker and both halos take that one span (`Viewport.lineSpan`; on the flat drawing
+one `ProjectedContinuation` record). A point beyond a vertex is an ordinary `on-line` point with a share
+outside [0, 1]. The net draws no continuations: a line leaves the developed surface after the first fold.
+An arrow on an edge does not shorten it (an edge ends at a vertex where others meet); a drawn vector
+does.
+
+**Flat drawings.** A line's thickness on the net or the projection is a CSS class, never an SVG
+attribute, because widths live in CSS and a presentation attribute loses to any CSS rule; width tests
+must assert the browser-computed width. Where two lines land on one place the place keeps the visibility
+of the best line, and the surviving line is the teacher's drawn one (its colour and arrow are a
+statement nothing else makes).
+
+**Crossings a click snaps to** (`src/model/crossings.ts`) are collected over both drawn lines and hull
+edges, and every line against every face plane, over the span a drag allows, keyed by the canonical edge
+key, not a segment id. Hidden lines are left out, so a click cannot be pulled to a crossing with an
+invisible one; a line the statement names keeps its crossings. A numeric shortlist stands in front of the
+exact solves (thousands of pairs on a 40-vertex figure) with tolerances far wider than rounding, and the
+exact computation has the last word; `crossings.test.ts` compares the result with an exhaustive pass over
+figures and their webs of ratio points, because the shortlist may never lose a real intersection. A
+candidate captures a click within a fifth of the line's length, and the template-library sweep checks
+that the nearest candidate beyond an edge stands over half an edge away, so a click on an edge is never
+pulled to a crossing past its vertex.
+
+**Parallels and projections** share a pure core, `src/model/parallelPlans.ts` and `parallelLine.ts`
+(the geometry's refusals are the core's own sentences, so the press and the construction task
+cannot disagree; wording and selection are added by `src/app/parallelConstructions.ts`). A line through
+a point parallel to another is drawn as the chord it cuts from the body; its ends are existing vertices
+or `cross-lines` / `cross-plane` points with an `along` direction. The result is an ordinary drawn
+segment with no dashed style of its own (a dash means "hidden from here", D-070). Projection along a
+direction is the same intersection turned round (`cross-plane` with `along`); a moved polyhedron section
+is read from the section so images follow it, a moved round-solid section is refused. A segment between
+two lines parallel to a third is two such intersections. All store only points and segments.
+
+**Face colour** (`Scene.faceStyles`) is presentation of a hull face keyed by the sorted vertex ids
+(face identity is cyclic and orientation-free); nothing cascades and a key the hull lost colours
+nothing. "Normal" is the absence of a record. It reaches the scene, the projection and the net, and
+"Fill surfaces" removes it everywhere except the net (D-005), deliberately unlike a section's fill, which
+is the teacher's own mark and keeps its group in the scene. Display traversal of a face is canonical; older `on-face` definitions convert to the canonical basis on read.
+
+**Face circles** (`Scene.circles`) hold a meaning (which circle, which face); `src/model/faceCircles.ts`
+resolves center, plane and the radius squared, because r² stays exact where r is not and the root and `≈`
+appear only at presentation. A circle is a circle on the net (rigid motion) and an ellipse in the
+orthographic drawing. Points on it use `PointDef.on-circle` (rational stereographic half-chart),
+`cross-circle` records an ordered intersection branch and never jumps to a tangent when the second
+vanishes. Placement is shared by previews, clicks and context placement (`app/circlePlacement.ts`); an
+edge-on view refuses an ambiguous placement. Semantic circle actions (`app/circleConstructions.ts`) are
+planned atomically as one undo step, reuse equal definitions, and a semantically different point at the
+same place blocks the named construction with an explanation (reusing a coincident midpoint could lose
+tangency after a resize, a twin would hide the conflict). An incircle and circumcircle with one centre
+share a `face-common-circle-center` assertion that the resolver rechecks on every resolve. Circle
+identities share the dependency graph: removing a circle removes dependants with a named confirmation,
+independently defined centres and feet survive.
+
+**Round solids** (`Scene.bodies`) are a second kind of body (D-001): the scene holds reference points and
+a radius definition (expression, distance between two points, or a face circle's radius);
+`src/model/bodies.ts` resolves axis, centre and radius squared and refuses in words. Surface points and
+bodies are one dependency graph with stable `body-N` ids; rebuild and deletion propagate through both, so
+no surface point survives the body it names, and
+the same chart maps every such point to the cylinder or cone net. The sphere's silhouette is a conceptual
+outline that polyhedron faces do not dash; the equator (D-083) is omitted when the view runs nearly along
+its axis. The axial section of a cylinder or cone is one exact undoable plan (`on-body` points at u = ±1
+plus the apex); there is none for a sphere (no distinguished plane, D-083). A round template has no
+vertices, so "add vertex" is replaced by "Start a separate polyhedron".
+
+`polyhedron-center` is a semantic `PointDef` that re-recognizes central symmetry or a regular tetrahedron
+on every resolve and fails explicitly otherwise, never returning the centroid under a stronger name. An
+auxiliary point made during a segment's construction stores its origin and is removed with the lines only
+if orphaned; bulk cleanup is one history action. A segment selected in the inspector is transient UI state.
+
+## Plane sections
+
+A section (`Scene.sections`) is a construction of the same rank as a face circle. The scene holds the
+**cutting plane** (the construction the teacher gave it by, plus a `shift` if the plane was moved) and
+**what is cut** (`target`: a round solid; absent means the polyhedron). The shape is never stored
+(D-092); `src/model/sections.ts` produces the geometry.
+
+**A plane is a `PlaneRef`** (D-097, `src/model/planeRef.ts`): flat point ids plus a form code. No form
+means through three points, in the order the teacher named them; `parallel-line`, `parallel-lines` and
+`parallel-plane` name a plane by what it is parallel to. A point definition writes its plane the same
+way (`cross-plane`, `foot-plane`, `reflect-plane`). Flat ids keep every generic dependency mechanism
+(deletion cascade, renaming, parser reference checks, forced visibility of task-field points) correct
+unchanged; only the readers that interpret a plane go through `planeRef.ts`, which also refuses in words
+a construction that fixes no plane (D-069).
+
+**The geometry is a tagged union**: a polygon, or a circle with `radiusSq` (a cut of a round solid
+perpendicular to the axis, or any plane of a sphere; an axial plane gives a rectangle or triangle).
+Calling a circle a polyline would be the approximation the platform refuses (D-069), so every reader
+answers both branches. An oblique cut of a cylinder or cone is refused. A contact (a touched vertex or
+edge, a sphere's tangent point, a cone's apex) has zero area and is a section's `contact` outcome, not
+an error: it is drawn as a marked point or segment, offers no vertices-and-sides, and a form that would
+build a new section on it refuses in the same words. A scene made only of round solids says there is no
+polyhedron to cut.
+
+**Identity** comes from the whole definition (D-039): target, form and the plane's key, which forgets the
+orders a construction does not mean (three points sorted, two parallel lines in either order, refs of a
+parallel plane sorted) but keeps the roles. The same plane asked for twice is one section; the same plane
+through a prism and an inscribed cylinder is two. The stored order of three points exists only to name
+the object ("section MNK"); a moved plane is "section ∥ MNK" because "MNK" would assert
+a plane through those points (D-013); a plane by parallelism is named by its construction, and the name
+carries the solid when there is one.
+
+**One walk per body kind**: `src/geometry/section.ts` for the polyhedron and `src/model/solidSection.ts`
+for a round solid, the same functions a solution step calls, so the object list and a presented proof
+cannot disagree. Each corner records where it came from (a figure vertex, an edge it lies inside, or a
+surface definition on a round solid). A round-solid corner's name is proposed (15° ladder first, D-013,
+then chart coordinates) and then verified by resolving it, because the chart projection drops the offset
+along the axis and a point on the top rim would otherwise get the coordinates of the point below it; a
+corner no definition names is `null` and the press refuses. Area comes from the shared measures
+(`src/model/measures.ts`; a circle adds circumference and radius).
+
+**Drawing.** A polygon outline goes through the ordinary visibility pipeline. A circle lies on the round
+solid's surface where "inside the body" is false, so it asks the surface-own question first (as a base
+outline does) and carries its own copy of the solid, so it still halves correctly when the body is hidden
+(hiding never spreads, D-055). The fill is translucent in its own group and **"Fill surfaces" does not
+remove it** (a section is the teacher's mark, not a claim about opacity; contrast face colour). The
+projection splits sides/arcs by the shared rule; the net lays a polyhedron section's chords on each face
+with the ordinary coplanar-segment mapping (no closed contour, the faces moved apart), and unrolls a
+circular cut as a line across a cylinder's rectangle or an arc on a cone's sector; a sphere has none.
+
+**Picking.** Outline is a thin target; the fill is an area target, and among area targets **the cut comes
+before the figure's own surfaces** (a section lies inside the body so depth order would give every press
+to the face in front of it). The flat drawings follow: the fill takes no pointer events and the region is
+decided geometrically, placed after thin targets and before the face. `e2e/section-picking.spec.ts` sweeps
+a grid inside the polygon and along its sides.
+
+**Hiding and removal.** `hidden` as for every construction (D-055), but the task override does not reach
+a section: its polygon is normally the answer (D-059) and a revealed step draws the cut from its own cue.
+A section depends on every point of its plane's construction and on its target solid; removal goes through
+the ordinary cascade and named confirmation (D-047), deleting the section takes only the object, and the
+status line says its vertices stayed. Confirmations come from one record, `Removal`
+(`src/app/removal.ts`, `src/model/removal.ts`): the difference between the scene before and after, so a
+new kind of dependant is covered the moment the reducer removes it. `removal.test.ts` sweeps the library
+and every deletable object for agreement of dialog, reducer and notice.
+
+### The letters a section is given
+
+"Construct vertices and sides" (`src/app/sectionConstructions.ts`, asked by panel and reducer alike, D-072)
+turns the cut into named points and ordinary segments. A corner's definition is read off its record: inside an
+edge it is `cross-plane` written with the section's own `refs` and `form` (D-097), on a round rim the surface
+definition, on a figure vertex that vertex itself (D-039). The section's own corners are recognized by plane identity, so a rebuild after a move or a figure change finds them however the construction was spelt.
+Equal points are reused, new ones get suggested names so a solution can call corners what the drawing calls
+them, and the press is one undo step. A side along a figure edge is not doubled (the hull owns it). Once sides
+exist the section stops drawing its own line over them, decided where the drawing is assembled so all three
+drawings agree. Sides follow the section's colour and thickness (a hand-recoloured side is overwritten
+deliberately: it is part of the cut) and lead back to their section. "Remove vertices and sides" counts only the
+section's own construction (a corner on a figure vertex belongs to nobody); corners carry `origin: 'segment'`,
+so removal takes them away once nothing else, such as the statement or a task field, holds them. After a figure change or a move, "Rebuild vertices and sides" replaces this section's stale
+`cross-plane` leftovers. A point beyond the ends of a line the drawing does not continue gets a remark and a
+warning (`src/app/lineReach.ts`), never a prohibition.
+
+### A round solid's own two cuts
+
+A cylinder and a cone offer "Construct axial section" (plane through the axis and the rim point at 0°,
+reusing the "point on the base circle" point) and "Construct transverse section" (three exact lateral
+points half-way up) in the solid's inspector; both are ordinary section objects, removed by ordinary
+deletion. There is no command that stores a snapshot of an answer (D-092). A sphere has neither (D-083).
+A circular cut has no corners, so it offers "Construct center" (`foot-plane` for a sphere, `cross-plane`
+of the axis against the plane for a transverse cut).
+
+### How a section is built
+
+A section is built by naming its plane, and every route refuses in the same sentence because all share one planner and the exact outcome the resolved object uses: three points on the drawing (an action of every point, D-093), the
+"Section" form of "+ Add an object" (the only route that picks the solid to cut: nothing guesses a target from
+where the points landed), a line and a point or two non-skew lines (one planner fixes which three points are stored), and the parallelism actions. A section operand is rewritten into the plane
+parallel to it instead of nesting one plane in another, so deleting a section never breaks another; a moved
+section is refused as an operand.
+
+Task and object reach each other both ways: a section task's plane field offers "Construct a section in the
+drawing", and the section's inspector offers "Find the area of this section". The press obeys the task's target
+(a cylinder task puts the cut of that solid on the drawing, never a polyhedron polygon under its name). Only the
+section task's plane field accepts a parallelism construction (`SlotSpec.planeDefinitions`).
+One function is the only place that asks "which section does this field speak about": the
+object is recognized by plane identity and target, never recorded twice (D-061, D-039), and a moved plane is
+another plane.
+
+### Moving the plane parallel to itself
+
+"Translation" in the section inspector moves the plane across the whole body (which polygons can be a cube
+section). The id stays (D-039); `SceneSection.shift` is a property of the object.
+
+- **The shift is a rational share of the body's extent, not a distance**: the plane stands at
+  n·x = n·P₁ + s·(hi − lo), where lo and hi are the extremes of n·x over the body. No normalization and no
+  root, so the moved plane stays in the exact field (D-003), and a later change of dimensions moves it
+  proportionally. For a polyhedron the extremes are at vertices; a round solid is moved only where every
+  parallel plane is still a drawn cut (any plane of a sphere when the root is exact, a plane across the
+  axis of a cylinder or cone), otherwise the move is refused in one sentence and the inspector shows it
+  instead of a slider (D-069).
+- It is applied before either section walk, so polygon, net chords, projection, area and the
+  contacts at the ends of the range all follow. Picking is untouched (D-073).
+- **The slider writes only exact stops** (`src/app/sectionShift.ts`): multiples of 1/48 in range, 0, and
+  rational range ends. "Reset" writes no field at all (one plane, one spelling). The reducer accepts any
+  rational share, refuses a non-zero one where the move is refused, and always accepts 0.
+- **One gesture is one undo step** (a `gesture` key coalesces the whole drag or arrow-key run); moving the
+  plane does not invalidate a prepared solution (sections are not part of the question).
+- A moved section keeps no task link (the field's plane is no longer its plane), "Find the area" is
+  disabled with its reason, its letters are built on the moved cut with the same `shift`, and "Construct
+  center" of a moved circular cut waits. A malformed share in a document is an error (D-075), since a
+  section silently drawn on another plane would change the mathematics.
+
+## The name of a point
+
+A point carries one name written in three notations, kept together in `src/math/format.ts` so they cannot
+drift. The stored name is ASCII (`A1`, `P10`): an identifier everywhere it behaves like one (document, ids,
+share link, the name field and its label, every parse, comparison, ordering and search; face traversal is
+chosen over stored names because a collator sorts `₁` by rules of its own). Everything a person reads shows a
+subscript (`A1` → `A₁`), funnelled through one display function for model phrases and a single
+translation of `RenderFigure` names (`workspaceView/renderFigure.ts`) for all drawings. Inside a KaTeX formula a Unicode subscript is a
+letter of its own, so formulas use their own form (`A_{1}`); where one name is read in both places (a section's
+vertices) both forms come from one name from one rule. Search reads a name back to its plain form.
+
+## The sign of an exact number
+
+A negative value is written with the minus in front of the fraction bar («−⅓»), because
+`\dfrac{-1}{3}` reads as an unfinished division; the sign leaves the numerator only when every summand
+carries it. A minus in front binds looser than a product or a power, so the value is bracketed as a factor,
+subtrahend or power base (grouping follows the sign of the exact value, not the shape of the string). `src/math/precedence.test.ts` sweeps numerators, denominators and radicands and evaluates every
+printed record back through KaTeX.

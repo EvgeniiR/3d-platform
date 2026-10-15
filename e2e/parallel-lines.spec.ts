@@ -1,7 +1,19 @@
-import { inspectorAction } from './helpers';
+import { inspectorAction, libraryButton } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { SPOT, canvas, chooseCameraView, clickScene, pointLabelAnchors, steadyReading, nextFrames, openObjectCatalog, pointCentres, pointDefs, waitForScene } from './helpers';
+import {
+  SPOT,
+  canvas,
+  chooseCameraView,
+  clickScene,
+  pointLabelAnchors,
+  steadyReading,
+  nextFrames,
+  openObjectCatalog,
+  pointCentres,
+  pointDefs,
+  waitForScene,
+} from './helpers';
 
 /**
  * A line through a point parallel to another line, and the projection of a point along a
@@ -35,10 +47,12 @@ function lesson(
 }
 
 async function openLesson(page: Page, document: object, vertex: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await libraryButton(page).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл' }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'lesson.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(document)),
@@ -50,8 +64,10 @@ async function openLesson(page: Page, document: object, vertex: string): Promise
   await nextFrames(page);
 }
 
-const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
-  [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] => [
+  (one[0] + two[0]) / 2,
+  (one[1] + two[1]) / 2,
+];
 
 const objectInspector = (page: Page): Locator => page.locator('.column--left .object-inspector');
 const captureBar = (page: Page): Locator => page.locator('.capture-bar');
@@ -59,12 +75,14 @@ const captureBar = (page: Page): Locator => page.locator('.capture-bar');
 /** A point of the scene chosen from the catalogue: derived points are not under a cursor. */
 async function chooseFromCatalog(page: Page, name: string): Promise<void> {
   await openObjectCatalog(page);
-  await page.getByTestId('point-row').filter({ has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).click();
+  await page
+    .getByTestId('point-row')
+    .filter({ has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) })
+    .click();
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'point');
 }
 
-const drawnSegments = (page: Page): Locator =>
-  page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row');
+const drawnSegments = (page: Page): Locator => page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row');
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -72,9 +90,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('from K on SB, a line parallel to SC is drawn to the edge BC, in one undoable step', async ({ page }) => {
-  await openLesson(page, lesson('pyramid', { n: '4', a: '6', h: '6' }, [
-    { name: 'K', def: { kind: 'midpoint', a: 'S', b: 'B' } },
-  ]), 'S');
+  await openLesson(page, lesson('pyramid', { n: '4', a: '6', h: '6' }, [{ name: 'K', def: { kind: 'midpoint', a: 'S', b: 'B' } }]), 'S');
   const [s, c] = await pointCentres(page, ['S', 'C']);
   await chooseFromCatalog(page, 'K');
 
@@ -99,9 +115,11 @@ test('from K on SB, a line parallel to SC is drawn to the edge BC, in one undoab
 });
 
 test('from K on SB, a line parallel to SD is a chord through the interior ending inside the base', async ({ page }) => {
-  await openLesson(page, lesson('pyramid', { n: '4', a: '6', h: '6' }, [
-    { name: 'K', def: { kind: 'on-line', a: 'S', b: 'B', t: '1/3' } },
-  ]), 'S');
+  await openLesson(
+    page,
+    lesson('pyramid', { n: '4', a: '6', h: '6' }, [{ name: 'K', def: { kind: 'on-line', a: 'S', b: 'B', t: '1/3' } }]),
+    'S',
+  );
   const [s, d] = await pointCentres(page, ['S', 'D']);
   await chooseFromCatalog(page, 'K');
   await (await inspectorAction(page, 'Провести через эту точку прямую, параллельную…')).click();
@@ -116,9 +134,7 @@ test('from K on SB, a line parallel to SD is a chord through the interior ending
 });
 
 test('a line through K parallel to SB itself is refused and nothing is built', async ({ page }) => {
-  await openLesson(page, lesson('pyramid', { n: '4', a: '6', h: '6' }, [
-    { name: 'K', def: { kind: 'midpoint', a: 'S', b: 'B' } },
-  ]), 'S');
+  await openLesson(page, lesson('pyramid', { n: '4', a: '6', h: '6' }, [{ name: 'K', def: { kind: 'midpoint', a: 'S', b: 'B' } }]), 'S');
   const [s, b] = await pointCentres(page, ['S', 'B']);
   await chooseFromCatalog(page, 'K');
   await (await inspectorAction(page, 'Провести через эту точку прямую, параллельную…')).click();
@@ -150,9 +166,7 @@ test('the projection of A₁ along AB onto BB₁C₁C is B₁, which stands ther
 });
 
 test('the projection of a point of A₁D₁ along AB onto BB₁C₁C is a new point, one undoable step', async ({ page }) => {
-  await openLesson(page, lesson('cube', { a: '4' }, [
-    { name: 'N', def: { kind: 'midpoint', a: 'A1', b: 'D1' } },
-  ]), 'N');
+  await openLesson(page, lesson('cube', { a: '4' }, [{ name: 'N', def: { kind: 'midpoint', a: 'A1', b: 'D1' } }]), 'N');
   const [a, b] = await pointCentres(page, ['A', 'B']);
   await chooseFromCatalog(page, 'N');
   await (await inspectorAction(page, 'Спроектировать точку на плоскость вдоль прямой…')).click();
@@ -179,11 +193,26 @@ test('a projection along a line parallel to the face is refused in the platform�
 
 test('the segment between two skew medians of a tetrahedron, parallel to a third median: P, Q and PQ', async ({ page }) => {
   // Two medians of the faces ABC and ACD, and a median of the tetrahedron as the direction.
-  await openLesson(page, lesson('tetrahedron', { a: '4' }, [
-    { name: 'L', def: { kind: 'midpoint', a: 'B', b: 'C' } },
-    { name: 'N', def: { kind: 'midpoint', a: 'A', b: 'C' } },
-    { name: 'T', def: { kind: 'midpoint', a: 'B', b: 'D' } },
-  ], { segments: [{ a: 'A', b: 'L' }, { a: 'D', b: 'N' }, { a: 'C', b: 'T' }] }), 'D');
+  await openLesson(
+    page,
+    lesson(
+      'tetrahedron',
+      { a: '4' },
+      [
+        { name: 'L', def: { kind: 'midpoint', a: 'B', b: 'C' } },
+        { name: 'N', def: { kind: 'midpoint', a: 'A', b: 'C' } },
+        { name: 'T', def: { kind: 'midpoint', a: 'B', b: 'D' } },
+      ],
+      {
+        segments: [
+          { a: 'A', b: 'L' },
+          { a: 'D', b: 'N' },
+          { a: 'C', b: 'T' },
+        ],
+      },
+    ),
+    'D',
+  );
   // The medians are lines of the drawing: L, N and T are the midpoints of BC, AC and BD.
   // In the opening view the median CT runs almost along the edge AC, and a line is found by its distance on the
   // screen, so an aim a few pixels off would name the edge. From above the two lines are apart. The aims come from
@@ -201,8 +230,10 @@ test('the segment between two skew medians of a tetrahedron, parallel to a third
     return [anchor.x / box.width, anchor.y / box.height];
   };
   const [c, d, n, t] = [at('C'), at('D'), at('N'), at('T')];
-  const along = (from: readonly [number, number], to: readonly [number, number], share: number): [number, number] =>
-    [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
+  const along = (from: readonly [number, number], to: readonly [number, number], share: number): [number, number] => [
+    from[0] + (to[0] - from[0]) * share,
+    from[1] + (to[1] - from[1]) * share,
+  ];
   await openObjectCatalog(page);
   await expect(drawnSegments(page)).toHaveCount(3);
   await drawnSegments(page).filter({ hasText: /^AL/ }).click();
@@ -229,9 +260,11 @@ test('the segment between two skew medians of a tetrahedron, parallel to a third
 });
 
 test('a segment is projected along AB onto BB₁C₁C by its ends, in one undoable step', async ({ page }) => {
-  await openLesson(page, lesson('cube', { a: '4' }, [
-    { name: 'N', def: { kind: 'midpoint', a: 'A1', b: 'D1' } },
-  ], { segments: [{ a: 'N', b: 'C' }] }), 'N');
+  await openLesson(
+    page,
+    lesson('cube', { a: '4' }, [{ name: 'N', def: { kind: 'midpoint', a: 'A1', b: 'D1' } }], { segments: [{ a: 'N', b: 'C' }] }),
+    'N',
+  );
   const [a, b] = await pointCentres(page, ['A', 'B']);
   await openObjectCatalog(page);
   await drawnSegments(page).filter({ hasText: /^CN/ }).click();
@@ -252,13 +285,22 @@ test('a segment is projected along AB onto BB₁C₁C by its ends, in one undoab
 });
 
 test('a section is projected along a diagonal onto the top face by its corners, in one undoable step', async ({ page }) => {
-  await openLesson(page, lesson('cube', { a: '4' }, [
-    { name: 'K', def: { kind: 'midpoint', a: 'A', b: 'B' } },
-    { name: 'L', def: { kind: 'midpoint', a: 'B', b: 'C' } },
-  ], {
-    segments: [{ a: 'A1', b: 'B' }],
-    sections: [{ plane: ['K', 'L', 'B', 'B1'], form: 'parallel-line' }],
-  }), 'K');
+  await openLesson(
+    page,
+    lesson(
+      'cube',
+      { a: '4' },
+      [
+        { name: 'K', def: { kind: 'midpoint', a: 'A', b: 'B' } },
+        { name: 'L', def: { kind: 'midpoint', a: 'B', b: 'C' } },
+      ],
+      {
+        segments: [{ a: 'A1', b: 'B' }],
+        sections: [{ plane: ['K', 'L', 'B', 'B1'], form: 'parallel-line' }],
+      },
+    ),
+    'K',
+  );
   const [a1, b, c1] = await pointCentres(page, ['A1', 'B', 'C1']);
   await openObjectCatalog(page);
   await page.getByTestId('section-row').first().click();

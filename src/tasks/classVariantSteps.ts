@@ -106,23 +106,32 @@ export function compareSolutionSteps(original: readonly StepLines[], candidate: 
         result.skipped += 1;
         return;
       }
-      left.forEach((fact, at) => fact.forEach((piece, position) => {
-        const before = readValue(piece);
-        const after = readValue(right[at][position]);
-        if (!before || !after) {
-          // Letters on both sides are the left of an equation, not a value; only a value read by one side is a gap.
-          if (before || after) result.skipped += 1;
-          return;
-        }
-        result.compared += 1;
-        if (result.heavier) return;
-        const reason = before.rational && !after.rational ? 'rational-became-irrational' : after.height > before.height + 1 ? 'longer-number' : null;
-        if (reason) {
-          result.heavier = true;
-          result.reason = reason;
-          result.first = { fact: right[at].slice(0, position + 1).map((part) => part.trim()).join(' = '), original: piece.trim() };
-        }
-      }));
+      left.forEach((fact, at) =>
+        fact.forEach((piece, position) => {
+          const before = readValue(piece);
+          const after = readValue(right[at][position]);
+          if (!before || !after) {
+            // Letters on both sides are the left of an equation, not a value; only a value read by one side is a gap.
+            if (before || after) result.skipped += 1;
+            return;
+          }
+          result.compared += 1;
+          if (result.heavier) return;
+          const reason =
+            before.rational && !after.rational ? 'rational-became-irrational' : after.height > before.height + 1 ? 'longer-number' : null;
+          if (reason) {
+            result.heavier = true;
+            result.reason = reason;
+            result.first = {
+              fact: right[at]
+                .slice(0, position + 1)
+                .map((part) => part.trim())
+                .join(' = '),
+              original: piece.trim(),
+            };
+          }
+        }),
+      );
     });
   }
   return result;

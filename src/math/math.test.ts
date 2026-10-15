@@ -16,7 +16,29 @@ import {
   radToNumber,
 } from './rad';
 import { ExprError, canonicalExpression, cosDeg, parseExact, sinDeg } from './parse';
-import { angleAnswer, degMin, degMinTex, exactValue, formatNumber, piAnswer, piValue, piValueTex, piValuePlain, displayName, escapeName, plainName, planeEquationTex, radIsReadable, radToLabel, radToPlain, radToTex, rootSumValue, rootValue } from './format';
+import {
+  reduceByRationalFactor,
+  simplifyDirection,
+  angleAnswer,
+  preferredAngle,
+  degMinTex,
+  exactValue,
+  formatNumber,
+  piAnswer,
+  piValue,
+  piValueTex,
+  piValuePlain,
+  displayName,
+  escapeName,
+  plainName,
+  planeEquationTex,
+  radIsReadable,
+  radToLabel,
+  radToPlain,
+  radToTex,
+  rootSumValue,
+  rootValue,
+} from './format';
 import { v3int, vCross, vDot, vLen, vLenSq, vTriple } from './vec3';
 import { printedArithmetic } from './printedArithmetic.testSupport';
 
@@ -68,21 +90,23 @@ describe('exact numbers with roots', () => {
    */
   it('writes a positive sum of radicals starting from a positive summand', () => {
     const roots = [1n, 2n, 3n, 5n, 6n, 170n];
-    for (const first of roots) for (const second of roots) {
-      if (first >= second) continue;
-      for (const a of [-72, -7, -1, 1, 7, 72]) for (const b of [-9, -1, 1, 9]) {
-        const value = radAdd(radMul(int(a), sqrt(Number(first))), radMul(int(b), sqrt(Number(second))));
-        if (radIsZero(value)) continue;
-        const tex = radToTex(value);
-        const plain = radToPlain(value);
-        // Reordering summands may not change the number, only where the eye starts reading.
-        expect(printedArithmetic(tex)).toBeCloseTo(radToNumber(value), 9);
-        if (radSign(value) > 0) {
-          expect(tex.startsWith('-'), `${tex} is positive`).toBe(false);
-          expect(plain.startsWith('−'), `${plain} is positive`).toBe(false);
-        }
+    for (const first of roots)
+      for (const second of roots) {
+        if (first >= second) continue;
+        for (const a of [-72, -7, -1, 1, 7, 72])
+          for (const b of [-9, -1, 1, 9]) {
+            const value = radAdd(radMul(int(a), sqrt(Number(first))), radMul(int(b), sqrt(Number(second))));
+            if (radIsZero(value)) continue;
+            const tex = radToTex(value);
+            const plain = radToPlain(value);
+            // Reordering summands may not change the number, only where the eye starts reading.
+            expect(printedArithmetic(tex)).toBeCloseTo(radToNumber(value), 9);
+            if (radSign(value) > 0) {
+              expect(tex.startsWith('-'), `${tex} is positive`).toBe(false);
+              expect(plain.startsWith('−'), `${plain} is positive`).toBe(false);
+            }
+          }
       }
-    }
     // A number that really is negative keeps the minus it opens with: that one is its sign.
     expect(radToTex(radSub(int(-1), sqrt(2)))).toBe('-1-\\sqrt{2}');
     expect(radToPlain(radSub(int(-1), sqrt(2)))).toBe('−1−√2');
@@ -270,7 +294,41 @@ describe('formatting of the result', () => {
     expect(answer.exactDegrees).toBeNull();
     expect(answer.tex).toContain('\\operatorname{arccos}');
     expect(answer.degrees).toBeCloseTo(61.8746, 3);
-    expect(degMin(61.8746)).toBe('61°52′');
+  });
+
+  it('writes an acute angle with a rational tangent as arctg, whichever function found it', () => {
+    // t = tg φ; sin φ = t/√(1+t²), cos φ = 1/√(1+t²). The form belongs to the value, not to the method.
+    for (const [n, d] of [
+      [1, 8],
+      [1, 3],
+      [1, 2],
+      [2, 3],
+      [3, 2],
+      [2, 1],
+      [3, 1],
+      [4, 1],
+      [7, 1],
+    ] as const) {
+      const t = radDiv(int(n), int(d))!;
+      const root = radSqrt(radAdd(RAD_ONE, radMul(t, t)))!;
+      const sine = radDiv(t, root)!;
+      const cosine = radDiv(RAD_ONE, root)!;
+      const expected = angleAnswer('arctg', t).tex;
+      expect(expected, `${n}/${d}`).toContain('\\operatorname{arctg}');
+      expect(angleAnswer('arcsin', sine).tex, `arcsin ${n}/${d}`).toBe(expected);
+      expect(angleAnswer('arccos', cosine).tex, `arccos ${n}/${d}`).toBe(expected);
+    }
+    // t = 1 is a table angle.
+    expect(angleAnswer('arcsin', radDiv(sqrt(2), int(2))!).tex).toBe('45^\\circ');
+    // An irrational tangent (√2, 2√3, √2/2) keeps the function the kind uses.
+    expect(angleAnswer('arcsin', radDiv(sqrt(3), int(3))!).tex).toContain('\\operatorname{arcsin}');
+    expect(angleAnswer('arccos', radDiv(sqrt(3), int(3))!).tex).toContain('\\operatorname{arccos}');
+    expect(angleAnswer('arccos', radDiv(sqrt(13), int(13))!).tex).toContain('\\operatorname{arccos}');
+    // An obtuse angle keeps arccos; a rational sine or cosine keeps its function.
+    expect(angleAnswer('arccos', radDiv(int(-1), int(3))!).tex).toContain('\\operatorname{arccos}');
+    expect(angleAnswer('arccos', radDiv(int(1), int(3))!).tex).toContain('\\operatorname{arccos}');
+    expect(angleAnswer('arcsin', radDiv(int(3), int(5))!).tex).toContain('\\operatorname{arcsin}');
+    expect(preferredAngle('arctg', int(2))).toEqual({ fn: 'arctg', value: int(2) });
   });
 
   it('a label gives an unreadable exact fraction in favour of the approximation', () => {
@@ -381,5 +439,33 @@ describe('name notation', () => {
     expect(plainName('A₁')).toBe('A1');
     expect(plainName('Грань AA₁B₁B')).toBe('Грань AA1B1B');
     expect(plainName(displayName('P10'))).toBe('P10');
+  });
+});
+
+describe('reducing a direction that has roots', () => {
+  it('divides by the common rational factor, keeps the direction and is idempotent', () => {
+    const root3 = parseExact('√3');
+    expect(reduceByRationalFactor([radFromInt(0), radFromInt(0)])).toBeNull();
+    for (const k of [1, 2, 3, 6, 10])
+      for (const [x, y, z] of [
+        [4, 4, 3],
+        [1, 0, 2],
+        [5, 7, 1],
+      ])
+        for (const sign of [1, -1]) {
+          const v = {
+            x: radMul(root3, radFromInt(sign * k * x)),
+            y: radFromInt(sign * k * y),
+            z: radMul(root3, radFromInt(sign * k * z)),
+          };
+          const { vector, changed } = simplifyDirection(v);
+          // The reduced vector is proportional to the original and its first coordinate is positive...
+          expect(radEq(radMul(vector.y, v.x), radMul(vector.x, v.y))).toBe(true);
+          expect(radEq(radMul(vector.z, v.x), radMul(vector.x, v.z))).toBe(true);
+          expect(radSign(vector.x)).toBeGreaterThan(0);
+          // ...has no rational factor left, and reducing it again changes nothing.
+          expect(simplifyDirection(vector).changed).toBe(false);
+          expect(changed).toBe(k > 1 || sign < 0);
+        }
   });
 });

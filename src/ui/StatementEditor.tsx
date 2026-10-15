@@ -2,152 +2,28 @@ import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Action, AppState } from '../app/store';
-import {
-  createStatementNodeId,
-  type StatementNode,
-  type StatementReference,
-} from '../app/document';
-import { displayName, plainName } from '../math/format';
-import { describePlane, faceName, faceRefsForDisplay, lineEndsForDisplay } from '../model/scene';
-import { choiceLabel, getTemplate, statedParams } from '../model/templates';
-import { presentTemplate } from '../model/templatePresentation';
-import { getTaskSpec, isPlaneSlotValue, slotIds, type PlaneSlotValue, type SlotSpec } from '../solve/types';
-import { fillSlotActions, slotAcceptsReference } from '../app/slotFill';
+import { createStatementNodeId, type StatementNode, type StatementReference } from '../app/document';
+import { plainName } from '../math/format';
+import { faceRefsForDisplay } from '../model/sceneNames';
+import { describePlane } from '../model/sceneWording';
+import { getTaskSpec, isPlaneSlotValue, slotIds, type PlaneSlotValue } from '../solve/types';
+import { fillSlotActions } from '../app/slotFill';
 import { referencedSlot, statementNodeRemoval } from '../app/statementTokens';
-import {
-  resolveStatementReference,
-  statementParts,
-  type FieldAccent,
-  type StatementPart,
-} from '../tasks/statement';
+import { statementParts, type FieldAccent, type StatementPart } from '../tasks/statement';
 import { Button, Callout, Explanation, type ExplanationState, Segmented } from './atoms';
 import { ConfirmModal } from './Modals';
-
-export interface ReferenceOption {
-  key: string;
-  label: string;
-  group: string;
-  reference: StatementReference;
-}
+import { referenceOptions } from '../tasks/statementReferences';
 
 const REFERENCE_TYPE_LABEL: Record<StatementReference['kind'], string> = {
-  figure: tr("фигура"),
-  point: tr("точка"),
-  line: tr("прямая"),
-  face: tr("грань"),
-  body: tr("тело"),
-  polyhedron: tr("многогранник"),
-  parameter: tr("параметр"),
-  taskField: tr("данные задачи"),
+  figure: tr('фигура'),
+  point: tr('точка'),
+  line: tr('прямая'),
+  face: tr('грань'),
+  body: tr('тело'),
+  polyhedron: tr('многогранник'),
+  parameter: tr('параметр'),
+  taskField: tr('данные задачи'),
 };
-
-/**
- * The objects that can be named in the statement.
- *
- * With `forSlot` the list narrows to what this task field accepts: for a “Plane” there
- * remain points and faces, for a “Round solid” — bodies and, if the field allows it, the
- * polyhedron itself. The acceptance rule here is not its own — it is the same one by which
- * the field accepts a click on the drawing (`src/app/slotFill.ts`).
- */
-export function referenceOptions(
-  state: AppState,
-  faces: readonly { ids: readonly string[] }[],
-  forSlot?: SlotSpec,
-): ReferenceOption[] {
-  const nameOf = (id: string) => displayName(state.scene.points.find((point) => point.id === id)?.name ?? '?');
-  // Auto-created first endpoints disappear if their unfinished line is cancelled. A
-  // statement outlives that private gesture, so it may only offer durable scene points.
-  const provisionalPointIds = new Set(state.pendingSegmentPointIds);
-  const options: ReferenceOption[] = [];
-  for (const field of getTaskSpec(state.taskKind).slots) {
-    const resolved = resolveStatementReference(state, { kind: 'taskField', key: field.key });
-    options.push({
-      key: `taskField:${field.key}`,
-      label: resolved.label,
-      group: tr("Данные задачи"),
-      reference: { kind: 'taskField', key: field.key },
-    });
-  }
-  for (const point of state.scene.points) {
-    if (provisionalPointIds.has(point.id)) continue;
-    options.push({
-      key: `point:${point.id}`,
-      label: tr("Точка {{0}}", [displayName(point.name)]),
-      group: tr("Точки"),
-      reference: { kind: 'point', pointId: point.id },
-    });
-  }
-  const lineKeys = new Set<string>();
-  const addLine = (from: string, to: string) => {
-    if (provisionalPointIds.has(from) || provisionalPointIds.has(to)) return;
-    const key = [from, to].sort().join('|');
-    if (from === to || lineKeys.has(key)) return;
-    lineKeys.add(key);
-    // The list offers a line under the name the figure gives it, and inserts the very same
-    // pair — a face traversal that happens to run B→A must not put «Прямая BA» in a list
-    // whose token then reads AB.
-    const [a, b] = lineEndsForDisplay(state.scene, from, to);
-    options.push({
-      key: `line:${key}`,
-      label: tr("Прямая {{0}}{{1}}", [nameOf(a), nameOf(b)]),
-      group: tr("Прямые"),
-      reference: { kind: 'line', a, b },
-    });
-  };
-  for (const face of faces) {
-    for (let index = 0; index < face.ids.length; index += 1) {
-      addLine(face.ids[index], face.ids[(index + 1) % face.ids.length]);
-    }
-  }
-  for (const segment of state.scene.segments) addLine(segment.a, segment.b);
-  for (const face of faces) {
-    if (face.ids.some((id) => provisionalPointIds.has(id))) continue;
-    options.push({
-      key: `face:${face.ids.join('|')}`,
-      label: tr("Грань {{0}}", [faceName(state.scene, face.ids)]),
-      group: tr("Грани"),
-      reference: { kind: 'face', refs: [...face.ids] },
-    });
-  }
-  const definition = getTemplate(state.scene.template?.id ?? '');
-  const template = definition ? presentTemplate(definition, state.scene) : null;
-  for (const parameter of template ? statedParams(template, state.scene.template?.params ?? {}) : []) {
-    const stored = state.scene.template?.params[parameter.key];
-    if (stored === undefined) continue;
-    options.push({
-      key: `parameter:${parameter.key}`,
-      label: `${parameter.label} (${parameter.kind === 'choice' ? choiceLabel(parameter, stored) : stored})`,
-      group: tr("Параметры фигуры"),
-      reference: parameter.kind === 'choice' && parameter.given === 'phrase'
-        ? { kind: 'parameter', key: parameter.key, clause: true }
-        : { kind: 'parameter', key: parameter.key },
-    });
-  }
-  for (const body of state.scene.bodies) {
-    options.push({
-      key: `body:${body.id}`,
-      label: resolveStatementReference(state, { kind: 'body', bodyId: body.id }).text,
-      group: tr("Круглые тела"),
-      reference: { kind: 'body', bodyId: body.id },
-    });
-  }
-  for (const polyhedron of state.scene.polyhedra) {
-    options.push({
-      key: `polyhedron:${polyhedron.id}`,
-      label: resolveStatementReference(state, { kind: 'polyhedron', polyhedronId: polyhedron.id }).text,
-      group: tr("Многогранники на точках"),
-      reference: { kind: 'polyhedron', polyhedronId: polyhedron.id },
-    });
-  }
-  options.push({ key: 'figure', label: tr("Обозначение фигуры"), group: tr("Фигура"), reference: { kind: 'figure' } });
-  if (!forSlot) return options;
-  return options
-    .filter((option) => slotAcceptsReference(forSlot, option.reference))
-    // In a task field the figure is not a label in the text but the subject: «what we cut — the polyhedron».
-    .map((option) => option.reference.kind === 'figure'
-      ? { ...option, label: tr("Многогранник"), group: tr("Фигура") }
-      : option);
-}
 
 /**
  * How the drawing calls the accent it gave this object. The colour is never the only
@@ -156,9 +32,9 @@ export function referenceOptions(
  * who does not separate blue from violet.
  */
 const ACCENT_WORD: Record<FieldAccent, string> = {
-  a: tr("синий на чертеже"),
-  b: tr("фиолетовый на чертеже"),
-  result: tr("малиновый на чертеже"),
+  a: tr('синий на чертеже'),
+  b: tr('фиолетовый на чертеже'),
+  result: tr('малиновый на чертеже'),
 };
 
 /**
@@ -173,7 +49,9 @@ function tokenClassName(part: Extract<StatementPart, { kind: 'reference' }>, act
     part.accent ? `statement-token--cue-${part.accent}` : null,
     part.broken ? 'is-invalid' : part.valid ? null : 'is-pending',
     active ? 'is-active' : null,
-  ].filter((name) => name !== null).join(' ');
+  ]
+    .filter((name) => name !== null)
+    .join(' ');
 }
 
 /** The title and the spoken name of a token — one sentence, built once for both views. */
@@ -181,11 +59,11 @@ function tokenDescription(part: Extract<StatementPart, { kind: 'reference' }>): 
   const accent = part.accent ? ` (${ACCENT_WORD[part.accent]})` : '';
   return {
     title: `${part.label}${accent}`,
-    aria: tr("Объект условия, {{0}}: {{1}}{{2}}", [REFERENCE_TYPE_LABEL[part.type], part.text, part.broken ? tr(" — недоступен") : accent]),
+    aria: tr('Объект условия, {{0}}: {{1}}{{2}}', [REFERENCE_TYPE_LABEL[part.type], part.text, part.broken ? tr(' — недоступен') : accent]),
   };
 }
 
-export function ReferenceToken({
+function ReferenceToken({
   part,
   activePointId,
   onFocus,
@@ -207,8 +85,12 @@ export function ReferenceToken({
       data-reference-id={part.id}
       // Hover is a mouse's: a touch fires the same compatibility events on a tap and then
       // sends no leave, so the highlight it raised would stay on the drawing and in the chip.
-      onPointerEnter={(event) => { if (event.pointerType === 'mouse') onFocus(part.reference); }}
-      onPointerLeave={(event) => { if (event.pointerType === 'mouse') onFocus(null); }}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') onFocus(part.reference);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === 'mouse') onFocus(null);
+      }}
     >
       <button
         type="button"
@@ -228,7 +110,7 @@ export function ReferenceToken({
         <button
           type="button"
           className="statement-token__remove"
-          aria-label={tr("Удалить объект «{{0}}» из условия", [part.text])}
+          aria-label={tr('Удалить объект «{{0}}» из условия', [part.text])}
           onClick={onRemove}
         >
           ×
@@ -249,36 +131,38 @@ export function StatementView({
 }): ReactNode {
   return (
     <p className="statement statement--linked-view">
-      {parts.map((part) => part.kind === 'text' ? <Fragment key={part.id}>{part.text}</Fragment> : (
-        <ReferenceToken key={part.id} part={part} activePointId={activePointId} onFocus={onFocus} />
-      ))}
+      {parts.map((part) =>
+        part.kind === 'text' ? (
+          <Fragment key={part.id}>{part.text}</Fragment>
+        ) : (
+          <ReferenceToken key={part.id} part={part} activePointId={activePointId} onFocus={onFocus} />
+        ),
+      )}
     </p>
   );
 }
 
 function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function editorHtml(parts: readonly StatementPart[], removeLabelOf: (part: StatementPart) => string): string {
-  return parts.map((part) => {
-    if (part.kind === 'text') {
-      const text = part.text === ''
-        ? '<br data-caret-placeholder="true">'
-        : escapeHtml(part.text).replace(/\n/g, '<br>');
-      return `<span data-text-id="${escapeHtml(part.id)}">${text}</span>`;
-    }
-    const classes = tokenClassName(part, false);
-    const { title, aria } = tokenDescription(part);
-    return `<span class="${classes}" contenteditable="false" data-reference-id="${escapeHtml(part.id)}">` +
-      `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
-      `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="${escapeHtml(removeLabelOf(part))}">×</button>` +
-      '</span>';
-  }).join('');
+  return parts
+    .map((part) => {
+      if (part.kind === 'text') {
+        const text = part.text === '' ? '<br data-caret-placeholder="true">' : escapeHtml(part.text).replace(/\n/g, '<br>');
+        return `<span data-text-id="${escapeHtml(part.id)}">${text}</span>`;
+      }
+      const classes = tokenClassName(part, false);
+      const { title, aria } = tokenDescription(part);
+      return (
+        `<span class="${classes}" contenteditable="false" data-reference-id="${escapeHtml(part.id)}">` +
+        `<button type="button" class="statement-token__value" data-token-edit="${escapeHtml(part.id)}" title="${escapeHtml(title)}" aria-label="${escapeHtml(aria)}">${escapeHtml(part.text)}</button>` +
+        `<button type="button" class="statement-token__remove" data-token-remove="${escapeHtml(part.id)}" aria-label="${escapeHtml(removeLabelOf(part))}">×</button>` +
+        '</span>'
+      );
+    })
+    .join('');
 }
 
 interface CaretPoint {
@@ -318,9 +202,7 @@ function normalizeNodes(nodes: StatementNode[]): StatementNode[] {
 }
 
 function nodesFromEditor(root: HTMLElement, previous: readonly StatementNode[]): StatementNode[] {
-  const references = new Map(
-    previous.flatMap((node) => node.kind === 'reference' ? [[node.id, node] as const] : []),
-  );
+  const references = new Map(previous.flatMap((node) => (node.kind === 'reference' ? [[node.id, node] as const] : [])));
   const nodes: StatementNode[] = [];
   const appendText = (value: string, id?: string) => {
     if (value === '') return;
@@ -366,9 +248,7 @@ function caretIn(root: HTMLElement, fallbackTextId?: string): CaretPoint | null 
   if (!selection || selection.rangeCount === 0) return null;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.startContainer) && range.startContainer !== root) return null;
-  const element = range.startContainer instanceof Element
-    ? range.startContainer
-    : range.startContainer.parentElement;
+  const element = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
   const textElement = element?.closest<HTMLElement>('[data-text-id]');
   if (textElement) {
     const prefix = range.cloneRange();
@@ -451,10 +331,7 @@ function insertTextAtCaret(
   return { nodes: next, focus: { id: target.id, offset: offset + normalized.length } };
 }
 
-function insertBreakAtCaret(
-  nodes: readonly StatementNode[],
-  caret: CaretPoint | null,
-): { nodes: StatementNode[]; focus: CaretPoint } {
+function insertBreakAtCaret(nodes: readonly StatementNode[], caret: CaretPoint | null): { nodes: StatementNode[]; focus: CaretPoint } {
   const fallback = [...nodes].reverse().find((node) => node.kind === 'text');
   const targetId = caret?.id || fallback?.id;
   const index = nodes.findIndex((node) => node.kind === 'text' && node.id === targetId);
@@ -470,7 +347,11 @@ function insertBreakAtCaret(
   return { nodes: next, focus: { id: after.id, offset: 0 } };
 }
 
-function insertReference(nodes: readonly StatementNode[], caret: CaretPoint | null, reference: StatementReference): { nodes: StatementNode[]; focus: CaretPoint } {
+function insertReference(
+  nodes: readonly StatementNode[],
+  caret: CaretPoint | null,
+  reference: StatementReference,
+): { nodes: StatementNode[]; focus: CaretPoint } {
   const fallback = [...nodes].reverse().find((node) => node.kind === 'text');
   const targetId = caret?.id || fallback?.id;
   const index = nodes.findIndex((node) => node.kind === 'text' && node.id === targetId);
@@ -510,7 +391,10 @@ function SceneStatementEditor({
   const statement = state.statement.mode === 'scene' ? state.statement : null;
   const nodes = statement?.nodes ?? [];
   const fallbackTextId = [...nodes].reverse().find((node) => node.kind === 'text')?.id;
-  const parts = statementParts(state, faces.map((face) => face.ids));
+  const parts = statementParts(
+    state,
+    faces.map((face) => face.ids),
+  );
   const editorRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scenePickTriggerRef = useRef<HTMLButtonElement>(null);
@@ -536,7 +420,7 @@ function SceneStatementEditor({
   const [activeOptionIndex, setActiveOptionIndex] = useState(0);
   const optionsId = useId();
   const spec = getTaskSpec(state.taskKind);
-  const pickSlot = slotPickKey ? spec.slots.find((slot) => slot.key === slotPickKey) ?? null : null;
+  const pickSlot = slotPickKey ? (spec.slots.find((slot) => slot.key === slotPickKey) ?? null) : null;
   const options = useMemo(() => referenceOptions(state, faces, pickSlot ?? undefined), [faces, pickSlot, state]);
 
   // The canvas capture bar is outside this component. If it (or the global Escape
@@ -553,15 +437,15 @@ function SceneStatementEditor({
   }, [pickedReference, pickerOpen, scenePickActive]);
   // «A1» and «A₁» are one name: an object must be found by either of the two spellings.
   const normalizedQuery = plainName(query.trim()).toLocaleLowerCase(appLocale());
-  const shownOptions = options.filter((option) =>
-    !normalizedQuery || plainName(`${option.group} ${option.label}`).toLocaleLowerCase(appLocale()).includes(normalizedQuery),
+  const shownOptions = options.filter(
+    (option) => !normalizedQuery || plainName(`${option.group} ${option.label}`).toLocaleLowerCase(appLocale()).includes(normalizedQuery),
   );
   const removeLabelOf = (part: StatementPart): string => {
     if (part.kind !== 'reference') return '';
     const removal = statementNodeRemoval(state, part.id, part.reference);
     return removal.kind === 'reset-slot'
-      ? tr("Очистить поле «{{0}}»", [removal.slot.label])
-      : tr("Убрать «{{0}}» из текста условия", [part.text]);
+      ? tr('Очистить поле «{{0}}»', [removal.slot.label])
+      : tr('Убрать «{{0}}» из текста условия', [part.text]);
   };
   const html = useMemo(
     () => editorHtml(parts, removeLabelOf),
@@ -611,9 +495,9 @@ function SceneStatementEditor({
 
   useLayoutEffect(() => {
     const activeIds = new Set(
-      parts.flatMap((part) => part.kind === 'reference' && sceneHoverPointId !== null && part.pointIds.includes(sceneHoverPointId)
-        ? [part.id]
-        : []),
+      parts.flatMap((part) =>
+        part.kind === 'reference' && sceneHoverPointId !== null && part.pointIds.includes(sceneHoverPointId) ? [part.id] : [],
+      ),
     );
     editorRef.current?.querySelectorAll<HTMLElement>('[data-reference-id]').forEach((token) => {
       token.classList.toggle('is-active', activeIds.has(token.dataset.referenceId ?? ''));
@@ -684,9 +568,8 @@ function SceneStatementEditor({
     // A click reaches a face in whatever traversal the hull gave it, which says nothing about
     // how the face is called. The statement prints a token in its stored order and solutions
     // follow it, so a token made by a click is stored in the platform's own name for the face.
-    const reference: StatementReference = picked.kind === 'face'
-      ? { ...picked, refs: faceRefsForDisplay(state.scene, picked.refs) }
-      : picked;
+    const reference: StatementReference =
+      picked.kind === 'face' ? { ...picked, refs: faceRefsForDisplay(state.scene, picked.refs) } : picked;
     if (pickSlot) {
       // A task field is filled by the same actions as a click on the drawing: the statement
       // text names the field rather than keeping a second copy of its value.
@@ -734,18 +617,20 @@ function SceneStatementEditor({
     <div className="statement-editor">
       {pendingRemove?.part ? (
         <ConfirmModal
-          title={pendingRemove.slot ? tr("Не называть это поле в условии?") : tr("Удалить объект из условия?")}
-          consequence={pendingRemove.slot
-            // The field stays a task field: the statement is not an input of the solver (D-012),
-            // and the teacher may word it in their own words. The task panel will then say that
-            // the statement does not name the field, and restore the placeholder with one button.
-            ? tr("Поле «{{0}}» останется в данных задачи, но текст условия перестанет его называть.", [pendingRemove.slot.label])
-            : tr("Объект «{{0}}» будет убран из текста условия.", [pendingRemove.part.text])}
-          confirmLabel={pendingRemove.slot ? tr("Убрать из текста") : tr("Удалить")}
+          title={pendingRemove.slot ? tr('Не называть это поле в условии?') : tr('Удалить объект из условия?')}
+          consequence={
+            pendingRemove.slot
+              ? // The field stays a task field: the statement is not an input of the solver (D-012),
+                // and the teacher may word it in their own words. The task panel will then say that
+                // the statement does not name the field, and restore the placeholder with one button.
+                tr('Поле «{{0}}» останется в данных задачи, но текст условия перестанет его называть.', [pendingRemove.slot.label])
+              : tr('Объект «{{0}}» будет убран из текста условия.', [pendingRemove.part.text])
+          }
+          confirmLabel={pendingRemove.slot ? tr('Убрать из текста') : tr('Удалить')}
           onConfirm={() => {
             dispatch({ type: 'set-scene-statement', nodes: removeReference(statement.nodes, pendingRemove.id) });
             // The dialog promised «Отменить» under the drawing: the line carries it.
-            dispatch({ type: 'set-message', message: tr("Объект убран из текста условия"), undo: true, label: tr("Условие") });
+            dispatch({ type: 'set-message', message: tr('Объект убран из текста условия'), undo: true, label: tr('Условие') });
           }}
           onClose={() => setPendingRemoveId(null)}
         />
@@ -757,8 +642,8 @@ function SceneStatementEditor({
         suppressContentEditableWarning
         role="textbox"
         aria-multiline="true"
-        aria-label={tr("Условие, связанное с фигурой")}
-        data-placeholder={tr("Введите условие задачи")}
+        aria-label={tr('Условие, связанное с фигурой')}
+        data-placeholder={tr('Введите условие задачи')}
         onFocus={(event) => {
           rememberCaret();
           onReferenceFocus(referenceAt(event.target));
@@ -766,7 +651,9 @@ function SceneStatementEditor({
         onBlur={(event) => onReferenceFocus(referenceAt(event.relatedTarget))}
         onMouseUp={rememberCaret}
         // Mouse hover only: after a tap the compatibility mouse events never say "out".
-        onPointerOver={(event) => { if (event.pointerType === 'mouse') onReferenceFocus(referenceAt(event.target)); }}
+        onPointerOver={(event) => {
+          if (event.pointerType === 'mouse') onReferenceFocus(referenceAt(event.target));
+        }}
         onPointerOut={(event) => {
           if (event.pointerType !== 'mouse' || referenceAt(event.relatedTarget)) return;
           onReferenceFocus(null);
@@ -837,7 +724,9 @@ function SceneStatementEditor({
             dispatch({ type: 'set-scene-statement', nodes: inserted.nodes });
           }
         }}
-        onCompositionStart={() => { composingRef.current = true; }}
+        onCompositionStart={() => {
+          composingRef.current = true;
+        }}
         onCompositionEnd={(event) => {
           composingRef.current = false;
           commitEditor(event.currentTarget);
@@ -847,7 +736,9 @@ function SceneStatementEditor({
           if (inputType !== 'insertParagraph' && inputType !== 'insertLineBreak') return;
           event.preventDefault();
           suppressNextInputRef.current = true;
-          queueMicrotask(() => { suppressNextInputRef.current = false; });
+          queueMicrotask(() => {
+            suppressNextInputRef.current = false;
+          });
           const caret = caretIn(event.currentTarget, fallbackTextId) ?? caretRef.current;
           const inserted = insertBreakAtCaret(statement.nodes, caret);
           caretRef.current = inserted.focus;
@@ -857,7 +748,9 @@ function SceneStatementEditor({
         onPaste={(event) => {
           event.preventDefault();
           suppressNextInputRef.current = true;
-          queueMicrotask(() => { suppressNextInputRef.current = false; });
+          queueMicrotask(() => {
+            suppressNextInputRef.current = false;
+          });
           const caret = caretIn(event.currentTarget, fallbackTextId) ?? caretRef.current;
           const inserted = insertTextAtCaret(statement.nodes, caret, event.clipboardData.getData('text/plain'));
           caretRef.current = inserted.focus;
@@ -891,9 +784,9 @@ function SceneStatementEditor({
             setActiveOptionIndex(0);
           }}
         >
-          {pickerOpen ? tr("Закрыть выбор") : tr("Вставить объект")}
+          {pickerOpen ? tr('Закрыть выбор') : tr('Вставить объект')}
         </Button>
-        <span className="hint hint--tight">{tr("или нажмите @")}</span>
+        <span className="hint hint--tight">{tr('или нажмите @')}</span>
       </div>
 
       {pickerOpen ? (
@@ -903,13 +796,13 @@ function SceneStatementEditor({
               <strong>{pickSlot.label}</strong>
               <span>
                 {pickSlot.target
-                  ? tr("выберите тело")
-                  // A plane given by parallelism is one whole value, not points to count;
-                  // whatever is picked now starts a plane through points afresh.
-                  : isPlaneSlotValue(state.slots[pickSlot.key])
-                    ? tr("сейчас {{0}}", [describePlane(state.scene, state.slots[pickSlot.key] as PlaneSlotValue, 'field')])
-                    : tr("{{0}} из {{1}}", [slotIds(state.slots[pickSlot.key]).length, pickSlot.count])}
-                {tr(" · или щёлкните объект на любом чертеже")}
+                  ? tr('выберите тело')
+                  : // A plane given by parallelism is one whole value, not points to count;
+                    // whatever is picked now starts a plane through points afresh.
+                    isPlaneSlotValue(state.slots[pickSlot.key])
+                    ? tr('сейчас {{0}}', [describePlane(state.scene, state.slots[pickSlot.key] as PlaneSlotValue, 'field')])
+                    : tr('{{0}} из {{1}}', [slotIds(state.slots[pickSlot.key]).length, pickSlot.count])}
+                {tr(' · или щёлкните объект на любом чертеже')}
               </span>
             </p>
           ) : null}
@@ -939,8 +832,12 @@ function SceneStatementEditor({
                 choose(activeOption.reference);
               }
             }}
-            placeholder={pickSlot ? tr("Что подставить: {{0}}", [pickSlot.label.toLocaleLowerCase(appLocale())]) : tr("Точка, прямая, грань или поле задачи")}
-            aria-label={pickSlot ? tr("Поиск объекта для поля «{{0}}»", [pickSlot.label]) : tr("Поиск объекта для условия")}
+            placeholder={
+              pickSlot
+                ? tr('Что подставить: {{0}}', [pickSlot.label.toLocaleLowerCase(appLocale())])
+                : tr('Точка, прямая, грань или поле задачи')
+            }
+            aria-label={pickSlot ? tr('Поиск объекта для поля «{{0}}»', [pickSlot.label]) : tr('Поиск объекта для условия')}
             role="combobox"
             aria-expanded="true"
             aria-controls={`${optionsId}-listbox`}
@@ -949,56 +846,73 @@ function SceneStatementEditor({
             autoFocus
           />
           {pickSlot ? null : (
-            <Button buttonRef={scenePickTriggerRef} size="sm" active={scenePickActive} onClick={() => {
-              rememberCaret();
-              onStartScenePick();
-            }}>{tr("Выбрать на фигуре")}</Button>
+            <Button
+              buttonRef={scenePickTriggerRef}
+              size="sm"
+              active={scenePickActive}
+              onClick={() => {
+                rememberCaret();
+                onStartScenePick();
+              }}
+            >
+              {tr('Выбрать на фигуре')}
+            </Button>
           )}
           {scenePickActive ? (
             <div className="statement-picker__scene">
-              <span>{tr("Щёлкните точку, линию или грань в любом видимом чертеже.")}</span>
-              <Button size="sm" variant="ghost" onClick={closePicker}>{tr("Отмена")}</Button>
+              <span>{tr('Щёлкните точку, линию или грань в любом видимом чертеже.')}</span>
+              <Button size="sm" variant="ghost" onClick={closePicker}>
+                {tr('Отмена')}
+              </Button>
             </div>
           ) : null}
           <div
             className="statement-picker__options"
             id={`${optionsId}-listbox`}
             role="listbox"
-            aria-label={pickSlot ? tr("Объекты для поля «{{0}}»", [pickSlot.label]) : tr("Объекты для условия")}
+            aria-label={pickSlot ? tr('Объекты для поля «{{0}}»', [pickSlot.label]) : tr('Объекты для условия')}
           >
             {[...new Set(shownOptions.map((option) => option.group))].map((group) => (
               <section key={group} className="statement-picker__group" role="group" aria-label={group}>
                 <h4>{group}</h4>
-                {shownOptions.filter((option) => option.group === group).map((option) => {
-                  const optionIndex = shownOptions.indexOf(option);
-                  const active = optionIndex === activeOptionIndex;
-                  return <button
-                    key={option.key}
-                    id={`${optionsId}-${option.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`}
-                    type="button"
-                    role="option"
-                    aria-selected={active}
-                    className={active ? 'is-active' : undefined}
-                    onMouseEnter={() => setActiveOptionIndex(optionIndex)}
-                    onClick={() => choose(option.reference)}
-                  >
-                    {option.label}
-                  </button>;
-                })}
+                {shownOptions
+                  .filter((option) => option.group === group)
+                  .map((option) => {
+                    const optionIndex = shownOptions.indexOf(option);
+                    const active = optionIndex === activeOptionIndex;
+                    return (
+                      <button
+                        key={option.key}
+                        id={`${optionsId}-${option.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={active ? 'is-active' : undefined}
+                        onMouseEnter={() => setActiveOptionIndex(optionIndex)}
+                        onClick={() => choose(option.reference)}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
               </section>
             ))}
             {shownOptions.length === 0 ? (
               <p className="empty">
                 {pickSlot && !normalizedQuery
-                  ? tr("На чертеже пока нет объектов, которые принимает поле «{{0}}».", [pickSlot.label])
-                  : tr("Ничего не найдено.")}
+                  ? tr('На чертеже пока нет объектов, которые принимает поле «{{0}}».', [pickSlot.label])
+                  : tr('Ничего не найдено.')}
               </p>
             ) : null}
           </div>
         </div>
       ) : null}
 
-      {broken ? <Callout kind="error" live="assertive">{tr("В условии есть недоступные объекты. Замените или удалите их; решение использует данные задачи и остаётся доступно.")}</Callout> : null}
+      {broken ? (
+        <Callout kind="error" live="assertive">
+          {tr('В условии есть недоступные объекты. Замените или удалите их; решение использует данные задачи и остаётся доступно.')}
+        </Callout>
+      ) : null}
     </div>
   );
 }
@@ -1033,12 +947,14 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
     <div className="statement-mode">
       {confirmFlatten ? (
         <ConfirmModal
-          title={tr("Сделать условие обычным текстом?")}
-          consequence={tr("Текущие подписи останутся в тексте, но перестанут обновляться вместе с фигурой. Отмена вернёт связанные объекты.")}
-          confirmLabel={tr("Заменить связанный текст")}
+          title={tr('Сделать условие обычным текстом?')}
+          consequence={tr(
+            'Текущие подписи останутся в тексте, но перестанут обновляться вместе с фигурой. Отмена вернёт связанные объекты.',
+          )}
+          confirmLabel={tr('Заменить связанный текст')}
           onConfirm={() => {
             dispatch({ type: 'set-statement-mode', mode: 'plain' });
-            dispatch({ type: 'set-message', message: tr("Условие стало обычным текстом"), undo: true, label: tr("Условие") });
+            dispatch({ type: 'set-message', message: tr('Условие стало обычным текстом'), undo: true, label: tr('Условие') });
           }}
           onClose={() => setConfirmFlatten(false)}
         />
@@ -1047,15 +963,17 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
         value={state.statement.mode}
         onChange={changeMode}
         options={[
-          { value: 'plain', label: tr("Обычный текст") },
-          { value: 'scene', label: tr("Связанное с фигурой") },
+          { value: 'plain', label: tr('Обычный текст') },
+          { value: 'scene', label: tr('Связанное с фигурой') },
         ]}
       />
       {/* What the chosen mode means is read from the "?" of the statement's heading. */}
       <Explanation explanation={explanation}>
-        <p className="hint hint--tight">{state.statement.mode === 'plain'
-          ? tr("Этот текст не меняется вместе с фигурой и не используется для вычисления.")
-          : tr("Точки, линии, грани и параметры обновляются вместе с фигурой. Решение строится по блоку «Данные задачи».")}</p>
+        <p className="hint hint--tight">
+          {state.statement.mode === 'plain'
+            ? tr('Этот текст не меняется вместе с фигурой и не используется для вычисления.')
+            : tr('Точки, линии, грани и параметры обновляются вместе с фигурой. Решение строится по блоку «Данные задачи».')}
+        </p>
       </Explanation>
       {state.statement.mode === 'plain' ? (
         <>
@@ -1063,8 +981,8 @@ export function StatementEditor(props: StatementEditorProps): ReactNode {
             className="statement statement--editor"
             value={state.statement.text}
             onChange={(event) => dispatch({ type: 'set-plain-statement', text: event.target.value })}
-            aria-label={tr("Обычный текст условия")}
-            placeholder={tr("Введите условие задачи")}
+            aria-label={tr('Обычный текст условия')}
+            placeholder={tr('Введите условие задачи')}
           />
         </>
       ) : (

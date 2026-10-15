@@ -21,7 +21,8 @@ import { radAdd, radMul, radSign, radToNumber, type Rad } from '../math/rad';
 import { parseExact } from '../math/parse';
 import { v3, vApprox, type V3 } from '../math/vec3';
 import { computeFigure } from './figure';
-import { resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { sceneFromTemplate } from './sceneTemplate';
 import { SUPPORTED_NGONS } from './templates';
 import { measuresOfPolyhedron } from './polyhedronMeasures';
 import { figureMeasures } from './measures';
@@ -51,8 +52,7 @@ function templateFaces(id: string, params: Record<string, string>): { vertices: 
 
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec, b: Vec): Vec =>
-  [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: Vec): number => Math.sqrt(dot(a, a));
 const distance = (a: Vec, b: Vec): number => norm(sub(a, b));
 
@@ -80,8 +80,7 @@ function oracleSurface(faces: readonly Vec[][]): number {
  */
 function oracleVolume(faces: readonly Vec[][]): number {
   const corners = faces.flat();
-  const inside: Vec = [0, 1, 2].map((axis) =>
-    corners.reduce((sum, corner) => sum + corner[axis], 0) / corners.length) as Vec;
+  const inside: Vec = [0, 1, 2].map((axis) => corners.reduce((sum, corner) => sum + corner[axis], 0) / corners.length) as Vec;
   let volume = 0;
   for (const face of faces) {
     const raw = cross(sub(face[1], face[0]), sub(face[2], face[0]));
@@ -93,8 +92,7 @@ function oracleVolume(faces: readonly Vec[][]): number {
   return volume;
 }
 
-const numeric = (faces: readonly (readonly V3[])[]): Vec[][] =>
-  faces.map((face) => face.map((corner) => vApprox(corner)));
+const numeric = (faces: readonly (readonly V3[])[]): Vec[][] => faces.map((face) => face.map((corner) => vApprox(corner)));
 
 /* ───────────────────────────── the sweep of figures ───────────────────────────── */
 
@@ -138,8 +136,7 @@ function sweep(): { name: string; faces: V3[][]; vertices: V3[]; volume: number 
         // The apothem gives the slant height of a regular pyramid's lateral face.
         const apothem = side / (2 * Math.tan(Math.PI / sides));
         const slant = Math.hypot(apothem, height);
-        add(`pyramid n=${n} a=${a} h=${h}`, 'pyramid', { n, a, h },
-          (base * height) / 3, base + (sides * side * slant) / 2);
+        add(`pyramid n=${n} a=${a} h=${h}`, 'pyramid', { n, a, h }, (base * height) / 3, base + (sides * side * slant) / 2);
       }
     }
   }
@@ -180,8 +177,7 @@ describe('exact volume and surface of a polyhedron over the whole sweep', () => 
       const measures = measuresOfPolyhedron(figure.faces);
       if (!measures) throw new Error(figure.name);
       for (const face of measures.faces) {
-        expect(face.area.approx / oracleFaceArea(face.polygon.map((corner) => vApprox(corner))), figure.name)
-          .toBeCloseTo(1, 9);
+        expect(face.area.approx / oracleFaceArea(face.polygon.map((corner) => vApprox(corner))), figure.name).toBeCloseTo(1, 9);
       }
     }
   });
@@ -204,8 +200,12 @@ describe('exact volume and surface of a polyhedron over the whole sweep', () => 
       const parts = measures.pyramids.reduce((sum, piece) => sum + radToNumber(piece.volume), 0);
       expect(parts / radToNumber(measures.volume), figure.name).toBeCloseTo(1, 12);
       // The apex belongs to the figure, and the faces it lies on are left out.
-      expect(measures.faces.some((face) => face.polygon.some((corner) =>
-        vApprox(corner).every((value, axis) => value === vApprox(measures.apex)[axis]))), figure.name).toBe(true);
+      expect(
+        measures.faces.some((face) =>
+          face.polygon.some((corner) => vApprox(corner).every((value, axis) => value === vApprox(measures.apex)[axis])),
+        ),
+        figure.name,
+      ).toBe(true);
     }
   });
 });
@@ -216,21 +216,25 @@ describe('exact volume and surface of a polyhedron over the whole sweep', () => 
  * about the transform, and a third cube adds hull work rather than coverage.
  */
 const TRANSFORMED: { name: string; vertices: V3[] }[] = [
-  ['cube', { a: '2' }], ['cube', { a: '3/2' }],
-  ['tetrahedron', { a: '4' }], ['octahedron', { a: '2' }],
-  ['box', { a: '2', b: '3', c: '5' }], ['box', { a: '1/2', b: '7', c: '1' }],
+  ['cube', { a: '2' }],
+  ['cube', { a: '3/2' }],
+  ['tetrahedron', { a: '4' }],
+  ['octahedron', { a: '2' }],
+  ['box', { a: '2', b: '3', c: '5' }],
+  ['box', { a: '1/2', b: '7', c: '1' }],
   ...SUPPORTED_NGONS.flatMap((n) => [
     ['prism', { n: String(n), a: '2', h: '3' }] as const,
     ['pyramid', { n: String(n), a: '2', h: '5/2' }] as const,
   ]),
 ].map(([id, params]) => ({
-  name: `${id} ${Object.entries(params).map(([key, value]) => `${key}=${value}`).join(' ')}`,
+  name: `${id} ${Object.entries(params)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(' ')}`,
   vertices: templateFaces(id as string, params as Record<string, string>).vertices,
 }));
 
 describe('the measurements do not depend on where the figure stands', () => {
-  const move = (points: readonly V3[], by: V3): V3[] =>
-    points.map((p) => v3(radAdd(p.x, by.x), radAdd(p.y, by.y), radAdd(p.z, by.z)));
+  const move = (points: readonly V3[], by: V3): V3[] => points.map((p) => v3(radAdd(p.x, by.x), radAdd(p.y, by.y), radAdd(p.z, by.z)));
   const mirror = (points: readonly V3[]): V3[] => points.map((p) => v3(p.y, p.x, p.z));
   const scaleBy = (points: readonly V3[], factor: Rad): V3[] =>
     points.map((p) => v3(radMul(p.x, factor), radMul(p.y, factor), radMul(p.z, factor)));
@@ -256,28 +260,36 @@ describe('the measurements do not depend on where the figure stands', () => {
       expect(radToNumber(bigger!.volume) / (radToNumber(base.volume) * 3.375), `similarity ${figure.name}`).toBeCloseTo(1, 12);
       expect(bigger!.surface.approx / (base.surface.approx * 2.25), `similarity ${figure.name}`).toBeCloseTo(1, 12);
     }
-  }, 60_000);
+  });
 });
 
 describe('what has no volume, and what does not change one', () => {
   const cube = [
-    point('0', '0', '0'), point('2', '0', '0'), point('2', '2', '0'), point('0', '2', '0'),
-    point('0', '0', '2'), point('2', '0', '2'), point('2', '2', '2'), point('0', '2', '2'),
+    point('0', '0', '0'),
+    point('2', '0', '0'),
+    point('2', '2', '0'),
+    point('0', '2', '0'),
+    point('0', '0', '2'),
+    point('2', '0', '2'),
+    point('2', '2', '2'),
+    point('0', '2', '2'),
   ];
 
   it('refuses a figure whose hull could not be built', () => {
     // Four points in one plane: the hull reports the failure and hands over no faces.
-    const flat = convexHullFaces([
-      point('0', '0', '0'), point('1', '0', '0'), point('0', '1', '0'), point('1', '1', '0'),
-    ].map((position, index) => ({ id: String(index), position })));
+    const flat = convexHullFaces(
+      [point('0', '0', '0'), point('1', '0', '0'), point('0', '1', '0'), point('1', '1', '0')].map((position, index) => ({
+        id: String(index),
+        position,
+      })),
+    );
     expect(flat.warning).not.toBeNull();
     expect(measuresOfPolyhedron([])).toBeNull();
     expect(figureMeasures([], PLAIN_SCALE)).toEqual([]);
   });
 
   it('ignores a vertex that lies inside a face', () => {
-    const hull = convexHullFaces([...cube, point('1', '1', '0')]
-      .map((position, index) => ({ id: String(index), position })));
+    const hull = convexHullFaces([...cube, point('1', '1', '0')].map((position, index) => ({ id: String(index), position })));
     expect(hull.onFace).toEqual(['8']);
     const measures = measuresOfPolyhedron(hullFaces([...cube, point('1', '1', '0')]));
     expect(radToNumber(measures!.volume)).toBeCloseTo(8, 12);
@@ -292,9 +304,9 @@ describe('what has no volume, and what does not change one', () => {
 
   it('keeps a nearly flat tetrahedron exactly, without rounding it away', () => {
     for (const thickness of ['1/1000', '1/100000', '1/1000000000']) {
-      const measures = measuresOfPolyhedron(hullFaces([
-        point('0', '0', '0'), point('6', '0', '0'), point('0', '6', '0'), point('0', '0', thickness),
-      ]));
+      const measures = measuresOfPolyhedron(
+        hullFaces([point('0', '0', '0'), point('6', '0', '0'), point('0', '6', '0'), point('0', '0', thickness)]),
+      );
       // V = ⅙·6·6·t = 6t, and it is a rational number rather than a rounded zero.
       const expected = 6 * parseExactNumber(thickness);
       expect(radSign(measures!.volume)).toBe(1);

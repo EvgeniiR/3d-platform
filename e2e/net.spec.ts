@@ -34,20 +34,22 @@ test.beforeEach(async ({ page }) => {
 /** An interior point of a face — the mean of its vertices. For a slanted convex polygon
  * the bbox centre may lie on the boundary. */
 async function faceCenter(page: import('@playwright/test').Page, index: number): Promise<[number, number]> {
-  return page.getByTestId('net-face').nth(index).evaluate((element) => {
-    const face = element as SVGPolygonElement;
-    const matrix = face.getScreenCTM();
-    if (!matrix || face.points.numberOfItems === 0) throw new Error('The net face is not drawn');
-    let x = 0;
-    let y = 0;
-    for (let point = 0; point < face.points.numberOfItems; point += 1) {
-      x += face.points.getItem(point).x;
-      y += face.points.getItem(point).y;
-    }
-    const screen = new DOMPoint(x / face.points.numberOfItems, y / face.points.numberOfItems)
-      .matrixTransform(matrix);
-    return [screen.x, screen.y] as [number, number];
-  });
+  return page
+    .getByTestId('net-face')
+    .nth(index)
+    .evaluate((element) => {
+      const face = element as SVGPolygonElement;
+      const matrix = face.getScreenCTM();
+      if (!matrix || face.points.numberOfItems === 0) throw new Error('The net face is not drawn');
+      let x = 0;
+      let y = 0;
+      for (let point = 0; point < face.points.numberOfItems; point += 1) {
+        x += face.points.getItem(point).x;
+        y += face.points.getItem(point).y;
+      }
+      const screen = new DOMPoint(x / face.points.numberOfItems, y / face.points.numberOfItems).matrixTransform(matrix);
+      return [screen.x, screen.y] as [number, number];
+    });
 }
 
 test("a cube's net has six faces with labelled lengths", async ({ page }) => {
@@ -277,7 +279,6 @@ test('a hidden point disappears from the net too', async ({ page }) => {
   await expect(page.getByTestId('point-row')).toContainText('не на чертеже');
 });
 
-
 test('a point placed on an outside-face circle chord stays on the unfolded drawing', async ({ page }) => {
   await openCircleForm(page);
   await page.getByLabel('Вид окружности').selectOption('face-circumcircle');
@@ -296,9 +297,11 @@ test('a point placed on an outside-face circle chord stays on the unfolded drawi
       const circle = element as SVGCircleElement;
       const matrix = circle.getScreenCTM();
       if (!matrix) throw new Error('The circle has no screen transform');
-      const angle = degrees * Math.PI / 180;
-      const point = new DOMPoint(circle.cx.baseVal.value + circle.r.baseVal.value * Math.cos(angle),
-        circle.cy.baseVal.value + circle.r.baseVal.value * Math.sin(angle)).matrixTransform(matrix);
+      const angle = (degrees * Math.PI) / 180;
+      const point = new DOMPoint(
+        circle.cx.baseVal.value + circle.r.baseVal.value * Math.cos(angle),
+        circle.cy.baseVal.value + circle.r.baseVal.value * Math.sin(angle),
+      ).matrixTransform(matrix);
       return { x: point.x, y: point.y };
     }, degrees);
     await page.mouse.move(at.x, at.y);
@@ -313,8 +316,10 @@ test('a point placed on an outside-face circle chord stays on the unfolded drawi
     const line = element as SVGLineElement;
     const matrix = line.getScreenCTM();
     if (!matrix) throw new Error('The chord has no screen transform');
-    const point = new DOMPoint((line.x1.baseVal.value + line.x2.baseVal.value) / 2,
-      (line.y1.baseVal.value + line.y2.baseVal.value) / 2).matrixTransform(matrix);
+    const point = new DOMPoint(
+      (line.x1.baseVal.value + line.x2.baseVal.value) / 2,
+      (line.y1.baseVal.value + line.y2.baseVal.value) / 2,
+    ).matrixTransform(matrix);
     return { x: point.x, y: point.y };
   });
   const oldMarks = await page.getByTestId('net-point').count();

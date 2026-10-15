@@ -10,43 +10,25 @@
  * that a new solver branch cannot quietly reintroduce a silent step.
  */
 import { describe, expect, it } from 'vitest';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolveBodies } from '../model/bodies';
-import { resolvePolyhedra } from '../model/polyhedra';
-import { polyhedronSolveInputs } from '../model/polyhedronInputs';
+import { parseExact } from '../math/parse';
+import { radFromInt } from '../math/rad';
 import { type V3, vEq } from '../math/vec3';
 import { crossSection, planeFromPoints } from '../geometry/section';
-import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
-import { givenPlanes } from '../tasks/libraryCorpus.testSupport';
+import { loadLibraryTask, type LibraryTask } from '../tasks/library';
+import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { divisionTitle } from './schoolText';
 import { solve } from './solvers';
-import { getTaskSpec, NOTE_BUDGET, type Solution, type SolutionMethod, type TaskKind } from './types';
-import { slotIds } from './types';
+import { NOTE_BUDGET, type Pt, type Solution, type SolutionMethod, type TaskKind } from './types';
+import { atLeast, BOOK } from '../tasks/libraryTier.testSupport';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
+import { templateScene } from '../test/scenes';
 
 function solution(task: LibraryTask, method: SolutionMethod) {
-  const loaded = loadLibraryTask(task);
-  if (!loaded.ok) throw new Error(loaded.error);
-  const scene = loaded.loaded.scene;
-  const resolved = resolveScene(scene);
-  const figure = computeFigure(scene, resolved);
-  const points = toSolvePoints(figure);
-  const { slots, planes } = slotsToPoints(loaded.loaded.slots, points);
-  const targets: Record<string, string> = {};
-  for (const slot of getTaskSpec(task.kind).slots) {
-    if (slot.target && slotIds(loaded.loaded.slots[slot.key])[0]) targets[task.kind] = slotIds(loaded.loaded.slots[slot.key])[0];
-  }
-  const result = solve(task.kind, {
-    slots,
-    planes: givenPlanes(planes),
-    allPoints: points,
-    scene,
-    method,
-    targets,
-    faces: figure.faces.map((face) => face.positions),
-    bodies: resolveBodies(scene, resolved)
-      .flatMap((body) => (body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : [])),
-    polyhedra: polyhedronSolveInputs(scene, resolvePolyhedra(scene, resolved)),
-  });
+  const result = solve(task.kind, { ...libraryInput(task).input, method });
   expect(result.ok, `${task.id}/${method}: ${result.ok ? '' : result.error}`).toBe(true);
   if (!result.ok) throw new Error(result.error);
   return result.solution;
@@ -55,7 +37,7 @@ function solution(task: LibraryTask, method: SolutionMethod) {
 it('explains every step of every advertised solution in words', () => {
   const silent: string[] = [];
   let steps = 0;
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     for (const method of task.methods ?? ['coordinate']) {
       for (const step of solution(task, method).steps) {
         steps += 1;
@@ -64,8 +46,8 @@ it('explains every step of every advertised solution in words', () => {
     }
   }
   expect(silent).toEqual([]);
-  expect(steps).toBeGreaterThan(500);
-}, 20000);
+  expect(steps).toBeGreaterThan(atLeast(500));
+});
 
 /**
  * An explanation is about the mathematics, not about the solver.
@@ -77,7 +59,7 @@ it('explains every step of every advertised solution in words', () => {
  */
 it('never reduces a step explanation to the branch the solver chose', () => {
   const branchOnly: string[] = [];
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     for (const method of task.methods ?? ['coordinate']) {
       for (const step of solution(task, method).steps) {
         const note = (step.note ?? '').trim();
@@ -90,7 +72,7 @@ it('never reduces a step explanation to the branch the solver chose', () => {
     }
   }
   expect(branchOnly).toEqual([]);
-}, 20000);
+});
 
 /**
  * A measured polygon shows its arithmetic, not only its symbol and its answer.
@@ -103,7 +85,7 @@ it('never reduces a step explanation to the branch the solver chose', () => {
 it('derives every polygon area the coordinate method prints instead of stating it', () => {
   const bare: string[] = [];
   let measured = 0;
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     if (!(task.methods ?? ['coordinate']).includes('coordinate')) continue;
     for (const step of solution(task, 'coordinate').steps) {
       if (!/Площадь сечения|Площади граней/.test(step.title)) continue;
@@ -111,14 +93,15 @@ it('derives every polygon area the coordinate method prints instead of stating i
       // A coordinate area is half a norm, so its arithmetic is squared coordinates under
       // a root; a round section substitutes its radius into πR² or its axial dimensions
       // into a rectangle/triangle product. The arithmetic must include actual numbers.
-      const derived = step.lines.some((line) => /\^\{?2/.test(line) || /\\pi\\cdot/.test(line)
-        || /^S=[^=]*\d[^=]*\\cdot[^=]*\d[^=]*=/.test(line));
+      const derived = step.lines.some(
+        (line) => /\^\{?2/.test(line) || /\\pi\\cdot/.test(line) || /^S(?:_\{\\alpha\})?=[^=]*\d[^=]*\\cdot[^=]*\d[^=]*=/.test(line),
+      );
       if (!derived) bare.push(`${task.id}: ${step.title} — ${step.lines.join(' | ')}`);
     }
   }
   expect(bare).toEqual([]);
-  expect(measured).toBeGreaterThan(10);
-}, 20000);
+  expect(measured).toBeGreaterThan(atLeast(10));
+});
 
 /**
  * No explanation outgrows the column it is read in.
@@ -132,7 +115,7 @@ it('derives every polygon area the coordinate method prints instead of stating i
  */
 it('keeps every step explanation inside the reading budget of the explanation column', () => {
   const long: string[] = [];
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     for (const method of task.methods ?? ['coordinate']) {
       for (const step of solution(task, method).steps) {
         const note = step.note ?? '';
@@ -141,10 +124,10 @@ it('keeps every step explanation inside the reading budget of the explanation co
     }
   }
   expect(long).toEqual([]);
-}, 20000);
+});
 
 /** Titles of the steps that actually carry a segment across to a new vertex. */
-const TRANSLATION = /^(Переносим прямую|Перенос на одной прямой|Параллельное перенесение)/;
+const TRANSLATION = /^(Переносим прямую|Перенос на одной прямой|Параллельный перенос)/;
 const LINEAR_ANGLE = 'Линейный угол двугранного угла';
 
 /**
@@ -170,29 +153,24 @@ describe('the linear angle of a dihedral angle', () => {
   ];
   const found: Solution[] = [];
   for (const [id, params] of figures) {
-    const built = sceneFromTemplate(id, params);
-    if (!built.ok) throw new Error(built.error);
-    const scene = built.scene;
-    const resolved = resolveScene(scene);
-    const figure = computeFigure(scene, resolved);
-    const points = toSolvePoints(figure);
-    const base = {
-      allPoints: points, scene, targets: {}, method: 'synthetic' as const,
-      faces: figure.faces.map((face) => face.positions), bodies: [],
-    };
+    const scene = templateScene(id, params);
+    const base = { ...assembleSolveInput({ scene, slots: {} }), method: 'synthetic' as const };
+    const points = base.allPoints!;
     const names = points.map((point) => point.id);
-    for (let i = 0; i < names.length; i += 1) for (let j = i + 1; j < names.length; j += 1) {
-      for (let k = 0; k < names.length; k += 1) for (let m = 0; m < names.length; m += 1) {
-        if (new Set([i, j, k, m]).size !== 4) continue;
-        for (const [kind, ids] of [
-          ['angle-planes', { plane1: [names[i], names[j], names[k]], plane2: [names[i], names[j], names[m]] }],
-          ['dihedral-edge', { edge: [names[i], names[j]], p1: [names[k]], p2: [names[m]] }],
-        ] as [TaskKind, Record<string, string[]>][]) {
-          const result = solve(kind, { ...base, slots: slotsToPoints(ids, points).slots });
-          if (result.ok && result.solution.steps.some((step) => step.title === LINEAR_ANGLE)) found.push(result.solution);
-        }
+    for (let i = 0; i < names.length; i += 1)
+      for (let j = i + 1; j < names.length; j += 1) {
+        for (let k = 0; k < names.length; k += 1)
+          for (let m = 0; m < names.length; m += 1) {
+            if (new Set([i, j, k, m]).size !== 4) continue;
+            for (const [kind, ids] of [
+              ['angle-planes', { plane1: [names[i], names[j], names[k]], plane2: [names[i], names[j], names[m]] }],
+              ['dihedral-edge', { edge: [names[i], names[j]], p1: [names[k]], p2: [names[m]] }],
+            ] as [TaskKind, Record<string, string[]>][]) {
+              const result = solve(kind, { ...base, slots: slotsToPoints(ids, points).slots });
+              if (result.ok && result.solution.steps.some((step) => step.title === LINEAR_ANGLE)) found.push(result.solution);
+            }
+          }
       }
-    }
   }
 
   it('mentions carrying a perpendicular across only in the solutions that carry one', () => {
@@ -234,16 +212,8 @@ describe('the linear angle of a dihedral angle', () => {
  * equilateral faces for the surface, and two square pyramids for the volume.
  */
 describe('a regular octahedron by the geometric method', () => {
-  const built = sceneFromTemplate('octahedron', { a: '4' });
-  if (!built.ok) throw new Error(built.error);
-  const scene = built.scene;
-  const resolved = resolveScene(scene);
-  const figure = computeFigure(scene, resolved);
-  const points = toSolvePoints(figure);
-  const input = {
-    slots: slotsToPoints({}, points).slots, allPoints: points, scene, targets: {},
-    faces: figure.faces.map((face) => face.positions), bodies: [],
-  };
+  const scene = templateScene('octahedron', { a: '4' });
+  const input = assembleSolveInput({ scene, slots: {} });
 
   it('adds up its eight equal faces and agrees with the coordinate answer', () => {
     const school = solve('solid-surface-area', { ...input, method: 'synthetic' });
@@ -263,8 +233,8 @@ describe('a regular octahedron by the geometric method', () => {
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok || !coordinate.ok) return;
     expect(result.solution.answerTex).toBe(coordinate.solution.answerTex);
-    expect(result.solution.steps.some(step => step.title === 'Две квадратные пирамиды')).toBe(true);
-    expect(result.solution.steps.some(step => step.title === 'Высоты двух пирамид')).toBe(true);
+    expect(result.solution.steps.some((step) => step.title === 'Две квадратные пирамиды')).toBe(true);
+    expect(result.solution.steps.some((step) => step.title === 'Высоты двух пирамид')).toBe(true);
   });
 });
 
@@ -276,13 +246,13 @@ describe('a regular octahedron by the geometric method', () => {
  * and that is not where the class first reads the name. In the hexagonal section of a cube
  * the opposite vertices were named three times over, and the solution said that `P` is the
  * midpoint of `AA₁` only after the polygon had been closed. `defineBeforeUse`
- * (`src/solve/school.ts`) is the one place that orders them; the property is over the whole
+ * (`src/solve/schoolFinish.ts`) is the one place that orders them; the property is over the whole
  * task book because the defect belongs to the lazy machinery rather than to the section.
  */
 it('states where a constructed point lies before any step names it', () => {
   const early: string[] = [];
   let defined = 0;
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     for (const method of task.methods ?? []) {
       if (method === 'coordinate') continue;
       const steps = solution(task, method).steps;
@@ -300,8 +270,37 @@ it('states where a constructed point lies before any step names it', () => {
     }
   }
   expect(early).toEqual([]);
-  expect(defined).toBeGreaterThan(20);
-}, 30000);
+  expect(defined).toBeGreaterThan(atLeast(20));
+});
+
+/**
+ * The line a continuation extends is written through points already defined. The continuation of
+ * the cutting line used to be written through the meeting point of the segment with the plane
+ * (`T = B₁K ∩ DD₁`), two steps ahead of `K = α ∩ BM` that finds it. A meeting point can also be
+ * introduced by a trace step before (`… до BC — точка K`), so only the continuation steps are read.
+ */
+it('does not write the meeting point of a segment with the plane in a continuation before the step that finds it', () => {
+  const early: string[] = [];
+  let continuations = 0;
+  for (const task of BOOK) {
+    for (const method of task.methods ?? []) {
+      if (method === 'coordinate') continue;
+      const steps = solution(task, method).steps;
+      const meeting = steps.findIndex((step) => step.id === 'segment-plane-ratio' || step.id === 'segment-plane-length');
+      const letter = meeting < 0 ? null : /^([A-Z](?:_\{\d+\})?)=\\alpha\\cap /.exec(steps[meeting].lines[0])?.[1];
+      const continued = steps.slice(0, Math.max(meeting, 0)).filter((step) => step.id.startsWith('planar-continuation'));
+      continuations += continued.length;
+      if (!letter) continue;
+      const token = new RegExp(`(?<![A-Za-z])${letter.replace(/[{}]/g, '\\$&')}(?![A-Za-z0-9_{])`);
+      for (const step of continued) {
+        if (step.lines.some((text) => token.test(text)))
+          early.push(`${task.id}/${method}: ${letter} written in ${step.id}, found at step ${meeting + 1}`);
+      }
+    }
+  }
+  expect(early).toEqual([]);
+  expect(continuations).toBeGreaterThan(0);
+});
 
 /**
  * One section, one set of letters, whichever argument draws it.
@@ -326,11 +325,17 @@ it('numbers the auxiliary points it shows without leaving a gap', () => {
   const SUBSCRIPTS = '\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089';
   const gaps: string[] = [];
   let families = 0;
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     for (const method of task.methods ?? ['coordinate']) {
       if (method === 'coordinate') continue;
-      const text = solution(task, method).steps.flatMap((step) => [step.title, ...step.lines, step.note ?? '',
-        ...step.cues.map((cue) => ('label' in cue && cue.label) ? cue.label : '')]).join('\u0001');
+      const text = solution(task, method)
+        .steps.flatMap((step) => [
+          step.title,
+          ...step.lines,
+          step.note ?? '',
+          ...step.cues.map((cue) => ('label' in cue && cue.label ? cue.label : '')),
+        ])
+        .join('\u0001');
       const seen = new Map<string, Set<number>>();
       for (const [, letter, digits] of text.matchAll(new RegExp(`([A-Z])([${SUBSCRIPTS}]*)`, 'g'))) {
         const index = digits === '' ? 0 : Number([...digits].map((digit) => SUBSCRIPTS.indexOf(digit)).join(''));
@@ -341,13 +346,14 @@ it('numbers the auxiliary points it shows without leaving a gap', () => {
         if (letter === 'P') continue;
         families += 1;
         const missing = [...Array(Math.max(...indices)).keys()].filter((index) => !indices.has(index));
-        if (missing.length > 0) gaps.push(`${task.id}/${method}: ${letter} shows ${[...indices].sort().join(',')}, no ${missing.join(',')}`);
+        if (missing.length > 0)
+          gaps.push(`${task.id}/${method}: ${letter} shows ${[...indices].sort().join(',')}, no ${missing.join(',')}`);
       }
     }
   }
   expect(gaps).toEqual([]);
-  expect(families).toBeGreaterThan(200);
-}, 30000);
+  expect(families).toBeGreaterThan(atLeast(200));
+});
 
 /*
  * One set of letters per section across the arguments a teacher compares on one drawing.
@@ -362,7 +368,7 @@ it('numbers the auxiliary points it shows without leaving a gap', () => {
 it('names the vertices of a section the same way in both arguments', () => {
   const differing: string[] = [];
   let numbered = 0;
-  for (const task of LIBRARY) {
+  for (const task of BOOK) {
     if (task.kind !== 'section') continue;
     const methods = (task.methods ?? []).filter((method) => method !== 'volume');
     if (!methods.includes('coordinate') || methods.length < 2) continue;
@@ -372,7 +378,12 @@ it('names the vertices of a section the same way in both arguments', () => {
     const points = toSolvePoints(figure);
     const plane = slotsToPoints(loaded.loaded.slots, points).slots.plane;
     const alpha = plane && plane.length === 3 ? planeFromPoints(plane[0].position, plane[1].position, plane[2].position) : null;
-    const cut = alpha ? crossSection(figure.faces.map((face) => face.positions), alpha) : null;
+    const cut = alpha
+      ? crossSection(
+          figure.faces.map((face) => face.positions),
+          alpha,
+        )
+      : null;
     const corners = cut?.ok && cut.section.kind === 'polygon' ? cut.section.polygon : [];
     const shared = (at: V3) => corners.some((corner) => vEq(corner, at)) || points.some((point) => vEq(point.position, at));
     const named = new Map<SolutionMethod, { at: V3; label: string }[]>();
@@ -403,8 +414,8 @@ it('names the vertices of a section the same way in both arguments', () => {
     }
   }
   expect(differing).toEqual([]);
-  expect(numbered).toBeGreaterThan(5);
-}, 30000);
+  expect(numbered).toBeGreaterThan(atLeast(5));
+});
 
 /**
  * A step that builds a point says which point it built.
@@ -416,29 +427,36 @@ it('names the vertices of a section the same way in both arguments', () => {
  * says nothing is the same title for all four kinds of position.
  */
 describe('the title of a construction step', () => {
-  const built = sceneFromTemplate('tetrahedron', { a: '6' });
-  if (!built.ok) throw new Error(built.error);
-  const titleFor = (t: string): string => {
-    const scene = addPoint(built.scene, { name: 'M', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'D', t } }).scene;
-    const resolved = resolveScene(scene);
-    const figure = computeFigure(scene, resolved);
-    const points = toSolvePoints(figure);
-    const result = solve('distance-point-plane', {
-      slots: slotsToPoints({ point: ['M'], plane: ['A', 'B', 'C'] }, points).slots,
-      allPoints: points, scene, targets: {}, method: 'synthetic',
-      faces: figure.faces.map((face) => face.positions), bodies: [],
-    });
-    expect(result.ok, result.ok ? '' : result.error).toBe(true);
-    if (!result.ok) return '';
-    const step = result.solution.steps.find((candidate) => candidate.defines === 'M');
-    expect(step, `no step builds M for t = ${t}`).toBeDefined();
-    return step?.title ?? '';
-  };
+  // The title is a property of the directed share `t`, so it is swept over the four kinds of position.
+  const A: Pt = { id: 'a', name: 'A', position: { x: radFromInt(0), y: radFromInt(0), z: radFromInt(0) } };
+  const D: Pt = { id: 'd', name: 'D', position: { x: radFromInt(6), y: radFromInt(0), z: radFromInt(0) } };
+  const share = (text: string) => parseExact(text)!;
 
   it('tells the four kinds of position apart and names the segment it divides', () => {
-    const titles = ['-1/2', '1/3', '1/2', '3/2'].map(titleFor);
-    expect(new Set(titles).size).toBe(titles.length);
-    for (const title of titles) expect(title).toContain('AD');
+    for (const given of [false, true]) {
+      const titles = ['-1/2', '1/3', '1/2', '3/2'].map((t) => divisionTitle(A, D, share(t), given));
+      expect(new Set(titles).size).toBe(titles.length);
+      for (const title of titles) expect(title).toContain('AD');
+    }
+  });
+
+  // A point the statement gives is not built by the solution: its definition is the statement's, and no step restates it.
+  it('prints no step for a point the statement defines by a share of a segment', () => {
+    const built = sceneFromTemplate('tetrahedron', { a: '6' });
+    if (!built.ok) throw new Error(built.error);
+    for (const t of ['-1/2', '1/3', '1/2', '3/2']) {
+      const scene = addPoint(built.scene, { name: 'M', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'D', t } }).scene;
+      const result = solve('distance-point-plane', {
+        ...assembleSolveInput({ scene, taskKind: 'distance-point-plane', slots: { point: ['M'], plane: ['A', 'B', 'C'] } }),
+        method: 'synthetic',
+      });
+      expect(result.ok, result.ok ? '' : result.error).toBe(true);
+      if (!result.ok) continue;
+      expect(
+        result.solution.steps.some((step) => step.defines === 'M'),
+        `a step builds M for t = ${t}`,
+      ).toBe(false);
+    }
   });
 
   it('leaves no title in the task book made of service words alone', () => {
@@ -446,11 +464,11 @@ describe('the title of a construction step', () => {
     // something and nothing about what the class is looking at.
     const empty = /^(Вспомогательное построение|Построение|Деление отрезка|Доказанное положение точки)(\s|$|\s—)/;
     const bare: string[] = [];
-    for (const task of LIBRARY) {
+    for (const task of BOOK) {
       for (const method of task.methods ?? ['coordinate']) {
         for (const step of solution(task, method).steps) if (empty.test(step.title)) bare.push(`${task.id}/${method}: ${step.title}`);
       }
     }
     expect(bare).toEqual([]);
-  }, 30000);
+  });
 });

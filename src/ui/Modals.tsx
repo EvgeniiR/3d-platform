@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { trRich } from './trRich';
 /** The taskbook and the short help. */
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -7,6 +8,7 @@ import type { DocumentEnvelope } from '../app/document';
 import type { SceneOverwriteToken } from '../app/repository';
 import { chooseShareKind, defaultShareKind, type ShareKind } from '../app/share';
 import type { IncomingShareState } from '../app/share';
+import './modals.css';
 
 /**
  * The dialog of a wait that is usually over in a fraction of a second (replacing the work on the board).
@@ -20,7 +22,12 @@ export function DelayedBusyModal({ title, delayMs = 400, children }: { title: st
     const timer = window.setTimeout(() => setShown(true), delayMs);
     return () => window.clearTimeout(timer);
   }, [delayMs]);
-  if (shown) return <Modal title={title} onClose={() => undefined} dismissible={false}>{children}</Modal>;
+  if (shown)
+    return (
+      <Modal title={title} onClose={() => undefined} dismissible={false}>
+        {children}
+      </Modal>
+    );
   return <div className="busy-shield" aria-hidden="true" data-testid="busy-shield" />;
 }
 
@@ -68,9 +75,11 @@ export function Modal({
       if (event.key !== 'Tab') return;
       const dialog = dialogRef.current;
       if (!dialog) return;
-      const focusable = [...dialog.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
-      )].filter((element) => !element.hidden && element.getClientRects().length > 0);
+      const focusable = [
+        ...dialog.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((element) => !element.hidden && element.getClientRects().length > 0);
       if (focusable.length === 0) {
         event.preventDefault();
         dialog.focus();
@@ -95,8 +104,11 @@ export function Modal({
       // opens by itself must not greet the teacher with “Skip” highlighted. The
       // dialog itself is then the focus target — announced as a whole, and Tab still
       // walks the controls from the start.
-      const target = initialFocus === 'dialog' ? dialog
-        : dialog.querySelector<HTMLElement>('[autofocus], button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? dialog;
+      const target =
+        initialFocus === 'dialog'
+          ? dialog
+          : (dialog.querySelector<HTMLElement>('[autofocus], button:not(:disabled), input:not(:disabled), select:not(:disabled)') ??
+            dialog);
       target.focus();
     });
     return () => {
@@ -120,7 +132,7 @@ export function Modal({
         <header className="modal__header">
           <h2>{title}</h2>
           {dismissible ? (
-            <button type="button" className="modal__close hit-target" onClick={onClose} aria-label={closeText ?? tr("Закрыть")}>
+            <button type="button" className="modal__close hit-target" onClick={onClose} aria-label={closeText ?? tr('Закрыть')}>
               {closeText ?? '×'}
             </button>
           ) : null}
@@ -155,10 +167,12 @@ export function ConfirmModal({
 }): ReactNode {
   return (
     <Modal title={title} onClose={onClose}>
-      {consequence ? <p className="confirm__lost">{consequence}</p> : (
-        <p className="confirm__lost">{tr("Будет удалено: ")}<b>{lost}</b>.</p>
+      {consequence ? (
+        <p className="confirm__lost">{consequence}</p>
+      ) : (
+        <p className="confirm__lost">{trRich('Будет удалено: {{0}}.', [<b>{lost}</b>])}</p>
       )}
-      {undoable ? <p className="hint">{tr("Если передумаете — «Отменить» в строке под чертежом вернёт всё обратно.")}</p> : null}
+      {undoable ? <p className="hint">{tr('Если передумаете — «Отменить» в строке под чертежом вернёт всё обратно.')}</p> : null}
       <div className="confirm__actions">
         <Button
           variant="danger"
@@ -169,7 +183,9 @@ export function ConfirmModal({
         >
           {confirmLabel}
         </Button>
-        <Button variant="ghost" onClick={onClose} autoFocus>{tr("Оставить как есть")}</Button>
+        <Button variant="ghost" onClick={onClose} autoFocus>
+          {tr('Оставить как есть')}
+        </Button>
       </div>
     </Modal>
   );
@@ -188,9 +204,9 @@ export function ConfirmModal({
 export type ReplaceDocumentKind = 'scene' | 'share' | 'new-task';
 
 const REPLACE_DOCUMENT_COPY: Record<ReplaceDocumentKind, { title: string; confirm: string; keep: string }> = {
-  scene: { title: tr("Открыть другую задачу?"), confirm: tr("Открыть задачу"), keep: tr("Оставить текущую работу") },
-  share: { title: tr("Открыть задачу из ссылки?"), confirm: tr("Открыть"), keep: tr("Оставить текущую") },
-  'new-task': { title: tr("Начать новую задачу?"), confirm: tr("Начать новую задачу"), keep: tr("Оставить текущую работу") },
+  scene: { title: tr('Открыть другую задачу?'), confirm: tr('Открыть задачу'), keep: tr('Оставить текущую работу') },
+  share: { title: tr('Открыть задачу из ссылки?'), confirm: tr('Открыть'), keep: tr('Оставить текущую') },
+  'new-task': { title: tr('Начать новую задачу?'), confirm: tr('Начать новую задачу'), keep: tr('Оставить текущую работу') },
 };
 
 export function ReplaceDocumentModal({
@@ -214,18 +230,34 @@ export function ReplaceDocumentModal({
   return (
     <Modal title={copy.title} onClose={onClose} dismissible={!fromShare}>
       {kind === 'share' ? (
-        <p>{tr("Из ссылки: ")}<b>«{incomingTitle}»</b>{tr(". Сейчас открыта: ")}<b>«{currentTitle}»</b>.</p>
+        <p>{trRich('Из ссылки: {{0}}. Сейчас открыта: {{1}}.', [<b>«{incomingTitle}»</b>, <b>«{currentTitle}»</b>])}</p>
       ) : kind === 'new-task' ? (
-        <p>{tr("Текущая работа уйдёт с экрана: заготовка останется прежней, а построенное на ней и условие будут очищены.")}</p>
-      ) : <p>{tr("Текущая работа будет заменена на экране.")}</p>}
+        <p>{tr('Текущая работа уйдёт с экрана: заготовка останется прежней, а построенное на ней и условие будут очищены.')}</p>
+      ) : (
+        <p>{tr('Текущая работа будет заменена на экране.')}</p>
+      )}
       {/* Replacement is a destructive action, and this very sentence is what makes it
           undoable. It is true for all three cases: each of them first brings the current work
           to a draft and to “Recent replacements” (`replaceDocument` in `App.tsx`) and only then
           puts another document on the screen. */}
-      <p className="hint">{tr("Она останется в разделе «Библиотека → Сохранённые задачи → Восстановление», поэтому её можно вернуть даже после перезагрузки.")}</p>
+      <p className="hint">
+        {tr(
+          'Она останется в разделе «Библиотека → Сохранённые задачи → Восстановление», поэтому её можно вернуть даже после перезагрузки.',
+        )}
+      </p>
       <div className="confirm__actions">
-        <Button variant="primary" onClick={() => { onConfirm(); if (!fromShare) onClose(); }}>{copy.confirm}</Button>
-        <Button variant="ghost" onClick={onClose}>{copy.keep}</Button>
+        <Button
+          variant="primary"
+          onClick={() => {
+            onConfirm();
+            if (!fromShare) onClose();
+          }}
+        >
+          {copy.confirm}
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          {copy.keep}
+        </Button>
       </div>
     </Modal>
   );
@@ -240,26 +272,35 @@ export function IncomingShareStatusModal({
   onRetry: () => void;
   onClear: () => void;
 }): ReactNode {
-  const content = state.kind === 'loading'
-    ? tr("Загружаем задачу из ссылки. Текущая работа останется на месте до успешного открытия.")
-    : state.kind === 'unavailable-client'
-      ? tr("Эта сборка площадки не умеет открывать облачные ссылки: в ней нет облака. Откройте ссылку в веб-версии площадки.")
-      : state.kind === 'offline'
-        ? tr("Нет сети. Текущая работа не изменена — подключитесь и повторите попытку.")
-        : state.kind === 'temporary-error'
-          ? tr("Не удалось получить задачу из-за временной ошибки сети. Текущая работа не изменена.")
-          : state.kind === 'apply-error'
-            ? tr("Не удалось сохранить задачу из ссылки на устройстве. Данные ссылки уже загружены — повторная попытка не требует сети.")
-          : state.kind === 'not-found'
-            ? tr("Такой ссылки нет. Опубликованные ссылки не отзываются и не перестают работать, поэтому дело почти наверняка в опечатке или в неполном адресе — попросите прислать его ещё раз.")
-            : tr("Данные по ссылке повреждены или сделаны несовместимой версией площадки.");
+  const content =
+    state.kind === 'loading'
+      ? tr('Загружаем задачу из ссылки. Текущая работа останется на месте до успешного открытия.')
+      : state.kind === 'unavailable-client'
+        ? tr('Эта сборка площадки не умеет открывать облачные ссылки: в ней нет облака. Откройте ссылку в веб-версии площадки.')
+        : state.kind === 'offline'
+          ? tr('Нет сети. Текущая работа не изменена — подключитесь и повторите попытку.')
+          : state.kind === 'temporary-error'
+            ? tr('Не удалось получить задачу из-за временной ошибки сети. Текущая работа не изменена.')
+            : state.kind === 'apply-error'
+              ? tr('Не удалось сохранить задачу из ссылки на устройстве. Данные ссылки уже загружены — повторная попытка не требует сети.')
+              : state.kind === 'not-found'
+                ? tr(
+                    'Такой ссылки нет. Опубликованные ссылки не отзываются и не перестают работать, поэтому дело почти наверняка в опечатке или в неполном адресе — попросите прислать его ещё раз.',
+                  )
+                : tr('Данные по ссылке повреждены или сделаны несовместимой версией площадки.');
   const retryable = state.kind === 'offline' || state.kind === 'temporary-error' || state.kind === 'apply-error';
   return (
-    <Modal title={tr("Открытие задачи из ссылки")} onClose={onClear} dismissible={false}>
-      <p role="status" aria-live="polite">{content}</p>
+    <Modal title={tr('Открытие задачи из ссылки')} onClose={onClear} dismissible={false}>
+      <p role="status" aria-live="polite">
+        {content}
+      </p>
       <div className="confirm__actions">
-        {retryable ? <Button variant="primary" onClick={onRetry}>{tr("Повторить")}</Button> : null}
-        {state.kind === 'loading' ? null : <Button onClick={onClear}>{tr("Убрать ссылку из адреса")}</Button>}
+        {retryable ? (
+          <Button variant="primary" onClick={onRetry}>
+            {tr('Повторить')}
+          </Button>
+        ) : null}
+        {state.kind === 'loading' ? null : <Button onClick={onClear}>{tr('Убрать ссылку из адреса')}</Button>}
       </div>
     </Modal>
   );
@@ -282,22 +323,31 @@ export function DeleteSceneModal({
   onClose: () => void;
 }): ReactNode {
   return (
-    <Modal title={unreadable ? tr("Удалить черновик?") : tr("Удалить задачу?")} onClose={onClose}>
-      <p>{unreadable
-        ? tr("«{{0}}» будет удалён без возможности восстановления. Если файл ещё не выгружен, содержимое пропадёт совсем.", [title])
-        : tr("Задача «{{0}}» будет удалена без возможности восстановления.", [title])}</p>
+    <Modal title={unreadable ? tr('Удалить черновик?') : tr('Удалить задачу?')} onClose={onClose}>
+      <p>
+        {unreadable
+          ? tr('«{{0}}» будет удалён без возможности восстановления. Если файл ещё не выгружен, содержимое пропадёт совсем.', [title])
+          : tr('Задача «{{0}}» будет удалена без возможности восстановления.', [title])}
+      </p>
       <div className="confirm__actions">
-        <Button variant="danger" onClick={() => { onConfirm(); onClose(); }}>{unreadable ? tr("Удалить черновик") : tr("Удалить задачу")}</Button>
-        <Button variant="ghost" onClick={onClose}>{tr("Отмена")}</Button>
+        <Button
+          variant="danger"
+          onClick={() => {
+            onConfirm();
+            onClose();
+          }}
+        >
+          {unreadable ? tr('Удалить черновик') : tr('Удалить задачу')}
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          {tr('Отмена')}
+        </Button>
       </div>
     </Modal>
   );
 }
 
-export type SaveSceneResult =
-  | { kind: 'saved' }
-  | { kind: 'conflict'; scene: DocumentEnvelope }
-  | { kind: 'error'; message: string };
+export type SaveSceneResult = { kind: 'saved' } | { kind: 'conflict'; scene: DocumentEnvelope } | { kind: 'error'; message: string };
 
 export function SaveSceneModal({
   initialTitle,
@@ -327,14 +377,16 @@ export function SaveSceneModal({
     setError(null);
     if (!cleaned) return undefined;
     const timer = window.setTimeout(() => {
-      void onFindConflict(cleaned).then((found) => {
-        if (sequence === checkSequence.current) {
-          setConflict(found?.documentId === documentId ? null : found);
-        }
-      }).catch(() => {
-        // The final transaction repeats the check anyway; a transient lookup error must not
-        // block entering the title.
-      });
+      void onFindConflict(cleaned)
+        .then((found) => {
+          if (sequence === checkSequence.current) {
+            setConflict(found?.documentId === documentId ? null : found);
+          }
+        })
+        .catch(() => {
+          // The final transaction repeats the check anyway; a transient lookup error must not
+          // block entering the title.
+        });
     }, 120);
     return () => window.clearTimeout(timer);
   }, [cleaned, documentId, onFindConflict]);
@@ -343,20 +395,21 @@ export function SaveSceneModal({
     if (!cleaned || busy) return;
     setBusy(true);
     setError(null);
-    const result = await onSave(
-      cleaned,
-      conflict ? { documentId: conflict.documentId, revision: conflict.revision } : undefined,
-    );
+    const result = await onSave(cleaned, conflict ? { documentId: conflict.documentId, revision: conflict.revision } : undefined);
     if (result.kind === 'conflict') setConflict(result.scene);
     if (result.kind === 'error') setError(result.message);
     setBusy(false);
   };
 
   return (
-    <Modal title={copy ? tr("Сохранить копию") : tr("Сохранить задачу")} onClose={onClose}>
-      <p className="modal__lead">{tr("Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти задачу в разделе «Сохранённые задачи». В дальнейшем кнопка «Сохранить» обновит эту задачу.")}</p>
+    <Modal title={copy ? tr('Сохранить копию') : tr('Сохранить задачу')} onClose={onClose}>
+      <p className="modal__lead">
+        {tr(
+          'Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти задачу в разделе «Сохранённые задачи». В дальнейшем кнопка «Сохранить» обновит эту задачу.',
+        )}
+      </p>
       <label className="save-scene__field">
-        <span>{tr("Название задачи")}</span>
+        <span>{tr('Название задачи')}</span>
         <input
           className="text-input"
           value={title}
@@ -373,21 +426,21 @@ export function SaveSceneModal({
         />
       </label>
       <div id="save-scene-message" aria-live="polite">
-        {!cleaned ? <p className="field-error">{tr("Введите название задачи.")}</p> : null}
+        {!cleaned ? <p className="field-error">{tr('Введите название задачи.')}</p> : null}
         {conflict ? (
-          <p className="save-scene__warning">{tr("Задача «")}{conflict.title}{tr("» уже существует. Перезапись удалит её прежнее содержимое.")}</p>
+          <p className="save-scene__warning">
+            {trRich('Задача «{{0}}» уже существует. Перезапись удалит её прежнее содержимое.', [conflict.title])}
+          </p>
         ) : null}
         {error ? <p className="field-error">{error}</p> : null}
       </div>
       <div className="confirm__actions save-scene__actions">
-        <Button
-          variant={conflict ? 'danger' : 'primary'}
-          disabled={!cleaned || busy}
-          onClick={() => void submit()}
-        >
-          {busy ? tr("Сохраняем…") : conflict ? tr("Перезаписать задачу") : copy ? tr("Сохранить копию") : tr("Сохранить")}
+        <Button variant={conflict ? 'danger' : 'primary'} disabled={!cleaned || busy} onClick={() => void submit()}>
+          {busy ? tr('Сохраняем…') : conflict ? tr('Перезаписать задачу') : copy ? tr('Сохранить копию') : tr('Сохранить')}
         </Button>
-        <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Отмена")}</Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>
+          {tr('Отмена')}
+        </Button>
       </div>
     </Modal>
   );
@@ -408,7 +461,9 @@ export function ExportModal({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+    };
   }, []);
   const choose = async (action: () => void | Promise<void>): Promise<void> => {
     if (pending.current) return;
@@ -426,19 +481,27 @@ export function ExportModal({
     }
   };
   return (
-    <Modal title={tr("Экспорт файлом")} onClose={onClose} dismissible={!busy}>
+    <Modal title={tr('Экспорт файлом')} onClose={onClose} dismissible={!busy}>
       <div className="export-actions" aria-busy={busy}>
-        <Button disabled={busy} onClick={() => void choose(onCurrent)}>{tr("Текущая задача")}</Button>
-        <Button disabled={busy} onClick={() => void choose(onAll)}>{tr("Все пользовательские задачи")}</Button>
+        <Button disabled={busy} onClick={() => void choose(onCurrent)}>
+          {tr('Текущая задача')}
+        </Button>
+        <Button disabled={busy} onClick={() => void choose(onAll)}>
+          {tr('Все пользовательские задачи')}
+        </Button>
       </div>
       {busy ? <p role="status">{tr('Готовим файл…')}</p> : null}
-      {error ? <p role="alert" className="field-error">{error}</p> : null}
-      <p className="hint">{tr("Чтобы отдать задачу ссылкой, есть отдельное действие «Поделиться».")}</p>
+      {error ? (
+        <p role="alert" className="field-error">
+          {error}
+        </p>
+      ) : null}
+      <p className="hint">{tr('Чтобы отдать задачу ссылкой, есть отдельное действие «Поделиться».')}</p>
     </Modal>
   );
 }
 
-export type ShareLink = { kind: ShareKind; url: string };
+type ShareLink = { kind: ShareKind; url: string };
 
 export type ShareOutcome =
   | { ok: true; link: ShareLink }
@@ -521,26 +584,37 @@ export function ShareModal({
       await navigator.clipboard.writeText(link.url);
       setCopied(true);
     } catch {
-      setError(tr("Браузер не дал скопировать. Выделите адрес в поле и скопируйте вручную."));
+      setError(tr('Браузер не дал скопировать. Выделите адрес в поле и скопируйте вручную.'));
     }
   };
 
   return (
-    <Modal title={tr("Поделиться задачей")} onClose={onClose}>
-      <p className="modal__lead">{tr("Ссылка отдаёт ")}<b>{tr("копию")}</b>{tr(" задачи «")}{title}{tr("» на этот момент. Получатель работает со своей копией: ваши дальнейшие правки к нему не попадут, а его — к вам.")}</p>
+    <Modal title={tr('Поделиться задачей')} onClose={onClose}>
+      <p className="modal__lead">
+        {trRich(
+          'Ссылка отдаёт {{0}} задачи «{{1}}» на этот момент. Получатель работает со своей копией: ваши дальнейшие правки к нему не попадут, а его — к вам.',
+          [<b>{tr('копию')}</b>, title],
+        )}
+      </p>
 
       {link ? (
         <>
           <label className="save-scene__field">
-            <span>{link.kind === 'id' ? tr("Ссылка на сохранённую задачу") : tr("Ссылка со задачей внутри адреса")}</span>
+            <span>{link.kind === 'id' ? tr('Ссылка на сохранённую задачу') : tr('Ссылка со задачей внутри адреса')}</span>
             <input className="text-input" readOnly value={link.url} onFocus={(event) => event.currentTarget.select()} />
           </label>
           <div className="confirm__actions">
-            <Button variant="primary" onClick={() => void copy()}>{copied ? tr("Скопировано") : tr("Копировать")}</Button>
-            <Button disabled={busy} onClick={onExport}>{tr("Экспортировать файл")}</Button>
+            <Button variant="primary" onClick={() => void copy()}>
+              {copied ? tr('Скопировано') : tr('Копировать')}
+            </Button>
+            <Button disabled={busy} onClick={onExport}>
+              {tr('Экспортировать файл')}
+            </Button>
             {/* Not “Close”: the window's cross is called the same, and two identical names
                 in one window confuse both the screen reader and the eye. */}
-            <Button variant="ghost" onClick={onClose}>{tr("Готово")}</Button>
+            <Button variant="ghost" onClick={onClose}>
+              {tr('Готово')}
+            </Button>
           </div>
         </>
       ) : (
@@ -549,33 +623,40 @@ export function ShareModal({
             <Segmented
               value={kind}
               onChange={selectKind}
-              ariaLabel={tr("Как передать задачу")}
+              ariaLabel={tr('Как передать задачу')}
               options={[
                 {
                   value: 'id',
-                  label: tr("Онлайн"),
-                  title: onlineAvailable ? tr("Короткая ссылка на облачный снимок") : onlineUnavailableReason ?? undefined,
+                  label: tr('Онлайн'),
+                  title: onlineAvailable ? tr('Короткая ссылка на облачный снимок') : (onlineUnavailableReason ?? undefined),
                   disabled: !onlineAvailable,
                 },
-                { value: 'embedded', label: tr("Данные в адресе"), title: tr("Длинный адрес без облачного снимка") },
+                { value: 'embedded', label: tr('Данные в адресе'), title: tr('Длинный адрес без облачного снимка') },
               ]}
             />
             {!onlineAvailable && onlineUnavailableReason ? (
-              <p className="share-method__unavailable">{tr("Онлайн недоступен: ")}{onlineUnavailableReason}</p>
+              <p className="share-method__unavailable">{trRich('Онлайн недоступен: {{0}}', [onlineUnavailableReason])}</p>
             ) : null}
             <p className="share-method__description">
               {kind === 'id'
-                ? tr("Короткая ссылка на копию задачи в облаке. Она останется рабочей навсегда: убрать её потом нельзя. Для открытия получателю нужен доступ к сайту и сети.")
-                : tr("Данные задачи находятся в длинном адресе и не требуют облачного снимка. Адрес не содержит приложение: получателю нужен доступ к сайту или уже открытой площадке.")}
+                ? tr(
+                    'Короткая ссылка на копию задачи в облаке. Она останется рабочей навсегда: убрать её потом нельзя. Для открытия получателю нужен доступ к сайту и сети.',
+                  )
+                : tr(
+                    'Данные задачи находятся в длинном адресе и не требуют облачного снимка. Адрес не содержит приложение: получателю нужен доступ к сайту или уже открытой площадке.',
+                  )}
             </p>
           </div>
 
           <div aria-live="polite">
             {error ? <p className="field-error">{error}</p> : null}
             {tooLong ? (
-              <p className="save-scene__warning">{tr("Адрес получился слишком длинным: ")}{tooLong.length}{tr(" знаков при пределе ")}{tooLong.limit}{tr(". Он не показан как готовая ссылка — ")}{onlineAvailable
-                  ? tr("передайте задачу онлайн или экспортируйте файл.")
-                  : tr("экспортируйте задачу файлом.")}
+              <p className="save-scene__warning">
+                {trRich('Адрес получился слишком длинным: {{0}} знаков при пределе {{1}}. Он не показан как готовая ссылка — ', [
+                  tooLong.length,
+                  tooLong.limit,
+                ])}
+                {onlineAvailable ? tr('передайте задачу онлайн или экспортируйте файл.') : tr('экспортируйте задачу файлом.')}
               </p>
             ) : null}
           </div>
@@ -585,19 +666,30 @@ export function ShareModal({
               «data in the address» form creates nothing and needs no confirmation. */}
           {confirmingPublish ? (
             <div className="share-publish-confirm" role="group" aria-labelledby="share-publish-confirm-heading">
-              <p className="share-publish-confirm__title" id="share-publish-confirm-heading">{tr("Ссылка останется рабочей навсегда")}</p>
-              <p>{tr("Копия задачи «")}{title}{tr("» уйдёт в облако, и адрес будет открываться всегда. Раздавать его классу можно спокойно: посреди урока ссылка не перестанет работать. Обратной стороны две: убрать её позже не получится ни вам, ни площадке, и ваши дальнейшие правки в неё не попадут. Если задача ещё меняется, опубликуйте её позже — каждая публикация даёт новый адрес.")}</p>
+              <p className="share-publish-confirm__title" id="share-publish-confirm-heading">
+                {tr('Ссылка останется рабочей навсегда')}
+              </p>
+              <p>
+                {trRich(
+                  'Копия задачи «{{0}}» уйдёт в облако, и адрес будет открываться всегда. Раздавать его классу можно спокойно: посреди урока ссылка не перестанет работать. Обратной стороны две: убрать её позже не получится ни вам, ни площадке, и ваши дальнейшие правки в неё не попадут. Если задача ещё меняется, опубликуйте её позже — каждая публикация даёт новый адрес.',
+                  [title],
+                )}
+              </p>
               <div className="confirm__actions">
                 <Button variant="primary" disabled={busy} onClick={() => void create('id')}>
-                  {busy ? tr("Публикуем…") : tr("Опубликовать навсегда")}
+                  {busy ? tr('Публикуем…') : tr('Опубликовать навсегда')}
                 </Button>
-                <Button variant="ghost" disabled={busy} onClick={() => setConfirmingPublish(false)}>{tr("Не публиковать")}</Button>
+                <Button variant="ghost" disabled={busy} onClick={() => setConfirmingPublish(false)}>
+                  {tr('Не публиковать')}
+                </Button>
               </div>
             </div>
           ) : (
             <div className="confirm__actions">
               {tooLong && onlineAvailable ? (
-                <Button variant="primary" disabled={busy} onClick={() => selectKind('id')}>{tr("Выбрать онлайн")}</Button>
+                <Button variant="primary" disabled={busy} onClick={() => selectKind('id')}>
+                  {tr('Выбрать онлайн')}
+                </Button>
               ) : (
                 <Button
                   variant="primary"
@@ -607,14 +699,20 @@ export function ShareModal({
                     else void create(kind);
                   }}
                 >
-                  {busy ? tr("Готовим…") : tr("Создать ссылку")}
+                  {busy ? tr('Готовим…') : tr('Создать ссылку')}
                 </Button>
               )}
               {error && kind === 'id' ? (
-                <Button disabled={busy} onClick={() => void create('embedded')}>{tr("Попробовать «Данные в адресе»")}</Button>
+                <Button disabled={busy} onClick={() => void create('embedded')}>
+                  {tr('Попробовать «Данные в адресе»')}
+                </Button>
               ) : null}
-              <Button disabled={busy} onClick={onExport}>{tr("Экспортировать файл")}</Button>
-              <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Отмена")}</Button>
+              <Button disabled={busy} onClick={onExport}>
+                {tr('Экспортировать файл')}
+              </Button>
+              <Button variant="ghost" disabled={busy} onClick={onClose}>
+                {tr('Отмена')}
+              </Button>
             </div>
           )}
         </>

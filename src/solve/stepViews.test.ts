@@ -16,7 +16,8 @@ import { combos, planesOf, spread, world } from './worlds.testSupport';
 
 const perpendicular = (u: V3, d: V3): boolean => radIsZero(vDot(u, d));
 const parallel = (u: V3, d: V3): boolean => vIsZero(vCross(u, d));
-const normalOf = (points: readonly Pt[]): V3 => vCross(vSub(points[1].position, points[0].position), vSub(points[2].position, points[0].position));
+const normalOf = (points: readonly Pt[]): V3 =>
+  vCross(vSub(points[1].position, points[0].position), vSub(points[2].position, points[0].position));
 const direction = (points: readonly Pt[]): V3 => vSub(points[1].position, points[0].position);
 
 const CASES = librarySolutions();
@@ -29,7 +30,9 @@ const CASES = librarySolutions();
 function drawsItsPlane(step: { view?: StepView; cues: Cue[] }): boolean {
   const view = step.view;
   if (!view?.trueShape) return false;
-  const points = step.cues.flatMap((cue): V3[] => cue.kind === 'segment' ? [cue.from, cue.to] : cue.kind === 'polygon' ? [...cue.points] : cue.kind === 'point' ? [cue.at] : []);
+  const points = step.cues.flatMap((cue): V3[] =>
+    cue.kind === 'segment' ? [cue.from, cue.to] : cue.kind === 'polygon' ? [...cue.points] : cue.kind === 'point' ? [cue.at] : [],
+  );
   return points.length >= 3 && points.every((p) => radIsZero(vDot(vSub(p, view.plane.through), view.direction)));
 }
 
@@ -39,32 +42,46 @@ function oracle(kind: TaskKind, slots: Record<string, Pt[]>, planes: Record<stri
   const given = (planes.plane ?? null) as { plane: { normal: V3 } } | null;
   if ((kind === 'section' || kind === 'section-kind') && given && typeof given === 'object') return { along: given.plane.normal };
   switch (kind) {
-    case 'dihedral-edge': return { along: direction(slots.edge) };
-    case 'angle-planes': return { along: vCross(normalOf(slots.plane1), normalOf(slots.plane2)) };
-    case 'angle-lines': return { along: vCross(direction(slots.l1), direction(slots.l2)) };
-    case 'angle-line-plane': return { along: vCross(direction(slots.line), normalOf(slots.plane)) };
-    case 'distance-point-plane': return { inPlaneOf: normalOf(slots.plane) };
-    case 'distance-point-line': return { along: direction(slots.line) };
-    case 'distance-skew-lines': return { along: direction(slots.l1) };
-    case 'triangle-area': return { along: normalOf(slots.tri) };
+    case 'dihedral-edge':
+      return { along: direction(slots.edge) };
+    case 'angle-planes':
+      return { along: vCross(normalOf(slots.plane1), normalOf(slots.plane2)) };
+    case 'angle-lines':
+      return { along: vCross(direction(slots.l1), direction(slots.l2)) };
+    case 'angle-line-plane':
+      return { along: vCross(direction(slots.line), normalOf(slots.plane)) };
+    case 'distance-point-plane':
+      return { inPlaneOf: normalOf(slots.plane) };
+    case 'distance-point-line':
+      return { along: direction(slots.line) };
+    case 'distance-skew-lines':
+      return { along: direction(slots.l1) };
+    case 'triangle-area':
+      return { along: normalOf(slots.tri) };
     case 'section':
     case 'section-kind':
-    case 'construct-section': return { along: normalOf(slots.plane) };
-    default: return null;
+    case 'construct-section':
+      return { along: normalOf(slots.plane) };
+    default:
+      return null;
   }
 }
 
 /** Every stroke the cues draw, as its two ends. */
 function strokes(cues: readonly Cue[]): [V3, V3][] {
-  return cues.flatMap((cue): [V3, V3][] => (cue.kind === 'segment' || cue.kind === 'vector') && !vEq(cue.from, cue.to) ? [[cue.from, cue.to]] : []);
+  return cues.flatMap((cue): [V3, V3][] =>
+    (cue.kind === 'segment' || cue.kind === 'vector') && !vEq(cue.from, cue.to) ? [[cue.from, cue.to]] : [],
+  );
 }
 
 /** The figures of a step that lie across `d`, each as the points that define its plane. */
 function figuresAcross(cues: readonly Cue[], d: V3): V3[][] {
   const figures: V3[][] = [];
   for (const cue of cues) {
-    if (cue.kind === 'angle' && perpendicular(vSub(cue.toward1, cue.at), d) && perpendicular(vSub(cue.toward2, cue.at), d)) figures.push([cue.at, cue.toward1, cue.toward2]);
-    if (cue.kind === 'polygon' && cue.points.length >= 3 && cue.points.every((p) => perpendicular(vSub(p, cue.points[0]), d))) figures.push([...cue.points]);
+    if (cue.kind === 'angle' && perpendicular(vSub(cue.toward1, cue.at), d) && perpendicular(vSub(cue.toward2, cue.at), d))
+      figures.push([cue.at, cue.toward1, cue.toward2]);
+    if (cue.kind === 'polygon' && cue.points.length >= 3 && cue.points.every((p) => perpendicular(vSub(p, cue.points[0]), d)))
+      figures.push([...cue.points]);
     if (cue.kind === 'circle' && parallel(cue.normal, d)) figures.push([cue.center]);
   }
   const across = strokes(cues).filter(([from, to]) => perpendicular(vSub(to, from), d));
@@ -96,7 +113,8 @@ describe('the viewpoint of a solution step', () => {
         const given = input.planes?.plane;
         const normal = typeof given === 'object' ? given.plane.normal : normalOf(input.slots.plane);
         for (const step of solution.steps) {
-          if (step.view && method === 'coordinate') expect(normal && perpendicular(step.view.direction, normal), `${task.id} / ${step.id}: along the plane`).toBe(true);
+          if (step.view && method === 'coordinate')
+            expect(normal && perpendicular(step.view.direction, normal), `${task.id} / ${step.id}: along the plane`).toBe(true);
         }
         continue;
       }
@@ -109,8 +127,11 @@ describe('the viewpoint of a solution step', () => {
         if (expected === null && drawsItsPlane(step)) continue;
         if (expected === null && task.kind.startsWith('construct-')) {
           // The construction has no line of its own to look along; its trace steps stand on the face they argue on, and only they; the step that names a diagonal section stands on that section's plane.
-          const onFace = faces.some((corners) => parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))));
-          const onSection = (step.id === 'aux-plane' && step.title.startsWith('Диагональное сечение')) || step.id.startsWith('traces-section-');
+          const onFace = faces.some((corners) =>
+            parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))),
+          );
+          const onSection =
+            (step.id === 'aux-plane' && step.title.startsWith('Диагональное сечение')) || step.id.startsWith('traces-section-');
           expect(method === 'traces' && (onFace || onSection), `${where}: a construction's step stands on a face of the figure`).toBe(true);
         } else if (expected === null && task.kind === 'segment-ratio' && method === 'synthetic') {
           // A ratio argued in one plane (a face, a diagonal section, a median plane) is drawn across that plane, in true shape (D-060).
@@ -119,41 +140,74 @@ describe('the viewpoint of a solution step', () => {
         expect(vIsZero(view.direction), where).toBe(false);
         expect(view.along.trim().length, where).toBeGreaterThan(0);
         expect(onCameraSide(view), `${where}: looks from the side of the opening view`).toBe(true);
-        if (expected?.inPlaneOf) expect(perpendicular(view.direction, expected.inPlaneOf), `${where}: the plane is seen edge-on`).toBe(true);
+        if (expected?.inPlaneOf)
+          expect(perpendicular(view.direction, expected.inPlaneOf), `${where}: the plane is seen edge-on`).toBe(true);
         // A look along a line aims the camera at a point of that very line or plane.
         const aim = view.aim;
         const slots = input.slots;
         const onLine = (p: V3, line: readonly Pt[]) => parallel(vSub(p, line[0].position), direction(line));
         const inPlane = (p: V3, plane: readonly Pt[]) => perpendicular(vSub(p, plane[0].position), normalOf(plane));
         switch (task.kind) {
-          case 'dihedral-edge': expect(aim && onLine(aim, slots.edge), `${where}: aimed at the edge`).toBe(true); break;
-          case 'angle-planes': expect(aim && inPlane(aim, slots.plane1) && inPlane(aim, slots.plane2), `${where}: aimed at the common line`).toBe(true); break;
-          case 'angle-line-plane': expect(aim && inPlane(aim, slots.plane), `${where}: aimed in the plane`).toBe(true); break;
-          case 'distance-point-plane': expect(aim && inPlane(aim, slots.plane), `${where}: aimed in the plane`).toBe(true); break;
-          case 'distance-point-line': expect(aim && onLine(aim, slots.line), `${where}: aimed at the line`).toBe(true); break;
-          case 'distance-skew-lines': expect(aim && onLine(aim, slots.l1), `${where}: aimed at the first line`).toBe(true); break;
-          default: expect(aim, `${where}: a plane faces the camera from anywhere`).toBeUndefined();
+          case 'dihedral-edge':
+            expect(aim && onLine(aim, slots.edge), `${where}: aimed at the edge`).toBe(true);
+            break;
+          case 'angle-planes':
+            expect(aim && inPlane(aim, slots.plane1) && inPlane(aim, slots.plane2), `${where}: aimed at the common line`).toBe(true);
+            break;
+          case 'angle-line-plane':
+            expect(aim && inPlane(aim, slots.plane), `${where}: aimed in the plane`).toBe(true);
+            break;
+          case 'distance-point-plane':
+            expect(aim && inPlane(aim, slots.plane), `${where}: aimed in the plane`).toBe(true);
+            break;
+          case 'distance-point-line':
+            expect(aim && onLine(aim, slots.line), `${where}: aimed at the line`).toBe(true);
+            break;
+          case 'distance-skew-lines':
+            expect(aim && onLine(aim, slots.l1), `${where}: aimed at the first line`).toBe(true);
+            break;
+          default:
+            expect(aim, `${where}: a plane faces the camera from anywhere`).toBeUndefined();
         }
         if (expected?.along) {
           const given = input.planes?.plane;
           const planeTask = ['triangle-area', 'section', 'section-kind', 'construct-section'].includes(task.kind);
-          const targetOrigin = typeof given === 'object' ? given.plane.point
-            : task.kind === 'triangle-area' ? slots.tri[0].position
-              : ['section', 'section-kind', 'construct-section'].includes(task.kind) ? slots.plane[0]?.position : undefined;
+          const targetOrigin =
+            typeof given === 'object'
+              ? given.plane.point
+              : task.kind === 'triangle-area'
+                ? slots.tri[0].position
+                : ['section', 'section-kind', 'construct-section'].includes(task.kind)
+                  ? slots.plane[0]?.position
+                  : undefined;
           // Trace steps carry completed section sides as context beside their own face.
           // Only a declared angle or polygon promises a complete figure in true shape.
-          const figures = step.cues.filter(cue => cue.kind !== 'segment' && cue.kind !== 'vector');
-          const showsTaskFigure = targetOrigin && figuresAcross(figures, expected.along).some(points => points.length >= 3
-            && points.slice(2).some(point => !parallel(vSub(points[1], points[0]), vSub(point, points[0])))
-            && points.every(point => perpendicular(vSub(point, targetOrigin), expected.along!)));
+          const figures = step.cues.filter((cue) => cue.kind !== 'segment' && cue.kind !== 'vector');
+          const showsTaskFigure =
+            targetOrigin &&
+            figuresAcross(figures, expected.along).some(
+              (points) =>
+                points.length >= 3 &&
+                points.slice(2).some((point) => !parallel(vSub(points[1], points[0]), vSub(point, points[0]))) &&
+                points.every((point) => perpendicular(vSub(point, targetOrigin), expected.along!)),
+            );
           // A geometric auxiliary lemma can stand on its carrier face or its own plane.
           // A step drawing the actual task figure must still face that figure's plane.
-          const face = !showsTaskFigure && (method === 'traces' || (method === 'synthetic' && planeTask)) && !parallel(view.direction, expected.along)
-            ? faces.find((corners) => parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))))
-            : undefined;
-          const planar = !showsTaskFigure && planeTask && (method === 'synthetic' || method === 'traces') && view.trueShape
-            && figuresAcross(step.cues, view.direction).some(points => points.every(point => perpendicular(vSub(point, view.plane.through), view.direction)));
-          expect(parallel(view.direction, expected.along) || face !== undefined || planar, `${where}: along the task's own line`).toBe(true);
+          const face =
+            !showsTaskFigure && (method === 'traces' || (method === 'synthetic' && planeTask)) && !parallel(view.direction, expected.along)
+              ? faces.find((corners) => parallel(view.direction, vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]))))
+              : undefined;
+          const planar =
+            !showsTaskFigure &&
+            planeTask &&
+            (method === 'synthetic' || method === 'traces') &&
+            view.trueShape &&
+            figuresAcross(step.cues, view.direction).some((points) =>
+              points.every((point) => perpendicular(vSub(point, view.plane.through), view.direction)),
+            );
+          expect(parallel(view.direction, expected.along) || face !== undefined || planar, `${where}: along the task's own line`).toBe(
+            true,
+          );
         }
       }
     }
@@ -171,15 +225,29 @@ describe('the viewpoint of a solution step', () => {
           expect(view.plane.name.trim().length, where).toBeGreaterThan(0);
           const figures = figuresAcross(step.cues, d);
           // The plane of the flat drawing passes through a figure the step draws.
-          expect(figures.some((points) => points.every((p) => perpendicular(vSub(p, view.plane.through), d))), `${where}: the plane holds a figure of the step`).toBe(true);
+          expect(
+            figures.some((points) => points.every((p) => perpendicular(vSub(p, view.plane.through), d))),
+            `${where}: the plane holds a figure of the step`,
+          ).toBe(true);
           // Nothing the step calls a figure is drawn distorted on it.
           for (const cue of step.cues) {
-            if (cue.kind === 'angle') expect(perpendicular(vSub(cue.toward1, cue.at), d) && perpendicular(vSub(cue.toward2, cue.at), d), `${where}: angle in true size`).toBe(true);
-            if (cue.kind === 'polygon') expect(cue.points.every((p) => perpendicular(vSub(p, cue.points[0]), d)), `${where}: polygon in true shape`).toBe(true);
+            if (cue.kind === 'angle')
+              expect(
+                perpendicular(vSub(cue.toward1, cue.at), d) && perpendicular(vSub(cue.toward2, cue.at), d),
+                `${where}: angle in true size`,
+              ).toBe(true);
+            if (cue.kind === 'polygon')
+              expect(
+                cue.points.every((p) => perpendicular(vSub(p, cue.points[0]), d)),
+                `${where}: polygon in true shape`,
+              ).toBe(true);
           }
         } else {
           // A look along a line or a plane edge-on shows the measured perpendicular at its length.
-          expect(strokes(step.cues).some(([from, to]) => perpendicular(vSub(to, from), d)), `${where}: something at its true length`).toBe(true);
+          expect(
+            strokes(step.cues).some(([from, to]) => perpendicular(vSub(to, from), d)),
+            `${where}: something at its true length`,
+          ).toBe(true);
         }
       }
     }
@@ -194,14 +262,19 @@ describe('the viewpoint of a solution step', () => {
         const axis = expected.along;
         if (['dihedral-edge', 'angle-planes', 'angle-lines', 'angle-line-plane'].includes(task.kind) && axis && !vIsZero(axis)) {
           const angles = step.cues.filter((cue) => cue.kind === 'angle');
-          const acrossAll = angles.length > 0 && figuresAcross(angles, axis).length === angles.length
-            && step.cues.every((cue) => cue.kind !== 'polygon' || cue.points.every((p) => perpendicular(vSub(p, cue.points[0]), axis)));
+          const acrossAll =
+            angles.length > 0 &&
+            figuresAcross(angles, axis).length === angles.length &&
+            step.cues.every((cue) => cue.kind !== 'polygon' || cue.points.every((p) => perpendicular(vSub(p, cue.points[0]), axis)));
           if (acrossAll) expect(step.view?.trueShape, `${where}: draws the angle across its axis`).toBe(true);
         }
         if (task.kind.startsWith('distance-') && index === solution.steps.length - 1) {
           expect(step.view, `${where}: the concluding step is read along its subject`).toBeDefined();
         }
-        if ((task.kind === 'triangle-area' || task.kind === 'section' || task.kind === 'section-kind' || task.kind === 'construct-section') && index === solution.steps.length - 1) {
+        if (
+          (task.kind === 'triangle-area' || task.kind === 'section' || task.kind === 'section-kind' || task.kind === 'construct-section') &&
+          index === solution.steps.length - 1
+        ) {
           expect(step.view?.trueShape, `${where}: the area is read face on`).toBe(true);
         }
       }
@@ -209,9 +282,12 @@ describe('the viewpoint of a solution step', () => {
   });
 
   it('looks from one place whatever order the task names its points in', () => {
-    const permutations = <T>(xs: readonly T[]): T[][] => xs.length === 0 ? [[]] : xs.flatMap((x, i) => permutations(xs.filter((_, j) => j !== i)).map((rest) => [x, ...rest]));
+    const permutations = <T>(xs: readonly T[]): T[][] =>
+      xs.length === 0 ? [[]] : xs.flatMap((x, i) => permutations(xs.filter((_, j) => j !== i)).map((rest) => [x, ...rest]));
     let compared = 0;
-    for (const task of LIBRARY.filter((candidate) => ['dihedral-edge', 'angle-planes', 'angle-lines', 'angle-line-plane', 'distance-skew-lines'].includes(candidate.kind))) {
+    for (const task of LIBRARY.filter((candidate) =>
+      ['dihedral-edge', 'angle-planes', 'angle-lines', 'angle-line-plane', 'distance-skew-lines'].includes(candidate.kind),
+    )) {
       const { input } = libraryInput(task);
       const baseline = solve(task.kind, { ...input, method: 'coordinate' });
       if (!baseline.ok) throw new Error(baseline.error);
@@ -238,10 +314,27 @@ describe('the viewpoint of a solution step', () => {
   });
 
   it('leaves equations, volumes and surface areas without a viewpoint, but for a planar figure a step draws', () => {
-    const unviewed: readonly TaskKind[] = ['segment-length', 'segment-ratio', 'lines-position', 'prove-lines-parallel', 'prove-line-plane-parallel', 'prove-planes-parallel', 'prove-lines-skew', 'prove-segments-concurrent', 'plane-equation', 'tetrahedron-volume', 'solid-volume', 'solid-surface-area', 'polyhedron-kind'];
+    const unviewed: readonly TaskKind[] = [
+      'segment-length',
+      'segment-ratio',
+      'lines-position',
+      'prove-lines-parallel',
+      'prove-line-plane-parallel',
+      'prove-planes-parallel',
+      'prove-lines-skew',
+      'prove-segments-concurrent',
+      'plane-equation',
+      'tetrahedron-volume',
+      'solid-volume',
+      'solid-surface-area',
+      'polyhedron-kind',
+    ];
     for (const { task, solution } of CASES) {
       if (!unviewed.includes(task.kind)) continue;
-      expect(solution.steps.filter((step) => step.view && !drawsItsPlane(step)).map((step) => step.id), task.id).toEqual([]);
+      expect(
+        solution.steps.filter((step) => step.view && !drawsItsPlane(step)).map((step) => step.id),
+        task.id,
+      ).toEqual([]);
     }
   });
 
@@ -274,10 +367,12 @@ describe('the viewpoint of a solution step', () => {
   });
 });
 
-
 describe('the viewpoint of a plane-and-segment solution', () => {
   const FIGURES = [
-    world('cube', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' }]),
+    world('cube', { a: '6' }, [
+      { name: 'M', a: 'A', b: 'B' },
+      { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' },
+    ]),
     world('pyramid', { n: '4', a: '6', h: '4', origin: 'center' }, [{ name: 'M', a: 'S', b: 'C' }]),
     world('tetrahedron', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }]),
   ];
@@ -307,7 +402,10 @@ describe('the viewpoint of a plane-and-segment solution', () => {
               if (!parallel(u, n)) expect(perpendicular(view.direction, u), `${where}: the segment is at its true length`).toBe(true);
               expect(onCameraSide(view), where).toBe(true);
               // Aimed at the point the line meets the plane: on both.
-              expect(view.aim && perpendicular(vSub(view.aim, given.plane.point), n) && parallel(vSub(view.aim, from.position), u), `${where}: aimed at the meeting`).toBe(true);
+              expect(
+                view.aim && perpendicular(vSub(view.aim, given.plane.point), n) && parallel(vSub(view.aim, from.position), u),
+                `${where}: aimed at the meeting`,
+              ).toBe(true);
             }
           }
         }

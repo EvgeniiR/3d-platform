@@ -12,7 +12,9 @@ function stubPrintMedium(initial = false) {
     addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
     removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
   };
-  vi.stubGlobal('matchMedia', (query: string) => (query === 'print' ? medium : { matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('matchMedia', (query: string) =>
+    query === 'print' ? medium : { matches: false, addEventListener() {}, removeEventListener() {} },
+  );
   return {
     set(matches: boolean) {
       medium.matches = matches;

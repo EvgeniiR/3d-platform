@@ -5,6 +5,7 @@ import { vEq, type V3 } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
 import { solve } from './solvers';
 import type { Cue, Solution } from './types';
+import { atLeast, BOOK } from '../tasks/libraryTier.testSupport';
 
 /**
  * A letter the solution names must stand on the drawing wherever the step draws through its point.
@@ -14,16 +15,15 @@ import type { Cue, Solution } from './types';
  * is lettered where it is built; every later step that draws a corner or an end at it must letter
  * it again, since each step is a picture of its own (D-060).
  */
-const corners = (cue: Cue): readonly V3[] => (
-  cue.kind === 'segment' ? [cue.from, cue.to] : cue.kind === 'polygon' ? cue.points : []
-);
+const corners = (cue: Cue): readonly V3[] => (cue.kind === 'segment' ? [cue.from, cue.to] : cue.kind === 'polygon' ? cue.points : []);
 
 function unlettered(solution: Solution, stored: readonly V3[]): string[] {
   // Where each lettered point stands, and the first step that letters it.
   const standing = new Map<string, { cue: Cue & { kind: 'point' }; first: number }>();
   solution.steps.forEach((step, index) => {
     for (const cue of step.cues) {
-      if (cue.kind === 'point' && cue.label && !stored.some((place) => vEq(place, cue.at)) && !standing.has(cue.label)) standing.set(cue.label, { cue, first: index });
+      if (cue.kind === 'point' && cue.label && !stored.some((place) => vEq(place, cue.at)) && !standing.has(cue.label))
+        standing.set(cue.label, { cue, first: index });
     }
   });
   const found: string[] = [];
@@ -43,7 +43,7 @@ describe('the letters of built points', () => {
   it('stand on every step that draws through them, in every route of every method of the task book', () => {
     let solutions = 0;
     const missing: string[] = [];
-    for (const task of LIBRARY) {
+    for (const task of BOOK) {
       const state = reducer(createInitialState(), { type: 'load-library-task', task });
       for (const method of task.methods ?? (['coordinate'] as const)) {
         const base = { ...buildSolveInput(state), method, scale: state.scale };
@@ -54,11 +54,15 @@ describe('the letters of built points', () => {
           const outcome = option.code ? solve(state.taskKind, { ...base, route: option.code }) : first;
           if (!outcome.ok) continue;
           solutions += 1;
-          for (const line of unlettered(outcome.solution, (base.allPoints ?? []).map((point) => point.position))) missing.push(`${task.id}/${method} / ${option.label}: ${line}`);
+          for (const line of unlettered(
+            outcome.solution,
+            (base.allPoints ?? []).map((point) => point.position),
+          ))
+            missing.push(`${task.id}/${method} / ${option.label}: ${line}`);
         }
       }
     }
-    expect(solutions, 'the sweep met no solution').toBeGreaterThan(200);
+    expect(solutions, 'the sweep met no solution').toBeGreaterThan(atLeast(200));
     expect(missing).toEqual([]);
   }, 300000);
 

@@ -15,8 +15,18 @@
   --ink-note-text: #f58b7e;
 }
 
-.canvas-overlay .scene-ink-launch { pointer-events: auto; align-items: flex-end; flex-direction: column; gap: 8px; }
-.scene-ink-launch > .btn { min-height: 44px; gap: 8px; background: var(--panel); box-shadow: var(--overlay-shadow); }
+.canvas-overlay .scene-ink-launch {
+  pointer-events: auto;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 8px;
+}
+.scene-ink-launch > .btn {
+  min-height: 44px;
+  gap: 8px;
+  background: var(--panel);
+  box-shadow: var(--overlay-shadow);
+}
 
 /* Live notes share the scene's coordinate box. Passive notes are wholly transparent to
    pointer and focus, so the real scene keeps every ordinary command. */
@@ -28,41 +38,167 @@
   pointer-events: none;
   user-select: none;
 }
-.scene-ink--editing { pointer-events: auto; }
-.scene-ink__stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: crosshair; }
-.scene-ink--passive .scene-ink__stage { pointer-events: none; }
-.scene-ink__stage:focus { outline: none; }
-.scene-ink__sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.scene-ink__strokes { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.scene-ink--editing {
+  pointer-events: auto;
+}
+.scene-ink__stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+}
+.scene-ink--passive .scene-ink__stage {
+  pointer-events: none;
+}
+.scene-ink__stage:focus {
+  outline: none;
+}
+.scene-ink__sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.scene-ink__strokes {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
 .scene-ink__text {
-  box-sizing: border-box; position: absolute; z-index: 2; min-width: 40px; min-height: 40px;
-  padding: 3px 7px; border: 0; border-radius: 7px; background: var(--ink-note); color: var(--ink-note-text);
-  font: 600 26px/1.3 var(--sans, sans-serif); text-align: left; white-space: pre-wrap;
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 2;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--ink-note);
+  color: var(--ink-note-text);
+  font: 600 26px/1.3 var(--sans, sans-serif);
+  text-align: left;
+  white-space: pre-wrap;
   max-width: min(360px, calc(100% - 16px));
-  overflow-wrap: anywhere; pointer-events: none;
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }
-.scene-ink--editing .scene-ink__stage--text .scene-ink__text { pointer-events: auto; cursor: grab; }
-.scene-ink__text:focus-visible { outline: 2px solid var(--ink-pen); outline-offset: 3px; }
-.scene-ink__text-anchor { position: absolute; width: 3px; height: 32px; background: var(--ink-pen); z-index: 2; pointer-events: none; }
+.scene-ink--editing .scene-ink__stage--text .scene-ink__text {
+  pointer-events: auto;
+  cursor: grab;
+}
+.scene-ink__text:focus-visible {
+  outline: 2px solid var(--ink-pen);
+  outline-offset: 3px;
+}
+.scene-ink__text-anchor {
+  position: absolute;
+  width: 3px;
+  height: 32px;
+  background: var(--ink-pen);
+  z-index: 2;
+  pointer-events: none;
+}
 .scene-ink__editor {
-  position: absolute; z-index: 4; top: 72px; left: 50%; transform: translateX(-50%); width: min(350px, calc(100% - 24px));
-  box-sizing: border-box; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border);
-  border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); pointer-events: auto;
+  position: absolute;
+  z-index: 4;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(350px, calc(100% - 24px));
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
 }
-.scene-ink__editor label { font-size: 14px; font-weight: 600; }
-.scene-ink__editor textarea { box-sizing: border-box; width: 100%; min-height: 90px; resize: vertical; border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px; background: var(--panel); color: var(--text); font: 20px/1.4 var(--sans, sans-serif); }
-.scene-ink__editor > div { display: flex; gap: 8px; }
-.scene-ink__editor .btn { min-height: 44px; }
-.scene-ink__editor [role="alert"] { margin: 0; color: var(--danger); font-size: 13px; }
-.scene-ink__fixed-hint { position: absolute; left: 16px; bottom: 12px; display: grid; gap: 2px; max-width: min(460px, calc(100% - 32px)); margin: 0; padding: 7px 10px; border-radius: 8px; background: var(--overlay); color: var(--text-secondary); font-size: 12px; line-height: 1.4; pointer-events: none; }
-.scene-ink__fixed-hint span { color: var(--text-secondary); font-size: 11px; }
+.scene-ink__editor label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.scene-ink__editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 90px;
+  resize: vertical;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: 20px/1.4 var(--sans, sans-serif);
+}
+.scene-ink__editor > div {
+  display: flex;
+  gap: 8px;
+}
+.scene-ink__editor .btn {
+  min-height: 44px;
+}
+.scene-ink__editor [role='alert'] {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+.scene-ink__fixed-hint {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  display: grid;
+  gap: 2px;
+  max-width: min(460px, calc(100% - 32px));
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--overlay);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.scene-ink__fixed-hint span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
 
 /* The rail has the same width and scroll behavior as construction tools. */
-.scene-notes-rail { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.scene-ink__tools, .scene-ink__history { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
-.scene-ink__history { padding-top: 8px; border-top: 1px solid var(--border); }
-.scene-ink__history button { min-height: 44px; padding: 5px 2px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-secondary); font: 600 12px/1.15 var(--sans, sans-serif); cursor: pointer; }
-.scene-ink__history button:focus-visible { border-color: var(--border); background: var(--panel); color: var(--accent); }
+.scene-notes-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.scene-ink__tools,
+.scene-ink__history {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.scene-ink__history {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.scene-ink__history button {
+  min-height: 44px;
+  padding: 5px 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 12px/1.15 var(--sans, sans-serif);
+  cursor: pointer;
+}
+.scene-ink__history button:focus-visible {
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--accent);
+}
 
 @media (hover: hover) {
   .scene-ink__history button:hover:not(:disabled) {
@@ -71,13 +207,52 @@
     color: var(--accent);
   }
 }
-.scene-ink__history button:disabled { opacity: .45; cursor: default; }
-.scene-ink__tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 58px; padding: 5px 2px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: 600 var(--fs-secondary)/1.15 var(--sans, sans-serif); cursor: pointer; text-align: center; }
-.scene-ink__tool span { max-width: 100%; overflow-wrap: normal; }
-.scene-ink__tool[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.scene-ink__tool--marker[aria-pressed='true'] { background: var(--ink-marker-tool); border-color: var(--ink-marker-tool); color: var(--on-ink-marker); }
-.scene-ink__tool:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
-.scene-ink__tool svg { width: 26px; height: 26px; flex: none; }
+.scene-ink__history button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.scene-ink__tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 5px 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 var(--fs-secondary)/1.15 var(--sans, sans-serif);
+  cursor: pointer;
+  text-align: center;
+}
+.scene-ink__tool span {
+  max-width: 100%;
+  overflow-wrap: normal;
+}
+.scene-ink__tool[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.scene-ink__tool--marker[aria-pressed='true'] {
+  background: var(--ink-marker-tool);
+  border-color: var(--ink-marker-tool);
+  color: var(--on-ink-marker);
+}
+.scene-ink__tool:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 2px;
+}
+.scene-ink__tool svg {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
 @media (max-height: 700px) {
-  .scene-ink__tool { min-height: 50px; }
+  .scene-ink__tool {
+    min-height: 50px;
+  }
 }

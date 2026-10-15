@@ -26,10 +26,7 @@ function envNames(provider: ProviderName): { id: string; secret: string } {
 }
 
 /** `null` — the provider is not configured: the "identifier + secret" pair is not in the environment. */
-export function credentialsFromEnv(
-  provider: ProviderName,
-  env: NodeJS.ProcessEnv = process.env,
-): ProviderCredentials | null {
+export function credentialsFromEnv(provider: ProviderName, env: NodeJS.ProcessEnv = process.env): ProviderCredentials | null {
   const names = envNames(provider);
   const clientId = env[names.id]?.trim();
   const clientSecret = env[names.secret]?.trim();
@@ -44,10 +41,7 @@ export function credentialsFromEnv(
  * refusal must read the name of the missing variable rather than guess it. These names do not
  * go outward — the response says only that this way of signing in is not configured.
  */
-export function missingEnvNames(
-  provider: ProviderName,
-  env: NodeJS.ProcessEnv = process.env,
-): string[] {
+export function missingEnvNames(provider: ProviderName, env: NodeJS.ProcessEnv = process.env): string[] {
   const names = envNames(provider);
   return [names.id, names.secret].filter((name) => !env[name]?.trim());
 }

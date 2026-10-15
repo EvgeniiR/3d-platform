@@ -42,19 +42,11 @@ function hashToken(token: string): Buffer {
  * Creates a session and sets the cookie. Called only after the provider has confirmed the
  * identity: this module on its own authenticates nobody.
  */
-export async function createSession(
-  db: Queryable,
-  reply: FastifyReply,
-  userId: string,
-  secure: boolean,
-): Promise<void> {
+async function createSession(db: Queryable, reply: FastifyReply, userId: string, secure: boolean): Promise<void> {
   const token = randomBytes(TOKEN_BYTES).toString('base64url');
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
-  await db.query(
-    'insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)',
-    [hashToken(token), userId, expiresAt],
-  );
+  await db.query('insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)', [hashToken(token), userId, expiresAt]);
 
   setSessionCookie(reply, token, secure);
 }
@@ -79,10 +71,9 @@ export async function readSession(db: Queryable, request: FastifyRequest): Promi
   if (!token) return null;
 
   const tokenHash = hashToken(token);
-  const found = await db.query<{ user_id: string; expires_at: Date }>(
-    'select user_id, expires_at from sessions where token_hash = $1',
-    [tokenHash],
-  );
+  const found = await db.query<{ user_id: string; expires_at: Date }>('select user_id, expires_at from sessions where token_hash = $1', [
+    tokenHash,
+  ]);
   const session = found.rows[0];
   if (!session) return null;
 
@@ -93,10 +84,7 @@ export async function readSession(db: Queryable, request: FastifyRequest): Promi
 
   // Sliding extension. It is written rarely, so an ordinary request stays a read.
   if (session.expires_at.getTime() - Date.now() < SESSION_TTL_MS - SESSION_REFRESH_AFTER_MS) {
-    await db.query(
-      'update sessions set expires_at = $2 where token_hash = $1',
-      [tokenHash, new Date(Date.now() + SESSION_TTL_MS)],
-    );
+    await db.query('update sessions set expires_at = $2 where token_hash = $1', [tokenHash, new Date(Date.now() + SESSION_TTL_MS)]);
     // Extending the lifetime only in the database is not enough: the cookie was issued for
     // thirty days from sign-in, and exactly thirty days later the browser would drop it itself
     // — for a teacher who works every day and whose database row has been extended by then. The
@@ -137,11 +125,7 @@ export async function requireSession(db: Queryable, request: FastifyRequest): Pr
  * Sign-out. The cookie is cleared always, even if the record in the database was already gone:
  * otherwise the browser would keep carrying a dead token and the teacher would see themselves signed in.
  */
-export async function destroySession(
-  db: Queryable,
-  request: FastifyRequest,
-  reply: FastifyReply,
-): Promise<void> {
+export async function destroySession(db: Queryable, request: FastifyRequest, reply: FastifyReply): Promise<void> {
   // The cookie has already been re-set by this request — so the extension flag is stale.
   // Without clearing it, the `onSend` hook would append a **second** `Set-Cookie` with the
   // just-deleted token, and the browser would apply exactly that one: a person who changed

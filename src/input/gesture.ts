@@ -19,7 +19,7 @@ export type PointerKind = 'mouse' | 'coarse';
  * smaller than the click threshold: a movement that has started is picked up before the touch
  * stops counting as a click.
  */
-export const GESTURE_SLOP: Record<PointerKind, { click: number; drag: number }> = {
+const GESTURE_SLOP: Record<PointerKind, { click: number; drag: number }> = {
   mouse: { click: 5, drag: 4 },
   coarse: { click: 14, drag: 10 },
 };
@@ -59,7 +59,7 @@ export interface PointerSample {
   pointerType: string;
 }
 
-export type GesturePhase = 'candidate' | 'moving' | 'done';
+type GesturePhase = 'candidate' | 'moving' | 'done';
 
 export interface GestureSession<T> {
   readonly pointerId: number;
@@ -84,10 +84,7 @@ export function beginGesture<T>(event: PointerSample, payload: T, now = Date.now
   };
 }
 
-export type GestureMove =
-  | { kind: 'below-slop' }
-  | { kind: 'started'; dx: number; dy: number }
-  | { kind: 'moving'; dx: number; dy: number };
+export type GestureMove = { kind: 'below-slop' } | { kind: 'started'; dx: number; dy: number } | { kind: 'moving'; dx: number; dy: number };
 
 /**
  * Pointer offset from the start of the gesture, with the threshold radius subtracted.
@@ -98,11 +95,7 @@ export type GestureMove =
  * the finger. Returning the finger to the press point returns the drawing too, rather than
  * pushing it the other way.
  */
-export function advanceGesture<T>(
-  session: GestureSession<T>,
-  event: PointerSample,
-  threshold: 'click' | 'drag',
-): GestureMove {
+export function advanceGesture<T>(session: GestureSession<T>, event: PointerSample, threshold: 'click' | 'drag'): GestureMove {
   const rawX = event.clientX - session.startX;
   const rawY = event.clientY - session.startY;
   const length = Math.hypot(rawX, rawY);

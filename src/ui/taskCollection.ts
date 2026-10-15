@@ -10,8 +10,8 @@ const statements = new WeakMap<DocumentState, string>();
 export function documentStatement(document: DocumentState): string {
   const cached = statements.get(document);
   if (cached !== undefined) return cached;
-  const value = document.statement.mode === 'plain' ? document.statement.text
-    : statementText(applyDocumentState(createInitialState(), document));
+  const value =
+    document.statement.mode === 'plain' ? document.statement.text : statementText(applyDocumentState(createInitialState(), document));
   statements.set(document, value);
   return value;
 }
@@ -24,18 +24,18 @@ export function searchKey(value: string): string {
 export function collectionSearchMatches(text: string, query: string): boolean {
   const normalize = (value: string) => {
     const key = searchKey(value);
-    return appLocale() === 'en'
-      ? key.replace(/\b(?:rectangular prisms?|rectangular cuboids?|cuboids?)\b/gu, 'cuboid')
-      : key;
+    return appLocale() === 'en' ? key.replace(/\b(?:rectangular prisms?|rectangular cuboids?|cuboids?)\b/gu, 'cuboid') : key;
   };
   return normalize(text).includes(normalize(query));
 }
 
-export function filterSceneCollection(
-  items: readonly DocumentEnvelope[], query: string, sort: 'newest' | 'title',
-): DocumentEnvelope[] {
-  return items.filter((item) => collectionSearchMatches(`${item.title} ${item.incompatible ? '' : documentStatement(item.payload)}`, query))
-    .sort((a, b) => sort === 'title'
-      ? (a.title || documentDisplayTitle(a.payload)).localeCompare(b.title || documentDisplayTitle(b.payload), appLocale()) || a.documentId.localeCompare(b.documentId)
-      : b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId));
+export function filterSceneCollection(items: readonly DocumentEnvelope[], query: string, sort: 'newest' | 'title'): DocumentEnvelope[] {
+  return items
+    .filter((item) => collectionSearchMatches(`${item.title} ${item.incompatible ? '' : documentStatement(item.payload)}`, query))
+    .sort((a, b) =>
+      sort === 'title'
+        ? (a.title || documentDisplayTitle(a.payload)).localeCompare(b.title || documentDisplayTitle(b.payload), appLocale()) ||
+          a.documentId.localeCompare(b.documentId)
+        : b.updatedAt.localeCompare(a.updatedAt) || a.documentId.localeCompare(b.documentId),
+    );
 }

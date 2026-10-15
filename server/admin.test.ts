@@ -8,14 +8,12 @@ const database = useTestDatabase();
 const BROWSER_ID = '96311f90-8d5f-4f16-afc2-fd0269db5c3f';
 
 async function signedIn(email: string): Promise<string> {
-  const user = await database.db.query<{ id: string }>(
-    'insert into users (email, email_verified) values ($1, true) returning id', [email],
-  );
+  const user = await database.db.query<{ id: string }>('insert into users (email, email_verified) values ($1, true) returning id', [email]);
   const token = `session-${email}`;
-  await database.db.query(
-    "insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')",
-    [createHash('sha256').update(token, 'utf8').digest(), user.rows[0].id],
-  );
+  await database.db.query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')", [
+    createHash('sha256').update(token, 'utf8').digest(),
+    user.rows[0].id,
+  ]);
   return token;
 }
 
@@ -44,7 +42,11 @@ describe('private analytics report', () => {
         expect.objectContaining({ event: 'application-opened', count: '2' }),
         expect.objectContaining({ event: 'scene-edited', count: '1' }),
       ]),
-      visitorWindows: [{ days: 7, visitors: 1 }, { days: 30, visitors: 1 }, { days: 90, visitors: 1 }],
+      visitorWindows: [
+        { days: 7, visitors: 1 },
+        { days: 30, visitors: 1 },
+        { days: 90, visitors: 1 },
+      ],
       dailyVisitors: [{ day: expect.any(String), visitors: 1 }],
       places: [{ country: 'RU', region: 'Moscow', visitors: 1 }],
       comparison: {
@@ -78,7 +80,11 @@ describe('private analytics report', () => {
     const month = (await app.inject({ method: 'GET', url: '/api/admin/telemetry?days=30', cookies: { session } })).json();
     const quarter = (await app.inject({ method: 'GET', url: '/api/admin/telemetry?days=90', cookies: { session } })).json();
 
-    expect(month.visitorWindows).toEqual([{ days: 7, visitors: 2 }, { days: 30, visitors: 3 }, { days: 90, visitors: 4 }]);
+    expect(month.visitorWindows).toEqual([
+      { days: 7, visitors: 2 },
+      { days: 30, visitors: 3 },
+      { days: 90, visitors: 4 },
+    ]);
     expect(quarter.visitorWindows).toEqual(month.visitorWindows);
     expect(month.dailyVisitors.map((row: { visitors: number }) => row.visitors)).toEqual([1, 1, 1, 2]);
     expect(month.places).toEqual([
@@ -91,34 +97,50 @@ describe('private analytics report', () => {
   });
 
   it('compares whole days before today with the same number of days before them', async () => {
-    for (const [name, daysAgo] of [['a', 0], ['a', 1], ['a', 2], ['e', 3], ['b', 7], ['b', 8], ['c', 14], ['d', 15]] as const) {
+    for (const [name, daysAgo] of [
+      ['a', 0],
+      ['a', 1],
+      ['a', 2],
+      ['e', 3],
+      ['b', 7],
+      ['b', 8],
+      ['c', 14],
+      ['d', 15],
+    ] as const) {
       await visitor(name, daysAgo, null, null);
     }
     for (const [daysAgo, event, count] of [
-      [0, 'application-opened', 100], [1, 'application-opened', 5], [7, 'application-opened', 3],
-      [8, 'application-opened', 4], [14, 'scene-edited', 2], [15, 'application-opened', 50],
+      [0, 'application-opened', 100],
+      [1, 'application-opened', 5],
+      [7, 'application-opened', 3],
+      [8, 'application-opened', 4],
+      [14, 'scene-edited', 2],
+      [15, 'application-opened', 50],
     ] as const) {
-      await database.db.query(
-        'insert into telemetry_daily (day, event, count) values (current_date - $1::integer, $2, $3)', [daysAgo, event, count],
-      );
+      await database.db.query('insert into telemetry_daily (day, event, count) values (current_date - $1::integer, $2, $3)', [
+        daysAgo,
+        event,
+        count,
+      ]);
     }
     const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
     const session = await signedIn('admin@example.test');
-    const comparison = async (days: number) => (
-      await app.inject({ method: 'GET', url: `/api/admin/telemetry?days=${days}`, cookies: { session } })
-    ).json().comparison;
-    const recordingBegan = (daysAgo: number) => database.db.query(
-      `update schema_migrations set applied_at = now() - make_interval(days => $1::integer)
+    const comparison = async (days: number) =>
+      (await app.inject({ method: 'GET', url: `/api/admin/telemetry?days=${days}`, cookies: { session } })).json().comparison;
+    const recordingBegan = (daysAgo: number) =>
+      database.db.query(
+        `update schema_migrations set applied_at = now() - make_interval(days => $1::integer)
         where version in ('0008_telemetry.sql', '0010_telemetry_visitors.sql')`,
-      [daysAgo],
-    );
+        [daysAgo],
+      );
 
     try {
       await recordingBegan(15);
       const week = await comparison(7);
-      const day = (daysAgo: number) => database.db.query<{ day: string }>(
-        'select (current_date - $1::integer)::text as day', [daysAgo],
-      ).then((result) => result.rows[0].day);
+      const day = (daysAgo: number) =>
+        database.db
+          .query<{ day: string }>('select (current_date - $1::integer)::text as day', [daysAgo])
+          .then((result) => result.rows[0].day);
       expect(week.current).toEqual({ from: await day(7), to: await day(1) });
       expect(week.previous).toEqual({ from: await day(14), to: await day(8) });
       expect(week.values).toEqual([
@@ -131,7 +153,13 @@ describe('private analytics report', () => {
 
       // Recording that began on the previous period's first day saw only part of it.
       await recordingBegan(14);
-      expect((await comparison(7)).values.map((value: { previous: number | null }) => value.previous)).toEqual([null, null, null, null, null]);
+      expect((await comparison(7)).values.map((value: { previous: number | null }) => value.previous)).toEqual([
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
 
       // Ninety days before the last ninety are past the hashes' retention.
       await recordingBegan(400);
@@ -147,8 +175,12 @@ describe('private analytics report', () => {
     const configured = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
     const disabled = await createTestApp(database.db);
 
-    expect((await configured.inject({ method: 'GET', url: '/api/admin/telemetry', cookies: { session: otherSession } })).statusCode).toBe(404);
-    expect((await disabled.inject({ method: 'GET', url: '/api/admin/telemetry', cookies: { session: otherSession } })).statusCode).toBe(404);
+    expect((await configured.inject({ method: 'GET', url: '/api/admin/telemetry', cookies: { session: otherSession } })).statusCode).toBe(
+      404,
+    );
+    expect((await disabled.inject({ method: 'GET', url: '/api/admin/telemetry', cookies: { session: otherSession } })).statusCode).toBe(
+      404,
+    );
   });
 
   it('rejects unsupported reporting periods', async () => {

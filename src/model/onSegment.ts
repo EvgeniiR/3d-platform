@@ -13,6 +13,7 @@
  * The module deliberately depends on neither three.js nor React — only numbers.
  */
 
+import { dist, dot, sub } from '../geometry/vec';
 import { decimalString, niceRatio, quarterString, ratioParts, type Vec } from './onFace';
 import type { PointDef } from './types';
 
@@ -33,7 +34,7 @@ export interface SegmentHit {
   crossings?: readonly SegmentCrossing[];
 }
 
-export type SegmentSpot = { kind: 'existing'; id: string } | { kind: 'new'; def: PointDef };
+type SegmentSpot = { kind: 'existing'; id: string } | { kind: 'new'; def: PointDef };
 
 export interface SegmentPlacement {
   spot: SegmentSpot;
@@ -58,18 +59,6 @@ const CROSSING_TOLERANCE = 0.2;
 /** The snapping step beyond the segment: halves and quarters of the length. */
 const OUTSIDE_STEP = 1 / 4;
 
-function sub(a: Vec, b: Vec): Vec {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
-function dot(a: Vec, b: Vec): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function dist(a: Vec, b: Vec): number {
-  return Math.sqrt(dot(sub(a, b), sub(a, b)));
-}
-
 /** A point of the line by fraction: P = A + t·(B − A). */
 function at(from: Vec, to: Vec, t: number): Vec {
   return [0, 1, 2].map((axis) => from[axis] + t * (to[axis] - from[axis])) as unknown as Vec;
@@ -87,10 +76,7 @@ function snapTo(value: number, step: number): number {
  * The order is exactly this because each next step is coarser than the previous one:
  * having hit near an end, the person meant the end, not "0.03 from the start".
  */
-export function segmentClickToPlacement(
-  hit: SegmentHit,
-  options: SegmentSnapOptions,
-): SegmentPlacement | null {
+export function segmentClickToPlacement(hit: SegmentHit, options: SegmentSnapOptions): SegmentPlacement | null {
   const { a, b, from, to } = hit;
   const leg = sub(to, from);
   const lengthSq = dot(leg, leg);

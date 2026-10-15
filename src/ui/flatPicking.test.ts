@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { StatementReference } from '../app/document';
 import type { OperandKind } from '../app/selection';
-import { chooseFlatObject, pointInPolygon } from './flatPicking';
+import { chooseFlatObject } from './flatPicking';
+import { pointInPolygon } from './polygonHit';
 
 /**
  * What a press on the net or the orthographic drawing names.
@@ -52,23 +53,22 @@ describe('a press on a flat drawing names only what the waiting request can take
           for (const line of distances) {
             for (const wanted of wantedSets) {
               for (const area of [null, { id: 'area' }]) {
-              const picked = chooseFlatObject(
-                reference.value,
-                circle === null ? null : { id: 'c', distance: circle },
-                section === null ? null : { id: 's', distance: section },
-                line === null ? null : { distance: line },
-                wanted,
-                area,
-              );
-              checked += 1;
-              if (!picked || wanted === null) continue;
-              const operand = operandOf(picked.kind);
-              // A point is the one object that takes the press whatever was asked for: it
-              // is visibly hit, and “a line is required” beside it is honest.
-              if (picked.kind === 'point') continue;
-              expect(operand, `${reference.name} → ${picked.kind} при запросе ${wanted.join('+')}`)
-                .not.toBeNull();
-              expect(wanted).toContain(operand);
+                const picked = chooseFlatObject(
+                  reference.value,
+                  circle === null ? null : { id: 'c', distance: circle },
+                  section === null ? null : { id: 's', distance: section },
+                  line === null ? null : { distance: line },
+                  wanted,
+                  area,
+                );
+                checked += 1;
+                if (!picked || wanted === null) continue;
+                const operand = operandOf(picked.kind);
+                // A point is the one object that takes the press whatever was asked for: it
+                // is visibly hit, and “a line is required” beside it is honest.
+                if (picked.kind === 'point') continue;
+                expect(operand, `${reference.name} → ${picked.kind} при запросе ${wanted.join('+')}`).not.toBeNull();
+                expect(wanted).toContain(operand);
               }
             }
           }
@@ -82,20 +82,23 @@ describe('a press on a flat drawing names only what the waiting request can take
     const line: StatementReference = { kind: 'line', a: 'A', b: 'B' };
     // The contact of an inscribed circle with the side it touches: the contour runs a
     // little nearer to the pointer than the side does.
-    expect(chooseFlatObject(line, { id: 'c', distance: 3 }, null, { distance: 5 }, null))
-      .toEqual({ kind: 'circle', id: 'c' });
-    expect(chooseFlatObject(line, { id: 'c', distance: 5 }, null, { distance: 3 }, null))
-      .toEqual({ kind: 'line', a: 'A', b: 'B' });
+    expect(chooseFlatObject(line, { id: 'c', distance: 3 }, null, { distance: 5 }, null)).toEqual({ kind: 'circle', id: 'c' });
+    expect(chooseFlatObject(line, { id: 'c', distance: 5 }, null, { distance: 3 }, null)).toEqual({ kind: 'line', a: 'A', b: 'B' });
     // A point under the pointer beats both, as it always has.
-    expect(chooseFlatObject({ kind: 'point', pointId: 'M' }, { id: 'c', distance: 0 }, null, null, null))
-      .toEqual({ kind: 'point', id: 'M' });
+    expect(chooseFlatObject({ kind: 'point', pointId: 'M' }, { id: 'c', distance: 0 }, null, null, null)).toEqual({
+      kind: 'point',
+      id: 'M',
+    });
   });
 
   it('gives the side to a request that asked for a line, contact or no contact', () => {
     const line: StatementReference = { kind: 'line', a: 'A', b: 'B' };
     for (const contact of [0, 1, 3, 5, 9]) {
-      expect(chooseFlatObject(line, { id: 'c', distance: contact }, null, { distance: 5 }, ['line']))
-        .toEqual({ kind: 'line', a: 'A', b: 'B' });
+      expect(chooseFlatObject(line, { id: 'c', distance: contact }, null, { distance: 5 }, ['line'])).toEqual({
+        kind: 'line',
+        a: 'A',
+        b: 'B',
+      });
     }
   });
 
@@ -103,12 +106,10 @@ describe('a press on a flat drawing names only what the waiting request can take
     const body: StatementReference = { kind: 'body', bodyId: 'cyl' };
     expect(chooseFlatObject(body, null, null, null, null)).toEqual({ kind: 'body', id: 'cyl' });
     expect(chooseFlatObject(body, null, null, null, ['line'])).toBeNull();
-    expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, null))
-      .toEqual({ kind: 'section', id: 's' });
+    expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, null)).toEqual({ kind: 'section', id: 's' });
     expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, ['face'])).toBeNull();
     // A request that names a section takes it, and a solid still answers nothing.
-    expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, ['face', 'section']))
-      .toEqual({ kind: 'section', id: 's' });
+    expect(chooseFlatObject(null, null, { id: 's', distance: 1 }, null, ['face', 'section'])).toEqual({ kind: 'section', id: 's' });
     expect(chooseFlatObject(body, null, null, null, ['section'])).toBeNull();
   });
 });
@@ -134,12 +135,9 @@ describe('a press inside a section', () => {
   it('gives way to everything thin over it', () => {
     const line: StatementReference = { kind: 'line', a: 'A', b: 'B' };
     expect(chooseFlatObject(line, null, null, { distance: 4 }, null, area)).toEqual({ kind: 'line', a: 'A', b: 'B' });
-    expect(chooseFlatObject({ kind: 'point', pointId: 'M' }, null, null, null, null, area))
-      .toEqual({ kind: 'point', id: 'M' });
-    expect(chooseFlatObject(face, { id: 'c', distance: 2 }, null, null, null, area))
-      .toEqual({ kind: 'circle', id: 'c' });
-    expect(chooseFlatObject(face, null, { id: 's', distance: 2 }, null, null, area))
-      .toEqual({ kind: 'section', id: 's' });
+    expect(chooseFlatObject({ kind: 'point', pointId: 'M' }, null, null, null, null, area)).toEqual({ kind: 'point', id: 'M' });
+    expect(chooseFlatObject(face, { id: 'c', distance: 2 }, null, null, null, area)).toEqual({ kind: 'circle', id: 'c' });
+    expect(chooseFlatObject(face, null, { id: 's', distance: 2 }, null, null, area)).toEqual({ kind: 'section', id: 's' });
   });
 
   it('answers a request over several objects only when that request takes a section', () => {
@@ -157,7 +155,12 @@ describe('a press inside a section', () => {
  * the corners, so that «внутри» means the same thing at every point of the plane.
  */
 describe('point in polygon', () => {
-  const square: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  const square: [number, number][] = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+  ];
 
   it('agrees with the square at every point of a grid over it', () => {
     for (let x = -3; x <= 13; x += 0.5) {
@@ -171,7 +174,14 @@ describe('point in polygon', () => {
 
   it('reads a non-convex outline the way it is drawn', () => {
     // An L: the notch in the top-right corner is outside, the arms are inside.
-    const ell: [number, number][] = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]];
+    const ell: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [10, 4],
+      [4, 4],
+      [4, 10],
+      [0, 10],
+    ];
     expect(pointInPolygon([2, 2], ell)).toBe(true);
     expect(pointInPolygon([8, 2], ell)).toBe(true);
     expect(pointInPolygon([2, 8], ell)).toBe(true);

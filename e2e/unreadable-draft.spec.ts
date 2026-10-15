@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
+import { libraryButton, libraryDialog, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * A draft this build cannot read must survive the session that found it.
@@ -63,22 +63,25 @@ async function plantUnreadableDraft(page: Page): Promise<void> {
 
 /** What lies in the deferred ones, read from storage and not from the page. */
 async function shelvedPayloads(page: Page): Promise<unknown[]> {
-  return await page.evaluate(() => new Promise<unknown[]>((resolve) => {
-    const opening = indexedDB.open('stereometry-documents-scoped');
-    opening.onerror = () => resolve([]);
-    opening.onsuccess = () => {
-      const db = opening.result;
-      const rows = db.transaction('draft', 'readonly').objectStore('draft').getAll();
-      rows.onerror = () => resolve([]);
-      rows.onsuccess = () => {
-        const shelved = (rows.result as { key: string; value: { payload: unknown } }[])
-          .filter((row) => row.key.startsWith('unreadable:'))
-          .map((row) => row.value.payload);
-        db.close();
-        resolve(shelved);
-      };
-    };
-  }));
+  return await page.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve) => {
+        const opening = indexedDB.open('stereometry-documents-scoped');
+        opening.onerror = () => resolve([]);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const rows = db.transaction('draft', 'readonly').objectStore('draft').getAll();
+          rows.onerror = () => resolve([]);
+          rows.onsuccess = () => {
+            const shelved = (rows.result as { key: string; value: { payload: unknown } }[])
+              .filter((row) => row.key.startsWith('unreadable:'))
+              .map((row) => row.value.payload);
+            db.close();
+            resolve(shelved);
+          };
+        };
+      }),
+  );
 }
 
 test.beforeEach(async ({ page }) => {
@@ -122,8 +125,8 @@ test("an unreadable draft waits in “Recovery” and leaves only by the teacher
   // On the second load the draft is already readable, there is no strip — and the deferred one has not gone anywhere.
   await expect(page.locator('.storage-warning').filter({ hasText: 'более новой версией' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека' });
+  await libraryButton(page).click();
+  const library = libraryDialog(page);
   await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
   await library.getByRole('tab', { name: /Восстановление/ }).click();
   await expect(library.getByRole('tab', { name: 'Восстановление · 1' })).toBeVisible();

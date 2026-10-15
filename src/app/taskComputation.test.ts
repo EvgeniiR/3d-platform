@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import type { Scene } from '../model/types';
 import { getMethodOptions } from '../solve/methods';
-import { solve, type SolveInput } from '../solve/solvers';
+import { solve } from '../solve/solvers';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { questionScene } from './questionScene';
 import { createTaskComputationCache } from './taskComputation';
-import { slotIds, type SlotValue } from '../solve/types';
+import { slotIds, type SlotValue, type SolveInput } from '../solve/types';
 
 function fixture() {
   const task = LIBRARY.find((item) => item.title === 'Куб: угол между AB₁ и BC₁')!;
@@ -18,8 +18,14 @@ function fixture() {
 function input(scene: Scene, slots: Record<string, SlotValue>): SolveInput {
   const figure = computeFigure(scene, resolveScene(scene));
   const points = toSolvePoints(figure);
-  return { scene, allPoints: points, faces: figure.faces.map((face) => face.positions),
-    slots: Object.fromEntries(Object.entries(slots).map(([key, ids]) => [key, slotIds(ids).flatMap((id) => points.filter((point) => point.id === id))])) };
+  return {
+    scene,
+    allPoints: points,
+    faces: figure.faces.map((face) => face.positions),
+    slots: Object.fromEntries(
+      Object.entries(slots).map(([key, ids]) => [key, slotIds(ids).flatMap((id) => points.filter((point) => point.id === id))]),
+    ),
+  };
 }
 
 describe('semantic task computation caching', () => {
@@ -30,7 +36,9 @@ describe('semantic task computation caching', () => {
     const expected = cache.methods(questionScene(task.scene), compute, false);
     expect(expected.find((option) => option.method === 'synthetic')?.available).toBe(true);
     for (let frame = 0; frame < 120; frame++) {
-      const styled: Scene = { ...task.scene, title: `Lesson ${frame}`,
+      const styled: Scene = {
+        ...task.scene,
+        title: `Lesson ${frame}`,
         points: task.scene.points.map((point) => ({ ...point, hidden: true })),
         segments: task.scene.segments.map((segment) => ({ ...segment, hidden: true, bold: frame % 2 === 0 })),
         sketch: { ...task.scene.sketch, points: [{ id: 'ink', x: frame, y: frame, name: 'M' }] },
@@ -47,8 +55,12 @@ describe('semantic task computation caching', () => {
     const compute = vi.fn(() => getMethodOptions(task.kind, input(current, task.slots)));
     const before = cache.methods(questionScene(current), compute, false);
     for (let frame = 1; frame <= 80; frame++) {
-      current = { ...task.scene, points: task.scene.points.map((point) => point.id === 'A'
-        ? { ...point, def: { kind: 'coords', x: `${frame}/100`, y: '0', z: '0' } } : point) };
+      current = {
+        ...task.scene,
+        points: task.scene.points.map((point) =>
+          point.id === 'A' ? { ...point, def: { kind: 'coords', x: `${frame}/100`, y: '0', z: '0' } } : point,
+        ),
+      };
       expect(cache.methods(questionScene(current), compute, true)).toBe(before);
     }
     expect(compute).toHaveBeenCalledTimes(1);
@@ -64,9 +76,12 @@ describe('semantic task computation caching', () => {
     const variants: Scene[] = [
       { ...scene, template: null },
       { ...scene, template: { ...scene.template!, params: { ...scene.template!.params, a: '5' } } },
-      { ...scene, points: scene.points.map((point, index) => index === 0 ? { ...point, name: 'X' } : point) },
-      { ...scene, points: scene.points.map((point, index) => index === 0 ? { ...point, role: 'aux' } : point) },
-      { ...scene, points: scene.points.map((point, index) => index === 0 ? { ...point, def: { kind: 'coords', x: '1', y: '2', z: '3' } } : point) },
+      { ...scene, points: scene.points.map((point, index) => (index === 0 ? { ...point, name: 'X' } : point)) },
+      { ...scene, points: scene.points.map((point, index) => (index === 0 ? { ...point, role: 'aux' } : point)) },
+      {
+        ...scene,
+        points: scene.points.map((point, index) => (index === 0 ? { ...point, def: { kind: 'coords', x: '1', y: '2', z: '3' } } : point)),
+      },
       { ...scene, circles: [{ id: 'circle', kind: 'face-incircle', refs: ['A', 'B', 'C'] }] },
       { ...scene, bodies: [{ id: 'body', kind: 'sphere', center: 'A', radius: { kind: 'expr', value: '2' } }] },
     ];
@@ -77,7 +92,10 @@ describe('semantic task computation caching', () => {
     const task = fixture();
     const cache = createTaskComputationCache();
     const before = cache.explanation(questionScene(task.scene), () => solve(task.kind, input(task.scene, task.slots)), true, false);
-    const renamed: Scene = { ...task.scene, points: task.scene.points.map((point) => point.id === 'A' ? { ...point, name: 'X' } : point) };
+    const renamed: Scene = {
+      ...task.scene,
+      points: task.scene.points.map((point) => (point.id === 'A' ? { ...point, name: 'X' } : point)),
+    };
     const after = cache.explanation(questionScene(renamed), () => solve(task.kind, input(renamed, task.slots)), true, false);
     expect(before?.ok && after?.ok).toBe(true);
     if (!before?.ok || !after?.ok) throw new Error('Expected complete explanations');

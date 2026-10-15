@@ -1,6 +1,17 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, canvas, clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork, expectMethodAvailable, openWalkthrough, walkthroughEntry } from './helpers';
+import {
+  chooseMethod,
+  canvas,
+  clickScene,
+  findPointSpot,
+  openTaskFields,
+  waitForScene,
+  waitForStoredWork,
+  expectMethodAvailable,
+  openWalkthrough,
+  walkthroughEntry,
+} from './helpers';
 
 /**
  * The questions that measure and compare: the length of a segment and the mutual position
@@ -47,7 +58,10 @@ test('the length of a segment: two vertices are picked, the answer stays hidden 
 
 test('the mutual position of two lines: edges fill the fields, the answer is a sentence, reload keeps the question', async ({ page }) => {
   const spots = await spotsOf(page, ['A', 'B', 'C', 'C1']);
-  const along = (from: [number, number], to: [number, number]): [number, number] => [from[0] + (to[0] - from[0]) * 0.4, from[1] + (to[1] - from[1]) * 0.4];
+  const along = (from: [number, number], to: [number, number]): [number, number] => [
+    from[0] + (to[0] - from[0]) * 0.4,
+    from[1] + (to[1] - from[1]) * 0.4,
+  ];
   await page.getByLabel('Что найти').selectOption('lines-position');
 
   const bounds = await canvas(page).boundingBox();
@@ -110,7 +124,6 @@ test('the kind of a section: three vertices, both arguments answer, the section 
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(words ?? '');
-
 });
 
 /** Picks the plane by its three vertices and then the two ends, the way a teacher points them out. */
@@ -136,7 +149,9 @@ test('the ratio in which a plane divides a segment: three vertices, two ends, th
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
 });
 
-test('the geometric method divides a segment that lies in a diagonal section: a trace in the section, then similarity', async ({ page }) => {
+test('the geometric method divides a segment that lies in a diagonal section: a trace in the section, then similarity', async ({
+  page,
+}) => {
   await askPlaneAndSegment(page, 'segment-plane-ratio', ['A1', 'D', 'C1'], ['B', 'D1']);
   await openWalkthrough(page);
   await chooseMethod(page, 'synthetic');

@@ -20,7 +20,11 @@ const CENTROIDS = byId('supplement1-tetrahedron-face-centres-volume');
 const PARALLELEPIPED = byId('supplement1-parallelepiped-tetrahedron-volume');
 
 const ANGLES = ['30', '45', '60', '90', '120', '135', '150'];
-const SIDES: [string, string][] = [['6', '4'], ['3', '5'], ['2', '7']];
+const SIDES: [string, string][] = [
+  ['6', '4'],
+  ['3', '5'],
+  ['2', '7'],
+];
 const FEET = ['A', 'mid-AB', 'mid-AC', 'centroid', 'circumcenter'];
 const PARALLELOGRAM_FEET = ['A', 'mid-AB', 'mid-AD', 'center'];
 
@@ -46,7 +50,8 @@ function expectSameAnswer(task: LibraryTask, label: string): void {
 describe('the triangle on the centres of the lateral faces of a prism', () => {
   for (const angle of ANGLES) {
     it(`∠BAC = ${angle}°: a quarter of the base over sizes and feet`, () => {
-      for (const [a, b] of SIDES) for (const foot of FEET) expectSameAnswer(withTemplate(PRISM, { a, b, angle, foot }), `${a}x${b} ${foot}`);
+      for (const [a, b] of SIDES)
+        for (const foot of FEET) expectSameAnswer(withTemplate(PRISM, { a, b, angle, foot }), `${a}x${b} ${foot}`);
     });
   }
   it('refuses the base triangle of the prism and names the coordinate method', () => {
@@ -60,21 +65,35 @@ describe('the triangle on the centres of the lateral faces of a prism', () => {
 describe('the tetrahedron on the centroids of the faces', () => {
   const pyramid = (task: LibraryTask): LibraryTask => ({
     ...task,
-    statement: task.statement.replace('{point:D}', '{point:S}').replace('{face:B,C,D}', '{face:B,C,S}').replace('{face:A,C,D}', '{face:A,C,S}').replace('{face:A,B,D}', '{face:A,B,S}'),
+    statement: task.statement
+      .replace('{point:D}', '{point:S}')
+      .replace('{face:B,C,D}', '{face:B,C,S}')
+      .replace('{face:A,C,D}', '{face:A,C,S}')
+      .replace('{face:A,B,D}', '{face:A,B,S}'),
     template: { ...task.template, id: 'general-triangular-pyramid' },
-    extras: task.extras?.map((extra) => (extra.def.kind === 'face-center' ? { ...extra, def: { ...extra.def, refs: extra.def.refs.map((ref) => (ref === 'D' ? 'S' : ref)) } } : extra)),
+    extras: task.extras?.map((extra) =>
+      extra.def.kind === 'face-center'
+        ? { ...extra, def: { ...extra.def, refs: extra.def.refs.map((ref) => (ref === 'D' ? 'S' : ref)) } }
+        : extra,
+    ),
   });
   for (const angle of ANGLES) {
     it(`∠BAC = ${angle}°: a twenty-seventh of the tetrahedron, both templates`, () => {
-      for (const [a, b] of SIDES) for (const foot of FEET) {
-        const task = withTemplate(CENTROIDS, { a, b, angle, foot, h: '3' });
-        expectSameAnswer(task, `tetrahedron ${a}x${b} ${foot}`);
-        expectSameAnswer(pyramid(task), `pyramid ${a}x${b} ${foot}`);
-      }
+      for (const [a, b] of SIDES)
+        for (const foot of FEET) {
+          const task = withTemplate(CENTROIDS, { a, b, angle, foot, h: '3' });
+          expectSameAnswer(task, `tetrahedron ${a}x${b} ${foot}`);
+          expectSameAnswer(pyramid(task), `pyramid ${a}x${b} ${foot}`);
+        }
     });
   }
   it('takes the four points in any order', () => {
-    for (const order of [['N', 'M', 'L', 'K'], ['L', 'K', 'N', 'M'], ['M', 'N', 'K', 'L']]) expectSameAnswer({ ...CENTROIDS, slots: { tetra: order } }, order.join(''));
+    for (const order of [
+      ['N', 'M', 'L', 'K'],
+      ['L', 'K', 'N', 'M'],
+      ['M', 'N', 'K', 'L'],
+    ])
+      expectSameAnswer({ ...CENTROIDS, slots: { tetra: order } }, order.join(''));
   });
   it('refuses a tetrahedron that is not on the four centroids', () => {
     const { input } = libraryInput({ ...CENTROIDS, slots: { tetra: ['K', 'L', 'M', 'A'] } });
@@ -87,9 +106,17 @@ describe('the tetrahedron on the centroids of the faces', () => {
 describe('the tetrahedron ACB₁D₁ in a parallelepiped', () => {
   for (const angle of ANGLES) {
     it(`∠BAD = ${angle}°: a third of the volume, both inscribed tetrahedra`, () => {
-      for (const [a, b] of SIDES) for (const foot of PARALLELOGRAM_FEET) for (const tetra of [['A', 'C', 'B1', 'D1'], ['B', 'D', 'A1', 'C1']]) {
-        expectSameAnswer({ ...withTemplate(PARALLELEPIPED, { a, b, angle, foot, h: '3' }), slots: { tetra } }, `${a}x${b} ${foot} ${tetra.join('')}`);
-      }
+      for (const [a, b] of SIDES)
+        for (const foot of PARALLELOGRAM_FEET)
+          for (const tetra of [
+            ['A', 'C', 'B1', 'D1'],
+            ['B', 'D', 'A1', 'C1'],
+          ]) {
+            expectSameAnswer(
+              { ...withTemplate(PARALLELEPIPED, { a, b, angle, foot, h: '3' }), slots: { tetra } },
+              `${a}x${b} ${foot} ${tetra.join('')}`,
+            );
+          }
     });
   }
   it('refuses a tetrahedron with an edge of the parallelepiped and names the coordinate method', () => {

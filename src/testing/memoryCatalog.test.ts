@@ -10,7 +10,12 @@ import { emptyMemoryCatalog, MemoryCatalogBackend } from './memoryCatalog';
 const ID = 'abcdefghijklmnop';
 const COMMENT_ID = 'ABCDEFGHIJKLMNOP';
 const target: TaskbookTarget = { source: 'builtin', id: LIBRARY[0].id };
-const submission = (): CatalogSubmission => ({ publicationId: ID, title: 'Сцена', description: '', payload: toDocumentState(createInitialState()) });
+const submission = (): CatalogSubmission => ({
+  publicationId: ID,
+  title: 'Сцена',
+  description: '',
+  payload: toDocumentState(createInitialState()),
+});
 function fixture() {
   const state = emptyMemoryCatalog();
   let time = new Date('2026-09-10T23:59:59.999Z');
@@ -18,7 +23,15 @@ function fixture() {
   const owner = new MemoryCatalogBackend(state, 'owner', undefined, undefined, now);
   const reader = new MemoryCatalogBackend(state, null, undefined, undefined, now);
   const other = new MemoryCatalogBackend(state, 'other', undefined, undefined, now);
-  return { state, owner, reader, other, advance: () => { time = new Date(time.getTime() + 1); } };
+  return {
+    state,
+    owner,
+    reader,
+    other,
+    advance: () => {
+      time = new Date(time.getTime() + 1);
+    },
+  };
 }
 
 it('uses server error codes for missing names and keeps canonical idempotent publication content', async () => {
@@ -43,10 +56,21 @@ it('matches server publication refusals before mutating state', async () => {
   const { state, owner } = fixture();
   await owner.updateProfile('Учитель');
   const input = submission();
-  for (const overrides of [{ title: 'bad\nname' }, { title: '😀'.repeat(161) }, { description: '😀'.repeat(1201) }, { description: 'bad\u0000text' }, { payload: {} }, { publicationId: 'bad' }]) {
+  for (const overrides of [
+    { title: 'bad\nname' },
+    { title: '😀'.repeat(161) },
+    { description: '😀'.repeat(1201) },
+    { description: 'bad\u0000text' },
+    { payload: {} },
+    { publicationId: 'bad' },
+  ]) {
     const invalid = { ...input, ...overrides } as CatalogSubmission;
     let error: unknown;
-    try { parseCatalogSubmission(invalid); } catch (caught) { error = caught; }
+    try {
+      parseCatalogSubmission(invalid);
+    } catch (caught) {
+      error = caught;
+    }
     expect(error).toBeDefined();
     const { status, code } = error as { status: number; code: string };
     await expect(owner.publish(invalid)).rejects.toMatchObject({ status, code });
@@ -61,7 +85,8 @@ it('continues catalog pagination past an unlisted boundary and binds cursors to 
   const { owner, reader, other } = fixture();
   await owner.updateProfile('Учитель');
   const input = submission();
-  for (let index = 0; index < 4; index += 1) await owner.publish({ ...input, publicationId: String(index).padStart(16, '0'), title: `cafe\u0301 ${index}` });
+  for (let index = 0; index < 4; index += 1)
+    await owner.publish({ ...input, publicationId: String(index).padStart(16, '0'), title: `cafe\u0301 ${index}` });
   const first = await reader.listCatalog({ q: 'café', limit: 2 });
   expect(first.publications).toHaveLength(2);
   expect(first.publications[0]).not.toHaveProperty('payload');
@@ -73,7 +98,15 @@ it('continues catalog pagination past an unlisted boundary and binds cursors to 
   await expect(owner.listOwnPublications({ q: 'café', cursor: first.nextCursor! })).rejects.toMatchObject({ code: 'invalid-cursor' });
   const own = await owner.listOwnPublications({ limit: 1 });
   await expect(other.listOwnPublications({ cursor: own.nextCursor! })).rejects.toMatchObject({ code: 'invalid-cursor' });
-  for (const query of [{ limit: 0 }, { limit: 49 }, { limit: 1.1 }, { q: '\u0000' }, { cursor: 'missing' }, { taskKind: 'wrong' }, { templateId: 'bad id' }]) {
+  for (const query of [
+    { limit: 0 },
+    { limit: 49 },
+    { limit: 1.1 },
+    { q: '\u0000' },
+    { cursor: 'missing' },
+    { taskKind: 'wrong' },
+    { templateId: 'bad id' },
+  ]) {
     await expect(reader.listCatalog(query as CatalogQuery)).rejects.toMatchObject({ status: 400, code: 'invalid-cursor' });
   }
 });
@@ -81,10 +114,16 @@ it('continues catalog pagination past an unlisted boundary and binds cursors to 
 it('rejects invalid social targets and vote values and keeps per-user votes replaceable', async () => {
   const { owner, reader } = fixture();
   await owner.updateProfile('Учитель');
-  for (const invalid of [{ source: 'scene', id: target.id }, { source: 'publication', id: 'bad' }, { source: 'publication', id: ID }, { source: 'builtin', id: 'unknown' }]) {
+  for (const invalid of [
+    { source: 'scene', id: target.id },
+    { source: 'publication', id: 'bad' },
+    { source: 'publication', id: ID },
+    { source: 'builtin', id: 'unknown' },
+  ]) {
     await expect(reader.getDiscussion(invalid as TaskbookTarget)).rejects.toMatchObject({ status: 404, code: 'not-found' });
   }
-  for (const value of [2, -2, 0.5, '1', null, true]) await expect(owner.vote(target, value as TaskbookVote)).rejects.toMatchObject({ status: 400, code: 'invalid-discussion' });
+  for (const value of [2, -2, 0.5, '1', null, true])
+    await expect(owner.vote(target, value as TaskbookVote)).rejects.toMatchObject({ status: 400, code: 'invalid-discussion' });
   await Promise.all([owner.vote(target, 1), owner.vote(target, 1)]);
   expect((await reader.getDiscussion(target)).summary).toEqual({ likes: 1, dislikes: 0, commentCount: 0, myVote: 0 });
   expect(await owner.vote(target, -1)).toEqual({ likes: 0, dislikes: 1, commentCount: 0, myVote: -1 });
@@ -98,7 +137,10 @@ it('normalizes comments like the server, erases deleted text and refuses resurre
   expect((await owner.addComment(target, input)).text).toBe(parseComment(input).text);
   expect((await owner.addComment(target, { ...input, text: parseComment(input).text })).commentId).toBe(COMMENT_ID);
   for (const text of ['\u0000', '😀'.repeat(2001), 'bad\u200btext']) {
-    await expect(owner.addComment(target, { commentId: '1234567890123456', text })).rejects.toMatchObject({ status: 400, code: 'invalid-discussion' });
+    await expect(owner.addComment(target, { commentId: '1234567890123456', text })).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid-discussion',
+    });
   }
   await expect(other.deleteComment(target, COMMENT_ID)).rejects.toMatchObject({ status: 404 });
   await owner.deleteComment(target, COMMENT_ID);
@@ -111,14 +153,17 @@ it('normalizes comments like the server, erases deleted text and refuses resurre
 it('continues comment pagination after deleting the cursor row and rejects a cursor from another task', async () => {
   const { owner, reader } = fixture();
   await owner.updateProfile('Учитель');
-  for (let index = 0; index < TASKBOOK_COMMENTS_PAGE_SIZE + 2; index += 1) await owner.addComment(target, { commentId: String(index).padStart(16, '0'), text: `Комментарий ${index}` });
+  for (let index = 0; index < TASKBOOK_COMMENTS_PAGE_SIZE + 2; index += 1)
+    await owner.addComment(target, { commentId: String(index).padStart(16, '0'), text: `Комментарий ${index}` });
   const first = await reader.getDiscussion(target);
   await owner.deleteComment(target, first.comments.at(-1)!.commentId);
   const second = await reader.getDiscussion(target, first.nextCursor!);
   expect(second.comments).toHaveLength(2);
   expect(second.nextCursor).toBeNull();
   expect(new Set([...first.comments, ...second.comments].map((entry) => entry.commentId)).size).toBe(TASKBOOK_COMMENTS_PAGE_SIZE + 2);
-  await expect(reader.getDiscussion({ source: 'builtin', id: LIBRARY[1].id }, first.nextCursor!)).rejects.toMatchObject({ code: 'invalid-cursor' });
+  await expect(reader.getDiscussion({ source: 'builtin', id: LIBRARY[1].id }, first.nextCursor!)).rejects.toMatchObject({
+    code: 'invalid-cursor',
+  });
 });
 
 it('deduplicates views by UTC day and publication, excludes the owner and saturates safely', async () => {

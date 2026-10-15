@@ -1,7 +1,7 @@
 /**
  * Hook of the current user. Composed in App.tsx next to the repository — this is session state,
  * orthogonal to the undo/redo history of the document, so it is deliberately NOT part of the
- * store.ts reducer.
+ * board reducer (`app/store.ts`).
  *
  * status:
  * 'unavailable' — there is no cloud in this build (offline variant); the sign-in UI is hidden;
@@ -37,21 +37,22 @@ import {
 } from './rememberedAuth';
 import { cloudE2eEnabled, subscribeCloudE2eAuth } from '../testing/cloudE2e';
 
-export type { AuthState, AuthStatus } from './rememberedAuth';
+export type { AuthState } from './rememberedAuth';
 
 export function useAuth(): AuthState {
-  const [state, setState] = useState<AuthState>(() => cloudE2eEnabled
-    // The test seam answers by itself and is not remembered between page loads.
-    ? { user: null, status: 'loading' }
-    : startingAuthState({
-      available: authAvailable,
-      remembered: readRemembered(),
-      returningFromSignIn: returningFromSignIn(location.search),
-    }));
+  const [state, setState] = useState<AuthState>(() =>
+    cloudE2eEnabled
+      ? // The test seam answers by itself and is not remembered between page loads.
+        { user: null, status: 'loading' }
+      : startingAuthState({
+          available: authAvailable,
+          remembered: readRemembered(),
+          returningFromSignIn: returningFromSignIn(location.search),
+        }),
+  );
 
   useEffect(() => {
-    const apply = (answer: AuthAnswer, remembered: RememberedAuth | null) =>
-      setState((current) => settleAuth(current, answer, remembered));
+    const apply = (answer: AuthAnswer, remembered: RememberedAuth | null) => setState((current) => settleAuth(current, answer, remembered));
     if (cloudE2eEnabled) {
       return subscribeCloudE2eAuth((user) => apply(answerOfUser(user), null));
     }

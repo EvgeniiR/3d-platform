@@ -13,5 +13,11 @@ import type { ReactNode } from 'react';
  * technology from the first moment — only its colour is withheld.
  */
 export function OpeningGate(): ReactNode {
-  return <div className="app opening"><p role="status" className="opening__status">{tr("Открываем ваши задачи…")}</p></div>;
+  return (
+    <div className="app opening">
+      <p role="status" className="opening__status">
+        {tr('Открываем ваши задачи…')}
+      </p>
+    </div>
+  );
 }

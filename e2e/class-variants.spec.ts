@@ -1,6 +1,15 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { drawerSettled, openTaskbookPreview, openTaskbookTask, waitForScene, waitForStoredWork, openWalkthrough, walkthroughEntry, exitWalkthrough } from './helpers';
+import {
+  drawerSettled,
+  openTaskbookPreview,
+  openTaskbookTask,
+  waitForScene,
+  waitForStoredWork,
+  openWalkthrough,
+  walkthroughEntry,
+  exitWalkthrough,
+} from './helpers';
 
 /**
  * «Варианты задачи» (problem variants): from the button in the task panel to the sheets the printer gets.
@@ -19,14 +28,17 @@ const variantsButton = (page: Page) => page.getByRole('button', { name: 'Вар�
 const dialogOf = (page: Page) => page.getByRole('dialog', { name: 'Варианты задачи', exact: true });
 const countField = (page: Page) => dialogOf(page).getByLabel('Вариантов', { exact: true });
 const printedCards = (page: Page) => page.locator('.print-root .class-card');
-const printedNumbers = (page: Page) => printedCards(page).evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute('data-variant'))));
+const printedNumbers = (page: Page) =>
+  printedCards(page).evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute('data-variant'))));
 const statements = (page: Page) => dialogOf(page).locator('.class-variant .class-card__statement').allTextContents();
 
 test.beforeEach(async ({ page }) => {
   // The browser's print dialog is not under test (and a headless one has no window): count the calls instead.
   await page.addInitScript(() => {
     Reflect.set(window, '__prints', 0);
-    window.print = () => { Reflect.set(window, '__prints', Number(Reflect.get(window, '__prints')) + 1); };
+    window.print = () => {
+      Reflect.set(window, '__prints', Number(Reflect.get(window, '__prints')) + 1);
+    };
   });
   await page.goto('/');
   await waitForScene(page);
@@ -165,7 +177,10 @@ test('a task whose answer does not depend on the size keeps a disabled button wi
   await expect(variantsButton(page)).toBeVisible();
   await expect(variantsButton(page)).toBeDisabled();
   await variantsButton(page).hover();
-  await expect(variantsButton(page)).toHaveAttribute('title', 'У фигуры один размер, а искомая величина при изменении размера не меняется (угол, отношение): другие числа дали бы тот же ответ.');
+  await expect(variantsButton(page)).toHaveAttribute(
+    'title',
+    'У фигуры один размер, а искомая величина при изменении размера не меняется (угол, отношение): другие числа дали бы тот же ответ.',
+  );
   await expect(dialogOf(page)).toHaveCount(0);
 });
 
@@ -231,7 +246,9 @@ test('a teacher adds a variant of their own: the number follows the list, and th
   const fields = form.getByRole('textbox');
   const count = await fields.count();
   expect(count).toBeGreaterThan(0);
-  expect((await form.getByRole('button', { name: 'Проверить и добавить', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+  expect((await form.getByRole('button', { name: 'Проверить и добавить', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
+    40,
+  );
 
   // The task's own numbers are prefilled, and they are not a variant.
   await form.getByRole('button', { name: 'Проверить и добавить', exact: true }).click();
@@ -294,7 +311,9 @@ test('prints only the answer key, or only the cards, with one card for each vari
   await expect(dialog.getByRole('button', { name: /Добрать до/ })).toHaveCount(0);
 });
 
-test('when fewer variants exist than asked for, the gap is filled by repeating the found ones, with their own numbers', async ({ page }) => {
+test('when fewer variants exist than asked for, the gap is filled by repeating the found ones, with their own numbers', async ({
+  page,
+}) => {
   await openTaskbookTask(page, SHORT_OF_THIRTY);
   const dialog = await openDialog(page);
   await countField(page).fill('30');
@@ -322,7 +341,7 @@ test('when fewer variants exist than asked for, the gap is filled by repeating t
   await dialog.getByRole('button', { name: 'Добавить свой вариант', exact: true }).click();
   const form = dialog.getByRole('form', { name: 'Свой вариант' });
   const fields = form.getByRole('textbox');
-  for (let index = 0; index < await fields.count(); index += 1) {
+  for (let index = 0; index < (await fields.count()); index += 1) {
     await fields.nth(index).fill(String(Number(await fields.nth(index).inputValue()) + 0.5));
   }
   await form.getByRole('button', { name: 'Проверить и добавить', exact: true }).click();

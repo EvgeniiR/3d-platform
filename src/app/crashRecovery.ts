@@ -118,12 +118,10 @@ export function consumeCleanStart(storage: SessionStore | null): boolean {
 /** The error in one line for the details and the letter: its kind and its message. */
 export function describeError(error: unknown): string {
   try {
-    const text = error instanceof Error
-      ? (error.message ? `${error.name}: ${error.message}` : error.name)
-      : String(error);
+    const text = error instanceof Error ? (error.message ? `${error.name}: ${error.message}` : error.name) : String(error);
     return text.length > MESSAGE_LIMIT ? `${text.slice(0, MESSAGE_LIMIT)}…` : text;
   } catch {
-    return tr("Неизвестная ошибка");
+    return tr('Неизвестная ошибка');
   }
 }
 
@@ -134,7 +132,7 @@ export function describeError(error: unknown): string {
  * The teacher can add what happened in their own words before sending.
  */
 export function developerMailto(error: string, buildId: string): string {
-  const subject = tr("Ошибка на площадке «Стереометрия»");
-  const body = tr("Ошибка: {{0}}\r\nВерсия площадки: {{1}}\r\n", [error, buildId]);
+  const subject = tr('Ошибка на площадке «Стереометрия»');
+  const body = tr('Ошибка: {{0}}\r\nВерсия площадки: {{1}}\r\n', [error, buildId]);
   return `mailto:${DEVELOPER_ADDRESS}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

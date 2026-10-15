@@ -11,16 +11,13 @@ import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIBRARY } from '../tasks/library';
 import type { SolutionStep } from '../solve/types';
-import { createInitialState, reducer, type Action, type AppState } from '../app/store';
+import { createInitialState } from '../app/store';
 import { cleanup, renderCard, solutionOf } from './walkthroughRender.testSupport';
+import { run } from '../test/storeHarness';
 
 afterEach(cleanup);
 
 const DIHEDRAL = LIBRARY.find((task) => task.id === 'cube-dihedral-abc1')!;
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 const rows = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.steps > li')];
 const viewButtons = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('.walkthrough__views button')];
@@ -90,32 +87,44 @@ describe('a step viewpoint on the card', () => {
     const solution = solutionOf(solved);
     const step = solution.steps.find((candidate) => candidate.view?.trueShape)!;
     const long = 'линейный угол при ребре AB';
-    const state = run(solved, { type: 'reveal-all', stepIds: solution.steps.map((candidate) => candidate.id) }, { type: 'set-active-step', id: step.id });
+    const state = run(
+      solved,
+      { type: 'reveal-all', stepIds: solution.steps.map((candidate) => candidate.id) },
+      { type: 'set-active-step', id: step.id },
+    );
     const { host } = await renderCard(state, {
       onLookAlong: () => undefined,
       onFlatten: () => undefined,
-      outcome: (outcome) => outcome && outcome.ok ? {
-        ok: true,
-        solution: {
-          ...outcome.solution,
-          steps: outcome.solution.steps.map((candidate) => candidate.view?.trueShape
-            ? { ...candidate, view: { ...candidate.view, plane: { ...candidate.view.plane, short: long } } }
-            : candidate),
-        },
-      } : outcome,
+      outcome: (outcome) =>
+        outcome && outcome.ok
+          ? {
+              ok: true,
+              solution: {
+                ...outcome.solution,
+                steps: outcome.solution.steps.map((candidate) =>
+                  candidate.view?.trueShape
+                    ? { ...candidate, view: { ...candidate.view, plane: { ...candidate.view.plane, short: long } } }
+                    : candidate,
+                ),
+              },
+            }
+          : outcome,
     });
-    const press = [...host.querySelectorAll<HTMLButtonElement>('.walkthrough__views button')]
-      .find((button) => button.textContent?.startsWith('Вынести'))!;
+    const press = [...host.querySelectorAll<HTMLButtonElement>('.walkthrough__views button')].find((button) =>
+      button.textContent?.startsWith('Вынести'),
+    )!;
     expect(press.textContent).toBe('Вынести на плоскость');
     expect(press.getAttribute('aria-label')).toBe(`Вынести на плоскость: ${step.view!.trueShape ? step.view!.plane.name : ''}`);
     expect(press.title).toContain(step.view!.trueShape ? step.view!.plane.name : '');
   });
 
   it('is there from the question stage of a two-press reveal on', async () => {
-    const solved = run(createInitialState(),
+    const solved = run(
+      createInitialState(),
       { type: 'load-library-task', task: DIHEDRAL },
-      { type: 'set-step-reveal', value: 'question' },
-      { type: 'solve' });
+      { type: 'set-presentation', key: 'stepReveal', value: 'question' },
+      { type: 'solve' },
+    );
     const solution = solutionOf(solved);
     const ids = solution.steps.map((step) => step.id);
     const index = solution.steps.findIndex((step) => step.view);

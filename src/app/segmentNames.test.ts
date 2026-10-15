@@ -17,23 +17,19 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { computeFigure, topologyEdgeKeys, type FigureFace } from '../model/figure';
-import { canonicalEdgeKey, describeDefinition, resolveScene, segmentId } from '../model/scene';
+import { computeFigure, topologyEdgeKeys } from '../model/figure';
+import { resolveScene } from '../model/resolveScene';
+import { canonicalEdgeKey, segmentId } from '../model/sceneObjects';
+import { describeDefinition } from '../model/sceneWording';
 import type { PointDef, Scene } from '../model/types';
 import { resolveStatementReference, statementText } from '../tasks/statement';
 import { selectionContextStatus } from './contextStatus';
 import { describeSelection, objectActions, selectionDescription } from './objectActions';
 import { edgeLine, lineLabel } from './segmentNames';
 import type { SceneObjectSelection } from './selection';
-import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
-function facesOf(state: AppState): FigureFace[] {
-  return computeFigure(state.scene, resolveScene(state.scene)).faces;
-}
+import { createInitialState, toDocumentState, type Action, type AppState } from './store';
+import { facesOf } from '../test/scenes';
+import { run } from '../test/storeHarness';
 
 const cube = (): AppState => createInitialState();
 
@@ -190,15 +186,20 @@ function definitionNames(scene: Scene, a: string, b: string): { where: string; n
     {
       where: 'ratio-point definition',
       name: say({ kind: 'ratio', a, b, m: '1', n: '3' })
-        .replace(/^на (?:ребре|отрезке) /, '').replace(/,.*$/, ''),
+        .replace(/^на (?:ребре|отрезке) /, '')
+        .replace(/,.*$/, ''),
     },
     {
       where: 'on-line point definition',
-      name: say({ kind: 'on-line', a, b, t: '1/3' }).replace(/^на прямой /, '').replace(/,.*$/, ''),
+      name: say({ kind: 'on-line', a, b, t: '1/3' })
+        .replace(/^на прямой /, '')
+        .replace(/,.*$/, ''),
     },
     {
       where: 'line-intersection definition',
-      name: say({ kind: 'cross-lines', a, b, c, d }).replace(/^пересечение /, '').replace(/ и .*$/, ''),
+      name: say({ kind: 'cross-lines', a, b, c, d })
+        .replace(/^пересечение /, '')
+        .replace(/ и .*$/, ''),
     },
     {
       where: 'line-intersection definition, the second of them',
@@ -207,7 +208,8 @@ function definitionNames(scene: Scene, a: string, b: string): { where: string; n
     {
       where: 'line-plane intersection definition',
       name: say({ kind: 'cross-plane', a, b, refs: face })
-        .replace(/^пересечение /, '').replace(/ с плоскостью.*$/, ''),
+        .replace(/^пересечение /, '')
+        .replace(/ с плоскостью.*$/, ''),
     },
     {
       where: 'projection-on-line definition',
@@ -243,9 +245,9 @@ function surfaceNames(state: AppState, a: string, b: string): { where: string; n
     { where: 'statement token', name: resolveStatementReference(state, { kind: 'line', a, b }).text },
     {
       where: 'statement as plain text',
-      name: statementText(
-        run(state, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-segment', ids: [a, b] }),
-      ).replace(/^.*прямыми /, '').replace(/ и .*$/s, ''),
+      name: statementText(run(state, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-segment', ids: [a, b] }))
+        .replace(/^.*прямыми /, '')
+        .replace(/ и .*$/s, ''),
     },
     ...definitionNames(state.scene, a, b),
   ];
@@ -287,13 +289,15 @@ describe('every surface names a line the same way', () => {
       for (let index = 0; index < face.ids.length; index += 1) {
         const a = face.ids[index];
         const b = face.ids[(index + 1) % face.ids.length];
-        for (const [from, to] of [[a, b], [b, a]]) {
+        for (const [from, to] of [
+          [a, b],
+          [b, a],
+        ]) {
           const surfaces = surfaceNames(start, from, to);
           const first = surfaces[0];
           expect(first.name).not.toBe('');
           for (const surface of surfaces) {
-            expect(`${surface.where}: ${surface.name}`, `${from}|${to}`)
-              .toBe(`${surface.where}: ${first.name}`);
+            expect(`${surface.where}: ${surface.name}`, `${from}|${to}`).toBe(`${surface.where}: ${first.name}`);
           }
           checked += 1;
         }
@@ -434,8 +438,7 @@ describe('a line is called what it is, and spelled to match', () => {
         const first = written[0];
         expect(first.name).not.toBe('');
         for (const phrase of written) {
-          expect(`${phrase.where}: ${phrase.name}`, `${a}|${b} ${DRESSINGS[index].kind}`)
-            .toBe(`${phrase.where}: ${first.name}`);
+          expect(`${phrase.where}: ${phrase.name}`, `${a}|${b} ${DRESSINGS[index].kind}`).toBe(`${phrase.where}: ${first.name}`);
         }
       }
     }
@@ -461,8 +464,7 @@ function objectName(state: AppState, a: string, b: string): string {
  * brought into line with, and nothing here has to be told which end the pencil started at.
  */
 function arrowNow(state: AppState, a: string, b: string): string {
-  const reverse = objectActions({ state, faces: facesOf(state) }, segmentSelection(a, b))
-    .find((action) => action.id === 'reverse-segment');
+  const reverse = objectActions({ state, faces: facesOf(state) }, segmentSelection(a, b)).find((action) => action.id === 'reverse-segment');
   if (!reverse) throw new Error('a vector must offer to be reversed');
   const read = /^Обратить вектор: (\S+) → (\S+)$/.exec(reverse.label);
   if (!read) throw new Error(`the reversal does not name its ends: ${reverse.label}`);
@@ -527,9 +529,9 @@ describe('the statement is left talking about the undirected line', () => {
       if (!plain) continue;
       const statement = (state: AppState): string[] => [
         resolveStatementReference(state, { kind: 'line', a, b }).text,
-        statementText(
-          run(state, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-segment', ids: [a, b] }),
-        ).replace(/^.*прямыми /, '').replace(/ и .*$/s, ''),
+        statementText(run(state, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-segment', ids: [a, b] }))
+          .replace(/^.*прямыми /, '')
+          .replace(/ и .*$/s, ''),
       ];
       const expected = statement(plain);
       for (const index of [1, 2]) {
@@ -661,8 +663,7 @@ describe('a continued edge and an edge with an arrow are called what they now ar
         const first = written[0];
         expect(first.name).not.toBe('');
         for (const phrase of written) {
-          expect(`${phrase.where}: ${phrase.name}`, `${selection.key} ${dressing.kind}`)
-            .toBe(`${phrase.where}: ${first.name}`);
+          expect(`${phrase.where}: ${phrase.name}`, `${selection.key} ${dressing.kind}`).toBe(`${phrase.where}: ${first.name}`);
         }
       }
     }

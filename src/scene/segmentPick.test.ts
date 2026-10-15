@@ -18,17 +18,36 @@ const WIDTH = 800;
 const HEIGHT = 600;
 
 const cube: Record<string, Vec> = {
-  A: [0, 0, 0], B: [4, 0, 0], C: [4, 4, 0], D: [0, 4, 0],
-  A1: [0, 0, 4], B1: [4, 0, 4], C1: [4, 4, 4], D1: [0, 4, 4],
+  A: [0, 0, 0],
+  B: [4, 0, 0],
+  C: [4, 4, 0],
+  D: [0, 4, 0],
+  A1: [0, 0, 4],
+  B1: [4, 0, 4],
+  C1: [4, 4, 4],
+  D1: [0, 4, 4],
 };
 const EDGES = [
-  ['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'A'],
-  ['A1', 'B1'], ['B1', 'C1'], ['C1', 'D1'], ['D1', 'A1'],
-  ['A', 'A1'], ['B', 'B1'], ['C', 'C1'], ['D', 'D1'],
+  ['A', 'B'],
+  ['B', 'C'],
+  ['C', 'D'],
+  ['D', 'A'],
+  ['A1', 'B1'],
+  ['B1', 'C1'],
+  ['C1', 'D1'],
+  ['D1', 'A1'],
+  ['A', 'A1'],
+  ['B', 'B1'],
+  ['C', 'C1'],
+  ['D', 'D1'],
 ] as const;
 const FACES = [
-  ['A', 'B', 'C', 'D'], ['A1', 'B1', 'C1', 'D1'],
-  ['A', 'B', 'B1', 'A1'], ['B', 'C', 'C1', 'B1'], ['C', 'D', 'D1', 'C1'], ['D', 'A', 'A1', 'D1'],
+  ['A', 'B', 'C', 'D'],
+  ['A1', 'B1', 'C1', 'D1'],
+  ['A', 'B', 'B1', 'A1'],
+  ['B', 'C', 'C1', 'B1'],
+  ['C', 'D', 'D1', 'C1'],
+  ['D', 'A', 'A1', 'D1'],
 ] as const;
 const CENTRE: Vec = [2, 2, 2];
 const solid: Occluders = {
@@ -57,9 +76,10 @@ function views(): View[] {
       const direction: Vec = [Math.cos(phi) * Math.cos(theta), Math.cos(phi) * Math.sin(theta), Math.sin(phi)];
       const at: Vec = [CENTRE[0] + 16 * direction[0], CENTRE[1] + 16 * direction[1], CENTRE[2] + 16 * direction[2]];
       for (const kind of ['perspective', 'parallel'] as const) {
-        const camera = kind === 'perspective'
-          ? new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 0.5, 100)
-          : new THREE.OrthographicCamera(-4.5 * (WIDTH / HEIGHT), 4.5 * (WIDTH / HEIGHT), 4.5, -4.5, 0.5, 100);
+        const camera =
+          kind === 'perspective'
+            ? new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 0.5, 100)
+            : new THREE.OrthographicCamera(-4.5 * (WIDTH / HEIGHT), 4.5 * (WIDTH / HEIGHT), 4.5, -4.5, 0.5, 100);
         camera.position.set(...at);
         camera.up.set(0, 0, 1);
         camera.lookAt(...CENTRE);
@@ -79,9 +99,7 @@ function views(): View[] {
         out.push({
           name: `${kind} ${latitude}°/${longitude}°`,
           project,
-          eye: kind === 'perspective'
-            ? { kind: 'point', at }
-            : { kind: 'parallel', direction: [forward.x, forward.y, forward.z] },
+          eye: kind === 'perspective' ? { kind: 'point', at } : { kind: 'parallel', direction: [forward.x, forward.y, forward.z] },
         });
       }
     }
@@ -113,10 +131,7 @@ function around(project: Project, span: PickSpan): [number, number][] {
   const at: [number, number][] = [];
   for (const share of [0.3, 0.5, 0.7]) {
     for (let offset = -28; offset <= 28; offset += 1) {
-      at.push([
-        a.x + (b.x - a.x) * share + across[0] * offset,
-        a.y + (b.y - a.y) * share + across[1] * offset,
-      ]);
+      at.push([a.x + (b.x - a.x) * share + across[0] * offset, a.y + (b.y - a.y) * share + across[1] * offset]);
     }
   }
   return at.filter(([x, y]) => x >= 0 && x <= WIDTH && y >= 0 && y <= HEIGHT);
@@ -133,8 +148,10 @@ describe('which line a press names', () => {
           for (const at of around(project, span)) {
             const nearest = Math.min(...spans.map((other) => distanceTo(project, other, at)));
             const chosen = chooseSegment(spans, project, at, radius);
-            if (nearest > radius + 1e-9) expect(chosen, `${pointerType}, ${name}, ${span.id} at ${at}: a miss named ${chosen?.id}`).toBeNull();
-            else if (nearest < radius - 1e-9) expect(chosen, `${pointerType}, ${name}, ${span.id} at ${at}: nothing named within reach`).not.toBeNull();
+            if (nearest > radius + 1e-9)
+              expect(chosen, `${pointerType}, ${name}, ${span.id} at ${at}: a miss named ${chosen?.id}`).toBeNull();
+            else if (nearest < radius - 1e-9)
+              expect(chosen, `${pointerType}, ${name}, ${span.id} at ${at}: nothing named within reach`).not.toBeNull();
           }
         }
       }
@@ -165,9 +182,8 @@ describe('which line a press names', () => {
     let crossings = 0;
     for (const { name, project, eye } of all) {
       const vertices = Object.values(cube).map((vertex) => project(vertex) as { x: number; y: number });
-      const hiddenEdge = (span: PickSpan): boolean => occluded(solid, eye, [
-        (span.a[0] + span.b[0]) / 2, (span.a[1] + span.b[1]) / 2, (span.a[2] + span.b[2]) / 2,
-      ]);
+      const hiddenEdge = (span: PickSpan): boolean =>
+        occluded(solid, eye, [(span.a[0] + span.b[0]) / 2, (span.a[1] + span.b[1]) / 2, (span.a[2] + span.b[2]) / 2]);
       for (const span of edgeSpans) {
         for (const at of around(project, span)) {
           // Near a vertex the lines meet and are equally far: the choice there is a point's.

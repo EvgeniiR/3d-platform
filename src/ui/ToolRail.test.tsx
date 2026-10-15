@@ -23,9 +23,7 @@ interface RailState {
 
 /** Every combination of the three flags the rail branches on. */
 const STATES: readonly RailState[] = [false, true].flatMap((folded) =>
-  [false, true].flatMap((foldAvailable) =>
-    [false, true].map((moveDisabled) => ({ folded, foldAvailable, moveDisabled })),
-  ),
+  [false, true].flatMap((foldAvailable) => [false, true].map((moveDisabled) => ({ folded, foldAvailable, moveDisabled }))),
 );
 
 let root: Root | null = null;
@@ -91,10 +89,7 @@ describe('ToolRail names', () => {
           expect(label, `${view}/${JSON.stringify(state)}: a rail button with no caption`).not.toBe('');
           // Voice control speaks what it sees: the caption has to open the name, not
           // merely appear somewhere inside it (WCAG 2.5.3 «Label in Name»).
-          expect(
-            name.startsWith(label),
-            `${view} ${JSON.stringify(state)}: «${label}» is announced as «${name}»`,
-          ).toBe(true);
+          expect(name.startsWith(label), `${view} ${JSON.stringify(state)}: «${label}» is announced as «${name}»`).toBe(true);
           checked += 1;
         }
       }

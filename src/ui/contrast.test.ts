@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { applicationStyles } from './stylesheets.testSupport';
 import { color, contrast, tokens, type Theme } from './themeTokens.testSupport';
 
 /**
@@ -13,7 +12,7 @@ import { color, contrast, tokens, type Theme } from './themeTokens.testSupport';
  * exactly what the other one breaks.
  */
 
-const css = readFileSync(fileURLToPath(new URL('../styles.css', import.meta.url)), 'utf-8');
+const css = applicationStyles();
 
 const THEMES: Theme[] = ['light', 'dark'];
 
@@ -80,7 +79,11 @@ describe.each(THEMES)('text contrast — %s theme', (theme) => {
   it('the accent of a statement token is carried by its border too, not by the fill alone', () => {
     // The fills differ from one another only slightly; what says which object this is, at
     // the back of the class, is the border — visible on its own fill and on the panel.
-    for (const [accent, soft] of [['--cue-a', '--cue-a-soft'], ['--cue-b', '--cue-b-soft'], ['--cue-result', '--cue-result-soft']]) {
+    for (const [accent, soft] of [
+      ['--cue-a', '--cue-a-soft'],
+      ['--cue-b', '--cue-b-soft'],
+      ['--cue-result', '--cue-result-soft'],
+    ]) {
       expect(text(theme, accent, soft), accent).toBeGreaterThanOrEqual(3);
       expect(text(theme, accent, '--panel'), accent).toBeGreaterThanOrEqual(3);
     }
@@ -90,7 +93,16 @@ describe.each(THEMES)('text contrast — %s theme', (theme) => {
     // The veil is translucent: laid over the canvas at the default label opacity it is the
     // lightest (light theme) or darkest (dark) it gets, and the letters must hold on it.
     const veil = color('--label-veil', theme, '--scene-surface', 0.88);
-    for (const ink of ['--label-text', '--label-aux', '--label-measure', '--cue-a', '--cue-b', '--cue-result', '--cue-aux', '--cue-focus']) {
+    for (const ink of [
+      '--label-text',
+      '--label-aux',
+      '--label-measure',
+      '--cue-a',
+      '--cue-b',
+      '--cue-result',
+      '--cue-aux',
+      '--cue-focus',
+    ]) {
       expect(contrast(color(ink, theme), veil), ink).toBeGreaterThanOrEqual(4.5);
     }
     // The axis letters stand on the canvas itself, with no veil under them.
@@ -106,7 +118,7 @@ describe.each(THEMES)('text contrast — %s theme', (theme) => {
     }
   });
 
-  it('the teacher\'s chalk reads on the canvas', () => {
+  it("the teacher's chalk reads on the canvas", () => {
     expect(text(theme, '--ink-pen', '--scene-surface')).toBeGreaterThanOrEqual(4.5);
     const note = color('--ink-note', theme, '--scene-surface');
     expect(contrast(color('--ink-note-text', theme), note)).toBeGreaterThanOrEqual(4.5);
@@ -121,7 +133,7 @@ describe.each(THEMES)('text contrast — %s theme', (theme) => {
     expect(text(theme, '--sketch-sepia', '--sketch-paper')).toBeGreaterThanOrEqual(3);
   });
 
-  it('the lesson\'s own marks read', () => {
+  it("the lesson's own marks read", () => {
     expect(text(theme, '--practice-choice-text', '--practice-choice')).toBeGreaterThanOrEqual(4.5);
     expect(text(theme, '--practice-done', '--practice-done-soft')).toBeGreaterThanOrEqual(4.5);
     expect(text(theme, '--text', '--help-callout')).toBeGreaterThanOrEqual(4.5);

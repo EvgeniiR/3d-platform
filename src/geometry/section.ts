@@ -30,9 +30,7 @@ export interface Plane {
  * Positions rather than identifiers, because this module is given bare coordinates;
  * `model/sections.ts` turns them back into point names.
  */
-export type SectionSupport =
-  | { kind: 'vertex'; at: V3 }
-  | { kind: 'edge'; from: V3; to: V3 };
+export type SectionSupport = { kind: 'vertex'; at: V3 } | { kind: 'edge'; from: V3; to: V3 };
 
 /** Exact intersection dimension; a contact is never represented as a polygon. */
 export type SectionResult = { area: RootValue } & (
@@ -129,23 +127,24 @@ function sideValue(plane: Plane, p: V3): Rad {
   return vDot(plane.normal, vSub(p, plane.point));
 }
 
-export type SectionOutcome =
-  | { ok: true; section: SectionResult }
-  | { ok: false; error: string };
+export type SectionOutcome = { ok: true; section: SectionResult } | { ok: false; error: string };
 
 export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutcome {
-  if (faces.length === 0) return { ok: false, error: tr("У фигуры не определены грани") };
+  if (faces.length === 0) return { ok: false, error: tr('У фигуры не определены грани') };
 
   // If the plane coincides with the plane of a face, the section is that face itself.
   for (const face of faces) {
     if (face.length >= 3 && face.every((v) => radIsZero(sideValue(plane, v)))) {
-      return { ok: true, section: {
-        kind: 'polygon',
-        polygon: [...face],
-        supports: face.map((at) => ({ kind: 'vertex', at })),
-        area: polygonArea(face),
-        coincidesWithFace: true,
-      } };
+      return {
+        ok: true,
+        section: {
+          kind: 'polygon',
+          polygon: [...face],
+          supports: face.map((at) => ({ kind: 'vertex', at })),
+          area: polygonArea(face),
+          coincidesWithFace: true,
+        },
+      };
     }
   }
 
@@ -158,7 +157,7 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   for (const face of faces) {
     const crossings = faceCrossings(face, plane);
     if (crossings === null) {
-      return { ok: false, error: tr("Сечение не удаётся вычислить точно для этих координат") };
+      return { ok: false, error: tr('Сечение не удаётся вычислить точно для этих координат') };
     }
     for (const crossing of crossings) {
       const key = pointKey(crossing.point);
@@ -169,7 +168,7 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   }
 
   if (contacts.size === 0) {
-    return { ok: false, error: tr("Плоскость не пересекает фигуру") };
+    return { ok: false, error: tr('Плоскость не пересекает фигуру') };
   }
 
   const area = rootValue(radFromRat(rat(0n)));
@@ -179,22 +178,22 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
 
   const polygon = chainSegments(segments);
   if (polygon === null) {
-    return { ok: false, error: tr("Не удалось замкнуть многоугольник сечения") };
+    return { ok: false, error: tr('Не удалось замкнуть многоугольник сечения') };
   }
-  return { ok: true, section: {
-    kind: 'polygon',
-    polygon,
-    supports: polygon.map((point) => supports.get(pointKey(point)) as SectionSupport),
-    area: polygonArea(polygon),
-    coincidesWithFace: false,
-  } };
+  return {
+    ok: true,
+    section: {
+      kind: 'polygon',
+      polygon,
+      supports: polygon.map((point) => supports.get(pointKey(point)) as SectionSupport),
+      area: polygonArea(polygon),
+      coincidesWithFace: false,
+    },
+  };
 }
 
 /** The points where the plane crosses the boundary of one face. null if it cannot be done exactly. */
-function faceCrossings(
-  face: readonly V3[],
-  plane: Plane,
-): { point: V3; support: SectionSupport }[] | null {
+function faceCrossings(face: readonly V3[], plane: Plane): { point: V3; support: SectionSupport }[] | null {
   const collected: { point: V3; support: SectionSupport }[] = [];
   const keys = new Set<string>();
   const add = (point: V3, support: SectionSupport) => {
@@ -215,10 +214,7 @@ function faceCrossings(
       const denominator = radSub(si, sj);
       const t = radDiv(si, denominator);
       if (t === null) return null;
-      add(
-        vAdd(face[i], vScale(vSub(face[j], face[i]), t)),
-        { kind: 'edge', from: face[i], to: face[j] },
-      );
+      add(vAdd(face[i], vScale(vSub(face[j], face[i]), t)), { kind: 'edge', from: face[i], to: face[j] });
     }
   }
 

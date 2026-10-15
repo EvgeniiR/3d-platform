@@ -2,7 +2,8 @@
 
 This is the project's architecture decision record: the stable product and technical
 choices that can otherwise look like unfinished implementation. Current structure and
-behavior belong in [architecture.md](architecture.md); server structure belongs in
+behavior belong in [architecture.md](architecture.md) and its area files in
+[architecture/](architecture/); server structure belongs in
 [backend.md](backend.md).
 
 A decision belongs here only when all three conditions hold:
@@ -21,16 +22,10 @@ carefully reasoned:
   belongs in a regression test and, when needed, a code comment. Update architecture only
   if its description of a shared invariant or component boundary needs to change;
 - a detail of one feature's own implementation — keep local detail beside the code;
-  document responsibilities and interactions in `architecture.md`, not as a standing decision;
+  document responsibilities and interactions in the architecture documents, not as a standing decision;
 - above all, a decision that merely applies an already-recorded decision to a new field,
   feature, or case. That is implementation of the original decision, not a second one:
   cite the original instead of writing a new number for it.
-
-D-085 through D-088 (see "Retired decisions" below) are a worked example, all four
-committed in one feature: D-085 was a routing detail of that feature dressed up as a
-product boundary, D-086 applied D-012's already-recorded warn-rather-than-refuse rule to
-a new field, D-087 was an ordinary correctness fix, and D-088 was a control's wording and
-placement.
 
 The record keeps the choice, its reason, and its accepted cost. Architecture documents
 describe how the choice is implemented, and tests enforce its executable invariants.
@@ -135,8 +130,7 @@ figure: no sections, net, face picking or points on its surface. The rejected al
 second figure, which multiplies every figure-level operation and its refusals by the number of such
 bodies, and drawing its edges as ordinary segments, which stores a snapshot of an answer (D-092). The
 accepted cost is that a teacher who wants to cut the inner body must build that body as the figure itself.
-This revision extends the earlier text, under which the only polyhedron of a scene was the figure of its
-vertices.
+
 
 ## D-030. Topology is derived from vertices and is not stored
 
@@ -162,7 +156,7 @@ without classroom value; the second violates D-069.
 
 `π` remains a symbolic factor, and a decimal is shown only as a marked companion to the
 exact expression. The exact carrier is deliberately narrower than a general CAS; its
-representation is documented in `architecture.md`.
+representation is documented in `architecture/model.md`.
 
 ## D-004. There is one positive symbolic scale, `a`
 
@@ -201,7 +195,7 @@ can hide a line belonging to another.
 The rejected alternative is renderer-specific visibility. It gives two answers to the
 same geometric question and makes fixes depend on which drawing exposed the defect.
 The exact algorithms and the textbook exceptions required by D-070 belong in
-`architecture.md`.
+`architecture/scene.md`.
 
 The surface-fill control belongs to that same pair. A fill asserts that a solid is opaque,
 so it is a rendering choice in the scene and in the orthographic projection, and switching
@@ -348,11 +342,9 @@ their identities.
 
 ## D-094. The scene draws on request, not on every frame
 
-The frame loop runs continuously, and a frame with nothing new to show skips the drawing
-inside it. Everything that changes the picture asks for a frame through
-`Viewport.invalidate`: the whole public API on entry, the pointer and keyboard handlers,
-and the hover helpers. Camera movement asks for nothing — `OrbitControls.update` answers
-whether it moved the camera. The loop is also paused while the drawing is off screen.
+The frame loop runs continuously, and a frame with nothing new to show skips the drawing inside
+it; everything that changes the picture asks for a frame, and the loop pauses while the drawing is
+off screen.
 
 The rejected alternative is the obvious one: draw every frame and never think about it
 again. It costs about five processor cores per browser where WebGL is computed on the
@@ -366,13 +358,11 @@ answers in animation frames, the orbit's inertia needs a call per frame to come 
 and a loop that has to be woken is a loop that can stay asleep; an idle frame that asks two
 questions and returns costs about a twentieth of a core.
 
-The accepted cost is a rule kept by hand. A public method written without the request does
-not throw and fails no check — the drawing simply stops answering that one call, which is
-noticed by eye, in a lesson, long after the method was written. Three things hold it: the
-rule is uniform and therefore thoughtless to keep (every public method, including those
-that move no pixel of their own), a test reads the source and names the method that broke
-it, and `ScenePanel` repeats the request after each of its own commits, which covers the
-whole path from the application to the scene.
+The accepted cost is a rule kept by hand: a public method written without the request fails no
+check, and the drawing simply stops answering that call, noticed by eye in a lesson. It is held by
+making the rule uniform (every public method), by a test that reads the source and names the
+offender, and by `ScenePanel` repeating the request after its own commits (see «The frame loop» in
+`architecture/scene.md`).
 
 ## D-095. Service metrics count workflows and unique visitors without accounts
 
@@ -382,16 +372,13 @@ UTC day, an event code, and an increment. With every event the web client also s
 random browser token from local storage, without credentials. The server immediately
 stores only its SHA-256 hash in `telemetry_visitors`, paired with the UTC day and the
 country and first-level region resolved from the request address by a local city database.
-The address, raw token, account, session, cookie, city, coordinates, task, scene, timestamp,
-and free text are never retained. The rows are removed after 90 days. The dashboard reports
+Nothing else about the request is retained, and the rows are removed after 90 days.  The dashboard reports
 distinct visitors per day, over rolling 7-, 30-, and 90-day windows, and by place, where
 each visitor of a period counts once at the latest place known for them. Automated browsers,
 crawlers, and the browser the operator reads the dashboard in are not counted, because each
 would inflate a small audience without being a teacher.
 
-This revision replaces the active-browser estimate, which counted only browsers that made a
-meaningful action; the product question is how many teachers come, and the event totals
-already say what they did.
+
 
 The rejected alternative is user-level analytics: joining addresses, account identities, or
 browser activity creates profiles and changes a geometry workspace into a system that
@@ -473,9 +460,7 @@ Older supported documents advance through an explicit ordered migration chain be
 validation. A document from a newer unsupported version is not guessed at, rewritten, or
 deleted; it remains listed and exportable as incompatible.
 
-This replaces the former decision to have no migrations. Once teachers could retain
-documents across releases, refusing to preserve old lessons was no longer an acceptable
-cost.
+Teachers retain documents across releases, so refusing to preserve old lessons is not an acceptable cost.
 
 ## D-021. Saved data is independent of interface language
 
@@ -535,8 +520,7 @@ keeps what was remembered. The first visit on a device has no record and waits f
 answer, as before; so does the return from a sign-in redirect, which must not open the
 device library first and remount a moment later.
 
-The rejected alternative treats "no answer" as "signed out", which is what the client did.
-It made the account's own library, sitting in IndexedDB on the same disk, invisible
+The rejected alternative treats "no answer" as "signed out". It makes the account's own library, sitting in IndexedDB on the same disk, invisible
 exactly when the network was gone, which contradicts D-022: the network may delay exchange
 but must not delay or hide the teacher's work. Waiting for the answer on every start was
 rejected for the same reason on a network that hangs.
@@ -555,8 +539,7 @@ teacher. Both remain recoverable.
 
 The server is authoritative for detecting the race; local comparison is only an
 optimization. A background pull never replaces an already open document behind the
-interface. The rejected client-only detector had a race in which equal descendant
-revision numbers could still overwrite another device's work.
+interface. A client-only detector has a race in which equal descendant revision numbers still overwrite another device's work.
 
 ## D-079. Deletion wins over an edit
 
@@ -645,6 +628,22 @@ the teacher reveals its steps on the card. This requires no persisted proof or s
 authoring, and unsupported methods still require an explicit alternative. Formula-only
 body tasks show the applicable method as text instead of offering an empty comparison.
 
+## D-100. Competing arguments are tried on copies of the proof
+
+One question often has several valid school arguments. Each is built on its own copy of the
+proof's state; the one that prints fewest steps (then builds fewest points) is kept and only its
+copy becomes the proof. What the others wrote, their points, letters, proved lengths and step
+numbers, is discarded with them. The order of the list decides a tie and nothing else. Where
+the textbook order is the point, a plan declares a preference as data (a plan of the first route
+that builds), never by an early return; a tie is the only place the order of a competing list shows.
+
+The rejected alternative is one shared proof that every attempt writes into, with a rollback of
+part of it. A rival's leftovers, a foot already "on the page" that no printed step places or a
+length whose steps are not in this argument, changed the text of the winner, so the text
+depended on the order the routes were tried in, and the printed letters had to be renumbered
+afterwards. The accepted cost is a copy of the state for each attempt, and that a route writes
+only through the proof it is given: a route that holds on to the outer proof leaks.
+
 ## D-014. A linked statement is a sequence of typed tokens
 
 Linked statements remain editable text, while each dynamic reference is a typed stable
@@ -671,18 +670,11 @@ itself: never saved, shared or undone, and gone with a replaced document or a re
 position the solver refuses shows the refusal in the answer's place, never the previous
 number beside a moved point (D-069).
 
-This replaces the former unconditional rule that every recalculation hides the answer. That
-rule left a revealed answer mute in front of the one classroom question it cannot settle
-without moving a point: where does the angle become 45°?
+The reason is the one classroom question a fixed answer cannot settle without moving a point: where does the angle become 45°?
 
-During the solution walkthrough (D-099) an object the teacher creates after the walkthrough began —
-an auxiliary point, a segment, a circle, a section — is drawing, not question, until the task data
-or the statement name it: the solver does not see it, and the answer and the open steps stay. What
-existed when the walkthrough began is the question exactly as before, and changing it hides
-the answer. Leaving the walkthrough turns its additions into ordinary objects; if they change the
-question as it is read outside the walkthrough — prepared points feed the school proof and its
-names — the solution is computed again, hidden, on the next walkthrough. While a solution is
-shown, a new point never takes a label that solution uses.
+During the solution walkthrough (D-099) what the teacher draws after entry is drawing, not
+question, until the task data or the statement name it; what existed on entry is the question as
+before, and changing it hides the answer (details in «Solution steps», `architecture/solver.md`).
 
 The rejected automatic or remembered reveal can expose the answer before the class has
 worked on it. Reveal is an act during the lesson, not lesson content (D-016, D-067). For the
@@ -714,9 +706,7 @@ The rejected automatic reveal turns an ordinary click at the board into disclosu
 answer. Coordinates and an object's defining description remain visible because they are
 input, not computed results. A measurement deliberately placed on the drawing is saved as
 prepared state, while an inspector reveal is transient (D-016). The solution walkthrough
-(D-099) uses the ordinary inspector, so the reveal is the same everywhere. This revision drops
-the read-only presentation inspector and its one edit exception, a section's translation,
-together with presentation mode.
+(D-099) uses the ordinary inspector, so the reveal is the same everywhere. 
 
 ## D-060. Every solution step names its own drawing cues
 
@@ -756,8 +746,7 @@ The left column uses one route state for overview, editor and add flows. A
 selection overlays the route it came from and returns to that route.
 
 The rejected independent-flag model permits impossible combinations and makes Back discard
-the user's origin. The route is exposed in markup so its visible state can be tested. This
-revision folds the former catalogue route into the overview's object list.
+the user's origin. The route is exposed in markup so its visible state can be tested. 
 
 ## D-081. Editing ownership is assigned once
 
@@ -786,8 +775,7 @@ The button names the whole result — “Construct the intersection point with a
 once pressed, asks for what is still missing by pointing at any drawing (D-042). Nothing
 is reachable only through a selection that happened to form in the right combination.
 
-The rejected alternative is the selection-first model the platform used to have, and the
-one CAD tools are built on: choose the objects, then discover what can be done with them.
+The rejected alternative is the selection-first model CAD tools are built on: choose the objects, then discover what can be done with them.
 It put a button “Select second object” in every object's inspector, which a teacher had
 to press *before* learning that anything could be done with a pair at all, so the pair
 constructions — a section through a line and a point, the intersection of two lines, the
@@ -814,7 +802,7 @@ workspace remembers the document. While the drawing differs from it, the card na
 differences in words and offers one undoable return to the start; leaving the walkthrough keeps
 what was built and says so, with Remove and Keep.
 
-The rejected alternative is the former presentation mode: a second workspace that hid the top
+The rejected alternative is a separate presentation mode: a second workspace that hid the top
 bar, folded both columns into drawers, emptied the tool rail, mounted a read-only inspector and
 let through one allowed edit. Every classroom need — moving a section's plane, dragging a point
 while the answer follows it, drawing the auxiliary line a pupil asks for, undoing a slip — had to
@@ -854,8 +842,8 @@ delays authentication, synchronization, and online shares but not lesson prepara
 
 ## D-089. The hosted page outlives the network it arrived over
 
-A service worker keeps the last page that loaded and serves it whenever the network does
-not answer, and it is registered for the whole origin rather than for the folder it is
+A service worker keeps the last page that loaded, with the files the build lists for it, and
+serves them whenever the network does not answer, and it is registered for the whole origin rather than for the folder it is
 served from (`public/sw.js`, `infra/Caddyfile`). The bare domain answers with a redirect
 to `/stereometry/`, and a browser with no network cannot follow a redirect: a worker
 scoped to its own folder would still leave the teacher at an error page at the address
@@ -876,14 +864,13 @@ network, and a class watching a projector is the wrong place to learn that. The 
 costs are the widened scope — `Service-Worker-Allowed` has to survive every rewrite of the
 host configuration — and a stored page that can be one deploy old: after an outage, and on
 a very slow network, where the teacher may get the previous build for one visit. This is
-what makes D-028's promise true for a teacher who reaches the platform over the web rather
-than from a file on disk (D-022, D-028).
+what makes D-028's promise true for a teacher who reaches the platform over the web, the
+only way it is served (D-022, D-028).
 
 ## D-029. Authentication offers a password and external providers
 
 A teacher may use an email-address password or an external identity provider, and all
-methods converge on one account under D-065. This replaces the former external-providers-
-only decision.
+methods converge on one account under D-065. 
 
 External-only authentication can lock a teacher out when available providers change.
 Password authentication adds password hashing and email delivery, but it supplies a route
@@ -903,8 +890,7 @@ The platform does not obtain this name or an avatar from an authentication provi
 
 Publication and comment labels use the current public profile, so changing the name
 updates every attribution. Public responses never substitute an email or expose the
-private account identifier. A missing/deleted author has a neutral label. This supersedes
-the email-only data boundary: public authorship now has an explicit product purpose.
+private account identifier. A missing/deleted author has a neutral label. 
 
 ## D-065. Account identity is a verified email address
 
@@ -963,62 +949,8 @@ Discussion and votes are server data, independent of mathematical document state
 
 ## Retired decisions
 
-Numbers remain reserved and are never reused. The behavior or rationale, where still
-applicable, now lives at the destination named below.
-
-- D-002 — moved to the current supported-geometry limits in `architecture.md`.
-- D-006 — merged into D-030.
-- D-007 — replaced by the terminology policy in `AGENTS.md`.
-- D-008 — replaced by the opposite rule in D-073.
-- D-010 — moved to the layout description in `architecture.md`.
-- D-015 — moved to the pointer-drag architecture in `architecture.md`.
-- D-017 — distributed between D-009, the automated testing rules, and the touch-target
-  architecture.
-- D-018 — moved to the layout architecture; it records current composition, not a
-  permanent product fork.
-- D-020 — merged into D-004.
-- D-025 — merged into D-023.
-- D-031 — moved to the [automated testing rules](testing/automation.md).
-- D-033 — merged into D-013.
-- D-034 — moved to the current round-solid and section capabilities in
-  `architecture.md`; exact refusal remains D-069.
-- D-038 — replaced by D-059.
-- D-040 — split: the school convention is in D-070, the sphere's frame and the refusal to
-  distinguish a meridian are in D-083, and the rendering detail is in `architecture.md`.
-- D-041 — retired; the snapping rationale it recorded is superseded, and only the cost it
-  named — unreadable rational approximations — survives in D-036.
-- D-043 — moved to the construction description in `architecture.md`.
-- D-044 — merged into the automated testing rules.
-- D-045 — merged into D-042.
-- D-046 — merged into D-005.
-- D-048 — replaced by the terminology policy in `AGENTS.md`.
-- D-049 — merged into D-070 and the drawing architecture.
-- D-050 — moved to the solution-label architecture.
-- D-051 — moved to the draft-history architecture.
-- D-052 — merged into D-016.
-- D-053 — merged into D-070.
-- D-054 — merged into D-013.
-- D-056 — moved to the current several-object action architecture.
-- D-057 — merged into D-072 and the accelerator architecture.
-- D-058 — merged into D-072 and the UI architecture.
-- D-062 — merged into D-061.
-- D-063 — merged into D-021 and the point-name architecture.
-- D-068 — retained as operating context in the relevant server decisions, not as a
-  decision of its own.
-- D-071 — moved to the repository terminology policy and the semantic naming decisions.
-- D-074 — merged into D-039.
-- D-080 — moved to the document-model description and its tests.
-- D-085 — retired; it recorded a second, sketch-page route to a figureless document,
-  which turned out to be product decoration rather than a constraint on future work and
-  has since been removed. The one door into a figureless document — “Empty scene” in the
-  template picker — is described in `architecture.md`, “Sketch”.
-- D-086 — retired; it applied D-012's already-recorded warn-rather-than-refuse rule to a
-  new field, which is implementation of that rule, not a decision of its own. Current
-  sketch-parsing behavior is described in `architecture.md`, “Sketch”; the governing
-  rule remains D-012.
-- D-087 — retired; it recorded an ordinary correctness fix in statement generation (a
-  stale reference removed alongside the figure it named), not a rejected alternative or a
-  constraint on future work. Current behavior is described in `architecture.md`,
-  “Sketch”.
-- D-088 — retired; it recorded the wording and placement of a single control, later
-  removed along with that control. No content survives it.
+These numbers are reserved and never reused: D-002, D-006, D-007, D-008, D-010, D-015, D-017, D-018,
+D-020, D-025, D-031, D-033, D-034, D-038, D-040, D-041, D-043, D-044, D-045, D-046, D-048, D-049,
+D-050, D-051, D-052, D-053, D-054, D-056, D-057, D-058, D-062, D-063, D-068, D-071, D-074, D-080,
+D-085, D-086, D-087, D-088. No source file cites them; their surviving substance is in the entries
+above, in [the architecture](architecture.md) or in [AGENTS.md](../AGENTS.md).

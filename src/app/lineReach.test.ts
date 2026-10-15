@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure, faceBoundaryEdges } from '../model/figure';
-import { canonicalEdgeKey, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { canonicalEdgeKey } from '../model/sceneObjects';
 import type { ScenePoint } from '../model/types';
-import { unreachedLinePhrase, unreachedLines } from './lineReach';
-import { createInitialState, reducer, type Action, type AppState } from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
+import { pointOffFace, unreachedLinePhrase, unreachedLines } from './lineReach';
+import { createInitialState, reducer, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 function idOf(state: AppState, name: string): string {
   const point = state.scene.points.find((candidate) => candidate.name === name);
@@ -88,11 +86,7 @@ describe('a point beyond the ends of a line', () => {
     const a = idOf(cube, 'A');
     const b = idOf(cube, 'B');
     const key = canonicalEdgeKey(a, b);
-    const beyond = run(
-      cube,
-      { type: 'toggle-edge-extend', key },
-      { type: 'add-derived-point', def: { kind: 'on-line', a, b, t: '3/2' } },
-    );
+    const beyond = run(cube, { type: 'toggle-edge-extend', key }, { type: 'add-derived-point', def: { kind: 'on-line', a, b, t: '3/2' } });
     expect(ask(beyond)).toEqual([]);
 
     const plain = run(beyond, { type: 'toggle-edge-extend', key });
@@ -142,5 +136,33 @@ describe('a point on a line given by a direction', () => {
       def: { kind: 'cross-lines', a: id('A'), along: [id('B'), id('C1')], c: id('D'), d: id('D1') },
     });
     for (const line of ask(state)) expect([line.a, line.b].sort()).toEqual([id('D'), id('D1')].sort());
+  });
+});
+
+describe('a point that has gone past the edge of its face', () => {
+  function withFacePoint(u: string, v: string) {
+    const initial = createInitialState();
+    const face = computeFigure(initial.scene, resolveScene(initial.scene)).faces[0];
+    const state = reducer(initial, { type: 'add-derived-point', def: { kind: 'on-face', refs: [...face.ids], u, v } });
+    return { state, point: lastPoint(state) };
+  }
+
+  it('is off the face exactly when its shares leave the polygon', () => {
+    for (const [u, v, off] of [
+      ['1/2', '1/2', false],
+      ['0', '1', false],
+      ['2', '1/2', true],
+      ['1/2', '-1/2', true],
+    ] as const) {
+      const { state, point } = withFacePoint(u, v);
+      expect(pointOffFace(point.def, resolveScene(state.scene)), `${u}, ${v}`).toBe(off);
+    }
+  });
+
+  it('is never off the face for a definition that is not on a face or not yet a number', () => {
+    const { state, point } = withFacePoint('1/2', '1/2');
+    const resolved = resolveScene(state.scene);
+    expect(pointOffFace({ kind: 'coords', x: '0', y: '0', z: '0' }, resolved)).toBe(false);
+    expect(pointOffFace({ ...point.def, u: 'not a number' } as typeof point.def, resolved)).toBe(false);
   });
 });

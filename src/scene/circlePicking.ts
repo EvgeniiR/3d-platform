@@ -20,19 +20,23 @@ export function pickCircleOnScreen(
   for (const circle of circles) {
     const frame = circleFrame(circle.normal);
     if (!frame || !(circle.radius > 0)) continue;
-    const pointAt = (angle: number): [number, number, number] => circle.center.map((coordinate, axis) =>
-      coordinate + circle.radius * (frame.u[axis] * Math.cos(angle) + frame.w[axis] * Math.sin(angle)),
-    ) as [number, number, number];
+    const pointAt = (angle: number): [number, number, number] =>
+      circle.center.map(
+        (coordinate, axis) => coordinate + circle.radius * (frame.u[axis] * Math.cos(angle) + frame.w[axis] * Math.sin(angle)),
+      ) as [number, number, number];
     const distanceAt = (angle: number): number => {
       const screen = project(pointAt(angle), circle);
       return screen ? Math.hypot(screen[0] - pointer[0], screen[1] - pointer[1]) : Infinity;
     };
-    const step = 2 * Math.PI / 128;
+    const step = (2 * Math.PI) / 128;
     let angle = 0;
     let distance = Infinity;
     for (let index = 0; index < 128; index += 1) {
       const candidate = distanceAt(index * step);
-      if (candidate < distance) { distance = candidate; angle = index * step; }
+      if (candidate < distance) {
+        distance = candidate;
+        angle = index * step;
+      }
     }
     let low = angle - step;
     let high = angle + step;
@@ -50,12 +54,14 @@ export function pickCircleOnScreen(
     const center = project(circle.center, circle);
     const first = project(pointAt(0), circle);
     const second = project(pointAt(Math.PI / 2), circle);
-    const area = center && first && second
-      ? Math.abs((first[0] - center[0]) * (second[1] - center[1]) - (first[1] - center[1]) * (second[0] - center[0]))
-      : 0;
-    const size = center && first && second
-      ? Math.max(Math.hypot(first[0] - center[0], first[1] - center[1]), Math.hypot(second[0] - center[0], second[1] - center[1]))
-      : 0;
+    const area =
+      center && first && second
+        ? Math.abs((first[0] - center[0]) * (second[1] - center[1]) - (first[1] - center[1]) * (second[0] - center[0]))
+        : 0;
+    const size =
+      center && first && second
+        ? Math.max(Math.hypot(first[0] - center[0], first[1] - center[1]), Math.hypot(second[0] - center[0], second[1] - center[1]))
+        : 0;
     best = { id: circle.id, at: area <= size * size * 1e-7 ? [...circle.center] : pointAt(angle), distance };
   }
   return best;

@@ -30,7 +30,10 @@ export async function illegibleText(page: Page, scope = 'body'): Promise<Illegib
     const parse = (value: string): Rgba | null => {
       const match = /rgba?\(([^)]+)\)/.exec(value);
       if (!match) return null;
-      const parts = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+      const parts = match[1]
+        .split(/[\s,/]+/)
+        .filter(Boolean)
+        .map(Number);
       return [parts[0], parts[1], parts[2], parts[3] ?? 1];
     };
     const over = (top: Rgba, bottom: Rgba): Rgba => {
@@ -49,7 +52,15 @@ export async function illegibleText(page: Page, scope = 'body'): Promise<Illegib
     };
     const hex = ([r, g, b]: Rgba) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
     const rootStyle = getComputedStyle(document.documentElement);
-    const sceneSurface = parse(`rgb(${rootStyle.getPropertyValue('--scene-surface').trim().replace('#', '').match(/../g)!.map((pair) => Number.parseInt(pair, 16)).join(' ')})`)!;
+    const sceneSurface = parse(
+      `rgb(${rootStyle
+        .getPropertyValue('--scene-surface')
+        .trim()
+        .replace('#', '')
+        .match(/../g)!
+        .map((pair) => Number.parseInt(pair, 16))
+        .join(' ')})`,
+    )!;
     const pageSurface = parse(getComputedStyle(document.body).backgroundColor) ?? [255, 255, 255, 1];
 
     /** The first colour of a gradient stands for it: the cards here fade by a shade. */
@@ -109,8 +120,16 @@ export async function illegibleText(page: Page, scope = 'body'): Promise<Illegib
         const where = [element, element.parentElement, element.parentElement?.parentElement]
           .filter((at): at is HTMLElement => Boolean(at))
           .map((at) => `${at.tagName.toLowerCase()}${at.classList.length ? `.${[...at.classList].join('.')}` : ''}`)
-          .reverse().join(' > ');
-        found.push({ text: text.slice(0, 40), where, ratio: Math.round(measured * 100) / 100, needed, ink: hex(shown), surface: hex(surface) });
+          .reverse()
+          .join(' > ');
+        found.push({
+          text: text.slice(0, 40),
+          where,
+          ratio: Math.round(measured * 100) / 100,
+          needed,
+          ink: hex(shown),
+          surface: hex(surface),
+        });
       }
     }
     return found;

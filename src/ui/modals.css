@@ -1,0 +1,150 @@
+/* Modal windows: the backdrop, the dialog frame and the shared content of confirmations and forms (`Modals.tsx`). */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: var(--z-modal);
+}
+
+.modal {
+  background: var(--panel);
+  border-radius: 14px;
+  box-shadow: var(--shadow-modal);
+  width: min(560px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Only ever focused from script — a dialog opened without a control worth pointing at
+   is announced as a whole, and drawing a ring around the whole card says nothing. */
+.modal:focus {
+  outline: none;
+}
+
+.modal--wide {
+  width: min(760px, 100%);
+}
+
+.modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal__header h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.modal__close {
+  border: none;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--text-secondary);
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+@media (hover: hover) {
+  .modal__close:hover {
+    color: var(--text);
+  }
+}
+
+.modal__body {
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+}
+
+.modal__lead {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.modal__footer {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.modal__body section h3 {
+  margin: 18px 0 6px;
+  font-size: 14px;
+}
+
+.modal__body section:first-of-type h3 {
+  margin-top: 0;
+}
+
+/*
+ * The Library window: the collection is the window, everything above it is a thin rail.
+ *
+ * Picking an exercise is the reason a teacher opens this dialog, so the vertical budget
+ * belongs to the list. Destinations, then source and search, then filters — three single
+ * rows of the smallest height a touch target allows; the browser takes everything left and
+ * scrolls on its own, and cards are laid out as a grid so a wide column carries a row of
+ * exercises rather than one.
+ */
+.modal:has(.tasks-workspace) {
+  /* Almost the whole viewport: the backdrop's own padding is the 16–24 px inset, and this
+     just stops capping the dialog short of it. A third of a 1920×1080 screen used to go
+     unused, and a 1366×768 laptop fit barely a row and a half of cards. */
+  width: min(1840px, 100%);
+  height: 100%;
+}
+.modal:has(.tasks-workspace) .modal__header {
+  padding: 14px 24px;
+}
+.modal:has(.tasks-workspace) .modal__header h2 {
+  font-size: 21px;
+}
+.modal:has(.tasks-workspace) .modal__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 24px 16px;
+}
+
+@media (max-height: 820px) {
+  .modal-backdrop:has(.tasks-workspace) {
+    padding: 8px 16px;
+  }
+  .modal:has(.tasks-workspace) .modal__header {
+    padding: 8px 24px;
+  }
+  .modal:has(.tasks-workspace) .modal__header h2 {
+    font-size: 18px;
+  }
+  .modal:has(.tasks-workspace) .modal__body {
+    padding-bottom: 8px;
+  }
+}
+
+@media (max-width: 850px) {
+  .modal:has(.tasks-workspace) .modal__body {
+    padding: 0 16px 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .modal-backdrop:has(.tasks-workspace) {
+    padding: 8px;
+  }
+}

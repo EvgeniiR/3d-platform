@@ -1,6 +1,29 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, canvas, displaySwitch, findPointSpot, nextFrames, openCircleForm, openFigureEditor, openObjectCatalog, pointDefs, SPOT, touchDrag, touchFinger, touchTap, useCoarsePointer, vertexInputs, waitForScene, waitForStoredWork, expectMethod, openWalkthrough, walkthroughEntry } from './helpers';
+import {
+  SPOT,
+  canvas,
+  chooseMethod,
+  displaySwitch,
+  expectMethod,
+  findPointSpot,
+  libraryButton,
+  libraryDialog,
+  nextFrames,
+  openCircleForm,
+  openFigureEditor,
+  openObjectCatalog,
+  openWalkthrough,
+  pointDefs,
+  touchDrag,
+  touchFinger,
+  touchTap,
+  useCoarsePointer,
+  vertexInputs,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughEntry,
+} from './helpers';
 
 /**
  * The platform is used from an interactive board and without a keyboard, so exactly that
@@ -24,8 +47,7 @@ test('the left column starts as a compact overview', async ({ page }) => {
   // “Back” is labelled by the place it returns to, so it is taken by its position in the header.
   await page.locator('.column--left .context-panel__head .btn').first().click();
   const overview = page.locator('.column--left .figure-overview');
-  await expect(page.locator('.column--left [data-figure-route]').first())
-    .toHaveAttribute('data-figure-route', 'overview');
+  await expect(page.locator('.column--left [data-figure-route]').first()).toHaveAttribute('data-figure-route', 'overview');
   // Two cards, the figure and its constructions; the unit is a row under them, and the
   // tools stay in the rail rather than repeating in a quick-start card.
   await expect(overview.locator('.overview-card')).toHaveCount(2);
@@ -72,15 +94,11 @@ test('a point can be grabbed with a finger, and the coordinates stay visible aft
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
-  const before = await vertexInputs(page).evaluateAll((nodes) =>
-    nodes.map((node) => (node as HTMLInputElement).value),
-  );
+  const before = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
 
   await dragByFinger(page, { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] }, 0, -90);
 
-  const after = await vertexInputs(page).evaluateAll((nodes) =>
-    nodes.map((node) => (node as HTMLInputElement).value),
-  );
+  const after = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
   expect(after).not.toEqual(before);
   // A finger has no hover, so the coordinates stay shown after the point is released.
   await expect(page.getByTestId('point-readout')).toContainText('A');
@@ -91,23 +109,14 @@ test('a finger picks up a vertex even when it misses it by a dozen and a half pi
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
-  const before = await vertexInputs(page).evaluateAll((nodes) =>
-    nodes.map((node) => (node as HTMLInputElement).value),
-  );
+  const before = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
 
   // Missing the vertex by 18 px: the hit zone used to be about 14 px on screen,
   // and such a miss rotated the scene instead of moving the point.
-  await dragByFinger(
-    page,
-    { x: box.x + box.width * spot[0] + 18, y: box.y + box.height * spot[1] },
-    0,
-    -70,
-  );
+  await dragByFinger(page, { x: box.x + box.width * spot[0] + 18, y: box.y + box.height * spot[1] }, 0, -70);
 
   await expect(page.getByTestId('point-readout')).toContainText('A');
-  const after = await vertexInputs(page).evaluateAll((nodes) =>
-    nodes.map((node) => (node as HTMLInputElement).value),
-  );
+  const after = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
   expect(after).not.toEqual(before);
 });
 
@@ -118,13 +127,7 @@ test('a finger dragged past the canvas edge does not cause an abrupt jump', asyn
   if (!box) throw new Error('The scene canvas is not drawn');
 
   // Fifty equal steps to the right, far past the canvas edge: the same as with a mouse.
-  await touchDrag(
-    page,
-    { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] },
-    600,
-    0,
-    50,
-  );
+  await touchDrag(page, { x: box.x + box.width * spot[0], y: box.y + box.height * spot[1] }, 600, 0, 50);
 
   const after = await vertexInputs(page).evaluateAll((nodes) =>
     nodes.map((node) => Number((node as HTMLInputElement).value)).filter((value) => Number.isFinite(value)),
@@ -159,9 +162,7 @@ test('undo and redo work with on-screen buttons', async ({ page }) => {
   await expect(undo).toBeDisabled();
   await expect(redo).toBeDisabled();
 
-  const before = await vertexInputs(page).evaluateAll((nodes) =>
-    nodes.map((node) => (node as HTMLInputElement).value),
-  );
+  const before = await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value));
   const spot = await findPointSpot(page, 'A');
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
@@ -169,15 +170,11 @@ test('undo and redo work with on-screen buttons', async ({ page }) => {
 
   await expect(undo).toBeEnabled();
   await undo.click();
-  expect(
-    await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value)),
-  ).toEqual(before);
+  expect(await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).toEqual(before);
 
   await expect(redo).toBeEnabled();
   await redo.click();
-  expect(
-    await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value)),
-  ).not.toEqual(before);
+  expect(await vertexInputs(page).evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).not.toEqual(before);
 });
 
 /**
@@ -193,8 +190,7 @@ test('the first visit and a reload both give a neutral workspace', async ({ page
     else await page.reload();
     await waitForScene(page);
     // The tool is “Select”: a click on the drawing inspects an object, and does not build.
-    await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }), stage)
-      .toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }), stage).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Пометки', exact: true }), stage).toBeVisible();
     await expect(page.locator('.scene-ink'), stage).toHaveCount(0);
     // Nobody awaits anything from the teacher: neither a pick of task data nor a repair of the figure.
@@ -202,8 +198,7 @@ test('the first visit and a reload both give a neutral workspace', async ({ page
     await expect(page.locator('.center-status'), stage).not.toContainText('Ошибка');
     await expect(page.locator('.center-status'), stage).not.toContainText('Вершин');
     // The left column is an overview, not an editor and not a list.
-    await expect(page.locator('.column--left [data-figure-route]').first(), stage)
-      .toHaveAttribute('data-figure-route', 'overview');
+    await expect(page.locator('.column--left [data-figure-route]').first(), stage).toHaveAttribute('data-figure-route', 'overview');
     // And the solution is not shown before it is asked for.
     await expect(page.locator('.answer__value'), stage).toHaveCount(0);
     await expectMethod(page, 'coordinate');
@@ -252,8 +247,8 @@ test('an action over several objects is started and finished by finger alone', a
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('Scene canvas has no bounds');
   const at = (one: readonly [number, number], two: readonly [number, number]) => ({
-    x: box.x + box.width * (one[0] + two[0]) / 2,
-    y: box.y + box.height * (one[1] + two[1]) / 2,
+    x: box.x + (box.width * (one[0] + two[0])) / 2,
+    y: box.y + (box.height * (one[1] + two[1])) / 2,
   });
   const finger = await touchFinger(page);
   const tap = async (spot: { x: number; y: number }) => {
@@ -304,18 +299,14 @@ test('a long press on a vertex opens a menu with its name', async ({ page }) => 
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'point');
 
   // The items are sized for a finger: with a coarse pointer the target is no lower than 48 px.
-  const heights = await menu.getByRole('menuitem').evaluateAll((nodes) =>
-    nodes.map((node) => node.getBoundingClientRect().height),
-  );
+  const heights = await menu.getByRole('menuitem').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
   expect(heights.length).toBeGreaterThan(0);
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(48);
 });
 
 test('a moved finger rotates the scene and does not open the menu', async ({ page }) => {
   const at = await vertexAt(page, 'A');
-  const label = () => page
-    .locator('.viewport-labels .scene-label')
-    .filter({ has: page.locator('.scene-label__name', { hasText: /^A$/ }) });
+  const label = () => page.locator('.viewport-labels .scene-label').filter({ has: page.locator('.scene-label__name', { hasText: /^A$/ }) });
   const before = await label().boundingBox();
   if (!before) throw new Error('The label of point A was not found');
 
@@ -353,8 +344,7 @@ test('a menu item chosen by touch takes effect', async ({ page }) => {
   await expect(menu).toHaveCount(0);
 
   // The tool did not change, and exactly one point appeared.
-  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }))
-    .toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(1);
 });
@@ -363,8 +353,8 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await useCoarsePointer(page);
   await page.goto('/');
   await waitForScene(page);
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
-  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).tap();
+  const dialog = libraryDialog(page);
   await expect(dialog.getByRole('tab', { name: 'Задачник', exact: true })).toHaveAttribute('aria-selected', 'true');
   const firstTask = dialog.locator('.library-item').first();
   const title = await firstTask.locator('.library-item__title').innerText();
@@ -386,7 +376,7 @@ test('Tasks starts with useful content and resumes the whole prepared board afte
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await expect(page.locator('.answer__value')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
+  await libraryButton(page).tap();
   await expect(dialog.getByRole('tab', { name: 'Сохранённые задачи', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.locator('.current-work')).toContainText(title);
   await dialog.getByRole('button', { name: 'Продолжить работу', exact: true }).tap();
@@ -416,20 +406,26 @@ test('first welcome, skip, and reload leave the whole board neutral', async ({ p
   await expect(page.locator('.topbar__panel')).toBeHidden();
 });
 
- test('blocked preference storage still permits the first welcome to be skipped for the session', async ({ page }) => {
+test('blocked preference storage still permits the first welcome to be skipped for the session', async ({ page }) => {
   await page.addInitScript(() => {
     const get = Storage.prototype.getItem;
     const set = Storage.prototype.setItem;
-    Storage.prototype.getItem = function (key) { if (key === 'stereometry.help-welcome.dismissed') throw new Error('blocked'); return get.call(this, key); };
-    Storage.prototype.setItem = function (key, value) { if (key === 'stereometry.help-welcome.dismissed') throw new Error('blocked'); set.call(this, key, value); };
+    Storage.prototype.getItem = function (key) {
+      if (key === 'stereometry.help-welcome.dismissed') throw new Error('blocked');
+      return get.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'stereometry.help-welcome.dismissed') throw new Error('blocked');
+      set.call(this, key, value);
+    };
   });
-  await page.goto('/'); await waitForScene(page, false);
+  await page.goto('/');
+  await waitForScene(page, false);
   await page.getByRole('button', { name: 'Пропустить', exact: true }).tap();
   await page.getByRole('button', { name: 'Справка', exact: true }).tap();
   await page.getByRole('button', { name: 'Закрыть', exact: true }).tap();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
-
 
 test('circle tools are usable by touch and resume without an active construction tool', async ({ page }) => {
   await openCircleForm(page);
@@ -453,7 +449,7 @@ test('circle tools are usable by touch and resume without an active construction
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
   await page.getByRole('button', { name: 'Проекция', exact: true }).tap();
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).tap();
-  const at = await page.getByTestId('projection-circle').evaluate(element => {
+  const at = await page.getByTestId('projection-circle').evaluate((element) => {
     const ellipse = element as SVGGraphicsElement;
     const attr = (name: string) => Number(ellipse.getAttribute(name));
     const position = new DOMPoint(
@@ -477,18 +473,20 @@ test('circle tools are usable by touch and resume without an active construction
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
 });
 
-
 test('the classroom board switches prepared methods with visible controls and reloads the chosen explanation', async ({ page }) => {
   await useCoarsePointer(page);
   await page.goto('/');
   await waitForScene(page);
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).tap();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).tap();
+  const library = libraryDialog(page);
   await library.getByRole('tab', { name: 'Задачник', exact: true }).tap();
   await library.getByRole('button', { name: 'Все задачи' }).tap();
   await library.locator('.library-item').filter({ hasText: 'Куб: расстояние от A до плоскости BDC₁' }).tap();
   await library.getByRole('button', { name: 'Открыть задачу', exact: true }).tap();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', 'Куб: расстояние от A до плоскости BDC₁');
+  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute(
+    'placeholder',
+    'Куб: расстояние от A до плоскости BDC₁',
+  );
   await chooseMethod(page, 'volume');
   const card = await openWalkthrough(page, { tap: true });
   // Solved, the choice is one line on the card; the list stands behind “Change”.
@@ -508,7 +506,10 @@ test('the classroom board switches prepared methods with visible controls and re
   expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   await change.tap();
   for (const row of await reopened.locator('.method-option').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-  await methods.locator('.method-option').filter({ has: page.locator('input[value="coordinate"]') }).tap();
+  await methods
+    .locator('.method-option')
+    .filter({ has: page.locator('input[value="coordinate"]') })
+    .tap();
   await expect(reopened.locator('.answer__value')).toHaveCount(0);
   await expect(reopened.locator('.step')).toHaveCount(0);
   await expect(reopened.getByRole('button', { name: 'Показать первый шаг', exact: true })).toBeVisible();

@@ -29,9 +29,23 @@ function board(): AppState {
 
 /** Every target the panel can light, whichever step it is on. */
 const TARGETS = [
-  'template', 'figure-editor', 'draw-tool', 'select-tool', 'endpoint', 'object', 'operand',
-  'midpoint', 'intersect-lines', 'section-pair', 'appearance', 'wireframe', 'normal',
-  'net-tab', 'projection-tab', 'projection-base', 'figure-tab',
+  'template',
+  'figure-editor',
+  'draw-tool',
+  'select-tool',
+  'endpoint',
+  'object',
+  'operand',
+  'midpoint',
+  'intersect-lines',
+  'section-pair',
+  'appearance',
+  'wireframe',
+  'normal',
+  'net-tab',
+  'projection-tab',
+  'projection-base',
+  'figure-tab',
 ];
 
 describe('the words of the fixed lesson', () => {
@@ -86,7 +100,6 @@ describe('the words of the fixed lesson', () => {
     expect(guidanceMiss(state, 7, wait(7, [line], 'intersect-lines'))).toBe('Это другой объект. Нажмите ребро A₁B₁ на чертеже.');
     expect(guidanceMiss(state, 9, wait(9, [line], 'section-pair'))).toBe('Это другой объект. Нажмите вершину D₁ на чертеже.');
     // A step answered by a button says so instead of naming an object on the drawing.
-    expect(guidanceMiss(state, 3, wait(3, [{ kind: 'edge', key: 'B|B1', pointIds: ['B', 'B1'] }])))
-      .toContain('выделенная кнопка');
+    expect(guidanceMiss(state, 3, wait(3, [{ kind: 'edge', key: 'B|B1', pointIds: ['B', 'B1'] }]))).toContain('выделенная кнопка');
   });
 });

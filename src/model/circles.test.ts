@@ -1,23 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
 import { resolveCircles } from './circles';
-import { computeFigure } from './figure';
-import { resolveScene, sceneFromTemplate, withCircle, withoutPoint } from './scene';
-import type { Scene } from './types';
-
-function scene(id: string, params: Record<string, string>): Scene {
-  const built = sceneFromTemplate(id, params);
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
-function facesOf(figure: Scene) {
-  return computeFigure(figure, resolveScene(figure)).faces;
-}
+import { resolveScene } from './resolveScene';
+import { withCircle, withoutPoint } from './sceneObjects';
+import { facesOf } from '../test/scenes';
+import { templateScene } from '../test/scenes';
 
 describe('circles of the scene', () => {
   it('resolves a circle to its centre, plane and squared radius', () => {
-    const cube = scene('cube', { a: '4' });
+    const cube = templateScene('cube', { a: '4' });
     const face = facesOf(cube)[0];
     const withDrawn = withCircle(cube, 'face-incircle', face.ids);
 
@@ -35,7 +26,7 @@ describe('circles of the scene', () => {
 
   it('says why a face has no such circle instead of drawing something similar', () => {
     // Such a document can be written by hand: a rectangular face has no inscribed circle.
-    const box = scene('box', { a: '4', b: '3', c: '5' });
+    const box = templateScene('box', { a: '4', b: '3', c: '5' });
     const side = facesOf(box).find((face) => {
       const resolved = resolveScene(box);
       const heights = face.ids.map((id) => radToNumber(resolved.byId.get(id)?.position?.z ?? { terms: [] }));
@@ -50,7 +41,7 @@ describe('circles of the scene', () => {
   });
 
   it('reports a vertex the face has lost rather than throwing', () => {
-    const cube = scene('cube', { a: '4' });
+    const cube = templateScene('cube', { a: '4' });
     const face = facesOf(cube)[0];
     // A point is removed apart from its circle only in the document: the scene itself takes it away together with the circle.
     const orphaned = { ...withoutPoint(cube, face.ids[0]), circles: withCircle(cube, 'face-incircle', face.ids).circles };

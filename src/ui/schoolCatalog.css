@@ -3,7 +3,10 @@
   line-height: 1.45;
   color: var(--text-secondary);
 }
-.school-task-level { font-weight: 650; color: var(--text); }
+.school-task-level {
+  font-weight: 650;
+  color: var(--text);
+}
 /* A chip on a card from a collection other than the core one — “Supplement 1” and so on. */
 .tasks-collection-chip {
   display: inline-block;
@@ -59,8 +62,15 @@
   stroke: var(--panel);
   stroke-linejoin: round;
 }
-.school-task-details { padding: 10px 0; border-top: 1px solid var(--border); }
-.school-task-details p { margin: 8px 0; font-size: 13px; line-height: 1.55; }
+.school-task-details {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.school-task-details p {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
 
 /*
  * The article scrolls in its own area; the actions are an ordinary block below it, sized
@@ -88,7 +98,10 @@
   overflow: hidden;
   min-height: 0;
 }
-.tasks-detail.tasks-detail--school > .btn { flex-shrink: 0; margin: 0; }
+.tasks-detail.tasks-detail--school > .btn {
+  flex-shrink: 0;
+  margin: 0;
+}
 .school-task-preview {
   flex: 1 1 auto;
   min-height: 0;
@@ -109,7 +122,19 @@
   border-top: 1px solid var(--border);
   background: var(--panel);
 }
-.school-task-preview__actions > .btn { min-height: 44px; width: 100%; }
-.school-task-preview__row { display: flex; flex-wrap: wrap; gap: 8px; }
-.school-task-preview__row > .btn { flex: 1 1 150px; min-height: 44px; }
-.school-task-preview__actions > .hint { margin: 0; }
+.school-task-preview__actions > .btn {
+  min-height: 44px;
+  width: 100%;
+}
+.school-task-preview__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.school-task-preview__row > .btn {
+  flex: 1 1 150px;
+  min-height: 44px;
+}
+.school-task-preview__actions > .hint {
+  margin: 0;
+}

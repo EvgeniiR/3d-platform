@@ -29,7 +29,7 @@ export function SegmentEndForm({
 
   return (
     <div className="segment-end">
-      <span className="segment-end__label">{tr("…в точку с координатами")}</span>
+      <span className="segment-end__label">{tr('…в точку с координатами')}</span>
       {fields.map(({ axis, parsed }) => (
         <TextInput
           key={axis}
@@ -37,20 +37,28 @@ export function SegmentEndForm({
           onChange={(value) => setCoords((prev) => ({ ...prev, [axis]: value }))}
           onEnter={submit}
           placeholder={measuredLabel(axis, scale)}
-          ariaLabel={tr("Координата {{0}} второго конца отрезка", [measuredLabel(axis, scale)])}
+          ariaLabel={tr('Координата {{0}} второго конца отрезка', [measuredLabel(axis, scale)])}
           ariaDescribedBy={!parsed.ok ? `${errorId}-${axis}` : undefined}
           mono
           width="70px"
           invalid={!parsed.ok}
         />
       ))}
-      <Button size="sm" variant="primary" onClick={submit} disabled={invalid}>{tr("провести")}</Button>
+      <Button size="sm" variant="primary" onClick={submit} disabled={invalid}>
+        {tr('провести')}
+      </Button>
       {/* A started segment can also be cancelled with the Esc key, but there is no keyboard at the board. */}
-      <Button size="sm" variant="ghost" onClick={onCancel} title={tr("Отменить начатый отрезок (Esc)")}>{tr("отменить")}</Button>
+      <Button size="sm" variant="ghost" onClick={onCancel} title={tr('Отменить начатый отрезок (Esc)')}>
+        {tr('отменить')}
+      </Button>
       <div className="segment-end__errors" role="status" aria-live="polite" aria-atomic="true">
-        {fields.map(({ axis, parsed }) => !parsed.ok ? (
-          <p key={axis} id={`${errorId}-${axis}`}>{axis}: {parsed.error}</p>
-        ) : null)}
+        {fields.map(({ axis, parsed }) =>
+          !parsed.ok ? (
+            <p key={axis} id={`${errorId}-${axis}`}>
+              {axis}: {parsed.error}
+            </p>
+          ) : null,
+        )}
       </div>
     </div>
   );

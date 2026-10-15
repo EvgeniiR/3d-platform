@@ -1,19 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
 import { resolveBodies } from './bodies';
-import { computeFigure } from './figure';
-import { addPoint, resolveScene, sceneFromTemplate, withBody } from './scene';
+import { resolveScene } from './resolveScene';
+import { addPoint, withBody } from './sceneObjects';
 import type { NewBody, Scene } from './types';
-
-function scene(id: string, params: Record<string, string>): Scene {
-  const built = sceneFromTemplate(id, params);
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
-function facesOf(figure: Scene) {
-  return computeFigure(figure, resolveScene(figure)).faces;
-}
+import { facesOf } from '../test/scenes';
+import { templateScene } from '../test/scenes';
 
 /** A point at the center of the bottom base and a second one above it — the axis of the future solid. */
 function withAxis(figure: Scene, height: string): { scene: Scene; base: string; top: string } {
@@ -36,7 +28,7 @@ function only(figure: Scene, body: NewBody) {
 }
 
 describe('round solids of the scene', () => {
-  const cube = () => scene('cube', { a: '4' });
+  const cube = () => templateScene('cube', { a: '4' });
 
   it('resolves a cylinder from its axis and an expression radius', () => {
     const { scene: figure, base, top } = withAxis(cube(), '4');
@@ -97,7 +89,7 @@ describe('round solids of the scene', () => {
   });
 
   it('passes on the reason when the face has no such circle', () => {
-    const box = scene('box', { a: '4', b: '3', c: '5' });
+    const box = templateScene('box', { a: '4', b: '3', c: '5' });
     const { scene: figure, base, top } = withAxis(box, '5');
     const resolved = resolveScene(figure);
     const side = facesOf(figure).find((face) => {

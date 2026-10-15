@@ -25,11 +25,7 @@ export interface ScreenCandidate {
  * pointer. A tie is broken by identifier so that the choice does not flicker between coinciding
  * points from frame to frame.
  */
-export function choosePoint(
-  candidates: readonly ScreenCandidate[],
-  at: readonly [number, number],
-  radius: number,
-): string | null {
+export function choosePoint(candidates: readonly ScreenCandidate[], at: readonly [number, number], radius: number): string | null {
   let best: { candidate: ScreenCandidate; distance: number } | null = null;
 
   for (const candidate of candidates) {
@@ -46,12 +42,7 @@ export function choosePoint(
 /** Depths are considered equal within this fraction: otherwise the choice jitters for no reason. */
 const DEPTH_EPSILON = 1e-3;
 
-function better(
-  candidate: ScreenCandidate,
-  distance: number,
-  current: ScreenCandidate,
-  currentDistance: number,
-): boolean {
+function better(candidate: ScreenCandidate, distance: number, current: ScreenCandidate, currentDistance: number): boolean {
   if (candidate.occluded !== current.occluded) return !candidate.occluded;
 
   const depthGap = Math.abs(candidate.depth - current.depth);

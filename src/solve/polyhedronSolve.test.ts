@@ -18,15 +18,16 @@ import { radToNumber } from '../math/rad';
 import { type V3, vAdd } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
-import { cubeWithCentres, subsetsOf, tetrahedronWithMidpoints, template, MID_NAMES } from '../model/polyhedra.testSupport';
+import { cubeWithCentres, subsetsOf, tetrahedronWithMidpoints, MID_NAMES } from '../model/polyhedra.testSupport';
+import { templateScene } from '../test/scenes';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import type { Scene } from '../model/types';
 import { getMethodOptions } from './methods';
 import { polyhedronKindSteps } from './polyhedronKind';
-import { solve, type SolveInput } from './solvers';
-import { NOTE_BUDGET, getTaskSpec, type TaskKind } from './types';
+import { solve } from './solvers';
+import { NOTE_BUDGET, getTaskSpec, type TaskKind, type SolveInput } from './types';
 import { nameLabel } from './helpers';
 
 /** The input the workspace builds for a task about the polyhedron `id`, or about the figure when it is null. */
@@ -53,7 +54,8 @@ const dot3 = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 /** Volume and surface by a fan of tetrahedra from the centroid of the vertices — a route the solver does not take. */
 function floatMeasures(faces: readonly (readonly V3[])[]): { volume: number; surface: number } {
   const corners = faces.flat().map(num);
-  const centre = corners.reduce<Vec>((sum, p) => [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]], [0, 0, 0])
+  const centre = corners
+    .reduce<Vec>((sum, p) => [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]], [0, 0, 0])
     .map((x) => x / corners.length) as Vec;
   let volume = 0;
   let surface = 0;
@@ -127,7 +129,7 @@ describe('a polyhedron on chosen points: volume, surface and kind over subsets o
     // The sweep is worth something only if it met both outcomes.
     expect(built).toBeGreaterThan(50);
     expect(refused).toBeGreaterThan(50);
-  }, 30_000);
+  });
 
   it('sums the same volume over a split into tetrahedra of the hull', () => {
     let checked = 0;
@@ -170,12 +172,12 @@ describe('the answers the platform is asked for', () => {
   });
 
   it('asks the figure its own kind when the field holds the figure, or nothing', () => {
-    const cube = template('cube', { a: '4' });
+    const cube = templateScene('cube', { a: '4' });
     for (const target of [null, 'figure']) {
       const outcome = solve('polyhedron-kind', inputFor(cube, 'polyhedron-kind', target));
       expect(outcome.ok && outcome.solution.answerText).toBe('Многогранник ABCDA₁B₁C₁D₁ — куб');
     }
-    const pyramid = template('pyramid', { n: '4', a: '4', h: '3' });
+    const pyramid = templateScene('pyramid', { n: '4', a: '4', h: '3' });
     const named = solve('polyhedron-kind', inputFor(pyramid, 'polyhedron-kind', null));
     expect(named.ok && named.solution.answerText).toMatch(/ — правильная четырёхугольная пирамида$/);
   });
@@ -185,18 +187,30 @@ describe('the answers the platform is asked for', () => {
     const id = scene.polyhedra[0].id;
     const options = (kind: TaskKind) => getMethodOptions(kind, inputFor(scene, kind, id));
     expect(options('polyhedron-kind').map((option) => [option.method, option.available])).toEqual([
-      ['synthetic', true], ['traces', false], ['volume', false], ['coordinate', true],
+      ['synthetic', true],
+      ['traces', false],
+      ['volume', false],
+      ['coordinate', true],
     ]);
-    expect(options('polyhedron-kind')[2].reason).toBe('Метод объёмов не определяет вид многогранника: его находят по координатам вершин. Выберите геометрический или координатно-векторный метод.');
+    expect(options('polyhedron-kind')[2].reason).toBe(
+      'Вид многогранника метод объёмов не определяет. Выберите геометрический или координатно-векторный метод.',
+    );
     for (const kind of ['solid-volume', 'solid-surface-area'] as const) {
-      const available = options(kind).filter((option) => option.available).map((option) => option.method);
+      const available = options(kind)
+        .filter((option) => option.available)
+        .map((option) => option.method);
       expect(available, kind).toEqual(['synthetic', 'coordinate']);
-      expect(options(kind).find((option) => option.method === 'volume')?.reason, kind).toBe('Этот метод не находит объём и площадь многогранника на выбранных точках: их считают по координатам вершин. Выберите координатно-векторный метод.');
+      expect(options(kind).find((option) => option.method === 'volume')?.reason, kind).toBe(
+        'Объём и площадь поверхности многогранника на выбранных точках метод объёмов не находит. Выберите геометрический или координатно-векторный метод.',
+      );
     }
     // The figure keeps the ordinary list of arguments.
     const figure = inputFor(scene, 'solid-volume', null);
-    expect(getMethodOptions('solid-volume', figure).filter((option) => option.available).map((option) => option.method))
-      .toEqual(['synthetic', 'coordinate']);
+    expect(
+      getMethodOptions('solid-volume', figure)
+        .filter((option) => option.available)
+        .map((option) => option.method),
+    ).toEqual(['synthetic', 'coordinate']);
   });
 
   it('refuses an object that has gone, and a round body in a field of polyhedra', () => {
@@ -226,7 +240,10 @@ describe('the argument of the kind', () => {
         const where = `${body.name} / ${name}`;
         expect(solved.kind.code, where).toBe(body.code);
         expect(solved.answerText, where).toContain(polyhedronKindLabel(solved.kind));
-        expect(solved.steps.map((step) => step.id), where).toEqual(['hull-faces', 'kind-facts']);
+        expect(
+          solved.steps.map((step) => step.id),
+          where,
+        ).toEqual(['hull-faces', 'kind-facts']);
         for (const step of solved.steps) {
           expect(step.lines.length, where).toBeGreaterThan(0);
           expect((step.note ?? '').length, where).toBeLessThanOrEqual(NOTE_BUDGET);

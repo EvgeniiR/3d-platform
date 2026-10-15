@@ -57,12 +57,7 @@ function extent(half: number, projection: Projection): number {
  * How far a sphere of that radius has to stand to sit inside the frame with the margin
  * around it.
  */
-export function fitDistance(
-  radius: number,
-  fovDegrees: number,
-  aspect: number,
-  projection: Projection = 'perspective',
-): number {
+export function fitDistance(radius: number, fovDegrees: number, aspect: number, projection: Projection = 'perspective'): number {
   return (Math.max(radius, 1) * FRAME_MARGIN) / extent(limitingHalfAngle(fovDegrees, aspect), projection);
 }
 
@@ -72,12 +67,7 @@ export function fitDistance(
  * «the figure is visible whole» means, and it says nothing about the direction the camera
  * looks from or about how close the teacher has zoomed in.
  */
-export function frameReach(
-  distance: number,
-  fovDegrees: number,
-  aspect: number,
-  projection: Projection = 'perspective',
-): number {
+export function frameReach(distance: number, fovDegrees: number, aspect: number, projection: Projection = 'perspective'): number {
   return (distance * extent(limitingHalfAngle(fovDegrees, aspect), projection)) / FRAME_MARGIN;
 }
 
@@ -91,16 +81,8 @@ export function frameReach(
  * only grows wider gives back exactly `1`, because the vertical angle was already the
  * tighter one and nothing about the frame changed.
  */
-export function reframeScale(
-  fovDegrees: number,
-  before: number,
-  after: number,
-  projection: Projection = 'perspective',
-): number {
-  return (
-    extent(limitingHalfAngle(fovDegrees, before), projection)
-    / extent(limitingHalfAngle(fovDegrees, after), projection)
-  );
+export function reframeScale(fovDegrees: number, before: number, after: number, projection: Projection = 'perspective'): number {
+  return extent(limitingHalfAngle(fovDegrees, before), projection) / extent(limitingHalfAngle(fovDegrees, after), projection);
 }
 
 /**
@@ -108,12 +90,7 @@ export function reframeScale(
  * frame keeps its reach — a fitted figure stays fitted in both directions. From perspective
  * to parallel it is the cosine of the limiting half-angle: below one, the rig comes nearer.
  */
-export function projectionSwitchScale(
-  fovDegrees: number,
-  aspect: number,
-  from: Projection,
-  to: Projection,
-): number {
+export function projectionSwitchScale(fovDegrees: number, aspect: number, from: Projection, to: Projection): number {
   const half = limitingHalfAngle(fovDegrees, aspect);
   return extent(half, from) / extent(half, to);
 }
@@ -147,7 +124,7 @@ export interface SideCover {
  * strip is a sliver beside the drawer: the flight aims at the whole canvas as before, and
  * the class sees the figure the moment the drawer closes.
  */
-export const LEAST_VISIBLE_SHARE = 0.25;
+const LEAST_VISIBLE_SHARE = 0.25;
 
 /**
  * Where a flight aims when an overlay drawer covers part of the canvas, or a caption stands
@@ -183,10 +160,8 @@ export function stripFrame(
   const strip = width - left - right;
   if (strip < width * LEAST_VISIBLE_SHARE) return null;
   const vertical = (fovDegrees * Math.PI) / 360;
-  const reach = (w: number, h: number): number => extent(Math.min(
-    Math.atan(Math.tan(vertical) * h / height),
-    limitingHalfAngle(fovDegrees, w / height),
-  ), projection);
+  const reach = (w: number, h: number): number =>
+    extent(Math.min(Math.atan((Math.tan(vertical) * h) / height), limitingHalfAngle(fovDegrees, w / height)), projection);
   return {
     shift: (left - right) / 2,
     shiftY: -bottom / 2,

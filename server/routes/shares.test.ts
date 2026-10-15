@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 
@@ -7,7 +6,7 @@ import type { DocumentState } from '../../src/app/document';
 import { parseShareRecord, stateFromShareFetch, type ShareFetchOutcome } from '../../src/app/share';
 import { createInitialState, toDocumentState } from '../../src/app/store';
 import { SESSION_TTL_MS } from '../auth/session';
-import { TEST_CONFIG, createTestApp, useTestDatabase } from '../testing/harness';
+import { TEST_CONFIG, createSession, createTestApp, createUser, useTestDatabase } from '../testing/harness';
 
 /**
  * Publications per the contract (`docs/backend-api.md`, section "Publications").
@@ -23,29 +22,9 @@ const SHARE_ID = 'kZ3rQ1pXbN7fH2sV';
 const OTHER_SHARE_ID = 'aB1cD2eF3gH4iJ5k';
 const CREATED_AT = '2026-08-10T10:44:00.000Z';
 
-async function createUser(): Promise<string> {
-  const inserted = await database.db.query<{ id: string }>(
-    'insert into users (email, email_verified)'
-    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
-  );
-  return inserted.rows[0].id;
-}
-
-/**
- * Creates a session directly in the database: sign-in through a provider is another area, and
- * publications need from it exactly the fact "this cookie belongs to this user".
- */
-async function signIn(userId: string, token: string): Promise<string> {
-  await database.db.query(
-    'insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)',
-    [createHash('sha256').update(token, 'utf8').digest(), userId, new Date(Date.now() + SESSION_TTL_MS)],
-  );
-  return token;
-}
-
 async function signedInApp(token: string): Promise<{ app: FastifyInstance; userId: string }> {
-  const userId = await createUser();
-  await signIn(userId, token);
+  const userId = await createUser(database.db);
+  await createSession(database.db, userId, { token, expiresAt: new Date(Date.now() + SESSION_TTL_MS) });
   return { app: await createTestApp(database.db), userId };
 }
 
@@ -86,8 +65,7 @@ function publish(app: FastifyInstance, body: unknown, options: PublishOptions = 
 function countShares(): Promise<{ shares: number; payloads: number }> {
   return database.db
     .query<{ shares: number; payloads: number }>(
-      'select (select count(*) from shares)::int as shares,'
-      + ' (select count(*) from share_payloads)::int as payloads',
+      'select (select count(*) from shares)::int as shares,' + ' (select count(*) from share_payloads)::int as payloads',
     )
     .then((result) => result.rows[0]);
 }
@@ -149,7 +127,7 @@ describe('POST /api/shares', () => {
     expect(stored.rows).toEqual([{ title: 'Сечение куба' }]);
   });
 
-  it('does not let someone else\'s address be taken and does not show someone else\'s content', async () => {
+  it("does not let someone else's address be taken and does not show someone else's content", async () => {
     const first = await signedInApp('token-1');
     await publish(first.app, shareBody(document()), { token: 'token-1' });
 
@@ -169,11 +147,9 @@ describe('POST /api/shares', () => {
     const stranger = await signedInApp('token-2');
     const mine = await signedInApp('token-1');
 
-    const response = await publish(
-      mine.app,
-      shareBody(document(), { owner: stranger.userId, ownerId: stranger.userId }),
-      { token: 'token-1' },
-    );
+    const response = await publish(mine.app, shareBody(document(), { owner: stranger.userId, ownerId: stranger.userId }), {
+      token: 'token-1',
+    });
 
     expect(response.statusCode).toBe(201);
     const stored = await database.db.query('select owner_id from shares');
@@ -246,9 +222,9 @@ describe('POST /api/shares', () => {
 
     // Immutability is held by the database, not by the agreement "we do not write UPDATE": there
     // is no route that would do it at all, but the ban must survive its appearance too.
-    await expect(
-      database.db.query('update shares set title = $1 where share_id = $2', ['Подменённое', SHARE_ID]),
-    ).rejects.toThrow(/immutable/);
+    await expect(database.db.query('update shares set title = $1 where share_id = $2', ['Подменённое', SHARE_ID])).rejects.toThrow(
+      /immutable/,
+    );
   });
 
   it('limits publications by time, not by number', async () => {
@@ -340,10 +316,12 @@ describe('GET /api/shares/:shareId', () => {
 });
 
 describe('GET /api/shares', () => {
-  it('lists only one\'s own snapshots and does not give out their content', async () => {
+  it("lists only one's own snapshots and does not give out their content", async () => {
     const mine = await signedInApp('token-1');
     await publish(mine.app, shareBody(document()), { token: 'token-1' });
-    await publish(mine.app, shareBody(document(), { shareId: OTHER_SHARE_ID, title: 'Пирамида', createdAt: '2026-08-11T10:44:00.000Z' }), { token: 'token-1' });
+    await publish(mine.app, shareBody(document(), { shareId: OTHER_SHARE_ID, title: 'Пирамида', createdAt: '2026-08-11T10:44:00.000Z' }), {
+      token: 'token-1',
+    });
 
     const stranger = await signedInApp('token-2');
     await publish(stranger.app, shareBody(document(), { shareId: 'zZ9yY8xX7wW6vV5u', title: 'Чужая' }), {
@@ -376,7 +354,7 @@ describe('GET /api/shares', () => {
     expect(response.json().error.code).toBe('unauthenticated');
   });
 
-  it('does not let someone else\'s list be requested by an address parameter', async () => {
+  it("does not let someone else's list be requested by an address parameter", async () => {
     // In Firestore the list was a query filter, and the rule had to check the filter itself
     // («rules are not filters»). Here there is one filter and it is not chosen by the client:
     // the owner is taken from the session, and any address parameter does not affect the selection.
@@ -404,7 +382,7 @@ describe('GET /api/shares', () => {
 });
 
 describe('account deletion', () => {
-  it('leaves the link working and does not give it to anyone\'s list', async () => {
+  it("leaves the link working and does not give it to anyone's list", async () => {
     // "The link will not stop working for any reason" — the teacher leaving the platform is a
     // reason too. The owner is nulled (`on delete set null`, migration `0003`), the snapshot stays.
     const owner = await signedInApp('token-1');

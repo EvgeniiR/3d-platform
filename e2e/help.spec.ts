@@ -38,7 +38,11 @@ test('keyboard expressions produce exact values and errors without affecting the
   const input = help(page).getByRole('textbox', { name: 'Наберите с клавиатуры' });
   const result = help(page).locator('#help-practice-result');
   await expect(result).toContainText('Точное значение');
-  for (const [expression, tex] of [['2*sqrt(3)', '2\\sqrt{3}'], ['корень(3)', '\\sqrt{3}'], ['5/2', '\\dfrac{5}{2}']] as const) {
+  for (const [expression, tex] of [
+    ['2*sqrt(3)', '2\\sqrt{3}'],
+    ['корень(3)', '\\sqrt{3}'],
+    ['5/2', '\\dfrac{5}{2}'],
+  ] as const) {
     await input.fill(expression);
     await expect(result.locator('annotation')).toHaveText(tex);
   }
@@ -53,8 +57,14 @@ test('keyboard expressions produce exact values and errors without affecting the
   await expect(help(page)).toContainText('кратный 15');
   // A lower-card example returns the shared result into view, including on a laptop.
   await page.setViewportSize({ width: 1366, height: 768 });
-  for (const [expression, tex] of [['abs(-3)', '3'], ['ctg(45)', '1'], ['3^2', '9']] as const) {
-    await help(page).getByRole('button', { name: `Попробовать ${expression}`, exact: true }).click();
+  for (const [expression, tex] of [
+    ['abs(-3)', '3'],
+    ['ctg(45)', '1'],
+    ['3^2', '9'],
+  ] as const) {
+    await help(page)
+      .getByRole('button', { name: `Попробовать ${expression}`, exact: true })
+      .click();
     await expect(input).toHaveValue(expression);
     await expect(input).toBeFocused();
     await expect(result.locator('annotation')).toHaveText(tex);
@@ -93,7 +103,9 @@ for (const width of [320, 600, 768, 1024, 1280, 1920, 2560]) {
       if (await topicsToggle.isVisible()) await topicsToggle.click();
       await dialog.getByRole('tab', { name: topic.title, exact: true }).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      const sizes = await dialog.locator('button:visible, input:visible, summary:visible').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
+      const sizes = await dialog
+        .locator('button:visible, input:visible, summary:visible')
+        .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
       expect(sizes.every((height) => height >= 40)).toBe(true);
       await expect(dialog.getByRole('button', { name: 'Закрыть', exact: true })).toBeVisible();
     }
@@ -103,15 +115,16 @@ for (const width of [320, 600, 768, 1024, 1280, 1920, 2560]) {
 test.describe('board help', () => {
   test.use({ hasTouch: true });
   test('coarse pointer keeps instructional text and examples usable without hover', async ({ page }) => {
-  await useCoarsePointer(page);
-  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-  await help(page).getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
-  await help(page).getByRole('button', { name: 'Попробовать корень(3)', exact: true }).click();
-  await expect(help(page).getByRole('textbox', { name: 'Наберите с клавиатуры' })).toHaveValue('корень(3)');
-  const smallText = await help(page).locator('.help-small, .help-lead, .help-article > p').evaluateAll((items) => items.map((item) => Number.parseFloat(getComputedStyle(item).fontSize)));
-  expect(smallText.every((size) => size >= 14)).toBe(true);
-});
-
+    await useCoarsePointer(page);
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    await help(page).getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
+    await help(page).getByRole('button', { name: 'Попробовать корень(3)', exact: true }).click();
+    await expect(help(page).getByRole('textbox', { name: 'Наберите с клавиатуры' })).toHaveValue('корень(3)');
+    const smallText = await help(page)
+      .locator('.help-small, .help-lead, .help-article > p')
+      .evaluateAll((items) => items.map((item) => Number.parseFloat(getComputedStyle(item).fontSize)));
+    expect(smallText.every((size) => size >= 14)).toBe(true);
+  });
 });
 
 test('topics preserve their own disclosures and scroll across closing without leaking into other topics', async ({ page }) => {
@@ -120,7 +133,9 @@ test('topics preserve their own disclosures and scroll across closing without le
   await dialog.getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
   await dialog.getByText('Координаты, имена точек, отношения и углы', { exact: true }).click();
   const article = dialog.getByRole('tabpanel');
-  await article.evaluate((element) => { element.scrollTop = 600; });
+  await article.evaluate((element) => {
+    element.scrollTop = 600;
+  });
   await expect.poll(() => article.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
   const scroll = await article.evaluate((element) => element.scrollTop);
   await dialog.getByRole('tab', { name: 'Построить и изменить', exact: true }).click();
@@ -141,7 +156,6 @@ test('topics preserve their own disclosures and scroll across closing without le
   await dialog.getByRole('tab', { name: 'Как вводить значения', exact: true }).click();
   await expect(dialog.locator('details[open]')).toHaveCount(0);
 });
-
 
 /*
  * What the web version collects is disclosed where a teacher looks up saving and sharing,

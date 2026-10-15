@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { TEMPLATES, defaultParams } from '../model/templates';
 import { vApprox } from '../math/vec3';
 import { centroid, dot, scale, sub, type Vec } from '../geometry/vec';
@@ -19,17 +20,26 @@ const FOV = 42;
 const CANVAS = { width: 1000, height: 600 };
 const TARGET: Triple = [2, 1.5, 2];
 
-const around = (count: number, lift: readonly number[]): Triple[] => lift.flatMap((z) => Array.from({ length: count }, (_, i) => {
-  const angle = (2 * Math.PI * i) / count;
-  const r = Math.sqrt(Math.max(0, 1 - z * z));
-  return [r * Math.cos(angle), r * Math.sin(angle), z] as Triple;
-}));
-const norm = (v: Triple): Triple => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
+const around = (count: number, lift: readonly number[]): Triple[] =>
+  lift.flatMap((z) =>
+    Array.from({ length: count }, (_, i) => {
+      const angle = (2 * Math.PI * i) / count;
+      const r = Math.sqrt(Math.max(0, 1 - z * z));
+      return [r * Math.cos(angle), r * Math.sin(angle), z] as Triple;
+    }),
+  );
+const norm = (v: Triple): Triple => {
+  const l = Math.hypot(...v);
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
 const DIRECTIONS: Triple[] = [
   ...around(12, [-0.95, -0.6, -0.2, 0, 0.3, 0.7, 0.95]),
   // The standard views, a ten-thousandth off their axes as `setStandardView` aims them.
-  norm([0.95, -1.35, 0.85]), norm([0.0001, -0.0001, 1]), norm([0.0001, -0.0001, -1]),
-  norm([0, -1, 0.0001]), norm([1, 0.0001, 0.0001]),
+  norm([0.95, -1.35, 0.85]),
+  norm([0.0001, -0.0001, 1]),
+  norm([0.0001, -0.0001, -1]),
+  norm([0, -1, 0.0001]),
+  norm([1, 0.0001, 0.0001]),
 ];
 const ASPECTS = [0.5, 1, 1.8];
 const SHIFTS = [0, 120, -80];
@@ -37,28 +47,52 @@ const DISTANCES = [3, 17, 60];
 const SCENE_RADIUS = 5;
 const REACH = SCENE_RADIUS + 1;
 
-interface Setup { rig: THREE.PerspectiveCamera; parallel: THREE.OrthographicCamera; target: THREE.Vector3; direction: Triple; label: string }
+interface Setup {
+  rig: THREE.PerspectiveCamera;
+  parallel: THREE.OrthographicCamera;
+  target: THREE.Vector3;
+  direction: Triple;
+  label: string;
+}
 
 function* setups(): Generator<Setup> {
   const target = new THREE.Vector3(...TARGET);
-  for (const direction of DIRECTIONS) for (const aspect of ASPECTS) for (const shift of SHIFTS) for (const distance of DISTANCES) {
-    const rig = new THREE.PerspectiveCamera(FOV, aspect, 0.1, 1000);
-    rig.up.set(0, 0, 1);
-    rig.position.set(TARGET[0] + direction[0] * distance, TARGET[1] + direction[1] * distance, TARGET[2] + direction[2] * distance);
-    rig.lookAt(target);
-    applyScreenShift(rig, shift, CANVAS.width, CANVAS.height);
-    rig.updateProjectionMatrix();
-    rig.updateMatrixWorld();
-    const parallel = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
-    syncParallelCamera(rig, target, REACH, parallel);
-    yield { rig, parallel, target, direction, label: `${direction.map((c) => c.toFixed(3))} a=${aspect} shift=${shift} d=${distance}` };
-  }
+  for (const direction of DIRECTIONS)
+    for (const aspect of ASPECTS)
+      for (const shift of SHIFTS)
+        for (const distance of DISTANCES) {
+          const rig = new THREE.PerspectiveCamera(FOV, aspect, 0.1, 1000);
+          rig.up.set(0, 0, 1);
+          rig.position.set(TARGET[0] + direction[0] * distance, TARGET[1] + direction[1] * distance, TARGET[2] + direction[2] * distance);
+          rig.lookAt(target);
+          applyScreenShift(rig, shift, CANVAS.width, CANVAS.height);
+          rig.updateProjectionMatrix();
+          rig.updateMatrixWorld();
+          const parallel = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
+          syncParallelCamera(rig, target, REACH, parallel);
+          yield {
+            rig,
+            parallel,
+            target,
+            direction,
+            label: `${direction.map((c) => c.toFixed(3))} a=${aspect} shift=${shift} d=${distance}`,
+          };
+        }
 }
 
 /** Points within `REACH` of the target, on a small grid. */
-const SAMPLES: Vec[] = [-1, -0.4, 0.3, 1].flatMap((x) => [-1, 0.5].flatMap((y) => [-1, 0, 0.8].map((z) => [
-  TARGET[0] + x * REACH * 0.9 / Math.sqrt(3), TARGET[1] + y * REACH * 0.9 / Math.sqrt(3), TARGET[2] + z * REACH * 0.9 / Math.sqrt(3),
-] as Vec)));
+const SAMPLES: Vec[] = [-1, -0.4, 0.3, 1].flatMap((x) =>
+  [-1, 0.5].flatMap((y) =>
+    [-1, 0, 0.8].map(
+      (z) =>
+        [
+          TARGET[0] + (x * REACH * 0.9) / Math.sqrt(3),
+          TARGET[1] + (y * REACH * 0.9) / Math.sqrt(3),
+          TARGET[2] + (z * REACH * 0.9) / Math.sqrt(3),
+        ] as Vec,
+    ),
+  ),
+);
 
 const ndc = (camera: THREE.Camera, p: Vec): THREE.Vector3 => new THREE.Vector3(...p).project(camera);
 const forwardOf = (rig: THREE.PerspectiveCamera): THREE.Vector3 => new THREE.Vector3(0, 0, -1).applyQuaternion(rig.quaternion);
@@ -95,7 +129,9 @@ describe('the derived parallel camera', () => {
       const eye = eyeOf('parallel', rig);
       if (eye.kind !== 'parallel') throw new Error('not parallel');
       const forward = forwardOf(rig);
-      expect(Math.hypot(eye.direction[0] - forward.x, eye.direction[1] - forward.y, eye.direction[2] - forward.z), label).toBeLessThan(1e-12);
+      expect(Math.hypot(eye.direction[0] - forward.x, eye.direction[1] - forward.y, eye.direction[2] - forward.z), label).toBeLessThan(
+        1e-12,
+      );
       const raycaster = new THREE.Raycaster();
       const direction = new THREE.Vector3(...eye.direction);
       const nearestSample = Math.min(...SAMPLES.map((other) => new THREE.Vector3(...other).dot(direction)));
@@ -108,7 +144,10 @@ describe('the derived parallel camera', () => {
         }
         raycaster.setFromCamera(new THREE.Vector2(ndc(parallel, point).x, ndc(parallel, point).y), parallel);
         const ray = raycaster.ray;
-        expect(Math.hypot(ray.direction.x - eye.direction[0], ray.direction.y - eye.direction[1], ray.direction.z - eye.direction[2]), label).toBeLessThan(1e-12);
+        expect(
+          Math.hypot(ray.direction.x - eye.direction[0], ray.direction.y - eye.direction[1], ray.direction.z - eye.direction[2]),
+          label,
+        ).toBeLessThan(1e-12);
         const at = new THREE.Vector3(...point);
         expect(ray.distanceToPoint(at), label).toBeLessThan(1e-9 * REACH);
         // The origin is in front of every point within reach.
@@ -117,7 +156,7 @@ describe('the derived parallel camera', () => {
       }
     }
     expect(count).toBe(DIRECTIONS.length * ASPECTS.length * SHIFTS.length * DISTANCES.length * SAMPLES.length);
-  }, 30_000);
+  });
 
   it('keeps every point within reach between the near and far planes', () => {
     let count = 0;
@@ -131,7 +170,7 @@ describe('the derived parallel camera', () => {
       }
     }
     expect(count).toBe(DIRECTIONS.length * ASPECTS.length * SHIFTS.length * DISTANCES.length * SAMPLES.length);
-  }, 30_000);
+  });
 });
 
 describe('the eye of each projection agrees with the drawing', () => {
@@ -153,36 +192,41 @@ describe('the eye of each projection agrees with the drawing', () => {
     for (const projection of ['parallel', 'perspective'] as const) {
       for (const { id, faces, centre } of figures) {
         // A rig standing a few figure-radii from the figure's centre, so that the point eye differs visibly from the parallel one.
-        for (const direction of DIRECTIONS) for (const distance of [12, 40]) {
-          const rig = new THREE.PerspectiveCamera(FOV, 1.4, 0.1, 1000);
-          rig.up.set(0, 0, 1);
-          rig.position.set(centre[0] + direction[0] * distance, centre[1] + direction[1] * distance, centre[2] + direction[2] * distance);
-          rig.lookAt(...centre);
-          rig.updateMatrixWorld();
-          const parallel = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
-          syncParallelCamera(rig, new THREE.Vector3(...centre), 30, parallel);
-          const camera: THREE.Camera = projection === 'parallel' ? parallel : rig;
-          const eye = eyeOf(projection, rig);
-          const front = frontFaces(faces, centre, eye);
-          faces.forEach((face, index) => {
-            const normal = outwardNormal(face.corners, centre);
-            if (!normal) return;
-            const along = eye.kind === 'parallel' ? eye.direction : sub(centroid(face.corners), eye.at);
-            const length = Math.hypot(...along);
-            if (Math.abs(dot(normal, scale(along, 1 / length))) < 1e-6) return;
-            // Orient the polygon by the outward normal, then take its signed area in NDC.
-            const points = face.corners.map((corner) => ndc(camera, corner));
-            const flipped = dot(faceOrientation(face.corners), normal) < 0;
-            const ordered = flipped ? [...points].reverse() : points;
-            let area = 0;
-            for (let i = 0; i < ordered.length; i += 1) {
-              const a = ordered[i]; const b = ordered[(i + 1) % ordered.length];
-              area += a.x * b.y - b.x * a.y;
-            }
-            expect(front[index], `${id} ${projection} face ${face.ids.join('')} ${direction.map((c) => c.toFixed(2))} d=${distance}`).toBe(area > 0);
-            faceChecks += 1;
-          });
-        }
+        for (const direction of DIRECTIONS)
+          for (const distance of [12, 40]) {
+            const rig = new THREE.PerspectiveCamera(FOV, 1.4, 0.1, 1000);
+            rig.up.set(0, 0, 1);
+            rig.position.set(centre[0] + direction[0] * distance, centre[1] + direction[1] * distance, centre[2] + direction[2] * distance);
+            rig.lookAt(...centre);
+            rig.updateMatrixWorld();
+            const parallel = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
+            syncParallelCamera(rig, new THREE.Vector3(...centre), 30, parallel);
+            const camera: THREE.Camera = projection === 'parallel' ? parallel : rig;
+            const eye = eyeOf(projection, rig);
+            const front = frontFaces(faces, centre, eye);
+            faces.forEach((face, index) => {
+              const normal = outwardNormal(face.corners, centre);
+              if (!normal) return;
+              const along = eye.kind === 'parallel' ? eye.direction : sub(centroid(face.corners), eye.at);
+              const length = Math.hypot(...along);
+              if (Math.abs(dot(normal, scale(along, 1 / length))) < 1e-6) return;
+              // Orient the polygon by the outward normal, then take its signed area in NDC.
+              const points = face.corners.map((corner) => ndc(camera, corner));
+              const flipped = dot(faceOrientation(face.corners), normal) < 0;
+              const ordered = flipped ? [...points].reverse() : points;
+              let area = 0;
+              for (let i = 0; i < ordered.length; i += 1) {
+                const a = ordered[i];
+                const b = ordered[(i + 1) % ordered.length];
+                area += a.x * b.y - b.x * a.y;
+              }
+              expect(
+                front[index],
+                `${id} ${projection} face ${face.ids.join('')} ${direction.map((c) => c.toFixed(2))} d=${distance}`,
+              ).toBe(area > 0);
+              faceChecks += 1;
+            });
+          }
       }
     }
     expect(faceChecks).toBeGreaterThan(1000);
@@ -225,7 +269,9 @@ describe('the dashing cache keyed on the eye', () => {
 
 /** The normal a polygon's own vertex order gives (Newell), to tell whether it winds outward. */
 function faceOrientation(corners: readonly Vec[]): Vec {
-  let x = 0; let y = 0; let z = 0;
+  let x = 0;
+  let y = 0;
+  let z = 0;
   corners.forEach((a, i) => {
     const b = corners[(i + 1) % corners.length];
     x += (a[1] - b[1]) * (a[2] + b[2]);

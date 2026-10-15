@@ -12,7 +12,15 @@ import type { Plane } from '../geometry/section';
 import { RAD_ONE, type Rad, radCmp, radDiv, radIsZero, radMul, radSign, radSquare, radSub, radToNumber } from '../math/rad';
 import { escapeName, radToTex, rootValue, vecToTex, type RootValue } from '../math/format';
 import { type V3, vAdd, vDot, vEq, vScale, vSub } from '../math/vec3';
-import { dotSubstitutionLines, freshPointName, MEETING_POINT_NAMES, nameAmong, quotientSubstitutionTex, vectorTex, type ExactOrApprox } from './helpers';
+import {
+  dotSubstitutionLines,
+  freshPointName,
+  MEETING_POINT_NAMES,
+  nameAmong,
+  quotientSubstitutionTex,
+  vectorTex,
+  type ExactOrApprox,
+} from './helpers';
 import { getTaskSpec, type Pt } from './types';
 
 /** The parameter `t` of `A + t·(B − A)` against the segment: `t∈(0,1)`, `t=0`, `t=1`, `t<0`, `t>1`. */
@@ -66,26 +74,37 @@ export function segmentPlaneRefusal(
   const line = `${names.from}${names.to}`;
   if (!meeting.ok) {
     switch (meeting.cause) {
-      case 'degenerate': return tr("Начало и конец отрезка совпадают.");
-      case 'parallel': return tr("Прямая {{0}} параллельна плоскости {{1}}: общих точек у них нет.", [line, names.plane]);
-      case 'contained': return kind === 'segment-plane-ratio'
-        ? tr("Отрезок {{0}} лежит в плоскости {{1}}: плоскость его не делит.", [line, names.plane])
-        : tr("Прямая {{0}} лежит в плоскости {{1}}: точка пересечения не одна.", [line, names.plane]);
-      case 'inexpressible': return tr("Точку пересечения прямой {{0}} с плоскостью {{1}} не удаётся записать точно.", [line, names.plane]);
+      case 'degenerate':
+        return tr('Начало и конец отрезка совпадают.');
+      case 'parallel':
+        return tr('Прямая {{0}} параллельна плоскости {{1}}: общих точек у них нет.', [line, names.plane]);
+      case 'contained':
+        return kind === 'segment-plane-ratio'
+          ? tr('Отрезок {{0}} лежит в плоскости {{1}}: плоскость его не делит.', [line, names.plane])
+          : tr('Прямая {{0}} лежит в плоскости {{1}}: точка пересечения не одна.', [line, names.plane]);
+      case 'inexpressible':
+        return tr('Точку пересечения прямой {{0}} с плоскостью {{1}} не удаётся записать точно.', [line, names.plane]);
     }
   }
   if (kind === 'segment-plane-length') return null;
   switch (meeting.where) {
-    case 'from': return tr("Плоскость {{0}} проходит через конец отрезка {{1}}: отрезок она не делит.", [names.plane, names.from]);
-    case 'to': return tr("Плоскость {{0}} проходит через конец отрезка {{1}}: отрезок она не делит.", [names.plane, names.to]);
+    case 'from':
+      return tr('Плоскость {{0}} проходит через конец отрезка {{1}}: отрезок она не делит.', [names.plane, names.from]);
+    case 'to':
+      return tr('Плоскость {{0}} проходит через конец отрезка {{1}}: отрезок она не делит.', [names.plane, names.to]);
     case 'before':
     case 'beyond':
-      return tr("Плоскость {{0}} пересекает прямую {{1}} вне отрезка — на продолжении за точкой {{2}}: отрезок она не делит. ", [names.plane, line, meeting.where === 'before' ? names.from : names.to])
-        + tr("Расстояние до этой точки находит задача «{{0}}».", [getTaskSpec('segment-plane-length').title]);
+      return (
+        tr('Плоскость {{0}} пересекает прямую {{1}} вне отрезка — на продолжении за точкой {{2}}: отрезок она не делит. ', [
+          names.plane,
+          line,
+          meeting.where === 'before' ? names.from : names.to,
+        ]) + tr('Расстояние до этой точки находит задача «{{0}}».', [getTaskSpec('segment-plane-length').title])
+      );
     case 'inside':
       // `t/(1−t)` must be an exact number too, or the ratio has nothing to be written as.
       return radDiv(meeting.t, radSub(RAD_ONE, meeting.t)) === null
-        ? tr("Отношение, в котором плоскость {{0}} делит отрезок {{1}}, не удаётся записать точно.", [names.plane, line])
+        ? tr('Отношение, в котором плоскость {{0}} делит отрезок {{1}}, не удаётся записать точно.', [names.plane, line])
         : null;
   }
 }

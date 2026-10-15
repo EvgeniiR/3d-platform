@@ -1,6 +1,6 @@
 import type { DocumentProvenance } from './document';
 import type { Scene } from '../model/types';
-import { sceneDisplayTitle } from '../model/scene';
+import { sceneDisplayTitle } from '../model/sceneWording';
 import { findLibraryTask } from '../tasks/library';
 import { tr } from '../i18n/messages';
 

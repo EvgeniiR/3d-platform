@@ -18,16 +18,26 @@ function memoryStore(): SessionStore & { data: Map<string, string> } {
   return {
     data,
     getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => { data.set(key, value); },
-    removeItem: (key) => { data.delete(key); },
+    setItem: (key, value) => {
+      data.set(key, value);
+    },
+    removeItem: (key) => {
+      data.delete(key);
+    },
   };
 }
 
 /** A storage the browser refuses: every access throws, as with blocked site data. */
 const blocked: SessionStore = {
-  getItem: () => { throw new DOMException('blocked', 'SecurityError'); },
-  setItem: () => { throw new DOMException('blocked', 'SecurityError'); },
-  removeItem: () => { throw new DOMException('blocked', 'SecurityError'); },
+  getItem: () => {
+    throw new DOMException('blocked', 'SecurityError');
+  },
+  setItem: () => {
+    throw new DOMException('blocked', 'SecurityError');
+  },
+  removeItem: () => {
+    throw new DOMException('blocked', 'SecurityError');
+  },
 };
 
 const MINUTE = 60_000;
@@ -128,7 +138,12 @@ describe('clean start request', () => {
   it('is not acted on when it cannot be removed, so it cannot fire on every load', () => {
     const storage = memoryStore();
     requestCleanStart(storage);
-    const stuck: SessionStore = { ...storage, removeItem: () => { throw new Error('quota'); } };
+    const stuck: SessionStore = {
+      ...storage,
+      removeItem: () => {
+        throw new Error('quota');
+      },
+    };
 
     expect(consumeCleanStart(stuck)).toBe(false);
   });
@@ -148,7 +163,11 @@ describe('error description', () => {
   });
 
   it('survives a value that cannot be turned into text', () => {
-    const hostile = { toString() { throw new Error('no'); } };
+    const hostile = {
+      toString() {
+        throw new Error('no');
+      },
+    };
     expect(describeError(hostile)).toBe('Неизвестная ошибка');
   });
 });

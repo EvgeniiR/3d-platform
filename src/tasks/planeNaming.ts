@@ -9,7 +9,7 @@ import { getTaskSpec, slotPlaneRef, type Pt, type SlotValue, type TaskKind } fro
 
 export function planeNamingSources(
   scene: Scene,
-  kind: TaskKind,
+  kind: TaskKind | null,
   slots: Readonly<Record<string, SlotValue>>,
   statement: readonly StatementNode[],
   points: readonly Pt[],
@@ -23,7 +23,7 @@ export function planeNamingSources(
   for (const node of statement) {
     if (node.kind === 'reference' && node.reference.kind === 'face') add(node.reference.refs);
   }
-  for (const spec of getTaskSpec(kind).slots) {
+  for (const spec of kind ? getTaskSpec(kind).slots : []) {
     // A plane given by parallelism holds the points it passes through, not a polygon's corners.
     if (!spec.plane) continue;
     const plane = slotPlaneRef(slots[spec.key]);

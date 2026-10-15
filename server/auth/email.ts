@@ -8,7 +8,7 @@
  */
 
 /** The limit from the schema (`users.email`): the mail protocol allows the same. */
-export const EMAIL_MAX_LENGTH = 254;
+const EMAIL_MAX_LENGTH = 254;
 
 /**
  * The form for storage and comparison. The case is folded entirely, the local part included:

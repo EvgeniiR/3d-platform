@@ -15,10 +15,23 @@ import { at, combos, cross, dot, len, spread, sub, world, type World } from './w
 const CAP_PER_FIGURE = 400;
 
 const FIGURES = (): World[] => [
-  world('cube', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'N', a: 'C', b: 'C1' }, { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' }]),
-  world('pyramid', { n: '4', a: '6', h: '4', origin: 'center' }, [{ name: 'M', a: 'S', b: 'C' }, { name: 'T', a: 'A', b: 'S', m: '1', n: '2' }]),
-  world('prism', { n: '3', a: '6', h: '8', origin: 'vertex' }, [{ name: 'M', a: 'A', b: 'C' }, { name: 'T', a: 'C', b: 'C1', m: '1', n: '2' }]),
-  world('tetrahedron', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'T', a: 'C', b: 'D', m: '1', n: '2' }]),
+  world('cube', { a: '6' }, [
+    { name: 'M', a: 'A', b: 'B' },
+    { name: 'N', a: 'C', b: 'C1' },
+    { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' },
+  ]),
+  world('pyramid', { n: '4', a: '6', h: '4', origin: 'center' }, [
+    { name: 'M', a: 'S', b: 'C' },
+    { name: 'T', a: 'A', b: 'S', m: '1', n: '2' },
+  ]),
+  world('prism', { n: '3', a: '6', h: '8', origin: 'vertex' }, [
+    { name: 'M', a: 'A', b: 'C' },
+    { name: 'T', a: 'C', b: 'C1', m: '1', n: '2' },
+  ]),
+  world('tetrahedron', { a: '6' }, [
+    { name: 'M', a: 'A', b: 'B' },
+    { name: 'T', a: 'C', b: 'D', m: '1', n: '2' },
+  ]),
 ];
 
 type Truth = 'parallel' | 'coincident' | 'skew' | 'intersect';
@@ -46,29 +59,47 @@ describe('the mutual position of two lines, over every pair a figure has', () =>
 
   for (const w of FIGURES()) {
     const byName = new Map(w.points.map((point) => [point.name, point]));
-    const pairs = combos(w.points.map((point) => point.name), 2);
+    const pairs = combos(
+      w.points.map((point) => point.name),
+      2,
+    );
     for (const [l1, l2] of spread(combos(pairs, 2), CAP_PER_FIGURE)) {
       const where = `${w.label} ${l1.join('')} / ${l2.join('')}`;
       const chosen = { l1: l1.map((name) => byName.get(name)!), l2: l2.map((name) => byName.get(name)!) };
       const outcome = solve('lines-position', { ...w.input, slots: chosen });
-      if (!outcome.ok) { failures.push(`${where}: refused «${outcome.error}»`); continue; }
+      if (!outcome.ok) {
+        failures.push(`${where}: refused «${outcome.error}»`);
+        continue;
+      }
       const { solution } = outcome;
       const expected = truthOf(chosen.l1.map(at), chosen.l2.map(at));
       seen[expected] += 1;
-      if (solution.answerText === undefined) { failures.push(`${where}: no words`); continue; }
-      if (verdictOf(solution.answerText) !== expected) { failures.push(`${where}: said «${solution.answerText}», truth ${expected}`); continue; }
-      if (solution.steps.some((step) => step.cues.length === 0) || solution.warnings.length > 0) failures.push(`${where}: an empty step or a warning`);
+      if (solution.answerText === undefined) {
+        failures.push(`${where}: no words`);
+        continue;
+      }
+      if (verdictOf(solution.answerText) !== expected) {
+        failures.push(`${where}: said «${solution.answerText}», truth ${expected}`);
+        continue;
+      }
+      if (solution.steps.some((step) => step.cues.length === 0) || solution.warnings.length > 0)
+        failures.push(`${where}: an empty step or a warning`);
 
       if (expected !== 'intersect') continue;
       // The common point lies exactly on both lines, and is named for a scene point iff one is there.
       const cue = solution.cues.find((candidate) => candidate.kind === 'point' && candidate.color === 'result');
-      if (cue?.kind !== 'point') { failures.push(`${where}: no point in the answer's drawing`); continue; }
+      if (cue?.kind !== 'point') {
+        failures.push(`${where}: no point in the answer's drawing`);
+        continue;
+      }
       const onLine = (through: Pt, other: Pt) => vIsZero(vCross(vSub(cue.at, through.position), vSub(other.position, through.position)));
       if (!onLine(chosen.l1[0], chosen.l1[1]) || !onLine(chosen.l2[0], chosen.l2[1])) failures.push(`${where}: the point is off a line`);
       const sceneName = w.points.find((point) => vEq(point.position, cue.at))?.name;
       const built = solution.answerTex.includes('\\quad');
-      if ((sceneName === undefined) !== built) failures.push(`${where}: the point is ${sceneName ?? 'new'} but the answer is ${built ? 'a fresh letter' : 'a scene point'}`);
-      if (built && w.points.some((point) => solution.answerText!.includes(`точке ${point.name} `))) failures.push(`${where}: a fresh letter took a scene name`);
+      if ((sceneName === undefined) !== built)
+        failures.push(`${where}: the point is ${sceneName ?? 'new'} but the answer is ${built ? 'a fresh letter' : 'a scene point'}`);
+      if (built && w.points.some((point) => solution.answerText!.includes(`точке ${point.name} `)))
+        failures.push(`${where}: a fresh letter took a scene name`);
     }
   }
 

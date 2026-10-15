@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { closeMore, languageSelect, nextFrames, openStep, readDraft, useCoarsePointer, waitForSavedDraft } from './helpers';
+import { closeMore, languageSelect, nextFrames, openStep, readDraft, stepRows, useCoarsePointer, waitForSavedDraft } from './helpers';
 import english from '../src/i18n/en.json' with { type: 'json' };
 
 test.use({ locale: 'en-GB' });
@@ -19,15 +19,19 @@ async function openEnglish(page: Page) {
 }
 async function settled(page: Page) {
   await expect(page.getByLabel(/^(Language|Язык)$/)).toBeEnabled();
-  await expect.poll(async () => {
-    const draft = await readDraft(page);
-    return draft.includes(`"revision":${await page.locator('.save-status').getAttribute('data-revision')}`);
-  }).toBe(true);
+  await expect
+    .poll(async () => {
+      const draft = await readDraft(page);
+      return draft.includes(`"revision":${await page.locator('.save-status').getAttribute('data-revision')}`);
+    })
+    .toBe(true);
 }
 
 test('opens directly in English, including help and built-in problems, and resumes after reload', async ({ page }) => {
   const api: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) api.push(request.url()); });
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) api.push(request.url());
+  });
   await openEnglish(page);
   await expect(page).toHaveTitle('Solid geometry: drawing and solution for teachers');
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /mathematics teachers/);
@@ -42,7 +46,7 @@ test('opens directly in English, including help and built-in problems, and resum
   await help.getByRole('tab', { name: t('Построить и изменить'), exact: true }).click();
   const image = help.locator('img').first();
   await expect(image).toBeVisible();
-  await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await help.getByRole('button', { name: t('Закрыть'), exact: true }).click();
   await page.getByRole('button', { name: t('Библиотека'), exact: true }).click();
   const library = page.locator('.tasks-workspace');
@@ -103,7 +107,7 @@ test('the English problem library recognizes rectangular prism as a synonym for 
 });
 
 for (const locale of ['ru', 'en'] as const) {
-  const label = (source: string) => locale === 'en' ? t(source) : source;
+  const label = (source: string) => (locale === 'en' ? t(source) : source);
   async function openLocalizedProblem(page: Page, title: string) {
     await page.goto(`/?lang=${locale}`);
     await expect(page.locator('.viewport canvas')).toBeVisible();
@@ -113,7 +117,10 @@ for (const locale of ['ru', 'en'] as const) {
     const library = page.locator('.tasks-workspace');
     await library.getByRole('button', { name: new RegExp(label('Все задачи')) }).click();
     await library.getByLabel(label('Поиск по задачнику')).fill(label(title));
-    await library.locator('.library-item').filter({ hasText: label(title) }).click();
+    await library
+      .locator('.library-item')
+      .filter({ hasText: label(title) })
+      .click();
     await library.getByRole('button', { name: label('Открыть задачу'), exact: true }).click();
   }
 
@@ -123,12 +130,17 @@ for (const locale of ['ru', 'en'] as const) {
     await page.getByRole('button', { name: label('Разбор решения'), exact: true }).click();
     if (locale === 'en') await expect(page.locator('.solution__question')).toHaveText(/Volume of cylinder/);
     await page.getByRole('button', { name: label('Показать все шаги'), exact: true }).click();
-    await expect((await openStep(page, /./)).locator('annotation')).toHaveText(['r=2', 'h=5']);
+    // The radius and the height are given, so the very first step is the formula already
+    // written with them: no step recovers the dimensions first.
+    await expect(stepRows(page)).toHaveCount(1);
+    await expect((await openStep(page, /./)).locator('annotation')).toHaveText(['V=\\pi r^2h', 'V=\\pi\\cdot 4\\cdot 5=20\\pi']);
     await page.getByRole('button', { name: label('Показать ответ'), exact: true }).click();
     await expect(page.locator('.answer__value annotation')).toContainText('20\\pi');
   });
 
-  test(`the section trace method explains its area calculation before solving in ${locale}`, async ({ page }) => {
+  test(`the section trace method explains where the section's vertices and area come from before solving in ${locale}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await useCoarsePointer(page);
     await openLocalizedProblem(page, 'Куб: сечение плоскостью BDA₁');
@@ -136,21 +148,29 @@ for (const locale of ['ru', 'en'] as const) {
     await page.getByRole('button', { name: /^(Сменить|Change)/ }).click();
     const row = page.locator('.method-option').filter({ has: page.locator('input[value="traces"]') });
     const description = row.locator('.method-option__copy small').first();
-    await expect(description).toContainText(locale === 'en' ? /cross product/ : /векторного произведения/);
-    await expect(description).toContainText(label('Геометрический'));
-    await expect(description).toHaveText(locale === 'en' ? /^Calculate the section's area/ : /^Площадь сечения вычисляем/);
-    // The prerequisite must be readable above the fixed Solve strip on a board,
-    // even when the rest of the method explanation continues below the fold.
-    await expect.poll(() => description.evaluate(element => {
-      const node = element.firstChild;
-      if (!node) return false;
-      const range = document.createRange();
-      range.setStart(node, 0);
-      range.setEnd(node, (node.textContent ?? '').indexOf('.') + 1);
-      const box = range.getBoundingClientRect();
-      const footer = document.querySelector('.task-panel .solve-row')!.getBoundingClientRect();
-      return box.top >= 0 && box.bottom <= footer.top + 1;
-    })).toBe(true);
+    await expect(description).toHaveText(locale === 'en' ? /^We build the section by traces/ : /^Сечение строим по следам/);
+    // The area comes from plane-geometry formulas, and only without them from the found vertices' coordinates.
+    await expect(description).toContainText(
+      locale === 'en'
+        ? /by plane-geometry formulas or, where none applies, from the coordinates of the vertices found/
+        : /по формулам планиметрии или, если их нет, по координатам найденных вершин/,
+    );
+    // The start of the explanation must be readable above the fixed Solve strip on a board,
+    // even when the rest of it continues below the fold.
+    await expect
+      .poll(() =>
+        description.evaluate((element) => {
+          const node = element.firstChild;
+          if (!node) return false;
+          const range = document.createRange();
+          range.setStart(node, 0);
+          range.setEnd(node, (node.textContent ?? '').indexOf('.') + 1);
+          const box = range.getBoundingClientRect();
+          const footer = document.querySelector('.task-panel .solve-row')!.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= footer.top + 1;
+        }),
+      )
+      .toBe(true);
     await row.locator('input').click();
     await page.getByRole('button', { name: label('Разбор решения'), exact: true }).click();
     await page.getByRole('button', { name: label('Показать все шаги'), exact: true }).click();
@@ -167,7 +187,10 @@ test('manual language choice preserves authored text, exact geometry and local u
   await page.getByRole('button', { name: new RegExp(t('К обзору')) }).click();
   await page.getByLabel(t('Название задачи')).fill('Мой урок / My lesson');
   await page.getByRole('button', { name: t('Обычный текст'), exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: t('Заменить связанный текст'), exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: t('Заменить связанный текст'), exact: true })
+    .click();
   const previousText = await page.getByLabel(t('Обычный текст условия')).inputValue();
   const text = 'Моё условие: Find the length of AB.';
   await page.getByLabel(t('Обычный текст условия')).fill(text);
@@ -241,11 +264,14 @@ test('English exact solutions use decimal points for their numerical approximati
   await expect(page.locator('.answer__value')).toContainText('2.8284');
 });
 
-
 test('remembered language falls back to the URL when preference storage is blocked', async ({ page }) => {
   await page.addInitScript(() => {
     for (const name of ['localStorage', 'sessionStorage']) {
-      Object.defineProperty(window, name, { get() { throw new DOMException('Storage blocked', 'SecurityError'); } });
+      Object.defineProperty(window, name, {
+        get() {
+          throw new DOMException('Storage blocked', 'SecurityError');
+        },
+      });
     }
   });
   await openEnglish(page);
@@ -262,9 +288,9 @@ test('a manual switch explains loss of existing annotations and cancellation kee
   await page.getByRole('button', { name: t('Пометки'), exact: true }).click();
   const stage = await page.locator('.scene-ink__stage').boundingBox();
   expect(stage).not.toBeNull();
-  await page.mouse.move(stage!.x + stage!.width * .3, stage!.y + stage!.height * .4);
+  await page.mouse.move(stage!.x + stage!.width * 0.3, stage!.y + stage!.height * 0.4);
   await page.mouse.down();
-  await page.mouse.move(stage!.x + stage!.width * .6, stage!.y + stage!.height * .5, { steps: 8 });
+  await page.mouse.move(stage!.x + stage!.width * 0.6, stage!.y + stage!.height * 0.5, { steps: 8 });
   await page.mouse.up();
   await page.getByRole('button', { name: t('К фигуре'), exact: true }).click();
   await expect(page.locator('.scene-ink__strokes path')).toHaveCount(1);

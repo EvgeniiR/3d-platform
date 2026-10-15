@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { advanceGesture, beginGesture, gestureSlop, isTap, pickRadiusPx, pointerKind } from './gesture';
 
-function sample(x: number, y: number, pointerType = 'mouse'): {
+function sample(
+  x: number,
+  y: number,
+  pointerType = 'mouse',
+): {
   clientX: number;
   clientY: number;
   pointerId: number;

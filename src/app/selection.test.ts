@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { v3int, type V3 } from '../math/vec3';
-import { computeFigure, faceBoundaryEdges, type FigureFace } from '../model/figure';
+import { faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures } from '../model/measures';
-import { canonicalEdgeKey, faceRefsForDisplay, resolveScene } from '../model/scene';
-import type { Scene } from '../model/types';
+import { faceRefsForDisplay } from '../model/sceneNames';
+import { canonicalEdgeKey } from '../model/sceneObjects';
 import { getTaskSpec } from '../solve/types';
 import { parseDocument } from './persist';
 import { createInitialState, reducer, toDocumentState } from './store';
@@ -20,11 +20,10 @@ import {
   type SceneObjectSelection,
 } from './selection';
 import { slotIds } from '../solve/types';
+import { facesOf } from '../test/scenes';
 
 /** A non-breaking space stands between the number and the unit: “4 cm” never wraps. */
 const NBSP = '\u00a0';
-
-const facesOf = (scene: Scene): FigureFace[] => computeFigure(scene, resolveScene(scene)).faces;
 
 describe('selecting a drawing object', () => {
   it('a face stays selected while the figure has it', () => {
@@ -70,8 +69,7 @@ describe('several-object selection operations', () => {
     const face: SceneObjectSelection = { kind: 'face', ids: ['A', 'B', 'C'] };
     expect(updateSelections([point('A'), point('B')], face, true)).toEqual([point('A'), point('B'), face]);
     // Full: the object an action was started from stays, the one added last gives way.
-    expect(updateSelections([point('A'), point('B'), face], point('D'), true))
-      .toEqual([point('A'), point('B'), point('D')]);
+    expect(updateSelections([point('A'), point('B'), face], point('D'), true)).toEqual([point('A'), point('B'), point('D')]);
   });
 
   it('lets a set of points alone grow to the limit of a polyhedron, and no further', () => {
@@ -91,8 +89,7 @@ describe('several-object selection operations', () => {
   it('toggles any selected member and compacts the rest', () => {
     expect(updateSelections([point('A'), point('B')], point('A'), true)).toEqual([point('B')]);
     expect(updateSelections([point('A'), point('B')], point('B'), true)).toEqual([point('A')]);
-    expect(updateSelections([point('A'), point('B'), point('C')], point('B'), true))
-      .toEqual([point('A'), point('C')]);
+    expect(updateSelections([point('A'), point('B'), point('C')], point('B'), true)).toEqual([point('A'), point('C')]);
   });
 
   it('compacts stale members through the same liveness rule', () => {
@@ -176,27 +173,22 @@ describe('the size written next to the selected object', () => {
   const B = v3int(4, 0, 0);
   const C = v3int(4, 4, 0);
   const D = v3int(0, 4, 0);
-  const positions = new Map([['A', A], ['B', B], ['C', C], ['D', D]]);
+  const positions = new Map([
+    ['A', A],
+    ['B', B],
+    ['C', C],
+    ['D', D],
+  ]);
   const positionOf = (id: string): V3 | null => positions.get(id) ?? null;
   const faces: FigureFace[] = [{ ids: ['A', 'B', 'C', 'D'], positions: [A, B, C, D] }];
   const cm = unitScale('cm');
 
   it('is the very string the inspector shows, for every scale', () => {
     for (const scale of [PLAIN_SCALE, SYMBOL_SCALE, cm]) {
-      const edge = selectionMeasure(
-        { kind: 'edge', key: 'A|B', pointIds: ['A', 'B'] },
-        faces,
-        positionOf,
-        scale,
-      );
+      const edge = selectionMeasure({ kind: 'edge', key: 'A|B', pointIds: ['A', 'B'] }, faces, positionOf, scale);
       expect(edge).toEqual(segmentMeasures(A, B, scale)[0]);
 
-      const diagonal = selectionMeasure(
-        { kind: 'segment', id: 'seg', pointIds: ['A', 'C'] },
-        faces,
-        positionOf,
-        scale,
-      );
+      const diagonal = selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'C'] }, faces, positionOf, scale);
       expect(diagonal).toEqual(segmentMeasures(A, C, scale)[0]);
 
       const face = selectionMeasure({ kind: 'face', ids: ['C', 'A', 'B', 'D'] }, faces, positionOf, scale);
@@ -209,10 +201,8 @@ describe('the size written next to the selected object', () => {
     const diagonal: SceneObjectSelection = { kind: 'segment', id: 'seg', pointIds: ['A', 'C'] };
     expect(selectionMeasure(diagonal, faces, positionOf, PLAIN_SCALE)?.value).toBe('4√2 ≈ 5,6569');
     expect(selectionMeasure(diagonal, faces, positionOf, SYMBOL_SCALE)?.value).toBe('4√2a ≈ 5,6569a');
-    expect(selectionMeasure(diagonal, faces, positionOf, cm)?.value)
-      .toBe(`4√2${NBSP}см ≈ 5,6569${NBSP}см`);
-    expect(selectionMeasure({ kind: 'face', ids: ['A', 'B', 'C', 'D'] }, faces, positionOf, cm)?.value)
-      .toBe(`16${NBSP}см²`);
+    expect(selectionMeasure(diagonal, faces, positionOf, cm)?.value).toBe(`4√2${NBSP}см ≈ 5,6569${NBSP}см`);
+    expect(selectionMeasure({ kind: 'face', ids: ['A', 'B', 'C', 'D'] }, faces, positionOf, cm)?.value).toBe(`16${NBSP}см²`);
   });
 
   it('measures nothing where a drawing has no single leading size', () => {
@@ -222,13 +212,9 @@ describe('the size written next to the selected object', () => {
     expect(selectionMeasure({ kind: 'body', id: 'b' }, faces, positionOf, PLAIN_SCALE)).toBeNull();
     // A face of another figure and a segment whose end has no position: nothing to write.
     expect(selectionMeasure({ kind: 'face', ids: ['A', 'B'] }, faces, positionOf, PLAIN_SCALE)).toBeNull();
-    expect(
-      selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'Z'] }, faces, positionOf, PLAIN_SCALE),
-    ).toBeNull();
+    expect(selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'Z'] }, faces, positionOf, PLAIN_SCALE)).toBeNull();
     // The ends coincide: there is nothing to measure, and no label for such a segment.
-    expect(
-      selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'A'] }, faces, positionOf, PLAIN_SCALE),
-    ).toBeNull();
+    expect(selectionMeasure({ kind: 'segment', id: 'seg', pointIds: ['A', 'A'] }, faces, positionOf, PLAIN_SCALE)).toBeNull();
   });
 });
 

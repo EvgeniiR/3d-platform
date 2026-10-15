@@ -32,41 +32,55 @@
 	# registering such a scope (`public/sw.js`, `src/main.tsx`).
 	header /stereometry/sw.js Service-Worker-Allowed "/"
 
-	# handle_path strips the prefix, so the volume holds an ordinary build: /srv/index.html.
+	# handle_path strips the prefix, so the volume holds an ordinary build: /srv/index.html and
+	# /srv/assets/*. Every deploy replaces the whole volume (`infra/docker-compose.yml`), so a
+	# hashed file never changes its content under the same name.
 	handle_path /stereometry/* {
 		root * /srv
-		# Each interface language has an address of its own, so that a search engine indexes
-		# both: Googlebot renders the page from an English-speaking connection, and the
-		# bare address would be English for it whatever the page says. The build writes the
-		# three documents (`vite.config.ts`, `src/i18n/sitePage.ts`); the bare address and
-		# `?lang=ru` need no rule here — `index.html` is already the Russian page, and
-		# `?lang=ru` differs from it only in its canonical address, which is why it has a
-		# file of its own. `rewrite` and `try_files` are both rewrites and `rewrite` runs
-		# first, so the fallback below finds the file this one points at. A named matcher
-		# keeps the query out of the way of every other request.
-		@russian {
-			path / /index.html
-			query lang=ru
+
+		# The hashed scripts, stylesheet and pictures: a year, never revalidated. An unknown
+		# file is a 404 and nothing else — the page fallback below would answer a script
+		# request from an older page with HTML, which the browser then refuses to run. `encode` above
+		# compresses them, as it does every script, stylesheet and JSON file.
+		handle /assets/* {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
 		}
-		rewrite @russian /index.ru.html
-		@english {
-			path / /index.html
-			query lang=en
+
+		handle {
+			# Each interface language has an address of its own, so that a search engine
+			# indexes both: Googlebot renders the page from an English-speaking connection,
+			# and the bare address would be English for it whatever the page says. The build
+			# writes the three documents (`vite.config.ts`, `src/i18n/sitePage.ts`); the bare
+			# address and `?lang=ru` need no rule here — `index.html` is already the Russian
+			# page, and `?lang=ru` differs from it only in its canonical address, which is why
+			# it has a file of its own. `rewrite` and `try_files` are both rewrites and
+			# `rewrite` runs first, so the fallback below finds the file this one points at. A
+			# named matcher keeps the query out of the way of every other request.
+			@russian {
+				path / /index.html
+				query lang=ru
+			}
+			rewrite @russian /index.ru.html
+			@english {
+				path / /index.html
+				query lang=en
+			}
+			rewrite @english /index.en.html
+			# Without an explicit lifetime a browser is free to invent one from the file's age,
+			# and a teacher keeps the build they first opened for hours after a deploy — the
+			# service worker does not save them, because its own network-first `fetch` reads
+			# through that same HTTP cache. `no-cache` means "store it, but ask every time":
+			# with the file server's ETag, an unchanged page answers 304 and costs a few hundred
+			# bytes, while the body travels only when it has actually changed. The same goes
+			# for `version.json`, `precache.json` and `sw.js`. Offline opening is unaffected:
+			# the copy for that is held by the worker (`public/sw.js`), not by the HTTP cache.
+			header Cache-Control "no-cache"
+			file_server
+			# The application is single-page and routed by hash, but a direct request for a
+			# nonexistent file must yield a page, not a bare 404 from Caddy.
+			try_files {path} /index.html
 		}
-		rewrite @english /index.en.html
-		# Without an explicit lifetime a browser is free to invent one from the file's age,
-		# and a teacher keeps the build they first opened for hours after a deploy — the
-		# service worker does not save them, because its own network-first `fetch` reads
-		# through that same HTTP cache. `no-cache` means "store it, but ask every time":
-		# with the ETag above, an unchanged page answers 304 and costs a few hundred
-		# bytes, while the 2.7 MB body travels only when it has actually changed. Offline
-		# opening is unaffected: the copy for that is held by the worker (`public/sw.js`),
-		# not by the HTTP cache.
-		header Cache-Control "no-cache"
-		file_server
-		# The application is single-page and routed by hash, but a direct request for a
-		# nonexistent file must yield a page, not a bare 404 from Caddy.
-		try_files {path} /index.html
 	}
 
 	# The privacy policy and the terms of use are static pages required by the external

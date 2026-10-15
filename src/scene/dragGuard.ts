@@ -20,7 +20,7 @@ export interface ContinuityLimits {
 }
 
 /** A floor in pixels: pointermove also arrives with zero displacement, yet the ray still moves slightly. */
-export const DRAG_PIXEL_FLOOR = 1;
+const DRAG_PIXEL_FLOOR = 1;
 
 /**
  * An allowance for an oblique plane. The scale is measured once, at the grab point, and grows as
@@ -36,10 +36,7 @@ export const DRAG_RADIUS_CAP = 0.75;
 
 /** How much world may be covered in a frame at this screen displacement. */
 export function continuityBudget(screenDelta: number, limits: ContinuityLimits): number {
-  return Math.min(
-    limits.worldPerPixel * (screenDelta + DRAG_PIXEL_FLOOR) * DRAG_SCALE_SLACK,
-    limits.sceneRadius * DRAG_RADIUS_CAP,
-  );
+  return Math.min(limits.worldPerPixel * (screenDelta + DRAG_PIXEL_FLOOR) * DRAG_SCALE_SLACK, limits.sceneRadius * DRAG_RADIUS_CAP);
 }
 
 export function acceptsDelta(worldDelta: number, screenDelta: number, limits: ContinuityLimits): boolean {
@@ -58,8 +55,8 @@ export interface RefitInput {
 }
 
 /** How much the scene must grow or shrink for the frame to be worth refitting. */
-export const REFIT_GROWTH = 1.35;
-export const REFIT_SHRINK = 0.7;
+const REFIT_GROWTH = 1.35;
+const REFIT_SHRINK = 0.7;
 
 export type RefitDecision = 'now' | 'later' | 'no';
 
@@ -117,5 +114,5 @@ export function worldPerPixelParallel({
   height: number;
 }): number {
   if (height <= 0) return Infinity;
-  return ((2 * halfHeight) / height) / Math.max(Math.abs(cosIncidence), 1e-3);
+  return (2 * halfHeight) / height / Math.max(Math.abs(cosIncidence), 1e-3);
 }

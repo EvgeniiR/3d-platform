@@ -15,8 +15,11 @@ import {
   type ResolvedSection,
   type SectionShiftRange,
 } from './sections';
-import { resolveScene, sceneFromTemplate, shareText, withSection } from './scene';
+import { shareText } from './definitions';
+import { resolveScene } from './resolveScene';
+import { withSection } from './sceneObjects';
 import type { PointDef, Scene, SceneSection } from './types';
+import { templateScene } from '../test/scenes';
 
 /**
  * “Translation” of a section, swept over the whole range rather than checked at
@@ -29,12 +32,6 @@ import type { PointDef, Scene, SceneSection } from './types';
  * touches the body — which the platform reports as a contact, not as a polygon (D-069).
  */
 
-function template(id: string, params: Record<string, string>): Scene {
-  const built = sceneFromTemplate(id, params);
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
 function withAux(scene: Scene, id: string, def: PointDef): Scene {
   return { ...scene, points: [...scene.points, { id, name: id, role: 'aux', def }] };
 }
@@ -46,38 +43,47 @@ interface Case {
 }
 
 const CASES: Case[] = [
-  { name: 'cube, plane BDA₁', scene: template('cube', { a: '4' }), plane: ['B', 'D', 'A1'] },
+  { name: 'cube, plane BDA₁', scene: templateScene('cube', { a: '4' }), plane: ['B', 'D', 'A1'] },
   {
     name: 'regular tetrahedron, plane through the midpoints of AB, CD and the point on AC at 1 : 2',
     scene: [
       ['M', { kind: 'midpoint', a: 'A', b: 'B' }],
       ['N', { kind: 'midpoint', a: 'C', b: 'D' }],
       ['K', { kind: 'ratio', a: 'A', b: 'C', m: '1', n: '2' }],
-    ].reduce((scene, [id, def]) => withAux(scene, id as string, def as PointDef), template('tetrahedron', { a: '4' })),
+    ].reduce((scene, [id, def]) => withAux(scene, id as string, def as PointDef), templateScene('tetrahedron', { a: '4' })),
     plane: ['M', 'N', 'K'],
   },
   {
     name: 'regular triangular prism, plane MNC₁',
-    scene: withAux(
-      withAux(template('prism', { n: '3', a: '2', h: '5' }), 'M', { kind: 'midpoint', a: 'A', b: 'A1' }),
-      'N', { kind: 'ratio', a: 'B', b: 'B1', m: '1', n: '3' },
-    ),
+    scene: withAux(withAux(templateScene('prism', { n: '3', a: '2', h: '5' }), 'M', { kind: 'midpoint', a: 'A', b: 'A1' }), 'N', {
+      kind: 'ratio',
+      a: 'B',
+      b: 'B1',
+      m: '1',
+      n: '3',
+    }),
     plane: ['M', 'N', 'C1'],
   },
   {
     name: 'regular hexagonal prism, plane MNC₁',
-    scene: withAux(
-      withAux(template('prism', { n: '6', a: '2', h: '5' }), 'M', { kind: 'midpoint', a: 'A', b: 'A1' }),
-      'N', { kind: 'ratio', a: 'B', b: 'B1', m: '1', n: '3' },
-    ),
+    scene: withAux(withAux(templateScene('prism', { n: '6', a: '2', h: '5' }), 'M', { kind: 'midpoint', a: 'A', b: 'A1' }), 'N', {
+      kind: 'ratio',
+      a: 'B',
+      b: 'B1',
+      m: '1',
+      n: '3',
+    }),
     plane: ['M', 'N', 'C1'],
   },
   {
     name: 'regular quadrilateral pyramid, plane MNC',
-    scene: withAux(
-      withAux(template('pyramid', { n: '4', a: '4', h: '5' }), 'M', { kind: 'midpoint', a: 'S', b: 'A' }),
-      'N', { kind: 'ratio', a: 'S', b: 'B', m: '1', n: '2' },
-    ),
+    scene: withAux(withAux(templateScene('pyramid', { n: '4', a: '4', h: '5' }), 'M', { kind: 'midpoint', a: 'S', b: 'A' }), 'N', {
+      kind: 'ratio',
+      a: 'S',
+      b: 'B',
+      m: '1',
+      n: '2',
+    }),
     plane: ['M', 'N', 'C'],
   },
 ];
@@ -211,16 +217,8 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
     // diagonal's projection. A third of the way it is BDA₁ itself, two thirds CB₁D₁, and
     // between those two triangles every plane crosses all six faces.
     const { at } = walk(CASES[0]);
-    const shape = at.map((section) => (
-      section.geometry?.kind === 'polygon' ? section.geometry.polygon.length : 'касание'
-    ));
-    expect(shape).toEqual([
-      'касание',
-      ...Array<number>(16).fill(3),
-      ...Array<number>(15).fill(6),
-      ...Array<number>(16).fill(3),
-      'касание',
-    ]);
+    const shape = at.map((section) => (section.geometry?.kind === 'polygon' ? section.geometry.polygon.length : 'касание'));
+    expect(shape).toEqual(['касание', ...Array<number>(16).fill(3), ...Array<number>(15).fill(6), ...Array<number>(16).fill(3), 'касание']);
     expect(at[0].contact?.text).toBe('Плоскость касается многогранника в вершине A');
     expect(at[at.length - 1].contact?.text).toBe('Плоскость касается многогранника в вершине C₁');
     // The touched vertex itself, to be marked on the drawing: A(0; 0; 0) and C₁(4; 4; 4).
@@ -232,8 +230,8 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
     // A share, not a distance: the same stored shift on a cube twice as large is the same
     // place relative to the figure — the hexagon through the middle stays the hexagon
     // through the middle (D-039), its corners simply twice as far from A.
-    const small = template('cube', { a: '4' });
-    const large = template('cube', { a: '8' });
+    const small = templateScene('cube', { a: '4' });
+    const large = templateScene('cube', { a: '8' });
     const corners = (scene: Scene): V3[] => {
       const moved = withSection(scene, ['B', 'D', 'A1']);
       const shifted = { ...moved, sections: [{ ...moved.sections[0], shift: '1/6' }] };
@@ -253,8 +251,12 @@ describe('a section moved parallel to itself, over every stop of the slider', ()
 });
 
 describe('a round solid is moved only where every parallel plane is still a cut', () => {
-  function roundCase(id: string, params: Record<string, string>, plane: (scene: Scene) => { scene: Scene; plane: [string, string, string] }) {
-    const built = plane(template(id, params));
+  function roundCase(
+    id: string,
+    params: Record<string, string>,
+    plane: (scene: Scene) => { scene: Scene; plane: [string, string, string] },
+  ) {
+    const built = plane(templateScene(id, params));
     const resolved = resolveScene(built.scene);
     const faces = computeFigure(built.scene, resolved).faces;
     const target = built.scene.bodies[0].id;
@@ -286,8 +288,7 @@ describe('a round solid is moved only where every parallel plane is still a cut'
         expect(resolvedSection.contact?.text).toMatch(/касается шара/);
         // The tangent point: on the sphere, where the moved plane meets it.
         expect(resolvedSection.contact?.points).toHaveLength(1);
-      }
-      else expect(resolvedSection.geometry?.kind).toBe('circle');
+      } else expect(resolvedSection.geometry?.kind).toBe('circle');
     }
   });
 

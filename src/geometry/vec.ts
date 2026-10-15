@@ -50,6 +50,14 @@ export function cross(a: Vec, b: Vec): Vec {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
+export function dist(a: Vec, b: Vec): number {
+  return length(sub(a, b));
+}
+
+export function mid(a: Vec, b: Vec): Vec {
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+}
+
 export function length(a: Vec): number {
   return Math.sqrt(dot(a, a));
 }

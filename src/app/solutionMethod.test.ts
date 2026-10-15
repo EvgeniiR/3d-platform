@@ -34,27 +34,29 @@ describe('the prepared solution method', () => {
     expect(opened.hideAnswer).toBe(true);
   });
 
-  it.each(methods.flatMap((from) => methods.filter((to) => to !== from).map((to) => [from, to] as const)))
-  ('switches %s to %s without changing the question, camera or undo history', (from, to) => {
-    let state = reducer(createInitialState(), { type: 'set-solution-method', method: from });
-    state = reducer(state, { type: 'solve' });
-    state = reducer(state, { type: 'reveal-all', stepIds: ['given', 'answer'] });
-    state = reducer(state, { type: 'toggle-hide-answer' });
-    const changed = reducer(state, { type: 'set-solution-method', method: to });
-    expect(changed.solutionMethod).toBe(to);
-    expect(changed.scene).toBe(state.scene);
-    expect(changed.slots).toBe(state.slots);
-    expect(changed.statement).toBe(state.statement);
-    expect(changed.refitToken).toBe(state.refitToken);
-    expect(changed.history).toBe(state.history);
-    expect(changed.revision).toBe(state.revision + 1);
-    expect(changed.solved).toBe(true);
-    expect(changed.solutionStale).toBe(false);
-    expect(changed.revealed).toBe(0);
-    expect(changed.activeStepId).toBeNull();
-    expect(changed.hideAnswer).toBe(true);
-    expect(reducer(changed, { type: 'set-solution-method', method: to })).toBe(changed);
-  });
+  it.each(methods.flatMap((from) => methods.filter((to) => to !== from).map((to) => [from, to] as const)))(
+    'switches %s to %s without changing the question, camera or undo history',
+    (from, to) => {
+      let state = reducer(createInitialState(), { type: 'set-solution-method', method: from });
+      state = reducer(state, { type: 'solve' });
+      state = reducer(state, { type: 'reveal-all', stepIds: ['given', 'answer'] });
+      state = reducer(state, { type: 'toggle-hide-answer' });
+      const changed = reducer(state, { type: 'set-solution-method', method: to });
+      expect(changed.solutionMethod).toBe(to);
+      expect(changed.scene).toBe(state.scene);
+      expect(changed.slots).toBe(state.slots);
+      expect(changed.statement).toBe(state.statement);
+      expect(changed.refitToken).toBe(state.refitToken);
+      expect(changed.history).toBe(state.history);
+      expect(changed.revision).toBe(state.revision + 1);
+      expect(changed.solved).toBe(true);
+      expect(changed.solutionStale).toBe(false);
+      expect(changed.revealed).toBe(0);
+      expect(changed.activeStepId).toBeNull();
+      expect(changed.hideAnswer).toBe(true);
+      expect(reducer(changed, { type: 'set-solution-method', method: to })).toBe(changed);
+    },
+  );
 
   it('retains the chosen method after changes that require a new proof', () => {
     let state = reducer(shownLesson(), { type: 'set-solution-method', method: 'volume' });
@@ -71,7 +73,12 @@ describe('the prepared solution method', () => {
     const state = shownLesson();
     const saved = toDocumentState(state);
     const changed = reducer(state, { type: 'set-solution-method', method: 'synthetic' });
-    const acknowledged = reducer(changed, { type: 'apply-saved', document: saved, base: state.revision, sourceDocumentId: state.documentId });
+    const acknowledged = reducer(changed, {
+      type: 'apply-saved',
+      document: saved,
+      base: state.revision,
+      sourceDocumentId: state.documentId,
+    });
     expect(acknowledged.solutionMethod).toBe('synthetic');
     expect(acknowledged.revision).toBeGreaterThan(saved.revision);
     expect(acknowledged.hideAnswer).toBe(true);
@@ -88,9 +95,12 @@ describe('the prepared solution method', () => {
     expect(parsed.document.slots).toEqual(current.slots);
   });
 
-  it.each(['Геометрический', 'unknown', '', null, false, 2, {}])('refuses an unrecognised saved method instead of silently changing the explanation: %j', (solutionMethod) => {
-    const parsed = parseDocument({ ...toDocumentState(createInitialState()), solutionMethod });
-    expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.errors.map((error) => error.path)).toContain('solutionMethod');
-  });
+  it.each(['Геометрический', 'unknown', '', null, false, 2, {}])(
+    'refuses an unrecognised saved method instead of silently changing the explanation: %j',
+    (solutionMethod) => {
+      const parsed = parseDocument({ ...toDocumentState(createInitialState()), solutionMethod });
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.errors.map((error) => error.path)).toContain('solutionMethod');
+    },
+  );
 });

@@ -11,7 +11,12 @@ import { useState, type ReactNode } from 'react';
 import type { ClassVariantsLength } from '../tasks/classVariants';
 import { Button, Callout, Field } from './atoms';
 
-export function ClassVariantAddForm({ lengths, unit, submit, onCancel }: {
+export function ClassVariantAddForm({
+  lengths,
+  unit,
+  submit,
+  onCancel,
+}: {
   lengths: readonly ClassVariantsLength[];
   /** The document's unit or scale, written beside the fields (`см`, `a`); empty for plain numbers. */
   unit: string;
@@ -19,7 +24,9 @@ export function ClassVariantAddForm({ lengths, unit, submit, onCancel }: {
   submit: (params: Record<string, string>) => string | null;
   onCancel: () => void;
 }): ReactNode {
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(lengths.map((length) => [length.key, length.original])));
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(lengths.map((length) => [length.key, length.original])),
+  );
   const [refusal, setRefusal] = useState<string | null>(null);
   const send = () => {
     const sentence = submit(values);
@@ -28,11 +35,16 @@ export function ClassVariantAddForm({ lengths, unit, submit, onCancel }: {
   return (
     <form
       className="class-variants__add"
-      aria-label={tr("Свой вариант")}
-      onSubmit={(event) => { event.preventDefault(); send(); }}
+      aria-label={tr('Свой вариант')}
+      onSubmit={(event) => {
+        event.preventDefault();
+        send();
+      }}
     >
       <p className="class-variants__add-hint">
-        {unit ? tr("Введите размеры (в единицах «{{0}}»). Подойдут целые числа, дроби и десятичные дроби.", [unit]) : tr("Введите размеры. Подойдут целые числа, дроби и десятичные дроби.")}
+        {unit
+          ? tr('Введите размеры (в единицах «{{0}}»). Подойдут целые числа, дроби и десятичные дроби.', [unit])
+          : tr('Введите размеры. Подойдут целые числа, дроби и десятичные дроби.')}
       </p>
       <div className="class-variants__add-fields">
         {lengths.map((length) => (
@@ -41,15 +53,26 @@ export function ClassVariantAddForm({ lengths, unit, submit, onCancel }: {
               className="text-input"
               inputMode="decimal"
               value={values[length.key] ?? ''}
-              onChange={(event) => { setValues((current) => ({ ...current, [length.key]: event.target.value })); setRefusal(null); }}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, [length.key]: event.target.value }));
+                setRefusal(null);
+              }}
             />
           </Field>
         ))}
       </div>
-      {refusal ? <Callout kind="error" live="assertive">{refusal}</Callout> : null}
+      {refusal ? (
+        <Callout kind="error" live="assertive">
+          {refusal}
+        </Callout>
+      ) : null}
       <div className="class-variants__add-actions">
-        <Button variant="primary" type="submit">{tr("Проверить и добавить")}</Button>
-        <Button variant="ghost" onClick={onCancel}>{tr("Отмена")}</Button>
+        <Button variant="primary" type="submit">
+          {tr('Проверить и добавить')}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          {tr('Отмена')}
+        </Button>
       </div>
     </form>
   );

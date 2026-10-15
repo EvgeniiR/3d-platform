@@ -28,13 +28,19 @@ describe('circle contour pointer targeting', () => {
   });
 
   it('targets arbitrary circle planes with perspective projection', () => {
-    for (const normal of [[0, 0, 1], [1, 1, 1], [1, -2, 3]] as Vec[]) {
+    for (const normal of [
+      [0, 0, 1],
+      [1, 1, 1],
+      [1, -2, 3],
+    ] as Vec[]) {
       const target = { ...circle, normal, center: [0.3, -0.5, 0.2] as Vec };
       const frame = circleFrame(normal)!;
-      const project = (point: Vec): Pt2 => [300 * point[0] / (8 - point[2]), 300 * point[1] / (8 - point[2])];
+      const project = (point: Vec): Pt2 => [(300 * point[0]) / (8 - point[2]), (300 * point[1]) / (8 - point[2])];
       for (let degree = 0; degree < 360; degree += 10) {
-        const angle = degree * Math.PI / 180;
-        const point = target.center.map((value, axis) => value + target.radius * (frame.u[axis] * Math.cos(angle) + frame.w[axis] * Math.sin(angle))) as unknown as Vec;
+        const angle = (degree * Math.PI) / 180;
+        const point = target.center.map(
+          (value, axis) => value + target.radius * (frame.u[axis] * Math.cos(angle) + frame.w[axis] * Math.sin(angle)),
+        ) as unknown as Vec;
         const hit = pickCircleOnScreen([target], project(point), project, 10)!;
         expect(hit.distance).toBeLessThan(0.0001);
         const radial = hit.at.map((value, axis) => value - target.center[axis]) as unknown as Vec;

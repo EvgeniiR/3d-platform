@@ -9,6 +9,7 @@
 import type { ReactNode } from 'react';
 import type { Pt2 } from '../geometry/vec';
 import { cssColor } from '../scene/palette';
+import './flatDrawing.css';
 
 /** A segment's styling, already parsed: the colour is a ready CSS string. */
 export interface FlatStyle {
@@ -62,10 +63,7 @@ export function flatStyles(
         edge: segment.kind === 'edge',
       },
     ]),
-    ...circles.map((circle): [string, FlatStyle] => [
-      circle.id,
-      { color: cssColor(circle.color), bold: circle.bold },
-    ]),
+    ...circles.map((circle): [string, FlatStyle] => [circle.id, { color: cssColor(circle.color), bold: circle.bold }]),
   ]);
 }
 
@@ -90,11 +88,7 @@ function arrowPoints(a: Pt2, b: Pt2, size: number): string {
   const baseX = b[0] - ux * head;
   const baseY = b[1] - uy * head;
   const wing = head * 0.36;
-  return [
-    `${b[0]},${b[1]}`,
-    `${baseX - uy * wing},${baseY + ux * wing}`,
-    `${baseX + uy * wing},${baseY - ux * wing}`,
-  ].join(' ');
+  return [`${b[0]},${b[1]}`, `${baseX - uy * wing},${baseY + ux * wing}`, `${baseX + uy * wing},${baseY - ux * wing}`].join(' ');
 }
 
 /**
@@ -131,17 +125,7 @@ export function FlatSegment({
   const color = style?.color;
   const classes = `${className}${flatBoldClass(style?.bold)}`;
   if (!style?.arrow) {
-    return (
-      <line
-        className={classes}
-        x1={a[0]}
-        y1={a[1]}
-        x2={b[0]}
-        y2={b[1]}
-        stroke={color}
-        vectorEffect="non-scaling-stroke"
-      />
-    );
+    return <line className={classes} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={color} vectorEffect="non-scaling-stroke" />;
   }
 
   const dx = b[0] - a[0];
@@ -152,15 +136,7 @@ export function FlatSegment({
 
   return (
     <g>
-      <line
-        className={classes}
-        x1={a[0]}
-        y1={a[1]}
-        x2={tip[0]}
-        y2={tip[1]}
-        stroke={color}
-        vectorEffect="non-scaling-stroke"
-      />
+      <line className={classes} x1={a[0]} y1={a[1]} x2={tip[0]} y2={tip[1]} stroke={color} vectorEffect="non-scaling-stroke" />
       <polygon data-testid="flat-arrow" points={arrowPoints(a, b, head)} fill={color} />
     </g>
   );

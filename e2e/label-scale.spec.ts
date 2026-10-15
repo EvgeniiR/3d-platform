@@ -52,12 +52,15 @@ async function vertexLabels(page: Page): Promise<LabelBox[]> {
 
 /** Pairs of labels overlapping each other: at any step there must be none. */
 function collisions(labels: LabelBox[]): string[] {
-  return labels.flatMap((one, index) => labels.slice(index + 1)
-    .filter((other) => one.x < other.x + other.width
-      && one.x + one.width > other.x
-      && one.y < other.y + other.height
-      && one.y + one.height > other.y)
-    .map((other) => `${one.name}/${other.name}`));
+  return labels.flatMap((one, index) =>
+    labels
+      .slice(index + 1)
+      .filter(
+        (other) =>
+          one.x < other.x + other.width && one.x + one.width > other.x && one.y < other.y + other.height && one.y + one.height > other.y,
+      )
+      .map((other) => `${one.name}/${other.name}`),
+  );
 }
 
 test('the drawing size grows in steps, and at the largest the labels still do not collide', async ({ page }) => {
@@ -94,6 +97,8 @@ test('the chosen drawing size survives a reload', async ({ page }) => {
   await expect.poll(async () => (await vertexLabels(page))[0]?.font).toBe(enlarged);
 
   await openDisplayMenu(page);
-  await expect(page.locator('.popover__panel').getByRole('button', { name: 'крупно', exact: true }))
-    .toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.popover__panel').getByRole('button', { name: 'крупно', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });

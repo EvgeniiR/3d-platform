@@ -1,0 +1,99 @@
+import { tr } from '../../i18n/messages';
+/** The inspector of two or three chosen objects. */
+
+import { type ReactNode, useState } from 'react';
+import { Callout, useExplanation } from '../atoms';
+import { ConfirmModal } from '../Modals';
+import { selectionKey, type SceneObjectSelections } from '../../app/selection';
+import { multiObjectActions, NO_SEVERAL_ACTION_HINT } from '../../app/multiObjectActions';
+import { describeSelection, runObjectAction, type ObjectAction } from '../../app/objectActions';
+import type { FigurePanelProps } from './types';
+import { ContextPanelHeader } from './panelParts';
+import { ObjectActionButtons, hasActionExplanation } from './ActionButtons';
+
+/**
+ * The inspector of several chosen objects.
+ *
+ * It composes nothing of its own: `multiObjectActions` is asked with the whole set, and
+ * the very same function, asked with one object, is what puts these actions into that
+ * object's own list. So an action reached by choosing the objects first and an action
+ * reached by pressing the button first are one action, worded once (see
+ * `src/app/multiObjectActions.ts`).
+ */
+export function SeveralObjectsInspector(
+  props: FigurePanelProps & {
+    selections: SceneObjectSelections;
+    backLabel: string;
+    onBack: () => void;
+  },
+): ReactNode {
+  const { state, selections, backLabel, onBack, dispatch } = props;
+  const [confirm, setConfirm] = useState<ObjectAction | null>(null);
+  const help = useExplanation();
+  const actions = multiObjectActions({ state, faces: props.faces, projectionBase: props.projectionBase }, selections);
+  const names = selections.map((selection) => describeSelection(state.scene, props.faces, selection) ?? tr('Недоступный объект'));
+  const run = (action: ObjectAction): void => {
+    if (action.confirm) {
+      setConfirm(action);
+      return;
+    }
+    if (action.effect.kind === 'collect') {
+      props.onCollect?.(action);
+      return;
+    }
+    // From a part of a construction to the whole it belongs to: nothing is built, the
+    // column simply changes what it is looking at.
+    if (action.effect.kind === 'select') {
+      props.onSelect(action.effect.selection);
+      return;
+    }
+    runObjectAction(action.effect, dispatch, action.repeatable);
+  };
+
+  return (
+    <div className="context-panel object-inspector several-inspector" data-figure-route="inspector" data-inspects="several">
+      {confirm ? (
+        <ConfirmModal
+          title={confirm.confirm?.title ?? ''}
+          consequence={confirm.confirm?.consequence ?? ''}
+          confirmLabel={confirm.confirm?.confirmLabel ?? tr('Продолжить')}
+          onConfirm={() => runObjectAction(confirm.effect, dispatch, confirm.repeatable)}
+          onClose={() => setConfirm(null)}
+        />
+      ) : null}
+      <ContextPanelHeader
+        title={
+          selections.length === 3
+            ? tr('Три объекта')
+            : selections.length > 3
+              ? tr('Выбрано точек: {{0}}', [selections.length])
+              : tr('Два объекта')
+        }
+        backLabel={backLabel}
+        onBack={onBack}
+        focusTitle
+        help={hasActionExplanation(actions) ? help : undefined}
+      />
+      <div className="object-inspector__body">
+        <ol className="several-inspector__objects" aria-label={tr('Выбранные объекты')}>
+          {names.map((name, index) => (
+            <li key={selectionKey(selections[index])}>{name}</li>
+          ))}
+        </ol>
+        {actions.length > 0 ? (
+          <ObjectActionButtons
+            actions={actions}
+            /* A request for three objects reaches this panel with two of them named, so
+                 the button that opened it stays lit here as well. */
+            armedActionId={props.collectingActionId}
+            help={help}
+            onRun={run}
+          />
+        ) : (
+          <Callout kind="info">{NO_SEVERAL_ACTION_HINT}</Callout>
+        )}
+        <p className="hint hint--tight">{tr('Ctrl или Cmd + щелчок снимает объект или добавляет ещё один.')}</p>
+      </div>
+    </div>
+  );
+}

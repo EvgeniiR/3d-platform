@@ -21,7 +21,8 @@ import {
   viewBoxOf,
   waitForScene,
   SHOWN_NAME_PATTERN,
-  openTaskFields, openAppearance,
+  openTaskFields,
+  openAppearance,
 } from './helpers';
 
 /**
@@ -182,8 +183,7 @@ test('the first menu entry repeats the last construction on the current face', a
   await faces.nth(0).click({ button: 'right', force: true });
   let menu = page.getByRole('menu', { name: 'Действия с объектом' });
   await menu.getByRole('menuitem', { name: 'Добавить центр грани' }).click();
-  await expect(page.locator('.column--left .object-inspector')
-    .getByRole('button', { name: /^Убрать центр грани \(/ })).toBeVisible();
+  await expect(page.locator('.column--left .object-inspector').getByRole('button', { name: /^Убрать центр грани \(/ })).toBeVisible();
   const pointsAfterFirst = await page.getByTestId('net-point').count();
 
   await faces.nth(1).click({ button: 'right', force: true });
@@ -352,7 +352,7 @@ test('face inspector toggles existing circles and keeps back controls aligned', 
     if (!icon || !label) return Number.POSITIVE_INFINITY;
     const iconBox = icon.getBoundingClientRect();
     const labelBox = label.getBoundingClientRect();
-    return Math.abs((iconBox.top + iconBox.height / 2) - (labelBox.top + labelBox.height / 2));
+    return Math.abs(iconBox.top + iconBox.height / 2 - (labelBox.top + labelBox.height / 2));
   });
   expect(alignment).toBeLessThanOrEqual(1);
 });
@@ -664,7 +664,6 @@ test('a hidden point disappears from the detached drawing too', async ({ page })
   await expect(page.getByTestId('point-row')).toContainText('не на чертеже');
 });
 
-
 test('an edge-on circumcircle remains visible and refuses ambiguous points across face projections', async ({ page }) => {
   test.setTimeout(Math.max(test.info().timeout, 60_000));
   await openCircleForm(page);
@@ -674,14 +673,15 @@ test('an edge-on circumcircle remains visible and refuses ambiguous points acros
   await openObjectCatalog(page);
   await openProjection(page);
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  const bases = await basePicker(page).locator('option').evaluateAll((options) =>
-    options.map((option) => (option as HTMLOptionElement).value).filter((value) => value.startsWith('f:')));
+  const bases = await basePicker(page)
+    .locator('option')
+    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value).filter((value) => value.startsWith('f:')));
   let collapsed = 0;
   for (const base of bases) {
     await basePicker(page).selectOption(base);
     const contour = page.getByTestId('projection').locator('[data-circle-id]');
     await expect(contour).toHaveCount(1);
-    if (await contour.evaluate((element) => element.tagName.toLowerCase()) !== 'line') continue;
+    if ((await contour.evaluate((element) => element.tagName.toLowerCase())) !== 'line') continue;
     collapsed += 1;
     const probes = await contour.evaluate((element) => {
       const line = element as SVGLineElement;
@@ -748,21 +748,23 @@ test('the drawing continues a line past its ends, and the dashes take a press', 
   // vertex, and past the frame it would miss the drawing altogether. The element's own
   // bounding box is no help here — it knows nothing about the frame.
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  const spot = await dashes.locator('line').first().evaluate((element) => {
-    const line = element as SVGLineElement;
-    const matrix = line.getScreenCTM();
-    const svg = line.ownerSVGElement;
-    if (!matrix || !svg) throw new Error('The continuation is not drawn');
-    const share = 0.5;
-    const x = line.x1.baseVal.value + (line.x2.baseVal.value - line.x1.baseVal.value) * share;
-    const y = line.y1.baseVal.value + (line.y2.baseVal.value - line.y1.baseVal.value) * share;
-    const point = new DOMPoint(x, y).matrixTransform(matrix);
-    const frame = svg.getBoundingClientRect();
-    const inside = point.x > frame.left + 8 && point.x < frame.right - 8
-      && point.y > frame.top + 8 && point.y < frame.bottom - 8;
-    if (!inside) throw new Error('The middle of the dash stayed outside the drawing');
-    return { x: point.x, y: point.y };
-  });
+  const spot = await dashes
+    .locator('line')
+    .first()
+    .evaluate((element) => {
+      const line = element as SVGLineElement;
+      const matrix = line.getScreenCTM();
+      const svg = line.ownerSVGElement;
+      if (!matrix || !svg) throw new Error('The continuation is not drawn');
+      const share = 0.5;
+      const x = line.x1.baseVal.value + (line.x2.baseVal.value - line.x1.baseVal.value) * share;
+      const y = line.y1.baseVal.value + (line.y2.baseVal.value - line.y1.baseVal.value) * share;
+      const point = new DOMPoint(x, y).matrixTransform(matrix);
+      const frame = svg.getBoundingClientRect();
+      const inside = point.x > frame.left + 8 && point.x < frame.right - 8 && point.y > frame.top + 8 && point.y < frame.bottom - 8;
+      if (!inside) throw new Error('The middle of the dash stayed outside the drawing');
+      return { x: point.x, y: point.y };
+    });
   await page.mouse.click(spot.x, spot.y);
 
   await openObjectCatalog(page);

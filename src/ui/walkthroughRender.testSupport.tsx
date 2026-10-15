@@ -10,7 +10,7 @@ import { buildSolveInput } from '../app/solveInput';
 import type { Action, AppState } from '../app/store';
 import { taskIsReady } from '../app/taskReadiness';
 import { computeFigure } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { getMethodOptions } from '../solve/methods';
 import { solve } from '../solve/solvers';
 import type { Solution, SolutionStep, SolveOutcome } from '../solve/types';
@@ -43,14 +43,19 @@ export function cleanup(): void {
 }
 
 /** The explanation of this state under its own method, as the workspace computes it. */
-export function outcomeOf(state: AppState): SolveOutcome | null {
+function outcomeOf(state: AppState): SolveOutcome | null {
   return state.solved
     ? solve(state.taskKind, { ...buildSolveInput(state), method: state.solutionMethod, route: state.solutionRoute, scale: state.scale })
     : null;
 }
 
 export function solutionOf(state: AppState): Solution {
-  const outcome = solve(state.taskKind, { ...buildSolveInput(state), method: state.solutionMethod, route: state.solutionRoute, scale: state.scale });
+  const outcome = solve(state.taskKind, {
+    ...buildSolveInput(state),
+    method: state.solutionMethod,
+    route: state.solutionRoute,
+    scale: state.scale,
+  });
   if (!outcome.ok) throw new Error(outcome.error);
   return outcome.solution;
 }

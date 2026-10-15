@@ -23,6 +23,16 @@ const DIST = resolve(process.env.E2E_BUILD_DIR || 'dist');
 /** Same path as `infra/Caddyfile` and `server/appPath.ts`; publications pin it forever. */
 const APP_PATH = '/stereometry/';
 
+/** The worker's store; the same name as in `public/sw.js`. */
+const CACHE_NAME = 'stereometry-app-v2';
+const CONTENT_TYPES: Record<string, string> = {
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.webp': 'image/webp',
+  '.html': 'text/html',
+};
+
 /** Answers as the deployed host does, and can start failing on demand. */
 let server: Server;
 let base: string;
@@ -62,18 +72,29 @@ test.beforeAll(async () => {
       response.end('<!doctype html><title>Bad gateway</title>the deploy is broken');
       return;
     }
+    if (!existsSync(resolve(DIST, file))) {
+      response.writeHead(404, { 'Content-Type': 'text/plain' });
+      response.end('not found');
+      return;
+    }
     const serve = () => {
       response.writeHead(200, {
-        'Content-Type': file.endsWith('.js') ? 'text/javascript' : 'text/html',
+        'Content-Type': CONTENT_TYPES[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream',
+        // The production host lets a browser keep the hashed files for a year, and a browser
+        // that does so could open them offline without the worker. Here nothing may be kept
+        // by the browser, so that the worker's store is the only thing the offline opens below can use.
+        ...(file.startsWith('assets/') ? { 'Cache-Control': 'no-store' } : {}),
         // The worker lies in the application folder and serves the whole domain.
         ...(file === 'sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
       });
-      response.end(file === 'index.html'
-        ? `${readFileSync(resolve(DIST, file), 'utf8')}<!--build:${build}-->`
-        : readFileSync(resolve(DIST, file)));
+      response.end(
+        file === 'index.html' ? `${readFileSync(resolve(DIST, file), 'utf8')}<!--build:${build}-->` : readFileSync(resolve(DIST, file)),
+      );
     };
     if (hanging && file === 'index.html') {
-      held.push(() => { if (!response.destroyed) serve(); });
+      held.push(() => {
+        if (!response.destroyed) serve();
+      });
       return;
     }
     serve();
@@ -120,7 +141,42 @@ test('the stored page opens after the network is gone', async ({ page }) => {
   await page.context().setOffline(true);
   await page.goto(`${base}${APP_PATH}`);
 
+  // The scene is drawn by the scripts and the stylesheet under `assets/`, which the host
+  // above allows nobody but the worker to keep: this fails when they were not stored.
   await waitForScene(page);
+});
+
+/**
+ * The page names only its entry script; the application itself, the solver, the 3D library and
+ * the pictures are reached by dynamic imports and from scripts. The build's own list is what
+ * says what an offline open needs, and the worker must hold all of it after one visit.
+ */
+test('every file the build lists is stored, and a file it no longer lists is dropped', async ({ page }) => {
+  await visitAndStore(page);
+  const listed = (JSON.parse(readFileSync(resolve(DIST, 'precache.json'), 'utf8')) as { assets: string[] }).assets;
+  expect(listed.length).toBeGreaterThan(10);
+  const storedAssets = () =>
+    page.evaluate(async (name) => {
+      const keys = await (await caches.open(name)).keys();
+      return keys
+        .map((request) => new URL(request.url).pathname)
+        .filter((path) => path.includes('/assets/'))
+        .sort();
+    }, CACHE_NAME);
+  expect(await storedAssets()).toEqual(listed.map((name) => `${APP_PATH}${name}`).sort());
+
+  const stale = `${APP_PATH}assets/old-0123abcd.js`;
+  await page.evaluate(
+    async ([name, url]) => {
+      await (await caches.open(name)).put(url, new Response('stale', { headers: { 'Content-Type': 'text/javascript' } }));
+    },
+    [CACHE_NAME, stale],
+  );
+  expect(await storedAssets()).toContain(stale);
+  // A page refresh from the network is when the worker reconciles its store with the list.
+  await page.reload();
+  await waitForScene(page);
+  await expect.poll(storedAssets).not.toContain(stale);
 });
 
 /**
@@ -177,11 +233,12 @@ test('a failing host does not replace the stored page', async ({ page }) => {
  */
 test('a host that does not answer opens the stored page, and the late answer refreshes it', async ({ page }) => {
   await visitAndStore(page);
-  const storedBuild = () => page.evaluate(async () => {
-    const stored = await (await caches.open('stereometry-shell-v1')).match(`${location.origin}/stereometry/`);
-    const text = stored ? await stored.text() : '';
-    return /<!--build:(\w+)-->/.exec(text)?.[1] ?? null;
-  });
+  const storedBuild = () =>
+    page.evaluate(async (name) => {
+      const stored = await (await caches.open(name)).match(`${location.origin}/stereometry/`);
+      const text = stored ? await stored.text() : '';
+      return /<!--build:(\w+)-->/.exec(text)?.[1] ?? null;
+    }, CACHE_NAME);
   expect(await storedBuild()).toBe('one');
 
   hanging = true;

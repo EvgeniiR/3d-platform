@@ -1,20 +1,23 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, chooseScale, focusStep, expectMethod, expectMethodAvailable, nextFrames, openFigureEditor, showAllSteps, showAnswer, waitForScene, waitForStoredWork, expectOpenedTask, openLibraryTaskWithMethod, openWalkthrough, walkthroughEntry } from './helpers';
-
-async function openTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  // The collection is paged: found by name rather than by being near the top of it.
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  await library.locator('.library-item').filter({ hasText: title }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expectOpenedTask(page, title);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
-}
+import {
+  chooseMethod,
+  chooseScale,
+  expectMethod,
+  expectMethodAvailable,
+  expectOpenedTask,
+  focusStep,
+  nextFrames,
+  openFigureEditor,
+  openLibraryTaskWithMethod,
+  openTaskbookTask,
+  openWalkthrough,
+  showAllSteps,
+  showAnswer,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughEntry,
+} from './helpers';
 
 /** The walkthrough opened (if it is not yet), every step and the answer shown. */
 async function showSolution(page: Page): Promise<void> {
@@ -29,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('switching explanations preserves the question and camera while hiding the answer and every cue', async ({ page }) => {
-  await openTask(page, 'Куб: угол между AB₁ и BC₁');
+  await openTaskbookTask(page, 'Куб: угол между AB₁ и BC₁');
   await chooseMethod(page, 'coordinate');
   await showSolution(page);
   const question = await page.locator('.solution__question').textContent();
@@ -53,7 +56,7 @@ test('switching explanations preserves the question and camera while hiding the 
 });
 
 test('the chosen volume proof survives storage and reload while class progress resets', async ({ page }) => {
-  await openTask(page, 'Куб: расстояние от A до плоскости BDC₁');
+  await openTaskbookTask(page, 'Куб: расстояние от A до плоскости BDC₁');
   await chooseMethod(page, 'volume');
   await showSolution(page);
   await expect(page.locator('.steps')).not.toContainText('Смешанное произведение');
@@ -90,7 +93,7 @@ test('an unsupported method explains its boundary and changes only by explicit c
 });
 
 test('changing a scale preserves the selected explanation and the steps already discussed', async ({ page }) => {
-  await openTask(page, 'Куб: угол между AB₁ и BC₁');
+  await openTaskbookTask(page, 'Куб: угол между AB₁ и BC₁');
   await chooseMethod(page, 'synthetic');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
@@ -101,7 +104,6 @@ test('changing a scale preserves the selected explanation and the steps already 
   expect(after).toEqual(['Нормировка масштаба', ...first]);
   await expect(page.locator('.answer__value')).toHaveCount(0);
 });
-
 
 test('an unavailable reopened lesson recovers its explanation from the problem column and opens the walkthrough', async ({ page }) => {
   await openLibraryTaskWithMethod(page, 'Куб: уравнение плоскости BDC₁', 'synthetic');
@@ -127,7 +129,7 @@ test('an unavailable reopened lesson recovers its explanation from the problem c
  */
 for (const title of ['Правильная четырёхугольная пирамида: объём', 'Правильная шестиугольная призма: полная поверхность']) {
   test(`a polyhedron volume or surface task compares both arguments: ${title}`, async ({ page }) => {
-    await openTask(page, title);
+    await openTaskbookTask(page, title);
     await expect(page.locator('.solution-method__name')).toHaveCount(0);
     // The task book prepares the argument a teacher teaches from.
     await expectMethod(page, 'synthetic');
@@ -165,9 +167,14 @@ test('an octahedron volume is available to the geometric argument and agrees wit
   expect(await page.locator('.answer__value').textContent()).toBe(coordinate);
 });
 
-for (const title of ['Цилиндр: объём по радиусу и высоте', 'Конус: площадь полной поверхности', 'Шар: объём по радиусу', 'Цилиндр: поперечное сечение']) {
+for (const title of [
+  'Цилиндр: объём по радиусу и высоте',
+  'Конус: площадь полной поверхности',
+  'Шар: объём по радиусу',
+  'Цилиндр: поперечное сечение',
+]) {
   test(`a formula-only task names its method without an unavailable comparison: ${title}`, async ({ page }) => {
-    await openTask(page, title);
+    await openTaskbookTask(page, title);
     await expect(page.locator('.solution-method__name')).toHaveText('По формулам тела');
     await expect(page.getByRole('button', { name: /^Сменить/ })).toHaveCount(0);
     await waitForStoredWork(page);

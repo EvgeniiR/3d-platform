@@ -16,7 +16,9 @@ export const noLocation: Locator = () => null;
 
 const REGION_MAX_LENGTH = 100;
 
-interface NamedPlace { readonly names?: { readonly en?: unknown } }
+interface NamedPlace {
+  readonly names?: { readonly en?: unknown };
+}
 interface CityRecord {
   readonly country?: { readonly iso_code?: unknown };
   readonly subdivisions?: readonly NamedPlace[];
@@ -33,7 +35,9 @@ export function locationFromRecord(record: unknown): VisitorLocation | null {
   return { country, region: region.length > 0 && region.length <= REGION_MAX_LENGTH ? region : null };
 }
 
-export interface AddressDatabase { get(address: string): unknown }
+export interface AddressDatabase {
+  get(address: string): unknown;
+}
 
 export function createLocator(database: AddressDatabase): Locator {
   return (address) => {

@@ -2,11 +2,11 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   clickScene,
-  faceSpot,
   exitWalkthrough,
   expectOpenedTask,
-  nextFrames,
+  faceSpot,
   openObjectCatalog,
+  openTaskbookTask,
   openWalkthrough,
   pointCentres,
   waitForScene,
@@ -35,25 +35,15 @@ const offer = (page: Page): Locator => page.getByTestId('walkthrough-offer');
 const strip = (page: Page): Locator => page.locator('.center-status');
 const rail = (page: Page): Locator => page.locator('.toolrail');
 
-async function openTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  await library.locator('.library-item').filter({ hasText: title }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expectOpenedTask(page, title);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
-}
-
 /** The walkthrough of the prism task opened at the given step; the answer stays hidden. */
 async function walkTo(page: Page, step: number): Promise<void> {
-  await openTask(page, PRISM);
+  await openTaskbookTask(page, PRISM);
   await openWalkthrough(page);
   await card(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
-  for (let at = 1; at < step; at += 1) await card(page).getByRole('button', { name: /^Следующий шаг/ }).click();
+  for (let at = 1; at < step; at += 1)
+    await card(page)
+      .getByRole('button', { name: /^Следующий шаг/ })
+      .click();
   await expect(counter(page)).toHaveText(new RegExp(`^Шаг ${step} из`));
 }
 
@@ -61,10 +51,14 @@ async function walkTo(page: Page, step: number): Promise<void> {
 async function drawDiagonal(page: Page): Promise<void> {
   // The spots are asked of the scene as it stands now: the card narrowed the canvas and the camera was fitted again.
   const spots = await pointCentres(page, ['A1', 'B']);
-  await rail(page).getByRole('button', { name: /^Построить отрезок/ }).click();
+  await rail(page)
+    .getByRole('button', { name: /^Построить отрезок/ })
+    .click();
   await clickScene(page, spots[0]);
   await clickScene(page, spots[1]);
-  await rail(page).getByRole('button', { name: /^Выбрать/ }).click();
+  await rail(page)
+    .getByRole('button', { name: /^Выбрать/ })
+    .click();
 }
 
 /** M moves from a quarter of CC₁ to its middle: a point the task names. */
@@ -93,7 +87,9 @@ test('a segment drawn at step 3 leaves the step and the hidden answer, and the c
   await expect(card(page).locator('.answer__hidden')).toBeVisible();
 
   // Pressing on goes on from step 3, not from the start.
-  await card(page).getByRole('button', { name: /^Следующий шаг/ }).click();
+  await card(page)
+    .getByRole('button', { name: /^Следующий шаг/ })
+    .click();
   await expect(counter(page)).toHaveText(/^Шаг 4 из/);
 });
 
@@ -131,9 +127,13 @@ test('a point the task names restarts the steps, and the way back returns them w
 
 test('a point placed on a face at step 2 is drawing as well', async ({ page }) => {
   await walkTo(page, 2);
-  await rail(page).getByRole('button', { name: /^Поставить точку/ }).click();
+  await rail(page)
+    .getByRole('button', { name: /^Поставить точку/ })
+    .click();
   await clickScene(page, await faceSpot(page));
-  await rail(page).getByRole('button', { name: /^Выбрать/ }).click();
+  await rail(page)
+    .getByRole('button', { name: /^Выбрать/ })
+    .click();
   await expect(changes(page)).toContainText(/Добавлено: точка/);
   await expect(counter(page)).toHaveText(/^Шаг 2 из/);
   await expect(card(page).locator('.answer__hidden')).toBeVisible();
@@ -186,8 +186,12 @@ test('an unchanged drawing leaves no row on the card and no offer on the strip',
   await walkTo(page, 2);
   await expect(changes(page)).toHaveCount(0);
   // A look at the figure and a switch of the view change nothing of the lesson.
-  await rail(page).getByRole('button', { name: /^Поставить точку/ }).click();
-  await rail(page).getByRole('button', { name: /^Выбрать/ }).click();
+  await rail(page)
+    .getByRole('button', { name: /^Поставить точку/ })
+    .click();
+  await rail(page)
+    .getByRole('button', { name: /^Выбрать/ })
+    .click();
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await page.getByRole('button', { name: 'Фигура', exact: true }).click();
   await expect(changes(page)).toHaveCount(0);

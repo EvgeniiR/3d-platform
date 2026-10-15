@@ -9,14 +9,10 @@ const SAME_ORIGIN = { origin: 'http://localhost:5173' };
 const BROWSER_ID = '96311f90-8d5f-4f16-afc2-fd0269db5c3f';
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
 
-function send(
-  app: Awaited<ReturnType<typeof createTestApp>>,
-  payload: unknown,
-  address = '85.140.1.1',
-  userAgent = CHROME,
-) {
+function send(app: Awaited<ReturnType<typeof createTestApp>>, payload: unknown, address = '85.140.1.1', userAgent = CHROME) {
   return app.inject({
-    method: 'POST', url: '/api/telemetry',
+    method: 'POST',
+    url: '/api/telemetry',
     headers: { ...SAME_ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': address, 'user-agent': userAgent },
     payload: payload as Record<string, unknown>,
   });
@@ -26,7 +22,11 @@ async function totals(): Promise<{ event: string; count: number }[]> {
   return (await database.db.query<{ event: string; count: number }>('select event, count from telemetry_daily order by event')).rows;
 }
 
-interface VisitorRow { bytes: number; country: string | null; region: string | null }
+interface VisitorRow {
+  bytes: number;
+  country: string | null;
+  region: string | null;
+}
 
 async function visitors(): Promise<VisitorRow[]> {
   const result = await database.db.query<VisitorRow>(
@@ -123,7 +123,10 @@ describe('anonymous telemetry', () => {
   it('requires the platform origin', async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({
-      method: 'POST', url: '/api/telemetry', headers: { 'content-type': 'application/json' }, payload: { event: 'application-opened' },
+      method: 'POST',
+      url: '/api/telemetry',
+      headers: { 'content-type': 'application/json' },
+      payload: { event: 'application-opened' },
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe('forbidden-origin');

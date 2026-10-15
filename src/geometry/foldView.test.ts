@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import {
-  FOLD_VIEW_MIN_NORMAL_SHARE,
-  readableFoldDirection,
-  type Direction3,
-} from './foldView';
+import { FOLD_VIEW_MIN_NORMAL_SHARE, readableFoldDirection, type Direction3 } from './foldView';
 
 function unit(value: Direction3): Direction3 {
   const length = Math.hypot(...value);
@@ -24,13 +20,15 @@ describe('final fold viewing direction', () => {
         }
       }
     }
-    const normals = ([
-      [0, 0, 1],
-      [1, 0, 0],
-      [0, -1, 0],
-      [1, 2, 3],
-      [-2, 1, 0.5],
-    ] as Direction3[]).map(unit);
+    const normals = (
+      [
+        [0, 0, 1],
+        [1, 0, 0],
+        [0, -1, 0],
+        [1, 2, 3],
+        [-2, 1, 0.5],
+      ] as Direction3[]
+    ).map(unit);
 
     for (const normal of normals) {
       for (const direction of directions) {
@@ -63,11 +61,7 @@ describe('final fold viewing direction', () => {
       expect(below).not.toBeNull();
       expect(above).not.toBeNull();
       if (!below || !above) continue;
-      expect(Math.hypot(
-        below[0] - above[0],
-        below[1] - above[1],
-        below[2] - above[2],
-      )).toBeLessThan(3 * epsilon);
+      expect(Math.hypot(below[0] - above[0], below[1] - above[1], below[2] - above[2])).toBeLessThan(3 * epsilon);
     }
   });
 });

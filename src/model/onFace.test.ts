@@ -156,7 +156,14 @@ describe('click on a face', () => {
 
   it('a face with fewer than three vertices is not acceptable', () => {
     const spot = faceClickToSpot(
-      { ids: ['a', 'b'], corners: [[0, 0, 0], [1, 0, 0]], at: [0.5, 0, 0] },
+      {
+        ids: ['a', 'b'],
+        corners: [
+          [0, 0, 0],
+          [1, 0, 0],
+        ],
+        at: [0.5, 0, 0],
+      },
       { snap: true },
     );
     expect(spot).toBeNull();
@@ -271,6 +278,11 @@ describe('point on a face via the button', () => {
   });
 
   it('for a degenerate face the fractions are not computed', () => {
-    expect(faceSpotParameters([[0, 0, 0], [1, 0, 0]])).toBeNull();
+    expect(
+      faceSpotParameters([
+        [0, 0, 0],
+        [1, 0, 0],
+      ]),
+    ).toBeNull();
   });
 });

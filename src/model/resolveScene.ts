@@ -1,0 +1,400 @@
+/**
+ * Turning a scene's definitions into coordinates: `resolveScene` and the lookup of a point by
+ * position.
+ */
+
+import { tr } from '../i18n/messages';
+import { displayName } from '../math/format';
+import { parseExact } from '../math/parse';
+import { radFromRat } from '../math/rad';
+import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
+import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
+import { footOnLine, footOnPlane, planeSweep, shiftPlane, type Plane } from '../geometry/section';
+import { faceCircumcircle, faceIncircle } from './faceCircles';
+import { type BodyGeometry, resolveBodyGeometry } from './bodies';
+import { circleGeometry } from './circles';
+import { intersectLineCircle } from './circleIntersection';
+import { circlePointFrame, pointOnCircle } from './onCircle';
+import { bodySurfacePoint } from './bodySurface';
+import { recognizePolyhedronCenter } from './polyhedronCenter';
+import { readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from './planeRef';
+import { type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint } from './types';
+import { definitionPlaneRef, parseRatioParts, planeShare } from './definitions';
+import { planeNames } from './sceneNames';
+
+/**
+ * A definition's plane read into its roles, or why it cannot be read.
+ *
+ * Without a form the refs are a face cycle or three points, and only the first three fix the
+ * plane — read as they always were, so a record written before the forms resolves to the
+ * very plane it did. A form is read by `readPlaneRef`, structure first.
+ */
+function definitionPlane(def: { refs: readonly string[]; form?: PlaneForm }): PlaneDef | string {
+  if (def.form === undefined) {
+    return def.refs.length < 3 ? tr('Для плоскости нужны три точки') : { form: 'points', points: def.refs };
+  }
+  return readPlaneRef(definitionPlaneRef(def));
+}
+
+/** Computing the coordinates of all points with their dependencies (a midpoint of a midpoint, etc.). */
+export function resolveScene(scene: Scene): ResolvedScene {
+  const byId = new Map<string, ScenePoint>();
+  for (const p of scene.points) byId.set(p.id, p);
+
+  const cache = new Map<string, { position: V3 | null; error: string | null }>();
+  const visiting = new Set<string>();
+
+  const nameOf = (id: string) => displayName(byId.get(id)?.name ?? '?');
+
+  function resolve(id: string): { position: V3 | null; error: string | null } {
+    const cached = cache.get(id);
+    if (cached) return cached;
+    if (visiting.has(id)) {
+      const result = { position: null, error: tr('Циклическая зависимость точек') };
+      cache.set(id, result);
+      return result;
+    }
+    const point = byId.get(id);
+    if (!point) return { position: null, error: tr('Точка не найдена') };
+
+    visiting.add(id);
+    const result = computePoint(point.def);
+    visiting.delete(id);
+    cache.set(id, result);
+    return result;
+  }
+
+  function dependency(refId: string): { position: V3 } | { error: string } {
+    if (!byId.has(refId)) return { error: tr('ссылка на удалённую точку') };
+    const r = resolve(refId);
+    if (!r.position) return { error: tr('точка {{0}} задана неверно', [nameOf(refId)]) };
+    return { position: r.position };
+  }
+
+  /**
+   * The plane of a moved section, as `resolveSections` moves it: by a share of the
+   * polyhedron's extent across the plane, measured over the vertices of the figure.
+   *
+   * The polyhedron is its vertices (D-030), and the least and greatest n·v over a convex
+   * body are reached at vertices, so this is the same sweep the section takes over the
+   * faces of the hull. A vertex that does not resolve makes the whole figure unresolved,
+   * and the point then says which vertex it waits for.
+   */
+  function movedPlane(plane: Plane, shift: string): Plane | string {
+    const share = planeShare(shift);
+    if (share === null) return tr('Перенос плоскости записан неверно');
+    const vertices: V3[] = [];
+    for (const point of scene.points) {
+      if (point.role !== 'vertex') continue;
+      const found = dependency(point.id);
+      if ('error' in found) return found.error;
+      vertices.push(found.position);
+    }
+    const sweep = planeSweep(plane.normal, vertices);
+    if (!sweep) return tr('В сцене нет многогранника, поперёк которого переносится плоскость');
+    return shiftPlane(plane, radFromRat(share), sweep) ?? tr('Перенесённая плоскость не выражается точно');
+  }
+
+  /** Resolve the supporting solid once for every surface-point definition. */
+  function bodyGeometryOf(bodyId: string): BodyGeometry | string {
+    const body = scene.bodies.find((item) => item.id === bodyId);
+    if (!body) return tr('Тело, на котором стояла точка, удалено');
+    return resolveBodyGeometry(body, (id) => {
+      const result = dependency(id);
+      return 'error' in result ? result.error : result.position;
+    });
+  }
+
+  function computePoint(def: PointDef): { position: V3 | null; error: string | null } {
+    try {
+      switch (def.kind) {
+        case 'coords': {
+          const x = parseExact(def.x);
+          const y = parseExact(def.y);
+          const z = parseExact(def.z);
+          return { position: { x, y, z }, error: null };
+        }
+        case 'midpoint': {
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          return { position: vMid(a.position, b.position), error: null };
+        }
+        case 'ratio': {
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const { m, n, bothZero } = parseRatioParts(def.m, def.n);
+          if (!m.ok) return { position: null, error: m.error };
+          if (!n.ok) return { position: null, error: n.error };
+          if (bothZero) return { position: null, error: tr('Отношение задано неверно') };
+          return { position: vDivide(a.position, b.position, m.value, n.value), error: null };
+        }
+        case 'polyhedron-center': {
+          const positions: V3[] = [];
+          for (const refId of def.refs) {
+            const point = dependency(refId);
+            if ('error' in point) return { position: null, error: point.error };
+            positions.push(point.position);
+          }
+          const support = recognizePolyhedronCenter(positions);
+          if (!support.supported || support.definition !== def.definition) {
+            return {
+              position: null,
+              error: support.supported ? tr('Фигура изменилась и теперь имеет другой математический центр') : support.reason,
+            };
+          }
+          return { position: support.position, error: null };
+        }
+        case 'face-center': {
+          const positions: V3[] = [];
+          for (const refId of def.refs) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            positions.push(r.position);
+          }
+          if (positions.length === 0) return { position: null, error: tr('Не выбраны точки') };
+          return { position: vCentroid(positions), error: null };
+        }
+        case 'face-incenter':
+        case 'face-common-circle-center':
+        case 'face-circumcenter': {
+          const positions: V3[] = [];
+          for (const refId of def.refs) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            positions.push(r.position);
+          }
+          if (def.kind === 'face-common-circle-center') {
+            const inside = faceIncircle(positions);
+            const around = faceCircumcircle(positions);
+            if (!inside.ok) return { position: null, error: tr('Вписанная окружность не построена: {{0}}', [inside.reason]) };
+            if (!around.ok) return { position: null, error: tr('Описанная окружность не построена: {{0}}', [around.reason]) };
+            if (!vEq(inside.circle.center, around.circle.center)) {
+              return { position: null, error: tr('Центры вписанной и описанной окружностей грани больше не совпадают') };
+            }
+            return { position: inside.circle.center, error: null };
+          }
+          const inscribed = def.kind === 'face-incenter';
+          const outcome = inscribed ? faceIncircle(positions) : faceCircumcircle(positions);
+          // The reason is the whole point of these definitions: a face without such a
+          // circle must say so, not receive a point that merely looks like the answer.
+          if (outcome.ok) return { position: outcome.circle.center, error: null };
+          const circle = inscribed ? tr('Вписанная') : tr('Описанная');
+          return { position: null, error: tr('{{0}} окружность не построена: {{1}}', [circle, outcome.reason]) };
+        }
+        case 'cross-circle': {
+          const circle = scene.circles.find((item) => item.id === def.circleId);
+          if (!circle) return { position: null, error: tr('Окружность, на которой стояла точка, удалена') };
+          const corners: V3[] = [];
+          for (const ref of circle.refs) {
+            const found = dependency(ref);
+            if ('error' in found) return { position: null, error: found.error };
+            corners.push(found.position);
+          }
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const geometry = circleGeometry(circle, corners);
+          if (typeof geometry === 'string') return { position: null, error: geometry };
+          const outcome = intersectLineCircle(geometry, a.position, b.position);
+          if (!outcome.ok) return { position: null, error: outcome.reason };
+          const intersection = outcome.intersections.find((item) => item.branch === def.branch);
+          return intersection
+            ? { position: intersection.position, error: null }
+            : {
+                position: null,
+                error:
+                  def.branch === 'second' ? tr('Второй точки пересечения прямой с окружностью нет') : tr('Прямая не пересекает окружность'),
+              };
+        }
+        case 'on-circle': {
+          const circle = scene.circles.find((item) => item.id === def.circleId);
+          if (!circle) return { position: null, error: tr('Окружность, на которой стояла точка, удалена') };
+          const corners: V3[] = [];
+          for (const ref of circle.refs) {
+            const found = dependency(ref);
+            if ('error' in found) return { position: null, error: found.error };
+            corners.push(found.position);
+          }
+          const frame = circlePointFrame(circle, corners);
+          if (typeof frame === 'string') return { position: null, error: frame };
+          const position = pointOnCircle(frame, def);
+          return typeof position === 'string' ? { position: null, error: position } : { position, error: null };
+        }
+        case 'on-face': {
+          if (def.refs.length < 3) return { position: null, error: tr('Для точки на грани нужны три вершины') };
+          // The basis is the two edges leaving the first vertex of the face; the mouse click
+          // is decomposed in exactly the same way by faceParameters in model/onFace.ts.
+          const base: V3[] = [];
+          for (const refId of [def.refs[0], def.refs[1], def.refs[def.refs.length - 1]]) {
+            const r = dependency(refId);
+            if ('error' in r) return { position: null, error: r.error };
+            base.push(r.position);
+          }
+          const [p0, p1, p2] = base;
+          const legA = vSub(p1, p0);
+          const legB = vSub(p2, p0);
+          if (vIsZero(vCross(legA, legB))) {
+            return { position: null, error: tr('Грань вырождена: рёбра базиса лежат на одной прямой') };
+          }
+          const u = parseExact(def.u);
+          const v = parseExact(def.v);
+          return { position: vAdd(p0, vAdd(vScale(legA, u), vScale(legB, v))), error: null };
+        }
+        case 'on-line': {
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const direction = vSub(b.position, a.position);
+          if (vIsZero(direction)) return { position: null, error: tr('Концы прямой совпадают') };
+          const t = parseExact(def.t);
+          return { position: vAdd(a.position, vScale(direction, t)), error: null };
+        }
+        case 'on-body':
+        case 'rim-angle':
+        case 'sphere-angle':
+        case 'side-angle': {
+          const geometry = bodyGeometryOf(def.bodyId);
+          if (typeof geometry === 'string') return { position: null, error: geometry };
+          const position = bodySurfacePoint(geometry, def);
+          return typeof position === 'string' ? { position: null, error: position } : { position, error: null };
+        }
+        case 'cross-lines': {
+          const ends = [def.a, ...(def.b === undefined ? def.along : [def.b]), def.c, def.d].map(dependency);
+          for (const end of ends) if ('error' in end) return { position: null, error: end.error };
+          const positions = ends.map((end) => (end as { position: V3 }).position);
+          const [p1, p3, p4] = [positions[0], positions[positions.length - 2], positions[positions.length - 1]];
+          const first = lineThrough(def, positions, nameOf);
+          if (typeof first === 'string') return { position: null, error: first };
+          const result = crossLines(p1, first, p3, vSub(p4, p3));
+          if (!result.ok) {
+            return { position: null, error: tr('Пересечения нет: {{0}}', [crossFailureText(result.why)]) };
+          }
+          return { position: result.at, error: null };
+        }
+        case 'cross-plane': {
+          const read = definitionPlane(def);
+          if (typeof read === 'string') return { position: null, error: read };
+          const line = [def.a, ...(def.b === undefined ? def.along : [def.b])].map(dependency);
+          for (const end of line) if ('error' in end) return { position: null, error: end.error };
+          const linePositions = line.map((end) => (end as { position: V3 }).position);
+          const p1 = linePositions[0];
+          const direction = lineThrough(def, linePositions, nameOf);
+          if (typeof direction === 'string') return { position: null, error: direction };
+
+          const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+          if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
+          const through = resolvedPlane.plane;
+          const plane = def.shift === undefined ? through : movedPlane(through, def.shift);
+          if (typeof plane === 'string') return { position: null, error: plane };
+
+          const result = crossPlane(p1, direction, plane);
+          if (!result.ok) {
+            return { position: null, error: tr('Пересечения нет: {{0}}', [crossFailureText(result.why)]) };
+          }
+          return { position: result.at, error: null };
+        }
+        case 'foot-plane':
+        case 'reflect-plane': {
+          const from = dependency(def.point);
+          if ('error' in from) return { position: null, error: from.error };
+          const read = definitionPlane(def);
+          if (typeof read === 'string') return { position: null, error: read };
+          const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+          if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
+          const plane = resolvedPlane.plane;
+          const foot = footOnPlane(from.position, plane);
+          if (!foot) return { position: null, error: tr('Точное значение проекции не выражается') };
+          // The reflection is the same projection, continued by the same distance beyond the plane.
+          const position = def.kind === 'foot-plane' ? foot : vSub(vAdd(foot, foot), from.position);
+          return { position, error: null };
+        }
+        case 'foot-line': {
+          const from = dependency(def.point);
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in from) return { position: null, error: from.error };
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const foot = footOnLine(from.position, a.position, b.position);
+          if (!foot) {
+            return { position: null, error: tr('Проекции нет: прямая вырождена или значение не выражается') };
+          }
+          return { position: foot, error: null };
+        }
+        case 'reflect-point': {
+          const from = dependency(def.point);
+          const center = dependency(def.center);
+          if ('error' in from) return { position: null, error: from.error };
+          if ('error' in center) return { position: null, error: center.error };
+          return {
+            position: vSub(vAdd(center.position, center.position), from.position),
+            error: null,
+          };
+        }
+      }
+    } catch (error) {
+      return { position: null, error: error instanceof Error ? error.message : tr('Ошибка вычисления') };
+    }
+  }
+
+  const points: ResolvedPoint[] = scene.points.map((p) => {
+    const r = resolve(p.id);
+    return { id: p.id, name: p.name, role: p.role, position: r.position, error: r.error };
+  });
+
+  const resolvedById = new Map(points.map((p) => [p.id, p]));
+  const valid = points.filter((p): p is ResolvedPoint & { position: V3 } => p.position !== null);
+  const errors = points.filter((p) => p.error !== null).map((p) => ({ pointId: p.id, name: p.name, message: p.error as string }));
+
+  return { points, byId: resolvedById, valid, errors };
+}
+
+/**
+ * A scene point standing exactly where this definition would put it.
+ *
+ * Positions are compared, not records: "centre of ABCD", "on face ABCD, u = v = 1/2" and
+ * "coordinates (2; 2; 0)" are three different records of one place, and without this check
+ * they would coexist as three points at one point. The comparison is exact (vEq);
+ * approximation has nothing to do with it.
+ *
+ * The definition is evaluated as a temporary scene point, that is, by the same code as
+ * everything else — otherwise a second way of computing coordinates would appear.
+ */
+export function findPointAt(scene: Scene, def: PointDef): ScenePoint | null {
+  // The grid does not go through `idFromName`, so such an id cannot belong to a scene point.
+  const probeId = '#probe';
+  const probe: ScenePoint = { id: probeId, name: '?', role: 'aux', def };
+  const resolved = resolveScene({ ...scene, points: [...scene.points, probe] });
+
+  const target = resolved.byId.get(probeId)?.position;
+  if (!target) return null;
+  for (const point of scene.points) {
+    const at = resolved.byId.get(point.id)?.position;
+    if (at && vEq(at, target)) return point;
+  }
+  return null;
+}
+
+/**
+ * The direction of the first line of a `cross-lines` / `cross-plane` definition, given the
+ * positions of its point ids in `definitionRefs` order: `b − a`, or `along[1] − along[0]` for
+ * a line «through a, parallel to `along`», which refuses when the two ends coincide.
+ */
+function lineThrough(
+  def: { a: string; b?: string; along?: [string, string] },
+  positions: readonly V3[],
+  nameOf: (id: string) => string,
+): V3 | string {
+  const [from, second, third] = positions;
+  if (def.b !== undefined) return vSub(second, from);
+  const direction = vSub(third, second);
+  return vIsZero(direction)
+    ? tr('Точки {{0}} и {{1}} совпадают: направление не задано', [nameOf(def.along?.[0] ?? ''), nameOf(def.along?.[1] ?? '')])
+    : direction;
+}

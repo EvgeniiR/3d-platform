@@ -12,7 +12,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { EMAIL_TOKEN_TTL_SECONDS } from './emailTokens';
 
-export const REGISTRATION_BINDING_COOKIE = 'register_binding';
+const REGISTRATION_BINDING_COOKIE = 'register_binding';
 
 const PATH = '/api/auth';
 

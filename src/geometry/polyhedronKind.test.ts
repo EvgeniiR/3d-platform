@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { type V3, v3, v3int, vAdd, vEq, vSub } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { convexHullFaces } from './hull';
 import { classifyPolyhedron, polyhedronKindLabel, type PolyhedronKind, type PolyhedronKindCode } from './polyhedronKind';
 import { bodies, apply, orders, placements, ring } from './polyhedronKind.testSupport';
@@ -24,7 +25,10 @@ function expectConsistent(points: V3[], kind: PolyhedronKind, faces: number[][],
     expect(kind.apex, context).toBeNull();
     return;
   }
-  expect(faces.some((f) => sameSet(f, kind.base)), context).toBe(true);
+  expect(
+    faces.some((f) => sameSet(f, kind.base)),
+    context,
+  ).toBe(true);
   expect(kind.base.length, context).toBe(kind.n);
   if (kind.apex !== null) {
     expect(kind.top, context).toEqual([]);
@@ -33,8 +37,14 @@ function expectConsistent(points: V3[], kind: PolyhedronKind, faces: number[][],
     return;
   }
   expect(kind.top.length, context).toBe(kind.n);
-  expect(faces.some((f) => sameSet(f, kind.top)), context).toBe(true);
-  expect(kind.top.some((i) => kind.base.includes(i)), context).toBe(false);
+  expect(
+    faces.some((f) => sameSet(f, kind.top)),
+    context,
+  ).toBe(true);
+  expect(
+    kind.top.some((i) => kind.base.includes(i)),
+    context,
+  ).toBe(false);
   const shift = vSub(points[kind.top[0]], points[kind.base[0]]);
   kind.base.forEach((b, i) => expect(vEq(vSub(points[kind.top[i]], points[b]), shift), context).toBe(true));
 }
@@ -64,21 +74,66 @@ describe('classifyPolyhedron on constructed bodies', () => {
 
   it('every code of the type is built by some body', () => {
     const built = new Set(bodies.map((b) => b.code));
-    for (const code of ['regular-tetrahedron', 'regular-triangular-pyramid', 'tetrahedron', 'regular-pyramid', 'pyramid', 'cube', 'regular-prism', 'rectangular-parallelepiped', 'right-parallelepiped', 'parallelepiped', 'right-prism', 'prism', 'regular-octahedron', 'octahedron', 'polyhedron']) {
+    for (const code of [
+      'regular-tetrahedron',
+      'regular-triangular-pyramid',
+      'tetrahedron',
+      'regular-pyramid',
+      'pyramid',
+      'cube',
+      'regular-prism',
+      'rectangular-parallelepiped',
+      'right-parallelepiped',
+      'parallelepiped',
+      'right-prism',
+      'prism',
+      'regular-octahedron',
+      'octahedron',
+      'polyhedron',
+    ]) {
       expect(built.has(code as PolyhedronKindCode), code).toBe(true);
     }
   });
 
   it('does not let a near miss decide a name', () => {
     // Equal lateral edges over a square: regular...
-    const base = ring([[2, 2], [-2, 2], [-2, -2], [2, -2]], 0);
+    const base = ring(
+      [
+        [2, 2],
+        [-2, 2],
+        [-2, -2],
+        [2, -2],
+      ],
+      0,
+    );
     expect(classify([...base, v3int(0, 0, 3)]).kind.code).toBe('regular-pyramid');
     // ...but an apex one millionth off the axis is an ordinary pyramid.
     const off = v3(parseExact('1/1000000'), parseExact('0'), parseExact('3'));
     expect(classify([...base, off]).kind.code).toBe('pyramid');
     // A prism whose top is sheared by one millionth is not right.
-    const top = ring([[0, 0], [4, 0], [4, 4], [0, 4]], 7).map((p) => vAdd(p, v3(parseExact('1/1000000'), parseExact('1/1000000'), parseExact('0'))));
-    expect(classify([...ring([[0, 0], [4, 0], [4, 4], [0, 4]], 0), ...top]).kind.code).toBe('parallelepiped');
+    const top = ring(
+      [
+        [0, 0],
+        [4, 0],
+        [4, 4],
+        [0, 4],
+      ],
+      7,
+    ).map((p) => vAdd(p, v3(parseExact('1/1000000'), parseExact('1/1000000'), parseExact('0'))));
+    expect(
+      classify([
+        ...ring(
+          [
+            [0, 0],
+            [4, 0],
+            [4, 4],
+            [0, 4],
+          ],
+          0,
+        ),
+        ...top,
+      ]).kind.code,
+    ).toBe('parallelepiped');
   });
 });
 
@@ -106,7 +161,15 @@ describe('labels', () => {
   });
 
   it('uses the ordinal form for large bases and the adjective for small ones', () => {
-    const kind = (code: PolyhedronKindCode, n: number): PolyhedronKind => ({ code, vertices: 0, faces: 0, n, base: [], top: [], apex: null });
+    const kind = (code: PolyhedronKindCode, n: number): PolyhedronKind => ({
+      code,
+      vertices: 0,
+      faces: 0,
+      n,
+      base: [],
+      top: [],
+      apex: null,
+    });
     expect(polyhedronKindLabel(kind('pyramid', 4))).toBe('четырёхугольная пирамида');
     expect(polyhedronKindLabel(kind('pyramid', 5))).toBe('пятиугольная пирамида');
     expect(polyhedronKindLabel(kind('regular-prism', 4))).toBe('правильная четырёхугольная призма');
@@ -135,8 +198,16 @@ describe('the template figures', () => {
     const figure = computeFigure(built.scene, resolveScene(built.scene));
     const index = new Map(figure.points.map((p, i) => [p.id, i]));
     const faces = figure.faces.map((face) => face.ids.map((id) => index.get(id)!));
-    const kind = classifyPolyhedron(figure.points.map((p) => p.position), faces);
+    const kind = classifyPolyhedron(
+      figure.points.map((p) => p.position),
+      faces,
+    );
     expect(kind.code).toBe(code);
-    expectConsistent(figure.points.map((p) => p.position), kind, faces, _name);
+    expectConsistent(
+      figure.points.map((p) => p.position),
+      kind,
+      faces,
+      _name,
+    );
   });
 });

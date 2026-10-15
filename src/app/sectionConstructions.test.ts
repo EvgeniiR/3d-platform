@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { radIsZero } from '../math/rad';
 import { vCross, vDot, vEq, vSub, type V3 } from '../math/vec3';
-import { computeFigure, type FigureFace } from '../model/figure';
+import { type FigureFace } from '../model/figure';
 import { resolveSections, sectionBasePlane } from '../model/sections';
-import { addPoint, canonicalEdgeKey, describeRemoval, describeSection, resolveScene, sectionOnPlane, segmentId, withoutBody, withoutPoint } from '../model/scene';
-import type { Scene } from '../model/types';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint, canonicalEdgeKey, sectionOnPlane, segmentId, withoutBody, withoutPoint } from '../model/sceneObjects';
+import { describeRemoval, describeSection } from '../model/sceneWording';
 import { FIGURE_TARGET } from '../solve/types';
 import {
   ownedCorner,
@@ -28,17 +29,10 @@ import {
 import type { SceneObjectSelection } from './selection';
 import { createInitialState, reducer, type Action, type AppState } from './store';
 import { slotIds } from '../solve/types';
+import { facesOf } from '../test/scenes';
+import { run } from '../test/storeHarness';
 
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
-function facesOf(scene: Scene): FigureFace[] {
-  return computeFigure(scene, resolveScene(scene)).faces;
-}
-
-const idOf = (state: AppState, name: string): string =>
-  state.scene.points.find((point) => point.name === name)?.id ?? '';
+const idOf = (state: AppState, name: string): string => state.scene.points.find((point) => point.name === name)?.id ?? '';
 
 /** A cube cut by the plane through A, B and C₁ — the quadrilateral ABC₁D₁. */
 function cut(): { state: AppState; section: string } {
@@ -71,8 +65,7 @@ function hexagon(): { state: AppState; section: string; plane: [string, string, 
 
 function geometryOf(state: AppState, id: string) {
   const resolved = resolveScene(state.scene);
-  const found = resolveSections(state.scene, resolved, facesOf(state.scene))
-    .find((candidate) => candidate.id === id);
+  const found = resolveSections(state.scene, resolved, facesOf(state.scene)).find((candidate) => candidate.id === id);
   if (found?.geometry?.kind !== 'polygon') throw new Error('the section has no polygon');
   return found.geometry;
 }
@@ -89,13 +82,17 @@ describe('the corners a section is given', () => {
     for (const [index, support] of geometry.supports.entries()) {
       expect(support).not.toBeNull();
       if (!support) continue;
-      const pointId = support.kind === 'vertex'
-        ? support.pointId
-        : support.kind === 'surface'
-          ? undefined
-          : built.scene.points.find((point) => point.def.kind === 'cross-plane'
-            && ownedCorner(built.scene.sections[0], point.def)
-            && canonicalEdgeKey(point.def.a, point.def.b) === canonicalEdgeKey(support.a, support.b))?.id;
+      const pointId =
+        support.kind === 'vertex'
+          ? support.pointId
+          : support.kind === 'surface'
+            ? undefined
+            : built.scene.points.find(
+                (point) =>
+                  point.def.kind === 'cross-plane' &&
+                  ownedCorner(built.scene.sections[0], point.def) &&
+                  canonicalEdgeKey(point.def.a, point.def.b) === canonicalEdgeKey(support.a, support.b),
+              )?.id;
       expect(pointId).toBeTruthy();
       const at = resolved.byId.get(pointId as string)?.position;
       expect(at).toBeTruthy();
@@ -184,8 +181,9 @@ describe('the section stops drawing a side somebody else has drawn', () => {
     const built = run(state, { type: 'add-section-parts', id: section });
     const stored = built.scene.sections[0];
     const geometry = geometryOf(built, section);
-    const edges = new Set(facesOf(built.scene).flatMap((face) => face.ids.map((id, index) =>
-      canonicalEdgeKey(id, face.ids[(index + 1) % face.ids.length]))));
+    const edges = new Set(
+      facesOf(built.scene).flatMap((face) => face.ids.map((id, index) => canonicalEdgeKey(id, face.ids[(index + 1) % face.ids.length]))),
+    );
 
     // Two sides run along edges of the cube and two are now drawn segments, so the
     // section itself draws nothing at all.
@@ -201,8 +199,9 @@ describe('the section stops drawing a side somebody else has drawn', () => {
     const { state, section } = cut();
     const stored = state.scene.sections[0];
     const geometry = geometryOf(state, section);
-    const edges = new Set(facesOf(state.scene).flatMap((face) => face.ids.map((id, index) =>
-      canonicalEdgeKey(id, face.ids[(index + 1) % face.ids.length]))));
+    const edges = new Set(
+      facesOf(state.scene).flatMap((face) => face.ids.map((id, index) => canonicalEdgeKey(id, face.ids[(index + 1) % face.ids.length]))),
+    );
     // Two of them lie along edges of the cube; those belong to the hull either way (D-030).
     expect(sectionOwnSides(state.scene, stored, geometry, resolveScene(state.scene), edges, new Set())).toHaveLength(2);
   });
@@ -229,13 +228,13 @@ describe('the rebuild after the figure changes', () => {
     const faces = facesOf(after.scene);
     const stale = staleSectionParts(after.scene, resolved, faces, section);
     expect(stale.points.length + stale.segments.length).toBeGreaterThan(0);
-    expect(sectionPartsState(after.scene, resolved, faces, section)?.stale).toBe(
-      stale.points.length + stale.segments.length,
-    );
+    expect(sectionPartsState(after.scene, resolved, faces, section)?.stale).toBe(stale.points.length + stale.segments.length);
 
     const rebuilt = run(after, { type: 'rebuild-section-parts', id: section });
-    expect(staleSectionParts(rebuilt.scene, resolveScene(rebuilt.scene), facesOf(rebuilt.scene), section))
-      .toEqual({ points: [], segments: [] });
+    expect(staleSectionParts(rebuilt.scene, resolveScene(rebuilt.scene), facesOf(rebuilt.scene), section)).toEqual({
+      points: [],
+      segments: [],
+    });
     // And the rebuilt corners land on the new polygon exactly.
     const geometry = geometryOf(rebuilt, section);
     const live = resolveScene(rebuilt.scene);
@@ -316,12 +315,18 @@ describe('a plane taken from a selected pair', () => {
 
   it('says the section is already there, and the reducer refuses the second one', () => {
     const state = createInitialState();
-    const first = run(state, { type: 'add-section-from-pair', selections: [edge(state, 'A', 'B'), { kind: 'point', id: idOf(state, 'C1') }] });
+    const first = run(state, {
+      type: 'add-section-from-pair',
+      selections: [edge(state, 'A', 'B'), { kind: 'point', id: idOf(state, 'C1') }],
+    });
     expect(first.scene.sections).toHaveLength(1);
     const plan = pair(first, edge(first, 'A', 'B'), { kind: 'point', id: idOf(first, 'C1') });
     expect(plan.ok && plan.existing).toBe(true);
     // The same plane named the other way round is the same object (D-039).
-    const again = run(first, { type: 'add-section-from-pair', selections: [edge(first, 'B', 'A'), { kind: 'point', id: idOf(first, 'C1') }] });
+    const again = run(first, {
+      type: 'add-section-from-pair',
+      selections: [edge(first, 'B', 'A'), { kind: 'point', id: idOf(first, 'C1') }],
+    });
     expect(again.scene.sections).toHaveLength(1);
     expect(again.message?.text).toContain('уже построено');
   });
@@ -340,8 +345,11 @@ describe('the two bridges between a section and its task', () => {
   it('builds the object from the task, and refuses a second copy of it', () => {
     const start = createInitialState();
     const plane = [idOf(start, 'A'), idOf(start, 'B'), idOf(start, 'C1')];
-    const prepared = run(start, { type: 'set-task-kind', kind: 'section' },
-      ...plane.map((id): Action => ({ type: 'slot-add-point', key: 'plane', id })));
+    const prepared = run(
+      start,
+      { type: 'set-task-kind', kind: 'section' },
+      ...plane.map((id): Action => ({ type: 'slot-add-point', key: 'plane', id })),
+    );
     expect(prepared.slots.plane).toEqual(plane);
 
     const built = run(prepared, { type: 'add-section-from-task' });
@@ -353,8 +361,7 @@ describe('the two bridges between a section and its task', () => {
 
   it('refuses an incomplete plane instead of building half a section', () => {
     const start = createInitialState();
-    const partial = run(start, { type: 'set-task-kind', kind: 'section' },
-      { type: 'slot-add-point', key: 'plane', id: idOf(start, 'A') });
+    const partial = run(start, { type: 'set-task-kind', kind: 'section' }, { type: 'slot-add-point', key: 'plane', id: idOf(start, 'A') });
     const built = run(partial, { type: 'add-section-from-task' });
     expect(built.scene.sections).toHaveLength(0);
     expect(built.message?.text).toContain('три точки');
@@ -372,20 +379,27 @@ function prismWithCylinder(): { state: AppState; bodyId: string } {
   const bottom = faces.find((face) => face.ids.join('') === 'DCBA') as FigureFace;
   const top = faces.find((face) => face.ids.join('') === 'A1B1C1D1') as FigureFace;
   let scene = addPoint(start.scene, {
-    name: 'O', role: 'aux', def: { kind: 'face-center', refs: [...bottom.ids], definition: 'regular-polygon-symmetry' },
+    name: 'O',
+    role: 'aux',
+    def: { kind: 'face-center', refs: [...bottom.ids], definition: 'regular-polygon-symmetry' },
   }).scene;
   scene = addPoint(scene, {
-    name: 'O1', role: 'aux', def: { kind: 'face-center', refs: [...top.ids], definition: 'regular-polygon-symmetry' },
+    name: 'O1',
+    role: 'aux',
+    def: { kind: 'face-center', refs: [...top.ids], definition: 'regular-polygon-symmetry' },
   }).scene;
-  const state = run({ ...start, scene }, {
-    type: 'add-body',
-    body: {
-      kind: 'cylinder',
-      base: 'O',
-      top: 'O1',
-      radius: { kind: 'face-incircle', refs: [...bottom.ids] },
+  const state = run(
+    { ...start, scene },
+    {
+      type: 'add-body',
+      body: {
+        kind: 'cylinder',
+        base: 'O',
+        top: 'O1',
+        radius: { kind: 'face-incircle', refs: [...bottom.ids] },
+      },
     },
-  });
+  );
   return { state, bodyId: state.scene.bodies[0].id };
 }
 
@@ -411,9 +425,7 @@ describe('the task bridge obeys what the task cuts', () => {
     expect(circle.geometry?.kind).toBe('circle');
     expect(circle.target).toBe(bodyId);
 
-    const plan = planSectionFromTask(
-      state.scene, resolveScene(state.scene), facesOf(state.scene), state.taskKind, state.slots,
-    );
+    const plan = planSectionFromTask(state.scene, resolveScene(state.scene), facesOf(state.scene), state.taskKind, state.slots);
     expect(plan?.ok && plan.existing).toBe(true);
     expect(plan?.ok && plan.target).toBe(bodyId);
 
@@ -433,9 +445,11 @@ describe('the task bridge obeys what the task cuts', () => {
       def: { kind: 'midpoint', a: idOf(start, 'A'), b: idOf(start, 'B') },
     });
     const middle = withMid.scene.points[withMid.scene.points.length - 1].id;
-    const collinear = run(withMid, { type: 'set-task-kind', kind: 'section' },
-      ...[idOf(start, 'A'), idOf(start, 'B'), middle]
-        .map((id): Action => ({ type: 'slot-add-point', key: 'plane', id })));
+    const collinear = run(
+      withMid,
+      { type: 'set-task-kind', kind: 'section' },
+      ...[idOf(start, 'A'), idOf(start, 'B'), middle].map((id): Action => ({ type: 'slot-add-point', key: 'plane', id })),
+    );
     expect(collinear.slots.plane).toHaveLength(3);
 
     const pressed = run(collinear, { type: 'add-section-from-task' });
@@ -522,7 +536,11 @@ describe('a round cut is offered its centre, never vertices it has not got', () 
     let scene = sphere.scene;
     // Three points of the plane z = 1, none of which stands at the centre of the section's circle:
     // otherwise it would be the centre and would be reused instead of a new construction (D-039).
-    for (const [name, x, y] of [['P', '1', '0'], ['Q', '0', '1'], ['R', '-1', '0']] as const) {
+    for (const [name, x, y] of [
+      ['P', '1', '0'],
+      ['Q', '0', '1'],
+      ['R', '-1', '0'],
+    ] as const) {
       scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z: '1' } }).scene;
     }
     const built = run({ ...sphere, scene }, { type: 'add-section', plane: { refs: ['P', 'Q', 'R'] }, target: bodyId });
@@ -537,13 +555,15 @@ describe('a round cut is offered its centre, never vertices it has not got', () 
     // A point already standing at the centre is that centre, and is reused rather than
     // doubled: the plane z = 1 through the pole of this sphere has its own foot named.
     let already = sphere.scene;
-    for (const [name, x, y] of [['T', '0', '0'], ['U', '1', '0'], ['V', '0', '1']] as const) {
+    for (const [name, x, y] of [
+      ['T', '0', '0'],
+      ['U', '1', '0'],
+      ['V', '0', '1'],
+    ] as const) {
       already = addPoint(already, { name, role: 'aux', def: { kind: 'coords', x, y, z: '1' } }).scene;
     }
     const reused = run({ ...sphere, scene: already }, { type: 'add-section', plane: { refs: ['T', 'U', 'V'] }, target: bodyId });
-    const standing = planSectionCenter(
-      reused.scene, resolvedOf(reused), facesOf(reused.scene), reused.scene.sections[0].id,
-    );
+    const standing = planSectionCenter(reused.scene, resolvedOf(reused), facesOf(reused.scene), reused.scene.sections[0].id);
     expect(standing?.ok && standing.done).toBe(true);
     expect(standing?.ok && standing.pointId).toBe('T');
   });
@@ -599,11 +619,7 @@ describe('the look of a section reaches the sides it drew', () => {
   it('carries a later change of colour and thickness onto them', () => {
     const { state, section } = hexagon();
     const built = run(state, { type: 'add-section-parts', id: section });
-    const after = run(
-      built,
-      { type: 'set-section-color', id: section, color: 'red' },
-      { type: 'toggle-section-bold', id: section },
-    );
+    const after = run(built, { type: 'set-section-color', id: section, color: 'red' }, { type: 'toggle-section-bold', id: section });
     for (const id of sidesOf(after, section)) {
       const side = after.scene.segments.find((segment) => segment.id === id);
       expect(side?.color).toBe('red');
@@ -625,8 +641,7 @@ describe('the look of a section reaches the sides it drew', () => {
     const drawn = run(built, { type: 'add-segment', a: idOf(built, 'A'), b: idOf(built, 'C1') });
     const own = new Set(sidesOf(drawn, section));
     const stranger = drawn.scene.segments.find((segment) => !own.has(segment.id) && segment.kind === 'drawn');
-    expect(sectionOfSide(drawn.scene, resolveScene(drawn.scene), facesOf(drawn.scene), stranger?.id ?? ''))
-      .toBeNull();
+    expect(sectionOfSide(drawn.scene, resolveScene(drawn.scene), facesOf(drawn.scene), stranger?.id ?? '')).toBeNull();
   });
 });
 
@@ -652,9 +667,7 @@ describe('how much of a section is its own', () => {
     const built = run(state, { type: 'add-section-parts', id: section });
     const parts = sectionPartsState(built.scene, resolveScene(built.scene), facesOf(built.scene), section);
     expect(parts?.own).toBeGreaterThan(0);
-    expect(parts?.own).toBe(
-      sectionOwnConstructions(built.scene, resolveScene(built.scene), facesOf(built.scene), section).segments.length,
-    );
+    expect(parts?.own).toBe(sectionOwnConstructions(built.scene, resolveScene(built.scene), facesOf(built.scene), section).segments.length);
   });
 
   it('a removal that removes nothing says nothing and leaves no step to undo', () => {
@@ -687,11 +700,13 @@ describe('a section given by parallelism gives its letters like any other', () =
 
   it('is built by the press as one object, and refused a second time', () => {
     const { state, section } = parallelCut();
-    expect(state.scene.sections).toEqual([{
-      id: section,
-      plane: state.scene.sections[0].plane,
-      form: 'parallel-line',
-    }]);
+    expect(state.scene.sections).toEqual([
+      {
+        id: section,
+        plane: state.scene.sections[0].plane,
+        form: 'parallel-line',
+      },
+    ]);
     expect(state.created).toEqual({ kind: 'section', id: section });
     expect(reducer(state, { type: 'undo' }).scene.sections).toEqual([]);
     const [k, l, b, b1] = state.scene.sections[0].plane;
@@ -703,16 +718,16 @@ describe('a section given by parallelism gives its letters like any other', () =
   it('asks the planner the form asks: the label names the construction', () => {
     const { state } = parallelCut();
     const [k, l, b, b1] = state.scene.sections[0].plane;
-    const plan = planSectionByDefinition(
-      state.scene, resolveScene(state.scene), facesOf(state.scene),
-      { refs: [k, l, b, b1], form: 'parallel-line' },
-    );
+    const plan = planSectionByDefinition(state.scene, resolveScene(state.scene), facesOf(state.scene), {
+      refs: [k, l, b, b1],
+      form: 'parallel-line',
+    });
     expect(plan).toMatchObject({ ok: true, plane: [k, l, b, b1], form: 'parallel-line', existing: true });
     expect(plan.ok && plan.label).toBe('Построить сечение плоскостью (M, N ∥ BB₁)');
-    const broken = planSectionByDefinition(
-      state.scene, resolveScene(state.scene), facesOf(state.scene),
-      { refs: [k, k, b, b1], form: 'parallel-line' },
-    );
+    const broken = planSectionByDefinition(state.scene, resolveScene(state.scene), facesOf(state.scene), {
+      refs: [k, k, b, b1],
+      form: 'parallel-line',
+    });
     expect(broken).toEqual({ ok: false, reason: 'Две точки плоскости должны быть разными.' });
   });
 
@@ -758,16 +773,21 @@ describe('a section given by parallelism gives its letters like any other', () =
     expect(sectionPartsState(moved.scene, resolved, faces, section)?.moved).toBe(true);
 
     const rebuilt = run(moved, { type: 'rebuild-section-parts', id: section });
-    expect(staleSectionParts(rebuilt.scene, resolveScene(rebuilt.scene), facesOf(rebuilt.scene), section))
-      .toEqual({ points: [], segments: [] });
+    expect(staleSectionParts(rebuilt.scene, resolveScene(rebuilt.scene), facesOf(rebuilt.scene), section)).toEqual({
+      points: [],
+      segments: [],
+    });
     const geometry = geometryOf(rebuilt, section);
     const live = resolveScene(rebuilt.scene);
     for (const [index, place] of sectionCorners(rebuilt.scene, rebuilt.scene.sections[0], geometry, live).entries()) {
       expect(place.pointId).toBeTruthy();
       expect(vEq(live.byId.get(place.pointId ?? '')?.position as never, geometry.polygon[index])).toBe(true);
     }
-    expect(rebuilt.scene.points.filter((point) => point.def.kind === 'cross-plane')
-      .every((point) => point.def.kind === 'cross-plane' && point.def.form === 'parallel-line' && point.def.shift === '-1/4')).toBe(true);
+    expect(
+      rebuilt.scene.points
+        .filter((point) => point.def.kind === 'cross-plane')
+        .every((point) => point.def.kind === 'cross-plane' && point.def.form === 'parallel-line' && point.def.shift === '-1/4'),
+    ).toBe(true);
   });
 
   it('goes with a point of its construction, and the confirmation names it', () => {
@@ -783,10 +803,18 @@ describe('a section given by parallelism gives its letters like any other', () =
     const sphere = run(createInitialState(), { type: 'set-template', id: 'sphere' });
     const bodyId = sphere.scene.bodies[0].id;
     let scene = sphere.scene;
-    for (const [name, x, y, z] of [['M', '1', '0', '1'], ['P', '1', '0', '0'], ['Q', '0', '1', '0'], ['R', '-1', '0', '0']] as const) {
+    for (const [name, x, y, z] of [
+      ['M', '1', '0', '1'],
+      ['P', '1', '0', '0'],
+      ['Q', '0', '1', '0'],
+      ['R', '-1', '0', '0'],
+    ] as const) {
       scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
     }
-    const built = run({ ...sphere, scene }, { type: 'add-section', plane: { refs: ['M', 'P', 'Q', 'R'], form: 'parallel-plane' }, target: bodyId });
+    const built = run(
+      { ...sphere, scene },
+      { type: 'add-section', plane: { refs: ['M', 'P', 'Q', 'R'], form: 'parallel-plane' }, target: bodyId },
+    );
     expect(built.scene.sections).toHaveLength(1);
     const id = built.scene.sections[0].id;
     const plan = planSectionCenter(built.scene, resolveScene(built.scene), facesOf(built.scene), id);
@@ -899,9 +927,14 @@ describe('the sections built by parallelism', () => {
     const faces = facesOf(state.scene);
     const face = faces.find((candidate) => candidate.ids.length === 3);
     if (!face) throw new Error('the pyramid has no triangular face');
-    const outside = state.scene.points.find((p) => !face.ids.includes(p.id) && p.role !== undefined) ?? state.scene.points.find((p) => !face.ids.includes(p.id));
+    const outside =
+      state.scene.points.find((p) => !face.ids.includes(p.id) && p.role !== undefined) ??
+      state.scene.points.find((p) => !face.ids.includes(p.id));
     if (!outside) throw new Error('no outside point');
-    const selections: SceneObjectSelection[] = [{ kind: 'point', id: outside.id }, { kind: 'face', ids: [...face.ids] }];
+    const selections: SceneObjectSelection[] = [
+      { kind: 'point', id: outside.id },
+      { kind: 'face', ids: [...face.ids] },
+    ];
     const { ref } = planSectionThrough(state.scene, resolveScene(state.scene), faces, selections);
     expect(ref?.form).toBe('parallel-plane');
     expect(ref?.refs[0]).toBe(outside.id);
@@ -921,7 +954,11 @@ describe('the sections built by parallelism', () => {
     expect(pair.label).toBe(`Построить сечения через A${n} ∥ D${m} и через D${m} ∥ A${n}`);
     expect(pair.sections.map((section) => section.ref.form)).toEqual(['parallel-line', 'parallel-line']);
     expect(pair.sections.map((section) => section.plan.existing)).toEqual([false, false]);
-    const built = run(state, { type: 'add-parallel-section-pair', a: [named(state, 'A'), named(state, n)], b: [named(state, 'D'), named(state, m)] });
+    const built = run(state, {
+      type: 'add-parallel-section-pair',
+      a: [named(state, 'A'), named(state, n)],
+      b: [named(state, 'D'), named(state, m)],
+    });
     expect(built.scene.sections).toHaveLength(2);
     // The planes are parallel, distinct, and each holds its own line.
     const [one, two] = built.scene.sections.map((section) => planeOf(built, section.id));
@@ -972,7 +1009,9 @@ describe('the sections built by parallelism', () => {
     const first = build(state, [point(state, 'A'), point(state, 'C'), line(state, 'B', 'B1')]);
     // The same plane by the other order of the points is one object (D-039).
     const { plan } = planSectionThrough(first.built.scene, resolveScene(first.built.scene), facesOf(first.built.scene), [
-      point(first.built, 'C'), point(first.built, 'A'), line(first.built, 'B1', 'B'),
+      point(first.built, 'C'),
+      point(first.built, 'A'),
+      line(first.built, 'B1', 'B'),
     ]);
     expect(plan.ok && plan.existing).toBe(true);
   });

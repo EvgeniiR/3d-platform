@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { plural } from '../i18n/plural';
 /**
  * “Type of polyhedron”: the school name of a convex polyhedron, argued from the exact
  * coordinates of its vertices.
@@ -31,19 +32,6 @@ export interface PolyhedronKindSolution {
 /** Faces named on one line of the first step. */
 const FACES_PER_LINE = 3;
 
-/** Index lists of the faces, from faces given as corner positions: the vertices in first-seen order. */
-export function faceIndices(faces: readonly (readonly V3[])[]): { vertices: V3[]; faces: number[][] } {
-  const vertices: V3[] = [];
-  const indexOf = (corner: V3): number => {
-    const found = vertices.findIndex((seen) => vEq(seen, corner));
-    if (found >= 0) return found;
-    vertices.push(corner);
-    return vertices.length - 1;
-  };
-  const indexed = faces.map((face) => face.map(indexOf));
-  return { vertices, faces: indexed };
-}
-
 export function polyhedronKindSteps(
   vertices: readonly V3[],
   faces: readonly number[][],
@@ -65,7 +53,10 @@ export function polyhedronKindSteps(
     face.forEach((a, at) => {
       const b = face[(at + 1) % face.length];
       const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-      if (!seen.has(key)) { seen.add(key); edges.push([a, b]); }
+      if (!seen.has(key)) {
+        seen.add(key);
+        edges.push([a, b]);
+      }
     });
   }
   const polygon = (face: readonly number[]): V3[] => face.map((i) => vertices[i]);
@@ -80,11 +71,25 @@ export function polyhedronKindSteps(
   const faceNames = faces.map(faceName);
   const listed: string[] = [];
   for (let at = 0; at < faceNames.length; at += FACES_PER_LINE) listed.push(faceNames.slice(at, at + FACES_PER_LINE).join(',\\ '));
+  // A count takes the form of its number: 2 вершины, 5 вершин.
+  const counted = {
+    vertices: plural(
+      vertices.length,
+      tr('{{0}} вершина', [vertices.length]),
+      tr('{{0}} вершины', [vertices.length]),
+      tr('{{0}} вершин', [vertices.length]),
+    ),
+    edges: plural(edges.length, tr('{{0}} ребро', [edges.length]), tr('{{0}} ребра', [edges.length]), tr('{{0}} рёбер', [edges.length])),
+    faces: plural(faces.length, tr('{{0}} грань', [faces.length]), tr('{{0}} грани', [faces.length]), tr('{{0}} граней', [faces.length])),
+  };
   const hull: SolutionStep = {
     id: 'hull-faces',
-    title: tr("Грани многогранника"),
+    title: tr('Грани многогранника'),
     lines: listed,
-    note: tr("Грани построены как выпуклая оболочка вершин: у многогранника {{0}} вершин, {{1}} рёбер и {{2}} граней.", [vertices.length, edges.length, faces.length]),
+    note: tr(
+      'Грани найдены по вершинам: плоскость каждой грани выпуклого многогранника оставляет все его вершины по одну сторону. У многогранника {{0}}, {{1}} и {{2}}.',
+      [counted.vertices, counted.edges, counted.faces],
+    ),
     cues: faceCues('aux'),
   };
 
@@ -93,9 +98,20 @@ export function polyhedronKindSteps(
   const squares = (pairs: readonly (readonly [number, number])[]): { lines: string[]; equal: boolean } => {
     const first = lenSq(pairs[0][0], pairs[0][1]);
     const other = pairs.find(([a, b]) => !radEq(lenSq(a, b), first));
-    if (!other) return { lines: [`${relationChain(pairs.map(([a, b]) => edgeSq(a, b)), '=')}=${radToTex(first)}`], equal: true };
+    if (!other)
+      return {
+        lines: [
+          `${relationChain(
+            pairs.map(([a, b]) => edgeSq(a, b)),
+            '=',
+          )}=${radToTex(first)}`,
+        ],
+        equal: true,
+      };
     return {
-      lines: [`${edgeSq(pairs[0][0], pairs[0][1])}=${radToTex(first)}\\ne ${radToTex(lenSq(other[0], other[1]))}=${edgeSq(other[0], other[1])}`],
+      lines: [
+        `${edgeSq(pairs[0][0], pairs[0][1])}=${radToTex(first)}\\ne ${radToTex(lenSq(other[0], other[1]))}=${edgeSq(other[0], other[1])}`,
+      ],
       equal: false,
     };
   };
@@ -125,8 +141,11 @@ export function polyhedronKindSteps(
   switch (kind.code) {
     case 'regular-tetrahedron':
       lines = squares(edges).lines;
-      answerTex = relationChain(edges.map(([a, b]) => edgeName(a, b)), '=');
-      note = tr("Все шесть рёбер равны: тетраэдр правильный.");
+      answerTex = relationChain(
+        edges.map(([a, b]) => edgeName(a, b)),
+        '=',
+      );
+      note = tr('Все шесть рёбер равны: тетраэдр правильный.');
       break;
     case 'regular-triangular-pyramid': {
       const apex = kind.apex as number;
@@ -135,15 +154,31 @@ export function polyhedronKindSteps(
         ...squares(kind.base.map((c): [number, number] => [apex, c])).lines,
         `${edgeSq(kind.base[0], kind.base[1])}=${radToTex(lenSq(kind.base[0], kind.base[1]))}\\ne ${radToTex(lenSq(apex, kind.base[0]))}=${edgeSq(apex, kind.base[0])}`,
       ];
-      answerTex = `${relationChain(ring(kind.base).map(([a, b]) => edgeName(a, b)), '=')},\\ ${relationChain(kind.base.map((c) => edgeName(apex, c)), '=')}`;
-      note = tr("Основание {{0}} — равносторонний треугольник, боковые рёбра равны, но не равны сторонам основания: пирамида правильная, а не правильный тетраэдр.", [faceName(kind.base)]);
+      answerTex = `${relationChain(
+        ring(kind.base).map(([a, b]) => edgeName(a, b)),
+        '=',
+      )},\\ ${relationChain(
+        kind.base.map((c) => edgeName(apex, c)),
+        '=',
+      )}`;
+      note = tr(
+        'Основание {{0}} — равносторонний треугольник, боковые рёбра равны, но не равны сторонам основания: пирамида правильная, а не правильный тетраэдр.',
+        [faceName(kind.base)],
+      );
       break;
     }
     case 'tetrahedron':
       for (let at = 0; at < edges.length; at += 3) {
-        lines.push(edges.slice(at, at + 3).map(([a, b]) => `${edgeSq(a, b)}=${radToTex(lenSq(a, b))}`).join(',\\ '));
+        lines.push(
+          edges
+            .slice(at, at + 3)
+            .map(([a, b]) => `${edgeSq(a, b)}=${radToTex(lenSq(a, b))}`)
+            .join(',\\ '),
+        );
       }
-      note = tr("Рёбра не равны, и нет грани — равностороннего треугольника — с вершиной, равноудалённой от её углов: это произвольный тетраэдр.");
+      note = tr(
+        'Рёбра не равны, и нет грани — равностороннего треугольника — с вершиной, равноудалённой от её углов: это произвольный тетраэдр.',
+      );
       break;
     case 'regular-pyramid':
     case 'pyramid': {
@@ -153,8 +188,14 @@ export function polyhedronKindSteps(
       const lateral = squares(kind.base.map((c): [number, number] => [apex, c]));
       if (kind.code === 'regular-pyramid') {
         lines = [...regularityLines(kind.base), ...lateral.lines];
-        answerTex = `${relationChain(kind.base.map((c) => edgeName(apex, c)), '=')},\\ ${relationChain(ring(kind.base).map(([a, b]) => edgeName(a, b)), '=')}`;
-        note = tr("Основание {{0}} — правильный многоугольник, а боковые рёбра равны: пирамида правильная.", [faceName(kind.base)]);
+        answerTex = `${relationChain(
+          kind.base.map((c) => edgeName(apex, c)),
+          '=',
+        )},\\ ${relationChain(
+          ring(kind.base).map(([a, b]) => edgeName(a, b)),
+          '=',
+        )}`;
+        note = tr('Основание {{0}} — правильный многоугольник, а боковые рёбра равны: пирамида правильная.', [faceName(kind.base)]);
       } else if (!regularBase) {
         const sides = squares(ring(kind.base));
         lines = [...sides.lines];
@@ -167,10 +208,10 @@ export function polyhedronKindSteps(
             lines.push(...squares(kind.base.map((a, at): [number, number] => [a, kind.base[(at + 2) % kind.n]])).lines);
           }
         }
-        note = tr("Основание {{0}} не является правильным многоугольником: пирамида не правильная.", [faceName(kind.base)]);
+        note = tr('Основание {{0}} не является правильным многоугольником: пирамида не правильная.', [faceName(kind.base)]);
       } else {
         lines = [...regularityLines(kind.base), ...lateral.lines];
-        note = tr("Основание правильное, но боковые рёбра не равны: вершина не лежит над центром основания, пирамида не правильная.");
+        note = tr('Основание правильное, но боковые рёбра не равны: вершина не лежит над центром основания, пирамида не правильная.');
       }
       cues = [
         { kind: 'polygon', points: polygon(kind.base), color: 'a', filled: true },
@@ -183,20 +224,36 @@ export function polyhedronKindSteps(
     case 'octahedron': {
       if (kind.code === 'regular-octahedron') {
         lines = squares(edges).lines;
-        answerTex = relationChain(edges.map(([a, b]) => edgeName(a, b)), '=');
+        answerTex = relationChain(
+          edges.map(([a, b]) => edgeName(a, b)),
+          '=',
+        );
       } else {
         for (let at = 0; at < edges.length; at += 3) {
-          lines.push(edges.slice(at, at + 3).map(([a, b]) => `${edgeSq(a, b)}=${radToTex(lenSq(a, b))}`).join(',\\ '));
+          lines.push(
+            edges
+              .slice(at, at + 3)
+              .map(([a, b]) => `${edgeSq(a, b)}=${radToTex(lenSq(a, b))}`)
+              .join(',\\ '),
+          );
         }
       }
-      note = kind.code === 'regular-octahedron'
-        ? tr("Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, и все двенадцать рёбер равны: октаэдр правильный.")
-        : tr("Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, но рёбра не все равны: это октаэдр.");
+      note =
+        kind.code === 'regular-octahedron'
+          ? tr(
+              'Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, и все двенадцать рёбер равны: октаэдр правильный.',
+            )
+          : tr(
+              'Шесть вершин, восемь треугольных граней, в каждой вершине сходятся четыре ребра, но рёбра не все равны: это октаэдр, но не правильный.',
+            );
       break;
     }
     case 'polyhedron':
       lines = [`V=${vertices.length},\\quad E=${edges.length},\\quad F=${faces.length}`];
-      note = tr("Многогранник не является ни пирамидой, ни призмой, ни октаэдром: у него {{0}} вершин и {{1}} граней.", [vertices.length, faces.length]);
+      note = tr('Многогранник не является ни пирамидой, ни призмой, ни октаэдром: у него {{0}} и {{1}}.', [
+        counted.vertices,
+        counted.faces,
+      ]);
       break;
     default:
       break;
@@ -205,9 +262,11 @@ export function polyhedronKindSteps(
   if (prism) {
     const { base, top } = kind;
     const shift = vec(base[0], top[0]);
-    const lateralChain = relationChain(base.map((b, at) => arrow(b, top[at])), '=');
-    const right = base.length >= 3
-      && radIsZero(vDot(shift, vec(base[0], base[1]))) && radIsZero(vDot(shift, vec(base[1], base[2])));
+    const lateralChain = relationChain(
+      base.map((b, at) => arrow(b, top[at])),
+      '=',
+    );
+    const right = base.length >= 3 && radIsZero(vDot(shift, vec(base[0], base[1]))) && radIsZero(vDot(shift, vec(base[1], base[2])));
     lines = [`${lateralChain}=${vecToTex(shift)}`];
     lines.push(
       ...dotLines(arrow(base[0], top[0]), shift, arrow(base[0], base[1]), vec(base[0], base[1])),
@@ -221,27 +280,31 @@ export function polyhedronKindSteps(
         `${relationChain([edgeSq(a, b), edgeSq(a, d), edgeSq(base[0], top[0])], '=')}=${radToTex(lenSq(a, b))}`,
       );
       answerTex = `${arrow(base[0], top[0])}\\perp(${abbreviatedName(base.map(tex))}),\\ ${relationChain([edgeName(a, b), edgeName(a, d), edgeName(base[0], top[0])], '=')}`;
-      note = tr("Все рёбра при вершине попарно перпендикулярны и равны: параллелепипед — куб.");
+      note = tr('Все рёбра при вершине попарно перпендикулярны и равны: параллелепипед — куб.');
     } else if (kind.code === 'regular-prism') {
       lines.push(...regularityLines(base));
-      note = tr("Боковое ребро перпендикулярно основанию, а основание {{0}} — правильный многоугольник: призма правильная.", [faceName(base)]);
+      note = tr('Боковое ребро перпендикулярно основанию, а основание {{0}} — правильный многоугольник: призма правильная.', [
+        faceName(base),
+      ]);
     } else if (kind.code === 'rectangular-parallelepiped' || kind.code === 'right-parallelepiped' || kind.code === 'parallelepiped') {
       const [a, b, c, d] = base;
       lines.push(`${arrow(a, b)}=${arrow(d, c)}=${vecToTex(vec(a, b))}`);
       if (kind.code === 'rectangular-parallelepiped') {
         lines.push(...dotLines(arrow(a, b), vec(a, b), arrow(a, d), vec(a, d)));
         answerTex += `,\\ ${arrow(a, b)}\\cdot${arrow(a, d)}=0`;
-        note = tr("Основание — параллелограмм, боковое ребро перпендикулярно ему и одна пара сторон основания перпендикулярна: все грани — прямоугольники.");
+        note = tr(
+          'Основание — параллелограмм, боковое ребро перпендикулярно ему и одна пара сторон основания перпендикулярна: все грани — прямоугольники.',
+        );
       } else if (kind.code === 'right-parallelepiped') {
         lines.push(`${arrow(a, b)}\\cdot${arrow(a, d)}=${radToTex(vDot(vec(a, b), vec(a, d)))}\\ne 0`);
-        note = tr("Основание — параллелограмм, а не прямоугольник, боковые рёбра перпендикулярны основанию: параллелепипед прямой.");
+        note = tr('Основание — параллелограмм, а не прямоугольник, боковые рёбра перпендикулярны основанию: параллелепипед прямой.');
       } else {
-        note = tr("Основание — параллелограмм, а боковые рёбра не перпендикулярны основанию: параллелепипед наклонный.");
+        note = tr('Основание — параллелограмм, а боковые рёбра не перпендикулярны основанию: параллелепипед наклонный.');
       }
     } else if (kind.code === 'right-prism') {
-      note = tr("Боковые рёбра равны, параллельны и перпендикулярны основанию {{0}}: призма прямая.", [faceName(base)]);
+      note = tr('Боковые рёбра равны, параллельны и перпендикулярны основанию {{0}}: призма прямая.', [faceName(base)]);
     } else {
-      note = tr("Боковые рёбра равны и параллельны, но не перпендикулярны основанию {{0}}: призма наклонная.", [faceName(base)]);
+      note = tr('Боковые рёбра равны и параллельны, но не перпендикулярны основанию {{0}}: призма наклонная.', [faceName(base)]);
     }
     cues = [
       { kind: 'polygon', points: polygon(base), color: 'a', filled: true },
@@ -252,14 +315,14 @@ export function polyhedronKindSteps(
 
   const decided: SolutionStep = {
     id: 'kind-facts',
-    title: tr("Признаки вида"),
+    title: tr('Признаки вида'),
     lines,
-    note: tr("{{0}} Многогранник {{1}} — {{2}}.", [note, region, label]),
+    note: tr('{{0}} Многогранник {{1}} — {{2}}.', [note, region, label]),
     cues,
   };
   return {
     steps: [hull, decided],
-    answerText: tr("Многогранник {{0}} — {{1}}", [name || region, label]),
+    answerText: tr('Многогранник {{0}} — {{1}}', [name || region, label]),
     answerTex,
     cues: faceCues('result'),
     kind,
@@ -273,7 +336,10 @@ export function polyhedronKindSteps(
  * figure at once: called face by face it would hand out `P₁` twice over and the steps
  * would name two different corners the same way.
  */
-export function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefined): {
+export function polyhedronVertices(
+  faces: readonly V3[][],
+  known: Pt[] | undefined,
+): {
   positions: V3[];
   points: Pt[];
   labelAt: (position: V3) => PolygonLabel;
@@ -293,9 +359,10 @@ export function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefin
     positions.sort((one, other) => rank(one) - rank(other));
   }
   const labels = sectionLabels(positions, known);
-  const points = positions.map((position, index) =>
-    known?.find((point) => vEq(point.position, position))
-      ?? { id: `figure-vertex-${index}`, name: labels[index].display, position });
+  const points = positions.map(
+    (position, index) =>
+      known?.find((point) => vEq(point.position, position)) ?? { id: `figure-vertex-${index}`, name: labels[index].display, position },
+  );
   return {
     positions,
     points,
@@ -311,7 +378,11 @@ export function polyhedronVertices(faces: readonly V3[][], known: Pt[] | undefin
  * polyhedron by one vertex order and state one answer: they differ only in how the
  * deciding facts are established.
  */
-export function namedPolyhedronKind(faces: readonly V3[][], known: Pt[] | undefined, name: string | null): {
+export function namedPolyhedronKind(
+  faces: readonly V3[][],
+  known: Pt[] | undefined,
+  name: string | null,
+): {
   kind: PolyhedronKindSolution;
   points: Pt[];
   name: string;
@@ -322,9 +393,11 @@ export function namedPolyhedronKind(faces: readonly V3[][], known: Pt[] | undefi
   // The figure is named by its vertices in scene order, and only when every corner is a named point.
   let called = name;
   if (called === null) {
-    const named = (known ?? []).filter((point, index, all) =>
-      order.positions.some((position) => vEq(position, point.position))
-      && all.findIndex((other) => vEq(other.position, point.position)) === index);
+    const named = (known ?? []).filter(
+      (point, index, all) =>
+        order.positions.some((position) => vEq(position, point.position)) &&
+        all.findIndex((other) => vEq(other.position, point.position)) === index,
+    );
     called = named.length === order.positions.length ? named.map((point) => displayName(point.name)).join('') : '';
   }
   return { kind: polyhedronKindSteps(order.positions, indexed, labels, called), points: order.points, name: called };

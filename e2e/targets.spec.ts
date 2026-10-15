@@ -77,9 +77,7 @@ function overlapRatio(a: Target, b: Target): number {
 }
 
 async function minimumTarget(page: Page): Promise<number> {
-  return page.evaluate(() =>
-    Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--target')),
-  );
+  return page.evaluate(() => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--target')));
 }
 
 test.beforeEach(async ({ page }) => {

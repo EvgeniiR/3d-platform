@@ -17,7 +17,8 @@ import { vApprox } from '../math/vec3';
 import { resolveBodies, solidOfBody } from '../model/bodies';
 import { resolveCircles } from '../model/circles';
 import { computeFigure, faceBoundaryEdges } from '../model/figure';
-import { canonicalEdgeKey, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { canonicalEdgeKey } from '../model/sceneObjects';
 import type { Scene } from '../model/types';
 
 export function libraryProjectionInput(scene: Scene): ProjectionInput {
@@ -32,26 +33,43 @@ export function libraryProjectionInput(scene: Scene): ProjectionInput {
     ...scene.segments
       .filter((segment) => at.has(segment.a) && at.has(segment.b) && !topologyKeys.has(canonicalEdgeKey(segment.a, segment.b)))
       .map((segment) => ({
-        id: segment.id, aId: segment.a, bId: segment.b, kind: segment.kind,
-        a: at.get(segment.a)!, b: at.get(segment.b)!, extend: segment.extend,
+        id: segment.id,
+        aId: segment.a,
+        bId: segment.b,
+        kind: segment.kind,
+        a: at.get(segment.a)!,
+        b: at.get(segment.b)!,
+        extend: segment.extend,
       })),
     ...topologyEdges.map(([a, b]) => ({
-      id: `topology-${a}|${b}`, aId: a, bId: b, kind: 'edge' as const, a: at.get(a)!, b: at.get(b)!,
+      id: `topology-${a}|${b}`,
+      aId: a,
+      bId: b,
+      kind: 'edge' as const,
+      a: at.get(a)!,
+      b: at.get(b)!,
     })),
   ];
 
   const circles = resolveCircles(scene, resolved).flatMap((circle) => {
     if (!circle.geometry) return [];
     const radius = Math.sqrt(Math.max(0, radToNumber(circle.geometry.radiusSq)));
-    return radius <= 0 ? [] : [{
-      id: circle.id, faceIds: circle.refs,
-      center: vApprox(circle.geometry.center), normal: vApprox(circle.geometry.normal), radius,
-    }];
+    return radius <= 0
+      ? []
+      : [
+          {
+            id: circle.id,
+            faceIds: circle.refs,
+            center: vApprox(circle.geometry.center),
+            normal: vApprox(circle.geometry.normal),
+            radius,
+          },
+        ];
   });
 
-  const bodies = resolveBodies(scene, resolved).flatMap((body) => body.geometry
-    ? [{ id: body.id, solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)) }]
-    : []);
+  const bodies = resolveBodies(scene, resolved).flatMap((body) =>
+    body.geometry ? [{ id: body.id, solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)) }] : [],
+  );
 
   return {
     // The one place a name reaches this drawing: every label it carries — vertices, an

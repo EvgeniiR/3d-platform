@@ -1,0 +1,124 @@
+question: Сечение плоскостью (K ∥ A₁BC₁)
+answer: S = 26\sqrt{3} \approx 45,0333
+warnings: none
+
+1. След на грани AA₁B₁B параллелен A₁B  [traces-face-AA1B1B]
+   \alpha=(K \parallel A_{1}BC_{1})
+   K\in AA_{1}\subset(AA_{1}B_{1}B)
+   \alpha\parallel(A_{1}BC_{1})
+   (AA_{1}B_{1}B)\cap(A_{1}BC_{1})=A_{1}B
+   \alpha\cap(AA_{1}B_{1}B)=KP_{2}\parallel A_{1}B
+   P_{2}\in AB
+   note: Плоскости α и (A₁BC₁) параллельны по условию, а плоскость грани AA₁B₁B пересекает (A₁BC₁) по прямой A₁B, значит, α — по прямой, параллельной A₁B, — проводим её через K. Сторона сечения — KP₂; P₂ на ребре AB.
+2. След на грани AA₁D₁D параллелен BC₁  [traces-face-AA1D1D]
+   K\in AA_{1}\subset(AA_{1}D_{1}D)
+   \alpha\parallel(A_{1}BC_{1})
+   BC_{1}\subset(BB_{1}C_{1}C)\parallel(AA_{1}D_{1}D)\ \Rightarrow\ BC_{1}\parallel(AA_{1}D_{1}D)
+   \alpha\cap(AA_{1}D_{1}D)=KP_{3}\parallel BC_{1}
+   P_{3}\in A_{1}D_{1}
+   note: Прямая BC₁ лежит в плоскости (A₁BC₁), параллельной α, и в грани BB₁C₁C, параллельной грани AA₁D₁D (противоположные грани куба), поэтому она параллельна обеим плоскостям. Прямая, параллельная двум пересекающимся плоскостям, параллельна линии их пересечения: след α на плоскости грани AA₁D₁D параллелен BC₁ — проводим его через K.
+3. След на грани A₁B₁C₁D₁ параллелен A₁C₁  [traces-face-A1B1C1D1]
+   P_{3}\in A_{1}D_{1}\subset(A_{1}B_{1}C_{1}D_{1})
+   \alpha\parallel(A_{1}BC_{1})
+   (A_{1}B_{1}C_{1}D_{1})\cap(A_{1}BC_{1})=A_{1}C_{1}
+   \alpha\cap(A_{1}B_{1}C_{1}D_{1})=P_{3}P_{4}\parallel A_{1}C_{1}
+   P_{4}\in C_{1}D_{1}
+   note: Плоскости α и (A₁BC₁) параллельны по условию, а плоскость грани A₁B₁C₁D₁ пересекает (A₁BC₁) по прямой A₁C₁, значит, α — по прямой, параллельной A₁C₁, — проводим её через P₃. Сторона сечения — P₃P₄; P₄ на ребре C₁D₁.
+4. След на грани CC₁D₁D параллелен A₁B  [traces-face-CC1D1D]
+   P_{4}\in C_{1}D_{1}\subset(CC_{1}D_{1}D)
+   \alpha\parallel(A_{1}BC_{1})
+   A_{1}B\subset(AA_{1}B_{1}B)\parallel(CC_{1}D_{1}D)\ \Rightarrow\ A_{1}B\parallel(CC_{1}D_{1}D)
+   \alpha\cap(CC_{1}D_{1}D)=P_{4}P_{5}\parallel A_{1}B
+   P_{5}\in CC_{1}
+   note: Прямая A₁B лежит в плоскости (A₁BC₁), параллельной α, и в грани AA₁B₁B, параллельной грани CC₁D₁D (противоположные грани куба), поэтому она параллельна обеим плоскостям. Прямая, параллельная двум пересекающимся плоскостям, параллельна линии их пересечения: след α на плоскости грани CC₁D₁D параллелен A₁B — проводим его через P₄.
+5. След на грани BB₁C₁C параллелен BC₁  [traces-face-BB1C1C]
+   P_{5}\in CC_{1}\subset(BB_{1}C_{1}C)
+   \alpha\parallel(A_{1}BC_{1})
+   (BB_{1}C_{1}C)\cap(A_{1}BC_{1})=BC_{1}
+   \alpha\cap(BB_{1}C_{1}C)=P_{5}P_{1}\parallel BC_{1}
+   P_{1}\in BC
+   note: Плоскости α и (A₁BC₁) параллельны по условию, а плоскость грани BB₁C₁C пересекает (A₁BC₁) по прямой BC₁, значит, α — по прямой, параллельной BC₁, — проводим её через P₅. Сторона сечения — P₅P₁; P₁ на ребре BC.
+6. След на грани ABCD  [traces-face-ABCD]
+   P_{1}\in BC\subset(ABCD)
+   P_{2}\in AB\subset(ABCD)
+   \alpha\cap(ABCD)=P_{1}P_{2}
+   note: P₁ лежит на ребре BC, P₂ лежит на ребре AB: обе точки лежат в секущей плоскости и в плоскости грани ABCD, поэтому прямая P₁P₂ — след α на этой грани. Внутри грани след — сторона сечения P₁P₂.
+7. Замыкаем многоугольник сечения  [traces-close]
+   \alpha\cap ABCDA_{1}B_{1}C_{1}D_{1}=P_{1}P_{2}KP_{3}P_{4}P_{5}
+   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — шестиугольник P₁P₂KP₃P₄P₅.
+8. Подобие треугольников AKP₂ и AA₁B  [trace-similarity-P2]
+   KP_{2}\parallel A_{1}B
+   \triangle AKP_{2}\sim\triangle AA_{1}B
+   \dfrac{AP_{2}}{AB}=\dfrac{AK}{AA_{1}}=\dfrac{1}{3}
+   \dfrac{AP_{2}}{P_{2}B}=\dfrac{1}{2}
+   note: KP₂ ∥ A₁B — так проведён след, поэтому прямая KP₂ отсекает от сторон угла A пропорциональные отрезки: AP₂ : AB = AK : AA₁.
+9. Подобие треугольников A₁KP₃ и CC₁B  [trace-similarity-P3]
+   A_{1}K\parallel CC_{1},\ A_{1}P_{3}\parallel CB
+   KP_{3}\parallel BC_{1}
+   \triangle A_{1}KP_{3}\sim\triangle CC_{1}B
+   \dfrac{A_{1}P_{3}}{CB}=\dfrac{A_{1}K}{CC_{1}}=\dfrac{2}{3},\ BC=A_{1}D_{1},\ CC_{1}=AA_{1}
+   \dfrac{A_{1}P_{3}}{P_{3}D_{1}}=2
+   note: A₁K ∥ CC₁ и A₁P₃ ∥ CB — параллельные рёбра куба; KP₃ ∥ BC₁ — так проведён след. Углы с противоположно направленными сторонами равны, поэтому треугольники A₁KP₃ и CC₁B подобны по двум углам: A₁P₃ : CB = A₁K : CC₁.
+10. Подобие треугольников D₁P₃P₄ и D₁A₁C₁  [trace-similarity-P4]
+   P_{3}P_{4}\parallel A_{1}C_{1}
+   \triangle D_{1}P_{3}P_{4}\sim\triangle D_{1}A_{1}C_{1}
+   \dfrac{D_{1}P_{4}}{D_{1}C_{1}}=\dfrac{D_{1}P_{3}}{D_{1}A_{1}}=\dfrac{1}{3}
+   \dfrac{C_{1}P_{4}}{P_{4}D_{1}}=2
+   note: P₃P₄ ∥ A₁C₁ — так проведён след, поэтому прямая P₃P₄ отсекает от сторон угла D₁ пропорциональные отрезки: D₁P₄ : D₁C₁ = D₁P₃ : D₁A₁.
+11. Подобие треугольников C₁P₄P₅ и ABA₁  [trace-similarity-P5]
+   C_{1}P_{4}\parallel AB,\ C_{1}P_{5}\parallel AA_{1}
+   P_{4}P_{5}\parallel A_{1}B
+   \triangle C_{1}P_{4}P_{5}\sim\triangle ABA_{1}
+   \dfrac{C_{1}P_{5}}{AA_{1}}=\dfrac{C_{1}P_{4}}{AB}=\dfrac{2}{3},\ AA_{1}=CC_{1},\ AB=C_{1}D_{1}
+   \dfrac{CP_{5}}{P_{5}C_{1}}=\dfrac{1}{2}
+   note: C₁P₄ ∥ AB и C₁P₅ ∥ AA₁ — параллельные рёбра куба; P₄P₅ ∥ A₁B — так проведён след. Углы с противоположно направленными сторонами равны, поэтому треугольники C₁P₄P₅ и ABA₁ подобны по двум углам: C₁P₅ : AA₁ = C₁P₄ : AB.
+12. Подобие треугольников CP₅P₁ и CC₁B  [trace-similarity-P1]
+   P_{5}P_{1}\parallel BC_{1}
+   \triangle CP_{5}P_{1}\sim\triangle CC_{1}B
+   \dfrac{CP_{1}}{CB}=\dfrac{CP_{5}}{CC_{1}}=\dfrac{1}{3}
+   \dfrac{BP_{1}}{P_{1}C}=2
+   note: P₅P₁ ∥ BC₁ — так проведён след, поэтому прямая P₅P₁ отсекает от сторон угла C пропорциональные отрезки: CP₁ : CB = CP₅ : CC₁.
+13. Система координат  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0)
+   Ox\uparrow\uparrow AB,\quad Oy\uparrow\uparrow AD,\quad Oz\uparrow\uparrow AA_{1}
+   note: Начало координат — вершина A; оси Ox, Oy, Oz направлены вдоль рёбер AB, AD, AA₁. Основание лежит в плоскости Oxy (z = 0).
+14. Координаты вершин  [traces-coordinate-box]
+   A\left(0;\ 0;\ 0\right)
+   A_{1}\left(0;\ 0;\ 6\right)
+   B\left(6;\ 0;\ 0\right)
+   D_{1}\left(0;\ 6;\ 6\right)
+   C_{1}\left(6;\ 6;\ 6\right)
+   C\left(6;\ 6;\ 0\right)
+   note: У куба с ребром 6 каждая координата вершины равна нулю или длине ребра.
+15. Точка K  [traces-derive-K]
+   t=\dfrac{1}{1+2}=\dfrac{1}{3}
+   \begin{aligned}K&=A+\dfrac{1}{3}\,\overrightarrow{AA_{1}}\\&=\left(0;\ 0;\ 0\right)+\dfrac{1}{3}\,\left(0;\ 0;\ 6\right)\\&=\left(0;\ 0;\ 2\right)\end{aligned}
+   note: Точка K отрезка AA₁ имеет вид A + t(A₁ − A). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+16. Вершины сечения из построения  [traces-ratio-corners]
+   P_{2}=A+\dfrac{1}{3}\,\overrightarrow{AB}=\left(2;\ 0;\ 0\right)
+   P_{3}=A_{1}+\dfrac{2}{3}\,\overrightarrow{A_{1}D_{1}}=\left(0;\ 4;\ 6\right)
+   P_{4}=C_{1}+\dfrac{2}{3}\,\overrightarrow{C_{1}D_{1}}=\left(2;\ 6;\ 6\right)
+   P_{5}=C+\dfrac{1}{3}\,\overrightarrow{CC_{1}}=\left(6;\ 6;\ 2\right)
+   P_{1}=B+\dfrac{2}{3}\,\overrightarrow{BC}=\left(6;\ 4;\ 0\right)
+   note: Вершины сечения на рёбрах берём из построения: отношения, в которых они делят рёбра, найдены выше.
+17. Векторное произведение для сечения  [section-area-vector]
+   \vec{u_{1}} = \overrightarrow{P_{1}P_{2}} \times \overrightarrow{P_{1}K}
+   \vec{u_{1}} = \left(-8;\ 8;\ -8\right)
+   \vec{u_{2}} = \overrightarrow{P_{1}K} \times \overrightarrow{P_{1}P_{3}}
+   \vec{u_{2}} = \left(-24;\ 24;\ -24\right)
+   \vec{u_{3}} = \overrightarrow{P_{1}P_{3}} \times \overrightarrow{P_{1}P_{4}}
+   \vec{u_{3}} = \left(-12;\ 12;\ -12\right)
+   \vec{u_{4}} = \overrightarrow{P_{1}P_{4}} \times \overrightarrow{P_{1}P_{5}}
+   \vec{u_{4}} = \left(-8;\ 8;\ -8\right)
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   \qquad{}+ \vec{u_{3}}+\vec{u_{4}}
+   note: Сечение разбиваем на треугольники с общей вершиной P₁. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.
+18. Площадь сечения  [section-area]
+   \vec{u} = \left(-52;\ 52;\ -52\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(-52\right)^2+52^2\\&{}+\left(-52\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{8112}=52\sqrt{3}
+   S = \dfrac{1}{2}\cdot52\sqrt{3}
+   S = 26\sqrt{3}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

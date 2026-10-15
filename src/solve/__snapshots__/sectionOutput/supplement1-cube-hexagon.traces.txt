@@ -1,0 +1,122 @@
+question: Сечение плоскостью KLM
+answer: S = \dfrac{649}{14} \approx 46,3571
+warnings: none
+
+1. След на грани AA₁B₁B  [traces-face-AA1B1B]
+   \alpha=(KLM)
+   K\in AB\subset(AA_{1}B_{1}B)
+   L\in AA_{1}\subset(AA_{1}B_{1}B)
+   \alpha\cap(AA_{1}B_{1}B)=KL
+   note: K лежит на ребре AB, L лежит на ребре AA₁: обе точки лежат в секущей плоскости и в плоскости грани AA₁B₁B, поэтому прямая KL — след α на этой грани. Внутри грани след — сторона сечения KL.
+2. След на грани CC₁D₁D параллелен KL  [traces-face-CC1D1D]
+   M\in C_{1}D_{1}\subset(CC_{1}D_{1}D)
+   (AA_{1}B_{1}B)\parallel(CC_{1}D_{1}D)
+   \alpha\cap(AA_{1}B_{1}B)=KL
+   \alpha\cap(CC_{1}D_{1}D)=MP_{3}\parallel KL
+   P_{3}\in CC_{1}
+   MP_{3}\cap DD_{1}=X
+   note: Грани AA₁B₁B и CC₁D₁D параллельны (противоположные грани куба), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через M параллельно KL. Сторона сечения — MP₃; P₃ на ребре CC₁. Продолжим DD₁ до пересечения со следом — точка X.
+3. След на грани AA₁D₁D  [traces-face-AA1D1D]
+   L\in AA_{1}\subset(AA_{1}D_{1}D)
+   D_{1}\in DX\subset(AA_{1}D_{1}D)
+   \alpha\cap(AA_{1}D_{1}D)=LX
+   LX\cap A_{1}D_{1}=P_{2}
+   note: L лежит на ребре AA₁, X лежит на прямой DD₁: обе точки лежат в секущей плоскости и в плоскости грани AA₁D₁D, поэтому прямая LX — след α на этой грани. Внутри грани след — сторона сечения LP₂. Её концы — вершины сечения: P₂ на ребре A₁D₁.
+4. След на грани A₁B₁C₁D₁  [traces-face-A1B1C1D1]
+   M\in C_{1}D_{1}\subset(A_{1}B_{1}C_{1}D_{1})
+   P_{2}\in A_{1}D_{1}\subset(A_{1}B_{1}C_{1}D_{1})
+   \alpha\cap(A_{1}B_{1}C_{1}D_{1})=MP_{2}
+   note: M лежит на ребре C₁D₁, P₂ лежит на ребре A₁D₁: обе точки лежат в секущей плоскости и в плоскости грани A₁B₁C₁D₁, поэтому прямая MP₂ — след α на этой грани. Внутри грани след — сторона сечения MP₂.
+5. След на грани BB₁C₁C параллелен LP₂  [traces-face-BB1C1C]
+   P_{3}\in CC_{1}\subset(BB_{1}C_{1}C)
+   (AA_{1}D_{1}D)\parallel(BB_{1}C_{1}C)
+   \alpha\cap(AA_{1}D_{1}D)=LP_{2}
+   \alpha\cap(BB_{1}C_{1}C)=P_{3}P_{1}\parallel LP_{2}
+   P_{1}\in BC
+   note: Грани AA₁D₁D и BB₁C₁C параллельны (противоположные грани куба), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через P₃ параллельно LP₂. Сторона сечения — P₃P₁; P₁ на ребре BC.
+6. След на грани ABCD  [traces-face-ABCD]
+   K\in AB\subset(ABCD)
+   P_{1}\in BC\subset(ABCD)
+   \alpha\cap(ABCD)=KP_{1}
+   note: K лежит на ребре AB, P₁ лежит на ребре BC: обе точки лежат в секущей плоскости и в плоскости грани ABCD, поэтому прямая KP₁ — след α на этой грани. Внутри грани след — сторона сечения KP₁.
+7. Замыкаем многоугольник сечения  [traces-close]
+   \alpha\cap ABCDA_{1}B_{1}C_{1}D_{1}=P_{1}KLP_{2}MP_{3}
+   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — шестиугольник P₁KLP₂MP₃.
+8. Подобие треугольников C₁MP₃ и AKL  [trace-similarity-P3]
+   C_{1}M\parallel AK,\ C_{1}P_{3}\parallel AL
+   MP_{3}\parallel KL
+   \triangle C_{1}MP_{3}\sim\triangle AKL
+   C_{1}M=\dfrac{1}{2}\,C_{1}D_{1}=\dfrac{3}{2}\,AK
+   C_{1}P_{3}=\dfrac{3}{2}\,AL=\dfrac{1}{2}\,CC_{1}
+   \dfrac{CP_{3}}{P_{3}C_{1}}=1
+   note: C₁M ∥ AK и C₁P₃ ∥ AL — параллельные рёбра куба; MP₃ ∥ KL — так проведён след. Углы с противоположно направленными сторонами равны, поэтому треугольники C₁MP₃ и AKL подобны по двум углам: C₁P₃ : AL = C₁M : AK.
+9. Подобие треугольников D₁MX и AKL  [trace-similarity-X]
+   D_{1}M\parallel AK,\ D_{1}X\parallel AL
+   MX\parallel KL
+   \triangle D_{1}MX\sim\triangle AKL
+   D_{1}M=\dfrac{1}{2}\,C_{1}D_{1}=\dfrac{3}{2}\,AK
+   D_{1}X=\dfrac{3}{2}\,AL=\dfrac{1}{2}\,DD_{1}
+   note: D₁M ∥ AK и D₁X ∥ AL — параллельные рёбра куба; MX ∥ KL — так проведён след. Углы с сонаправленными сторонами равны, поэтому треугольники D₁MX и AKL подобны по двум углам: D₁X : AL = D₁M : AK.
+10. Подобные треугольники P₂A₁L и P₂D₁X  [trace-similarity-P2]
+   A_{1}L\parallel D_{1}X
+   \triangle P_{2}A_{1}L\sim\triangle P_{2}D_{1}X
+   A_{1}L=\dfrac{2}{3}\,AA_{1},\ D_{1}X=\dfrac{1}{2}\,DD_{1},\ AA_{1}=DD_{1}
+   \dfrac{A_{1}P_{2}}{P_{2}D_{1}}=\dfrac{A_{1}L}{D_{1}X}=\dfrac{4}{3}
+   note: A₁L ∥ D₁X — параллельные рёбра куба, углы при P₂ вертикальные, поэтому треугольники P₂A₁L и P₂D₁X подобны по двум углам: A₁P₂ : P₂D₁ = A₁L : D₁X.
+11. Подобие треугольников CP₃P₁ и A₁LP₂  [trace-similarity-P1]
+   CP_{3}\parallel A_{1}L,\ CP_{1}\parallel A_{1}P_{2}
+   P_{3}P_{1}\parallel LP_{2}
+   \triangle CP_{3}P_{1}\sim\triangle A_{1}LP_{2}
+   CP_{3}=\dfrac{1}{2}\,CC_{1}=\dfrac{3}{4}\,A_{1}L
+   CP_{1}=\dfrac{3}{4}\,A_{1}P_{2}=\dfrac{3}{7}\,BC
+   \dfrac{BP_{1}}{P_{1}C}=\dfrac{4}{3}
+   note: CP₃ ∥ A₁L и CP₁ ∥ A₁P₂ — параллельные рёбра куба; P₃P₁ ∥ LP₂ — так проведён след. Углы с противоположно направленными сторонами равны, поэтому треугольники CP₃P₁ и A₁LP₂ подобны по двум углам: CP₁ : A₁P₂ = CP₃ : A₁L.
+12. Система координат  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0)
+   Ox\uparrow\uparrow AB,\quad Oy\uparrow\uparrow AD,\quad Oz\uparrow\uparrow AA_{1}
+   note: Начало координат — вершина A; оси Ox, Oy, Oz направлены вдоль рёбер AB, AD, AA₁. Основание лежит в плоскости Oxy (z = 0).
+13. Координаты вершин  [traces-coordinate-box]
+   A\left(0;\ 0;\ 0\right)
+   B\left(6;\ 0;\ 0\right)
+   A_{1}\left(0;\ 0;\ 6\right)
+   C_{1}\left(6;\ 6;\ 6\right)
+   D_{1}\left(0;\ 6;\ 6\right)
+   C\left(6;\ 6;\ 0\right)
+   note: У куба с ребром 6 каждая координата вершины равна нулю или длине ребра.
+14. Точка K  [traces-derive-K]
+   t=\dfrac{1}{1+2}=\dfrac{1}{3}
+   \begin{aligned}K&=A+\dfrac{1}{3}\,\overrightarrow{AB}\\&=\left(0;\ 0;\ 0\right)+\dfrac{1}{3}\,\left(6;\ 0;\ 0\right)\\&=\left(2;\ 0;\ 0\right)\end{aligned}
+   note: Точка K отрезка AB имеет вид A + t(B − A). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+15. Точка L  [traces-derive-L]
+   t=\dfrac{1}{1+2}=\dfrac{1}{3}
+   \begin{aligned}L&=A+\dfrac{1}{3}\,\overrightarrow{AA_{1}}\\&=\left(0;\ 0;\ 0\right)+\dfrac{1}{3}\,\left(0;\ 0;\ 6\right)\\&=\left(0;\ 0;\ 2\right)\end{aligned}
+   note: Точка L отрезка AA₁ имеет вид A + t(A₁ − A). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+16. Точка M  [traces-derive-M]
+   \begin{aligned}M&=\dfrac{C_{1}+D_{1}}2\\&=\dfrac{\left(6;\ 6;\ 6\right)+\left(0;\ 6;\ 6\right)}{2}\\&=\left(3;\ 6;\ 6\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+17. Вершины сечения из построения  [traces-ratio-corners]
+   P_{3}=C+\dfrac{1}{2}\,\overrightarrow{CC_{1}}=\left(6;\ 6;\ 3\right)
+   P_{2}=A_{1}+\dfrac{4}{7}\,\overrightarrow{A_{1}D_{1}}=\left(0;\ \dfrac{24}{7};\ 6\right)
+   P_{1}=B+\dfrac{4}{7}\,\overrightarrow{BC}=\left(6;\ \dfrac{24}{7};\ 0\right)
+   note: Вершины сечения на рёбрах берём из построения: отношения, в которых они делят рёбра, найдены выше.
+18. Векторное произведение для сечения  [section-area-vector]
+   \vec{u_{1}} = \overrightarrow{P_{1}K} \times \overrightarrow{P_{1}L}
+   \vec{u_{1}} = \left(-\dfrac{48}{7};\ 8;\ -\dfrac{48}{7}\right)
+   \vec{u_{2}} = \overrightarrow{P_{1}L} \times \overrightarrow{P_{1}P_{2}}
+   \vec{u_{2}} = \left(-\dfrac{144}{7};\ 24;\ -\dfrac{144}{7}\right)
+   \vec{u_{3}} = \overrightarrow{P_{1}P_{2}} \times \overrightarrow{P_{1}M}
+   \vec{u_{3}} = \left(-\dfrac{108}{7};\ 18;\ -\dfrac{108}{7}\right)
+   \vec{u_{4}} = \overrightarrow{P_{1}M} \times \overrightarrow{P_{1}P_{3}}
+   \vec{u_{4}} = \left(-\dfrac{54}{7};\ 9;\ -\dfrac{54}{7}\right)
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   \qquad{}+ \vec{u_{3}}+\vec{u_{4}}
+   note: Сечение разбиваем на треугольники с общей вершиной P₁. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.
+19. Площадь сечения  [section-area]
+   \vec{u} = \left(-\dfrac{354}{7};\ 59;\ -\dfrac{354}{7}\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(-\dfrac{354}{7}\right)^2+59^2\\&{}+\left(-\dfrac{354}{7}\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{\dfrac{421201}{49}}=\dfrac{649}{7}
+   S = \dfrac{1}{2}\cdot\dfrac{649}{7}
+   S = \dfrac{649}{14}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

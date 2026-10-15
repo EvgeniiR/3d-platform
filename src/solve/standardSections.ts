@@ -23,7 +23,7 @@ import { vDot, vEq, vParallel, vSub, type V3 } from '../math/vec3';
 import { edgesOf, isPrismLike, isPyramidLike, type FigureReading } from './figureParallels';
 import type { PolygonLabel } from './helpers';
 
-export interface StandardSectionSide {
+interface StandardSectionSide {
   /** Vertex indices (in `FigureReading.vertices`) of the side's ends. */
   from: number;
   to: number;
@@ -121,14 +121,29 @@ export function standardSections(
         const same = radSign(vDot(vSub(at[b], at[a]), vSub(at[d], at[c]))) > 0;
         const cycle = same ? [a, b, d, c] : [a, b, c, d];
         const [first, second] = [pool[i], pool[j]].sort((p, q) => p[0] - q[0]);
-        add(cycle, (name) => tr("Рёбра {{0}} и {{1}} параллельны и равны, поэтому {{2}} — параллелограмм — диагональное сечение.", [edgeName(first), edgeName(second), name.display]));
+        add(cycle, (name) =>
+          tr('Рёбра {{0}} и {{1}} параллельны и равны, поэтому {{2}} — параллелограмм — диагональное сечение.', [
+            edgeName(first),
+            edgeName(second),
+            name.display,
+          ]),
+        );
       }
     }
   } else if (isPyramidLike(templateId) && n >= 4) {
     for (let i = 0; i < n; i += 1) {
       for (let j = i + 2; j < n; j += 1) {
         if (i === 0 && j === n - 1) continue;
-        add([n, i, j], (name) => tr("Плоскость {{0}} проходит через вершину и диагональ {{1}}{{2}} основания — диагональное сечение.", [name.display, names(i).display, names(j).display]), true);
+        add(
+          [n, i, j],
+          (name) =>
+            tr('Плоскость {{0}} проходит через вершину и диагональ {{1}}{{2}} основания — диагональное сечение.', [
+              name.display,
+              names(i).display,
+              names(j).display,
+            ]),
+          true,
+        );
       }
     }
   }

@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
 import { polyhedronId, withPolyhedron } from '../model/polyhedra';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { objectActions, selectionDescription, visibilityAction } from './objectActions';
 import { liveSelection } from './selection';
-import { createInitialState, reducer, type Action, type AppState } from './store';
+import { createInitialState, reducer, type AppState } from './store';
 import { hasHiddenObjects, hiddenObjects, hideableRef, withEverythingShown } from './visibility';
-
-const run = (state: AppState, ...actions: Action[]): AppState => actions.reduce(reducer, state);
+import { run } from '../test/storeHarness';
 
 /** The cube with a point at the middle of every face, and the polyhedron on those six. */
 function withCentres(): { state: AppState; ids: string[]; id: string } {
@@ -42,9 +41,7 @@ describe('the polyhedron on points as an object of the scene', () => {
 
   it('changes colour and weight, and the removal is one undo step', () => {
     const { state, id } = withCentres();
-    const styled = run(state,
-      { type: 'set-polyhedron-color', id, color: 'red' },
-      { type: 'toggle-polyhedron-bold', id });
+    const styled = run(state, { type: 'set-polyhedron-color', id, color: 'red' }, { type: 'toggle-polyhedron-bold', id });
     expect(styled.scene.polyhedra[0]).toMatchObject({ color: 'red', bold: true });
     const removed = run(styled, { type: 'remove-polyhedron', id });
     expect(removed.scene.polyhedra).toEqual([]);
@@ -81,12 +78,18 @@ describe('the polyhedron on points as an object of the scene', () => {
       expect(asked.taskKind).toBe(kind);
       expect(asked.slots.body).toEqual([id]);
       expect(asked.solved).toBe(false);
-      expect(asked.statement.mode === 'scene' && asked.statement.nodes.some((node) =>
-        node.kind === 'reference' && node.reference.kind === 'taskField' && node.reference.key === 'body')).toBe(true);
+      expect(
+        asked.statement.mode === 'scene' &&
+          asked.statement.nodes.some(
+            (node) => node.kind === 'reference' && node.reference.kind === 'taskField' && node.reference.key === 'body',
+          ),
+      ).toBe(true);
     }
     // Replacing a task the teacher already prepared asks first, in the words of every route into a task.
     const prepared = run(state, { type: 'set-task-kind', kind: 'solid-volume' }, { type: 'set-slot-target', key: 'body', value: id });
-    const again = objectActions({ state: prepared, faces: [] }, { kind: 'polyhedron', id }).find((candidate) => candidate.id === 'polyhedron-kind-task');
+    const again = objectActions({ state: prepared, faces: [] }, { kind: 'polyhedron', id }).find(
+      (candidate) => candidate.id === 'polyhedron-kind-task',
+    );
     expect(again?.confirm?.title).toBe('Изменить тип задачи?');
   });
 

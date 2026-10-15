@@ -1,26 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { sceneFromTemplate } from '../model/scene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { statementText } from '../tasks/statement';
-import {
-  referencedSlot,
-  statementNamesTaskField,
-  statementNodeRemoval,
-  taskFieldsMissingFromStatement,
-} from './statementTokens';
+import { referencedSlot, statementNamesTaskField, statementNodeRemoval, taskFieldsMissingFromStatement } from './statementTokens';
 import type { StatementNode, StatementReference } from './document';
-import { createInitialState, reducer, type Action, type AppState } from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
+import { createInitialState, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 /** The statement node holding this field's placeholder. */
 function tokenOf(state: AppState, key: string): string {
   if (state.statement.mode !== 'scene') throw new Error('the statement must be linked');
   const node = state.statement.nodes.find(
-    (candidate) => candidate.kind === 'reference'
-      && candidate.reference.kind === 'taskField'
-      && candidate.reference.key === key,
+    (candidate) => candidate.kind === 'reference' && candidate.reference.kind === 'taskField' && candidate.reference.key === key,
   );
   if (!node) throw new Error(`the statement does not name the field ${key}`);
   return node.id;
@@ -53,10 +43,7 @@ describe('the cross on a task-field placeholder', () => {
   it('“what to cut” has no value by default: the cross removes the mention', () => {
     const cylinder = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!cylinder.ok) throw new Error(cylinder.error);
-    const state = run(
-      { ...createInitialState(), scene: cylinder.scene },
-      { type: 'set-task-kind', kind: 'section' },
-    );
+    const state = run({ ...createInitialState(), scene: cylinder.scene }, { type: 'set-task-kind', kind: 'section' });
     // The placeholder draws a body or a polyhedron, but nobody touched the field itself — the
     // cross rule reads the field's value, not the placeholder's label.
     const plain = { ...state, slots: { ...state.slots, target: [] } };
@@ -83,18 +70,16 @@ describe('the statement and the task data as two views of one state', () => {
   it('recognizes an authored object reference only while that object is the selected target', () => {
     const cylinder = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!cylinder.ok) throw new Error(cylinder.error);
-    const generated = run(
-      { ...createInitialState(), scene: cylinder.scene },
-      { type: 'set-task-kind', kind: 'section' },
-    );
+    const generated = run({ ...createInitialState(), scene: cylinder.scene }, { type: 'set-task-kind', kind: 'section' });
     if (generated.statement.mode !== 'scene') throw new Error('Expected a linked statement');
     // An authored reference names a fixed body, unlike the live target placeholder.
     const state = run(generated, {
       type: 'set-scene-statement',
-      nodes: generated.statement.nodes.map((node) => node.kind === 'reference'
-        && node.reference.kind === 'taskField' && node.reference.key === 'target'
-        ? { ...node, reference: { kind: 'body', bodyId: cylinder.scene.bodies[0].id } }
-        : node),
+      nodes: generated.statement.nodes.map((node) =>
+        node.kind === 'reference' && node.reference.kind === 'taskField' && node.reference.key === 'target'
+          ? { ...node, reference: { kind: 'body', bodyId: cylinder.scene.bodies[0].id } }
+          : node,
+      ),
     });
     expect(statementNamesTaskField(state, 'target')).toBe(true);
     expect(taskFieldsMissingFromStatement(state)).toEqual([]);
@@ -105,8 +90,7 @@ describe('the statement and the task data as two views of one state', () => {
   });
 
   it('keeps the generated target placeholder when its selection is cleared without keeping stale body givens', () => {
-    let state = run(createInitialState(), { type: 'set-template', id: 'cylinder' },
-      { type: 'set-task-kind', kind: 'section' });
+    let state = run(createInitialState(), { type: 'set-template', id: 'cylinder' }, { type: 'set-task-kind', kind: 'section' });
     expect(statementText(state)).toContain('высота равна 5');
     const slot = referencedSlot(state, FIELD('target'));
     if (!slot) throw new Error('Expected the section target');

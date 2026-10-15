@@ -56,8 +56,7 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
         throw new ApiError(
           409,
           'share-exists',
-          'Ссылку не удалось создать: такой адрес уже занят. Опубликуйте работу ещё раз, '
-          + 'ссылка получит новый адрес.',
+          'Ссылку не удалось создать: такой адрес уже занят. Опубликуйте работу ещё раз, ' + 'ссылка получит новый адрес.',
         );
       }
 
@@ -67,14 +66,10 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
   );
 
   // Owner only: others' snapshots are never listed, an anonymous request is a 401.
-  app.get(
-    '/',
-    { config: { rateLimit: { max: LIST_PER_HOUR, timeWindow: '1 hour', keyGenerator: byOwner } } },
-    async (request) => {
-      const ownerId = await requireSession(app.db, request);
-      return { shares: await listOwnShares(app.db, ownerId) };
-    },
-  );
+  app.get('/', { config: { rateLimit: { max: LIST_PER_HOUR, timeWindow: '1 hour', keyGenerator: byOwner } } }, async (request) => {
+    const ownerId = await requireSession(app.db, request);
+    return { shares: await listOwnShares(app.db, ownerId) };
+  });
 
   // Public: the cookie is neither required nor checked — the recipient of a link may be
   // anyone. A nonexistent snapshot is a 404, and that is the only reason for its absence.

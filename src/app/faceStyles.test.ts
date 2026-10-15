@@ -1,19 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
-import { canonicalFaceKey, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { canonicalFaceKey } from '../model/sceneObjects';
 import { PALETTE, segmentColor } from '../scene/palette';
 import { project } from '../geometry/project';
 import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 import { canonicalDocument, parseDocument } from './persist';
-import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
-function facesOf(state: AppState) {
-  return computeFigure(state.scene, resolveScene(state.scene)).faces;
-}
+import { createInitialState, reducer, toDocumentState, type AppState } from './store';
+import { facesOf } from '../test/scenes';
+import { run } from '../test/storeHarness';
 
 const baseKey = (state: AppState): string => canonicalFaceKey(facesOf(state)[0].ids);
 
@@ -114,7 +109,18 @@ describe('the colour reaches every drawing that draws a face', () => {
     const input = {
       points: [] as never[],
       segments: [] as never[],
-      faces: [{ ids: ['A', 'B', 'C', 'D'], corners: [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]] as [number, number, number][], color: 0x123456 }],
+      faces: [
+        {
+          ids: ['A', 'B', 'C', 'D'],
+          corners: [
+            [0, 0, 0],
+            [4, 0, 0],
+            [4, 4, 0],
+            [0, 4, 0],
+          ] as [number, number, number][],
+          color: 0x123456,
+        },
+      ],
       circles: [] as never[],
       sections: [] as never[],
       bodies: [] as never[],
@@ -135,7 +141,7 @@ describe('the colour reaches every drawing that draws a face', () => {
       { type: 'add-section', plane: { refs: [idOf('A'), idOf('B'), idOf('C1')] } },
       { type: 'set-flag', key: 'faces', value: false },
     );
-    expect(painted.flags.faces).toBe(false);
+    expect(painted.presentation.flags.faces).toBe(false);
     // Both records are still in the document; what the switch decides is the drawing, and
     // the scene applies it to `facesGroup` alone — the section's fill has a group of its own.
     expect(painted.scene.faceStyles).toHaveLength(1);
@@ -174,9 +180,16 @@ describe('a face colour in the document', () => {
     expect(errorPaths(authored({ faceStyles: [{ key: 'D|C|B|A', color: 'red' }] }))).toEqual(['scene.faceStyles[0].key']);
     expect(errorPaths(authored({ faceStyles: [{ key: 'A|B|C|D', color: 'ультрамарин' }] }))).toEqual(['scene.faceStyles[0].color']);
     expect(errorPaths(authored({ faceStyles: [{ key: 'A|B|C|D', color: 'default' }] }))).toEqual(['scene.faceStyles[0].color']);
-    expect(errorPaths(authored({
-      faceStyles: [{ key: 'A|B|C|D', color: 'red' }, { key: 'A|B|C|D', color: 'blue' }],
-    }))).toEqual(['scene.faceStyles[1]']);
+    expect(
+      errorPaths(
+        authored({
+          faceStyles: [
+            { key: 'A|B|C|D', color: 'red' },
+            { key: 'A|B|C|D', color: 'blue' },
+          ],
+        }),
+      ),
+    ).toEqual(['scene.faceStyles[1]']);
   });
 
   it('accepts a key whose face the hull does not have: it simply colours nothing', () => {

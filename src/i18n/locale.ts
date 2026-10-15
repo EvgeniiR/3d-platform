@@ -4,25 +4,27 @@ import { SITE_PAGE } from './sitePage';
 export type AppLocale = 'ru' | 'en';
 export type LengthUnit = 'mm' | 'cm' | 'dm' | 'm';
 export const LENGTH_UNITS: readonly LengthUnit[] = ['mm', 'cm', 'dm', 'm'];
-export const LOCALE_STORAGE_KEY = 'stereometry.locale';
+const LOCALE_STORAGE_KEY = 'stereometry.locale';
 /**
  * The language the country lookup last arrived at. It is a cache of a measurement, not a
  * choice, so it lives under its own key: the explicit preference above stays the only thing
  * the language switch writes and the only thing that always wins, and forgetting this one
  * costs a single lookup.
  */
-export const DETECTED_LOCALE_STORAGE_KEY = 'stereometry.locale.detected';
+const DETECTED_LOCALE_STORAGE_KEY = 'stereometry.locale.detected';
 
 /** All fifteen former Soviet republics, including the Baltic states. */
-export const RUSSIAN_DEFAULT_COUNTRIES = new Set([
-  'RU', 'BY', 'UA', 'MD', 'EE', 'LV', 'LT', 'GE', 'AM', 'AZ', 'KZ', 'KG', 'UZ', 'TJ', 'TM',
-]);
-export function isAppLocale(value: unknown): value is AppLocale { return value === 'ru' || value === 'en'; }
-export function defaultLocale(country: string | null, languages: readonly string[]): AppLocale {
-  return (country !== null && RUSSIAN_DEFAULT_COUNTRIES.has(country.toUpperCase()))
-    || languages.some(language => /^ru(?:-|$)/i.test(language)) ? 'ru' : 'en';
+const RUSSIAN_DEFAULT_COUNTRIES = new Set(['RU', 'BY', 'UA', 'MD', 'EE', 'LV', 'LT', 'GE', 'AM', 'AZ', 'KZ', 'KG', 'UZ', 'TJ', 'TM']);
+export function isAppLocale(value: unknown): value is AppLocale {
+  return value === 'ru' || value === 'en';
 }
-export function storedLocale(): AppLocale | null {
+export function defaultLocale(country: string | null, languages: readonly string[]): AppLocale {
+  return (country !== null && RUSSIAN_DEFAULT_COUNTRIES.has(country.toUpperCase())) ||
+    languages.some((language) => /^ru(?:-|$)/i.test(language))
+    ? 'ru'
+    : 'en';
+}
+function storedLocale(): AppLocale | null {
   if (typeof window === 'undefined') return null;
   const query = new URL(window.location.href).searchParams.get('lang');
   if (isAppLocale(query)) return query;
@@ -30,31 +32,46 @@ export function storedLocale(): AppLocale | null {
     try {
       const value = window[storage].getItem(LOCALE_STORAGE_KEY);
       if (isAppLocale(value)) return value;
-    } catch { /* Try the other store. */ }
+    } catch {
+      /* Try the other store. */
+    }
   }
   return null;
 }
-export function storeLocale(locale: AppLocale): boolean {
+function storeLocale(locale: AppLocale): boolean {
   let stored = false;
   for (const storage of ['localStorage', 'sessionStorage'] as const) {
-    try { window[storage].setItem(LOCALE_STORAGE_KEY, locale); stored = true; }
-    catch { /* The URL remains available when storage is blocked. */ }
+    try {
+      window[storage].setItem(LOCALE_STORAGE_KEY, locale);
+      stored = true;
+    } catch {
+      /* The URL remains available when storage is blocked. */
+    }
   }
   return stored;
 }
-export function storedDetectedLocale(): AppLocale | null {
+function storedDetectedLocale(): AppLocale | null {
   try {
     const value = window.localStorage.getItem(DETECTED_LOCALE_STORAGE_KEY);
     return isAppLocale(value) ? value : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
-export function storeDetectedLocale(locale: AppLocale): void {
-  try { window.localStorage.setItem(DETECTED_LOCALE_STORAGE_KEY, locale); }
-  catch { /* Without storage the lookup simply runs again on the next open. */ }
+function storeDetectedLocale(locale: AppLocale): void {
+  try {
+    window.localStorage.setItem(DETECTED_LOCALE_STORAGE_KEY, locale);
+  } catch {
+    /* Without storage the lookup simply runs again on the next open. */
+  }
 }
 let current: AppLocale = 'ru';
-export function appLocale(): AppLocale { return current; }
-export function setAppLocale(locale: AppLocale): void { current = locale; }
+export function appLocale(): AppLocale {
+  return current;
+}
+export function setAppLocale(locale: AppLocale): void {
+  current = locale;
+}
 export interface LocaleEnvironment {
   preference: AppLocale | null;
   languages: readonly string[];
@@ -83,14 +100,23 @@ export async function resolveLocale(environment: LocaleEnvironment): Promise<App
   if (defaultLocale(null, environment.languages) === 'ru') return 'ru';
   const lookup = async (): Promise<AppLocale | null> => {
     let country: string | null = null;
-    try { country = await environment.country(); } catch { /* Offline uses what is kept or the browser preferences. */ }
+    try {
+      country = await environment.country();
+    } catch {
+      /* Offline uses what is kept or the browser preferences. */
+    }
     if (country === null) return null;
     const found = defaultLocale(country, environment.languages);
     environment.onDetected?.(found);
     return found;
   };
   if (environment.detected) {
-    void (async () => { await environment.afterStart?.(); await lookup(); })().catch(() => { /* Only a refresh. */ });
+    void (async () => {
+      await environment.afterStart?.();
+      await lookup();
+    })().catch(() => {
+      /* Only a refresh. */
+    });
     return environment.detected;
   }
   return (await lookup()) ?? defaultLocale(null, environment.languages);
@@ -98,17 +124,22 @@ export async function resolveLocale(environment: LocaleEnvironment): Promise<App
 function pageLoaded(): Promise<void> {
   return document.readyState === 'complete'
     ? Promise.resolve()
-    : new Promise(resolve => window.addEventListener('load', () => resolve(), { once: true }));
+    : new Promise((resolve) => window.addEventListener('load', () => resolve(), { once: true }));
 }
-export async function initializeLocale(cloudEnabled: boolean): Promise<void> {
+async function initializeLocale(cloudEnabled: boolean): Promise<void> {
   const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
   const locale = await resolveLocale({
-    preference: storedLocale(), languages,
-    detected: storedDetectedLocale(), onDetected: storeDetectedLocale, afterStart: pageLoaded,
+    preference: storedLocale(),
+    languages,
+    detected: storedDetectedLocale(),
+    onDetected: storeDetectedLocale,
+    afterStart: pageLoaded,
     country: async () => {
       if (!cloudEnabled || !/^https?:$/.test(location.protocol) || !navigator.onLine) return null;
       const response = await fetch('/api/locale', {
-        credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(1500),
+        credentials: 'omit',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(1500),
       });
       if (!response.ok) return null;
       const value: unknown = await response.json();
@@ -134,9 +165,12 @@ const UNIT_LABELS: Record<AppLocale, Record<LengthUnit, string>> = {
   ru: { mm: 'мм', cm: 'см', dm: 'дм', m: 'м' },
   en: { mm: 'mm', cm: 'cm', dm: 'dm', m: 'm' },
 };
-export function unitLabel(unit: LengthUnit, locale: AppLocale = current): string { return UNIT_LABELS[locale][unit]; }
+export function unitLabel(unit: LengthUnit, locale: AppLocale = current): string {
+  return UNIT_LABELS[locale][unit];
+}
 
-/** Also gates static product metadata in the self-contained, single-module build. */
-export const localeReady = typeof window !== 'undefined' && typeof navigator !== 'undefined'
-  && import.meta.env?.MODE !== 'test'
-  ? initializeLocale(import.meta.env?.VITE_CLOUD_ENABLED === 'true') : Promise.resolve();
+/** Also gates static product metadata: translated static text is evaluated only after it resolves. */
+export const localeReady =
+  typeof window !== 'undefined' && typeof navigator !== 'undefined' && import.meta.env?.MODE !== 'test'
+    ? initializeLocale(import.meta.env?.VITE_CLOUD_ENABLED === 'true')
+    : Promise.resolve();

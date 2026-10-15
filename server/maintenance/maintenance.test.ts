@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import type { Database, Queryable, QueryResult } from '../db/database';
-import { useTestDatabase } from '../testing/harness';
+import { createSession, createUser, useTestDatabase } from '../testing/harness';
 import { type MaintenanceLogger, runMaintenance, startMaintenance } from './maintenance';
 import { TOMBSTONE_HORIZON_DAYS } from './tombstones';
 import { VISITOR_RETENTION_DAYS } from '../telemetry';
@@ -43,21 +43,6 @@ function recordingLogger(): RecordingLogger {
   };
 }
 
-async function createUser(): Promise<string> {
-  const inserted = await database.db.query<{ id: string }>(
-    'insert into users (email, email_verified)'
-    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
-  );
-  return inserted.rows[0]!.id;
-}
-
-async function createSession(userId: string, expiresAt: Date): Promise<void> {
-  await database.db.query(
-    'insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)',
-    [randomBytes(32), userId, expiresAt],
-  );
-}
-
 async function sessionCount(): Promise<number> {
   const found = await database.db.query<{ count: number }>('select count(*) as count from sessions');
   return found.rows[0]!.count;
@@ -67,10 +52,10 @@ const HOUR_MS = 60 * 60 * 1000;
 
 describe('maintenance run', () => {
   it('removes expired sessions and keeps the live ones', async () => {
-    const userId = await createUser();
-    await createSession(userId, new Date(Date.now() - HOUR_MS));
-    await createSession(userId, new Date(Date.now() - 30 * 24 * HOUR_MS));
-    await createSession(userId, new Date(Date.now() + HOUR_MS));
+    const userId = await createUser(database.db);
+    await createSession(database.db, userId, { expiresAt: new Date(Date.now() - HOUR_MS) });
+    await createSession(database.db, userId, { expiresAt: new Date(Date.now() - 30 * 24 * HOUR_MS) });
+    await createSession(database.db, userId, { expiresAt: new Date(Date.now() + HOUR_MS) });
 
     const report = await runMaintenance({ db: database.db, log: SILENT });
 
@@ -79,7 +64,7 @@ describe('maintenance run', () => {
   });
 
   it('collects tombstones older than the horizon and logs it', async () => {
-    const userId = await createUser();
+    const userId = await createUser(database.db);
     await database.db.query(
       `insert into documents (user_id, kind, document_id, seq, deleted_at, title, revision,
                               created_at, updated_at, source, payload)
@@ -100,12 +85,16 @@ describe('maintenance run', () => {
     const log = recordingLogger();
     const report = await runMaintenance({ db: database.db, log });
 
-    expect(report).toEqual({ tombstones: { collected: 0, batches: 0, truncated: false }, sessions: 0, abandoned: 0, viewReceipts: 0, visitors: 0 });
+    expect(report).toEqual({
+      tombstones: { collected: 0, batches: 0, truncated: false },
+      sessions: 0,
+      abandoned: 0,
+      viewReceipts: 0,
+      visitors: 0,
+    });
     expect(log.lines).toEqual([]);
     expect(log.errors).toEqual([]);
   });
-
-
 
   it('keeps visitor hashes for the report horizon and removes older rows', async () => {
     await database.db.query(
@@ -121,8 +110,8 @@ describe('maintenance run', () => {
   });
 
   it('survives the failure of one part: the other runs, the failure goes to the log', async () => {
-    const userId = await createUser();
-    await createSession(userId, new Date(Date.now() - HOUR_MS));
+    const userId = await createUser(database.db);
+    await createSession(database.db, userId, { expiresAt: new Date(Date.now() - HOUR_MS) });
 
     // The tombstone collection fails entirely: the server must neither crash because of it nor
     // forget about the sessions — otherwise one fault would stop all the maintenance at once.
@@ -246,14 +235,16 @@ function failingDatabase(db: Database, broken: { query?: boolean; transaction?: 
  * someone else's email can do that. Without cleanup they pile up forever.
  */
 describe('abandoned stubs', () => {
-  async function makeAccount(fields: {
-    verified?: boolean;
-    password?: string | null;
-    ageMs?: number;
-  } = {}): Promise<string> {
+  async function makeAccount(
+    fields: {
+      verified?: boolean;
+      password?: string | null;
+      ageMs?: number;
+    } = {},
+  ): Promise<string> {
     const inserted = await database.db.query<{ id: string }>(
-      'insert into users (email, email_verified, password_hash, created_at)'
-      + " values (gen_random_uuid()::text || '@example.test', $1, $2, $3) returning id",
+      'insert into users (email, email_verified, password_hash, created_at)' +
+        " values (gen_random_uuid()::text || '@example.test', $1, $2, $3) returning id",
       [fields.verified ?? false, fields.password ?? null, new Date(Date.now() - (fields.ageMs ?? 0))],
     );
     return inserted.rows[0]!.id;
@@ -267,10 +258,7 @@ describe('abandoned stubs', () => {
     const withPassword = await makeAccount({ ageMs: 2 * DAY, password: 'scrypt$32768$8$1$c29s$aGFzaA' });
     const verified = await makeAccount({ ageMs: 2 * DAY, verified: true });
     const withIdentity = await makeAccount({ ageMs: 2 * DAY });
-    await database.db.query(
-      "insert into identities (provider, provider_user_id, user_id) values ('google', 'g-1', $1)",
-      [withIdentity],
-    );
+    await database.db.query("insert into identities (provider, provider_user_id, user_id) values ('google', 'g-1', $1)", [withIdentity]);
 
     const report = await runMaintenance({ db: database.db, log: SILENT, abandonedAfterMs: DAY });
     expect(report.abandoned).toBe(1);
@@ -294,15 +282,15 @@ describe('the cleanup spares the non-empty', () => {
 
   it('does not touch an old stub with an unconsumed link', async () => {
     const inserted = await database.db.query<{ id: string }>(
-      "insert into users (email, email_verified, created_at)"
-      + " values (gen_random_uuid()::text || '@example.test', false, $1) returning id",
+      'insert into users (email, email_verified, created_at)' +
+        " values (gen_random_uuid()::text || '@example.test', false, $1) returning id",
       [new Date(Date.now() - 3 * DAY)],
     );
     const userId = inserted.rows[0]!.id;
-    await database.db.query(
-      "insert into email_tokens (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 hour')",
-      [Buffer.from('fresh link on an old stub'), userId],
-    );
+    await database.db.query("insert into email_tokens (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 hour')", [
+      Buffer.from('fresh link on an old stub'),
+      userId,
+    ]);
 
     const report = await runMaintenance({ db: database.db, log: SILENT, abandonedAfterMs: DAY });
     expect(report.abandoned).toBe(0);
@@ -312,8 +300,8 @@ describe('the cleanup spares the non-empty', () => {
 
   it('does not touch an account with work even if there is no way to sign in to it', async () => {
     const inserted = await database.db.query<{ id: string }>(
-      "insert into users (email, email_verified, created_at)"
-      + " values (gen_random_uuid()::text || '@example.test', false, $1) returning id",
+      'insert into users (email, email_verified, created_at)' +
+        " values (gen_random_uuid()::text || '@example.test', false, $1) returning id",
       [new Date(Date.now() - 3 * DAY)],
     );
     const userId = inserted.rows[0]!.id;

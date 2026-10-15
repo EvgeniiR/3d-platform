@@ -6,7 +6,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('accepted publication view delivery', () => {
   it('keeps tokens scoped to a publication and UTC day even when browser storage is denied', () => {
-    vi.stubGlobal('localStorage', { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } });
+    vi.stubGlobal('localStorage', {
+      getItem() {
+        throw new Error('denied');
+      },
+      setItem() {
+        throw new Error('denied');
+      },
+    });
     const today = new Date('2026-09-10T23:59:59Z');
     const token = publicationViewToken('views-task-one', today);
     expect(publicationViewToken('views-task-one', today)).toBe(token);

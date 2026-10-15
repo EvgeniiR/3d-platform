@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './fixtures';
 import { waitForScene } from './helpers';
@@ -63,6 +63,26 @@ test.describe('the raw document', () => {
     expect(html).toContain('<html lang="ru">');
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/stereometry/?lang=ru" />`);
     expect(html).toContain(`<meta property="og:url" content="${ORIGIN}/stereometry/?lang=ru" />`);
+  });
+});
+
+test.describe('what a crawler reads of the build', () => {
+  // Googlebot reads only the first 2 MB of an HTML document and of each script or stylesheet
+  // it loads; what lies beyond is not indexed. 1.9 MB leaves room for the file growing.
+  const LIMIT = 1_900_000;
+
+  test('the heading and the title come early in each document, and no file is past the limit', () => {
+    test.skip(!existsSync(resolve(BUILD_DIR, 'index.html')), `no ${BUILD_DIR}/index.html — build the project`);
+    for (const name of ['index.html', 'index.ru.html', 'index.en.html']) {
+      const html = readFileSync(resolve(BUILD_DIR, name), 'utf8');
+      expect(Buffer.byteLength(html), name).toBeLessThan(LIMIT);
+      expect(Buffer.byteLength(html.slice(0, html.indexOf('<h1>'))), `${name} <h1>`).toBeLessThan(20_000);
+      expect(Buffer.byteLength(html.slice(0, html.indexOf('<title>'))), `${name} <title>`).toBeLessThan(20_000);
+    }
+    const assets = resolve(BUILD_DIR, 'assets');
+    for (const name of readdirSync(assets).filter((file) => /\.(js|css)$/.test(file))) {
+      expect(statSync(resolve(assets, name)).size, name).toBeLessThan(LIMIT);
+    }
   });
 });
 

@@ -8,15 +8,15 @@ import { nextFrames } from './helpers';
  * the layout of the instruction over a flat view — and both would otherwise keep their own
  * copy of the route. One copy also means one place to change when a chapter is added.
  */
-export const practiceGuide = (page: Page) => page.getByRole('region', { name: 'Практическое знакомство' });
-export const practiceTool = (page: Page, name: string) => page.locator(`.tool[aria-label^="${name}"]`);
+const practiceGuide = (page: Page) => page.getByRole('region', { name: 'Практическое знакомство' });
+const practiceTool = (page: Page, name: string) => page.locator(`.tool[aria-label^="${name}"]`);
 
-const press = (page: Page, name: string, touch: boolean) => touch
-  ? page.getByRole('button', { name, exact: true }).tap()
-  : page.getByRole('button', { name, exact: true }).click();
+const press = (page: Page, name: string, touch: boolean) =>
+  touch ? page.getByRole('button', { name, exact: true }).tap() : page.getByRole('button', { name, exact: true }).click();
 const useTool = async (page: Page, name: string, touch: boolean) => {
   const tool = practiceTool(page, name);
-  if (touch) await tool.tap(); else await tool.click();
+  if (touch) await tool.tap();
+  else await tool.click();
 };
 
 /**
@@ -61,8 +61,10 @@ export async function targetPoint(page: Page, touch = false, expected?: string |
   await nextFrames(page, 2);
   await expectCardFits(page);
   const box = (await marker.boundingBox())!;
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  if (touch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  if (touch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
 }
 
 /**

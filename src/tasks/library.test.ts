@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolveBodies } from '../model/bodies';
-import { resolvePolyhedra } from '../model/polyhedra';
-import { polyhedronSolveInputs } from '../model/polyhedronInputs';
-import { resolveScene } from '../model/scene';
+import { slotsToPoints } from '../model/figure';
+import { resolveScene } from '../model/resolveScene';
 import { isClaimKind } from '../solve/claims';
 import { solve } from '../solve/solvers';
 import { getTaskSpec } from '../solve/types';
 import { LIBRARY, libraryStatementText, loadLibraryTask, type LibraryTask } from './library';
-import { isPlaneSlotValue, slotIds } from '../solve/types';
-import { givenPlanes } from './libraryCorpus.testSupport';
+import { isPlaneSlotValue } from '../solve/types';
+import { libraryInput } from './libraryCorpus.testSupport';
+
+/** An angle is the same written from either arm: `\\angle ABC` and `\\angle CBA` are one claim, and the methods differ in which they print. */
+function armsAlike(tex: string): string {
+  return tex.replace(/\\angle ((?:[A-Z](?:_\{\d+\})?){3})/g, (_whole, points: string) => {
+    const [first, vertex, last] = points.match(/[A-Z](?:_\{\d+\})?/g)!;
+    return `\\angle ${[first, last].sort().join('')}|${vertex}`;
+  });
+}
 
 describe('authored task collection', () => {
   it('keeps stable unique identifiers', () => {
@@ -18,7 +23,11 @@ describe('authored task collection', () => {
     expect(LIBRARY.length).toBeGreaterThanOrEqual(15);
   });
 
-  it.each(LIBRARY.flatMap((task) => (task.methods ?? ['coordinate'] as const).map((method) => [`${task.id} / ${method}`, task, method] as const)))('solves the independent fixture: %s', (_id, task, method) => {
+  it.each(
+    LIBRARY.flatMap((task) =>
+      (task.methods ?? (['coordinate'] as const)).map((method) => [`${task.id} / ${method}`, task, method] as const),
+    ),
+  )('solves the independent fixture: %s', (_id, task, method) => {
     const loaded = loadLibraryTask(task);
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
@@ -26,44 +35,29 @@ describe('authored task collection', () => {
     const resolved = resolveScene(loaded.loaded.scene);
     expect(resolved.errors).toEqual([]);
 
-    const geometry = computeFigure(loaded.loaded.scene, resolved);
-    const points = toSolvePoints(geometry);
-    const { slots, planes, missing } = slotsToPoints(loaded.loaded.slots, points);
+    const { input } = libraryInput(task);
+    const { slots } = input;
     const bodyIds = new Set([...loaded.loaded.scene.bodies, ...loaded.loaded.scene.polyhedra].map((object) => object.id));
-    expect(missing.filter((id) => !bodyIds.has(id))).toEqual([]);
+    expect(slotsToPoints(loaded.loaded.slots, input.allPoints!).missing.filter((id) => !bodyIds.has(id))).toEqual([]);
 
-    const spec = getTaskSpec(task.kind);
-    const targets: Record<string, string> = {};
-    for (const slot of spec.slots) {
+    for (const slot of getTaskSpec(task.kind).slots) {
       // There is nothing to fill a body-choice slot with: it stores no points, and without a value it means
       // the polyhedron itself — exactly what every taskbook task cuts.
-      if (slot.target) {
-        const value = slotIds(loaded.loaded.slots[slot.key])[0];
-        if (value) targets[task.kind] = value;
-        continue;
-      }
+      if (slot.target) continue;
       // A plane given by parallelism holds fewer or more points than three: the field reads its own form.
       if (isPlaneSlotValue(loaded.loaded.slots[slot.key])) continue;
       expect(slots[slot.key]?.length ?? 0).toBe(slot.count);
     }
 
-    const result = solve(task.kind, {
-      slots,
-      planes: givenPlanes(planes),
-      scene: loaded.loaded.scene,
-      method,
-      faces: geometry.faces.map((face) => face.positions),
-      allPoints: points,
-      targets,
-      bodies: resolveBodies(loaded.loaded.scene, resolved).flatMap((body) => body.geometry
-        ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
-        : []),
-      polyhedra: polyhedronSolveInputs(loaded.loaded.scene, resolvePolyhedra(loaded.loaded.scene, resolved)),
-    });
+    const result = solve(task.kind, { ...input, method });
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
 
-    expect(result.solution.steps.length).toBeGreaterThanOrEqual(2);
+    // A round body's formula whose dimensions are all given is one step — rule, substitution, result —
+    // because a given dimension is substituted, never restated in a step of its own.
+    const bodyFormula = result.solution.steps.some((step) => step.id.startsWith('solid-'));
+    // A proof of a parallelism the figure itself gives is one step too: the step states the claim with its reason, and a second one saying «shown above» would add nothing.
+    expect(result.solution.steps.length).toBeGreaterThanOrEqual(bodyFormula || isClaimKind(task.kind) ? 1 : 2);
     for (const step of result.solution.steps) {
       expect(step.lines.length).toBeGreaterThan(0);
       // Formulas must contain no Cyrillic: the KaTeX fonts do not have it.
@@ -75,7 +69,9 @@ describe('authored task collection', () => {
       // A proof's formula is the certificate of the argument that printed it — the vector
       // relation of the coordinate proof, the premises of the criterion of the school one — so
       // `expected` pins the formula of the task's own method, and every method the words.
-      if (!isClaimKind(task.kind) || method === (task.method ?? 'coordinate')) expect(result.solution.answerTex).toBe(task.expected);
+      // A proof's certificate is its own method's, and so is the certificate of skew lines: the coordinate argument prints the mixed product, the geometric one the criterion it applied.
+      if ((!isClaimKind(task.kind) && task.kind !== 'lines-position') || method === (task.method ?? 'coordinate'))
+        expect(armsAlike(result.solution.answerTex)).toBe(armsAlike(task.expected));
       expect(result.solution.answerText ?? null).toBe(task.expectedText ?? null);
     }
   });
@@ -112,11 +108,15 @@ describe('a task-book record with a plane given by parallelism', () => {
     // Structure first: a parallel-line plane is four points.
     expect(loadLibraryTask(record({ slots: { plane: { refs: ['K', 'L', 'S'], form: 'parallel-line' } } })).ok).toBe(false);
     // Only a field that accepts the form may hold it.
-    expect(loadLibraryTask(record({
-      kind: 'angle-line-plane',
-      statement: 'Найдите угол между {field:line} и {field:plane}.',
-      slots: { line: ['A', 'B'], plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } },
-    })).ok).toBe(false);
+    expect(
+      loadLibraryTask(
+        record({
+          kind: 'angle-line-plane',
+          statement: 'Найдите угол между {field:line} и {field:plane}.',
+          slots: { line: ['A', 'B'], plane: { refs: ['K', 'L', 'S', 'C'], form: 'parallel-line' } },
+        }),
+      ).ok,
+    ).toBe(false);
     // Names are resolved as in every other field.
     expect(loadLibraryTask(record({ slots: { plane: { refs: ['K', 'L', 'S', 'Z'], form: 'parallel-line' } } })).ok).toBe(false);
   });

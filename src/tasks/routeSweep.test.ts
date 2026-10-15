@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { routeKey } from '../solve/routes';
 import { solve } from '../solve/solvers';
 import { answerKey } from '../solve/types';
-import { LIBRARY } from './library';
 import { libraryInput } from './libraryCorpus.testSupport';
+import { atLeast, BOOK } from './libraryTier.testSupport';
 
 /**
  * The route choice is offered on every task that lists routes, so each listed code must come
@@ -11,7 +11,7 @@ import { libraryInput } from './libraryCorpus.testSupport';
  * Sweeping the whole book keeps a producer from listing a route its own solver cannot reproduce.
  */
 describe('every listed route of the task book solves', () => {
-  const cases = LIBRARY.flatMap((task) => (task.methods ?? [task.method ?? 'coordinate']).map((method) => ({ task, method })));
+  const cases = BOOK.flatMap((task) => (task.methods ?? [task.method ?? 'coordinate']).map((method) => ({ task, method })));
 
   it('resolves each route code to a solution with the same answer', () => {
     let swept = 0;
@@ -32,6 +32,6 @@ describe('every listed route of the task book solves', () => {
       }
     }
     // The book has tasks with routes; an empty sweep would pass vacuously.
-    expect(swept).toBeGreaterThan(20);
+    expect(swept).toBeGreaterThan(atLeast(20));
   }, 120_000);
 });

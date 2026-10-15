@@ -16,12 +16,17 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  frames = new Map(); nextFrame = 0;
+  frames = new Map();
+  nextFrame = 0;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
   vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
-    const id = ++nextFrame; frames.set(id, callback); return id;
+    const id = ++nextFrame;
+    frames.set(id, callback);
+    return id;
   });
-  vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((id) => { frames.delete(id); });
+  vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((id) => {
+    frames.delete(id);
+  });
 });
 
 afterEach(async () => {
@@ -33,15 +38,28 @@ afterEach(async () => {
 });
 
 async function paint() {
-  const pending = [...frames.values()]; frames.clear();
-  await act(async () => { pending.forEach((callback) => callback(performance.now())); });
+  const pending = [...frames.values()];
+  frames.clear();
+  await act(async () => {
+    pending.forEach((callback) => callback(performance.now()));
+  });
 }
 
 async function pointer(type: string, pointerType: string, x: number, y: number) {
-  await act(async () => host.querySelector('.scene-ink__stage')!.dispatchEvent(new PointerEvent(type, {
-    bubbles: true, pointerId: 1, isPrimary: true, pointerType, button: 0,
-    buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y,
-  })));
+  await act(async () =>
+    host.querySelector('.scene-ink__stage')!.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 1,
+        isPrimary: true,
+        pointerType,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        clientX: x,
+        clientY: y,
+      }),
+    ),
+  );
   await paint();
 }
 
@@ -49,17 +67,28 @@ it.each(['mouse', 'touch', 'pen'])('paints pencil and marker before release afte
   const controller: { current: NotesController | null } = { current: null };
   function Harness() {
     const [current, update] = useState<InkSession>({
-      ...EMPTY_INK_SESSION, frame: { width: 800, height: 600 }, editing: true, visible: true,
+      ...EMPTY_INK_SESSION,
+      frame: { width: 800, height: 600 },
+      editing: true,
+      visible: true,
     });
     session = current;
     return <SceneInk host={host} session={current} onChange={update} controller={controller} />;
   }
   // Development remounts effects without resetting refs. A cancelled frame must not
   // prevent subsequent pointer samples from requesting a live preview.
-  await act(async () => root.render(<StrictMode><Harness /></StrictMode>));
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <Harness />
+      </StrictMode>,
+    ),
+  );
   await paint();
   for (const tool of ['pencil', 'marker'] as const) {
-    await act(async () => { controller.current!.run({ kind: 'tool', tool }); });
+    await act(async () => {
+      controller.current!.run({ kind: 'tool', tool });
+    });
     await paint();
     const commits = session.history.past.length;
     await pointer('pointerdown', pointerType, 180, 220);
@@ -74,7 +103,9 @@ it.each(['mouse', 'touch', 'pen'])('paints pencil and marker before release afte
     await pointer('pointerup', pointerType, 340, 250);
     expect(session.history.past).toHaveLength(commits + 1);
     expect(host.querySelectorAll(`[data-ink-kind="${tool}"]`)).toHaveLength(1);
-    await act(async () => { controller.current!.run({ kind: 'undo' }); });
+    await act(async () => {
+      controller.current!.run({ kind: 'undo' });
+    });
     await paint();
     expect(host.querySelector(`[data-ink-kind="${tool}"]`)).toBeNull();
   }

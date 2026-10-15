@@ -22,11 +22,7 @@ export const NO_COVER: SideCover = { left: 0, right: 0 };
  * own edge, and a box standing away from that edge — a flat drawing in the right half,
  * beside the figure — is covered only by the part of the inset that reaches it.
  */
-export function coverOf(
-  box: { left: number; right: number },
-  workspace: { left: number; right: number },
-  insets: SideCover,
-): SideCover {
+export function coverOf(box: { left: number; right: number }, workspace: { left: number; right: number }, insets: SideCover): SideCover {
   const width = Math.max(0, box.right - box.left);
   const left = Math.min(width, Math.max(0, workspace.left + insets.left - box.left));
   const right = Math.min(width, Math.max(0, box.right - (workspace.right - insets.right)));

@@ -14,6 +14,7 @@ import {
   type Action,
   type AppState,
 } from './store';
+import { run } from '../test/storeHarness';
 
 /**
  * A fresh board that has only been looked at is not work; one that has been changed is.
@@ -24,36 +25,32 @@ import {
  * chains, rather than over the one tab switch that first exposed it.
  */
 
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
 function meaningful(state: AppState): boolean {
   return isMeaningfulDocument(toDocumentState(state), state.pristineRevision);
 }
 
 /** Every action in `PRESENTATION_ACTIONS`, each moving its field off the default. */
 const LOOKS: readonly Action[] = [
-  { type: 'set-center-view', view: 'net' },
-  { type: 'set-center-view', view: 'projection' },
-  { type: 'set-center-view', view: 'figure' },
+  { type: 'set-presentation', key: 'centerView', value: 'net' },
+  { type: 'set-presentation', key: 'centerView', value: 'projection' },
+  { type: 'set-presentation', key: 'centerView', value: 'figure' },
   { type: 'set-flag', key: 'grid', value: false },
   { type: 'set-flag', key: 'axes', value: false },
-  { type: 'set-flags', flags: { labels: true, axes: true, grid: true, faces: false, coords: true, dashed: true } },
-  { type: 'set-with-figure', value: false },
-  { type: 'set-scene-measures', value: true },
-  { type: 'set-net-lengths', value: true },
-  { type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } },
-  { type: 'set-projection-lengths', value: true },
-  { type: 'set-projection-heights', value: true },
-  { type: 'set-label-scale', scale: 'large' },
+  { type: 'set-presentation', key: 'flags', value: { labels: true, axes: true, grid: true, faces: false, coords: true, dashed: true } },
+  { type: 'set-presentation', key: 'withFigure', value: false },
+  { type: 'set-presentation', key: 'sceneMeasures', value: true },
+  { type: 'set-presentation', key: 'netLengths', value: true },
+  { type: 'set-presentation', key: 'projectionBase', value: { kind: 'vertex', id: 'A' } },
+  { type: 'set-presentation', key: 'projectionLengths', value: true },
+  { type: 'set-presentation', key: 'projectionHeights', value: true },
+  { type: 'set-presentation', key: 'labelScale', value: 'large' },
   { type: 'set-solution-method', method: 'synthetic' },
 ];
 
 /** Changes of the content itself: the figure, its points, the task, the statement, the scale. */
 function edits(state: AppState): readonly [string, Action][] {
   const a = state.scene.points[0].id;
-  const dimension = activeParams(getTemplate(state.templateId)!, state.templateParams).find(parameter => parameter.kind === 'expr');
+  const dimension = activeParams(getTemplate(state.templateId)!, state.templateParams).find((parameter) => parameter.kind === 'expr');
   if (!dimension) throw new Error('the initial figure must have an active dimension');
   return [
     ['rename a point', { type: 'rename-point', id: a, name: 'X' }],
@@ -113,7 +110,7 @@ describe('meaningful work on a fresh board', () => {
   });
 
   it('a drag that puts the vertex back where it was changes nothing', () => {
-    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'net' });
+    const start = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'net' });
     const a = start.scene.points[0].id;
     const dragged = run(start, { type: 'drag-start', id: a }, { type: 'drag-end' });
     expect(dragged.revision).toBe(start.revision);

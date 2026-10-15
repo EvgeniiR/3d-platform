@@ -1,0 +1,351 @@
+/* The flat drawings — the net, the detached drawing (projection) and the shared stage they sit on (`flat.tsx`): their lines, faces, labels, selection and the controls laid over them. */
+
+.flat-unavailable {
+  position: absolute;
+  z-index: var(--z-flat-unavailable);
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 32px));
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+  text-align: center;
+  font-size: var(--fs-secondary);
+  pointer-events: none;
+}
+
+.net-panel,
+.proj-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+}
+
+/* The flat-drawing canvas: the same device as the scene's — the controls lie over
+   the picture and take no height from it. The drawing's name is not repeated; the
+   tab above the column says it. */
+.flat-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.net-control-group {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+}
+.net-control-group .btn {
+  padding-inline: 6px;
+}
+.net-control-group .switch {
+  min-height: var(--target);
+  font-size: 12px;
+  gap: 4px;
+}
+
+.flat-stage .canvas-overlay .btn {
+  min-width: 44px;
+}
+
+.flat-stage .net-control-group .btn {
+  min-width: 40px;
+}
+
+/*
+ * The line weights of a flat drawing are set here, not in the markup: with
+ * `vector-effect: non-scaling-stroke` they are screen pixels, and the enlargement must not
+ * depend on the current viewing scale. The drawing's size step sets the factor `--flat-line`
+ * on the `<svg>` itself; without it everything is as it was.
+ */
+.net-svg,
+.proj-svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background: var(--panel);
+  --flat-line: 1;
+}
+
+/* In the placement modes the cursor is a cross: a click here creates something. */
+.net-svg--placing,
+.proj-svg--placing {
+  cursor: crosshair;
+}
+
+.net-face {
+  fill-opacity: 0.32;
+}
+
+/* A painted face is denser than an ordinary fill: the point of the paint is "this very face", and it
+   must be visible from the last desk. Selection and hover are drawn as an outline on top,
+   so the colour does not compete with them. */
+.net-face--painted,
+.proj-face--painted {
+  fill-opacity: 0.55;
+}
+
+/* The section fill is the same light film as in the 3D scene: the section is seen as a region,
+   but the face under it reads through. It does not accept a click: a flat drawing has no
+   depth by which fills compete in the scene (D-092). */
+.proj-section-fill {
+  fill-opacity: 0.22;
+  stroke: none;
+}
+
+.net-cut {
+  stroke-width: calc(2px * var(--flat-line, 1));
+}
+
+/* A fold is an interior edge of the net: two faces lie on different sides of it. */
+.net-fold {
+  stroke-width: calc(1.25px * var(--flat-line, 1));
+  stroke-dasharray: 7 5;
+  stroke-opacity: 0.75;
+}
+
+.net-drawn,
+.proj-drawn {
+  stroke-width: calc(2.5px * var(--flat-line, 1));
+}
+
+/* A bold line of a flat drawing.
+   The width lives here and not in the element's attribute: a presentation attribute loses
+   to any CSS rule, so “Make the line bold” quietly failed to reach either flat drawing —
+   the line kept its width while the test saw only the attribute itself. The two-class
+   selector outweighs the base rule rather than merely following it, so the width does not
+   depend on where the next rule lands in this file. */
+.net-cut.flat-bold,
+.net-fold.flat-bold,
+.net-drawn.flat-bold,
+.proj-edge.flat-bold,
+.proj-drawn.flat-bold,
+.proj-hidden.flat-bold {
+  stroke-width: calc(4.5px * var(--flat-line, 1));
+}
+
+/* One selection language across WebGL and both SVG views. The outline is kept
+   non-scaling so a selected object remains obvious at every zoom level. */
+.net-face[data-selected='true'],
+.proj-face[data-selected='true'] {
+  stroke: var(--accent);
+  stroke-width: calc(4px * var(--flat-line, 1));
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-cut[data-selected='true'],
+.net-fold[data-selected='true'],
+.net-drawn.is-selected,
+.net-svg [data-circle-id][data-selected='true'],
+.net-svg [data-section-id][data-selected='true'],
+.proj-svg [data-line-a][data-selected='true'] .proj-edge,
+.proj-svg [data-line-a][data-selected='true'] .proj-drawn,
+.proj-svg g[data-section-id][data-selected='true'] .proj-drawn,
+.proj-svg g[data-section-id][data-selected='true'] .proj-hidden,
+.proj-svg [data-circle-id][data-selected='true'] {
+  stroke: var(--accent);
+  stroke-width: calc(5px * var(--flat-line, 1));
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-svg g[data-selected='true'] > circle[data-point-id],
+.proj-svg g[data-selected='true'] > circle[data-point-id] {
+  stroke: var(--accent);
+  stroke-width: calc(5px * var(--flat-line, 1));
+  vector-effect: non-scaling-stroke;
+}
+
+/* Hover from the list is a different conversation than selection: thinner, in the hint colour,
+   and only while the cursor stands on the row. */
+.net-face[data-hovered='true'] {
+  stroke: var(--cue-focus);
+  stroke-width: calc(3px * var(--flat-line, 1));
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-face[data-focused='true'] {
+  stroke: var(--cue-focus);
+  stroke-width: calc(3px * var(--flat-line, 1));
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-cut[data-hovered='true'],
+.net-fold[data-hovered='true'],
+.net-svg [data-circle-id][data-hovered='true'],
+.net-svg [data-section-id][data-hovered='true'],
+.net-svg g[data-hovered='true'] > circle[data-point-id],
+.net-svg g[data-body-id][data-hovered='true'] .net-drawn {
+  stroke: var(--cue-focus);
+  stroke-width: calc(4px * var(--flat-line, 1));
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-cut[data-focused='true'],
+.net-fold[data-focused='true'],
+.net-svg g[data-focused='true'] > circle[data-point-id],
+.net-svg g[data-body-id][data-focused='true'] .net-drawn,
+.proj-svg g[data-body-id][data-focused='true'] .proj-drawn,
+.proj-svg g[data-body-id][data-focused='true'] .proj-hidden {
+  stroke: var(--cue-focus);
+  stroke-width: calc(4px * var(--flat-line, 1));
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.net-svg g[data-body-id][data-selected='true'] .net-drawn,
+.proj-svg g[data-body-id][data-selected='true'] .proj-drawn,
+.proj-svg g[data-body-id][data-selected='true'] .proj-hidden {
+  stroke: var(--accent);
+  stroke-width: calc(5px * var(--flat-line, 1));
+  stroke-opacity: 1;
+}
+
+/*
+ * A label is legible over a face thanks to a halo in the background colour. The halo width is set
+ * in the markup, not here: inside a viewBox «3px» means three drawing units, that is
+ * tens of screen pixels, and the labels would paint over the whole drawing.
+ */
+.net-name,
+.net-length,
+.net-preview text,
+.proj-name,
+.proj-length,
+.proj-height,
+.proj-preview text {
+  font-family: var(--sans);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
+}
+
+.net-length,
+.proj-length,
+.proj-height {
+  font-family: var(--mono);
+  font-weight: 500;
+  fill: var(--text-secondary);
+}
+
+.net-empty,
+.net-warning,
+.proj-empty,
+.proj-warning {
+  margin: 0;
+  padding: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.net-warning {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+/*
+ * The base list is as wide as its widest entry, up to a limit, and gives way first when the
+ * header row runs short of room — beside a drawer — rather than pushing the zoom group over
+ * itself. Its entries are names, short by design (“step 4 · ∠ at AB”), so the limit holds
+ * them whole.
+ */
+.proj-panel .canvas-overlay .select {
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 108px;
+  max-width: 200px;
+}
+
+.proj-panel > .flat-stage > .canvas-overlay > .overlay-group {
+  max-width: 100%;
+}
+
+.proj-edge {
+  stroke-width: calc(2px * var(--flat-line, 1));
+}
+
+/* A hidden edge: covered by the solid, so dashed — as on a technical drawing. */
+.proj-hidden {
+  stroke-width: calc(1.5px * var(--flat-line, 1));
+  stroke-dasharray: 6 5;
+  stroke-opacity: 0.55;
+}
+
+/* The continuation of a line past its ends. Its dash is finer and denser than a hidden
+   line's: one dash pattern may not mean both «closed by the body» and «the line goes on».
+   The width comes from the line itself — a bold line is bold all the way. */
+.proj-continuation {
+  stroke-dasharray: 3.5 3;
+  stroke-opacity: 0.75;
+}
+
+.proj-face {
+  fill-opacity: 0.22;
+}
+
+/* The face for the sake of which the drawing is detached: it alone is seen in true size. */
+.proj-face--base {
+  fill-opacity: 0.42;
+}
+
+.proj-right-angle {
+  stroke-width: calc(1.5px * var(--flat-line, 1));
+  stroke-opacity: 0.8;
+}
+
+.proj-angle {
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
+  font-family: var(--mono);
+  font-weight: 500;
+  fill: var(--text-secondary);
+}
+
+.proj-cue {
+  fill-opacity: 0.18;
+  stroke-width: calc(2px * var(--flat-line, 1));
+}
+
+.proj-cue-line {
+  stroke-width: calc(2.5px * var(--flat-line, 1));
+}
+
+.proj-cue-line--dashed {
+  stroke-dasharray: 7 5;
+}
+
+/* A step's angle on the flat drawing: the projected arc over a light sector, as in the scene. */
+.proj-cue-arc {
+  stroke-width: calc(2.2px * var(--flat-line, 1));
+  stroke-linejoin: round;
+}
+
+.proj-cue-sector {
+  fill-opacity: 0.2;
+}
+
+/* The words of a step's cues read over its lines through the same halo as every caption. */
+.proj-cue-label {
+  font-family: var(--sans);
+  font-weight: 650;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
+}

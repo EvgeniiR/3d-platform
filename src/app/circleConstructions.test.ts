@@ -3,8 +3,9 @@ import { radEq, radSign } from '../math/rad';
 import { vApprox, vDot, vLenSq, vSub } from '../math/vec3';
 import { resolveCircles } from '../model/circles';
 import { computeFigure } from '../model/figure';
-import { addPoint, emptyScene, resolveScene, updatePoint, withCircle } from '../model/scene';
-import { constructCircle, pointBelongsToCircle } from './circleConstructions';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint, emptyScene, updatePoint, withCircle } from '../model/sceneObjects';
+import { constructCircle, faceCircleOffer, faceCircleSupport, pointBelongsToCircle } from './circleConstructions';
 import { createInitialState, reducer } from './store';
 import { objectActions } from './objectActions';
 
@@ -86,9 +87,15 @@ describe('teacher circle constructions', () => {
   it('refuses an occupied contact atomically instead of reusing a midpoint', () => {
     let scene = emptyScene();
     const ids: string[] = [];
-    for (const [name, x, y, z] of [['A', '0', '0', '0'], ['B', '4', '0', '0'], ['C', '0', '4', '0'], ['S', '0', '0', '5']]) {
+    for (const [name, x, y, z] of [
+      ['A', '0', '0', '0'],
+      ['B', '4', '0', '0'],
+      ['C', '0', '4', '0'],
+      ['S', '0', '0', '5'],
+    ]) {
       const added = addPoint(scene, { name, role: 'vertex', def: { kind: 'coords', x, y, z } });
-      scene = added.scene; ids.push(added.id);
+      scene = added.scene;
+      ids.push(added.id);
     }
     const midpoint = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: ids[1], b: ids[2] } });
     scene = withCircle(midpoint.scene, 'face-incircle', ids.slice(0, 3));
@@ -100,8 +107,9 @@ describe('teacher circle constructions', () => {
     const clean = { ...scene, points: scene.points.filter((point) => point.id !== midpoint.id) };
     const contacts = constructCircle(clean, clean.circles[0].id, 'contacts');
     if (!contacts.ok) throw new Error(contacts.reason);
-    const contact = contacts.scene.points.find((point) => point.def.kind === 'foot-line'
-      && point.def.a === ids[1] && point.def.b === ids[2])!;
+    const contact = contacts.scene.points.find(
+      (point) => point.def.kind === 'foot-line' && point.def.a === ids[1] && point.def.b === ids[2],
+    )!;
     const edited = updatePoint(contacts.scene, ids[1], { def: { kind: 'coords', x: '6', y: '0', z: '0' } });
     expect(pointBelongsToCircle(edited, edited.circles[0].id, contact.id)).toBe(true);
   });
@@ -144,8 +152,7 @@ describe('teacher circle constructions', () => {
     const circle = state.scene.circles[0];
     state = reducer(state, { type: 'construct-circle', id: circle.id, construction: 'radii' });
     const faces = computeFigure(state.scene, resolveScene(state.scene)).faces;
-    const action = objectActions({ state, faces }, { kind: 'circle', id: circle.id })
-      .find((item) => item.id === 'circle-centre');
+    const action = objectActions({ state, faces }, { kind: 'circle', id: circle.id }).find((item) => item.id === 'circle-centre');
     expect(action?.confirm?.consequence).toContain('точк');
     expect(action?.confirm?.consequence).toContain('отрез');
   });
@@ -163,5 +170,24 @@ describe('teacher circle constructions', () => {
     const removed = reducer(state, { type: 'remove-circle', id: circle.id });
     expect(removed.scene.points.some((point) => point.def.kind === 'on-circle')).toBe(false);
     expect(reducer(removed, { type: 'undo' }).scene).toEqual(state.scene);
+  });
+});
+
+describe('what a face offers for a circle', () => {
+  it('says whether the circle exists on the face and whether it is already built, from the one rule', () => {
+    const initial = createInitialState();
+    const faces = computeFigure(initial.scene, resolveScene(initial.scene)).faces;
+    for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
+      for (const face of faces) {
+        const before = faceCircleOffer(initial.scene, kind, face.ids, face.positions);
+        expect(before.existing).toBeUndefined();
+        expect(before.support).toEqual(faceCircleSupport(kind, face.positions));
+        if (!before.support.supported) continue;
+        const built = reducer(initial, { type: 'add-face-circle', kind, refs: face.ids });
+        // The face's list is walked in the other direction: a circle does not depend on where it starts.
+        const reversed = faceCircleOffer(built.scene, kind, [...face.ids].reverse(), face.positions);
+        expect(reversed.existing?.id).toBe(built.scene.circles[0].id);
+      }
+    }
   });
 });

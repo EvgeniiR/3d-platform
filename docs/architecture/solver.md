@@ -1,0 +1,255 @@
+# Solvers and the solution walkthrough
+
+The step-by-step solvers, the contract of a step, how the arguments relate, method and route choice, the freshness of a solution, and the walkthrough that presents it. Code: `src/solve/`, `src/app/questionScene.ts`, `src/ui/Walkthrough.tsx`, `src/ui/MethodChooser.tsx`. The module map, data flow and shared invariants are in [the architecture](../architecture.md).
+
+## Solvers and visualization
+
+Solvers in `src/solve/` do not depend on Three.js. They return steps, formulas and semantic cues (a
+vector, a normal, an angle arc, a perpendicular, a polygon); `src/scene/` only draws them and
+never re-solves a task. Every answer is exact, and an input outside a method's certified support returns
+an explanation, never a relabelled coordinate proof or a silent fallback (D-069, D-091).
+
+### Module map of `src/solve/`
+
+| Group | Files | Responsibility |
+|---|---|---|
+| Contract | `types.ts`, `question.ts`, `steps.ts` | Task kinds and field specs (`SlotSpec`, the target a body field names), `Solution`/`SolutionStep`/`Cue`, `SolveInput`, the note budget and the one way a wording is fitted to it, reconciliation of revealed steps after a recompute |
+| Entry and registry | `solvers.ts`, `methodScope.ts`, `solveMemo.ts`, `solveInputFaces.ts`, `methods.ts`, `methodSupport.ts`, `routes.ts` | `solve()` dispatches a kind to its method (after the one scope gate, `methodScope.ts`, which refuses a method that never answers the kind with a sentence of its own) and solves each method once per input (`solveMemo.ts`: the key is the input's own immutable objects plus the kind, method, route, language and symbolic scale, so a changed scene is another key); method labels, availability and `KIND_METHODS` (which arguments can ever answer a kind) with the refusal wording, which names the other methods in a placeholder that is filled in once the methods that answer are known, so nothing is solved again to reword a refusal; the faces of an input are put into the order of the figure's own hull first (`solveInputFaces.ts`), so a solution never depends on the order they were handed in; routes of one argument and their cost |
+| Coordinate-vector method | `coordinate.ts` (the table of solvers, exhaustive over task kinds) with `coordinateShared.ts`, `coordinateSolids.ts`, `coordinateAngles.ts`, `coordinateDistances.ts`, `coordinateLengths.ts`, `coordinateMeasures.ts`, `coordinateSections.ts`, `templateCoordinates.ts`, `constructedPoints.ts`, `roundPointCoordinates.ts`, `sectionCoordinates.ts`, `segmentPlaneCoordinates.ts`, `planeSteps.ts`, `polyhedronMeasureSteps.ts`, `proofSolvers.ts`, `lineMeeting.ts` | A frame from the verified template, coordinates derived only as the task needs them, then exact vector arithmetic; the coordinate proofs of the proof tasks |
+| Geometric (school) method | `school.ts`, `schoolFigures.ts`, `schoolKinds.ts`, `angleLinesSchool.ts`, `segmentMeasureSchool.ts`, `distancePointPlaneSchool.ts`, `angleLinePlaneSchool.ts`, `dihedralSchool.ts`, `skewLinesSchool.ts`, `sectionSchool.ts`, `solidSchool.ts`, `schoolRoutes.ts`, `schoolOrthogonality.ts`, `planarRatio.ts`, `parallelProof.ts`, `linesPositionSchool.ts`, `meetingRatioSchool.ts`, `projectionRatioSchool.ts`, `concurrencySchool.ts`, `segmentPlaneSchool.ts`, `skewProjection.ts`, `pointBodySchool.ts`, `similarityBodySchool.ts`, `trapezoidPrismSchool.ts`, `regularOctahedronSchool.ts`, `sixEdge*.ts`, `roundSection*.ts`, `syntheticSectionKind.ts`, `sectionVertexRatios.ts`, `traceSimilarity.ts` | A justified chain of textbook theorems over a small proof graph (`SchoolProof`), each file owns the arguments for one family of tasks or figures. `school.ts` only dispatches: `schoolFigures.ts` decides what is settled about the figure and the kind before a proof is built, and each family of task kinds is a module behind one interface (`schoolKinds.ts`) with its cases and the routes of each as a table, so a new route is a file and a line of that table |
+| School primitives | `schoolText.ts`, `schoolProof.ts`, `schoolProofState.ts`, `schoolProofError.ts`, `figureFacts.ts`, `schoolLengths.ts`, `schoolFoot.ts`, `schoolSeed.ts`, `schoolDivisions.ts`, `schoolParallel.ts`, `schoolProjection.ts`, `schoolAngle.ts`, `schoolArea.ts`, `schoolVolume.ts`, `schoolChoose.ts`, `schoolFinish.ts` | The building blocks of a school argument, layered in that order with no import going back up: how points, segments and planes are named for the proof at hand, the proof itself (`SchoolProof` holds the points, facts and divisions that can be copied and adopted whole, and the premises; the figure's definition facts are `figureFacts.ts`; the proved lengths, the foot of a perpendicular, the seeding from the figure's definition and the divisions are modules that take the proof), parallelism the figure gives, the foot of a perpendicular, angles, areas, the volume method (one for every figure, including the tetrahedron given by its six edges: a figure only supplies the volumes of its bases), the choice between arguments (`schoolChoose.ts`: a plan declares whether its routes compete by printed length or by listed preference, every attempt is built on a copy of the proof and only the printed one is kept (D-100), derivations built from facts alone are ranked by the same measure, and a test can trace which route won), and the one pipeline that turns built steps into the printed list and prices a candidate route by it. The shortcuts and the dispatcher import them directly |
+| Trace method | `traces.ts`, `traceTypes.ts`, `traceFaces.ts`, `traceContext.ts`, `traceDirections.ts`, `traceReach.ts`, `traceRoute.ts`, `traceWalk.ts`, `traceBoard.ts`, `traceWording.ts`, `traceSentences.ts`, `traceMeasurement.ts`, `standardSections.ts`, `figureParallels.ts`, `constructionTraces.ts` | The school construction of a section by traces on face planes and the diagonal sections of the catalogue; proves nothing metric. A construction is three explicit objects, one per stage: the context a task fixes (letters, premises, given points, sides, the figure's parallels), the closure of the face planes a route reaches, and one walk round the section with its board; the stages' functions take their object, and the wording of a step is kept apart from the choice of what to draw |
+| Construction tasks | `constructionTasks.ts`, `parallelSections.ts`, `givenPlane.ts` | Tasks whose answer is a constructed object, over the pure cores of `model/parallelPlans.ts` |
+| Classification | `sectionKind.ts`, `polyhedronKind.ts` (with `geometry/polygonKind.ts`, `polyhedronKind.ts`), `claims.ts`, `incidence.ts` | Exact naming of a section polygon or a polyhedron; decisions made once before any method runs |
+| Presentation | `stepViews.ts`, `cueLabels.ts`, `solutionLabels.ts`, `planeNames.ts`, `answerShape.ts`, `helpers.ts` | Where each step is looked at from, point and plane lettering, answer shape checks, shared formula and sum generators |
+| Dimensions | `dimensions.ts`, `roundDimensions.ts`, `templateDimensionSteps.ts` | Normalizing and scale-restoring steps; derived round-body dimensions |
+
+A new task kind needs a spec in `types.ts`, a row in the coordinate table (which the compiler requires), a place in `KIND_METHODS` and exact-result tests.
+
+### The step contract
+
+- **Every step has a non-empty set of cues**, because the active step's drawing replaces the previous one
+  entirely; an empty set would mean "erase everything" and an arithmetic step would extinguish the
+  construction whose numbers it discusses. A cue set shared by several steps is declared once in the solver.
+  The dimension layer knows nothing about its own points: the normalizing step takes the drawing of the first
+  step, the scale-restoring step that of the last. `solvers.test.ts` checks the rule over the corpus.
+- **Every step has a non-empty `note`** that explains the mathematics of that step, not the branch the
+  solver took, and is bounded by a note budget in `types.ts` (the walkthrough column is ~309 px wide: a sentence fits under
+  a screen of formulas). A note describes the solution on screen, not the construction in general. A step's
+  title says what its lines actually hold and names its own objects; titles in one solution are unique
+  (`printedProof.test.ts`, `school.test.ts`).
+- A step may name where it is read from (`SolutionStep.view`, D-060): one rule per geometric situation in
+  `stepViews.ts`, applied to every method alike, decided in exact arithmetic from the step's cues, never from
+  a title or an id (dihedral angle along its edge, line–line angle across both lines, line–plane angle across
+  the line and the normal, distance to a plane along the plane, triangle/section face on, none for a plane
+  equation, volume, surface). `trueShape` means the step's figure lies in a plane across the view direction;
+  the view is turned to the side of the opening isometry so two methods agree and a flight is under a quarter
+  turn. `stepViews.test.ts` checks every step of every library task against an oracle.
+- A point the solution builds is announced where it is defined (`SolutionStep.defines`), and a point is
+  defined before the class first reads its name even though premises enter lazily (the finished list is
+  ordered, not patched per construction). Auxiliary points are numbered by the ones the class sees (gaps are
+  closed on the finished steps; indices the scene uses are skipped). A point the statement gives is not
+  "built"; steps that rely on it say so. A section's corners are lettered by one rule for all methods
+  (one rule in `helpers.ts`: the teacher's names first, then `P₁…` along the polygon), because switching method must
+  not rename a corner.
+- A refusal states a limit of the platform in mathematical words, names what is missing for this figure or
+  task, and sends the teacher only to arguments that answer these data; it never exposes search internals or
+  claims school mathematics cannot do something. A degenerate task (by its own statement) is answered once,
+  before any method.
+- Some answers are words ("Lines AB and CC₁ are skew"); KaTeX has no Cyrillic, so `Solution.answerText`
+  carries the sentence and `answerTex` the deciding facts, both following the answer's disclosure (D-024,
+  D-059).
+- An angle that is not a table angle is printed as a teacher writes it (`arctg` when the tangent is rational
+  and the sine/cosine would be irrational), chosen by the exact value alone so every method prints one answer
+  and it stays comparable with `expected`. Coordinate angles choose a non-obtuse pair of directions and say
+  so before drawing; the renderer never folds oriented angles.
+
+### How the arguments relate
+
+- **One registry.** `methods.ts` holds labels, explanations and availability; the app memoizes one
+  `SolveInput` (structured fields, resolved points, faces, bodies, the original scene) that serves
+  availability and the chosen solver. It is assembled in one place (`tasks/taskSolveInput.ts`) for the
+  app, the task book and the tests alike; the app only prunes it to the question on view. A task-book
+  entry states the argument it opens with and the ones it advertises (`method`, `methods` in
+  `tasks/library.ts`). Round-body tasks are formula-only (shown as "Solid formulas", D-091). Labels are
+  never inferred from a title or prose. Template premises hold only while rebuilding the template
+  reproduces the current vertices.
+- **The geometric method is a complete school argument** (D-091). Coordinates may certify a candidate and
+  place cues, but a displayed proof derives lengths and perpendiculars through theorems; area, length and
+  position are checked against the coordinate result before they are shown. `SchoolProof` restricts premises
+  to native vertices and the closure of the selected points, reserves all scene names before allocating
+  auxiliary ones, and dedupes repeated steps. A right angle or parallel the figure's definition gives is a
+  premise (`figureParallels.ts`, `schoolOrthogonality.ts`), valid only while the polyhedron is still exactly
+  its template. A geometric section is shown only while its solution is at most 1.5 times as long as the
+  coordinate solution of the same task, and is refused as "too long", never as impossible.
+- **The volume method must derive the volume independently of the distance it then computes**: when the
+  supporting height equals the answer it refuses by name (symmetric figures) and points to the geometric
+  argument; a vertical the figure states is a given, not a re-derivation.
+- **The trace method** (`traces.ts`) proves nothing metric: its steps are the drawing. It reads the plane
+  field (a plane by parallelism is argued from its own construction), closes the knowledge of which face
+  planes have a known trace, walks the section both ways round and shows the shorter walk. Faces and the
+  catalogue's diagonal sections are carriers; routes (`routes.ts`) are priced and the cheapest is the
+  default, the others listed. Every meeting is computed twice and the closed polygon is compared with the
+  exact section; a disagreement is a refusal, never a step (D-069). It refuses naming the face when only a
+  similarity proof or an auxiliary plane outside the catalogue would reach it, and the reason is what the
+  greyed-out method shows. `traces*.test.ts` sweep grids of figures and point triples, plane forms and
+  routes. The geometric method takes the trace construction as it is and derives each corner's share from it
+  (`sectionVertexRatios.ts`), never by guessing and checking: the share comes from one lemma about the trace
+  that built the corner (`traceSimilarity.ts`: the triangles the trace makes with the segment it was drawn
+  parallel to, or with the edges of its through-points), and a search over planes and projections is only the
+  fallback. The same lemma proves that a trace passes through a vertex it is said to pass through. The trace
+  method measures the section it drew from those same ratios (`traceMeasurement.ts`) and turns to
+  coordinates only where no school formula applies.
+- **Constructions answer with the object** (group "Constructions"): the section, parallel sections, a line
+  through a point parallel to a line, a projection. The answer is the constructed object's sentence and
+  certificate; nothing is built on reveal, the object appears on the drawing only through the explicit press
+  in "Problem data" (one history step). Refusals shared with the drawing press come from the pure cores of
+  `model/parallelPlans.ts`; the geometric method refuses constructions.
+- **Classification** (`geometry/polygonKind.ts`, `geometry/polyhedronKind.ts`) is exact (squared lengths,
+  exact parallelism, zero scalar products, never a tolerance), the most specific name wins, and it selects
+  and certifies a candidate but does not supply the displayed proof. A plane that only touches the polyhedron
+  is refused once, before any method.
+- **Measurements** are shared exact model data: `model/solidMeasures.ts` (round solids; the factor before π
+  as a sum of rational multiples of square roots), `model/polyhedronMeasures.ts` (volume by a signed
+  triple-product fan, exact face areas), `model/measures.ts` (inspector). Solvers and the inspector use the
+  same numbers; the geometric method never returns a number the coordinate method would not agree with.
+  The measurement task kinds take a `solid` field (the figure, a round body or a polyhedron on points)
+  resolved once in `types.ts`, and a round body wearing a polyhedron-only school task is refused by one gate
+  before the proof is built. A polyhedron on points is measured over its own faces (`SolveInput.polyhedra`).
+- A polygon's area is derived in the step that prints it, once, through shared generators; faces of equal
+  area are measured once and named by their ends; a step that measures several polygons tells them apart on
+  the drawing (faces of one area share a colour, neighbouring groups alternate) and a face has one name in
+  both methods.
+- An arrow that shows a direction is drawn at a share of the figure (a power-of-two rescale, direction
+  untouched), because a normal's magnitude is not a claim the drawing makes; a perpendicular the figure
+  contains keeps its length.
+- The net uses the same measurements for labels; its geometry is numeric layout. One `FoldPlan`
+  (`geometry/foldPlan.ts`) describes everything that moves under the global unfold command (polyhedron
+  faces and visible cones; cylinders and spheres remain spatial context; a section is drawn on the faces so
+  it hides while the plan is open). A cone sector is animated as an isometry (D-084) ending exactly at the net
+  sector. The plan has a geometry-derived identity (topology, coordinates, ids, dimensions); when it changes
+  the animation is cancelled, stale progress becomes inactive before effects run and the recorded camera is
+  restored. The final framing keeps the saved viewing direction unless it is nearly edge-on to the sheet.
+
+### Writing conventions for generated steps
+
+These are enforced piecemeal by corpus tests, not by one rule, so they are recorded here.
+
+- A formula is stated in letters, **substituted, then answered**; the substitution is one more line of the
+  same step, never a step of its own (the walkthrough counter is the class's only navigation). A substitution
+  carries the name it is the value of. Shared generators in `helpers.ts` write the lines so the coordinate and
+  school arguments write one sum one way.
+- Generated formulas are bounded by construction, not trimmed afterwards: at most two summands per line and
+  the result on its own line, equal summands collected, a polygon of more than six vertices named with an
+  ellipsis, a chain of one relation shortened, factors joined by an explicit `·`. The gate is
+  `e2e/walkthrough-formula-width.spec.ts`, a property test over every line of every library task by every
+  method.
+- A positive number is not written starting with a minus. A quotient is not stacked
+  bar-over-bar: it is written with a colon and the divisor is bracketed whatever its shape. A directed share
+  is substituted where it stands. Heron's factors are multiplied out in pairs.
+- A triangle is not a sum of triangles; a sentence never names steps that do not exist; a step whose whole
+  content is a construction draws that construction; a premise states the one reason that applies to it.
+- A TeX command needs a double backslash in a TypeScript string; `printedProof.test.ts` finds bare command
+  words (`dfrac`) over the corpus.
+
+### Method and route choice
+
+`src/ui/MethodChooser.tsx` shows the method as one line that opens a radio group in place; a method that cannot
+answer says why in its own row, and routes appear only when there are two or more. `solutionRoute` (a
+`RouteCode` over point ids) is saved preparation: absent means the default, a method change clears it, a code
+that no longer fits falls back quietly (`Solution.routeFallback` is a preparation flag, never a `warnings` line,
+because warnings are shown in front of the class). A method or route change is saved but is not an undo step
+and restarts the reveal.
+
+## Solution steps
+
+`Solution.warnings` holds only always-visible computation limits and omitted context; a task-specific
+conclusion (section type, contact, zero distance, collinearity) belongs to a revealed proof step, and
+collapsing steps hides it again. A word answer sits in the answer card, hidden and shown with the answer.
+Every step has a stable `id`; reveal state is tracked by id, and `src/solve/steps.ts` carries it across a recompute (a revealed step is not closed, a scale step inserted in front just shifts the
+counter).
+
+**The freshness boundary.** Editing the figure, the task kind or the data invalidates the previous solution;
+switching the length unit does not (it changes how the answer is recorded, so it recomputes synchronously); an
+undo that touched none of them does not either.
+
+- **"Update answer as you edit"** (D-024) moves the boundary for one deliberate exploration: transient
+  `AppState.exploring`, set under a shown answer. An edit, a drag end or an undo/redo whose question keeps its
+  `questionShape`, task kind and data keeps `solved`, the answer, open steps, stage and active cue and
+  recomputes from the new values (during a drag on every snapped step). Any other change invalidates. The
+  reducer ends it whenever the task stops being solved or the answer is hidden. A refused position shows the
+  refusal in the answer's place and the reveal progress waits, returning when the point does.
+- **Inside the walkthrough** (D-024, D-099) what the teacher draws after entry is drawing, not question, until
+  the task names it. An object absent from `lessonCheckpoint` is a lesson addition; `src/app/lessonAdditions.ts` keeps those nothing reaches (a `vertex` point never; what a checkpoint
+  object, task data or a statement token is built from or names is reached). `questionView(state)` is the scene
+  without them, and every comparison reads it (reducer invalidation, drag end, exploration, `taskKey`, the solver input); the solver input is pruned with the key, or a stale solution would stay on screen. With
+  nothing excluded it is the scene object itself, so outside the walkthrough nothing differs.
+- **A point the teacher creates never takes a label the shown solution writes**: the workspace reports the
+  solution's letters as transient `reservedLabels` and the reducer reserves them around every action, so one
+  seam covers every naming path.
+
+**Two-press steps.** The saved `stepReveal` option and the transient `revealedStage` let a step open in two
+presses: at `question` it shows number, title and cues (it becomes the active step, D-060) while formulas and
+note stay behind a visibly closed area; "Next step" completes the waiting step before opening the next one's
+question. Only the last revealed step can wait, so one stage beside the counter suffices; the reducer resets it
+to `full` when nothing is revealed or the option is off.
+
+### Where a step is read from
+
+A revealed step whose solver named a view carries two presses under its row, only on the step in focus (a trace
+solution has a dozen steps), and both keep that step active.
+
+- "View …" flies the scene camera to the view (`Viewport.flyAlong`, aimed into what an overlay drawer leaves);
+  with no figure on screen the figure is first put beside the flat drawing through `set-with-figure`. The flight
+  is the teacher's camera and never document state.
+- "Show in a plane …" (where the view is `trueShape`) stands the orthographic drawing on the step's plane beside
+  the figure. The tab and pairing go through ordinary preparation actions; the plane itself is transient
+  `AppState.stepPlaneId` (only the id is kept: the plane is that step's `view` read from the solution as it is
+  now, so a followed answer carries the drawing along). It is dropped when a base is chosen in the drawing's own
+  list or another step's plane is asked for, and with the revealed steps when they are reset. The drawing is
+  built on a `DirectionBase` (`src/geometry/project.ts`): an exact direction plus a point of the plane, beside
+  the four saved `ProjectionBase` kinds; only `ProjectionBase` is in `PresentationState`, so the document format
+  does not know the fifth. Plane names follow one rule (`StepPlane.short`: the spanning points, else the angle in
+  school notation; longer than twelve characters becomes a phrase carried in the accessible name).
+- The projection draws the active step's cues whenever it has them (`src/ui/projectionCues.ts`), and every mark
+  is the parallel projection of the scene's own mark (the angle mark's geometry is `src/scene/cueShapes.ts`, which
+  both consume), never one redrawn on paper: a foreshortened angle is not
+  dressed up as its true size (D-069) while a right angle, decided exactly, is marked by its corner. Cue labels
+  use one placement rule and their halo is a number in drawing units. Line and plane cues are
+  left to the scene, and the net draws no step cues.
+
+## The solution walkthrough
+
+"Solution walkthrough" (D-099) turns the workspace into a card beside the drawing carrying the statement and the
+steps; nothing becomes read-only. State is `AppState.walkthrough` (`'card' | 'collapsed' | null`) and
+`lessonCheckpoint`; both are transient like `revealed` and every replaced document ends them.
+
+- **Entering and leaving.** The press in the problem column is disabled with its reason while data are
+  incomplete, a blocked surface refuses the task or the method does not fit (`src/app/taskReadiness.ts`).
+  `App.openWalkthrough` computes the solution through the cache the render reads; a refusal is shown in the
+  problem column, an accepted solution is entered by `enter-walkthrough`, which cancels what is half done,
+  folds the construction column to its stub and puts the problem column away. Leaving restores both columns and
+  keeps the tool, the solution and its progress; Escape does not leave it. **The solution is visible only inside
+  the walkthrough**: outside it no drawing carries a step or answer cue and no statement token an accent.
+- **Layout.** `workspace--walkthrough` is a grid: above 1400 px stub, drawing (3fr) and card (2fr); up to 1400 px
+  the drawing and card side by side under a "Panels" row; up to 760 px the card is under the drawing. The
+  problem column stays mounted but inert behind the card. Collapsed, the strip carries `StepRemote` (which
+  presses the card row's actions and keeps no state; one function says what the next press is) and a caption
+  over the drawing names the step in focus. The canvas width changes on entering, folding and leaving, so the
+  scene gets `layout` and makes one refit of an untouched automatic frame; revealing and stepping move
+  no camera, and a step's own views still do.
+- **The card** (`src/ui/Walkthrough.tsx`): head, scrolling area (statement, question, warnings, method line,
+  steps as rows, the step in focus written out, final drawing), lesson-changes row and a navigation that does not
+  scroll away; the answer stands in its own band so it is never below the fold. Step Back is the exact inverse
+  of one `reveal-next`. Its type follows "View → Size" through `--walkthrough-scale`, and a narrow card draws
+  formulas smaller by its own width so a proof line is whole.
+- **What was drawn.** `lessonCheckpoint` holds the document as it stood on entry plus the reveal, method and
+  route. `src/app/lessonChanges.ts` describes the difference in words by object. `return-to-walkthrough-start`
+  restores scene, task, statement and unit (not class variants, not preparation) as one ordinary undo step. On
+  `exit-walkthrough` the solution and progress stay; if the drawing differs from the checkpoint the strip offers
+  Remove / Keep until the next content change or entry. Nothing here is in the document, history, autosave, a
+  share or an export.
+- **Freshness is one flag, not two**: `solved` and `solutionStale` form three states (none; one belonging to the
+  current figure; a previous one that is stale and no longer on screen). An edit that raises `solutionStale`
+  clears `solved` in the same action and an opened document has both cleared; pinned by an exhaustive sweep in
+  `src/app/solutionFreshness.test.ts`.

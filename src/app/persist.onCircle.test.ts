@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 import { canonicalDocument, parseDocument } from './persist';
-import { circleId, resolveScene } from '../model/scene';
+import { circleId } from '../model/definitions';
+import { resolveScene } from '../model/resolveScene';
 
 const refs = ['A', 'B', 'C', 'D'];
 const supportId = circleId('face-circumcircle', refs);
@@ -31,7 +32,10 @@ describe('face-circle point document persistence', () => {
     if (!opened.ok) throw new Error(JSON.stringify(opened.errors));
     expect(opened.document.scene).toEqual(canonical.scene);
     expect(opened.document.scene.points.find((point) => point.id === 'M')?.def).toEqual({
-      kind: 'on-circle', circleId: supportId, chart: 'negative', u: '1/4',
+      kind: 'on-circle',
+      circleId: supportId,
+      chart: 'negative',
+      u: '1/4',
     });
   });
 
@@ -77,7 +81,11 @@ describe('line-circle intersection document persistence', () => {
       const opened = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
       if (!opened.ok) throw new Error(JSON.stringify(opened.errors));
       expect(opened.document.scene.points.find((point) => point.id === 'M')?.def).toEqual({
-        kind: 'cross-circle', circleId: supportId, a: 'A', b: 'C', branch,
+        kind: 'cross-circle',
+        circleId: supportId,
+        a: 'A',
+        b: 'C',
+        branch,
       });
     }
   });
@@ -106,7 +114,8 @@ describe('common face-circle centre document persistence', () => {
     const reopened = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(parsed.document))));
     if (!reopened.ok) throw new Error(JSON.stringify(reopened.errors));
     expect(reopened.document.scene.points.find((point) => point.id === 'M')?.def).toEqual({
-      kind: 'face-common-circle-center', refs,
+      kind: 'face-common-circle-center',
+      refs,
     });
   });
 

@@ -1,6 +1,17 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, nextFrames, openWalkthrough, pointLabelAnchors, setParallelProjection, showAllSteps, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
+import {
+  chooseMethod,
+  nextFrames,
+  openTaskbookTask,
+  openWalkthrough,
+  pointLabelAnchors,
+  setParallelProjection,
+  showAllSteps,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughCard,
+} from './helpers';
 
 /**
  * A solution step names where it is best read from, and the step in focus on the walkthrough's
@@ -22,19 +33,6 @@ const FLATTEN = 'Вынести на плоскость ∠ при AB';
 /** How the base list names the plane of the step: “step 4 · ∠ at AB”. */
 const STEP_PLANE = /^шаг \d+ · /;
 
-async function openTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  await library.locator('.library-item').filter({ hasText: title }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', title);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
-}
-
 const taskColumn = walkthroughCard;
 const basePicker = (page: Page): Locator => page.getByLabel('Относительно чего строить чертёж', { exact: true });
 const chosenBase = (page: Page): Promise<string> =>
@@ -44,17 +42,18 @@ const chosenBase = (page: Page): Promise<string> =>
  * Whether the chosen entry of the base list is written whole in the closed list: its text,
  * measured in the list's own font, against the room left of the list's arrow.
  */
-const entryFits = (page: Page): Promise<boolean> => basePicker(page).evaluate((select) => {
-  const element = select as HTMLSelectElement;
-  const style = getComputedStyle(element);
-  const context = document.createElement('canvas').getContext('2d');
-  if (!context) return false;
-  context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const text = element.selectedOptions[0]?.textContent ?? '';
-  const arrow = 20;
-  const room = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - arrow;
-  return context.measureText(text).width <= room;
-});
+const entryFits = (page: Page): Promise<boolean> =>
+  basePicker(page).evaluate((select) => {
+    const element = select as HTMLSelectElement;
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) return false;
+    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const text = element.selectedOptions[0]?.textContent ?? '';
+    const arrow = 20;
+    const room = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - arrow;
+    return context.measureText(text).width <= room;
+  });
 
 /**
  * Open every step and make the last one active by pressing its row, as a teacher does:
@@ -83,66 +82,68 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const parallel of [false, true]) {
-test(`“View along edge AB” makes the edge a point, “Show in a plane” draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({ page }) => {
-  await openTask(page, CUBE);
-  // The task opens with its school method; this check reads the coordinate method's own drawing.
-  await chooseMethod(page, 'coordinate');
-  await setParallelProjection(page, parallel);
-  const column = await openWalkthrough(page);
-  await activateLastStep(page, column);
+  test(`“View along edge AB” makes the edge a point, “Show in a plane” draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({
+    page,
+  }) => {
+    await openTaskbookTask(page, CUBE);
+    // The task opens with its school method; this check reads the coordinate method's own drawing.
+    await chooseMethod(page, 'coordinate');
+    await setParallelProjection(page, parallel);
+    const column = await openWalkthrough(page);
+    await activateLastStep(page, column);
 
-  const looks = column.getByRole('button', { name: LOOK, exact: true });
-  // One pair of presses, under the step in focus only.
-  await expect(looks).toHaveCount(1);
-  await expect(column.locator('.walkthrough__views')).toHaveCount(1);
-  await expect(column.locator('.steps > li').last().locator('.walkthrough__views')).toHaveCount(1);
-  const target = await looks.boundingBox();
-  expect(target?.height ?? 0, 'a full-size press').toBeGreaterThanOrEqual(40);
+    const looks = column.getByRole('button', { name: LOOK, exact: true });
+    // One pair of presses, under the step in focus only.
+    await expect(looks).toHaveCount(1);
+    await expect(column.locator('.walkthrough__views')).toHaveCount(1);
+    await expect(column.locator('.steps > li').last().locator('.walkthrough__views')).toHaveCount(1);
+    const target = await looks.boundingBox();
+    expect(target?.height ?? 0, 'a full-size press').toBeGreaterThanOrEqual(40);
 
-  // From the opening view the edge is a long stroke across the screen.
-  expect(await edgeOnScreen(page)).toBeGreaterThan(40);
-  await looks.click();
-  // The camera flies for a moment, and settles with A and B on one spot of the screen.
-  await expect.poll(() => edgeOnScreen(page), { message: 'A and B meet on the screen' }).toBeLessThan(2);
-  await nextFrames(page, 10);
-  expect(await edgeOnScreen(page), 'the flight has ended there').toBeLessThan(2);
-  // The step that was looked along is the one drawn.
-  await expect(column.locator('.steps > li').last().locator('.step')).toHaveAttribute('aria-pressed', 'true');
+    // From the opening view the edge is a long stroke across the screen.
+    expect(await edgeOnScreen(page)).toBeGreaterThan(40);
+    await looks.click();
+    // The camera flies for a moment, and settles with A and B on one spot of the screen.
+    await expect.poll(() => edgeOnScreen(page), { message: 'A and B meet on the screen' }).toBeLessThan(2);
+    await nextFrames(page, 10);
+    expect(await edgeOnScreen(page), 'the flight has ended there').toBeLessThan(2);
+    // The step that was looked along is the one drawn.
+    await expect(column.locator('.steps > li').last().locator('.step')).toHaveAttribute('aria-pressed', 'true');
 
-  await column.getByRole('button', { name: FLATTEN, exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Проекция', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  const drawing = page.getByTestId('projection');
-  await expect(drawing).toBeVisible();
-  await expect(page.locator('.viewport canvas'), 'the figure stays beside the drawing').toBeVisible();
-  await expect.poll(() => chosenBase(page)).toMatch(/^шаг \d+ · ∠ при AB$/);
-  // The entry is short enough to be read whole in the list, not cut at its end.
-  expect(await entryFits(page), 'the chosen entry fits the list').toBe(true);
-  // The step's own drawing on its plane: the angle, the two perpendiculars and their letters.
-  // Its lines go under the drawing's own captions, so the exact length on the diagonal is
-  // written over the vector drawn along it rather than struck through by it.
-  await expect(drawing.locator('[data-testid="projection-cues"] ~ g [data-testid="projection-length"]').first()).toBeAttached();
-  await expect(drawing.getByTestId('projection-cue-angle')).toHaveCount(1);
-  await expect(drawing.getByTestId('projection-cue-vector')).toHaveCount(2);
-  for (const word of ['φ', 'u', 'v']) {
-    await expect(drawing.getByTestId('projection-cue-label').filter({ hasText: new RegExp(`^${word}$`) })).toHaveCount(1);
-  }
+    await column.getByRole('button', { name: FLATTEN, exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Проекция', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const drawing = page.getByTestId('projection');
+    await expect(drawing).toBeVisible();
+    await expect(page.locator('.viewport canvas'), 'the figure stays beside the drawing').toBeVisible();
+    await expect.poll(() => chosenBase(page)).toMatch(/^шаг \d+ · ∠ при AB$/);
+    // The entry is short enough to be read whole in the list, not cut at its end.
+    expect(await entryFits(page), 'the chosen entry fits the list').toBe(true);
+    // The step's own drawing on its plane: the angle, the two perpendiculars and their letters.
+    // Its lines go under the drawing's own captions, so the exact length on the diagonal is
+    // written over the vector drawn along it rather than struck through by it.
+    await expect(drawing.locator('[data-testid="projection-cues"] ~ g [data-testid="projection-length"]').first()).toBeAttached();
+    await expect(drawing.getByTestId('projection-cue-angle')).toHaveCount(1);
+    await expect(drawing.getByTestId('projection-cue-vector')).toHaveCount(2);
+    for (const word of ['φ', 'u', 'v']) {
+      await expect(drawing.getByTestId('projection-cue-label').filter({ hasText: new RegExp(`^${word}$`) })).toHaveCount(1);
+    }
 
-  // The flight and the step's plane are the running lesson's: a reload stands the drawing
-  // on the saved base again, and nothing is revealed.
-  await waitForStoredWork(page);
-  await page.reload();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE);
-  const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
-  if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
-  await expect(page.getByTestId('projection')).toBeVisible();
-  await expect.poll(() => chosenBase(page)).not.toMatch(STEP_PLANE);
-  await expect(basePicker(page).locator('option').filter({ hasText: STEP_PLANE })).toHaveCount(0);
-  await expect(taskColumn(page).locator('.steps .step')).toHaveCount(0);
-});
+    // The flight and the step's plane are the running lesson's: a reload stands the drawing
+    // on the saved base again, and nothing is revealed.
+    await waitForStoredWork(page);
+    await page.reload();
+    await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE);
+    const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
+    if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    await expect(page.getByTestId('projection')).toBeVisible();
+    await expect.poll(() => chosenBase(page)).not.toMatch(STEP_PLANE);
+    await expect(basePicker(page).locator('option').filter({ hasText: STEP_PLANE })).toHaveCount(0);
+    await expect(taskColumn(page).locator('.steps .step')).toHaveCount(0);
+  });
 }
 
 test('another base chosen in the list returns the drawing to the lesson', async ({ page }) => {
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   const column = await openWalkthrough(page);
   await activateLastStep(page, column);
   await column.getByRole('button', { name: FLATTEN, exact: true }).click();
@@ -156,7 +157,7 @@ test('another base chosen in the list returns the drawing to the lesson', async 
 });
 
 test('on the card both presses stand under the revealed step in focus and do their work, beside the card', async ({ page }) => {
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   const column = await openWalkthrough(page);
   await activateLastStep(page, column);
 

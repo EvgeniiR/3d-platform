@@ -11,8 +11,15 @@ describe('work state and current revision durability', () => {
   it('keeps new drafts, edited scenes and saved scenes distinct at every destination', () => {
     for (const location of ['device', 'queued', 'synced', 'failed'] as const) {
       for (const namedRevision of [null, 6, 7]) {
-        const view = describeSaveState({ ...base, namedRevision, durability: durable(location, namedRevision === 7 ? 'scene' : 'draft'), queued: true });
-        expect(view.label).toBe(namedRevision === null ? 'Черновик' : namedRevision === 6 ? 'Изменения в черновике' : 'Сохранено в библиотеке');
+        const view = describeSaveState({
+          ...base,
+          namedRevision,
+          durability: durable(location, namedRevision === 7 ? 'scene' : 'draft'),
+          queued: true,
+        });
+        expect(view.label).toBe(
+          namedRevision === null ? 'Черновик' : namedRevision === 6 ? 'Изменения в черновике' : 'Сохранено в библиотеке',
+        );
         expect(view.namedSaved).toBe(namedRevision === 7);
         expect(view.detail).toContain(location === 'synced' ? 'в облаке' : 'на устройстве');
       }
@@ -23,8 +30,10 @@ describe('work state and current revision durability', () => {
       const view = describeSaveState({ ...base, namedRevision: 7, durability: { ...durable('synced', 'scene'), ...mismatch } });
       expect(view).toMatchObject({ label: 'Сохранение задачи', detail: 'сохраняем на устройстве…', namedSaved: false });
     }
-    expect(describeSaveState({ ...base, namedRevision: 6, durability: { ...durable('synced', 'scene'), revision: 6 } }))
-      .toMatchObject({ label: 'Изменения в черновике', namedSaved: false });
+    expect(describeSaveState({ ...base, namedRevision: 6, durability: { ...durable('synced', 'scene'), revision: 6 } })).toMatchObject({
+      label: 'Изменения в черновике',
+      namedSaved: false,
+    });
   });
   it('requires a new save for a revision outside the queue', () => {
     const view = describeSaveState({ ...base, durability: durable('queued') });
@@ -33,12 +42,17 @@ describe('work state and current revision durability', () => {
   });
   it('preserves the full cloud error and offers retry for this revision', () => {
     expect(describeSaveState({ ...base, durability: durable('failed'), queued: true })).toMatchObject({
-      label: 'Черновик', issue: 'Не удалось сохранить в облаке. Сеть недоступна.', retryable: true, tone: 'danger',
+      label: 'Черновик',
+      issue: 'Не удалось сохранить в облаке. Сеть недоступна.',
+      retryable: true,
+      tone: 'danger',
     });
   });
   it('routes rejected operations to account recovery instead of retrying an empty queue', () => {
-    expect(describeSaveState({ ...base, durability: durable('failed'), queued: false }))
-      .toMatchObject({ retryable: false, offerAccount: true });
+    expect(describeSaveState({ ...base, durability: durable('failed'), queued: false })).toMatchObject({
+      retryable: false,
+      offerAccount: true,
+    });
   });
   it('does not claim previous durability while saving or when storage is blocked', () => {
     for (const local of ['saving', 'unavailable'] as const) {

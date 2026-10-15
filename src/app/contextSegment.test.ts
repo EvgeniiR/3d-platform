@@ -8,20 +8,26 @@ function begin(persistent: boolean): AppState {
 }
 
 describe('contextual and persistent segment construction', () => {
-  for (const persistent of [false, true]) for (const ending of ['cancel', 'finish', 'coordinates', 'same-point'] as const) {
-    it(`${ending} preserves the intended tool choice (persistent: ${persistent})`, () => {
-      const state = begin(persistent);
-      const after = reducer(state, ending === 'cancel' ? { type: 'cancel-segment' }
-        : ending === 'coordinates' ? { type: 'finish-segment-at', x: '1', y: '2', z: '3' }
-          : { type: 'pick-point', id: ending === 'same-point' ? 'A' : 'C' });
-      expect(after.mode).toBe(persistent ? 'draw' : 'select');
-      expect(after.pendingSegmentStart).toBeNull();
-      expect(after.segmentFromContext).toBeUndefined();
-      const next = reducer(after, { type: 'pick-point', id: 'B' });
-      expect(next.pendingSegmentStart).toBe(persistent ? 'B' : null);
-      if (ending === 'cancel' || ending === 'same-point') expect(after.scene.segments).toEqual(state.scene.segments);
-    });
-  }
+  for (const persistent of [false, true])
+    for (const ending of ['cancel', 'finish', 'coordinates', 'same-point'] as const) {
+      it(`${ending} preserves the intended tool choice (persistent: ${persistent})`, () => {
+        const state = begin(persistent);
+        const after = reducer(
+          state,
+          ending === 'cancel'
+            ? { type: 'cancel-segment' }
+            : ending === 'coordinates'
+              ? { type: 'finish-segment-at', x: '1', y: '2', z: '3' }
+              : { type: 'pick-point', id: ending === 'same-point' ? 'A' : 'C' },
+        );
+        expect(after.mode).toBe(persistent ? 'draw' : 'select');
+        expect(after.pendingSegmentStart).toBeNull();
+        expect(after.segmentFromContext).toBeUndefined();
+        const next = reducer(after, { type: 'pick-point', id: 'B' });
+        expect(next.pendingSegmentStart).toBe(persistent ? 'B' : null);
+        if (ending === 'cancel' || ending === 'same-point') expect(after.scene.segments).toEqual(state.scene.segments);
+      });
+    }
 
   it('a segment started from a point returns to Select from whatever tool was active, except the Draw tool itself', () => {
     // The review met the persistent case: a segment started with the rail's tool and cancelled leaves that tool

@@ -18,14 +18,24 @@ import { type V3, vCross, vDot, vIsZero, vSub } from '../math/vec3';
 import { computeFigure, type FigureFace } from '../model/figure';
 import { locationOnSurface, type ChordEnd } from '../model/parallelLine';
 import { planChord, planImage, type PlacedEnd } from '../model/parallelPlans';
-import { faceName, lineEndsForDisplay, lineNameForDisplay, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { faceName, lineEndsForDisplay, lineNameForDisplay } from '../model/sceneNames';
 import type { PointDef, Scene } from '../model/types';
 import { vectorTex } from './helpers';
 import { coordinateSteps } from './constructedPoints';
 import { planeOfSlot, planeRecordOf } from './givenPlane';
 import { cuttingPlaneStep } from './planeSteps';
-import type { SolveInput } from './solvers';
-import { getTaskSpec, type Cue, type GivenPlane, type Pt, type SolutionStep, type SolveOutcome, type TaskKind } from './types';
+
+import {
+  getTaskSpec,
+  type Cue,
+  type GivenPlane,
+  type Pt,
+  type SolutionStep,
+  type SolveOutcome,
+  type TaskKind,
+  type SolveInput,
+} from './types';
 
 /** What the planners work on: the scene, and the figure's faces with the ids the scene gives them. */
 export interface ConstructionContext {
@@ -34,8 +44,8 @@ export interface ConstructionContext {
 }
 
 export function constructionContext(input: SolveInput): ConstructionContext | string {
-  const blocked = input.surfaceError ?? tr("Для построения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин");
-  if (!input.scene) return tr("Построение выполняется на чертеже: у задачи нет сцены");
+  const blocked = input.surfaceError ?? tr('Для построения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин');
+  if (!input.scene) return tr('Построение выполняется на чертеже: у задачи нет сцены');
   if (!input.faces || input.faces.length === 0) return blocked;
   const faces = computeFigure(input.scene, resolveScene(input.scene)).faces;
   return faces.length === 0 ? blocked : { scene: input.scene, faces };
@@ -79,7 +89,10 @@ function insideBody(faces: readonly FigureFace[], at: V3): boolean {
   const corners = faces.flatMap((face) => face.positions);
   return faces.every((face) => {
     const [a, b] = face.positions;
-    const plane = face.positions.slice(2).map((c) => planeFromPoints(a, b, c)).find((found) => found !== null);
+    const plane = face.positions
+      .slice(2)
+      .map((c) => planeFromPoints(a, b, c))
+      .find((found) => found !== null);
     if (!plane) return false;
     const inner = corners.map((corner) => radSign(vDot(plane.normal, vSub(corner, a)))).find((sign) => sign !== 0);
     return inner !== undefined && radSign(vDot(plane.normal, vSub(at, a))) === inner;
@@ -89,11 +102,14 @@ function insideBody(faces: readonly FigureFace[], at: V3): boolean {
 /** Where a constructed point stands on the figure, in words: «вершина B₁», «точка M на ребре BC», … */
 function placeWords(scene: Scene, faces: readonly FigureFace[], name: string, at: V3, known?: ChordEnd): string {
   const end = known ?? locationOnSurface(faces, at);
-  if (end === null) return insideBody(faces, at) ? tr("точка {{0}} внутри фигуры", [name]) : tr("точка {{0}} вне фигуры", [name]);
+  if (end === null) return insideBody(faces, at) ? tr('точка {{0}} внутри фигуры', [name]) : tr('точка {{0}} вне фигуры', [name]);
   switch (end.kind) {
-    case 'vertex': return tr("вершина {{0}}", [name]);
-    case 'edge': return tr("точка {{0}} на ребре {{1}}", [name, lineNameForDisplay(scene, end.a, end.b)]);
-    case 'face': return tr("точка {{0}} в грани {{1}}", [name, faceName(scene, end.refs)]);
+    case 'vertex':
+      return tr('вершина {{0}}', [name]);
+    case 'edge':
+      return tr('точка {{0}} на ребре {{1}}', [name, lineNameForDisplay(scene, end.a, end.b)]);
+    case 'face':
+      return tr('точка {{0}} в грани {{1}}', [name, faceName(scene, end.refs)]);
   }
 }
 
@@ -130,7 +146,7 @@ export function lineConstruction(input: SolveInput): LineConstruction | string {
   if (typeof context === 'string') return context;
   const [point] = input.slots.point ?? [];
   const [a, b] = input.slots.line ?? [];
-  if (!point || !a || !b) return tr("Не заполнено: нужны точка и прямая");
+  if (!point || !a || !b) return tr('Не заполнено: нужны точка и прямая');
   const plan = planChord(context.scene, resolveScene(context.scene), context.faces, point.id, [a.id, b.id]);
   if (!plan.ok) return plan.reason;
   const scene = plan.scene;
@@ -138,17 +154,42 @@ export function lineConstruction(input: SolveInput): LineConstruction | string {
   const pointIsEnd = ends.some((end) => end.id === point.id);
   // The given point is named first, as «KM» reads; otherwise the ends run in the order of the line.
   const ordered = pointIsEnd && ends[1].id === point.id ? ([ends[1], ends[0]] as const) : ends;
-  const segment = pointIsEnd ? { display: `${displayName(ordered[0].name)}${displayName(ordered[1].name)}`, tex: `${texOf(ordered[0])}${texOf(ordered[1])}` } : lineWords(scene, ends[0], ends[1]);
+  const segment = pointIsEnd
+    ? { display: `${displayName(ordered[0].name)}${displayName(ordered[1].name)}`, tex: `${texOf(ordered[0])}${texOf(ordered[1])}` }
+    : lineWords(scene, ends[0], ends[1]);
   const direction = lineWords(scene, a, b);
   const answerTex = pointIsEnd
     ? `${segment.tex}\\parallel ${direction.tex}`
     : `${segment.tex}\\parallel ${direction.tex},\\ ${texOf(point)}\\in ${segment.tex}`;
   const places = plan.ends
     .filter((end) => end.id !== point.id)
-    .map((end) => placeWords(scene, context.faces, displayName(ends[plan.ends.indexOf(end)].name), end.at, end.on.kind === 'point' ? undefined : end.on))
+    .map((end) =>
+      placeWords(
+        scene,
+        context.faces,
+        displayName(ends[plan.ends.indexOf(end)].name),
+        end.at,
+        end.on.kind === 'point' ? undefined : end.on,
+      ),
+    )
     .join(', ');
-  const answerText = plan.edge ? tr("Искомая прямая — ребро {{0}}", [segment.display]) : tr("Искомая прямая — {{0}}: {{1}}", [segment.display, places]);
-  return { context, scene, point, line: [a, b], ends, placed: plan.ends, edge: plan.edge, pointIsEnd, segment, places, answerText, answerTex };
+  const answerText = plan.edge
+    ? tr('Искомая прямая — ребро {{0}}', [segment.display])
+    : tr('Искомая прямая — {{0}}: {{1}}', [segment.display, places]);
+  return {
+    context,
+    scene,
+    point,
+    line: [a, b],
+    ends,
+    placed: plan.ends,
+    edge: plan.edge,
+    pointIsEnd,
+    segment,
+    places,
+    answerText,
+    answerTex,
+  };
 }
 
 /** The final drawing of the line's answer, and the cues the closing step adds to its own. */
@@ -157,14 +198,16 @@ export function lineCues(built: LineConstruction): Cue[] {
   const [first, second] = built.ends;
   return [
     { kind: 'segment', from: first.position, to: second.position, color: 'result', label: built.segment.display },
-    ...built.ends.filter((end) => end.id !== built.point.id).map((end): Cue => ({ kind: 'point', at: end.position, label: displayName(end.name), color: 'result' })),
+    ...built.ends
+      .filter((end) => end.id !== built.point.id)
+      .map((end): Cue => ({ kind: 'point', at: end.position, label: displayName(end.name), color: 'result' })),
     { kind: 'point', at: built.point.position, label: displayName(built.point.name), color: 'b' },
     { kind: 'line', through: a.position, direction: vSub(b.position, a.position), color: 'a', label: lineWords(built.scene, a, b).display },
   ];
 }
 
 /** «Искомая прямая»: the ends of the segment and that it is parallel to the given line. */
-export function lineResultStep(built: LineConstruction): SolutionStep {
+function lineResultStep(built: LineConstruction): SolutionStep {
   const [first, second] = built.ends;
   const [a, b] = built.line;
   const lines = [proportionalLine(first, second, [a, b])];
@@ -172,9 +215,12 @@ export function lineResultStep(built: LineConstruction): SolutionStep {
   const name = lineWords(built.scene, a, b).display;
   return {
     id: 'construction-line',
-    title: tr("Искомая прямая"),
+    title: tr('Искомая прямая'),
     lines,
-    note: tr("Прямая через {{0}} параллельна {{1}}, значит, направляющий вектор у неё тот же. Её точки на поверхности фигуры — концы отрезка {{2}}{{3}}.", [displayName(built.point.name), name, built.segment.display, built.edge ? tr(": это ребро фигуры") : `: ${built.places}`]),
+    note: tr(
+      'Прямая через {{0}} параллельна {{1}}, значит, направляющий вектор у неё тот же. Её точки на поверхности фигуры — концы отрезка {{2}}{{3}}.',
+      [displayName(built.point.name), name, built.segment.display, built.edge ? tr(': это ребро фигуры') : `: ${built.places}`],
+    ),
     cues: lineCues(built),
   };
 }
@@ -207,7 +253,7 @@ export function projectionConstruction(input: SolveInput): ProjectionConstructio
   if (typeof context === 'string') return context;
   const [point] = input.slots.point ?? [];
   const [a, b] = input.slots.direction ?? [];
-  if (!point || !a || !b) return tr("Не заполнено: нужны точка и направление проектирования");
+  if (!point || !a || !b) return tr('Не заполнено: нужны точка и направление проектирования');
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return given;
   const plan = planImage(context.scene, point.id, [a.id, b.id], planeRecordOf(given));
@@ -218,16 +264,32 @@ export function projectionConstruction(input: SolveInput): ProjectionConstructio
   const name = displayName(point.name);
   if (plan.inPlane) {
     return {
-      context, scene, point, direction: [a, b], given, image, def: plan.def, inPlane: true, place: '',
-      answerText: tr("Точка {{0}} лежит в плоскости {{1}}: её проекция — она сама", [name, given.name.display]),
+      context,
+      scene,
+      point,
+      direction: [a, b],
+      given,
+      image,
+      def: plan.def,
+      inPlane: true,
+      place: '',
+      answerText: tr('Точка {{0}} лежит в плоскости {{1}}: её проекция — она сама', [name, given.name.display]),
       answerTex: `${texOf(point)}\\in${planeTex(given)}`,
     };
   }
   const imageName = displayName(image.name);
   const place = placeWords(scene, context.faces, imageName, plan.at);
   return {
-    context, scene, point, direction: [a, b], given, image, def: plan.def, inPlane: false, place,
-    answerText: tr("Проекция точки {{0}} — {{1}}", [name, place]),
+    context,
+    scene,
+    point,
+    direction: [a, b],
+    given,
+    image,
+    def: plan.def,
+    inPlane: false,
+    place,
+    answerText: tr('Проекция точки {{0}} — {{1}}', [name, place]),
     answerTex: `${texOf(point)}${texOf(image)}\\parallel ${direction.tex},\\ ${texOf(image)}\\in${planeTex(given)}`,
   };
 }
@@ -244,23 +306,35 @@ export function projectionCues(built: ProjectionConstruction): Cue[] {
 }
 
 /** «Проекция точки»: the image lies on the line through the point parallel to the direction, and in the plane. */
-export function projectionResultStep(built: ProjectionConstruction): SolutionStep {
+function projectionResultStep(built: ProjectionConstruction): SolutionStep {
   const { point, image, direction, given } = built;
   if (built.inPlane) {
     const [through] = given.through;
     return {
       id: 'point-in-plane',
-      title: tr("Точка лежит в плоскости"),
+      title: tr('Точка лежит в плоскости'),
       lines: [`\\vec n\\cdot${vectorTex(through, point)}=0`],
-      note: tr("Вектор {{0}}{{1}} перпендикулярен нормали плоскости {{2}}: точка {{3}} лежит в ней, и проектировать её нечем.", [displayName(through.name), displayName(point.name), given.name.display, displayName(point.name)]),
+      note: tr('Вектор {{0}}{{1}} перпендикулярен нормали плоскости {{2}}: точка {{3}} лежит в ней, и проектировать её нечем.', [
+        displayName(through.name),
+        displayName(point.name),
+        given.name.display,
+        displayName(point.name),
+      ]),
       cues: [{ kind: 'point', at: point.position, label: displayName(point.name), color: 'result' }],
     };
   }
   return {
     id: 'construction-image',
-    title: tr("Проекция точки"),
+    title: tr('Проекция точки'),
     lines: [proportionalLine(point, image, direction), `${texOf(image)}\\in${planeTex(given)}`],
-    note: tr("{{0}} лежит на прямой через {{1}} параллельно {{2}} и в плоскости {{3}}, значит, это проекция точки {{4}}: {{5}}.", [displayName(image.name), displayName(point.name), lineWords(built.scene, direction[0], direction[1]).display, given.name.display, displayName(point.name), built.place]),
+    note: tr('{{0}} лежит на прямой через {{1}} параллельно {{2}} и в плоскости {{3}}, значит, это проекция точки {{4}}: {{5}}.', [
+      displayName(image.name),
+      displayName(point.name),
+      lineWords(built.scene, direction[0], direction[1]).display,
+      given.name.display,
+      displayName(point.name),
+      built.place,
+    ]),
     cues: projectionCues(built),
   };
 }
@@ -282,12 +356,15 @@ function coordinateConstruction(
   return steps;
 }
 
-export function solveLineCoordinate(input: SolveInput): SolveOutcome {
+function solveLineCoordinate(input: SolveInput): SolveOutcome {
   const built = lineConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
-  const derived = built.placed.flatMap((end, index) => (end.def === null ? [] : [derivedCopy(built.scene, end.id, built.ends[index].name, end.at, end.def)]));
+  const derived = built.placed.flatMap((end, index) =>
+    end.def === null ? [] : [derivedCopy(built.scene, end.id, built.ends[index].name, end.at, end.def)],
+  );
   const listed = [
-    built.point, ...built.line,
+    built.point,
+    ...built.line,
     ...built.ends.flatMap((end, index) => (end.id === built.point.id || built.placed[index].def !== null ? [] : [end])),
     ...derived.map((copy) => copy.pt),
   ];
@@ -305,13 +382,18 @@ export function solveLineCoordinate(input: SolveInput): SolveOutcome {
   };
 }
 
-export function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
+function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
   const built = projectionConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
   const { point, direction, given, image } = built;
   let steps: SolutionStep[];
   if (built.inPlane) {
-    const cutting = cuttingPlaneStep(given, input.scale);
+    // The plane is not cutting anything: it is the plane the point is projected onto.
+    const cutting = cuttingPlaneStep(given, input.scale, undefined, {
+      id: 'cutting-plane',
+      title: tr('Плоскость {{0}}', [given.name.display]),
+      pointsNote: tr('Плоскость задаём уравнением — по нему находим проекцию точки.'),
+    });
     steps = [
       ...coordinateConstruction(input, built.scene, [point, ...given.through], []),
       ...(cutting ? [{ ...cutting.step, cues: mutePlane(cutting.step.cues) }] : []),
@@ -320,7 +402,10 @@ export function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
   } else {
     const copy = derivedCopy(built.scene, image.id, image.name, image.position, built.def);
     steps = [
-      ...coordinateConstruction(input, built.scene, [point, ...direction, copy.pt], [copy]).map((step) => ({ ...step, cues: mutePlane(step.cues) })),
+      ...coordinateConstruction(input, built.scene, [point, ...direction, copy.pt], [copy]).map((step) => ({
+        ...step,
+        cues: mutePlane(step.cues),
+      })),
       projectionResultStep(built),
     ];
   }
@@ -344,7 +429,9 @@ function mutePlane(cues: readonly Cue[]): Cue[] {
 
 /** The derivation of a copied point is the step of the point itself: `derive-derived-M` is `derive-M`. */
 function renameDerived(steps: readonly SolutionStep[]): SolutionStep[] {
-  return steps.map((step) => (step.id.startsWith('derive-derived-') ? { ...step, id: `derive-${step.id.slice('derive-derived-'.length)}` } : step));
+  return steps.map((step) =>
+    step.id.startsWith('derive-derived-') ? { ...step, id: `derive-${step.id.slice('derive-derived-'.length)}` } : step,
+  );
 }
 
 export function solveConstructionCoordinate(kind: TaskKind, input: SolveInput): SolveOutcome {

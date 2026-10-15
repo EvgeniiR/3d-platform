@@ -1,6 +1,39 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { ON_EDGE, canvas, ON_FACE_FREE, ON_FACE_SNAPPED, SPOT, addPointByCoords, chooseCameraView, clickScene, closeDisplayMenu, copyShareLink, displaySwitch, faceSpot, faceSpots, nextFrames, pointLabelAnchors, previewAt, findPointSpot, pointCentres, openFigureEditor, openObjectCatalog, openPointForm, pointDefs, revealMeasures, sceneSwitch, vertexInputs, waitForSavedDraft, waitForScene, SHOWN_NAME_PATTERN, openTaskFields, moreItem, openWalkthrough } from './helpers';
+import {
+  ON_EDGE,
+  ON_FACE_FREE,
+  ON_FACE_SNAPPED,
+  SHOWN_NAME_PATTERN,
+  SPOT,
+  addPointByCoords,
+  canvas,
+  chooseCameraView,
+  clickScene,
+  closeDisplayMenu,
+  copyShareLink,
+  displaySwitch,
+  faceSpot,
+  faceSpots,
+  findPointSpot,
+  libraryButton,
+  moreItem,
+  nextFrames,
+  openFigureEditor,
+  openObjectCatalog,
+  openPointForm,
+  openTaskFields,
+  openWalkthrough,
+  pointCentres,
+  pointDefs,
+  pointLabelAnchors,
+  previewAt,
+  revealMeasures,
+  sceneSwitch,
+  vertexInputs,
+  waitForSavedDraft,
+  waitForScene,
+} from './helpers';
 
 /**
  * Checks only what unit tests cannot see: a ray hitting a face,
@@ -97,10 +130,7 @@ test('“Place a point here” on an edge gives an edge point', async ({ page })
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
-  const spot: [number, number] = [
-    a[0] + (b[0] - a[0]) * 0.2,
-    a[1] + (b[1] - a[1]) * 0.2 - 0.02,
-  ];
+  const spot: [number, number] = [a[0] + (b[0] - a[0]) * 0.2, a[1] + (b[1] - a[1]) * 0.2 - 0.02];
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   const promised = await previewAt(page, spot);
@@ -308,10 +338,7 @@ test('without faces the surface cannot be picked, and the far edge is reachable 
   await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
   const d = await findPointSpot(page, 'D');
   const d1 = await findPointSpot(page, 'D1');
-  const hiddenEdge = [
-    d[0] + (d1[0] - d[0]) * 0.3,
-    d[1] + (d1[1] - d[1]) * 0.3,
-  ] as const;
+  const hiddenEdge = [d[0] + (d1[0] - d[0]) * 0.3, d[1] + (d1[1] - d[1]) * 0.3] as const;
 
   await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
   // Places inside faces are chosen by the scene itself: a fraction of the canvas size would land
@@ -438,9 +465,7 @@ test('a new edge size applies at once and keeps the point on the face', async ({
   await page.getByLabel('Длина ребра', { exact: true }).fill('6');
 
   // The figure became larger: the vertex opposite A now has coordinate 6, not 4.
-  const values = await vertexInputs(page).evaluateAll((els) =>
-    els.map((el) => (el as HTMLInputElement).value),
-  );
+  const values = await vertexInputs(page).evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
   expect(values).toContain('6');
   expect(values).not.toContain('4');
   // The point is described relative to the vertices, so it moves together with the face.
@@ -481,12 +506,10 @@ test('“New problem” leaves the previous work in recovery', async ({ page }) 
   // replacement always asks. A conditional click would swallow a renamed or vanished
   // button and report it two lines later as an unexplained count mismatch.
   await moreItem(page, 'Новая задача');
-  await page.getByRole('dialog', { name: 'Начать новую задачу?' })
-    .getByRole('button', { name: 'Начать новую задачу' })
-    .click();
+  await page.getByRole('dialog', { name: 'Начать новую задачу?' }).getByRole('button', { name: 'Начать новую задачу' }).click();
   await expect(pointDefs(page)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await libraryButton(page).click();
   await page.getByRole('tab', { name: /Восстановление/ }).click();
   await page.getByRole('button', { name: 'Восстановить' }).click();
   // The work comes straight back, and the silence on the way is the rule rather than an
@@ -565,7 +588,9 @@ test('a base-rim point accepts 15-degree steps and blocks unsupported angles', a
   await page.getByLabel('Угол на окружности основания').fill('20');
 
   // An unsupported angle is blocked before it can become an invalid persisted object.
-  await expect(page.locator('.derived-form').getByText('Здесь поддерживаются углы, кратные 15°: например, 15, 30 или 45.', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('.derived-form').getByText('Здесь поддерживаются углы, кратные 15°: например, 15, 30 или 45.', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Добавить точку' })).toBeDisabled();
   await openObjectCatalog(page);
   await expect(pointDefs(page)).toHaveCount(pointCount);
@@ -596,8 +621,7 @@ test('the statement is assembled with the right button at the drawing', async ({
   };
 
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
-  const slot = (label: string) =>
-    page.locator('.slot').filter({ has: page.getByText(label, { exact: true }) });
+  const slot = (label: string) => page.locator('.slot').filter({ has: page.getByText(label, { exact: true }) });
 
   await rightClick('A');
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
@@ -606,8 +630,7 @@ test('the statement is assembled with the right button at the drawing', async ({
 
   await rightClick('B');
   // The waiting field leads and says how much of it is already gathered.
-  await expect(menu.getByRole('menuitem').first())
-    .toHaveText('В условие: Первая прямая (1/2) — ждёт объект');
+  await expect(menu.getByRole('menuitem').first()).toHaveText('В условие: Первая прямая (1/2) — ждёт объект');
   await menu.getByRole('menuitem').first().click();
   await expect(slot('Первая прямая').locator('.slot__count')).toHaveText('2/2');
 
@@ -691,8 +714,7 @@ test('a press on the scene clears accidental browser text selection', async ({ p
 
   await clickScene(page, SPOT.faceFree);
 
-  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ''))
-    .toBe('');
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
 });
 
 test('task capture and construction tools hand the next click to each other explicitly', async ({ page }) => {
@@ -739,8 +761,10 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
   // Centres of the vertices: the middle of an edge between two rim spots can fall beside the drawn line.
   const [a, b, b1] = await pointCentres(page, ['A', 'B', 'B1']);
 
-  const line = (from: readonly [number, number], to: readonly [number, number]): [number, number] =>
-    [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+  const line = (from: readonly [number, number], to: readonly [number, number]): [number, number] => [
+    (from[0] + to[0]) / 2,
+    (from[1] + to[1]) / 2,
+  ];
   const additiveClick = async (spot: readonly [number, number], modifier: 'Control' | 'Meta') => {
     await page.keyboard.down(modifier);
     await clickScene(page, spot);
@@ -781,8 +805,7 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
 
   // Both semantic selections travel to another drawing, not just the primary one.
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await expect.poll(async () => page.locator('.net-svg [data-selected="true"], .net-svg .is-selected').count())
-    .toBeGreaterThanOrEqual(2);
+  await expect.poll(async () => page.locator('.net-svg [data-selected="true"], .net-svg .is-selected').count()).toBeGreaterThanOrEqual(2);
 });
 
 test('Delete does not guess which member of a selected pair to remove', async ({ page }) => {
@@ -790,8 +813,10 @@ test('Delete does not guess which member of a selected pair to remove', async ({
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');
   const b1 = await findPointSpot(page, 'B1');
-  const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] =>
-    [(one[0] + two[0]) / 2, (one[1] + two[1]) / 2];
+  const middle = (one: readonly [number, number], two: readonly [number, number]): [number, number] => [
+    (one[0] + two[0]) / 2,
+    (one[1] + two[1]) / 2,
+  ];
 
   await page.locator('.toolrail').getByRole('button', { name: 'Строить отрезки' }).click();
   await clickScene(page, a);
@@ -821,9 +846,7 @@ test('the neutral status names the selection and advances to its exact next acti
   await clickScene(page, SPOT.faceFree);
   const status = page.locator('.center-status');
   await expect(status).toContainText(/Выбрана грань .+ — можно построить центр/);
-  await page.locator('.column--left .object-inspector')
-    .getByRole('button', { name: 'Добавить центр грани' })
-    .click();
+  await page.locator('.column--left .object-inspector').getByRole('button', { name: 'Добавить центр грани' }).click();
   await expect(status).toContainText('можно построить вписанную окружность');
 
   await clickScene(page, a);
@@ -950,9 +973,7 @@ test('the selected object keeps its size closed until it is asked for', async ({
   await clickScene(page, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
   await expect(inspector).toHaveAttribute('data-inspects', 'edge');
   await revealMeasures(inspector);
-  await expect(measure).toHaveText(
-    await inspector.getByTestId('measure-row').first().locator('dd').innerText(),
-  );
+  await expect(measure).toHaveText(await inspector.getByTestId('measure-row').first().locator('dd').innerText());
 });
 
 /**
@@ -1083,8 +1104,15 @@ test('the view from below stands opposite the view from above', async ({ page })
     const places = await labelPlaces(page);
     const names = Object.values(places);
     if (!frame || names.length < 8) return false;
-    return names.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)
-      && x >= frame.x && x <= frame.x + frame.width && y >= frame.y && y <= frame.y + frame.height);
+    return names.every(
+      ({ x, y }) =>
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        x >= frame.x &&
+        x <= frame.x + frame.width &&
+        y >= frame.y &&
+        y <= frame.y + frame.height,
+    );
   };
 
   await chooseCameraView(page, 'сверху');
@@ -1105,7 +1133,7 @@ test('the view from below stands opposite the view from above', async ({ page })
   // column they stand in does not move.
   expect(above.B.y - above.D.y).toBeGreaterThan(40);
   expect(below.D.y - below.B.y).toBeGreaterThan(40);
-  expect(Math.abs((above.B.x - above.D.x) - (below.B.x - below.D.x))).toBeLessThan(60);
+  expect(Math.abs(above.B.x - above.D.x - (below.B.x - below.D.x))).toBeLessThan(60);
 
   // And the camera really is underneath: the bottom of the cube is now the near side.
   expect(above['A₁'].depth).toBeGreaterThan(above.A.depth);
@@ -1117,8 +1145,23 @@ test('the view from below stands opposite the view from above', async ({ page })
 // collapsed into a line (the vertices behind it hid each other and the solid read as a flat
 // triangle) until the view was chosen per figure (`src/scene/isoView.ts`).
 for (const { template, faces } of [
-  { template: 'prism', faces: [['A', 'B', 'B1'], ['B', 'C', 'B1'], ['C', 'A', 'C1']] },
-  { template: 'tetrahedron', faces: [['A', 'B', 'C'], ['A', 'B', 'D'], ['B', 'C', 'D'], ['C', 'A', 'D']] },
+  {
+    template: 'prism',
+    faces: [
+      ['A', 'B', 'B1'],
+      ['B', 'C', 'B1'],
+      ['C', 'A', 'C1'],
+    ],
+  },
+  {
+    template: 'tetrahedron',
+    faces: [
+      ['A', 'B', 'C'],
+      ['A', 'B', 'D'],
+      ['B', 'C', 'D'],
+      ['C', 'A', 'D'],
+    ],
+  },
 ] as const) {
   test(`the first view of a regular ${template} shows none of its faces edge-on`, async ({ page }) => {
     await page.goto('/');
@@ -1129,10 +1172,12 @@ for (const { template, faces } of [
     await nextFrames(page, 6);
     const places = Object.fromEntries((await pointLabelAnchors(page)).map(({ id, x, y }) => [id, [x, y]]));
     // The faces of a regular figure have one true area, so the drawn areas show how much of each survives.
-    const areas = faces.map(([a, b, c]) => Math.abs(
-      (places[b][0] - places[a][0]) * (places[c][1] - places[a][1])
-      - (places[c][0] - places[a][0]) * (places[b][1] - places[a][1]),
-    ) / 2);
+    const areas = faces.map(
+      ([a, b, c]) =>
+        Math.abs(
+          (places[b][0] - places[a][0]) * (places[c][1] - places[a][1]) - (places[c][0] - places[a][0]) * (places[b][1] - places[a][1]),
+        ) / 2,
+    );
     expect(Math.min(...areas) / Math.max(...areas), `${template}: ${areas.map(Math.round)}`).toBeGreaterThan(0.2);
   });
 }

@@ -12,7 +12,17 @@ function sketch(): Sketch {
       { id: 'c', name: 'C', x: 0, y: 2 },
     ],
     lines: [{ id: 'line', a: 'a', b: 'b', dashed: false, equalMarks: 0, parallelMarks: 0, caption: 'a' }],
-    blobs: [{ id: 'blob', label: 'α', path: [[-1, -1], [1, -1], [1, 1]] }],
+    blobs: [
+      {
+        id: 'blob',
+        label: 'α',
+        path: [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+        ],
+      },
+    ],
     angles: [{ id: 'angle', vertex: 'a', a: 'b', b: 'c', label: 'β', square: false, arcs: 1 }],
   };
 }
@@ -65,8 +75,7 @@ describe('store: anchored label placement', () => {
     });
 
     expect(secondVisit.history.past).toHaveLength(state.history.past.length + 2);
-    expect(reducer(secondVisit, { type: 'undo' }).scene.sketch.points[0].labelPlacement?.offset)
-      .toEqual([1, 0]);
+    expect(reducer(secondVisit, { type: 'undo' }).scene.sketch.points[0].labelPlacement?.offset).toEqual([1, 0]);
   });
 
   it('keeps a refocus no-op after a longer decimal was normalized for display', () => {
@@ -101,20 +110,30 @@ describe('store: anchored label placement', () => {
     expect(reducer(hidden, { type: 'set-sketch-label-hidden', kind: 'line', id: 'line', value: true })).toBe(hidden);
 
     const offset = reducer(hidden, {
-      type: 'set-sketch-label-offset', kind: 'line', id: 'line', offset: [4, -2], axis: 'x',
+      type: 'set-sketch-label-offset',
+      kind: 'line',
+      id: 'line',
+      offset: [4, -2],
+      axis: 'x',
     });
     const reset = reducer(offset, {
-      type: 'set-sketch-label-offset', kind: 'line', id: 'line', offset: [0, 0], axis: 'both',
+      type: 'set-sketch-label-offset',
+      kind: 'line',
+      id: 'line',
+      offset: [0, 0],
+      axis: 'both',
     });
     expect(reset.scene.sketch.lines[0].labelPlacement).toEqual({ hidden: true });
-    expect(reducer(reset, { type: 'undo' }).scene.sketch.lines[0].labelPlacement)
-      .toEqual({ offset: [4, -2], hidden: true });
+    expect(reducer(reset, { type: 'undo' }).scene.sketch.lines[0].labelPlacement).toEqual({ offset: [4, -2], hidden: true });
   });
 
   it('preserves a prepared solution and handles every anchored-label owner', () => {
     let state: AppState = initial();
     for (const [kind, id] of [
-      ['point', 'a'], ['line', 'line'], ['blob', 'blob'], ['angle', 'angle'],
+      ['point', 'a'],
+      ['line', 'line'],
+      ['blob', 'blob'],
+      ['angle', 'angle'],
     ] as const) {
       state = reducer(state, { type: 'set-sketch-label-offset', kind, id, offset: [1, 2], axis: 'x' });
       expect(state.solved).toBe(true);

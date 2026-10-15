@@ -1,37 +1,8 @@
 import { tr } from '../i18n/messages';
 import { cosDeg, parseExact, sinDeg, tryParseExact } from '../math/parse';
-import {
-  radAsRat,
-  radDiv,
-  radFromInt,
-  radFromRat,
-  radMul,
-  radSign,
-  radSqrt,
-  radToNumber,
-  type Rad,
-} from '../math/rad';
-import {
-  RAT_ONE,
-  rat,
-  ratAdd,
-  ratCmp,
-  ratDiv,
-  ratMul,
-  ratSub,
-  ratToNumber,
-  type Rat,
-} from '../math/rational';
-import {
-  v3int,
-  vAdd,
-  vCross,
-  vLenSq,
-  vScale,
-  vScaleRat,
-  vSub,
-  type V3,
-} from '../math/vec3';
+import { radAsRat, radDiv, radFromInt, radFromRat, radMul, radSign, radSqrt, radToNumber, type Rad } from '../math/rad';
+import { RAT_ONE, rat, ratAdd, ratCmp, ratDiv, ratMul, ratSub, ratToNumber, type Rat } from '../math/rational';
+import { v3int, vAdd, vCross, vLenSq, vScale, vScaleRat, vSub, type V3 } from '../math/vec3';
 import type { NetSurfacePosition } from '../geometry/solidNet';
 import type { BodyGeometry } from './bodies';
 import type { PointDef } from './types';
@@ -40,10 +11,7 @@ import { decimalString, niceRatio, quarterString, ratioParts } from './onFace';
 export type BodyPointDef = Extract<PointDef, { kind: 'on-body' }>;
 
 /** Every definition that places a point on a round solid's surface. */
-export type BodySurfaceDef = Extract<
-  PointDef,
-  { kind: 'on-body' | 'rim-angle' | 'sphere-angle' | 'side-angle' }
->;
+export type BodySurfaceDef = Extract<PointDef, { kind: 'on-body' | 'rim-angle' | 'sphere-angle' | 'side-angle' }>;
 
 export type BodySurface = BodyPointDef['surface'];
 
@@ -93,14 +61,14 @@ export function bodyDefSurface(def: BodySurfaceDef): BodySurface {
 function rational(text: string, label: string): Rat | string {
   const value = parseExact(text);
   const result = radAsRat(value);
-  return result ?? tr("{{0}} должен быть рациональным числом", [label]);
+  return result ?? tr('{{0}} должен быть рациональным числом', [label]);
 }
 
 function unit(vector: V3): V3 | string {
   const length = radSqrt(vLenSq(vector));
-  if (!length || radSign(length) === 0) return tr("Нельзя построить точный базис поверхности");
+  if (!length || radSign(length) === 0) return tr('Нельзя построить точный базис поверхности');
   const inverse = radDiv(radFromInt(1), length);
-  return inverse ? vScale(vector, inverse) : tr("Нельзя построить точный базис поверхности");
+  return inverse ? vScale(vector, inverse) : tr('Нельзя построить точный базис поверхности');
 }
 
 /** A deterministic exact frame perpendicular to the body's axis. */
@@ -111,13 +79,11 @@ export function bodyFrame(axis: V3): { axis: V3; first: V3; second: V3 } | strin
   const components = [along.x, along.y, along.z].map((value) => Math.abs(radToNumber(value)));
   const index = components.indexOf(Math.min(...components));
   const first = unit(vCross(along, candidates[index]));
-  return typeof first === 'string'
-    ? first
-    : { axis: along, first, second: vCross(along, first) };
+  return typeof first === 'string' ? first : { axis: along, first, second: vCross(along, first) };
 }
 
 function radius(radiusSq: Rad): Rad | string {
-  return radSqrt(radiusSq) ?? tr("Радиус поверхности не выражается точно");
+  return radSqrt(radiusSq) ?? tr('Радиус поверхности не выражается точно');
 }
 
 function circleDirection(chart: BodyPointDef['chart'], q: Rat): { x: Rat; y: Rat } {
@@ -129,8 +95,18 @@ function circleDirection(chart: BodyPointDef['chart'], q: Rat): { x: Rat; y: Rat
 }
 
 function diskPoint(center: V3, frame: { first: V3; second: V3 }, r: Rad, u: Rat, v: Rat): V3 | string {
-  if (ratCmp(ratAdd(ratMul(u, u), ratMul(v, v)), RAT_ONE) > 0) return tr("Точка лежит вне круга основания");
+  if (ratCmp(ratAdd(ratMul(u, u), ratMul(v, v)), RAT_ONE) > 0) return tr('Точка лежит вне круга основания');
   return vAdd(center, vScale(vAdd(vScaleRat(frame.first, u), vScaleRat(frame.second, v)), r));
+}
+
+/** A latitude is a signed number of degrees from the equator to a pole. */
+export function latitudeInRange(latitude: Rat): boolean {
+  return ratCmp(latitude, rat(-90n)) >= 0 && ratCmp(latitude, rat(90n)) <= 0;
+}
+
+/** The share of a lateral height measured from the base: 0 is the base, 1 the top or the apex. */
+export function heightShareInRange(t: Rat): boolean {
+  return ratCmp(t, rat(0n)) >= 0 && ratCmp(t, RAT_ONE) <= 0;
 }
 
 /**
@@ -144,18 +120,15 @@ function diskPoint(center: V3, frame: { first: V3; second: V3 }, r: Rad, u: Rat,
  * and its text reaches the user as is — the exact cosine of 20° cannot be written with radicals.
  */
 export function pointOnRim(geometry: BodyGeometry, cap: 'base' | 'top', degrees: Rat): V3 | string {
-  if (geometry.kind === 'sphere') return tr("У шара нет основания");
-  if (cap === 'top' && geometry.kind === 'cone') return tr("У конуса нет верхнего основания");
+  if (geometry.kind === 'sphere') return tr('У шара нет основания');
+  if (cap === 'top' && geometry.kind === 'cone') return tr('У конуса нет верхнего основания');
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
   const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
   const frame = bodyFrame(vSub(end, geometry.base));
   if (typeof frame === 'string') return frame;
   const center = cap === 'top' ? end : geometry.base;
-  const radial = vAdd(
-    vScale(frame.first, radMul(r, cosDeg(degrees))),
-    vScale(frame.second, radMul(r, sinDeg(degrees))),
-  );
+  const radial = vAdd(vScale(frame.first, radMul(r, cosDeg(degrees))), vScale(frame.second, radMul(r, sinDeg(degrees))));
   return vAdd(center, radial);
 }
 
@@ -168,9 +141,9 @@ export function pointOnRim(geometry: BodyGeometry, cap: 'base' | 'top', degrees:
  * (3√6/4; 3√2/4; 3√2/2).
  */
 export function pointOnSphereAngle(geometry: BodyGeometry, latitude: Rat, longitude: Rat): V3 | string {
-  if (geometry.kind !== 'sphere') return tr("Широта и долгота есть только у шара");
-  if (ratCmp(latitude, rat(-90n)) < 0 || ratCmp(latitude, rat(90n)) > 0) {
-    return tr("Широта бывает от −90° до 90°");
+  if (geometry.kind !== 'sphere') return tr('Широта и долгота есть только у шара');
+  if (!latitudeInRange(latitude)) {
+    return tr('Широта бывает от −90° до 90°');
   }
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
@@ -189,8 +162,8 @@ export function pointOnSphereAngle(geometry: BodyGeometry, latitude: Rat, longit
  * A cone's radius varies linearly with `t`, so its axis and generatrix use the same share.
  */
 export function pointOnSide(geometry: BodyGeometry, degrees: Rat, t: Rat): V3 | string {
-  if (geometry.kind === 'sphere') return tr("У шара нет боковой поверхности");
-  if (ratCmp(t, rat(0n)) < 0 || ratCmp(t, RAT_ONE) > 0) return tr("Доля высоты должна быть от 0 до 1");
+  if (geometry.kind === 'sphere') return tr('У шара нет боковой поверхности');
+  if (!heightShareInRange(t)) return tr('Доля высоты должна быть от 0 до 1');
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
   const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
@@ -198,29 +171,24 @@ export function pointOnSide(geometry: BodyGeometry, degrees: Rat, t: Rat): V3 | 
   const frame = bodyFrame(axis);
   if (typeof frame === 'string') return frame;
   const scale = radMul(r, radFromRat(geometry.kind === 'cone' ? ratSub(RAT_ONE, t) : RAT_ONE));
-  const radial = vAdd(
-    vScale(frame.first, radMul(scale, cosDeg(degrees))),
-    vScale(frame.second, radMul(scale, sinDeg(degrees))),
-  );
+  const radial = vAdd(vScale(frame.first, radMul(scale, cosDeg(degrees))), vScale(frame.second, radMul(scale, sinDeg(degrees))));
   return vAdd(vAdd(geometry.base, vScaleRat(axis, t)), radial);
 }
 
 export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | string {
-  const u = rational(def.u, tr("Параметр u"));
+  const u = rational(def.u, tr('Параметр u'));
   if (typeof u === 'string') return u;
-  const v = rational(def.v, tr("Параметр v"));
+  const v = rational(def.v, tr('Параметр v'));
   if (typeof v === 'string') return v;
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
 
   if (geometry.kind === 'sphere') {
-    if (def.surface !== 'sphere') return tr("Выбрана неподходящая поверхность шара");
-    if (def.chart === undefined) return tr("Не выбрана карта поверхности шара");
+    if (def.surface !== 'sphere') return tr('Выбрана неподходящая поверхность шара');
+    if (def.chart === undefined) return tr('Не выбрана карта поверхности шара');
     const sq = ratAdd(ratMul(u, u), ratMul(v, v));
     const den = ratAdd(RAT_ONE, sq);
-    const z = def.chart === 'negative'
-      ? ratDiv(ratSub(sq, RAT_ONE), den)
-      : ratDiv(ratSub(RAT_ONE, sq), den);
+    const z = def.chart === 'negative' ? ratDiv(ratSub(sq, RAT_ONE), den) : ratDiv(ratSub(RAT_ONE, sq), den);
     const direction: V3 = {
       x: radMul(r, radFromRat(ratDiv(ratMul(rat(2n), u), den))),
       y: radMul(r, radFromRat(ratDiv(ratMul(rat(2n), v), den))),
@@ -235,21 +203,16 @@ export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | str
   if (typeof frame === 'string') return frame;
   if (def.surface === 'base') return diskPoint(geometry.base, frame, r, u, v);
   if (def.surface === 'top') {
-    return geometry.kind === 'cylinder'
-      ? diskPoint(geometry.top, frame, r, u, v)
-      : tr("У конуса нет верхнего основания");
+    return geometry.kind === 'cylinder' ? diskPoint(geometry.top, frame, r, u, v) : tr('У конуса нет верхнего основания');
   }
-  if (def.surface !== 'side') return tr("Выбрана неподходящая поверхность тела");
-  if (def.chart === undefined) return tr("Не выбрана карта боковой поверхности");
-  const t = rational(def.t ?? '', tr("Параметр высоты"));
+  if (def.surface !== 'side') return tr('Выбрана неподходящая поверхность тела');
+  if (def.chart === undefined) return tr('Не выбрана карта боковой поверхности');
+  const t = rational(def.t ?? '', tr('Параметр высоты'));
   if (typeof t === 'string') return t;
-  if (ratCmp(t, rat(0n)) < 0 || ratCmp(t, RAT_ONE) > 0) return tr("Параметр высоты должен быть от 0 до 1");
+  if (!heightShareInRange(t)) return tr('Параметр высоты должен быть от 0 до 1');
   const direction = circleDirection(def.chart, u);
   const scale = geometry.kind === 'cone' ? ratSub(RAT_ONE, t) : RAT_ONE;
-  const radial = vScale(
-    vAdd(vScaleRat(frame.first, direction.x), vScaleRat(frame.second, direction.y)),
-    radMul(r, radFromRat(scale)),
-  );
+  const radial = vScale(vAdd(vScaleRat(frame.first, direction.x), vScaleRat(frame.second, direction.y)), radMul(r, radFromRat(scale)));
   return vAdd(vAdd(geometry.base, vScaleRat(axis, t)), radial);
 }
 
@@ -264,19 +227,19 @@ export function bodySurfacePoint(geometry: BodyGeometry, def: BodySurfaceDef): V
     case 'on-body':
       return pointOnBody(geometry, def);
     case 'rim-angle': {
-      const angle = rational(def.angle, tr("Угол"));
+      const angle = rational(def.angle, tr('Угол'));
       return typeof angle === 'string' ? angle : pointOnRim(geometry, def.cap, angle);
     }
     case 'sphere-angle': {
-      const latitude = rational(def.latitude, tr("Широта"));
+      const latitude = rational(def.latitude, tr('Широта'));
       if (typeof latitude === 'string') return latitude;
-      const longitude = rational(def.longitude, tr("Долгота"));
+      const longitude = rational(def.longitude, tr('Долгота'));
       return typeof longitude === 'string' ? longitude : pointOnSphereAngle(geometry, latitude, longitude);
     }
     case 'side-angle': {
-      const angle = rational(def.angle, tr("Угол"));
+      const angle = rational(def.angle, tr('Угол'));
       if (typeof angle === 'string') return angle;
-      const share = rational(def.t, tr("Доля высоты"));
+      const share = rational(def.t, tr('Доля высоты'));
       return typeof share === 'string' ? share : pointOnSide(geometry, angle, share);
     }
   }
@@ -315,12 +278,13 @@ export function bodyDefChart(def: BodySurfaceDef): NetSurfacePosition | null {
       const v = value(def.v);
       const t = value(def.t ?? '0');
       if (u === null || v === null || t === null) return null;
-      if ((def.surface === 'base' || def.surface === 'top')
-        && ratCmp(ratAdd(ratMul(u.exact, u.exact), ratMul(v.exact, v.exact)), RAT_ONE) > 0) {
+      if (
+        (def.surface === 'base' || def.surface === 'top') &&
+        ratCmp(ratAdd(ratMul(u.exact, u.exact), ratMul(v.exact, v.exact)), RAT_ONE) > 0
+      ) {
         return null;
       }
-      if (def.surface === 'side'
-        && (def.chart === undefined || ratCmp(t.exact, rat(0n)) < 0 || ratCmp(t.exact, RAT_ONE) > 0)) {
+      if (def.surface === 'side' && (def.chart === undefined || !heightShareInRange(t.exact))) {
         return null;
       }
       return {
@@ -342,7 +306,7 @@ export function bodyDefChart(def: BodySurfaceDef): NetSurfacePosition | null {
     case 'side-angle': {
       const angle = angleValue(def.angle);
       const t = value(def.t);
-      if (angle === null || t === null || ratCmp(t.exact, rat(0n)) < 0 || ratCmp(t.exact, RAT_ONE) > 0) {
+      if (angle === null || t === null || !heightShareInRange(t.exact)) {
         return null;
       }
       const radians = (angle * Math.PI) / 180;
@@ -390,7 +354,11 @@ function nUnit(a: Number3): Number3 | null {
 function numberFrame(axis: Number3): { axis: Number3; first: Number3; second: Number3 } | null {
   const along = nUnit(axis);
   if (!along) return null;
-  const candidates = [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Number3[];
+  const candidates = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ] as Number3[];
   const components = along.map(Math.abs);
   const index = components.indexOf(Math.min(...components));
   const first = nUnit(nCross(along, candidates[index]));
@@ -507,8 +475,12 @@ export function bodyClickToPointDef(
     const chart = negative ? 'negative' : 'positive';
     const den = negative ? 1 - direction[2] : 1 + direction[2];
     return {
-      kind: 'on-body', bodyId, surface: 'sphere', chart,
-      u: decimalString(direction[0] / den), v: decimalString(direction[1] / den),
+      kind: 'on-body',
+      bodyId,
+      surface: 'sphere',
+      chart,
+      u: decimalString(direction[0] / den),
+      v: decimalString(direction[1] / den),
     };
   }
 
@@ -520,14 +492,17 @@ export function bodyClickToPointDef(
   const height = Math.sqrt(nDot(axis, axis));
   const offset = nSub(hit, base);
   const rawT = nDot(offset, frame.axis) / height;
-  const capTolerance = Math.max(1e-4, radiusNumber * 2e-3 / height);
+  const capTolerance = Math.max(1e-4, (radiusNumber * 2e-3) / height);
   const centerAt = (t: number) => nAdd(base, nScale(axis, t));
   const disk = (cap: 'base' | 'top', from: Number3): BodySurfaceDef => {
     const radial = nSub(hit, from);
     let u = nDot(radial, frame.first) / radiusNumber;
     let v = nDot(radial, frame.second) / radiusNumber;
     const norm = Math.hypot(u, v);
-    if (norm > 1) { u /= norm; v /= norm; }
+    if (norm > 1) {
+      u /= norm;
+      v /= norm;
+    }
     if (!snap) {
       return { kind: 'on-body', bodyId, surface: cap, u: decimalString(u), v: decimalString(v) };
     }
@@ -540,7 +515,10 @@ export function bodyClickToPointDef(
   if (preferredSurface === 'base' || (preferredSurface === undefined && Math.abs(rawT) <= capTolerance)) {
     return disk('base', base);
   }
-  if (geometry.kind === 'cylinder' && (preferredSurface === 'top' || (preferredSurface === undefined && Math.abs(rawT - 1) <= capTolerance))) {
+  if (
+    geometry.kind === 'cylinder' &&
+    (preferredSurface === 'top' || (preferredSurface === undefined && Math.abs(rawT - 1) <= capTolerance))
+  ) {
     return disk('top', end);
   }
   const t = Math.max(0, Math.min(1, rawT));
@@ -549,7 +527,13 @@ export function bodyClickToPointDef(
   const apexDef: BodySurfaceDef = {
     // A cone apex belongs to every generatrix. Store one canonical chart position;
     // other points on the axis are inside the solid and therefore remain invalid.
-    kind: 'on-body', bodyId, surface: 'side', chart: 'positive', u: '0', v: '0', t: '1',
+    kind: 'on-body',
+    bodyId,
+    surface: 'side',
+    chart: 'positive',
+    u: '0',
+    v: '0',
+    t: '1',
   };
   if (length < 1e-8) return geometry.kind === 'cone' && t > 1 - 1e-8 ? apexDef : null;
   const x = nDot(radial, frame.first) / length;
@@ -576,8 +560,13 @@ export function bodyClickToPointDef(
   }
   const negative = x < 0;
   return {
-    kind: 'on-body', bodyId, surface: 'side', chart: negative ? 'negative' : 'positive',
-    u: decimalString(negative ? y / (1 - x) : y / (1 + x)), v: '0', t: decimalString(t),
+    kind: 'on-body',
+    bodyId,
+    surface: 'side',
+    chart: negative ? 'negative' : 'positive',
+    u: decimalString(negative ? y / (1 - x) : y / (1 + x)),
+    v: '0',
+    t: decimalString(t),
   };
 }
 

@@ -65,7 +65,8 @@ function useBoxSize(ref: { readonly current: Element | null }, present: boolean)
     if (!present || !element) return undefined;
     const measure = () => {
       const { width, height } = element.getBoundingClientRect();
-      if (width > 0 && height > 0) setSize((known) => known && known.width === width && known.height === height ? known : { width, height });
+      if (width > 0 && height > 0)
+        setSize((known) => (known && known.width === width && known.height === height ? known : { width, height }));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
@@ -86,7 +87,14 @@ export function sceneFigureProjection(scene: Scene): Projection | null {
  * The drawing at an explicit size. The viewBox is `width × height`, and the fonts and margins above
  * are in the same unit, so a caller that scales the SVG by CSS scales them with it.
  */
-export function FigureDrawing({ drawing, width, height, label, className = 'task-figure-preview', svgRef }: {
+export function FigureDrawing({
+  drawing,
+  width,
+  height,
+  label,
+  className = 'task-figure-preview',
+  svgRef,
+}: {
   drawing: Projection;
   width: number;
   height: number;
@@ -107,44 +115,62 @@ export function FigureDrawing({ drawing, width, height, label, className = 'task
   const line = (a: readonly [number, number], b: readonly [number, number], key: string, hidden: boolean) => {
     const from = stage(a);
     const to = stage(b);
-    return <line key={key} className={`task-figure-preview__edge${hidden ? ' task-figure-preview__edge--hidden' : ''}`} x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} />;
+    return (
+      <line
+        key={key}
+        className={`task-figure-preview__edge${hidden ? ' task-figure-preview__edge--hidden' : ''}`}
+        x1={from[0]}
+        y1={from[1]}
+        x2={to[0]}
+        y2={to[1]}
+      />
+    );
   };
 
-  return <svg ref={svgRef} className={className} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
-    {drawing.bodies.map((body) => <g key={body.id}>
-      {body.segments.map(([a, b], index) => line(a, b, `s${index}`, false))}
-      {body.arcs.map((arc, index) => (
-        <polyline
-          key={`a${index}`}
-          className={`task-figure-preview__edge${arc.hidden ? ' task-figure-preview__edge--hidden' : ''}`}
-          points={arc.at.map((point) => stage(point).join(',')).join(' ')}
-        />
+  return (
+    <svg ref={svgRef} className={className} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
+      {drawing.bodies.map((body) => (
+        <g key={body.id}>
+          {body.segments.map(([a, b], index) => line(a, b, `s${index}`, false))}
+          {body.arcs.map((arc, index) => (
+            <polyline
+              key={`a${index}`}
+              className={`task-figure-preview__edge${arc.hidden ? ' task-figure-preview__edge--hidden' : ''}`}
+              points={arc.at.map((point) => stage(point).join(',')).join(' ')}
+            />
+          ))}
+        </g>
       ))}
-    </g>)}
-    {drawing.edges.map((edge) => line(edge.a, edge.b, edge.id, edge.hidden))}
-    {drawing.points.map((point) => {
-      // The label stands outward from the figure's own centre, away from the body it names,
-      // rather than always to the upper right: a fixed direction ran a label on the left or
-      // bottom straight back over the outline.
-      const [x, y] = stage(point.at);
-      const cx = width / 2;
-      const cy = height / 2;
-      const length = Math.hypot(x - cx, y - cy) || 1;
-      const [ux, uy] = [(x - cx) / length, (y - cy) / length];
-      const anchor = ux > 0.3 ? 'start' : ux < -0.3 ? 'end' : 'middle';
-      return <g key={point.id}>
-        <circle className="task-figure-preview__point" cx={x} cy={y} r={DOT_PX} />
-        <text
-          className="task-figure-preview__label"
-          x={x + ux * LABEL_GAP_PX} y={y + uy * LABEL_GAP_PX}
-          textAnchor={anchor}
-          dominantBaseline="middle"
-          fontSize={FONT_PX}
-          strokeWidth={HALO_PX}
-        >{point.name}</text>
-      </g>;
-    })}
-  </svg>;
+      {drawing.edges.map((edge) => line(edge.a, edge.b, edge.id, edge.hidden))}
+      {drawing.points.map((point) => {
+        // The label stands outward from the figure's own centre, away from the body it names,
+        // rather than always to the upper right: a fixed direction ran a label on the left or
+        // bottom straight back over the outline.
+        const [x, y] = stage(point.at);
+        const cx = width / 2;
+        const cy = height / 2;
+        const length = Math.hypot(x - cx, y - cy) || 1;
+        const [ux, uy] = [(x - cx) / length, (y - cy) / length];
+        const anchor = ux > 0.3 ? 'start' : ux < -0.3 ? 'end' : 'middle';
+        return (
+          <g key={point.id}>
+            <circle className="task-figure-preview__point" cx={x} cy={y} r={DOT_PX} />
+            <text
+              className="task-figure-preview__label"
+              x={x + ux * LABEL_GAP_PX}
+              y={y + uy * LABEL_GAP_PX}
+              textAnchor={anchor}
+              dominantBaseline="middle"
+              fontSize={FONT_PX}
+              strokeWidth={HALO_PX}
+            >
+              {point.name}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
 }
 
 export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
@@ -157,7 +183,7 @@ export function TaskFigurePreview({ task }: { task: LibraryTask }): ReactNode {
 
   if (!drawing) return null;
 
-  const label = tr("Чертёж фигуры: {{0}}", [tr(task.title)]);
+  const label = tr('Чертёж фигуры: {{0}}', [tr(task.title)]);
   // Until the box has been measured (one layout pass) the SVG is an empty box of its own
   // CSS size — that size is what gets measured.
   if (!box) return <svg ref={ref} className="task-figure-preview" role="img" aria-label={label} />;

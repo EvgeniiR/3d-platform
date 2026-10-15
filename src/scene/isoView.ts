@@ -44,19 +44,22 @@ const SYMMETRY_MARGIN = Math.PI / 24;
  * already clears 5°, while an irregular one is turned when it falls under. Only a tetrahedron
  * is judged: a figure with more vertices has dozens of such pairs and always lies near some.
  */
-const COINCIDENCE_MARGIN = 5 * Math.PI / 180;
+const COINCIDENCE_MARGIN = (5 * Math.PI) / 180;
 const COINCIDENCE_VERTICES = 4;
 /** How far the azimuth may turn from the standard one, either way. */
 const MAX_TURN = Math.PI / 4;
 /** The elevations a view may take: the standard one is 27°; a squat solid asks for a lower or a higher look. */
-const LOWEST = 15 * Math.PI / 180;
-const HIGHEST = 50 * Math.PI / 180;
+const LOWEST = (15 * Math.PI) / 180;
+const HIGHEST = (50 * Math.PI) / 180;
 const STEP = Math.PI / 72;
 
 const STANDARD_AZIMUTH = Math.atan2(ISO_DIRECTION[1], ISO_DIRECTION[0]);
 
 const fromAngles = (azimuth: number, elevation: number): Vec => [
-  Math.cos(elevation) * Math.cos(azimuth), Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation)];
+  Math.cos(elevation) * Math.cos(azimuth),
+  Math.cos(elevation) * Math.sin(azimuth),
+  Math.sin(elevation),
+];
 
 /**
  * The views nearest the standard one first: by the angle between the directions, which is
@@ -97,12 +100,13 @@ export function vertexLines(faces: readonly (readonly Vec[])[]): Vec[][] {
   for (const face of faces) for (const corner of face) vertices.set(key(corner), corner);
   const all = [...vertices.values()];
   const points: Vec[] = [...all];
-  for (let i = 0; i < all.length; i += 1) for (let j = i + 1; j < all.length; j += 1) {
-    points.push([0, 1, 2].map((k) => (all[i][k] + all[j][k]) / 2) as unknown as Vec);
-  }
-  return all.map((from) => points
-    .map((to): Vec => [to[0] - from[0], to[1] - from[1], to[2] - from[2]])
-    .filter((line) => Math.hypot(...line) > 1e-9));
+  for (let i = 0; i < all.length; i += 1)
+    for (let j = i + 1; j < all.length; j += 1) {
+      points.push([0, 1, 2].map((k) => (all[i][k] + all[j][k]) / 2) as unknown as Vec);
+    }
+  return all.map((from) =>
+    points.map((to): Vec => [to[0] - from[0], to[1] - from[1], to[2] - from[2]]).filter((line) => Math.hypot(...line) > 1e-9),
+  );
 }
 
 /** The least screen angle, as a sine, between two non-parallel lines of one vertex seen from `direction`. */
@@ -113,14 +117,16 @@ export function leastLineAngle(lines: readonly (readonly Vec[])[], direction: Ve
       const along = dot(line, direction);
       return [line[0] - along * direction[0], line[1] - along * direction[1], line[2] - along * direction[2]];
     });
-    for (let i = 0; i < fan.length; i += 1) for (let j = i + 1; j < fan.length; j += 1) {
-      const a = fan[i], b = fan[j];
-      const cross: Vec = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-      // Lines parallel in space stay parallel on the screen: they are one line, not a coincidence.
-      if (Math.hypot(...cross) < 1e-9 * Math.hypot(...a) * Math.hypot(...b)) continue;
-      const sine = Math.abs(dot(cross, direction)) / (Math.hypot(...flat[i]) * Math.hypot(...flat[j]));
-      if (sine < least) least = sine;
-    }
+    for (let i = 0; i < fan.length; i += 1)
+      for (let j = i + 1; j < fan.length; j += 1) {
+        const a = fan[i],
+          b = fan[j];
+        const cross: Vec = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        // Lines parallel in space stay parallel on the screen: they are one line, not a coincidence.
+        if (Math.hypot(...cross) < 1e-9 * Math.hypot(...a) * Math.hypot(...b)) continue;
+        const sine = Math.abs(dot(cross, direction)) / (Math.hypot(...flat[i]) * Math.hypot(...flat[j]));
+        if (sine < least) least = sine;
+      }
   }
   return least;
 }
@@ -145,7 +151,10 @@ export function planeNormals(polygons: readonly (readonly Vec[])[]): Vec[] {
       const leg = [corners[i][0] - corners[0][0], corners[i][1] - corners[0][1], corners[i][2] - corners[0][2]];
       const cross: Vec = [base[1] * leg[2] - base[2] * leg[1], base[2] * leg[0] - base[0] * leg[2], base[0] * leg[1] - base[1] * leg[0]];
       const length = Math.hypot(...cross);
-      if (length > 1e-9) { normals.push([cross[0] / length, cross[1] / length, cross[2] / length]); break; }
+      if (length > 1e-9) {
+        normals.push([cross[0] / length, cross[1] / length, cross[2] / length]);
+        break;
+      }
     }
   }
   return normals;
@@ -180,10 +189,16 @@ export function isometricDirection(faces: readonly (readonly Vec[])[], sections:
       if (clear(candidate)) return candidate;
       // None clears the lines: of the readable views the clearest.
       const angle = lines.length === 0 ? 0 : leastLineAngle(lines, candidate);
-      if (readable === null || angle > readableAngle + 1e-9) { readable = candidate; readableAngle = angle; }
+      if (readable === null || angle > readableAngle + 1e-9) {
+        readable = candidate;
+        readableAngle = angle;
+      }
       continue;
     }
-    if (worst > bestWorst + 1e-9) { best = candidate; bestWorst = worst; }
+    if (worst > bestWorst + 1e-9) {
+      best = candidate;
+      bestWorst = worst;
+    }
   }
-  return standardReadable ? ISO_DIRECTION : readable ?? best;
+  return standardReadable ? ISO_DIRECTION : (readable ?? best);
 }

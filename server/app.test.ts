@@ -82,7 +82,7 @@ describe('application', () => {
       // The route is registered: an unknown path under /api gives 404 `not-found` (see the
       // neighboring test), while `not-implemented` would remain from a scaffolding stub.
       expect([url, response.statusCode]).not.toEqual([url, 501]);
-      const code = response.statusCode === 204 ? null : response.json().error?.code ?? null;
+      const code = response.statusCode === 204 ? null : (response.json().error?.code ?? null);
       expect([url, code]).not.toEqual([url, 'not-implemented']);
       // `not-found` here is not a sign of an unregistered route: for public reading of a
       // snapshot it is a legitimate answer about the snapshot itself. For the other paths it
@@ -173,7 +173,7 @@ describe('application', () => {
     expect(response.json().error.code).toBe('invalid-json');
   });
 
-  it('rejects a non-JSON body with the contract code, not Fastify\'s native 415', async () => {
+  it("rejects a non-JSON body with the contract code, not Fastify's native 415", async () => {
     const app = await createTestApp(database.db);
     const response = await app.inject({
       method: 'PUT',
@@ -274,12 +274,13 @@ describe('rate limits', () => {
 
     // Writes are a separate group with its own limit, four times larger: an exhausted read must
     // not close the sending of work, otherwise one looping pull would lock out the push.
-    const write = () => app.inject({
-      method: 'PUT',
-      url: '/api/draft',
-      headers: { ...SAME_ORIGIN, 'content-type': 'application/json' },
-      payload: JSON.stringify({}),
-    });
+    const write = () =>
+      app.inject({
+        method: 'PUT',
+        url: '/api/draft',
+        headers: { ...SAME_ORIGIN, 'content-type': 'application/json' },
+        payload: JSON.stringify({}),
+      });
     for (let index = 0; index < DOCUMENT_WRITES_PER_MINUTE; index += 1) {
       const allowed = await write();
       expect([index, allowed.statusCode]).toEqual([index, 401]);

@@ -12,7 +12,7 @@ import { tr } from '../i18n/messages';
  * the figure at once.
  */
 
-import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useRef } from 'react';
 import {
   faceAt,
   flatToSpace,
@@ -25,8 +25,6 @@ import {
   type Unfolding,
   type Vec,
 } from '../geometry/unfold';
-import type { InteractionMode } from '../app/store';
-import type { StatementReference } from '../app/document';
 import { cssColor, PALETTE } from '../scene/palette';
 import {
   solidNetHit,
@@ -38,27 +36,17 @@ import {
   type NetSurfacePosition,
   type SolidNet,
 } from '../geometry/solidNet';
-import type { RenderFigure } from '../scene/viewport';
-import { labelScaleFactor, type LabelScale } from '../scene/view';
-import {
-  advanceGesture,
-  beginGesture,
-  capturePointer,
-  isTap,
-  pickRadiusPx,
-  type GestureSession,
-} from '../input/gesture';
+import { labelScaleFactor } from '../scene/view';
 import { Button, Switch } from './atoms';
-import { baseSegmentId, FlatSegment, flatBoldClass, flatStyles, screenSegmentDistance, svgScreenPoint } from './flat';
-import { useNativePointerStream } from './nativePointer';
+import { baseSegmentId, FlatSegment, flatBoldClass, flatStyles } from './flat';
 import { useFlatView, useReadableFont, type ViewBox } from './flatFrame';
-import { canonicalEdgeKey, canonicalFaceKey } from '../model/scene';
-import { pickCircleOnScreen } from '../scene/circlePicking';
-import { chooseFlatObject, segmentScreenHit } from './flatPicking';
+import { canonicalFaceKey } from '../model/sceneObjects';
+import { arcStrokes, findSegmentBetween, lineSelectionOf, toSvg } from './flatHitTest';
+import { useFlatDrawingInteraction, type FlatDrawingProps } from './useFlatDrawingInteraction';
 
-import type { OperandKind, SceneObjectSelection } from '../app/selection';
+import type { SceneObjectSelection } from '../app/selection';
 
-export interface NetPanelProps {
+export interface NetPanelProps extends FlatDrawingProps {
   unfolding: Unfolding;
   /** The nets of round bodies: they have no faces and are laid out in their own way. */
   solidNets: readonly {
@@ -80,33 +68,7 @@ export interface NetPanelProps {
   }[];
   /** Reasons why a body cannot contribute a net, kept visible beside the nets that can. */
   solidWarnings: readonly string[];
-  figure: RenderFigure;
-  showLabels: boolean;
   showLengths: boolean;
-  /**
-   * The drawing's size — the same as for the 3D scene: «large» on the net and on the scene means
-   * the same thing, because the teacher asks for one thing («can't be seen from the back desk»),
-   * not for each drawing separately.
-   */
-  labelScale: LabelScale;
-  mode: InteractionMode;
-  referencePickActive?: boolean;
-  taskPickActive?: boolean;
-  /** The waiting field is a plane field: a section on the drawing answers it. */
-  planePickActive?: boolean;
-  onPickReference?: (reference: StatementReference) => void;
-  /**
-   * Everything selected right now, in the order it was chosen. The drawing marks every
-   * member the same way; the order matters only to whoever reads the selection back.
-   */
-  selectedObjects?: readonly SceneObjectSelection[];
-  /**
-   * The kinds of object a press may name right now. Set while an action over several
-   * objects waits for its next operand: what cannot answer the request does not take the
-   * press (see `chooseFlatObject`). Absent in ordinary work, where the nearest drawn
-   * thing wins.
-   */
-  wantedOperands?: readonly OperandKind[] | null;
   /** The object under the cursor in the list: highlighted differently from the selected one. */
   hoveredObject?: SceneObjectSelection | null;
   /** Statement reference focus can name several points without selecting an object. */
@@ -115,28 +77,7 @@ export interface NetPanelProps {
   focusedFaceIds?: readonly string[];
   focusedBodyId?: string | null;
   focusFigure?: boolean;
-  onSelectObject?: (selection: SceneObjectSelection, additive: boolean) => void;
-  onPickNothing?: () => void;
-  onContextObject?: (
-    selection: SceneObjectSelection | null,
-    clientX: number,
-    clientY: number,
-    fitView: () => void,
-  ) => void;
-  /**
-   * The length of an edge in the short notation — «4», «4√2»: all the edges are labelled at once,
-   * and an approximation on each would be noise. The form is chosen by App, computed by
-   * `segmentLength`. null — for an edge degenerated into a point.
-   */
-  lengthOf: (a: string, b: string) => string | null;
-  onPickCircle: (id: string, at: Vec) => void;
-  onPreviewCircle: (id: string, at: Vec) => { at: Vec; label: string } | null;
-  onPickPoint: (id: string) => void;
-  onPickSegment: (ids: [string, string], at: Vec) => void;
-  onPreviewSegment: (ids: [string, string], at: Vec) => { at: Vec; label: string } | null;
-  onPickFace: (ids: string[], at: Vec) => void;
   onPickBody: (id: string, position: NetSurfacePosition) => void;
-  onPreviewFace: (ids: string[], at: Vec) => { at: Vec; label: string } | null;
   onLengthsChange: (value: boolean) => void;
 }
 
@@ -144,10 +85,7 @@ export interface NetPanelProps {
  * The frame around the whole sheet: the polyhedron's net and the nets of round bodies next to it.
  * The bodies are already laid out with their own shift, so all that remains here is to unite the bounds.
  */
-function boundsWithSolids(
-  unfolding: Unfolding,
-  solids: readonly { net: SolidNet }[],
-): { min: Pt2; max: Pt2 } {
+function boundsWithSolids(unfolding: Unfolding, solids: readonly { net: SolidNet }[]): { min: Pt2; max: Pt2 } {
   let [minX, minY] = unfolding.faces.length > 0 ? unfolding.bounds.min : [Infinity, Infinity];
   let [maxX, maxY] = unfolding.faces.length > 0 ? unfolding.bounds.max : [-Infinity, -Infinity];
   for (const { net } of solids) {
@@ -173,10 +111,8 @@ const MEASURE_LABEL: Record<NetMeasure['key'], string> = {
  */
 /** The arc a transverse cut leaves on a cone's sector: same sweep, smaller radius. */
 function levelArcPath(level: { center: Pt2; radius: number; from: number; to: number }): string {
-  const at = (angle: number): Pt2 => toSvg([
-    level.center[0] + level.radius * Math.cos(angle),
-    level.center[1] + level.radius * Math.sin(angle),
-  ]);
+  const at = (angle: number): Pt2 =>
+    toSvg([level.center[0] + level.radius * Math.cos(angle), level.center[1] + level.radius * Math.sin(angle)]);
   const [sx, sy] = at(level.from);
   const [ex, ey] = at(level.to);
   const large = level.to - level.from > Math.PI ? 1 : 0;
@@ -185,21 +121,14 @@ function levelArcPath(level: { center: Pt2; radius: number; from: number; to: nu
 }
 
 function sectorPath(sector: SolidNet['sectors'][number]): string {
-  const at = (angle: number): Pt2 => toSvg([
-    sector.center[0] + sector.radius * Math.cos(angle),
-    sector.center[1] + sector.radius * Math.sin(angle),
-  ]);
+  const at = (angle: number): Pt2 =>
+    toSvg([sector.center[0] + sector.radius * Math.cos(angle), sector.center[1] + sector.radius * Math.sin(angle)]);
   const [sx, sy] = at(sector.from);
   const [ex, ey] = at(sector.to);
   const [cx, cy] = toSvg(sector.center);
   const large = sector.to - sector.from > Math.PI ? 1 : 0;
   // The Y axis is flipped, so a counter-clockwise traversal in mathematics goes clockwise here.
   return `M ${cx} ${cy} L ${sx} ${sy} A ${sector.radius} ${sector.radius} 0 ${large} 0 ${ex} ${ey} Z`;
-}
-
-/** The Y axis in SVG grows downwards, in mathematics upwards. The sign is flipped in one place. */
-function toSvg(at: Pt2): Pt2 {
-  return [at[0], -at[1]];
 }
 
 /**
@@ -209,8 +138,7 @@ function toSvg(at: Pt2): Pt2 {
  * diverge, the cursor would highlight something other than what a click opens.
  */
 function isFace(selection: SceneObjectSelection | null | undefined, ids: readonly string[]): boolean {
-  return selection?.kind === 'face'
-    && [...selection.ids].sort().join('|') === [...ids].sort().join('|');
+  return selection?.kind === 'face' && [...selection.ids].sort().join('|') === [...ids].sort().join('|');
 }
 
 function isLine(selection: SceneObjectSelection | null | undefined, ids: readonly [string, string] | readonly string[]): boolean {
@@ -220,14 +148,16 @@ function isLine(selection: SceneObjectSelection | null | undefined, ids: readonl
 }
 
 function sameIds(first: readonly string[] | null | undefined, second: readonly string[]): boolean {
-  return Boolean(first && first.length === second.length
-    && [...first].sort().join('|') === [...second].sort().join('|'));
+  return Boolean(first && first.length === second.length && [...first].sort().join('|') === [...second].sort().join('|'));
 }
 
 function sameLine(first: readonly string[] | null | undefined, second: readonly string[]): boolean {
-  return Boolean(first && first.length === 2 && second.length === 2
-    && ((first[0] === second[0] && first[1] === second[1])
-      || (first[0] === second[1] && first[1] === second[0])));
+  return Boolean(
+    first &&
+    first.length === 2 &&
+    second.length === 2 &&
+    ((first[0] === second[0] && first[1] === second[1]) || (first[0] === second[1] && first[1] === second[0])),
+  );
 }
 
 function key(at: Pt2): string {
@@ -238,8 +168,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const { unfolding, figure } = props;
   const selectedObjects = props.selectedObjects ?? [];
   const svgRef = useRef<SVGSVGElement>(null);
-  const [preview, setPreview] = useState<{ at: Pt2; label: string } | null>(null);
-  const drag = useRef<GestureSession<ViewBox> | null>(null);
 
   /**
    * The net in its own coordinates — a fallback frame for when there is no canvas yet and
@@ -257,7 +185,10 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         max[axis] = Math.max(max[axis], circle.at[axis] + circle.radius);
       }
     }
-    for (const mark of surfaceMarks(unfolding, figure.points.map((point) => ({ ...point, at: point.xyz })))) {
+    for (const mark of surfaceMarks(
+      unfolding,
+      figure.points.map((point) => ({ ...point, at: point.xyz })),
+    )) {
       for (let axis = 0; axis < 2; axis += 1) {
         min[axis] = Math.min(min[axis], mark.at[axis]);
         max[axis] = Math.max(max[axis], mark.at[axis]);
@@ -277,7 +208,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   // The figure changed — show the whole net. A scale set by hand is lost deliberately:
   // the net is a different one, and the old frame does not apply to it.
   const view = useFlatView(svgRef, content);
-  const { box, setBox, fit } = view;
+  const { box, fit } = view;
 
   /**
    * The unit of styling is the mean edge length, not the size of the whole drawing: labels
@@ -337,15 +268,19 @@ export function NetPanel(props: NetPanelProps): ReactNode {
    */
   const sectionChords = useMemo(() => {
     const style = new Map(figure.sections.map((section) => [section.id, section]));
-    const sides = figure.sections.flatMap((section) => section.sides.map((side, index) => ({
-      id: `${section.id}#${index}`,
-      a: side.a as Vec,
-      b: side.b as Vec,
-    })));
-    return surfaceSegments(unfolding, sides).map((piece) => ({
-      ...piece,
-      sectionId: piece.sourceId.slice(0, piece.sourceId.lastIndexOf('#')),
-    })).map((piece) => ({ ...piece, style: style.get(piece.sectionId) }));
+    const sides = figure.sections.flatMap((section) =>
+      section.sides.map((side, index) => ({
+        id: `${section.id}#${index}`,
+        a: side.a as Vec,
+        b: side.b as Vec,
+      })),
+    );
+    return surfaceSegments(unfolding, sides)
+      .map((piece) => ({
+        ...piece,
+        sectionId: piece.sourceId.slice(0, piece.sourceId.lastIndexOf('#')),
+      }))
+      .map((piece) => ({ ...piece, style: style.get(piece.sectionId) }));
   }, [figure.sections, unfolding]);
 
   /**
@@ -357,25 +292,25 @@ export function NetPanel(props: NetPanelProps): ReactNode {
    * unfolded tin can is drawn. The mechanism is the same as the net's own: `solidNetLevel`
    * computes from its primitives, not from a second map of the surface.
    */
-  const sectionLevels = useMemo(() => figure.sections.flatMap((section) => {
-    const circle = section.circle;
-    if (!circle || circle.solid.kind === 'sphere') return [];
-    const sheet = props.solidNets.find((candidate) => candidate.id === circle.bodyId);
-    if (!sheet) return [];
-    const solid = circle.solid;
-    const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
-    const axis = [far[0] - solid.base[0], far[1] - solid.base[1], far[2] - solid.base[2]];
-    const along = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
-    if (along <= 0) return [];
-    const offset = [
-      circle.center[0] - solid.base[0],
-      circle.center[1] - solid.base[1],
-      circle.center[2] - solid.base[2],
-    ];
-    const t = (offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2]) / along;
-    const level = solidNetLevel(sheet.net, sheet.solid, t);
-    return level ? [{ id: section.id, level, style: section }] : [];
-  }), [figure.sections, props.solidNets]);
+  const sectionLevels = useMemo(
+    () =>
+      figure.sections.flatMap((section) => {
+        const circle = section.circle;
+        if (!circle || circle.solid.kind === 'sphere') return [];
+        const sheet = props.solidNets.find((candidate) => candidate.id === circle.bodyId);
+        if (!sheet) return [];
+        const solid = circle.solid;
+        const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+        const axis = [far[0] - solid.base[0], far[1] - solid.base[1], far[2] - solid.base[2]];
+        const along = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
+        if (along <= 0) return [];
+        const offset = [circle.center[0] - solid.base[0], circle.center[1] - solid.base[1], circle.center[2] - solid.base[2]];
+        const t = (offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2]) / along;
+        const level = solidNetLevel(sheet.net, sheet.solid, t);
+        return level ? [{ id: section.id, level, style: section }] : [];
+      }),
+    [figure.sections, props.solidNets],
+  );
 
   /**
    * The lines of the drawing. An edge that got onto the net twice is a fold: two faces lay on
@@ -414,12 +349,16 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     [figure.points, unfolding],
   );
 
-  const bodyMarks = useMemo(() => props.bodyPoints.flatMap((point) => {
-    if (!point.visible) return [];
-    const sheet = props.solidNets.find((item) => item.id === point.bodyId);
-    const at = sheet ? solidNetPoint(sheet.net, sheet.solid, point.position) : null;
-    return at ? [{ id: point.id, name: point.name, role: point.role, at }] : [];
-  }), [props.bodyPoints, props.solidNets]);
+  const bodyMarks = useMemo(
+    () =>
+      props.bodyPoints.flatMap((point) => {
+        if (!point.visible) return [];
+        const sheet = props.solidNets.find((item) => item.id === point.bodyId);
+        const at = sheet ? solidNetPoint(sheet.net, sheet.solid, point.position) : null;
+        return at ? [{ id: point.id, name: point.name, role: point.role, at }] : [];
+      }),
+    [props.bodyPoints, props.solidNets],
+  );
   const allMarks = useMemo(() => [...marks, ...bodyMarks], [marks, bodyMarks]);
 
   const bodyDrawn = useMemo(() => {
@@ -441,9 +380,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   const styles = useMemo(() => flatStyles(figure.segments), [figure.segments]);
   /** The fill colour by the canonical face — one source with the scene and the projection. */
   const faceColors = useMemo(
-    () => new Map(figure.faces.flatMap((face) => (
-      face.color === undefined ? [] : [[canonicalFaceKey(face.ids), face.color] as const]
-    ))),
+    () => new Map(figure.faces.flatMap((face) => (face.color === undefined ? [] : [[canonicalFaceKey(face.ids), face.color] as const]))),
     [figure.faces],
   );
 
@@ -469,14 +406,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     });
   }, [allDrawn, figure.segments, props.lengthOf]);
 
-  const at = (event: { clientX: number; clientY: number }): Pt2 | null => {
-    const svg = svgRef.current;
-    const matrix = svg?.getScreenCTM();
-    if (!svg || !matrix) return null;
-    const user = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    return [user.x, -user.y];
-  };
-
   /** The face under the point and the place in space — the common part of the click and the highlight. */
   const targetAt = (spot: Pt2): { ids: string[]; space: Vec } | null => {
     const index = faceAt(unfolding, spot);
@@ -484,149 +413,6 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     const face = unfolding.faces[index];
     return { ids: face.ids, space: flatToSpace(face, spot) };
   };
-
-  const referenceAt = (
-    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>,
-    allowBodies = true,
-  ): StatementReference | null => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    const pointer: Pt2 = [event.clientX, event.clientY];
-    const radius = pickRadiusPx(event.pointerType);
-
-    let nearestPoint: { id: string; distance: number } | null = null;
-    for (const mark of allMarks) {
-      const screen = svgScreenPoint(svg, toSvg(mark.at));
-      if (!screen) continue;
-      const distance = Math.hypot(pointer[0] - screen[0], pointer[1] - screen[1]);
-      if (distance <= radius && (!nearestPoint || distance < nearestPoint.distance)) nearestPoint = { id: mark.id, distance };
-    }
-    if (nearestPoint) return { kind: 'point', pointId: nearestPoint.id };
-
-    const lineCandidates: { a: string; b: string; distance: number }[] = [];
-    const considerLine = (a: string, b: string, from: Pt2, to: Pt2) => {
-      const screenFrom = svgScreenPoint(svg, toSvg(from));
-      const screenTo = svgScreenPoint(svg, toSvg(to));
-      if (!screenFrom || !screenTo) return;
-      const distance = screenSegmentDistance(pointer, screenFrom, screenTo);
-      if (distance <= radius) lineCandidates.push({ a, b, distance });
-    };
-    for (const line of lines) considerLine(line.ids[0], line.ids[1], line.a, line.b);
-    for (const part of allDrawn) {
-      const source = figure.segments.find((segment) => segment.id === baseSegmentId(part.id));
-      if (source) considerLine(source.aId, source.bId, part.a, part.b);
-    }
-    lineCandidates.sort((one, two) => one.distance - two.distance);
-    const nearestLine = lineCandidates[0];
-    if (nearestLine) return { kind: 'line', a: nearestLine.a, b: nearestLine.b };
-
-    const bodyId = allowBodies && event.target instanceof Element
-      ? event.target.closest<SVGGElement>('[data-body-id]')?.dataset.bodyId
-      : undefined;
-    if (bodyId) return { kind: 'body', bodyId };
-
-    const spot = at(event);
-    const index = spot ? faceAt(unfolding, spot) : null;
-    return index === null ? null : { kind: 'face', refs: [...unfolding.faces[index].ids] };
-  };
-
-  const circleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
-    const svg = svgRef.current;
-    if (!svg || props.taskPickActive || props.referencePickActive) return null;
-    return pickCircleOnScreen(figure.circles, [event.clientX, event.clientY], (point, circle) => {
-      const surface = circles.find((item) => item.id === circle.id);
-      const flat = surface ? spaceToFlat(unfolding.faces[surface.face], point) : null;
-      return flat ? svgScreenPoint(svg, toSvg(flat)) : null;
-    }, pickRadiusPx(event.pointerType));
-  };
-
-  /** The nearest chord of a section under the pointer — the same thin target as a line. */
-  const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
-    const svg = svgRef.current;
-    if (!svg || (props.taskPickActive && !props.planePickActive) || props.referencePickActive) return null;
-    const pointer: Pt2 = [event.clientX, event.clientY];
-    const radius = pickRadiusPx(event.pointerType);
-    let nearest: { id: string; distance: number } | null = null;
-    // The polyhedron's chords and the straightened round section are one and the same thin
-    // target: what is drawn must be pickable by a click (D-073).
-    const strokes: { id: string; a: Pt2; b: Pt2 }[] = sectionChords
-      .map((chord) => ({ id: chord.sectionId, a: chord.a, b: chord.b }));
-    for (const { id, level } of sectionLevels) {
-      if (level.kind === 'line') {
-        strokes.push({ id, a: level.from, b: level.to });
-        continue;
-      }
-      const steps = 24;
-      for (let index = 0; index < steps; index += 1) {
-        const at = (k: number): Pt2 => {
-          const angle = level.from + (level.to - level.from) * (k / steps);
-          return [
-            level.center[0] + level.radius * Math.cos(angle),
-            level.center[1] + level.radius * Math.sin(angle),
-          ];
-        };
-        strokes.push({ id, a: at(index), b: at(index + 1) });
-      }
-    }
-    for (const chord of strokes) {
-      const from = svgScreenPoint(svg, toSvg(chord.a));
-      const to = svgScreenPoint(svg, toSvg(chord.b));
-      if (!from || !to) continue;
-      const distance = screenSegmentDistance(pointer, from, to);
-      if (distance <= radius && (!nearest || distance < nearest.distance)) nearest = { id: chord.id, distance };
-    }
-    return nearest;
-  };
-
-  const lineAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>, reference: Extract<StatementReference, { kind: 'line' }>) => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    const source = figure.segments.find((segment) => (segment.aId === reference.a && segment.bId === reference.b)
-      || (segment.bId === reference.a && segment.aId === reference.b));
-    if (!source) return null;
-    const candidates = unfolding.faces.flatMap((face, faceIndex) => {
-      const a = spaceToFlat(face, source.a);
-      const b = spaceToFlat(face, source.b);
-      return a && b ? [{ a, b, spaceA: source.a, spaceB: source.b, face: faceIndex }] : [];
-    });
-    let nearest: { at: Vec; distance: number; face: number } | null = null;
-    for (const candidate of candidates) {
-      const from = svgScreenPoint(svg, toSvg(candidate.a));
-      const to = svgScreenPoint(svg, toSvg(candidate.b));
-      if (!from || !to) continue;
-      const hit = segmentScreenHit([event.clientX, event.clientY], from, to, candidate.spaceA, candidate.spaceB);
-      if (!nearest || hit.distance < nearest.distance) nearest = { ...hit, face: candidate.face };
-    }
-    return nearest ? { ids: [source.aId, source.bId] as [string, string], at: nearest.at, distance: nearest.distance, face: nearest.face } : null;
-  };
-
-  const objectAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'target'>): SceneObjectSelection | null => {
-    const reference = referenceAt(event, !props.taskPickActive);
-    const picked = chooseFlatObject(
-      reference,
-      circleAt(event),
-      sectionAt(event),
-      reference?.kind === 'line' ? lineAt(event, reference) : null,
-      props.wantedOperands ?? null,
-    );
-    if (!picked) return null;
-    if (picked.kind === 'face') return { kind: 'face', ids: [...picked.refs] };
-    if (picked.kind !== 'line') return picked;
-    const segment = figure.segments.find((candidate) => (
-      (candidate.aId === picked.a && candidate.bId === picked.b)
-      || (candidate.aId === picked.b && candidate.bId === picked.a)
-    ));
-    if (!segment) return null;
-    return segment.kind === 'edge'
-      ? {
-          kind: 'edge',
-          key: canonicalEdgeKey(segment.aId, segment.bId),
-          pointIds: [segment.aId, segment.bId],
-        }
-      : { kind: 'segment', id: segment.id, pointIds: [segment.aId, segment.bId] };
-  };
-
-  const placing = props.mode === 'points' || props.mode === 'draw';
 
   const bodyTargetAt = (spot: Pt2) => {
     for (const sheet of props.solidNets) {
@@ -636,157 +422,86 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     return null;
   };
 
-  const handleMove = (event: PointerEvent): void => {
-    const held = drag.current;
-    if (held) {
-      const move = advanceGesture(held, event, 'click');
-      if (move.kind === 'below-slop') return;
-      const box = svgRef.current?.getBoundingClientRect();
-      if (!box) return;
-      setBox({
-        ...held.payload,
-        x: held.payload.x - (move.dx * held.payload.w) / box.width,
-        y: held.payload.y - (move.dy * held.payload.h) / box.height,
-      });
-      setPreview(null);
-      return;
-    }
+  /** Every line the sheet draws as a thin target: folds and cuts first, then the drawn segments. */
+  const lineTargets = useMemo(
+    () => [
+      ...lines.map((line) => ({ a: line.ids[0], b: line.ids[1], from: line.a, to: line.b })),
+      ...allDrawn.flatMap((part) => {
+        const source = figure.segments.find((segment) => segment.id === baseSegmentId(part.id));
+        return source ? [{ a: source.aId, b: source.bId, from: part.a, to: part.b }] : [];
+      }),
+    ],
+    [allDrawn, figure.segments, lines],
+  );
 
-    if (!placing) return;
-    const reference = referenceAt(event, false);
-    const circle = circleAt(event);
-    const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
-    if (reference?.kind === 'point') {
-      const distance = (point: Pt2) => {
-        const screen = svgRef.current ? svgScreenPoint(svgRef.current, toSvg(point)) : null;
-        return screen ? Math.hypot(screen[0] - event.clientX, screen[1] - event.clientY) : Infinity;
-      };
-      const mark = allMarks.filter((item) => item.id === reference.pointId)
-        .sort((first, second) => distance(first.at) - distance(second.at))[0];
-      setPreview(mark ? { at: mark.at, label: tr("существующая точка") } : null);
-      return;
-    }
-    if (line && (!circle || line.distance <= circle.distance + 0.01)) {
-      const shown = line ? props.onPreviewSegment(line.ids, line.at) : null;
-      const flat = shown ? spaceToFlat(unfolding.faces[line.face], shown.at) : null;
-      setPreview(shown && flat ? { at: flat, label: shown.label } : null);
-      return;
-    }
-    if (circle) {
-      const shown = props.onPreviewCircle(circle.id, circle.at);
-      const surface = circles.find((item) => item.id === circle.id);
-      const flat = shown && surface ? spaceToFlat(unfolding.faces[surface.face], shown.at) : null;
-      setPreview(shown && flat ? { at: flat, label: shown.label } : null);
-      return;
-    }
-    const spot = at(event);
-    const body = spot ? bodyTargetAt(spot) : null;
-    if (body && spot) {
-      setPreview({ at: spot, label: tr("точка на поверхности тела") });
-      return;
-    }
-    const target = spot ? targetAt(spot) : null;
-    if (!target) {
-      setPreview(null);
-      return;
-    }
-    const shown = props.onPreviewFace(target.ids, target.space);
-    if (!shown) {
-      setPreview(null);
-      return;
-    }
-    // The highlight is returned by the same function as the click — but in the coordinates of
-    // space. We translate it back onto the net, otherwise the circle would drift off the cursor.
-    const index = faceAt(unfolding, spot as Pt2);
-    const flat = index === null ? null : spaceToFlat(unfolding.faces[index], shown.at, 1e-6);
-    setPreview(flat ? { at: flat, label: shown.label } : null);
-  };
+  // The polyhedron's chords and the straightened round section are one and the same thin
+  // target: what is drawn must be pickable by a click (D-073).
+  const sectionStrokes = useMemo(
+    () => [
+      ...sectionChords.map((chord) => ({ id: chord.sectionId, a: chord.a, b: chord.b })),
+      ...sectionLevels.flatMap(({ id, level }) => (level.kind === 'line' ? [{ id, a: level.from, b: level.to }] : arcStrokes(id, level))),
+    ],
+    [sectionChords, sectionLevels],
+  );
 
-  const handleUp = (event: PointerEvent): void => {
-    const held = drag.current;
-    drag.current = null;
-    if (!held || !isTap(held, event)) return;
-    if (props.referencePickActive) {
-      const reference = referenceAt(event);
-      if (reference) props.onPickReference?.(reference);
-      return;
-    }
-    if (props.mode === 'select') {
-      const selection = objectAt(event);
-      if (!selection) {
-        props.onPickNothing?.();
+  const interaction = useFlatDrawingInteraction(svgRef, view, props, {
+    kind: 'net',
+    active: unfolding.faces.length > 0 || props.solidNets.length > 0,
+    marks: allMarks.map((mark) => ({ pointId: mark.id, at: mark.at })),
+    lineTargets,
+    circleToFlat: (point, id) => {
+      const surface = circles.find((item) => item.id === id);
+      return surface ? spaceToFlat(unfolding.faces[surface.face], point) : null;
+    },
+    circleSpaceToFlat: (id, space) => {
+      const surface = circles.find((item) => item.id === id);
+      return surface ? spaceToFlat(unfolding.faces[surface.face], space) : null;
+    },
+    sectionStrokes,
+    segmentCandidates: (source) =>
+      unfolding.faces.flatMap((face, faceIndex) => {
+        const a = spaceToFlat(face, source.a);
+        const b = spaceToFlat(face, source.b);
+        return a && b ? [{ a, b, spaceA: source.a, spaceB: source.b, face: faceIndex }] : [];
+      }),
+    lineSelection: (a, b) => {
+      const segment = findSegmentBetween(figure.segments, a, b);
+      return segment ? lineSelectionOf(segment, segment.id) : null;
+    },
+    lineSpaceToFlat: (face, space) => (face === undefined ? null : spaceToFlat(unfolding.faces[face], space)),
+    areaReference: (spot) => {
+      const index = spot ? faceAt(unfolding, spot) : null;
+      return index === null ? null : { kind: 'face', refs: [...unfolding.faces[index].ids] };
+    },
+    faceTargetAt: targetAt,
+    areaPreview: (spot) => {
+      if (!spot) return null;
+      if (bodyTargetAt(spot)) return { at: spot, label: tr('точка на поверхности тела') };
+      const target = targetAt(spot);
+      if (!target) return null;
+      const shown = props.onPreviewFace(target.ids, target.space);
+      if (!shown) return null;
+      // The highlight is returned by the same function as the click — but in the coordinates of
+      // space. We translate it back onto the net, otherwise the circle would drift off the cursor.
+      const index = faceAt(unfolding, spot);
+      const flat = index === null ? null : spaceToFlat(unfolding.faces[index], shown.at, 1e-6);
+      return flat ? { at: flat, label: shown.label } : null;
+    },
+    tapArea: (spot, placing) => {
+      const body = spot ? bodyTargetAt(spot) : null;
+      if (body && placing) {
+        props.onPickBody(body.id, body.position);
         return;
       }
-      props.onSelectObject?.(selection, event.ctrlKey || event.metaKey);
-      if (selection?.kind === 'face') {
-        const spot = at(event);
-        const target = spot ? targetAt(spot) : null;
-        if (target) props.onPickFace(target.ids, target.space);
-      }
-      return;
-    }
-    if (props.mode === 'move') return;
-    if (placing && !props.taskPickActive) {
-      const reference = referenceAt(event, false);
-      if (reference?.kind === 'point') { props.onPickPoint(reference.pointId); return; }
-      const circle = circleAt(event);
-      const line = reference?.kind === 'line' ? lineAt(event, reference) : null;
-      if (line && (!circle || line.distance <= circle.distance + 0.01)) {
-        props.onPickSegment(line.ids, line.at); return;
-      }
-      if (circle) { props.onPickCircle(circle.id, circle.at); return; }
-    }
-    const spot = at(event);
-    const body = spot ? bodyTargetAt(spot) : null;
-    if (body && placing) {
-      props.onPickBody(body.id, body.position);
-      return;
-    }
-    const target = spot ? targetAt(spot) : null;
-    if (target) props.onPickFace(target.ids, target.space);
-  };
-
-  const zoom = (factor: number, around?: Pt2): void => {
-    setBox((current) => {
-      if (!current) return current;
-      const center = around ?? [current.x + current.w / 2, current.y + current.h / 2];
-      const w = current.w * factor;
-      const h = current.h * factor;
-      return {
-        x: center[0] - ((center[0] - current.x) * w) / current.w,
-        y: center[1] - ((center[1] - current.y) * h) / current.h,
-        w,
-        h,
-      };
-    });
-  };
-
-  useNativePointerStream(svgRef, unfolding.faces.length > 0 || props.solidNets.length > 0, {
-    down: (event) => {
-      if (event.button !== 0) return;
-      if (!box || !svgRef.current) return;
-      capturePointer(svgRef.current, event);
-      drag.current = beginGesture(event, box);
+      const target = spot ? targetAt(spot) : null;
+      if (target) props.onPickFace(target.ids, target.space);
     },
-    move: handleMove,
-    up: handleUp,
-    cancel: () => {
-      drag.current = null;
-      setPreview(null);
-    },
-    lostCapture: () => {
-      drag.current = null;
-      setPreview(null);
-    },
-    leave: () => setPreview(null),
   });
-
+  const { preview, placing, zoom } = interaction;
   if (unfolding.faces.length === 0 && props.solidNets.length === 0) {
     return (
       <div className="net-panel">
-        <p className="net-empty">
-          {props.solidWarnings[0] ?? unfolding.warning ?? tr("Развёртка появится, когда у фигуры будут грани")}
-        </p>
+        <p className="net-empty">{props.solidWarnings[0] ?? unfolding.warning ?? tr('Развёртка появится, когда у фигуры будут грани')}</p>
       </div>
     );
   }
@@ -801,356 +516,348 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   return (
     <div className="net-panel">
       {unfolding.warning ? <p className="net-warning">{unfolding.warning}</p> : null}
-      {props.solidWarnings.map((warning) => <p className="net-warning" key={warning}>{warning}</p>)}
+      {props.solidWarnings.map((warning) => (
+        <p className="net-warning" key={warning}>
+          {warning}
+        </p>
+      ))}
 
       {/* We do not repeat the drawing's name: the tab above the column names it. The scale
           and the labels stand over the canvas in the same groups as in the 3D scene. */}
       <div className="flat-stage">
-      <svg
-        ref={svgRef}
-        className={`net-svg${placing || props.referencePickActive ? ' net-svg--placing' : ''}`}
-        style={lineStyle}
-        viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
-        preserveAspectRatio="xMidYMid meet"
-        role="graphics-document"
-        aria-roledescription={tr("интерактивный чертёж")}
-        aria-label={tr("Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева.")}
-        data-testid="net"
-        onWheel={(event) => zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1, at(event) ?? undefined)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          props.onContextObject?.(
-            objectAt({
-              clientX: event.clientX,
-              clientY: event.clientY,
-              pointerType: 'mouse',
-              target: event.target,
-            }),
-            event.clientX,
-            event.clientY,
-            fit,
-          );
-        }}
-      >
-        {/* A filled face on the net answers «where is this face on the sheet»: the colour
+        <svg
+          ref={svgRef}
+          className={`net-svg${placing || props.referencePickActive ? ' net-svg--placing' : ''}`}
+          style={lineStyle}
+          viewBox={box ? `${box.x} ${box.y} ${box.w} ${box.h}` : undefined}
+          preserveAspectRatio="xMidYMid meet"
+          role="graphics-document"
+          aria-roledescription={tr('интерактивный чертёж')}
+          aria-label={tr(
+            'Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева.',
+          )}
+          data-testid="net"
+          onWheel={interaction.onWheel}
+          onContextMenu={interaction.onContextMenu}
+        >
+          {/* A filled face on the net answers «where is this face on the sheet»: the colour
             comes through the same `RenderFace.color` field as in the scene. */}
-        <g>
-          {unfolding.faces.map((face) => {
-            const painted = faceColors.get(canonicalFaceKey(face.ids));
-            return (
-              <polygon
-                key={face.ids.join()}
-                className={`net-face${painted === undefined ? '' : ' net-face--painted'}`}
-                data-selected={selectedObjects.some((selection) => isFace(selection, face.ids))}
-                data-hovered={isFace(props.hoveredObject, face.ids)}
-                data-focused={Boolean(props.focusFigure || sameIds(props.focusedFaceIds, face.ids))}
-                data-testid="net-face"
-                data-painted={painted === undefined ? undefined : 'true'}
-                points={face.flat.map((p) => toSvg(p).join(',')).join(' ')}
-                fill={cssColor(painted ?? PALETTE.face)}
-              />
-            );
-          })}
-        </g>
-
-        <g>
-          {lines.map((line) => (
-            <line
-              key={key([(line.a[0] + line.b[0]) / 2, (line.a[1] + line.b[1]) / 2])}
-              className={line.count > 1 ? 'net-fold' : 'net-cut'}
-              data-line-a={line.ids[0]}
-              data-line-b={line.ids[1]}
-              data-selected={selectedObjects.some((selection) => isLine(selection, line.ids))}
-              data-hovered={isLine(props.hoveredObject, line.ids)}
-              data-focused={Boolean(props.focusFigure || sameLine(props.focusedLineIds, line.ids))}
-              x1={toSvg(line.a)[0]}
-              y1={toSvg(line.a)[1]}
-              x2={toSvg(line.b)[0]}
-              y2={toSvg(line.b)[1]}
-              stroke={cssColor(PALETTE.edge)}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </g>
-
-        {/* A round section on the sheet: a straight line for a cylinder, an arc for a cone. */}
-        <g>
-          {sectionLevels.map(({ id, level, style }) => (
-            <g
-              key={`level-${id}`}
-              data-testid="net-section"
-              data-section-id={id}
-              data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === id)}
-              data-hovered={props.hoveredObject?.kind === 'section' && props.hoveredObject.id === id}
-            >
-              {level.kind === 'line' ? (
-                <line
-                  className={`net-drawn${flatBoldClass(style.bold)}`}
-                  x1={toSvg(level.from)[0]}
-                  y1={toSvg(level.from)[1]}
-                  x2={toSvg(level.to)[0]}
-                  y2={toSvg(level.to)[1]}
-                  stroke={cssColor(style.color)}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ) : (
-                <path
-                  className={`net-drawn${flatBoldClass(style.bold)}`}
-                  d={levelArcPath(level)}
-                  fill="none"
-                  stroke={cssColor(style.color)}
-                  vectorEffect="non-scaling-stroke"
-                />
-              )}
-            </g>
-          ))}
-        </g>
-        {/* The net of a round body: the lateral surface and the bases. */}
-        <g>
-          {props.solidNets.map(({ id, net, color, bold, labels }) => (
-            <g
-              key={id}
-              data-testid="net-solid"
-              data-body-id={id}
-              data-selected={selectedObjects.some((selection) => selection.kind === 'body' && selection.id === id)}
-              data-hovered={props.hoveredObject?.kind === 'body' && props.hoveredObject.id === id}
-              data-focused={props.focusedBodyId === id}
-            >
-              {net.rects.map((rect, index) => (
-                <rect
-                  key={`${id}-rect-${index}`}
-                  className={`net-drawn${flatBoldClass(bold)}`}
-                  data-testid="net-solid-rect"
-                  x={rect.at[0]}
-                  y={-(rect.at[1] + rect.height)}
-                  width={rect.width}
-                  height={rect.height}
-                  fill={cssColor(PALETTE.face)}
-                  fillOpacity={0.22}
-                  stroke={cssColor(color)}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-              {net.sectors.map((sector, index) => (
-                <path
-                  key={`${id}-sector-${index}`}
-                  className={`net-drawn${flatBoldClass(bold)}`}
-                  data-testid="net-solid-sector"
-                  d={sectorPath(sector)}
-                  fill={cssColor(PALETTE.face)}
-                  fillOpacity={0.22}
-                  stroke={cssColor(color)}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-              {net.circles.map((circle, index) => (
-                <circle
-                  key={`${id}-circle-${index}`}
-                  className={`net-drawn${flatBoldClass(bold)}`}
-                  data-testid="net-solid-circle"
-                  cx={toSvg(circle.center)[0]}
-                  cy={toSvg(circle.center)[1]}
-                  r={circle.radius}
-                  fill={cssColor(PALETTE.face)}
-                  fillOpacity={0.22}
-                  stroke={cssColor(color)}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-              {props.showLengths
-                ? net.measures.map((measure) => (
-                    <text
-                      key={`${id}-${measure.key}`}
-                      className="net-length"
-                      data-testid="net-solid-measure"
-                      x={toSvg(measure.at)[0]}
-                      y={toSvg(measure.at)[1]}
-                      fontSize={font * 0.72}
-                      strokeWidth={halo}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                    >
-                      {labels[measure.key] ?? MEASURE_LABEL[measure.key]}
-                    </text>
-                  ))
-                : null}
-            </g>
-          ))}
-        </g>
-
-        <g>
-          {circles.map((circle) => (
-            <circle
-              key={circle.id}
-              className={`net-drawn${flatBoldClass(circle.style?.bold)}`}
-              data-testid="net-circle"
-              data-circle-id={circle.id}
-              data-selected={selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id)}
-              data-hovered={props.hoveredObject?.kind === 'circle' && props.hoveredObject.id === circle.id}
-              cx={toSvg(circle.at)[0]}
-              cy={toSvg(circle.at)[1]}
-              r={circle.radius}
-              fill="none"
-              stroke={circle.style ? cssColor(circle.style.color) : undefined}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </g>
-
-        {/* A section on the net: chords across the faces that it crosses. */}
-        <g>
-          {sectionChords.map((chord) => (
-            <line
-              key={chord.id}
-              className={`net-drawn${flatBoldClass(chord.style?.bold)}`}
-              data-testid="net-section"
-              data-section-id={chord.sectionId}
-              data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === chord.sectionId)}
-              data-hovered={props.hoveredObject?.kind === 'section' && props.hoveredObject.id === chord.sectionId}
-              x1={toSvg(chord.a)[0]}
-              y1={toSvg(chord.a)[1]}
-              x2={toSvg(chord.b)[0]}
-              y2={toSvg(chord.b)[1]}
-              stroke={chord.style ? cssColor(chord.style.color) : undefined}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-        </g>
-
-        <g>
-          {allDrawn.map((segment) => (
-            <FlatSegment
-              key={segment.id}
-              className={`net-drawn${selectedObjects.some((selection) => selection.kind === 'segment' && selection.id === baseSegmentId(segment.id)) ? ' is-selected' : ''}`}
-              a={toSvg(segment.a)}
-              b={toSvg(segment.b)}
-              style={styles.get(baseSegmentId(segment.id))}
-              head={font * 0.42}
-            />
-          ))}
-        </g>
-
-        {props.showLengths ? (
           <g>
-            {lines.map((line) => {
-              const text = props.lengthOf(line.ids[0], line.ids[1]);
-              if (!text) return null;
-              const middle = toSvg([(line.a[0] + line.b[0]) / 2, (line.a[1] + line.b[1]) / 2]);
+            {unfolding.faces.map((face) => {
+              const painted = faceColors.get(canonicalFaceKey(face.ids));
               return (
-                <text
-                  key={`len-${key(middle)}`}
-                  className="net-length"
-                  data-testid="net-length"
-                  x={middle[0]}
-                  y={middle[1]}
-                  fontSize={font * 0.72}
-                  strokeWidth={halo}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                >
-                  {text}
-                </text>
-              );
-            })}
-            {drawnLengths.map((segment) => {
-              const middle = toSvg([
-                (segment.a[0] + segment.b[0]) / 2,
-                (segment.a[1] + segment.b[1]) / 2,
-              ]);
-              return (
-                <text
-                  key={`drawn-len-${segment.sourceId}`}
-                  className="net-length"
-                  data-testid="net-drawn-length"
-                  data-segment-id={segment.sourceId}
-                  x={middle[0]}
-                  y={middle[1]}
-                  fontSize={font * 0.72}
-                  strokeWidth={halo}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                >
-                  {segment.text}
-                </text>
-              );
-            })}
-          </g>
-        ) : null}
-
-        <g>
-          {allMarks.map((mark, index) => {
-            const spot = toSvg(mark.at);
-            return (
-              <g
-                key={`${mark.id}-${index}`}
-                data-selected={selectedObjects.some((selection) => selection.kind === 'point' && selection.id === mark.id)}
-                data-hovered={props.hoveredObject?.kind === 'point' && props.hoveredObject.id === mark.id}
-                data-focused={Boolean(props.focusFigure || props.focusedPointIds?.includes(mark.id))}
-              >
-                <circle
-                  data-testid="net-point"
-                  data-point-id={mark.id}
-                  cx={spot[0]}
-                  cy={spot[1]}
-                  r={font * (mark.role === 'vertex' ? 0.22 : 0.26)}
-                  fill={cssColor(mark.role === 'vertex' ? PALETTE.vertex : PALETTE.aux)}
+                <polygon
+                  key={face.ids.join()}
+                  className={`net-face${painted === undefined ? '' : ' net-face--painted'}`}
+                  data-selected={selectedObjects.some((selection) => isFace(selection, face.ids))}
+                  data-hovered={isFace(props.hoveredObject, face.ids)}
+                  data-focused={Boolean(props.focusFigure || sameIds(props.focusedFaceIds, face.ids))}
+                  data-testid="net-face"
+                  data-painted={painted === undefined ? undefined : 'true'}
+                  points={face.flat.map((p) => toSvg(p).join(',')).join(' ')}
+                  fill={cssColor(painted ?? PALETTE.face)}
                 />
-                {props.showLabels ? (
-                  <text
-                    className="net-name"
-                    data-testid="net-name"
-                    x={spot[0] + font * 0.3}
-                    y={spot[1] - font * 0.3}
-                    fontSize={font}
-                    strokeWidth={halo}
-                    fill={cssColor(mark.role === 'vertex' ? PALETTE.vertex : PALETTE.aux)}
-                  >
-                    {mark.name}
-                  </text>
-                ) : null}
-              </g>
-            );
-          })}
-        </g>
-
-        {preview ? (
-          <g className="net-preview" data-testid="net-preview">
-            <circle
-              cx={toSvg(preview.at)[0]}
-              cy={toSvg(preview.at)[1]}
-              r={font * 0.4}
-              fill="none"
-              stroke={cssColor(PALETTE.hover)}
-              vectorEffect="non-scaling-stroke"
-            />
-            <text
-              x={toSvg(preview.at)[0] + font * 0.5}
-              y={toSvg(preview.at)[1] + font}
-              fontSize={font * 0.8}
-              strokeWidth={halo}
-              fill={cssColor(PALETTE.hover)}
-            >
-              {preview.label}
-            </text>
+              );
+            })}
           </g>
-        ) : null}
-      </svg>
+
+          <g>
+            {lines.map((line) => (
+              <line
+                key={key([(line.a[0] + line.b[0]) / 2, (line.a[1] + line.b[1]) / 2])}
+                className={line.count > 1 ? 'net-fold' : 'net-cut'}
+                data-line-a={line.ids[0]}
+                data-line-b={line.ids[1]}
+                data-selected={selectedObjects.some((selection) => isLine(selection, line.ids))}
+                data-hovered={isLine(props.hoveredObject, line.ids)}
+                data-focused={Boolean(props.focusFigure || sameLine(props.focusedLineIds, line.ids))}
+                x1={toSvg(line.a)[0]}
+                y1={toSvg(line.a)[1]}
+                x2={toSvg(line.b)[0]}
+                y2={toSvg(line.b)[1]}
+                stroke={cssColor(PALETTE.edge)}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+
+          {/* A round section on the sheet: a straight line for a cylinder, an arc for a cone. */}
+          <g>
+            {sectionLevels.map(({ id, level, style }) => (
+              <g
+                key={`level-${id}`}
+                data-testid="net-section"
+                data-section-id={id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === id)}
+                data-hovered={props.hoveredObject?.kind === 'section' && props.hoveredObject.id === id}
+              >
+                {level.kind === 'line' ? (
+                  <line
+                    className={`net-drawn${flatBoldClass(style.bold)}`}
+                    x1={toSvg(level.from)[0]}
+                    y1={toSvg(level.from)[1]}
+                    x2={toSvg(level.to)[0]}
+                    y2={toSvg(level.to)[1]}
+                    stroke={cssColor(style.color)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ) : (
+                  <path
+                    className={`net-drawn${flatBoldClass(style.bold)}`}
+                    d={levelArcPath(level)}
+                    fill="none"
+                    stroke={cssColor(style.color)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+              </g>
+            ))}
+          </g>
+          {/* The net of a round body: the lateral surface and the bases. */}
+          <g>
+            {props.solidNets.map(({ id, net, color, bold, labels }) => (
+              <g
+                key={id}
+                data-testid="net-solid"
+                data-body-id={id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'body' && selection.id === id)}
+                data-hovered={props.hoveredObject?.kind === 'body' && props.hoveredObject.id === id}
+                data-focused={props.focusedBodyId === id}
+              >
+                {net.rects.map((rect, index) => (
+                  <rect
+                    key={`${id}-rect-${index}`}
+                    className={`net-drawn${flatBoldClass(bold)}`}
+                    data-testid="net-solid-rect"
+                    x={rect.at[0]}
+                    y={-(rect.at[1] + rect.height)}
+                    width={rect.width}
+                    height={rect.height}
+                    fill={cssColor(PALETTE.face)}
+                    fillOpacity={0.22}
+                    stroke={cssColor(color)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {net.sectors.map((sector, index) => (
+                  <path
+                    key={`${id}-sector-${index}`}
+                    className={`net-drawn${flatBoldClass(bold)}`}
+                    data-testid="net-solid-sector"
+                    d={sectorPath(sector)}
+                    fill={cssColor(PALETTE.face)}
+                    fillOpacity={0.22}
+                    stroke={cssColor(color)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {net.circles.map((circle, index) => (
+                  <circle
+                    key={`${id}-circle-${index}`}
+                    className={`net-drawn${flatBoldClass(bold)}`}
+                    data-testid="net-solid-circle"
+                    cx={toSvg(circle.center)[0]}
+                    cy={toSvg(circle.center)[1]}
+                    r={circle.radius}
+                    fill={cssColor(PALETTE.face)}
+                    fillOpacity={0.22}
+                    stroke={cssColor(color)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {props.showLengths
+                  ? net.measures.map((measure) => (
+                      <text
+                        key={`${id}-${measure.key}`}
+                        className="net-length"
+                        data-testid="net-solid-measure"
+                        x={toSvg(measure.at)[0]}
+                        y={toSvg(measure.at)[1]}
+                        fontSize={font * 0.72}
+                        strokeWidth={halo}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                      >
+                        {labels[measure.key] ?? MEASURE_LABEL[measure.key]}
+                      </text>
+                    ))
+                  : null}
+              </g>
+            ))}
+          </g>
+
+          <g>
+            {circles.map((circle) => (
+              <circle
+                key={circle.id}
+                className={`net-drawn${flatBoldClass(circle.style?.bold)}`}
+                data-testid="net-circle"
+                data-circle-id={circle.id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'circle' && selection.id === circle.id)}
+                data-hovered={props.hoveredObject?.kind === 'circle' && props.hoveredObject.id === circle.id}
+                cx={toSvg(circle.at)[0]}
+                cy={toSvg(circle.at)[1]}
+                r={circle.radius}
+                fill="none"
+                stroke={circle.style ? cssColor(circle.style.color) : undefined}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+
+          {/* A section on the net: chords across the faces that it crosses. */}
+          <g>
+            {sectionChords.map((chord) => (
+              <line
+                key={chord.id}
+                className={`net-drawn${flatBoldClass(chord.style?.bold)}`}
+                data-testid="net-section"
+                data-section-id={chord.sectionId}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === chord.sectionId)}
+                data-hovered={props.hoveredObject?.kind === 'section' && props.hoveredObject.id === chord.sectionId}
+                x1={toSvg(chord.a)[0]}
+                y1={toSvg(chord.a)[1]}
+                x2={toSvg(chord.b)[0]}
+                y2={toSvg(chord.b)[1]}
+                stroke={chord.style ? cssColor(chord.style.color) : undefined}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+
+          <g>
+            {allDrawn.map((segment) => (
+              <FlatSegment
+                key={segment.id}
+                className={`net-drawn${selectedObjects.some((selection) => selection.kind === 'segment' && selection.id === baseSegmentId(segment.id)) ? ' is-selected' : ''}`}
+                a={toSvg(segment.a)}
+                b={toSvg(segment.b)}
+                style={styles.get(baseSegmentId(segment.id))}
+                head={font * 0.42}
+              />
+            ))}
+          </g>
+
+          {props.showLengths ? (
+            <g>
+              {lines.map((line) => {
+                const text = props.lengthOf(line.ids[0], line.ids[1]);
+                if (!text) return null;
+                const middle = toSvg([(line.a[0] + line.b[0]) / 2, (line.a[1] + line.b[1]) / 2]);
+                return (
+                  <text
+                    key={`len-${key(middle)}`}
+                    className="net-length"
+                    data-testid="net-length"
+                    x={middle[0]}
+                    y={middle[1]}
+                    fontSize={font * 0.72}
+                    strokeWidth={halo}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                  >
+                    {text}
+                  </text>
+                );
+              })}
+              {drawnLengths.map((segment) => {
+                const middle = toSvg([(segment.a[0] + segment.b[0]) / 2, (segment.a[1] + segment.b[1]) / 2]);
+                return (
+                  <text
+                    key={`drawn-len-${segment.sourceId}`}
+                    className="net-length"
+                    data-testid="net-drawn-length"
+                    data-segment-id={segment.sourceId}
+                    x={middle[0]}
+                    y={middle[1]}
+                    fontSize={font * 0.72}
+                    strokeWidth={halo}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                  >
+                    {segment.text}
+                  </text>
+                );
+              })}
+            </g>
+          ) : null}
+
+          <g>
+            {allMarks.map((mark, index) => {
+              const spot = toSvg(mark.at);
+              return (
+                <g
+                  key={`${mark.id}-${index}`}
+                  data-selected={selectedObjects.some((selection) => selection.kind === 'point' && selection.id === mark.id)}
+                  data-hovered={props.hoveredObject?.kind === 'point' && props.hoveredObject.id === mark.id}
+                  data-focused={Boolean(props.focusFigure || props.focusedPointIds?.includes(mark.id))}
+                >
+                  <circle
+                    data-testid="net-point"
+                    data-point-id={mark.id}
+                    cx={spot[0]}
+                    cy={spot[1]}
+                    r={font * (mark.role === 'vertex' ? 0.22 : 0.26)}
+                    fill={cssColor(mark.role === 'vertex' ? PALETTE.vertex : PALETTE.aux)}
+                  />
+                  {props.showLabels ? (
+                    <text
+                      className="net-name"
+                      data-testid="net-name"
+                      x={spot[0] + font * 0.3}
+                      y={spot[1] - font * 0.3}
+                      fontSize={font}
+                      strokeWidth={halo}
+                      fill={cssColor(mark.role === 'vertex' ? PALETTE.vertex : PALETTE.aux)}
+                    >
+                      {mark.name}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+
+          {preview ? (
+            <g className="net-preview" data-testid="net-preview">
+              <circle
+                cx={toSvg(preview.at)[0]}
+                cy={toSvg(preview.at)[1]}
+                r={font * 0.4}
+                fill="none"
+                stroke={cssColor(PALETTE.hover)}
+                vectorEffect="non-scaling-stroke"
+              />
+              <text
+                x={toSvg(preview.at)[0] + font * 0.5}
+                y={toSvg(preview.at)[1] + font}
+                fontSize={font * 0.8}
+                strokeWidth={halo}
+                fill={cssColor(PALETTE.hover)}
+              >
+                {preview.label}
+              </text>
+            </g>
+          ) : null}
+        </svg>
 
         <div className="canvas-overlay canvas-overlay--top">
           <div className="overlay-group overlay-group--plain" />
           <div className="overlay-group net-control-group">
-            <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel={tr("Приблизить развёртку")} title={tr("Приблизить")}>
+            <Button size="sm" onClick={() => zoom(1 / 1.25)} ariaLabel={tr('Приблизить развёртку')} title={tr('Приблизить')}>
               +
             </Button>
-            <Button size="sm" onClick={() => zoom(1.25)} ariaLabel={tr("Отдалить развёртку")} title={tr("Отдалить")}>
+            <Button size="sm" onClick={() => zoom(1.25)} ariaLabel={tr('Отдалить развёртку')} title={tr('Отдалить')}>
               −
             </Button>
-            <Button size="sm" onClick={fit} title={tr("Показать развёртку целиком")}>{tr("вписать")}</Button>
+            <Button size="sm" onClick={fit} title={tr('Показать развёртку целиком')}>
+              {tr('вписать')}
+            </Button>
             <Switch
               checked={props.showLengths}
               onChange={props.onLengthsChange}
-              label={tr("длины")}
-              title={tr("Подписывать длины рёбер и проведённых по поверхности отрезков")}
+              label={tr('длины')}
+              title={tr('Подписывать длины рёбер и проведённых по поверхности отрезков')}
             />
           </div>
         </div>

@@ -16,11 +16,7 @@ import type { AuthState } from '../auth/useAuth';
 import { CloudSync, OFFLINE_STATUS, type CloudStatus } from './cloud';
 import type { SceneRepository } from './repository';
 import type { PublishedShare, ShareFetchOutcome, ShareRecord } from './share';
-import {
-  cloudE2eEnabled,
-  createCloudE2eBackend,
-  fetchCloudE2eShare,
-} from '../testing/cloudE2e';
+import { cloudE2eEnabled, createCloudE2eBackend, fetchCloudE2eShare } from '../testing/cloudE2e';
 
 export interface CloudSession {
   /** Whether the cloud is enabled in this build: an offline build has nothing to say about it. */
@@ -112,23 +108,29 @@ export function useCloud(
     };
   }, [refresh]);
 
-  const fetchShare = useCallback(async (shareId: string): Promise<ShareFetchOutcome> => {
-    if (sync) return sync.fetchShare(shareId);
-    if (cloudE2eEnabled) return fetchCloudE2eShare(shareId);
-    // Reading a snapshot is public: it needs no sign-in, so the branch «no session — read anyway»
-    // stays. The UI cuts off an unavailable client before the call; this value keeps the contract
-    // typed and does not pass off a missing client as a missing snapshot.
-    if (!cloudConfigured) return { kind: 'invalid' };
-    return new HttpBackend('anonymous').fetchShare(shareId);
-  }, [sync]);
+  const fetchShare = useCallback(
+    async (shareId: string): Promise<ShareFetchOutcome> => {
+      if (sync) return sync.fetchShare(shareId);
+      if (cloudE2eEnabled) return fetchCloudE2eShare(shareId);
+      // Reading a snapshot is public: it needs no sign-in, so the branch «no session — read anyway»
+      // stays. The UI cuts off an unavailable client before the call; this value keeps the contract
+      // typed and does not pass off a missing client as a missing snapshot.
+      if (!cloudConfigured) return { kind: 'invalid' };
+      return new HttpBackend('anonymous').fetchShare(shareId);
+    },
+    [sync],
+  );
 
-  const publishShare = useCallback(async (record: ShareRecord): Promise<void> => {
-    if (!sync) throw new Error(tr("Онлайн-публикация недоступна"));
-    await sync.publishShare(record);
-  }, [sync]);
+  const publishShare = useCallback(
+    async (record: ShareRecord): Promise<void> => {
+      if (!sync) throw new Error(tr('Онлайн-публикация недоступна'));
+      await sync.publishShare(record);
+    },
+    [sync],
+  );
 
   const listPublishedShares = useCallback(async (): Promise<PublishedShare[]> => {
-    if (!sync) throw new Error(tr("Список публикаций недоступен"));
+    if (!sync) throw new Error(tr('Список публикаций недоступен'));
     return sync.listPublishedShares();
   }, [sync]);
 

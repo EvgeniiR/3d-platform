@@ -1,3 +1,4 @@
+import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 /**
  * The planar ratio engine: a bounded school derivation of an affine ratio inside one plane —
@@ -45,13 +46,13 @@ import { tr } from '../i18n/messages';
 import { crossLines } from '../geometry/cross';
 import { displayName, radToTex, valueInContextTex } from '../math/format';
 import { RAD_ONE, type Rad, radAbs, radAdd, radDiv, radEq, radIsZero, radMul, radSign, radSub } from '../math/rad';
-import { type V3, vApprox, vCross, vDot, vEq, vIsZero, vLenSq, vParallel, vSub } from '../math/vec3';
+import { type V3, insideConvex, vApprox, vCross, vDot, vEq, vIsZero, vLenSq, vParallel, vSub } from '../math/vec3';
 import { parallelSegmentsReason, type FigureReading } from './figureParallels';
 import { freshPointName, MEETING_POINT_NAMES } from './helpers';
 import { STEP_WEIGHT, type StepKind } from './routes';
-import { texPoint } from './schoolProof';
+import { texPoint } from './schoolText';
 import { faceView, lookAcross } from './stepViews';
-import { NOTE_BUDGET, type Cue, type Pt, type SolutionStep, type StepView } from './types';
+import { type Cue, type Pt, type SolutionStep, type StepView, fitNote } from './types';
 
 // ─────────────────────────────── the interface ───────────────────────────────
 
@@ -82,15 +83,26 @@ export type PointHow =
   | { kind: 'given'; on: [Pt, Pt]; share: Rad }
   /** A trace through two known points, cut on `on`, drawn in `carrier`. */
   | { kind: 'join'; through: [Pt, Pt]; on: [Pt, Pt]; carrier: CarrierRef }
-  /** A trace through one known point parallel to `along`, cut on `on`, drawn in `carrier`. */
-  | { kind: 'parallel'; through: Pt; along: [Pt, Pt]; on: [Pt, Pt]; carrier: CarrierRef };
+  /**
+   * A trace through one known point parallel to `along`, cut on `on`, drawn in `carrier`. `named` is the
+   * segment its step printed as the one it is parallel to (a premise line, an edge, a trace drawn before):
+   * the only parallel a derivation may call «as the trace was drawn».
+   */
+  | { kind: 'parallel'; through: Pt; along: [Pt, Pt]; on: [Pt, Pt]; carrier: CarrierRef; named?: [Pt, Pt] };
 
-export interface KnownPoint { point: Pt; how: PointHow }
+export interface KnownPoint {
+  point: Pt;
+  how: PointHow;
+}
 
 /** A parallel the caller already proved, with the words of its reason. */
-export interface ParallelPremise { first: [Pt, Pt]; second: [Pt, Pt]; reason: string }
+export interface ParallelPremise {
+  first: [Pt, Pt];
+  second: [Pt, Pt];
+  reason: string;
+}
 
-export type PlanarTarget =
+type PlanarTarget =
   /** `from K : K to`, for a known point K whose provenance puts it on the line of the segment. */
   | { kind: 'division'; from: Pt; point: Pt; to: Pt }
   /** `first : second` for two parallel segments. */
@@ -164,7 +176,7 @@ export type PlanarRatioResult =
 const MAX_LEMMAS = 4;
 /** At most this many derivations come back; they differ in the auxiliary line or continuation. */
 const MAX_DERIVATIONS = 3;
-const MISMATCH = tr("Построение для отношения не совпало с точной геометрией.");
+const MISMATCH = tr('Построение для отношения не совпало с точной геометрией.');
 
 // ─────────────────────────────── the coefficient algebra ───────────────────────────────
 //
@@ -191,7 +203,9 @@ type Why =
   | { kind: 'figure'; text: string; first: Seg; second: Seg }
   | { kind: 'carrier'; carrier: CarrierRef };
 
-interface Line { members: string[] }
+interface Line {
+  members: string[];
+}
 
 type Source =
   | { kind: 'given' }
@@ -204,15 +218,40 @@ type Source =
   | { kind: 'sum'; whole: Seg; middle: string; expr: () => string; premise: Path };
 
 /** `|a| = coef · |b|`. */
-interface Edge { a: Seg; b: Seg; coef: Rad; source: Source; lemmas: ReadonlySet<string> }
+interface Edge {
+  a: Seg;
+  b: Seg;
+  coef: Rad;
+  source: Source;
+  lemmas: ReadonlySet<string>;
+  /** `segKey(a)` and `segKey(b)`, kept because the path search asks for them at every step. */
+  ka: string;
+  kb: string;
+}
 
-interface Hop { edge: Edge; forward: boolean }
+interface Hop {
+  edge: Edge;
+  forward: boolean;
+}
 /** `|from| = coef · |to|`. */
-interface Path { from: Seg; to: Seg; hops: Hop[]; coef: Rad; lemmas: ReadonlySet<string> }
+interface Path {
+  from: Seg;
+  to: Seg;
+  hops: Hop[];
+  coef: Rad;
+  lemmas: ReadonlySet<string>;
+}
 
 interface Similar {
-  kind: 'similar'; id: string; o: string; a: string; b: string; a2: string; b2: string;
-  hourglass: boolean; carrier: CarrierRef;
+  kind: 'similar';
+  id: string;
+  o: string;
+  a: string;
+  b: string;
+  a2: string;
+  b2: string;
+  hourglass: boolean;
+  carrier: CarrierRef;
   /**
    * Why `AB ∥ A′B′`, or null when nothing states it and it is exactly true: then the triangles
    * are similar by two sides and the angle between them once `OA : OA′ = OB : OB′` is known,
@@ -223,14 +262,22 @@ interface Similar {
   pairs: [Seg, Seg][];
 }
 interface Quad {
-  kind: 'parallelogram' | 'bisect'; id: string; corners: [string, string, string, string];
+  kind: 'parallelogram' | 'bisect';
+  id: string;
+  corners: [string, string, string, string];
   /** Why each pair of opposite sides is parallel; null for the pair the converse proves. */
-  whys: [Why | null, Why | null]; carrier: CarrierRef; o?: string; pairs: [Seg, Seg][];
+  whys: [Why | null, Why | null];
+  carrier: CarrierRef;
+  o?: string;
+  pairs: [Seg, Seg][];
 }
 type Config = Similar | Quad;
 
 interface Use {
-  config: Config; premise?: Path; k?: Rad; used: Set<number>;
+  config: Config;
+  premise?: Path;
+  k?: Rad;
+  used: Set<number>;
   /** The lemmas it rests on, itself included. */
   lemmas?: ReadonlySet<string>;
   /** Fired by two sides and the angle: `premise` and `second` are the two known side pairs. */
@@ -275,7 +322,11 @@ class Engine {
   private readonly triples: { x: string; y: string; z: string; fired: boolean }[] = [];
   limited = false;
 
-  constructor(private readonly input: PlanarRatioInput, private readonly max: number, aux: readonly KnownPoint[]) {
+  constructor(
+    private readonly input: PlanarRatioInput,
+    private readonly max: number,
+    aux: readonly KnownPoint[],
+  ) {
     const known = [...input.points, ...aux];
     for (const { point, how } of known) {
       if ([...this.pts.values()].some((other) => vEq(other.position, point.position))) throw new Defect(MISMATCH);
@@ -292,7 +343,9 @@ class Engine {
 
   // ─── points, lines, carriers ───
 
-  private at(id: string): V3 { return this.pts.get(id)!.position; }
+  private at(id: string): V3 {
+    return this.pts.get(id)!.position;
+  }
 
   /*
    * Floating-point copies of the positions, for rejecting candidates only: exact radical
@@ -307,12 +360,23 @@ class Engine {
 
   /** `q − p` and `t − r` may be equal (`same`) or parallel: the floats cannot rule it out. */
   private mayMatch(p: string, q: string, r: string, t: string, same: boolean): boolean {
-    const [a, b, c, d] = [p, q, r, t].map((id) => this.near(id));
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - c[0], d[1] - c[1], d[2] - c[2]];
-    const scale = Math.max(1, ...u.map(Math.abs), ...v.map(Math.abs));
+    const a = this.near(p),
+      b = this.near(q),
+      c = this.near(r),
+      d = this.near(t);
+    const u0 = b[0] - a[0],
+      u1 = b[1] - a[1],
+      u2 = b[2] - a[2],
+      v0 = d[0] - c[0],
+      v1 = d[1] - c[1],
+      v2 = d[2] - c[2];
+    const scale = Math.max(1, Math.abs(u0), Math.abs(u1), Math.abs(u2), Math.abs(v0), Math.abs(v1), Math.abs(v2));
+    if (same) {
+      const bound = 1e-9 * scale;
+      return Math.abs(u0 - v0) <= bound && Math.abs(u1 - v1) <= bound && Math.abs(u2 - v2) <= bound;
+    }
     const tolerance = 1e-9 * scale * scale;
-    if (same) return u.every((x, i) => Math.abs(x - v[i]) <= 1e-9 * scale);
-    return Math.abs(u[1] * v[2] - u[2] * v[1]) <= tolerance && Math.abs(u[2] * v[0] - u[0] * v[2]) <= tolerance && Math.abs(u[0] * v[1] - u[1] * v[0]) <= tolerance;
+    return Math.abs(u1 * v2 - u2 * v1) <= tolerance && Math.abs(u2 * v0 - u0 * v2) <= tolerance && Math.abs(u0 * v1 - u1 * v0) <= tolerance;
   }
 
   private need(point: Pt): string {
@@ -326,12 +390,17 @@ class Engine {
     this.carriers.push(carrier);
   }
 
+  private readonly normals = new Map<CarrierRef, V3>();
+
   /** The carrier whose plane holds every point, or null: a lemma needs a plane to be drawn in. */
   carrierOf(ids: readonly string[]): CarrierRef | null {
-    return this.carriers.find((carrier) => {
-      const normal = carrierNormal(carrier)!;
-      return ids.every((id) => radIsZero(vDot(vSub(this.at(id), carrier.points[0].position), normal)));
-    }) ?? null;
+    return (
+      this.carriers.find((carrier) => {
+        let normal = this.normals.get(carrier);
+        if (!normal) this.normals.set(carrier, (normal = carrierNormal(carrier)!));
+        return ids.every((id) => radIsZero(vDot(vSub(this.at(id), carrier.points[0].position), normal)));
+      }) ?? null
+    );
   }
 
   /**
@@ -373,20 +442,36 @@ class Engine {
     const ids = [...this.pts.keys()];
     for (let i = 0; i < ids.length; i += 1) {
       for (let j = i + 1; j < ids.length; j += 1) {
-        if (!this.lines.some((line) => line.members.includes(ids[i]) && line.members.includes(ids[j]))) this.lines.push({ members: [ids[i], ids[j]] });
+        if (!this.lines.some((line) => line.members.includes(ids[i]) && line.members.includes(ids[j])))
+          this.lines.push({ members: [ids[i], ids[j]] });
       }
     }
   }
 
-  private readonly lineMemo = new Map<string, number>();
+  /** For each pair of points, the first line that holds both: built once, when the lines are final. */
+  private lineIndex: Map<string, Map<string, number>> | null = null;
   lineOf(p: string, q: string): number {
-    const key = p < q ? `${p}|${q}` : `${q}|${p}`;
-    if (!this.lineMemo.has(key)) this.lineMemo.set(key, this.lines.findIndex((line) => line.members.includes(p) && line.members.includes(q)));
-    return this.lineMemo.get(key)!;
+    if (!this.lineIndex) {
+      this.lineIndex = new Map();
+      this.lines.forEach(({ members }, index) => {
+        for (const [x, y] of pairsOf(members)) {
+          const [low, high] = x < y ? [x, y] : [y, x];
+          let row = this.lineIndex!.get(low);
+          if (!row) this.lineIndex!.set(low, (row = new Map()));
+          if (!row.has(high)) row.set(high, index);
+        }
+      });
+    }
+    if (p === q) return this.lines.findIndex((line) => line.members.includes(p));
+    return (p < q ? this.lineIndex.get(p)?.get(q) : this.lineIndex.get(q)?.get(p)) ?? -1;
   }
 
-  members(line: number): string[] { return this.lines[line].members; }
-  long(): string[][] { return this.lines.filter((line) => line.members.length >= 3).map((line) => line.members); }
+  members(line: number): string[] {
+    return this.lines[line].members;
+  }
+  long(): string[][] {
+    return this.lines.filter((line) => line.members.length >= 3).map((line) => line.members);
+  }
 
   private state(a: number, b: number, why: Why): void {
     const [p, q, r, s] = [...this.lines[a].members.slice(0, 2), ...this.lines[b].members.slice(0, 2)];
@@ -397,7 +482,9 @@ class Engine {
   private buildParallels(known: readonly KnownPoint[]): void {
     for (const { point, how } of known) {
       if (how.kind !== 'parallel') continue;
-      this.state(this.lineOf(how.through.id, point.id), this.lineOf(this.need(how.along[0]), this.need(how.along[1])), { kind: 'construction' });
+      this.state(this.lineOf(how.through.id, point.id), this.lineOf(this.need(how.along[0]), this.need(how.along[1])), {
+        kind: 'construction',
+      });
     }
     for (const premise of this.input.parallels ?? []) {
       const first = this.lineOf(this.need(premise.first[0]), this.need(premise.first[1]));
@@ -416,7 +503,11 @@ class Engine {
   private vertexIndex(id: string): number {
     const { figure } = this.input;
     if (!figure || this.hows.get(id)?.kind !== 'vertex') return -1;
-    if (!this.vertexIndices.has(id)) this.vertexIndices.set(id, figure.vertices.findIndex((v) => vEq(v, this.at(id))));
+    if (!this.vertexIndices.has(id))
+      this.vertexIndices.set(
+        id,
+        figure.vertices.findIndex((v) => vEq(v, this.at(id))),
+      );
     return this.vertexIndices.get(id)!;
   }
 
@@ -429,7 +520,8 @@ class Engine {
   /** The figure's own reason for two vertex segments, or null. */
   private figureReason(first: Seg, second: Seg): string | null {
     const figure = this.input.figure;
-    const f = first.map((id) => this.vertexIndex(id)), s = second.map((id) => this.vertexIndex(id));
+    const f = first.map((id) => this.vertexIndex(id)),
+      s = second.map((id) => this.vertexIndex(id));
     if (!figure || [...f, ...s].some((index) => index < 0)) return null;
     return parallelSegmentsReason(figure, [f[0], f[1]], [s[0], s[1]], this.vertexName);
   }
@@ -442,12 +534,20 @@ class Engine {
     // A statement was certified when it was made; the figure speaks only about its vertices.
     let why = this.statements.find((st) => (st.a === a && st.b === b) || (st.a === b && st.b === a))?.why ?? null;
     const vertexPairs = (line: number) => pairsOf(this.lines[line].members.filter((id) => this.vertexIndex(id) >= 0));
-    const first = why ? [] : vertexPairs(a), second = first.length > 0 ? vertexPairs(b) : [];
-    if (second.length > 0 && vParallel(vSub(this.at(first[0][1]), this.at(first[0][0])), vSub(this.at(second[0][1]), this.at(second[0][0])))) {
+    const first = why ? [] : vertexPairs(a),
+      second = first.length > 0 ? vertexPairs(b) : [];
+    if (
+      second.length > 0 &&
+      this.mayMatch(first[0][0], first[0][1], second[0][0], second[0][1], false) &&
+      vParallel(vSub(this.at(first[0][1]), this.at(first[0][0])), vSub(this.at(second[0][1]), this.at(second[0][0])))
+    ) {
       for (const f of first) {
         for (const g of second) {
           const text = this.figureReason(f, g);
-          if (text !== null) { why = { kind: 'figure', text, first: f, second: g }; break; }
+          if (text !== null) {
+            why = { kind: 'figure', text, first: f, second: g };
+            break;
+          }
         }
         if (why) break;
       }
@@ -459,8 +559,12 @@ class Engine {
   /** The pairs of lines the argument may call parallel: stated ones, and lines through two vertices each. */
   private parallelCandidates(): [number, number][] {
     const pairs: [number, number][] = this.statements.map((st) => [st.a, st.b]);
-    const figureLines = this.lines.map((line, index) => ({ line, index })).filter(({ line }) => line.members.filter((id) => this.vertexIndex(id) >= 0).length >= 2).map(({ index }) => index);
-    for (let i = 0; i < figureLines.length; i += 1) for (let j = i + 1; j < figureLines.length; j += 1) pairs.push([figureLines[i], figureLines[j]]);
+    const figureLines = this.lines
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => line.members.filter((id) => this.vertexIndex(id) >= 0).length >= 2)
+      .map(({ index }) => index);
+    for (let i = 0; i < figureLines.length; i += 1)
+      for (let j = i + 1; j < figureLines.length; j += 1) pairs.push([figureLines[i], figureLines[j]]);
     return pairs;
   }
 
@@ -473,10 +577,11 @@ class Engine {
   }
 
   private addEdge(a: Seg, b: Seg, coef: Rad, source: Source, lemmas: ReadonlySet<string>): void {
-    const ka = segKey(a), kb = segKey(b);
+    const ka = segKey(a),
+      kb = segKey(b);
     if (ka === kb) return;
     this.certifyRatio(a, b, coef);
-    const edge: Edge = { a, b, coef, source, lemmas };
+    const edge: Edge = { a, b, coef, source, lemmas, ka, kb };
     this.edges.push(edge);
     for (const key of [ka, kb]) this.adjacency.set(key, [...(this.adjacency.get(key) ?? []), edge]);
     const [ra, rb] = [this.find(ka), this.find(kb)];
@@ -485,28 +590,37 @@ class Engine {
   }
 
   certifyRatio(a: Seg, b: Seg, coef: Rad): void {
-    const la = vLenSq(vSub(this.at(a[1]), this.at(a[0]))), lb = vLenSq(vSub(this.at(b[1]), this.at(b[0])));
+    const la = vLenSq(vSub(this.at(a[1]), this.at(a[0]))),
+      lb = vLenSq(vSub(this.at(b[1]), this.at(b[0])));
     if (radSign(coef) <= 0 || !radEq(la, radMul(radMul(coef, coef), lb))) throw new Defect(MISMATCH);
   }
 
   /** The cheapest known relation `|from| = coef · |to|`: fewest lemmas, then fewest hops. */
   path(from: Seg, to: Seg): Path | null {
-    const start = segKey(from), goal = segKey(to);
+    const start = segKey(from),
+      goal = segKey(to);
     const memoKey = `${start}>${goal}`;
     if (this.pathMemo.has(memoKey)) return this.pathMemo.get(memoKey)!;
     let found: Path | null = null;
     if (start === goal) found = { from, to, hops: [], coef: RAD_ONE, lemmas: new Set() };
     else if (this.find(start) === this.find(goal)) {
-      const best = new Map<string, Path>([[start, { from, to: from, hops: [], coef: RAD_ONE, lemmas: new Set() }]]);
-      const done = new Set<string>();
+      // Fewest lemmas, then fewest hops; the first of equal candidates in the order they were
+      // reached wins, so the search keeps its candidates in a `Map` and scans it in that order.
+      const best = new Map<string, { path: Path; done: boolean }>([
+        [start, { path: { from, to: from, hops: [], coef: RAD_ONE, lemmas: new Set() }, done: false }],
+      ]);
       for (;;) {
         let node: string | null = null;
+        let slot: { path: Path; done: boolean } | null = null;
         for (const [key, candidate] of best) {
-          if (done.has(key)) continue;
-          if (node === null || better(candidate, best.get(node)!)) node = key;
+          if (candidate.done) continue;
+          if (slot === null || better(candidate.path, slot.path)) {
+            node = key;
+            slot = candidate;
+          }
         }
-        if (node === null) break;
-        const here = best.get(node)!;
+        if (node === null || slot === null) break;
+        const here = slot.path;
         if (node === goal) {
           // The coefficient is exact radical arithmetic: worked out once, for the path chosen.
           let coef: Rad | null = RAD_ONE;
@@ -514,14 +628,23 @@ class Engine {
           if (coef) found = { ...here, to, coef };
           break;
         }
-        done.add(node);
+        slot.done = true;
         for (const edge of this.adjacency.get(node) ?? []) {
-          const forward = segKey(edge.a) === node;
-          const next = forward ? edge.b : edge.a;
-          if (done.has(segKey(next))) continue;
-          const candidate: Path = { from, to: next, hops: [...here.hops, { edge, forward }], coef: RAD_ONE, lemmas: new Set([...here.lemmas, ...edge.lemmas]) };
-          const existing = best.get(segKey(next));
-          if (!existing || better(candidate, existing)) best.set(segKey(next), candidate);
+          const forward = edge.ka === node;
+          const nextKey = forward ? edge.kb : edge.ka;
+          const existing = best.get(nextKey);
+          if (existing?.done) continue;
+          // The union is only needed when the edge brings a lemma the path lacks.
+          const lemmas = edge.lemmas.size === 0 ? here.lemmas : new Set([...here.lemmas, ...edge.lemmas]);
+          const hops = here.hops.length + 1;
+          if (
+            existing &&
+            !(lemmas.size < existing.path.lemmas.size || (lemmas.size === existing.path.lemmas.size && hops < existing.path.hops.length))
+          )
+            continue;
+          const candidate: Path = { from, to: forward ? edge.b : edge.a, hops: [...here.hops, { edge, forward }], coef: RAD_ONE, lemmas };
+          if (existing) existing.path = candidate;
+          else best.set(nextKey, { path: candidate, done: false });
         }
       }
     }
@@ -534,8 +657,13 @@ class Engine {
       if (how.kind === 'given') {
         const [a, b] = [how.on[0].id, how.on[1].id];
         const share = how.share;
-        const pa = this.at(a), pb = this.at(b);
-        const expected = { x: radAdd(pa.x, radMul(share, radSub(pb.x, pa.x))), y: radAdd(pa.y, radMul(share, radSub(pb.y, pa.y))), z: radAdd(pa.z, radMul(share, radSub(pb.z, pa.z))) };
+        const pa = this.at(a),
+          pb = this.at(b);
+        const expected = {
+          x: radAdd(pa.x, radMul(share, radSub(pb.x, pa.x))),
+          y: radAdd(pa.y, radMul(share, radSub(pb.y, pa.y))),
+          z: radAdd(pa.z, radMul(share, radSub(pb.z, pa.z))),
+        };
         if (!vEq(expected, point.position)) throw new Defect(MISMATCH);
         this.addEdge([a, point.id], [a, b], radAbs(share), { kind: 'given' }, new Set());
         this.addEdge([point.id, b], [a, b], radAbs(coefOneMinus(share)), { kind: 'given' }, new Set());
@@ -548,10 +676,11 @@ class Engine {
     // The figure's equal parallel segments, and the carriers' opposite sides: premises, free.
     const vertices = [...this.pts.keys()].filter((id) => this.vertexIndex(id) >= 0);
     const segments = pairsOf(vertices);
+    const lengths = segments.map((segment) => this.lenSq(segment));
     for (let i = 0; i < segments.length; i += 1) {
       for (let j = i + 1; j < segments.length; j += 1) {
         const [s, t] = [segments[i], segments[j]];
-        if (!radEq(this.lenSq(s), this.lenSq(t)) || this.figureReason(s, t) === null) continue;
+        if (!radEq(lengths[i], lengths[j]) || this.figureReason(s, t) === null) continue;
         this.addEdge(s, t, RAD_ONE, { kind: 'definition' }, new Set());
       }
     }
@@ -563,13 +692,16 @@ class Engine {
     }
   }
 
-  private lenSq(s: Seg): Rad { return vLenSq(vSub(this.at(s[1]), this.at(s[0]))); }
+  private lenSq(s: Seg): Rad {
+    return vLenSq(vSub(this.at(s[1]), this.at(s[0])));
+  }
 
   /** `m` lies strictly between `p` and `q` on their line. */
   private readonly betweenMemo = new Map<string, boolean>();
   between(p: string, m: string, q: string): boolean {
     const key = `${p}|${m}|${q}`;
-    if (!this.betweenMemo.has(key)) this.betweenMemo.set(key, radSign(vDot(vSub(this.at(m), this.at(p)), vSub(this.at(q), this.at(m)))) > 0);
+    if (!this.betweenMemo.has(key))
+      this.betweenMemo.set(key, radSign(vDot(vSub(this.at(m), this.at(p)), vSub(this.at(q), this.at(m)))) > 0);
     return this.betweenMemo.get(key)!;
   }
 
@@ -578,8 +710,12 @@ class Engine {
   private exactlyParallel(a: number, b: number): boolean {
     const key = lineKey(a, b);
     if (!this.directionMemo.has(key)) {
-      const [p, q] = this.lines[a].members, [r, t] = this.lines[b].members;
-      this.directionMemo.set(key, a !== b && this.mayMatch(p, q, r, t, false) && vParallel(vSub(this.at(q), this.at(p)), vSub(this.at(t), this.at(r))));
+      const [p, q] = this.lines[a].members,
+        [r, t] = this.lines[b].members;
+      this.directionMemo.set(
+        key,
+        a !== b && this.mayMatch(p, q, r, t, false) && vParallel(vSub(this.at(q), this.at(p)), vSub(this.at(t), this.at(r))),
+      );
     }
     return this.directionMemo.get(key)!;
   }
@@ -591,26 +727,76 @@ class Engine {
     // L3 / L4: two lines through O, and two parallel cross segments.
     for (let i = 0; i < long.length; i += 1) {
       for (let j = i + 1; j < long.length; j += 1) {
-        const first = long[i].line.members, second = long[j].line.members;
+        const first = long[i].line.members,
+          second = long[j].line.members;
         const common = first.filter((id) => second.includes(id));
         if (common.length !== 1) continue;
         const o = common[0];
-        const as = first.filter((id) => id !== o), bs = second.filter((id) => id !== o);
+        const as = first.filter((id) => id !== o),
+          bs = second.filter((id) => id !== o);
         for (let x = 0; x < as.length; x += 1) {
           for (let y = x + 1; y < as.length; y += 1) {
-            for (const b of bs) {
-              for (const b2 of bs) {
-                if (b === b2) continue;
-                const [a, a2] = [as[x], as[y]];
-                const why = this.parallel(this.lineOf(a, b), this.lineOf(a2, b2));
-                if (!why && !this.exactlyParallel(this.lineOf(a, b), this.lineOf(a2, b2))) continue;
+            const [a, a2] = [as[x], as[y]];
+            const throughA = bs.map((b) => this.lineOf(a, b)),
+              throughA2 = bs.map((b) => this.lineOf(a2, b));
+            for (let ib = 0; ib < bs.length; ib += 1) {
+              for (let ib2 = 0; ib2 < bs.length; ib2 += 1) {
+                if (ib === ib2) continue;
+                const b = bs[ib],
+                  b2 = bs[ib2];
+                const l1 = throughA[ib],
+                  l2 = throughA2[ib2];
+                // A parallel, stated or exact, is parallel in the floats too; most pairs are not.
+                const m1 = this.lines[l1].members,
+                  m2 = this.lines[l2].members;
+                if (l1 === l2 || !this.mayMatch(m1[0], m1[1], m2[0], m2[1], false)) continue;
+                const why = this.parallel(l1, l2);
+                if (!why && !this.exactlyParallel(l1, l2)) continue;
                 const carrier = this.carrierOf([o, a, b, a2, b2]);
                 if (!carrier) continue;
                 const hourglass = this.between(a, o, a2);
                 const pairs: [Seg, Seg][] = hourglass
-                  ? [[[a, o], [o, a2]], [[b, o], [o, b2]], [[a, b], [a2, b2]]]
-                  : [[[o, a], [o, a2]], [[o, b], [o, b2]], [[a, b], [a2, b2]]];
-                this.configs.push({ kind: 'similar', id: `similar-${[o, a, b, a2, b2].join('-')}`, o, a, b, a2, b2, hourglass, why, carrier, pairs });
+                  ? [
+                      [
+                        [a, o],
+                        [o, a2],
+                      ],
+                      [
+                        [b, o],
+                        [o, b2],
+                      ],
+                      [
+                        [a, b],
+                        [a2, b2],
+                      ],
+                    ]
+                  : [
+                      [
+                        [o, a],
+                        [o, a2],
+                      ],
+                      [
+                        [o, b],
+                        [o, b2],
+                      ],
+                      [
+                        [a, b],
+                        [a2, b2],
+                      ],
+                    ];
+                this.configs.push({
+                  kind: 'similar',
+                  id: `similar-${[o, a, b, a2, b2].join('-')}`,
+                  o,
+                  a,
+                  b,
+                  a2,
+                  b2,
+                  hourglass,
+                  why,
+                  carrier,
+                  pairs,
+                });
               }
             }
           }
@@ -625,7 +811,8 @@ class Engine {
       for (const [p1, p2] of orderedPairs(this.members(i))) {
         for (const [p4, p3] of orderedPairs(this.members(j))) {
           const key = [p1, p2, p3, p4].sort().join('|');
-          if (seen.has(key) || !this.mayMatch(p1, p2, p4, p3, true) || !vEq(vSub(this.at(p2), this.at(p1)), vSub(this.at(p3), this.at(p4)))) continue;
+          if (seen.has(key) || !this.mayMatch(p1, p2, p4, p3, true) || !vEq(vSub(this.at(p2), this.at(p1)), vSub(this.at(p3), this.at(p4))))
+            continue;
           const carrier = this.carrierOf([p1, p2, p3, p4]);
           if (!carrier) continue;
           seen.add(key);
@@ -636,12 +823,47 @@ class Engine {
           const [c1, c2, c3, c4] = corners;
           const stated = segKey([c1, c2]) === segKey([p1, p2]) || segKey([c1, c2]) === segKey([p4, p3]);
           const whys: [Why | null, Why | null] = stated ? [why1, why2] : [why2, why1];
-          this.configs.push({ kind: 'parallelogram', id: `parallelogram-${corners.join('-')}`, corners, whys, carrier, pairs: [[[c1, c2], [c4, c3]], [[c2, c3], [c1, c4]]] });
+          this.configs.push({
+            kind: 'parallelogram',
+            id: `parallelogram-${corners.join('-')}`,
+            corners,
+            whys,
+            carrier,
+            pairs: [
+              [
+                [c1, c2],
+                [c4, c3],
+              ],
+              [
+                [c2, c3],
+                [c1, c4],
+              ],
+            ],
+          });
           if (!why2) continue;
-          const d1 = this.members(this.lineOf(c1, c3)), d2 = this.members(this.lineOf(c2, c4));
+          const d1 = this.members(this.lineOf(c1, c3)),
+            d2 = this.members(this.lineOf(c2, c4));
           for (const o of d1.filter((id) => d2.includes(id) && !corners.includes(id))) {
             const inPlane = this.carrierOf([...corners, o]);
-            if (inPlane) this.configs.push({ kind: 'bisect', id: `bisect-${corners.join('-')}-${o}`, corners, whys, carrier: inPlane, o, pairs: [[[c1, o], [o, c3]], [[c2, o], [o, c4]]] });
+            if (inPlane)
+              this.configs.push({
+                kind: 'bisect',
+                id: `bisect-${corners.join('-')}-${o}`,
+                corners,
+                whys,
+                carrier: inPlane,
+                o,
+                pairs: [
+                  [
+                    [c1, o],
+                    [o, c3],
+                  ],
+                  [
+                    [c2, o],
+                    [o, c4],
+                  ],
+                ],
+              });
           }
         }
       }
@@ -664,7 +886,8 @@ class Engine {
     const order = [...this.pts.keys()];
     const start = cycle.reduce((best, id) => (order.indexOf(id) < order.indexOf(best) ? id : best));
     const i = cycle.indexOf(start);
-    const next = cycle[(i + 1) % 4], previous = cycle[(i + 3) % 4];
+    const next = cycle[(i + 1) % 4],
+      previous = cycle[(i + 3) % 4];
     const step = order.indexOf(next) > order.indexOf(previous) ? 1 : 3;
     return [0, 1, 2, 3].map((k) => cycle[(i + k * step) % 4]) as [string, string, string, string];
   }
@@ -675,10 +898,15 @@ class Engine {
     const converses: Quad[] = [];
     for (const config of this.configs) {
       if (config.kind === 'similar') continue;
-      if (config.whys.includes(null)) { converses.push(config); continue; }
+      if (config.whys.includes(null)) {
+        converses.push(config);
+        continue;
+      }
       // A parallelogram's equalities need nothing known: they are the lemma itself.
       this.uses.set(config.id, { config, used: new Set(), lemmas: new Set([config.id]) });
-      config.pairs.forEach(([first, second], pair) => this.addEdge(first, second, RAD_ONE, { kind: 'lemma', use: config.id, pair }, new Set([config.id])));
+      config.pairs.forEach(([first, second], pair) =>
+        this.addEdge(first, second, RAD_ONE, { kind: 'lemma', use: config.id, pair }, new Set([config.id])),
+      );
     }
     const similars = this.configs.filter((config): config is Similar => config.kind === 'similar');
     for (let changed = true; changed;) {
@@ -692,7 +920,9 @@ class Engine {
       for (const triple of this.triples) {
         if (triple.fired) continue;
         const { x, y, z } = triple;
-        const xy: Seg = [x, y], yz: Seg = [y, z], xz: Seg = [x, z];
+        const xy: Seg = [x, y],
+          yz: Seg = [y, z],
+          xz: Seg = [x, z];
         const name = (s: Seg): string => this.segTex(s);
         const options: [Seg, Seg, Seg, (r: Rad) => Rad, () => string][] = [
           [xy, yz, xz, coefPlusOne, () => `${name(xy)}+${name(yz)}`],
@@ -702,7 +932,10 @@ class Engine {
         for (const [part, ref, third, coefOf, expr] of options) {
           const premise = this.path(part, ref);
           if (!premise) continue;
-          if (premise.lemmas.size > this.max) { this.limited = true; continue; }
+          if (premise.lemmas.size > this.max) {
+            this.limited = true;
+            continue;
+          }
           this.addEdge(third, ref, coefOf(premise.coef), { kind: 'sum', whole: xz, middle: y, expr, premise }, premise.lemmas);
           triple.fired = true;
           changed = true;
@@ -714,11 +947,15 @@ class Engine {
 
   /** A quadrilateral with a pair of opposite sides equal and parallel is a parallelogram. */
   private fireConverse(config: Quad): boolean {
-    const known = config.whys[0] ? 0 : 1, other = 1 - known;
+    const known = config.whys[0] ? 0 : 1,
+      other = 1 - known;
     const premise = this.path(config.pairs[known][0], config.pairs[known][1]);
     if (!premise || !radEq(premise.coef, RAD_ONE)) return false;
     const lemmas = new Set([...premise.lemmas, config.id]);
-    if (lemmas.size > this.max) { this.limited = true; return false; }
+    if (lemmas.size > this.max) {
+      this.limited = true;
+      return false;
+    }
     this.uses.set(config.id, { config, premise, used: new Set(), lemmas });
     const [first, second] = config.pairs[other];
     this.addEdge(first, second, RAD_ONE, { kind: 'lemma', use: config.id, pair: other }, lemmas);
@@ -736,8 +973,18 @@ class Engine {
         const premise = this.path(config.pairs[known][0], config.pairs[known][1]);
         if (!premise) continue;
         const lemmas = new Set([...premise.lemmas, ...extra, config.id]);
-        if (lemmas.size > this.max) { this.limited = true; continue; }
-        this.uses.set(config.id, { config, premise, k: premise.coef, used: new Set(), lemmas, ...(proved ? { parallelFrom: proved } : {}) });
+        if (lemmas.size > this.max) {
+          this.limited = true;
+          continue;
+        }
+        this.uses.set(config.id, {
+          config,
+          premise,
+          k: premise.coef,
+          used: new Set(),
+          lemmas,
+          ...(proved ? { parallelFrom: proved } : {}),
+        });
         config.pairs.forEach(([first, second], pair) => {
           if (pair !== known) this.addEdge(first, second, premise.coef, { kind: 'lemma', use: config.id, pair }, lemmas);
         });
@@ -749,7 +996,10 @@ class Engine {
     const second = premise && this.path(config.pairs[1][0], config.pairs[1][1]);
     if (!premise || !second || !radEq(premise.coef, second.coef)) return false;
     const lemmas = new Set([...premise.lemmas, ...second.lemmas, config.id]);
-    if (lemmas.size > this.max) { this.limited = true; return false; }
+    if (lemmas.size > this.max) {
+      this.limited = true;
+      return false;
+    }
     this.uses.set(config.id, { config, premise, second, k: premise.coef, used: new Set(), lemmas });
     this.addEdge(config.pairs[2][0], config.pairs[2][1], premise.coef, { kind: 'lemma', use: config.id, pair: 2 }, lemmas);
     this.proved.set(crossKey, config.id);
@@ -758,14 +1008,30 @@ class Engine {
 
   // ─── printing ───
 
-  segTex(s: Seg): string { return texPoint(this.pts.get(s[0])!) + texPoint(this.pts.get(s[1])!); }
-  segPlain(s: Seg): string { return displayName(this.pts.get(s[0])!.name) + displayName(this.pts.get(s[1])!.name); }
-  namePlain(ids: readonly string[]): string { return ids.map((id) => displayName(this.pts.get(id)!.name)).join(''); }
-  nameTex(ids: readonly string[]): string { return ids.map((id) => texPoint(this.pts.get(id)!)).join(''); }
-  pt(id: string): Pt { return this.pts.get(id)!; }
-  seg(s: Seg): [Pt, Pt] { return [this.pt(s[0]), this.pt(s[1])]; }
-  how(id: string): PointHow | undefined { return this.hows.get(id); }
-  similarConfigs(): Similar[] { return this.configs.filter((config): config is Similar => config.kind === 'similar'); }
+  segTex(s: Seg): string {
+    return texPoint(this.pts.get(s[0])!) + texPoint(this.pts.get(s[1])!);
+  }
+  segPlain(s: Seg): string {
+    return displayName(this.pts.get(s[0])!.name) + displayName(this.pts.get(s[1])!.name);
+  }
+  namePlain(ids: readonly string[]): string {
+    return ids.map((id) => displayName(this.pts.get(id)!.name)).join('');
+  }
+  nameTex(ids: readonly string[]): string {
+    return ids.map((id) => texPoint(this.pts.get(id)!)).join('');
+  }
+  pt(id: string): Pt {
+    return this.pts.get(id)!;
+  }
+  seg(s: Seg): [Pt, Pt] {
+    return [this.pt(s[0]), this.pt(s[1])];
+  }
+  how(id: string): PointHow | undefined {
+    return this.hows.get(id);
+  }
+  similarConfigs(): Similar[] {
+    return this.configs.filter((config): config is Similar => config.kind === 'similar');
+  }
 
   certifyParallel(first: Seg, second: Seg): void {
     if (!vParallel(vSub(this.at(first[1]), this.at(first[0])), vSub(this.at(second[1]), this.at(second[0])))) throw new Defect(MISMATCH);
@@ -775,7 +1041,9 @@ class Engine {
 const lineKey = (a: number, b: number): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 function configPoints(config: Config): string[] {
-  return config.kind === 'similar' ? [config.o, config.a, config.b, config.a2, config.b2] : [...config.corners, ...(config.o ? [config.o] : [])];
+  return config.kind === 'similar'
+    ? [config.o, config.a, config.b, config.a2, config.b2]
+    : [...config.corners, ...(config.o ? [config.o] : [])];
 }
 
 function better(a: Path, b: Path): boolean {
@@ -789,7 +1057,10 @@ function pairsOf(ids: readonly string[]): Seg[] {
 }
 
 function orderedPairs(ids: readonly string[]): Seg[] {
-  return pairsOf(ids).flatMap(([p, q]): Seg[] => [[p, q], [q, p]]);
+  return pairsOf(ids).flatMap(([p, q]): Seg[] => [
+    [p, q],
+    [q, p],
+  ]);
 }
 
 function carrierNormal(carrier: CarrierRef): V3 | null {
@@ -809,19 +1080,23 @@ export function carrierName(carrier: CarrierRef): string {
 
 /** The face-on look at a carrier: the textbook's «выносной чертёж». */
 export function carrierView(carrier: CarrierRef): StepView {
-  const normal = carrierNormal(carrier)!, name = carrierName(carrier), corner = carrier.points[0].position;
+  const normal = carrierNormal(carrier)!,
+    name = carrierName(carrier),
+    corner = carrier.points[0].position;
   if (carrier.kind === 'face') return faceView(normal, name, corner);
   // «Диагональное сечение», as the trace method names it: a bare «сечение» is the cutting plane α.
-  const full = carrier.kind === 'section' ? `${carrier.diagonal ? tr("диагональное сечение") : tr("сечение")} ${name}` : tr("плоскость {{0}}", [name]);
-  return lookAcross(normal, tr("на плоскость {{0}}", [name]), corner, { full, short: name });
+  const full =
+    carrier.kind === 'section' ? `${carrier.diagonal ? tr('диагональное сечение') : tr('сечение')} ${name}` : tr('плоскость {{0}}', [name]);
+  return lookAcross(normal, tr('на плоскость {{0}}', [name]), corner, { full, short: name });
 }
 
 /** A point of the carrier's plane lies inside its polygon or on its border. */
-function insideCarrier(carrier: CarrierRef, at: V3): boolean {
-  const normal = carrierNormal(carrier)!, corners = carrier.points.map((point) => point.position);
-  const signs = corners.map((p, i) => radSign(vDot(vCross(vSub(corners[(i + 1) % corners.length], p), vSub(at, p)), normal)));
-  return signs.every((sign) => sign >= 0) || signs.every((sign) => sign <= 0);
-}
+const insideCarrier = (carrier: CarrierRef, at: V3): boolean =>
+  insideConvex(
+    carrier.points.map((point) => point.position),
+    carrierNormal(carrier)!,
+    at,
+  );
 
 // ─────────────────────────────── writing a derivation ───────────────────────────────
 
@@ -908,19 +1183,19 @@ class Writer {
     if (chain.length >= 5) {
       lines.push(chain.slice(0, 3).join('='));
       for (let at = 2; at < chain.length - 1; at += 2) lines.push([chain[0], ...chain.slice(at, at + 3)].join('='));
-    }
-    else if (path.hops.length >= 2) lines.push(chain.join('='));
+    } else if (path.hops.length >= 2) lines.push(chain.join('='));
     return [...new Set(lines)];
   }
 
   whyWords(why: Why, first: Seg, second: Seg): string {
     const e = this.engine;
-    if (why.kind === 'construction') return tr("по построению");
+    if (why.kind === 'construction') return tr('по построению');
     if (why.kind === 'premise') return why.text;
-    if (why.kind === 'carrier') return tr("{{0}} — параллелограмм", [carrierName(why.carrier)]);
+    if (why.kind === 'carrier') return tr('{{0}} — параллелограмм', [carrierName(why.carrier)]);
     // The same pair of segments in the other order is the same claim: «DD₁ ∥ AA₁» after «AA₁ ∥ DD₁» says nothing new.
-    const same = (segKey(why.first) === segKey(first) && segKey(why.second) === segKey(second))
-      || (segKey(why.first) === segKey(second) && segKey(why.second) === segKey(first));
+    const same =
+      (segKey(why.first) === segKey(first) && segKey(why.second) === segKey(second)) ||
+      (segKey(why.first) === segKey(second) && segKey(why.second) === segKey(first));
     return same ? why.text : `${e.segPlain(why.first)} ∥ ${e.segPlain(why.second)}: ${why.text}`;
   }
 
@@ -932,37 +1207,79 @@ class Writer {
 
   private similarStep(use: Use, config: Similar): { step: SolutionStep; kind: StepKind; before?: SolutionStep } {
     const e = this.engine;
-    const flip = use.flipped === true, swap = use.firstPair === 1;
+    const flip = use.flipped === true,
+      swap = use.firstPair === 1;
     let [a, b, a2, b2] = flip ? [config.a2, config.b2, config.a, config.b] : [config.a, config.b, config.a2, config.b2];
     if (swap) [a, b, a2, b2] = [b, a, b2, a2];
     const o = config.o;
     const k = flip ? coefOver(RAD_ONE, use.k!) : use.k!;
     if (k === null) throw new Defect(MISMATCH);
     const pairs: [Seg, Seg][] = config.hourglass
-      ? [[[a, o], [o, a2]], [[b, o], [o, b2]], [[a, b], [a2, b2]]]
-      : [[[o, a], [o, a2]], [[o, b], [o, b2]], [[a, b], [a2, b2]]];
+      ? [
+          [
+            [a, o],
+            [o, a2],
+          ],
+          [
+            [b, o],
+            [o, b2],
+          ],
+          [
+            [a, b],
+            [a2, b2],
+          ],
+        ]
+      : [
+          [
+            [o, a],
+            [o, a2],
+          ],
+          [
+            [o, b],
+            [o, b2],
+          ],
+          [
+            [a, b],
+            [a2, b2],
+          ],
+        ];
     /** The configuration's pair index as written here. */
     const shownIndex = (index: number): number => (swap && index < 2 ? 1 - index : index);
-    const t1 = config.hourglass ? [a, o, b] : [o, a, b], t2 = config.hourglass ? [a2, o, b2] : [o, a2, b2];
-    const tri1 = e.namePlain(t1), tri2 = e.namePlain(t2);
+    const t1 = config.hourglass ? [a, o, b] : [o, a, b],
+      t2 = config.hourglass ? [a2, o, b2] : [o, a2, b2];
+    const tri1 = e.namePlain(t1),
+      tri2 = e.namePlain(t2);
+    // A ratio of 1 makes the triangles equal, which a class calls equal and not «similar with ratio 1».
+    const congruent = radEq(k, RAD_ONE);
     const fraction = ([p, q]: [Seg, Seg]): string => `\\dfrac{${e.segTex(p)}}{${e.segTex(q)}}`;
     const ratioLine = (indices: number[]): string => {
-      const shown = indices.map(shownIndex).sort().map((index) => pairs[index]);
+      const shown = indices
+        .map(shownIndex)
+        .sort()
+        .map((index) => pairs[index]);
       for (const [p, q] of shown) this.ratio(p, q, k);
-      return `${shown.map(fraction).join('=')}=${radToTex(k)}`;
+      // Equal triangles have no ratio to write: the sides are equal, side by side.
+      return congruent
+        ? shown.map(([p, q]) => `${e.segTex(p)}=${e.segTex(q)}`).join(',\\ ')
+        : `${shown.map(fraction).join('=')}=${radToTex(k)}`;
     };
-    const premiseLines = (path: Path): string[] => (path.hops.length === 1 && path.hops[0].edge.source.kind !== 'sum' ? [] : this.pathLines(path));
+    const premiseLines = (path: Path): string[] =>
+      path.hops.length === 1 && path.hops[0].edge.source.kind !== 'sum' ? [] : this.pathLines(path);
     const parallelTex = `${e.segTex([a, b])}\\parallel ${e.segTex([a2, b2])}`;
-    const similarTex = `\\triangle ${e.nameTex(t1)}\\sim\\triangle ${e.nameTex(t2)}`;
+    const similarTex = `\\triangle ${e.nameTex(t1)}${congruent ? '=' : '\\sim'}\\triangle ${e.nameTex(t2)}`;
     this.parallel([a, b], [a2, b2]);
     const small = radSign(radSub(k, RAD_ONE)) < 0;
     const midline = !config.hourglass && (radEq(k, radDiv(RAD_ONE, radAdd(RAD_ONE, RAD_ONE))!) || radEq(k, radAdd(RAD_ONE, RAD_ONE)));
     const title = config.hourglass
-      ? tr("Песочные часы: треугольники {{0}} и {{1}}", [tri1, tri2])
+      ? congruent
+        ? tr('Равные треугольники {{0}} и {{1}}', [tri1, tri2])
+        : tr('Подобные треугольники {{0}} и {{1}}', [tri1, tri2])
       : midline
-        ? tr("Средняя линия {{0}} треугольника {{1}}", [e.segPlain(small ? [a, b] : [a2, b2]), e.namePlain(small ? t2 : t1)])
-        : tr("Подобие треугольников {{0}} и {{1}}", [tri1, tri2]);
-    const angle = config.hourglass ? tr("вертикальные углы при {{0}} равны", [e.namePlain([o])]) : tr("угол {{0}} общий", [e.namePlain([o])]);
+        ? tr('Средняя линия {{0}} треугольника {{1}}', [e.segPlain(small ? [a, b] : [a2, b2]), e.namePlain(small ? t2 : t1)])
+        : tr('Подобие треугольников {{0}} и {{1}}', [tri1, tri2]);
+    const angle = config.hourglass
+      ? tr('вертикальные углы при {{0}} равны', [e.namePlain([o])])
+      : tr('угол {{0}} общий', [e.namePlain([o])]);
     let lines: string[];
     let note: string;
     let arithmetic: string[];
@@ -971,44 +1288,129 @@ class Writer {
       arithmetic = [...premiseLines(use.premise!), ...premiseLines(use.second)];
       lines = [ratioLine([0, 1]), similarTex, parallelTex];
       if (use.used.has(2)) lines.push(ratioLine([2]));
-      const sidesPlain = `${e.segPlain(pairs[0][0])} : ${e.segPlain(pairs[0][1])} = ${e.segPlain(pairs[1][0])} : ${e.segPlain(pairs[1][1])}`;
-      note = tr("{{0}}, а {{1}}, поэтому треугольники {{2}} и {{3}} подобны по двум сторонам и углу между ними; отсюда {{4}} ∥ {{5}}.", [sidesPlain, angle, tri1, tri2, e.segPlain([a, b]), e.segPlain([a2, b2])]);
+      const sidesPlain = congruent
+        ? `${e.segPlain(pairs[0][0])} = ${e.segPlain(pairs[0][1])}, ${e.segPlain(pairs[1][0])} = ${e.segPlain(pairs[1][1])}`
+        : `${e.segPlain(pairs[0][0])} : ${e.segPlain(pairs[0][1])} = ${e.segPlain(pairs[1][0])} : ${e.segPlain(pairs[1][1])}`;
+      note = congruent
+        ? tr('{{0}}, а {{1}}, поэтому треугольники {{2}} и {{3}} равны по двум сторонам и углу между ними; отсюда {{4}} ∥ {{5}}.', [
+            sidesPlain,
+            angle,
+            tri1,
+            tri2,
+            e.segPlain([a, b]),
+            e.segPlain([a2, b2]),
+          ])
+        : tr('{{0}}, а {{1}}, поэтому треугольники {{2}} и {{3}} подобны по двум сторонам и углу между ними; отсюда {{4}} ∥ {{5}}.', [
+            sidesPlain,
+            angle,
+            tri1,
+            tri2,
+            e.segPlain([a, b]),
+            e.segPlain([a2, b2]),
+          ]);
     } else {
       const premise = use.premise!;
       const known = config.pairs.findIndex(([p, q]) => segKey(p) === segKey(premise.from) && segKey(q) === segKey(premise.to));
       arithmetic = premiseLines(premise);
       lines = [parallelTex, similarTex, ratioLine([...use.used, known])];
-      const why = config.why ? this.whyWords(config.why, [a, b], [a2, b2]) : tr("доказано выше");
-      const noteWith = (reason: string): string => (config.hourglass
-        ? tr("{{0}} ∥ {{1}}{{2}}, поэтому треугольники {{3}} и {{4}} подобны по двум углам, и {{5}} : {{6}} = {{7}} : {{8}}.", [e.segPlain([a, b]), e.segPlain([a2, b2]), reason, tri1, tri2, e.segPlain(pairs[0][0]), e.segPlain(pairs[0][1]), e.segPlain([a, b]), e.segPlain([a2, b2])])
-        : tr("Прямая {{0}} параллельна стороне {{1}}{{2}}, поэтому отсекает от сторон угла {{3}} пропорциональные отрезки{{4}}.", [e.segPlain(small ? [a, b] : [a2, b2]), e.segPlain(small ? [a2, b2] : [a, b]), reason, e.namePlain([o]), midline ? tr(" — вдвое меньшие: это средняя линия") : '']));
+      const why = config.why ? this.whyWords(config.why, [a, b], [a2, b2]) : tr('доказано выше');
+      const noteWith = (reason: string): string =>
+        config.hourglass && congruent
+          ? tr(
+              '{{0}} ∥ {{1}}{{2}}, поэтому накрест лежащие углы при параллельных прямых равны; вертикальные углы равны, и {{3}} = {{4}}. Треугольники {{5}} и {{6}} равны по стороне и двум прилежащим углам, откуда {{7}} = {{8}}.',
+              [
+                e.segPlain([a, b]),
+                e.segPlain([a2, b2]),
+                reason,
+                e.segPlain([a, b]),
+                e.segPlain([a2, b2]),
+                tri1,
+                tri2,
+                e.segPlain(pairs[0][0]),
+                e.segPlain(pairs[0][1]),
+              ],
+            )
+          : config.hourglass
+            ? tr('{{0}} ∥ {{1}}{{2}}, поэтому треугольники {{3}} и {{4}} подобны по двум углам, и {{5}} : {{6}} = {{7}} : {{8}}.', [
+                e.segPlain([a, b]),
+                e.segPlain([a2, b2]),
+                reason,
+                tri1,
+                tri2,
+                e.segPlain(pairs[0][0]),
+                e.segPlain(pairs[0][1]),
+                e.segPlain([a, b]),
+                e.segPlain([a2, b2]),
+              ])
+            : tr('Прямая {{0}} параллельна стороне {{1}}{{2}}, поэтому отсекает от сторон угла {{3}} пропорциональные отрезки{{4}}.', [
+                e.segPlain(small ? [a, b] : [a2, b2]),
+                e.segPlain(small ? [a2, b2] : [a, b]),
+                reason,
+                e.namePlain([o]),
+                midline ? tr(' — вдвое меньшие: это средняя линия') : '',
+              ]);
       note = fitNote(noteWith(` (${why})`), noteWith(''));
     }
     const cues: Cue[] = [
-      ...sides(e, t1, 'a'), ...sides(e, t2, 'b'),
+      ...sides(e, t1, 'a'),
+      ...sides(e, t2, 'b'),
       { kind: 'point', at: e.pt(o).position, label: displayName(e.pt(o).name), color: 'result' },
     ];
     const view = carrierView(config.carrier);
-    const before: SolutionStep | undefined = arithmetic.length > 3 ? {
-      id: `planar-lengths-${config.id}`,
-      title: tr("Отрезки для подобия треугольников {{0}} и {{1}}", [tri1, tri2]),
-      lines: arithmetic,
-      note: tr("Выражаем длины нужных отрезков через уже известные равные отрезки и их части. На одной прямой складываем соседние отрезки или вычитаем часть из целого."),
-      cues: [{ kind: 'polygon', points: config.carrier.points.map((point) => point.position), color: 'aux' }, ...[use.premise!, ...(use.second ? [use.second] : [])].flatMap((path) => [path.from, path.to, ...path.hops.flatMap((hop) => [hop.edge.a, hop.edge.b])].map((seg) => segment(e, seg, 'a')))],
-      view,
-    } : undefined;
-    return { kind: 'lemma', before, step: { id: `planar-${config.id}`, title, lines: before ? lines : [...arithmetic, ...lines], note, cues, view, ...(before ? { dependsOn: [before.id] } : {}) } };
+    const before: SolutionStep | undefined =
+      arithmetic.length > 3
+        ? {
+            id: `planar-lengths-${config.id}`,
+            title: tr('Отрезки для подобия треугольников {{0}} и {{1}}', [tri1, tri2]),
+            lines: arithmetic,
+            note: tr(
+              'Выражаем длины нужных отрезков через уже известные равные отрезки и их части. На одной прямой складываем соседние отрезки или вычитаем часть из целого.',
+            ),
+            cues: [
+              { kind: 'polygon', points: config.carrier.points.map((point) => point.position), color: 'aux' },
+              ...[use.premise!, ...(use.second ? [use.second] : [])].flatMap((path) =>
+                [path.from, path.to, ...path.hops.flatMap((hop) => [hop.edge.a, hop.edge.b])].map((seg) => segment(e, seg, 'a')),
+              ),
+            ],
+            view,
+          }
+        : undefined;
+    return {
+      kind: 'lemma',
+      before,
+      step: {
+        id: `planar-${config.id}`,
+        title,
+        lines: before ? lines : [...arithmetic, ...lines],
+        note,
+        cues,
+        view,
+        ...(before ? { dependsOn: [before.id] } : {}),
+      },
+    };
   }
 
   private quadStep(use: Use, config: Quad): { step: SolutionStep; kind: StepKind } {
     const e = this.engine;
     const [c1, c2, c3, c4] = config.corners;
     const name = e.namePlain(config.corners);
-    const sides2: [Seg, Seg][] = [[[c1, c2], [c4, c3]], [[c2, c3], [c1, c4]]];
+    const sides2: [Seg, Seg][] = [
+      [
+        [c1, c2],
+        [c4, c3],
+      ],
+      [
+        [c2, c3],
+        [c1, c4],
+      ],
+    ];
     const parallelTex = ([p, q]: [Seg, Seg]): string => `${e.segTex(p)}\\parallel ${e.segTex(q)}`;
     const equal = (pairs: [Seg, Seg][]): { tex: string; plain: string } => {
       for (const [p, q] of pairs) this.ratio(p, q, RAD_ONE);
-      return { tex: pairs.map(([p, q]) => `${e.segTex(p)}=${e.segTex(q)}`).join(',\\ '), plain: pairs.map(([p, q]) => `${e.segPlain(p)} = ${e.segPlain(q)}`).join(', ') };
+      return {
+        tex: pairs.map(([p, q]) => `${e.segTex(p)}=${e.segTex(q)}`).join(',\\ '),
+        plain: pairs.map(([p, q]) => `${e.segPlain(p)} = ${e.segPlain(q)}`).join(', '),
+      };
     };
     for (const pair of sides2) this.parallel(pair[0], pair[1]);
     const reason = (index: number): string => {
@@ -1020,30 +1422,65 @@ class Writer {
     const id = `planar-${config.id}`;
     if (config.whys.includes(null)) {
       // The converse: one pair of sides equal and parallel.
-      const known = config.whys[0] ? 0 : 1, other = 1 - known;
-      const given = equal([sides2[known]]), found = equal(use.used.has(other) ? [sides2[other]] : []);
+      const known = config.whys[0] ? 0 : 1,
+        other = 1 - known;
+      const given = equal([sides2[known]]),
+        found = equal(use.used.has(other) ? [sides2[other]] : []);
       const premise = use.premise!;
-      const lines = [...(premise.hops.length === 1 && premise.hops[0].edge.source.kind !== 'sum' ? [] : this.pathLines(premise)),
-        `${parallelTex(sides2[known])},\\ ${given.tex}`, [parallelTex(sides2[other]), ...(found.tex ? [found.tex] : [])].join(',\\ ')];
+      const lines = [
+        ...(premise.hops.length === 1 && premise.hops[0].edge.source.kind !== 'sum' ? [] : this.pathLines(premise)),
+        `${parallelTex(sides2[known])},\\ ${given.tex}`,
+        [parallelTex(sides2[other]), ...(found.tex ? [found.tex] : [])].join(',\\ '),
+      ];
       const [p, q] = sides2[other];
-      const conclusion = `${e.segPlain(p)} ∥ ${e.segPlain(q)}${found.plain ? tr(" и {{0}}", [found.plain]) : ''}`;
-      const note = fitNote(tr("В четырёхугольнике {{0}} стороны {{1}} и параллельны ({{2}}) — это параллелограмм, поэтому {{3}}.", [name, given.plain, reason(known), conclusion]),
-        tr("В четырёхугольнике {{0}} две противоположные стороны равны и параллельны — это параллелограмм, поэтому {{1}}.", [name, conclusion]));
-      return { kind: 'lemma', step: { id, title: tr("Параллелограмм {{0}}", [name]), lines, note, cues, view } };
+      const conclusion = `${e.segPlain(p)} ∥ ${e.segPlain(q)}${found.plain ? tr(' и {{0}}', [found.plain]) : ''}`;
+      const note = fitNote(
+        tr('В четырёхугольнике {{0}} стороны {{1}} и параллельны ({{2}}) — это параллелограмм, поэтому {{3}}.', [
+          name,
+          given.plain,
+          reason(known),
+          conclusion,
+        ]),
+        tr('В четырёхугольнике {{0}} две противоположные стороны равны и параллельны — это параллелограмм, поэтому {{1}}.', [
+          name,
+          conclusion,
+        ]),
+      );
+      return { kind: 'lemma', step: { id, title: tr('Параллелограмм {{0}}', [name]), lines, note, cues, view } };
     }
     // A carrier that is a parallelogram by definition is the quadrilateral itself: its own reason, said once.
-    const own = config.whys.every((why) => why?.kind === 'carrier' && why.carrier.parallelogram && why.carrier.points.length === 4 && why.carrier.points.every((p) => config.corners.includes(p.id)));
+    const own = config.whys.every(
+      (why) =>
+        why?.kind === 'carrier' &&
+        why.carrier.parallelogram &&
+        why.carrier.points.length === 4 &&
+        why.carrier.points.every((p) => config.corners.includes(p.id)),
+    );
     const reasons = own ? (config.whys[0] as Extract<Why, { kind: 'carrier' }>).carrier.parallelogram! : `${reason(0)}; ${reason(1)}`;
     const sidesTex = `${parallelTex(sides2[0])},\\ ${parallelTex(sides2[1])}`;
     const shown = equal([...use.used].sort().map((index) => config.pairs[index]));
     if (config.kind === 'parallelogram') {
-      const note = fitNote(tr("Противоположные стороны {{0}} попарно параллельны ({{1}}) — это параллелограмм, и {{2}}.", [name, reasons, shown.plain]), tr("Противоположные стороны {{0}} попарно параллельны — это параллелограмм, и {{1}}.", [name, shown.plain]));
-      return { kind: 'lemma', step: { id, title: tr("Параллелограмм {{0}}", [name]), lines: [sidesTex, shown.tex], note, cues, view } };
+      const note = fitNote(
+        tr('Противоположные стороны {{0}} попарно параллельны ({{1}}) — это параллелограмм, и {{2}}.', [name, reasons, shown.plain]),
+        tr('Противоположные стороны {{0}} попарно параллельны — это параллелограмм, и {{1}}.', [name, shown.plain]),
+      );
+      return { kind: 'lemma', step: { id, title: tr('Параллелограмм {{0}}', [name]), lines: [sidesTex, shown.tex], note, cues, view } };
     }
     const o = config.o!;
-    cues.push(segment(e, [c1, c3], 'b'), segment(e, [c2, c4], 'b'), { kind: 'point', at: e.pt(o).position, label: displayName(e.pt(o).name), color: 'result' });
-    const note = fitNote(tr("{{0}} — параллелограмм ({{1}}), а диагонали параллелограмма точкой пересечения делятся пополам.", [name, reasons]), tr("{{0}} — параллелограмм, а диагонали параллелограмма точкой пересечения делятся пополам.", [name]));
-    return { kind: 'lemma', step: { id, title: tr("Диагонали параллелограмма {{0}}", [name]), lines: [sidesTex, shown.tex], note, cues, view } };
+    cues.push(segment(e, [c1, c3], 'b'), segment(e, [c2, c4], 'b'), {
+      kind: 'point',
+      at: e.pt(o).position,
+      label: displayName(e.pt(o).name),
+      color: 'result',
+    });
+    const note = fitNote(
+      tr('{{0}} — параллелограмм ({{1}}), а диагонали параллелограмма точкой пересечения делятся пополам.', [name, reasons]),
+      tr('{{0}} — параллелограмм, а диагонали параллелограмма точкой пересечения делятся пополам.', [name]),
+    );
+    return {
+      kind: 'lemma',
+      step: { id, title: tr('Диагонали параллелограмма {{0}}', [name]), lines: [sidesTex, shown.tex], note, cues, view },
+    };
   }
 }
 
@@ -1055,18 +1492,18 @@ function sides(e: Engine, corners: readonly string[], color: Cue['color']): Cue[
   return corners.map((id, i) => segment(e, [id, corners[(i + 1) % corners.length]], color));
 }
 
-/** The note, or its shorter form when the reasons would carry it past the reading bound. */
-function fitNote(full: string, short?: string): string {
-  if (full.length <= NOTE_BUDGET || !short) return full;
-  return short;
-}
-
 // ─────────────────────────────── running ───────────────────────────────
 
 function targetSegs(target: PlanarTarget): [Seg, Seg] {
   return target.kind === 'division'
-    ? [[target.from.id, target.point.id], [target.point.id, target.to.id]]
-    : [[target.first[0].id, target.first[1].id], [target.second[0].id, target.second[1].id]];
+    ? [
+        [target.from.id, target.point.id],
+        [target.point.id, target.to.id],
+      ]
+    : [
+        [target.first[0].id, target.first[1].id],
+        [target.second[0].id, target.second[1].id],
+      ];
 }
 
 function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): Run {
@@ -1087,7 +1524,12 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
   const also = input.also ? targetSegs(input.also) : null;
   if (input.also && also) {
     for (const id of [...also[0], ...also[1]]) if (!engine.pts.has(id)) throw new Defect(MISMATCH);
-    if (target.kind !== 'division' || input.also.point.id !== target.point.id || !engine.members(engine.lineOf(input.also.from.id, input.also.to.id)).includes(input.also.point.id)) throw new Defect(MISMATCH);
+    if (
+      target.kind !== 'division' ||
+      input.also.point.id !== target.point.id ||
+      !engine.members(engine.lineOf(input.also.from.id, input.also.to.id)).includes(input.also.point.id)
+    )
+      throw new Defect(MISMATCH);
   }
   engine.saturate();
   const path = engine.path(first, second);
@@ -1120,7 +1562,15 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
     }
     const onLine = auxPoints.filter((known) => known.how.kind === 'parallel');
     if (onLine.length > 0) {
-      steps.push(auxLineStep(engine, writer, input.carrier, onLine.map((known) => engine.pt(known.point.id)), onLine[0].how as ParallelHow));
+      steps.push(
+        auxLineStep(
+          engine,
+          writer,
+          input.carrier,
+          onLine.map((known) => engine.pt(known.point.id)),
+          onLine[0].how as ParallelHow,
+        ),
+      );
       shape.push('aux-line');
       for (const known of onLine) if (!insideCarrier(input.carrier, known.point.position)) shape.push('outside-point');
     }
@@ -1133,7 +1583,10 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
   }
   for (const id of writer.order) {
     const { step, kind, before } = writer.step(id);
-    if (before) { steps.push(before); shape.push('listing'); }
+    if (before) {
+      steps.push(before);
+      shape.push('listing');
+    }
     steps.push(step);
     shape.push(kind);
   }
@@ -1144,9 +1597,14 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
   };
   const closing = equation ? equationClosing(engine, writer, equation, path.coef) : closingOf(path, [first, second]);
   const derivation: PlanarDerivation = {
-    steps, value: path.coef, shape, closing, ...(equation ? { equation: true as const } : {}),
+    steps,
+    value: path.coef,
+    shape,
+    closing,
+    ...(equation ? { equation: true as const } : {}),
     ...(alsoPath && also ? { also: { value: alsoPath.coef, closing: closingOf(alsoPath, also) } } : {}),
-    claims: writer.claims, aux: auxPoints.map((known) => engine.pt(known.point.id)),
+    claims: writer.claims,
+    aux: auxPoints.map((known) => engine.pt(known.point.id)),
   };
   return { derivation, limited: engine.limited, missing, cutting, long: engine.long() };
 }
@@ -1157,11 +1615,15 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
  * units of the first segment.
  */
 interface EquationPlan {
-  first: Seg; second: Seg;
+  first: Seg;
+  second: Seg;
   /** The whole of the sum, on whose line `middle` cuts `second` and `other`. */
-  whole: Seg; other: Seg; middle: string;
+  whole: Seg;
+  other: Seg;
+  middle: string;
   /** `|whole| = a · |first|` and `|other| = b · |first|`. */
-  wholePath: Path; otherPath: Path;
+  wholePath: Path;
+  otherPath: Path;
 }
 
 function equationPlan(engine: Engine, path: Path, first: Seg, second: Seg, max: number): EquationPlan | null {
@@ -1171,8 +1633,10 @@ function equationPlan(engine: Engine, path: Path, first: Seg, second: Seg, max: 
   const source = edge.source;
   // `second` is a part of the sum and the reference its whole; a whole found as a sum of parts needs no equation.
   if (source.kind !== 'sum' || segKey(edge.a) !== segKey(second) || segKey(edge.b) !== segKey(source.whole)) return null;
-  const whole = source.whole, other = source.premise.from;
-  const wholePath = engine.path(whole, first), otherPath = engine.path(other, first);
+  const whole = source.whole,
+    other = source.premise.from;
+  const wholePath = engine.path(whole, first),
+    otherPath = engine.path(other, first);
   if (!wholePath || !otherPath || wholePath.lemmas.size > max || otherPath.lemmas.size > max) return null;
   return { first, second, whole, other, middle: source.middle, wholePath, otherPath };
 }
@@ -1183,28 +1647,39 @@ function equationPlan(engine: Engine, path: Path, first: Seg, second: Seg, max: 
  */
 function equationClosing(engine: Engine, writer: Writer, plan: EquationPlan, value: Rad): string[] {
   const { first, second, whole, other, middle } = plan;
-  const a = plan.wholePath.coef, b = plan.otherPath.coef;
+  const a = plan.wholePath.coef,
+    b = plan.otherPath.coef;
   const y = radSub(a, b);
   const ratio = radSign(y) > 0 ? coefOver(RAD_ONE, y) : null;
   if (!ratio || !radEq(ratio, value) || !engine.between(whole[0], middle, whole[1])) throw new Defect(MISMATCH);
   const lines = [...writer.pathLines(plan.wholePath), ...writer.pathLines(plan.otherPath)];
-  for (const [segment, coef] of [[whole, a], [other, b], [second, y]] as const) writer.ratio(segment, first, coef);
+  for (const [segment, coef] of [
+    [whole, a],
+    [other, b],
+    [second, y],
+  ] as const)
+    writer.ratio(segment, first, coef);
   writer.ratio(first, second, value);
   writer.claims.push({ kind: 'between', whole: engine.seg(whole), middle: engine.pt(middle) });
   const tex = (s: Seg): string => engine.segTex(s);
   const inX = (coef: Rad): string => (radEq(coef, RAD_ONE) ? 'x' : `${valueInContextTex(coef, 'factor')}x`);
   // The parts in the order the line runs, as the textbook adds them: «CR = CM + MR».
-  const parts: Seg[] = [[whole[0], middle], [middle, whole[1]]];
+  const parts: Seg[] = [
+    [whole[0], middle],
+    [middle, whole[1]],
+  ];
   const partX = (part: Seg): string => (segKey(part) === segKey(second) ? 'y' : inX(b));
-  return [...new Set([
-    ...lines,
-    `${tex(first)}=x,\\ ${tex(second)}=y`,
-    `${tex(whole)}=${inX(a)},\\ ${tex(other)}=${inX(b)}`,
-    `${tex(whole)}=${parts.map(tex).join('+')}`,
-    `${inX(a)}=${parts.map(partX).join('+')}`,
-    `y=${inX(y)}`,
-    `\\dfrac{${tex(first)}}{${tex(second)}}=${radToTex(value)}`,
-  ])];
+  return [
+    ...new Set([
+      ...lines,
+      `${tex(first)}=x,\\ ${tex(second)}=y`,
+      `${tex(whole)}=${inX(a)},\\ ${tex(other)}=${inX(b)}`,
+      `${tex(whole)}=${parts.map(tex).join('+')}`,
+      `${inX(a)}=${parts.map(partX).join('+')}`,
+      `y=${inX(y)}`,
+      `\\dfrac{${tex(first)}}{${tex(second)}}=${radToTex(value)}`,
+    ]),
+  ];
 }
 
 type ParallelHow = Extract<PointHow, { kind: 'parallel' }>;
@@ -1220,17 +1695,28 @@ function carrierCue(carrier: CarrierRef): Cue {
 }
 
 /** The step that extends a line of the carrier to another: the textbook's continuation. */
-function continuationStep(engine: Engine, carrier: CarrierRef, point: Pt, how: Extract<PointHow, { kind: 'join' }>, inside: boolean): SolutionStep {
-  const line: Seg = [how.through[0].id, how.through[1].id], on: Seg = [how.on[0].id, how.on[1].id];
+function continuationStep(
+  engine: Engine,
+  carrier: CarrierRef,
+  point: Pt,
+  how: Extract<PointHow, { kind: 'join' }>,
+  inside: boolean,
+): SolutionStep {
+  const line: Seg = [how.through[0].id, how.through[1].id],
+    on: Seg = [how.on[0].id, how.on[1].id];
   const name = displayName(point.name);
-  const nearest = [how.through[0], how.through[1]].reduce((best, candidate) => (radSign(radSub(vLenSq(vSub(candidate.position, point.position)), vLenSq(vSub(best.position, point.position)))) < 0 ? candidate : best));
+  const nearest = [how.through[0], how.through[1]].reduce((best, candidate) =>
+    radSign(radSub(vLenSq(vSub(candidate.position, point.position)), vLenSq(vSub(best.position, point.position)))) < 0 ? candidate : best,
+  );
   return {
     id: `planar-continuation-${line.join('-')}-${on.join('-')}`,
-    title: inside ? tr("Точка {{0}} на прямой {{1}}", [name, engine.segPlain(on)]) : tr("Точка {{0}} на продолжении {{1}}", [name, engine.segPlain(line)]),
+    title: inside
+      ? tr('Точка {{0}} на прямой {{1}}', [name, engine.segPlain(on)])
+      : tr('Точка {{0}} на продолжении {{1}}', [name, engine.segPlain(line)]),
     lines: [`${texPoint(point)}=${engine.segTex(line)}\\cap ${engine.segTex(on)}`],
     note: inside
-      ? tr("Прямая {{0}} пересекает прямую {{1}} в точке {{2}}.", [engine.segPlain(line), engine.segPlain(on), name])
-      : tr("Продолжим прямую {{0}} до пересечения с прямой {{1}} в точке {{2}}.", [engine.segPlain(line), engine.segPlain(on), name]),
+      ? tr('Прямая {{0}} пересекает прямую {{1}} в точке {{2}}.', [engine.segPlain(line), engine.segPlain(on), name])
+      : tr('Продолжим прямую {{0}} до пересечения с прямой {{1}} в точке {{2}}.', [engine.segPlain(line), engine.segPlain(on), name]),
     cues: [
       carrierCue(carrier),
       { kind: 'segment', from: nearest.position, to: point.position, color: 'result', dashed: true },
@@ -1243,20 +1729,35 @@ function continuationStep(engine: Engine, carrier: CarrierRef, point: Pt, how: E
 
 /** The step that draws the auxiliary line of L6 and marks where the argument cuts it. */
 function auxLineStep(engine: Engine, writer: Writer, carrier: CarrierRef, points: Pt[], how: ParallelHow): SolutionStep {
-  const through = how.through.id, along: Seg = [how.along[0].id, how.along[1].id];
+  const through = how.through.id,
+    along: Seg = [how.along[0].id, how.along[1].id];
   const q: Seg = [through, points[0].id];
   writer.parallel(q, along);
   const cuts = points.map((point) => {
     const on = (engine.how(point.id) as ParallelHow).on;
     return { point, on: [on[0].id, on[1].id] as Seg };
   });
-  const qPlain = engine.segPlain(q), alongPlain = engine.segPlain(along);
-  const cutsPlain = cuts.map(({ point, on }) => tr("с прямой {{0}} — в точке {{1}}", [engine.segPlain(on), displayName(point.name)])).join(', ');
+  const qPlain = engine.segPlain(q),
+    alongPlain = engine.segPlain(along);
+  const cutsPlain = cuts
+    .map(({ point, on }) => tr('с прямой {{0}} — в точке {{1}}', [engine.segPlain(on), displayName(point.name)]))
+    .join(', ');
   return {
     id: `planar-aux-${through}-${along.join('-')}`,
-    title: tr("Вспомогательная прямая {{0}} ∥ {{1}}", [qPlain, alongPlain]),
-    lines: [[`${engine.segTex(q)}\\parallel ${engine.segTex(along)}`, ...cuts.map(({ point, on }) => `${texPoint(point)}\\in ${engine.segTex(on)}`)].join(',\\ ')],
-    note: fitNote(tr("Через {{0}} проводим прямую, параллельную {{1}}: она пересекается {{2}}. Параллельные прямые дают пары подобных треугольников.", [displayName(how.through.name), alongPlain, cutsPlain])),
+    title: tr('Вспомогательная прямая {{0}} ∥ {{1}}', [qPlain, alongPlain]),
+    lines: [
+      [
+        `${engine.segTex(q)}\\parallel ${engine.segTex(along)}`,
+        ...cuts.map(({ point, on }) => `${texPoint(point)}\\in ${engine.segTex(on)}`),
+      ].join(',\\ '),
+    ],
+    note: fitNote(
+      tr('Через {{0}} проводим прямую, параллельную {{1}}: она пересекается {{2}}. Параллельные прямые дают пары подобных треугольников.', [
+        displayName(how.through.name),
+        alongPlain,
+        cutsPlain,
+      ]),
+    ),
     cues: [
       carrierCue(carrier),
       ...points.map((point): Cue => ({ kind: 'segment', from: how.through.position, to: point.position, color: 'result', dashed: true })),
@@ -1270,11 +1771,17 @@ function auxLineStep(engine: Engine, writer: Writer, carrier: CarrierRef, points
 
 /** What the argument lacks, said as a fact the class would need. */
 function missingFact(engine: Engine, first: Seg, second: Seg): string {
-  const wanted = (pair: [Seg, Seg]) => (segKey(pair[0]) === segKey(first) && segKey(pair[1]) === segKey(second)) || (segKey(pair[0]) === segKey(second) && segKey(pair[1]) === segKey(first));
+  const wanted = (pair: [Seg, Seg]) =>
+    (segKey(pair[0]) === segKey(first) && segKey(pair[1]) === segKey(second)) ||
+    (segKey(pair[0]) === segKey(second) && segKey(pair[1]) === segKey(first));
   const config = engine.similarConfigs().find((candidate) => candidate.pairs.some(wanted));
-  if (!config) return tr("нет пары параллельных прямых, которая дала бы подобные треугольники со сторонами {{0}} и {{1}}", [engine.segPlain(first), engine.segPlain(second)]);
+  if (!config)
+    return tr('нет пары параллельных прямых, которая дала бы подобные треугольники со сторонами {{0}} и {{1}}', [
+      engine.segPlain(first),
+      engine.segPlain(second),
+    ]);
   const other = config.pairs.find((pair) => !wanted(pair))!;
-  return tr("неизвестно отношение {{0}} : {{1}}", [engine.segPlain(other[0]), engine.segPlain(other[1])]);
+  return tr('неизвестно отношение {{0}} : {{1}}', [engine.segPlain(other[0]), engine.segPlain(other[1])]);
 }
 
 /**
@@ -1297,7 +1804,10 @@ function auxLines(input: PlanarRatioInput, base: Run): KnownPoint[][] {
   const lines = base.long.filter((members) => members.every(inPlane));
   const directions: Seg[] = [
     ...lines.map((members): Seg => [members[0], members[1]]),
-    ...base.cutting.flatMap((t): Seg[] => [[target.from.id, t], [target.to.id, t]]),
+    ...base.cutting.flatMap((t): Seg[] => [
+      [target.from.id, t],
+      [target.to.id, t],
+    ]),
   ];
   const candidates: KnownPoint[][] = [];
   for (const pivot of [target.to.id, target.from.id, ...base.cutting]) {
@@ -1313,14 +1823,31 @@ function auxLines(input: PlanarRatioInput, base: Run): KnownPoint[][] {
         if (members.includes(pivot)) continue;
         const [m0, m1] = members.map((id) => byId.get(id)!);
         const meet = crossLines(through.position, d, m0.position, vSub(m1.position, m0.position));
-        if (!meet.ok || input.points.some((known) => vEq(known.point.position, meet.at)) || points.some((known) => vEq(known.point.position, meet.at))) continue;
+        if (
+          !meet.ok ||
+          input.points.some((known) => vEq(known.point.position, meet.at)) ||
+          points.some((known) => vEq(known.point.position, meet.at))
+        )
+          continue;
         const id = `planar-aux-${candidates.length}-${points.length}`;
-        points.push({ point: { id, name: id, position: meet.at }, how: { kind: 'parallel', through, along: [d0, d1], on: [m0, m1], carrier: input.carrier } });
+        points.push({
+          point: { id, name: id, position: meet.at },
+          how: { kind: 'parallel', through, along: [d0, d1], on: [m0, m1], carrier: input.carrier },
+        });
       }
       if (points.length > 0) candidates.push(points);
     }
   }
   return candidates;
+}
+
+/**
+ * The cutting line, named by two points the argument has already defined. The target point is
+ * on it too, but it is found only by the answer step, so the line is not written through it
+ * while another known point of the line is at hand.
+ */
+function cuttingLine(byId: ReadonlyMap<string, Pt>, cutting: readonly string[], target: Pt): [Pt, Pt] {
+  return [byId.get(cutting[0])!, cutting.length > 1 ? byId.get(cutting[1])! : target];
 }
 
 /**
@@ -1331,9 +1858,12 @@ function continuations(input: PlanarRatioInput, base: Run): KnownPoint[] {
   const target = input.target;
   const byId = new Map(input.points.map((known) => [known.point.id, known.point]));
   // A division extends its cutting line and the segment; two parallel segments extend their own lines (§8 пр. 5: CM to AK′).
-  const extended: [Pt, Pt][] = target.kind === 'parallel-segments'
-    ? [target.first, target.second]
-    : base.cutting.length > 0 ? [[byId.get(base.cutting[0])!, target.point], [target.from, target.to]] : [];
+  const extended: [Pt, Pt][] =
+    target.kind === 'parallel-segments'
+      ? [target.first, target.second]
+      : base.cutting.length > 0
+        ? [cuttingLine(byId, base.cutting, target.point), [target.from, target.to]]
+        : [];
   if (extended.length === 0) return [];
   const normal = carrierNormal(input.carrier)!;
   const corner = input.carrier.points[0].position;
@@ -1344,12 +1874,51 @@ function continuations(input: PlanarRatioInput, base: Run): KnownPoint[] {
       if (members.includes(p.id) && members.includes(r.id)) continue;
       const [m0, m1] = members.map((id) => byId.get(id)!);
       const meet = crossLines(p.position, vSub(r.position, p.position), m0.position, vSub(m1.position, m0.position));
-      if (!meet.ok || input.points.some((known) => vEq(known.point.position, meet.at)) || points.some((known) => vEq(known.point.position, meet.at))) continue;
+      if (
+        !meet.ok ||
+        input.points.some((known) => vEq(known.point.position, meet.at)) ||
+        points.some((known) => vEq(known.point.position, meet.at))
+      )
+        continue;
       const id = `planar-continuation-${points.length}`;
-      points.push({ point: { id, name: id, position: meet.at }, how: { kind: 'join', through: [p, r], on: [m0, m1], carrier: input.carrier } });
+      points.push({
+        point: { id, name: id, position: meet.at },
+        how: { kind: 'join', through: [p, r], on: [m0, m1], carrier: input.carrier },
+      });
     }
   }
   return points;
+}
+
+/** Whether the point lies in the plane of the carrier. */
+export const inPlaneOf = (carrier: CarrierRef, at: V3): boolean => {
+  const [a, b, c] = carrier.points.map((p) => p.position);
+  return radIsZero(vDot(vSub(at, a), vCross(vSub(b, a), vSub(c, a))));
+};
+
+/**
+ * The known points a lemma can use: those in the carrier or in a carrier of some point's
+ * provenance, and every point a kept provenance names. A lemma is drawn in one of those planes, so
+ * the others only cost the engine its search time.
+ */
+export function relevantKnown(points: readonly KnownPoint[], carrier: CarrierRef): KnownPoint[] {
+  const carriers = [carrier, ...points.flatMap(({ how }) => (how.kind === 'join' || how.kind === 'parallel' ? [how.carrier] : []))];
+  const kept = new Set(points.filter(({ point }) => carriers.some((c) => inPlaneOf(c, point.position))).map(({ point }) => point.id));
+  const byId = new Map(points.map((entry) => [entry.point.id, entry]));
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const id of [...kept]) {
+      const how = byId.get(id)?.how;
+      if (!how || how.kind === 'vertex') continue;
+      const named = [...how.on, ...(how.kind === 'join' ? how.through : how.kind === 'parallel' ? [how.through, ...how.along] : [])];
+      for (const point of named)
+        if (byId.has(point.id) && !kept.has(point.id)) {
+          kept.add(point.id);
+          grown = true;
+        }
+    }
+  }
+  return points.filter(({ point }) => kept.has(point.id));
 }
 
 /** The §4.2 cost of a shape, for ordering the derivations this engine returns. */
@@ -1365,6 +1934,39 @@ function shapeCost(shape: readonly StepKind[]): number {
  * auxiliary line of L6 (`auxLines`) is tried, one at a time.
  */
 export function planarRatio(input: PlanarRatioInput): PlanarRatioResult {
+  const key = memoKey(input);
+  if (key === null) return derive(input);
+  const known = memo.get(key);
+  if (known) return structuredClone(known);
+  const result = derive(input);
+  // First in, first out: a sweep over many figures must not keep every derivation alive.
+  if (memo.size >= MEMO_LIMIT) memo.delete(memo.keys().next().value!);
+  memo.set(key, structuredClone(result));
+  return result;
+}
+
+/**
+ * The same derivation is asked for many times: the method list, the chosen method and every
+ * route that shares a plane pose the same question over the same points. The answer is a pure
+ * function of the input and the interface language (which words the steps are written in), so
+ * it is kept under that key. A hit hands out a copy, because callers add to the steps they get,
+ * and the copy is equal to a fresh derivation, which is why the memo changes no output.
+ */
+const memo = new Map<string, PlanarRatioResult>();
+const MEMO_LIMIT = 400;
+
+/** The key of an input, or null when it holds something that cannot be compared by value. */
+function memoKey(input: PlanarRatioInput): string | null {
+  let comparable = true;
+  const key = JSON.stringify([appLocale(), input], (_name, value: unknown) => {
+    if (typeof value === 'bigint') return `${value}n`;
+    if (typeof value === 'function') comparable = false;
+    return value;
+  });
+  return comparable ? key : null;
+}
+
+function derive(input: PlanarRatioInput): PlanarRatioResult {
   const max = input.maxLemmas ?? MAX_LEMMAS;
   const target = input.target;
   const [first, second] = targetSegs(target);
@@ -1382,7 +1984,10 @@ export function planarRatio(input: PlanarRatioInput): PlanarRatioResult {
   const extended = continuations(input, base);
   const attempts = [
     ...(extended.length > 0 ? [extended] : []),
-    ...(input.auxiliaryLine === false ? [] : auxLines(input, base)).map((line) => [...line, ...extended.filter((point) => !line.some((other) => vEq(other.point.position, point.point.position)))]),
+    ...(input.auxiliaryLine === false ? [] : auxLines(input, base)).map((line) => [
+      ...line,
+      ...extended.filter((point) => !line.some((other) => vEq(other.point.position, point.point.position))),
+    ]),
   ];
   for (const aux of attempts) {
     try {
@@ -1402,9 +2007,12 @@ export function planarRatio(input: PlanarRatioInput): PlanarRatioResult {
     return {
       ok: false,
       limited,
-      error: limited
-        ? tr("Отношение {{0}} не выводится подобием за {{1}} шага в плоскости {{2}}: {{3}}.", [names, max, carrierName(input.carrier), base.missing])
-        : tr("Отношение {{0}} не выводится подобием в плоскости {{1}}: {{2}}.", [names, carrierName(input.carrier), base.missing]),
+      // The step limit is a detail of the search, not of the mathematics: the reason names what the class would need.
+      error: tr('Отношение {{0}} геометрическое решение площадки пока не выводит подобием в плоскости {{1}}: {{2}}.', [
+        names,
+        carrierName(input.carrier),
+        base.missing,
+      ]),
     };
   }
   derivations.sort((a, b) => shapeCost(a.shape) - shapeCost(b.shape) || a.steps.length - b.steps.length);

@@ -2,7 +2,8 @@
 import { vApprox, vEq, type V3 } from '../math/vec3';
 import { circleClickToPointDef, circlePointFrame, pointOnCircle } from '../model/onCircle';
 import type { FaceSpot, Vec } from '../model/onFace';
-import { definitionCircleId, resolveScene } from '../model/scene';
+import { definitionCircleId } from '../model/definitions';
+import { resolveScene } from '../model/resolveScene';
 import type { Scene } from '../model/types';
 
 export function circlePlacement(

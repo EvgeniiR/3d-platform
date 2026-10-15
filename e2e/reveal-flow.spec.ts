@@ -1,6 +1,19 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { closeDisplayMenu, displaySwitch, dragScene, exitWalkthrough, findPointSpot, nextFrames, openObjectCatalog, openWalkthrough, waitForScene, waitForStoredWork, expectOpenedTask, walkthroughCard } from './helpers';
+import {
+  closeDisplayMenu,
+  displaySwitch,
+  dragScene,
+  exitWalkthrough,
+  expectOpenedTask,
+  findPointSpot,
+  openObjectCatalog,
+  openTaskbookTask,
+  openWalkthrough,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughCard,
+} from './helpers';
 
 /**
  * Two changes to the way a solution is revealed, each reached as a teacher reaches it.
@@ -14,19 +27,6 @@ import { closeDisplayMenu, displaySwitch, dragScene, exitWalkthrough, findPointS
 
 /** “Triangular prism: point one quarter of the way along a lateral edge”: M divides CC₁ as 1 : 3. */
 const PRISM = 'Треугольная призма: точка на четверти бокового ребра';
-
-async function openTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  await library.locator('.library-item').filter({ hasText: title }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expectOpenedTask(page, title);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
-}
 
 const taskColumn = walkthroughCard;
 const answerValue = (page: Page): Locator => taskColumn(page).locator('.answer__value');
@@ -49,7 +49,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('the answer follows a typed ratio, and a change of structure hides it as before', async ({ page }) => {
-  await openTask(page, PRISM);
+  await openTaskbookTask(page, PRISM);
   await showAnswer(page);
   const before = await answerValue(page).textContent();
 
@@ -96,7 +96,7 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
 });
 
 test('a changed library ratio updates the premise through undo and reload', async ({ page }) => {
-  await openTask(page, PRISM);
+  await openTaskbookTask(page, PRISM);
   const statement = page.getByRole('textbox', { name: 'Условие, связанное с фигурой', exact: true });
   await expect(statement).toContainText('1 : 3');
   await openObjectCatalog(page);
@@ -118,7 +118,7 @@ test('a changed library ratio updates the premise through undo and reload', asyn
 });
 
 test('in the walkthrough the followed answer follows a drag of “Move point”, and without following the drag hides it', async ({ page }) => {
-  await openTask(page, PRISM);
+  await openTaskbookTask(page, PRISM);
   await showAnswer(page);
   await followSwitch(page).click();
   const before = await answerValue(page).textContent();
@@ -146,7 +146,7 @@ test('in the walkthrough the followed answer follows a drag of “Move point”,
 });
 
 test('“Reveal steps in two taps” opens the question, then the computation, and is kept with the lesson', async ({ page }) => {
-  await openTask(page, PRISM);
+  await openTaskbookTask(page, PRISM);
   const option = await displaySwitch(page, 'Шаг в два касания');
   await option.click();
   await expect(option.locator('input')).toBeChecked();

@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { waitForScene, expectMethod, openWalkthrough, stepRows, stepsText } from './helpers';
+import { expectMethod, libraryButton, libraryDialog, openWalkthrough, stepRows, stepsText, waitForScene } from './helpers';
 
 async function openSchoolBook(page: Page) {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
   await dialog.getByRole('button', { name: 'Все задачи' }).click();
   return dialog;
@@ -68,10 +68,14 @@ test('the ready-made list keeps growing as the teacher scrolls to its end', asyn
   // Four screens of exercises are legible at once, not one and a half.
   const list = dialog.locator('.tasks-browser__list');
   const box = await list.boundingBox();
-  const visible = await cards.evaluateAll((elements, bounds) => elements.filter((element) => {
-    const rect = element.getBoundingClientRect();
-    return rect.top >= bounds.y - 1 && rect.bottom <= bounds.y + bounds.height + 1;
-  }).length, box!);
+  const visible = await cards.evaluateAll(
+    (elements, bounds) =>
+      elements.filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.top >= bounds.y - 1 && rect.bottom <= bounds.y + bounds.height + 1;
+      }).length,
+    box!,
+  );
   expect(visible, 'ready-made tasks legible without scrolling').toBeGreaterThanOrEqual(4);
   await expect(dialog.getByRole('button', { name: /Показать ещё/ })).toHaveCount(0);
 
@@ -83,14 +87,21 @@ test('the ready-made list keeps growing as the teacher scrolls to its end', asyn
   for (let reach = 0; reach < 12; reach += 1) {
     const before = await cards.count();
     if (before >= total) break;
-    await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
     await expect.poll(() => cards.count(), { message: `scrolling past ${before} exercises reveals more` }).toBeGreaterThan(before);
   }
   await expect(cards).toHaveCount(total);
   await expect(dialog.locator('.tasks-more')).toHaveCount(0);
 });
 
-for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 }, { width: 900, height: 700 }, { width: 390, height: 844 }]) {
+for (const size of [
+  { width: 1920, height: 1080 },
+  { width: 1280, height: 800 },
+  { width: 900, height: 700 },
+  { width: 390, height: 844 },
+]) {
   test(`school filters stay readable and operable at ${size.width} by ${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     const dialog = await openSchoolBook(page);
@@ -113,7 +124,9 @@ for (const size of [{ width: 1920, height: 1080 }, { width: 1280, height: 800 },
     expect(before?.height).toBeGreaterThanOrEqual(40);
     const content = preview.locator('.school-task-preview');
     expect((await content.boundingBox())?.height).toBeGreaterThan(40);
-    await content.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await content.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
     await expect(open).toBeInViewport({ ratio: 1 });
     expect((await open.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 1);
   });
@@ -128,10 +141,14 @@ test('the “Supplement 1” collection lists its tasks and opens one on the boa
   const cards = dialog.locator('.library-item');
   // The list grows as it is scrolled to its end; reaching the end brings the whole collection.
   const list = dialog.locator('.tasks-browser__list');
-  await expect.poll(async () => {
-    await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
-    return cards.count();
-  }).toBe(107);
+  await expect
+    .poll(async () => {
+      await list.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      return cards.count();
+    })
+    .toBe(107);
   for (let index = 0; index < 107; index += 1) {
     await expect(cards.nth(index).locator('.tasks-collection-chip')).toHaveText('Дополнение 1');
   }
@@ -172,7 +189,10 @@ for (const exercise of [
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
       await expect(page.locator('.step__title')).toHaveText([
-        'Одинаковая высота над основанием', 'Плоскость, параллельная основаниям', 'Сечение — круг', 'Площадь сечения',
+        'Одинаковая высота над основанием',
+        'Плоскость, параллельная основаниям',
+        'Сечение — круг',
+        'Площадь сечения',
       ]);
       const written = await stepsText(page);
       expect(written).not.toContain('Координаты точек');

@@ -1,14 +1,10 @@
 /** Visibility-aware placement of a point on a round solid. */
 
 import { vApprox, vEq, type V3 } from '../math/vec3';
-import {
-  bodyDefSurface,
-  isBodySurfaceDef,
-  type BodySurface,
-  type BodySurfaceDef,
-} from '../model/bodySurface';
+import { bodyDefSurface, isBodySurfaceDef, type BodySurface, type BodySurfaceDef } from '../model/bodySurface';
 import type { FaceSpot, Vec } from '../model/onFace';
-import { definitionBodyId, resolveScene } from '../model/scene';
+import { definitionBodyId } from '../model/definitions';
+import { resolveScene } from '../model/resolveScene';
 import type { Scene } from '../model/types';
 
 export interface BodySurfacePlacement {
@@ -51,9 +47,7 @@ export function bodySurfacePlacement(
     if (hiddenPointIds.has(point.id)) continue;
     const position = resolved.byId.get(point.id)?.position;
     if (!position) continue;
-    const surface = isBodySurfaceDef(point.def) && point.def.bodyId === def.bodyId
-      ? bodyDefSurface(point.def)
-      : proposedSurface;
+    const surface = isBodySurfaceDef(point.def) && point.def.bodyId === def.bodyId ? bodyDefSurface(point.def) : proposedSurface;
     if (vEq(position, proposed)) {
       return { spot: { kind: 'existing', id: point.id }, position, surface };
     }

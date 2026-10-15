@@ -31,10 +31,10 @@ import type { Precondition } from './preconditions';
 import { QUOTA_BYTES, QUOTA_SCENES, quotaBytesMessage, quotaScenesMessage } from './quota';
 import type { DocumentRecord } from './record';
 
-export type DocumentKind = 'scene' | 'draft';
+type DocumentKind = 'scene' | 'draft';
 
 /** A `documents` row as the server reads it. */
-export interface StoredDocument {
+interface StoredDocument {
   readonly documentId: string;
   readonly seq: number;
   readonly deleted: boolean;
@@ -58,7 +58,7 @@ export interface DocumentBody {
   readonly payload: unknown;
 }
 
-export interface ConflictCurrent {
+interface ConflictCurrent {
   readonly seq: number;
   readonly deleted: boolean;
   readonly document: DocumentBody | null;
@@ -76,8 +76,7 @@ export interface SceneChanges {
   readonly deleted: readonly { seq: number; documentId: string }[];
 }
 
-const ROW_COLUMNS =
-  'document_id, seq, (deleted_at is not null) as deleted, revision, created_at, updated_at, source, title, payload';
+const ROW_COLUMNS = 'document_id, seq, (deleted_at is not null) as deleted, revision, created_at, updated_at, source, title, payload';
 
 interface RawRow {
   document_id: string;
@@ -105,7 +104,7 @@ function toStored(row: RawRow): StoredDocument {
   };
 }
 
-export function documentBody(row: StoredDocument): DocumentBody | null {
+function documentBody(row: StoredDocument): DocumentBody | null {
   if (row.payload === null) return null;
   return {
     documentId: row.documentId,
@@ -133,10 +132,12 @@ export function documentBody(row: StoredDocument): DocumentBody | null {
  * comparison of two canonical records that goes to the end only when they really match.
  */
 function isSameWrite(current: StoredDocument, record: DocumentRecord): boolean {
-  return current.documentId === record.documentId
-    && current.revision === record.revision
-    && current.updatedAt === record.updatedAt
-    && current.payload === record.payload;
+  return (
+    current.documentId === record.documentId &&
+    current.revision === record.revision &&
+    current.updatedAt === record.updatedAt &&
+    current.payload === record.payload
+  );
 }
 
 function conflict(message: string, current: ConflictCurrent | null): ApiError {
@@ -173,10 +174,7 @@ async function lockUser(tx: Queryable, userId: string): Promise<number> {
 
 /** The counter increment — in the same transaction as the row write. */
 async function nextSeq(tx: Queryable, userId: string): Promise<number> {
-  const updated = await tx.query<{ doc_seq: number }>(
-    'update users set doc_seq = doc_seq + 1 where id = $1 returning doc_seq',
-    [userId],
-  );
+  const updated = await tx.query<{ doc_seq: number }>('update users set doc_seq = doc_seq + 1 where id = $1 returning doc_seq', [userId]);
   const row = updated.rows[0];
   if (!row) throw new Error(`could not advance the user's change counter ${userId}`);
   return row.doc_seq;
@@ -186,37 +184,38 @@ async function nextSeq(tx: Queryable, userId: string): Promise<number> {
  * The current row. A scene is addressed by its identifier, the draft by the very fact of
  * `kind = 'draft'`: there is exactly one draft per user, and its `documentId` changes.
  */
-async function readRow(
-  tx: Queryable,
-  userId: string,
-  kind: DocumentKind,
-  documentId?: string,
-): Promise<StoredDocument | null> {
-  const found = documentId === undefined
-    ? await tx.query<RawRow>(
-      `select ${ROW_COLUMNS} from documents where user_id = $1 and kind = $2 and deleted_at is null limit 1`,
-      [userId, kind],
-    )
-    : await tx.query<RawRow>(
-      `select ${ROW_COLUMNS} from documents where user_id = $1 and kind = $2 and document_id = $3`,
-      [userId, kind, documentId],
-    );
+async function readRow(tx: Queryable, userId: string, kind: DocumentKind, documentId?: string): Promise<StoredDocument | null> {
+  const found =
+    documentId === undefined
+      ? await tx.query<RawRow>(`select ${ROW_COLUMNS} from documents where user_id = $1 and kind = $2 and deleted_at is null limit 1`, [
+          userId,
+          kind,
+        ])
+      : await tx.query<RawRow>(`select ${ROW_COLUMNS} from documents where user_id = $1 and kind = $2 and document_id = $3`, [
+          userId,
+          kind,
+          documentId,
+        ]);
   const row = found.rows[0];
   return row ? toStored(row) : null;
 }
 
-async function insertRow(
-  tx: Queryable,
-  userId: string,
-  kind: DocumentKind,
-  seq: number,
-  record: DocumentRecord,
-): Promise<void> {
+async function insertRow(tx: Queryable, userId: string, kind: DocumentKind, seq: number, record: DocumentRecord): Promise<void> {
   await tx.query(
     `insert into documents (user_id, kind, document_id, seq, title, revision, created_at, updated_at, source, payload)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [userId, kind, record.documentId, seq, record.title, record.revision,
-      record.createdAt, record.updatedAt, record.source, record.payload],
+    [
+      userId,
+      kind,
+      record.documentId,
+      seq,
+      record.title,
+      record.revision,
+      record.createdAt,
+      record.updatedAt,
+      record.source,
+      record.payload,
+    ],
   );
 }
 
@@ -234,8 +233,19 @@ async function updateRow(
         set seq = $4, title = $5, revision = $6, created_at = $7, updated_at = $8, source = $9,
             payload = $10, synced_at = now()
       where user_id = $1 and kind = $2 and document_id = $3 and seq = $11 and deleted_at is null`,
-    [userId, kind, record.documentId, seq, record.title, record.revision,
-      record.createdAt, record.updatedAt, record.source, record.payload, expectedSeq],
+    [
+      userId,
+      kind,
+      record.documentId,
+      seq,
+      record.title,
+      record.revision,
+      record.createdAt,
+      record.updatedAt,
+      record.source,
+      record.payload,
+      expectedSeq,
+    ],
   );
   return updated.rowCount;
 }
@@ -311,11 +321,9 @@ export function writeDocument(db: Database, options: WriteOptions): Promise<Writ
       // increment. An intermediate state in which there is no live draft or there are two does
       // not exist; uniqueness is held by the partial index `documents_one_draft`. No tombstone
       // is created here: the draft does not take part in the incremental list.
-      await tx.query('delete from documents where user_id = $1 and kind = $2 and document_id = $3', [
-        userId, kind, current.documentId,
-      ]);
+      await tx.query('delete from documents where user_id = $1 and kind = $2 and document_id = $3', [userId, kind, current.documentId]);
       await insertRow(tx, userId, kind, seq, record);
-    } else if (await updateRow(tx, userId, kind, seq, record, current.seq) === 0) {
+    } else if ((await updateRow(tx, userId, kind, seq, record, current.seq)) === 0) {
       // Unreachable under the user lock: the row was just read in this same transaction. The
       // branch is kept because the arbiter of the precondition is the `where` condition.
       throw conflictWith(current, kind);
@@ -395,10 +403,9 @@ export async function listScenes(db: Database, userId: string, since: number): P
     // repeated read catches this — the collector deletes rows and advances the mark in one
     // transaction, so a vanished row guarantees an already visible mark. The price is one
     // primary-key query.
-    const after = await db.query<{ tombstones_collected_seq: number }>(
-      'select tombstones_collected_seq from users where id = $1',
-      [userId],
-    );
+    const after = await db.query<{ tombstones_collected_seq: number }>('select tombstones_collected_seq from users where id = $1', [
+      userId,
+    ]);
     if (since < (after.rows[0]?.tombstones_collected_seq ?? 0)) {
       full = true;
       rows = await readChanges(db, userId, since, true);
@@ -418,30 +425,22 @@ export async function listScenes(db: Database, userId: string, since: number): P
 }
 
 /** The response selection: the full list of live scenes or everything that changed after the cursor. */
-function readChanges(
-  db: Database,
-  userId: string,
-  since: number,
-  full: boolean,
-): Promise<QueryResult<RawRow>> {
+function readChanges(db: Database, userId: string, since: number, full: boolean): Promise<QueryResult<RawRow>> {
   return full
     ? db.query<RawRow>(
-      `select ${ROW_COLUMNS} from documents
+        `select ${ROW_COLUMNS} from documents
         where user_id = $1 and kind = 'scene' and deleted_at is null order by seq`,
-      [userId],
-    )
+        [userId],
+      )
     : db.query<RawRow>(
-      `select ${ROW_COLUMNS} from documents
+        `select ${ROW_COLUMNS} from documents
         where user_id = $1 and kind = 'scene' and seq > $2 order by seq`,
-      [userId, since],
-    );
+        [userId, since],
+      );
 }
 
 /** The account draft — one document per user; `seq` here belongs to the row. */
-export async function readDraft(
-  db: Database,
-  userId: string,
-): Promise<{ seq: number | null; document: DocumentBody | null }> {
+export async function readDraft(db: Database, userId: string): Promise<{ seq: number | null; document: DocumentBody | null }> {
   const current = await readRow(db, userId, 'draft');
   if (!current) return { seq: null, document: null };
   return { seq: current.seq, document: documentBody(current) };

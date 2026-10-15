@@ -1,4 +1,4 @@
-import { inspectorAction } from './helpers';
+import { inspectorAction, libraryButton, libraryDialog } from './helpers';
 import { expect, test } from './fixtures';
 import { canvas, clickScene, findPointSpot, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
@@ -183,14 +183,17 @@ test('a pair refuses in words when the point lies on the line itself', async ({ 
     const vertices = page.locator('[data-catalog-group="vertices"]');
     const toggle = vertices.locator('.catalog-group__toggle');
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-    await vertices.locator('.object-row').filter({ hasText: /^A(?!₁)/ }).first().click();
+    await vertices
+      .locator('.object-row')
+      .filter({ hasText: /^A(?!₁)/ })
+      .first()
+      .click();
   });
 
   // The refusal is spoken the moment the last object is named, and it stays beside that
   // very button — both objects are deliberately left chosen (D-069).
   await expect(page.locator('.toast')).toContainText('лежит на этой прямой');
-  const build = page.locator('.column--left .several-inspector .object-action-entry')
-    .filter({ hasText: 'Построить сечение плоскостью' });
+  const build = page.locator('.column--left .several-inspector .object-action-entry').filter({ hasText: 'Построить сечение плоскостью' });
   await expect(build.getByRole('button')).toBeDisabled();
   await expect(build.locator('.hint')).toContainText('лежит на этой прямой');
 });
@@ -204,11 +207,13 @@ test('a pair refuses in words when the point lies on the line itself', async ({ 
  * for a task about a cylinder and put a cut of the *polyhedron* on the drawing.
  */
 async function loadState(page: import('@playwright/test').Page, state: AppState): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const modal = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const modal = libraryDialog(page);
   const chooser = page.waitForEvent('filechooser');
   await modal.getByRole('button', { name: 'Открыть файл', exact: true }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'section-bridge.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(toDocumentState(state))),

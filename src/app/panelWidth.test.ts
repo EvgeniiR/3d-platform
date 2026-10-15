@@ -48,11 +48,17 @@ describe('stored panel width', () => {
     data.clear();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => data.get(key) ?? null,
-      setItem: (key: string, value: string) => { data.set(key, value); },
-      removeItem: (key: string) => { data.delete(key); },
+      setItem: (key: string, value: string) => {
+        data.set(key, value);
+      },
+      removeItem: (key: string) => {
+        data.delete(key);
+      },
     });
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it('round-trips per mode and forgets on null', () => {
     expect(readStoredPanelWidths()).toEqual({ wide: null, drawer: null });
@@ -71,7 +77,14 @@ describe('stored panel width', () => {
 
 describe('stored panel width without storage', () => {
   it('falls back to the default instead of throwing', () => {
-    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } });
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    });
     expect(readStoredPanelWidths()).toEqual({ wide: null, drawer: null });
     expect(() => storePanelWidth('wide', 500)).not.toThrow();
     vi.unstubAllGlobals();

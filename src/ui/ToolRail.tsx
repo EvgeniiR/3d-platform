@@ -108,10 +108,25 @@ interface ToolSpec {
  * rearranges the keys and the two have nowhere to diverge.
  */
 const STANDARD_TOOLS: ToolSpec[] = [
-  { value: 'select', label: tr("Выбрать"), ariaLabel: tr("Выбрать — выбор объектов"), title: tr("Щелчок по объекту открывает его свойства") },
-  { value: 'points', label: tr("Поставить точку"), ariaLabel: tr("Поставить точку"), title: tr("Щелчок по грани ставит на ней точку") },
-  { value: 'draw', label: tr("Построить отрезок"), ariaLabel: tr("Построить отрезок — строить отрезки"), title: tr("Щелчок по двум точкам проводит между ними отрезок") },
-  { value: 'move', label: tr("Перенести точку"), ariaLabel: tr("Перенести точку — двигать точки"), title: tr("Перетаскивайте точки мышью или пальцем") },
+  {
+    value: 'select',
+    label: tr('Выбрать'),
+    ariaLabel: tr('Выбрать — выбор объектов'),
+    title: tr('Щелчок по объекту открывает его свойства'),
+  },
+  { value: 'points', label: tr('Поставить точку'), ariaLabel: tr('Поставить точку'), title: tr('Щелчок по грани ставит на ней точку') },
+  {
+    value: 'draw',
+    label: tr('Построить отрезок'),
+    ariaLabel: tr('Построить отрезок — строить отрезки'),
+    title: tr('Щелчок по двум точкам проводит между ними отрезок'),
+  },
+  {
+    value: 'move',
+    label: tr('Перенести точку'),
+    ariaLabel: tr('Перенести точку — двигать точки'),
+    title: tr('Перетаскивайте точки мышью или пальцем'),
+  },
 ];
 
 /**
@@ -135,15 +150,60 @@ const STANDARD_TOOLS: ToolSpec[] = [
  * navigation), so it is not in `STANDARD_TOOLS`.
  */
 const SKETCH_TOOLS: ToolSpec[] = [
-  { value: 'pan', label: tr("Обзор"), ariaLabel: tr("Обзор — двигать лист"), title: tr("Перетаскивайте лист мышью или пальцем; чертёж при этом не меняется") },
-  { value: 'select', label: tr("Выбрать"), ariaLabel: tr("Выбрать — выбор объектов наброска"), title: tr("Щёлкните объект или протяните рамку; выбранное можно двигать прямо на холсте") },
-  { value: 'points', label: tr("Поставить точку"), ariaLabel: tr("Поставить точку наброска"), title: tr("Щелчок по холсту ставит точку наброска") },
-  { value: 'draw', label: tr("Линия / ломаная"), ariaLabel: tr("Линия / ломаная — последовательно соединять точки наброска"), title: tr("Щёлкните начальную точку и продолжайте следующими; завершите видимой кнопкой или Escape") },
-  { value: 'pencil', label: tr("Карандаш"), ariaLabel: tr("Карандаш — рисовать от руки"), title: tr("Ведите мышью или пальцем — штрих останется таким, как нарисован") },
-  { value: 'circle', label: tr("Окружность"), ariaLabel: tr("Окружность — нарисовать окружность или эллипс"), title: tr("Протяните от центра: получится эллипс, а вблизи круга — ровная окружность") },
-  { value: 'angle', label: tr("Пометка угла"), ariaLabel: tr("Пометка угла — отметить угол дугой"), title: tr("Щёлкните вершину, затем точку на каждой стороне угла") },
-  { value: 'blob', label: tr("Облако плоскости"), ariaLabel: tr("Облако плоскости — нарисовать условную плоскость"), title: tr("Протяните от одного угла до другого — облако впишется в это направление") },
-  { value: 'label', label: tr("Надпись"), ariaLabel: tr("Надпись — поставить произвольный текст"), title: tr("Щелчок по холсту ставит надпись") },
+  {
+    value: 'pan',
+    label: tr('Обзор'),
+    ariaLabel: tr('Обзор — двигать лист'),
+    title: tr('Перетаскивайте лист мышью или пальцем; чертёж при этом не меняется'),
+  },
+  {
+    value: 'select',
+    label: tr('Выбрать'),
+    ariaLabel: tr('Выбрать — выбор объектов наброска'),
+    title: tr('Щёлкните объект или протяните рамку; выбранное можно двигать прямо на холсте'),
+  },
+  {
+    value: 'points',
+    label: tr('Поставить точку'),
+    ariaLabel: tr('Поставить точку наброска'),
+    title: tr('Щелчок по холсту ставит точку наброска'),
+  },
+  {
+    value: 'draw',
+    label: tr('Линия / ломаная'),
+    ariaLabel: tr('Линия / ломаная — последовательно соединять точки наброска'),
+    title: tr('Щёлкните начальную точку и продолжайте следующими; завершите видимой кнопкой или Escape'),
+  },
+  {
+    value: 'pencil',
+    label: tr('Карандаш'),
+    ariaLabel: tr('Карандаш — рисовать от руки'),
+    title: tr('Ведите мышью или пальцем — штрих останется таким, как нарисован'),
+  },
+  {
+    value: 'circle',
+    label: tr('Окружность'),
+    ariaLabel: tr('Окружность — нарисовать окружность или эллипс'),
+    title: tr('Протяните от центра: получится эллипс, а вблизи круга — ровная окружность'),
+  },
+  {
+    value: 'angle',
+    label: tr('Пометка угла'),
+    ariaLabel: tr('Пометка угла — отметить угол дугой'),
+    title: tr('Щёлкните вершину, затем точку на каждой стороне угла'),
+  },
+  {
+    value: 'blob',
+    label: tr('Облако плоскости'),
+    ariaLabel: tr('Облако плоскости — нарисовать условную плоскость'),
+    title: tr('Протяните от одного угла до другого — облако впишется в это направление'),
+  },
+  {
+    value: 'label',
+    label: tr('Надпись'),
+    ariaLabel: tr('Надпись — поставить произвольный текст'),
+    title: tr('Щелчок по холсту ставит надпись'),
+  },
 ];
 
 function toolsFor(view: CenterView): readonly ToolSpec[] {
@@ -182,7 +242,11 @@ export function ToolRail({
   const tools = toolsFor(view);
 
   if (notesToolbar) {
-    return <nav className="toolrail toolrail--notes" aria-label={tr("Инструменты пометок")}>{notesToolbar}</nav>;
+    return (
+      <nav className="toolrail toolrail--notes" aria-label={tr('Инструменты пометок')}>
+        {notesToolbar}
+      </nav>
+    );
   }
 
   return (
@@ -191,7 +255,7 @@ export function ToolRail({
     // `.is-active` and plays its 0.12s fade-out while the freshly mounted new active tool
     // (“Pan” entering the sketch) is already lit: for that overlap both read as selected,
     // which looks like the old tool flashing before the real one takes over.
-    <nav key={view} className="toolrail" aria-label={tr("Инструменты")}>
+    <nav key={view} className="toolrail" aria-label={tr('Инструменты')}>
       {tools.map((tool) => (
         <ToolButton
           key={tool.value}
@@ -202,8 +266,8 @@ export function ToolRail({
              of the help. An unavailable button gets no key: it would not help there. */
           title={
             tool.value === 'move' && moveDisabled
-              ? tr("Недоступно без объёмной фигуры рядом: включите «фигура рядом» или переключитесь на «Фигура»")
-              : tr("{{0}} · клавиша {{1}}", [tool.title, tools.indexOf(tool) + 1])
+              ? tr('Недоступно без объёмной фигуры рядом: включите «фигура рядом» или переключитесь на «Фигура»')
+              : tr('{{0}} · клавиша {{1}}', [tool.title, tools.indexOf(tool) + 1])
           }
           active={mode === tool.value}
           disabled={tool.value === 'move' && moveDisabled}
@@ -223,9 +287,9 @@ export function ToolRail({
           <span className="toolrail__split" aria-hidden="true" />
           <ToolButton
             icon={ICONS.fold}
-            label={folded ? tr("Сложить") : tr("Разложить")}
-            ariaLabel={folded ? tr("Сложить фигуру обратно") : tr("Разложить фигуру на плоскость")}
-            title={tr("Разложить фигуру на плоскость и собрать обратно")}
+            label={folded ? tr('Сложить') : tr('Разложить')}
+            ariaLabel={folded ? tr('Сложить фигуру обратно') : tr('Разложить фигуру на плоскость')}
+            title={tr('Разложить фигуру на плоскость и собрать обратно')}
             active={folded}
             onClick={onToggleFold}
           />

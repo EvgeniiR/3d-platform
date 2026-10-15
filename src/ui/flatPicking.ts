@@ -37,18 +37,6 @@ export type FlatPick =
   | { kind: 'face'; refs: readonly string[] }
   | { kind: 'line'; a: string; b: string };
 
-/** Is this screen point inside the polygon? A ray cast along +x, crossings counted. */
-export function pointInPolygon(point: Pt2, corners: readonly Pt2[]): boolean {
-  let inside = false;
-  for (let i = 0, j = corners.length - 1; i < corners.length; j = i, i += 1) {
-    const [xi, yi] = corners[i];
-    const [xj, yj] = corners[j];
-    if ((yi > point[1]) === (yj > point[1])) continue;
-    if (point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
 export function chooseFlatObject(
   reference: StatementReference | null,
   circle: { id: string; distance: number } | null,
@@ -84,9 +72,12 @@ export function chooseFlatObject(
   if (circleHit && !point && (!lineHit || circleHit.distance + 0.01 < lineHit.distance)) {
     return { kind: 'circle', id: circleHit.id };
   }
-  if (sectionHit && !point
-    && (!lineHit || sectionHit.distance + 0.01 < lineHit.distance)
-    && (!circleHit || sectionHit.distance + 0.01 < circleHit.distance)) {
+  if (
+    sectionHit &&
+    !point &&
+    (!lineHit || sectionHit.distance + 0.01 < lineHit.distance) &&
+    (!circleHit || sectionHit.distance + 0.01 < circleHit.distance)
+  ) {
     return { kind: 'section', id: sectionHit.id };
   }
   if (point) return { kind: 'point', id: point.pointId };

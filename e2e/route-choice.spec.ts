@@ -1,6 +1,14 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { nextFrames, pointLabelAnchors, steadyReading, waitForScene, waitForStoredWork, expectOpenedTask, openWalkthrough, walkthroughCard } from './helpers';
+import {
+  openTaskbookTask,
+  openWalkthrough,
+  pointLabelAnchors,
+  steadyReading,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughCard,
+} from './helpers';
 
 /**
  * The route of a school solution (stage 7, R2): §8, example 4, the diagonal BD₁ against the plane
@@ -11,16 +19,7 @@ const TASK = 'Параллелепипед: диагональ BD₁ и плос
 const PROJECTION = /^параллельным проектированием на грань AA₁D₁D вдоль A₁C₁$/;
 
 async function openTask(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(TASK);
-  await library.locator('.library-item').filter({ hasText: TASK }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expectOpenedTask(page, TASK);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
+  await openTaskbookTask(page, TASK);
   await openPanel(page);
 }
 

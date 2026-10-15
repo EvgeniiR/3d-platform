@@ -24,7 +24,7 @@ const undo = (page: Page) => page.getByLabel('История изменений'
 /** How many corners the section has on the orthographic drawing right now; 0 when none is drawn. */
 async function corners(page: Page): Promise<number> {
   const fill = page.locator('[data-testid="projection-section"] .proj-section-fill');
-  if (await fill.count() === 0) return 0;
+  if ((await fill.count()) === 0) return 0;
   return ((await fill.getAttribute('points')) ?? '').trim().split(/\s+/).length;
 }
 
@@ -51,7 +51,7 @@ async function openSection(page: Page): Promise<void> {
   await page.getByTestId('section-row').click();
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'section');
   const disclosure = inspector(page).getByRole('button', { name: 'Параллельный перенос', exact: true });
-  if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
+  if ((await disclosure.getAttribute('aria-expanded')) !== 'true') await disclosure.click();
 }
 
 /** Where on the slider's track a stop lies — the track spans the element's width. */
@@ -172,7 +172,6 @@ test.describe('on an interactive board', () => {
     await expect.poll(() => corners(page)).toBe(3);
   });
 });
-
 
 test('an opened measurement reveal reserves its height while the plane touches a vertex', async ({ page }) => {
   await cutAndInspect(page);

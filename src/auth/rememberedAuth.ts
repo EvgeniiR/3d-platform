@@ -19,7 +19,7 @@
  */
 import { toAuthUser, type AuthUser } from './authRequest';
 
-export type AuthStatus = 'unavailable' | 'loading' | 'signed-in' | 'signed-out';
+type AuthStatus = 'unavailable' | 'loading' | 'signed-in' | 'signed-out';
 
 export interface AuthState {
   user: AuthUser | null;
@@ -47,9 +47,14 @@ function stateOfUser(user: AuthUser | null): AuthState {
 }
 
 function sameUser(a: AuthUser, b: AuthUser): boolean {
-  return a.uid === b.uid && a.email === b.email && a.emailVerified === b.emailVerified
-    && a.hasPassword === b.hasPassword
-    && a.providers.length === b.providers.length && a.providers.every((provider, index) => provider === b.providers[index]);
+  return (
+    a.uid === b.uid &&
+    a.email === b.email &&
+    a.emailVerified === b.emailVerified &&
+    a.hasPassword === b.hasPassword &&
+    a.providers.length === b.providers.length &&
+    a.providers.every((provider, index) => provider === b.providers[index])
+  );
 }
 
 /**
@@ -83,9 +88,7 @@ export function settleAuth(current: AuthState, answer: AuthAnswer, remembered: R
   if (current.status === 'unavailable') return current;
   switch (answer.kind) {
     case 'user':
-      return current.status === 'signed-in' && current.user && sameUser(current.user, answer.user)
-        ? current
-        : stateOfUser(answer.user);
+      return current.status === 'signed-in' && current.user && sameUser(current.user, answer.user) ? current : stateOfUser(answer.user);
     case 'signed-out':
       return current.status === 'signed-out' ? current : stateOfUser(null);
     case 'failed':
@@ -96,9 +99,12 @@ export function settleAuth(current: AuthState, answer: AuthAnswer, remembered: R
 /** What an answer leaves on the device; a failure leaves it as it was. */
 export function rememberedAfter(answer: AuthAnswer, before: RememberedAuth | null): RememberedAuth | null {
   switch (answer.kind) {
-    case 'user': return { user: answer.user };
-    case 'signed-out': return { user: null };
-    case 'failed': return before;
+    case 'user':
+      return { user: answer.user };
+    case 'signed-out':
+      return { user: null };
+    case 'failed':
+      return before;
   }
 }
 
@@ -111,7 +117,11 @@ export const SIGN_IN_ATTEMPT_KEY = 'stereometry.auth.attempt';
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function deviceStorage(kind: 'localStorage' | 'sessionStorage'): StorageLike | null {
-  try { return typeof window === 'undefined' ? null : window[kind]; } catch { return null; }
+  try {
+    return typeof window === 'undefined' ? null : window[kind];
+  } catch {
+    return null;
+  }
 }
 
 export function readRemembered(storage: StorageLike | null = deviceStorage('localStorage')): RememberedAuth | null {
@@ -128,13 +138,13 @@ export function readRemembered(storage: StorageLike | null = deviceStorage('loca
   }
 }
 
-export function writeRemembered(
-  remembered: RememberedAuth | null,
-  storage: StorageLike | null = deviceStorage('localStorage'),
-): void {
+export function writeRemembered(remembered: RememberedAuth | null, storage: StorageLike | null = deviceStorage('localStorage')): void {
   try {
     if (!storage) return;
-    if (!remembered) { storage.removeItem(REMEMBERED_AUTH_KEY); return; }
+    if (!remembered) {
+      storage.removeItem(REMEMBERED_AUTH_KEY);
+      return;
+    }
     // Through the same reading as the record is validated with, so that only the fields of an
     // `AuthUser` ever reach the disk, whatever object a caller hands in.
     const user = remembered.user === null ? null : toAuthUser(remembered.user);
@@ -151,18 +161,27 @@ export function writeRemembered(
  * nothing added, and only a failed or cancelled one carries `?auth=`.
  */
 export function markSignInAttempt(storage: StorageLike | null = deviceStorage('sessionStorage')): void {
-  try { storage?.setItem(SIGN_IN_ATTEMPT_KEY, '1'); } catch { /* The record is then trusted, and the answer reconciles it. */ }
+  try {
+    storage?.setItem(SIGN_IN_ATTEMPT_KEY, '1');
+  } catch {
+    /* The record is then trusted, and the answer reconciles it. */
+  }
 }
 
-export function returningFromSignIn(
-  search: string,
-  storage: StorageLike | null = deviceStorage('sessionStorage'),
-): boolean {
+export function returningFromSignIn(search: string, storage: StorageLike | null = deviceStorage('sessionStorage')): boolean {
   if (new URLSearchParams(search).has('auth')) return true;
-  try { return storage?.getItem(SIGN_IN_ATTEMPT_KEY) === '1'; } catch { return false; }
+  try {
+    return storage?.getItem(SIGN_IN_ATTEMPT_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 /** Once the first answer has arrived the round trip is over, whatever the answer was. */
 export function clearSignInAttempt(storage: StorageLike | null = deviceStorage('sessionStorage')): void {
-  try { storage?.removeItem(SIGN_IN_ATTEMPT_KEY); } catch { /* Nothing to clear. */ }
+  try {
+    storage?.removeItem(SIGN_IN_ATTEMPT_KEY);
+  } catch {
+    /* Nothing to clear. */
+  }
 }

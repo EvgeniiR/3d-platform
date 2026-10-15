@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SITE_PAGE, SITE_VARIANTS, renderHtmlOpen, renderSiteHead, renderSiteIntro, siteVariantLocale, siteVariantUrl,
+  SITE_PAGE,
+  SITE_VARIANTS,
+  renderHtmlOpen,
+  renderSiteHead,
+  renderSiteIntro,
+  siteVariantLocale,
+  siteVariantUrl,
   type SiteVariant,
 } from './sitePage';
 
 const ORIGIN = 'https://mathplatform.app';
 
 function metaContent(head: string, attribute: 'name' | 'property', key: string): string[] {
-  return [...head.matchAll(new RegExp(`<meta ${attribute}="${key}" content="([^"]*)"`, 'g'))].map(match => match[1]);
+  return [...head.matchAll(new RegExp(`<meta ${attribute}="${key}" content="([^"]*)"`, 'g'))].map((match) => match[1]);
 }
 function jsonLd(head: string): Record<string, unknown> {
   const match = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(head);

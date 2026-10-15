@@ -174,7 +174,7 @@ function digitHeight(text: string): number {
 /**
  * The classes a student does not tell apart: a whole number and a fraction are both a rational answer, and
  * `k√m` and `p√m/q` are both a rational multiple of one root (the radicand may differ). Applied to the
- * answer itself; the argument of an inverse trigonometric function, a multiple of π and the terms of a
+ * answer itself, and to the tangent inside arctg; the argument of an inverse sine or cosine, a multiple of π and the terms of a
  * sum keep the finer classes.
  */
 function merged(label: string): string {
@@ -277,7 +277,10 @@ export function answerShape(tex: string, words?: string): AnswerShape {
 
   const angle = ANGLE_FUNCTIONS.exec(right);
   if (angle) {
-    const inner = parseValue(angle[2]);
+    // The tangent of an angle is the one function whose argument a student reads as «a rational number»: arctg 2 and
+    // arctg 3/4 are equally easy (the answer form of `preferredAngle` picks arctg exactly when the tangent is rational,
+    // and a whole tangent is rare). The sine and the cosine keep the finer classes: arcsin 1/2 and arcsin 3/5 differ.
+    const inner = parseValue(angle[2], angle[1] === 'arctg');
     return inner ? plain(`${angle[1]}(${inner.kind})`, inner.height) : plain('unknown');
   }
 

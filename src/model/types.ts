@@ -157,6 +157,10 @@ export interface Segment {
   hidden?: true;
 }
 
+/** The closed list of circle kinds a face carries; the document parser and the types read it. */
+export const SCENE_CIRCLE_KINDS = ['face-incircle', 'face-circumcircle'] as const;
+type SceneCircleKind = (typeof SCENE_CIRCLE_KINDS)[number];
+
 /**
  * A circle drawn on a face of the figure.
  *
@@ -166,7 +170,7 @@ export interface Segment {
  */
 export interface SceneCircle {
   id: string;
-  kind: 'face-incircle' | 'face-circumcircle';
+  kind: SceneCircleKind;
   /** The vertices of the face in traversal order — as in `on-face` and in the faces found by the hull. */
   refs: string[];
   /** The colour name from `SEGMENT_COLORS`; without it, the construction's own colour. */
@@ -357,7 +361,7 @@ export interface FaceStyleOverride {
   color: SegmentColor;
 }
 
-export interface TemplateState {
+interface TemplateState {
   id: string;
   params: Record<string, string>;
 }
@@ -371,12 +375,12 @@ export interface TemplateState {
  * shape (it asked for `Rad`, "one document format, one drag grid"): `Rad`'s terms carry
  * `bigint`, and the document travels through `JSON.stringify` whole and often — file
  * export, share links, cloud sync, and an undo/redo equality check on every step
- * (`questionScene` in `app/store.ts`) — none of which can serialize a `bigint`. A sketch
+ * (`questionScene` in `app/questionScene.ts`) — none of which can serialize a `bigint`. A sketch
  * never needs exact algebra (D-013's radicals exist for lengths and angles a solver
  * proves; a sketch proves nothing), so a plain number loses nothing while staying
  * JSON-safe. It still snaps to a grid built on the same step a scene-point drag
  * uses (`COORD_STEP` in `model/drag.ts`) — the sketch's own grid subdivides and doubles
- * that step with the zoom (`ui/sketchGrid.ts`), so the two pages feel like one document
+ * that step with the zoom (`ui/sketch/sketchGrid.ts`), so the two pages feel like one document
  * at the scale a sketch opens at.
  */
 /**
@@ -402,16 +406,37 @@ export interface SketchPoint {
    * The point appeared as a line's own endpoint and is deleted once nothing else needs
    * it — the sketch's own version of `ScenePoint.origin: 'segment'` above, set exactly
    * where that one is: tapping empty canvas with “Line / polyline” (`sketch-draw-at` in
-   * `app/store.ts`), never “Place point” (`add-sketch-point`) or a preset
+   * `app/store/sketch.ts`), never “Place point” (`add-sketch-point`) or a preset
    * (`model/sketchPresets.ts`, built from named points on purpose). See
    * `deleteSketchLineWithOwnedPoints` below for the "nothing else needs it" test.
    */
   origin?: 'line';
-  /** Marked out in the accent colour — see `SketchAccent` below. */
+  /**
+   * Every sketch object carries an optional `accent` flag, and it means one thing
+   * everywhere: “this is what is being talked about”. A schematic is read at a distance, in one look,
+   * and the one thing a teacher needs to do to it that the pencil palette cannot express is
+   * to lift a part of it out of the rest — the segment being proved equal, the plane the
+   * section cuts. It is deliberately a flag and not a colour: a palette would invite a
+   * drawing in five colours that means nothing in particular, while one accent keeps the
+   * page readable and keeps the choice of colour with the theme rather than with the
+   * document.
+   */
   accent?: boolean;
   /** Manual adjustment of the point name; the point itself is never hidden. */
   labelPlacement?: SketchLabelPlacement;
 }
+
+/** How a sketch line's two points are read; the document parser checks the code against this list. */
+export const SKETCH_LINE_KINDS = ['segment', 'ray', 'line', 'vector'] as const;
+type SketchLineKind = (typeof SKETCH_LINE_KINDS)[number];
+
+/** Which part of a sketch circle's outline is hidden: none, all of it, or the far half. */
+export const SKETCH_CIRCLE_STYLES = ['solid', 'dashed', 'far-dashed'] as const;
+type SketchCircleStyle = (typeof SKETCH_CIRCLE_STYLES)[number];
+
+/** Light wash or textbook hatch of a closed sketch area. */
+export const SKETCH_AREA_STYLES = ['fill', 'hatch'] as const;
+type SketchAreaStyle = (typeof SKETCH_AREA_STYLES)[number];
 
 /**
  * A line between two sketch points: solid or dashed (textbook shorthand for "hidden
@@ -428,7 +453,7 @@ export interface SketchLine {
    * How the two defining points are read. Missing means the legacy/default segment:
    * old v13 documents therefore keep exactly the same drawing after this feature lands.
    */
-  kind?: 'segment' | 'ray' | 'line' | 'vector';
+  kind?: SketchLineKind;
   /**
    * Plane clouds whose visible area hides this line. The renderer splits the stroke at
    * every named cloud: outside stays solid, inside becomes dashed. This is an explicit
@@ -455,13 +480,13 @@ export interface SketchLine {
   caption?: string;
   /** Manual adjustment of `caption`; the line and its relation marks are unaffected. */
   labelPlacement?: SketchLabelPlacement;
-  /** Marked out in the accent colour — see `SketchAccent` below. */
+  /** Marked out in the accent colour — see `SketchPoint.accent`. */
   accent?: boolean;
 }
 
 /**
  * A freehand stroke: whatever the teacher traced with “Pencil”, kept as the polyline
- * it was drawn as (thinned by `simplifyStroke` in `ui/sketchStroke.ts`, never resampled
+ * it was drawn as (thinned by `simplifyStroke` in `ui/sketch/sketchStroke.ts`, never resampled
  * into anything regular) and rendered as a smooth open curve.
  *
  * It names no points and nothing names it. That is the point of the tool: an arrow to
@@ -505,7 +530,7 @@ export interface SketchCircle {
    * rather than a boolean plus an extra flag because they are three mutually exclusive
    * answers to one question: which part of this outline is hidden.
    */
-  style: 'solid' | 'dashed' | 'far-dashed';
+  style: SketchCircleStyle;
   accent?: boolean;
 }
 
@@ -544,7 +569,7 @@ export interface SketchArea {
   /** Three or more distinct point ids in boundary order. */
   points: string[];
   /** Light wash or textbook hatch; the boundary remains visible in either style. */
-  style: 'fill' | 'hatch';
+  style: SketchAreaStyle;
   accent?: boolean;
 }
 
@@ -599,18 +624,6 @@ export interface Sketch {
   angles: SketchAngle[];
   areas: SketchArea[];
 }
-
-/**
- * Every sketch object carries an optional `accent` flag, and it means one thing
- * everywhere: “this is what is being talked about”. A schematic is read at a distance, in one look,
- * and the one thing a teacher needs to do to it that the pencil palette cannot express is
- * to lift a part of it out of the rest — the segment being proved equal, the plane the
- * section cuts. It is deliberately a flag and not a colour: a palette would invite a
- * drawing in five colours that means nothing in particular, while one accent keeps the
- * page readable and keeps the choice of colour with the theme rather than with the
- * document.
- */
-export type SketchAccent = boolean;
 
 export interface Scene {
   title: string;

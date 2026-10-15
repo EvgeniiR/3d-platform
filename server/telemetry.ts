@@ -6,12 +6,7 @@ import { ApiError } from './errors';
 import type { VisitorLocation } from './geo';
 
 /** Event names are fixed so a request cannot carry a task, scene, account, or free-form value. */
-export const TELEMETRY_EVENTS = [
-  'application-opened',
-  'scene-edited',
-  'solution-prepared',
-  'share-created',
-] as const;
+const TELEMETRY_EVENTS = ['application-opened', 'scene-edited', 'solution-prepared', 'share-created'] as const;
 
 export type TelemetryEvent = (typeof TELEMETRY_EVENTS)[number];
 
@@ -19,7 +14,7 @@ const BROWSER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 /** Visitor hashes live exactly as long as the dashboard's longest window. */
 export const VISITOR_RETENTION_DAYS = 90;
 /** Rolling windows of distinct visitors, in UTC days including today. */
-export const VISITOR_WINDOWS = [7, 30, VISITOR_RETENTION_DAYS] as const;
+const VISITOR_WINDOWS = [7, 30, VISITOR_RETENTION_DAYS] as const;
 
 /**
  * The migrations that started each record. A table counts from the first whole day after its
@@ -36,42 +31,42 @@ const VISITORS_RECORDED_BY = '0010_telemetry_visitors.sql';
  */
 const AUTOMATED_AGENT = /(?<!cu)bot\b|crawl|spider|slurp|externalhit|headless|lighthouse|inspectiontool|preview/i;
 
-export function isAutomatedAgent(userAgent: string | undefined): boolean {
+function isAutomatedAgent(userAgent: string | undefined): boolean {
   return userAgent === undefined || userAgent.trim() === '' || AUTOMATED_AGENT.test(userAgent);
 }
 
-export interface TelemetryReportRow {
+interface TelemetryReportRow {
   readonly day: string;
   readonly event: TelemetryEvent;
   readonly count: string;
 }
 
-export interface VisitorWindow {
+interface VisitorWindow {
   readonly days: number;
   readonly visitors: number;
 }
 
-export interface DailyVisitors {
+interface DailyVisitors {
   readonly day: string;
   readonly visitors: number;
 }
 
-export interface VisitorPlace {
+interface VisitorPlace {
   readonly country: string | null;
   readonly region: string | null;
   readonly visitors: number;
 }
 
-export type ComparedMetric = 'visitors' | TelemetryEvent;
+type ComparedMetric = 'visitors' | TelemetryEvent;
 
-export interface ComparedValue {
+interface ComparedValue {
   readonly metric: ComparedMetric;
   readonly current: number;
   /** `null` when the record does not cover the whole previous period. */
   readonly previous: number | null;
 }
 
-export interface DayRange {
+interface DayRange {
   readonly from: string;
   readonly to: string;
 }
@@ -80,7 +75,7 @@ export interface DayRange {
  * The last `days` whole UTC days, ending yesterday, against the `days` before them. Today is
  * left out on both sides because it has not ended: a partial day would read as a decline.
  */
-export interface PeriodComparison {
+interface PeriodComparison {
   readonly current: DayRange;
   readonly previous: DayRange;
   /** Visitors appear only when both periods fit inside the retained hashes. */
@@ -155,10 +150,7 @@ export async function recordTelemetry(db: Database, event: TelemetryEvent, visit
 
 /** Retained hashes identify visitors only within the dashboard's longest window. */
 export async function deleteExpiredVisitors(db: Queryable): Promise<number> {
-  const result = await db.query(
-    'delete from telemetry_visitors where day < current_date - ($1::integer - 1)',
-    [VISITOR_RETENTION_DAYS],
-  );
+  const result = await db.query('delete from telemetry_visitors where day < current_date - ($1::integer - 1)', [VISITOR_RETENTION_DAYS]);
   return result.rowCount;
 }
 
@@ -212,11 +204,11 @@ async function comparePeriods(db: Queryable, days: number): Promise<PeriodCompar
     );
     const row = visitors.rows[0];
     const covered = await recordCoversPrevious(db, VISITORS_RECORDED_BY, days);
-    values.push({ metric: 'visitors', current: row?.current ?? 0, previous: covered ? row?.previous ?? 0 : null });
+    values.push({ metric: 'visitors', current: row?.current ?? 0, previous: covered ? (row?.previous ?? 0) : null });
   }
   for (const event of TELEMETRY_EVENTS) {
     const row = totals.rows.find((total) => total.event === event);
-    values.push({ metric: event, current: row?.current ?? 0, previous: eventsCovered ? row?.previous ?? 0 : null });
+    values.push({ metric: event, current: row?.current ?? 0, previous: eventsCovered ? (row?.previous ?? 0) : null });
   }
   return {
     current: { from: range.current_from, to: range.current_to },
@@ -268,19 +260,21 @@ export async function readTelemetryReport(db: Database, days: number): Promise<T
 
 /** Public, origin-checked, credential-free endpoint for daily totals and visitor hashes. */
 export const telemetryRoutes: FastifyPluginAsync = async (app) => {
-  app.post<{ Body: unknown }>('/', {
-    // A whole school shares one address, and several classes may open a link in the same
-    // minute; a refused report is silently lost, so the limit only stops a flood.
-    config: { rateLimit: { max: 600, timeWindow: '1 minute' } },
-  }, async (request, reply) => {
-    const telemetry = parseTelemetry(request.body);
-    reply.header('cache-control', 'no-store');
-    // Accepted and dropped alike, so a crawler learns nothing from the answer.
-    if (isAutomatedAgent(request.headers['user-agent'])) return reply.code(204).send();
-    const visitor = telemetry.browserId === null
-      ? null
-      : { browserId: telemetry.browserId, location: app.locate(request.ip) };
-    await recordTelemetry(app.db, telemetry.event, visitor);
-    return reply.code(204).send();
-  });
+  app.post<{ Body: unknown }>(
+    '/',
+    {
+      // A whole school shares one address, and several classes may open a link in the same
+      // minute; a refused report is silently lost, so the limit only stops a flood.
+      config: { rateLimit: { max: 600, timeWindow: '1 minute' } },
+    },
+    async (request, reply) => {
+      const telemetry = parseTelemetry(request.body);
+      reply.header('cache-control', 'no-store');
+      // Accepted and dropped alike, so a crawler learns nothing from the answer.
+      if (isAutomatedAgent(request.headers['user-agent'])) return reply.code(204).send();
+      const visitor = telemetry.browserId === null ? null : { browserId: telemetry.browserId, location: app.locate(request.ip) };
+      await recordTelemetry(app.db, telemetry.event, visitor);
+      return reply.code(204).send();
+    },
+  );
 };

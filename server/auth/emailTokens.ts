@@ -52,25 +52,15 @@ export async function issueEmailToken(db: Queryable, userId: string): Promise<st
  * opened in the browser that holds `bindingSecret`. The caller sets the secret as a cookie;
  * the database keeps only its hash.
  */
-export async function issueRegistrationToken(
-  db: Queryable,
-  userId: string,
-  passwordHash: string,
-  bindingSecret: string,
-): Promise<string> {
+export async function issueRegistrationToken(db: Queryable, userId: string, passwordHash: string, bindingSecret: string): Promise<string> {
   return issue(db, userId, { passwordHash, bindingHash: hashToken(bindingSecret) });
 }
 
-async function issue(
-  db: Queryable,
-  userId: string,
-  pending: { passwordHash: string; bindingHash: Buffer } | null,
-): Promise<string> {
+async function issue(db: Queryable, userId: string, pending: { passwordHash: string; bindingHash: Buffer } | null): Promise<string> {
   const token = randomBytes(TOKEN_BYTES).toString('base64url');
   await db.query('delete from email_tokens where user_id = $1', [userId]);
   await db.query(
-    'insert into email_tokens (token_hash, user_id, expires_at, pending_password_hash, binding_hash)'
-    + ' values ($1, $2, $3, $4, $5)',
+    'insert into email_tokens (token_hash, user_id, expires_at, pending_password_hash, binding_hash)' + ' values ($1, $2, $3, $4, $5)',
     [hashToken(token), userId, new Date(Date.now() + TTL_MS), pending?.passwordHash ?? null, pending?.bindingHash ?? null],
   );
   return token;
@@ -104,8 +94,7 @@ export interface EmailTokenPeek {
 /** Reads a valid token without consuming it. `null` — unknown or expired, as for `consumeEmailToken`. */
 export async function peekEmailToken(db: Queryable, token: string): Promise<EmailTokenPeek | null> {
   const found = await db.query<{ user_id: string; registration: boolean }>(
-    'select user_id, pending_password_hash is not null as registration'
-    + ' from email_tokens where token_hash = $1 and expires_at > now()',
+    'select user_id, pending_password_hash is not null as registration' + ' from email_tokens where token_hash = $1 and expires_at > now()',
     [hashToken(token)],
   );
   const row = found.rows[0];
@@ -124,9 +113,9 @@ export async function consumeRegistrationToken(
   bindingSecret: string,
 ): Promise<{ userId: string; passwordHash: string } | null> {
   const found = await db.query<{ user_id: string; pending_password_hash: string }>(
-    'delete from email_tokens where token_hash = $1 and expires_at > now()'
-    + ' and pending_password_hash is not null and binding_hash = $2'
-    + ' returning user_id, pending_password_hash',
+    'delete from email_tokens where token_hash = $1 and expires_at > now()' +
+      ' and pending_password_hash is not null and binding_hash = $2' +
+      ' returning user_id, pending_password_hash',
     [hashToken(token), hashToken(bindingSecret)],
   );
   const row = found.rows[0];

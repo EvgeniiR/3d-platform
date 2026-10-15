@@ -26,11 +26,7 @@ export function readableFoldDirection(
   const dot = view[0] * normal[0] + view[1] * normal[1] + view[2] * normal[2];
   if (Math.abs(dot) >= minimum) return view;
 
-  const tangent: [number, number, number] = [
-    view[0] - normal[0] * dot,
-    view[1] - normal[1] * dot,
-    view[2] - normal[2] * dot,
-  ];
+  const tangent: [number, number, number] = [view[0] - normal[0] * dot, view[1] - normal[1] * dot, view[2] - normal[2] * dot];
   const tangentLength = Math.hypot(...tangent);
   const normalShare = dot < 0 ? -minimum : minimum;
   const tangentShare = Math.sqrt(1 - minimum * minimum);
@@ -38,8 +34,8 @@ export function readableFoldDirection(
     return [normal[0] * Math.sign(dot || 1), normal[1] * Math.sign(dot || 1), normal[2] * Math.sign(dot || 1)];
   }
   return [
-    tangent[0] * tangentShare / tangentLength + normal[0] * normalShare,
-    tangent[1] * tangentShare / tangentLength + normal[1] * normalShare,
-    tangent[2] * tangentShare / tangentLength + normal[2] * normalShare,
+    (tangent[0] * tangentShare) / tangentLength + normal[0] * normalShare,
+    (tangent[1] * tangentShare) / tangentLength + normal[1] * normalShare,
+    (tangent[2] * tangentShare) / tangentLength + normal[2] * normalShare,
   ];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KIND_METHODS, hasOriginalRefusals, otherMethodsSentence } from './methodSupport';
+import { KIND_METHODS, otherMethodsSentence } from './methodSupport';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { getMethodOptions } from './methods';
@@ -12,9 +12,19 @@ describe('the method table', () => {
   });
 
   it('keeps the arguments the gates of the three methods used to hard-code', () => {
-    const withMethod = (method: SolutionMethod) => TASK_SPECS.map((spec) => spec.kind).filter((kind) => KIND_METHODS[kind].includes(method));
-    expect(withMethod('volume')).toEqual(['distance-point-plane', 'distance-skew-lines']);
-    expect(withMethod('traces')).toEqual(['segment-plane-ratio', 'segment-plane-length', 'section', 'section-kind', 'construct-section', 'construct-parallel-sections', 'construct-parallel-line', 'construct-projection']);
+    const withMethod = (method: SolutionMethod) =>
+      TASK_SPECS.map((spec) => spec.kind).filter((kind) => KIND_METHODS[kind].includes(method));
+    expect(withMethod('volume')).toEqual(['angle-line-plane', 'distance-point-plane', 'distance-skew-lines']);
+    expect(withMethod('traces')).toEqual([
+      'segment-plane-ratio',
+      'segment-plane-length',
+      'section',
+      'section-kind',
+      'construct-section',
+      'construct-parallel-sections',
+      'construct-parallel-line',
+      'construct-projection',
+    ]);
     expect(withMethod('synthetic')).not.toContain('plane-equation');
   });
 
@@ -31,13 +41,7 @@ describe('the method table', () => {
       expect(KIND_METHODS[kind]).toEqual(['coordinate', 'synthetic', 'traces']);
       expect(otherMethodsSentence(kind, 'synthetic')).toBe('Выберите метод следов или координатно-векторный.');
       expect(otherMethodsSentence(kind, 'traces')).toBe('Выберите геометрический или координатно-векторный метод.');
-      expect(hasOriginalRefusals(kind)).toBe(false);
     }
-  });
-
-  it('marks the kinds whose refusals keep their original wording', () => {
-    expect(hasOriginalRefusals('section')).toBe(true);
-    expect(hasOriginalRefusals('angle-lines')).toBe(true);
   });
 });
 
@@ -52,7 +56,11 @@ describe('a refusal names every method that does answer', () => {
   });
 
   it('every refusal of a method lists the available methods of the kind and no other', () => {
-    const named: Record<string, SolutionMethod> = { 'геометрический': 'synthetic', 'метод следов': 'traces', 'координатно-векторный': 'coordinate' };
+    const named: Record<string, SolutionMethod> = {
+      геометрический: 'synthetic',
+      'метод следов': 'traces',
+      'координатно-векторный': 'coordinate',
+    };
     const seen = new Set<string>();
     for (const task of LIBRARY) {
       if (seen.has(task.kind)) continue;

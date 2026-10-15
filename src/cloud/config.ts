@@ -1,13 +1,13 @@
 /**
- * Offline-build safeguard.
+ * Cloud-less build safeguard.
  *
- * The platform is designed to be self-contained: the built `dist/app.html` opens with a double
- * click through `file://`, with no server and no internet. The cloud is an optional online layer,
- * not a foundation, so it is switched on by an **explicit** build flag rather than by the presence
- * of some key in the environment.
+ * The platform is designed to work locally: lesson preparation needs no server and no account.
+ * The cloud is an optional online layer, not a foundation, so it is switched on by an
+ * **explicit** build flag rather than by the presence of some key in the environment.
  *
  * Without `VITE_CLOUD_ENABLED=true` the sign-in interface is hidden, “Online” in sharing is
- * disabled, and no request to `/api` is made: under `file://` there would be nowhere to address it.
+ * disabled, and no request to `/api` is made: a build served without the platform's server
+ * (the browser tests, `npm run preview`) would have nowhere to address it.
  */
 export const cloudConfigured = import.meta.env.VITE_CLOUD_ENABLED === 'true';
 

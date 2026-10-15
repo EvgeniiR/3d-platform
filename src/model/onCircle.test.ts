@@ -4,26 +4,27 @@ import { RAD_ONE, radDiv, radEq, radIsZero, radSqrt } from '../math/rad';
 import { type V3, v3, v3int, vAdd, vApprox, vDot, vEq, vLenSq, vScale, vSub } from '../math/vec3';
 import { computeFigure } from './figure';
 import { circleClickToPointDef, circlePointFrame, pointOnCircle, type CirclePointFrame } from './onCircle';
-import { addPoint, rebuildFromTemplate, resolveScene, sceneFromTemplate, withCircle, withSegment, withoutCircle, withoutPoint } from './scene';
-import type { Scene, SceneCircle } from './types';
+import { resolveScene } from './resolveScene';
+import { addPoint, withCircle, withSegment, withoutCircle, withoutPoint } from './sceneObjects';
+import { rebuildFromTemplate, sceneFromTemplate } from './sceneTemplate';
+import type { SceneCircle } from './types';
+import { cubeScene } from '../test/scenes';
 
-function cube(): Scene {
-  const built = sceneFromTemplate('cube', { a: '4' });
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
 function frameFor(circle: SceneCircle, corners: V3[]): CirclePointFrame {
   const frame = circlePointFrame(circle, corners);
   if (typeof frame === 'string') throw new Error(frame);
   return frame;
 }
 function fixture(kind: SceneCircle['kind'] = 'face-incircle') {
-  const initial = cube();
+  const initial = cubeScene('4');
   const resolved = resolveScene(initial);
   const face = computeFigure(initial, resolved).faces[0];
   const scene = withCircle(initial, kind, face.ids);
   const circle = scene.circles[0];
-  const frame = frameFor(circle, circle.refs.map((id) => resolved.byId.get(id)!.position!));
+  const frame = frameFor(
+    circle,
+    circle.refs.map((id) => resolved.byId.get(id)!.position!),
+  );
   return { scene, circle, frame };
 }
 
@@ -35,12 +36,15 @@ function assertCirclePoint(frame: CirclePointFrame, point: V3) {
 
 describe('exact face-circle points', () => {
   it('sweeps both charts on every cube face, preserving the exact plane and radius', () => {
-    const scene = cube();
+    const scene = cubeScene('4');
     const resolved = resolveScene(scene);
     for (const face of computeFigure(scene, resolved).faces) {
       for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
         const circle: SceneCircle = { id: 'circle', refs: face.ids, kind };
-        const frame = frameFor(circle, face.ids.map((id) => resolved.byId.get(id)!.position!));
+        const frame = frameFor(
+          circle,
+          face.ids.map((id) => resolved.byId.get(id)!.position!),
+        );
         for (const chart of ['positive', 'negative'] as const) {
           for (let n = -12; n <= 12; n += 1) {
             const point = pointOnCircle(frame, { kind: 'on-circle', circleId: circle.id, chart, u: `${n}/8` });
@@ -54,25 +58,28 @@ describe('exact face-circle points', () => {
 
   it('preserves exact membership over a grid of tilted planes and both chart branches', () => {
     const corners = [v3int(0, 0, 0), v3int(4, 0, 0), v3int(4, 4, 0), v3int(0, 4, 0)];
-    for (let x = 0; x <= 2; x += 1) for (let y = 0; y <= 2; y += 1) for (let z = 0; z <= 2; z += 1) {
-      if (x + y + z === 0) continue;
-      const axis = v3int(x, y, z);
-      const inverse = radDiv(RAD_ONE, vLenSq(axis))!;
-      // A half-turn about every grid direction is an exact orthogonal transformation.
-      const rotated = corners.map((point) => vAdd(v3int(1, -2, 3), vSub(
-        vScale(vScale(axis, vDot(axis, point)), parseExact('2')), vScale(point, vLenSq(axis)),
-      )));
-      const transformed = rotated.map((point) => vScale(point, inverse));
-      for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
-        const circle: SceneCircle = { id: 'circle', kind, refs: ['a', 'b', 'c', 'd'] };
-        const frame = frameFor(circle, transformed);
-        for (const chart of ['positive', 'negative'] as const) for (let n = -4; n <= 4; n += 1) {
-          const point = pointOnCircle(frame, { kind: 'on-circle', circleId: circle.id, chart, u: `${n}/4` });
-          if (typeof point === 'string') throw new Error(point);
-          assertCirclePoint(frame, point);
+    for (let x = 0; x <= 2; x += 1)
+      for (let y = 0; y <= 2; y += 1)
+        for (let z = 0; z <= 2; z += 1) {
+          if (x + y + z === 0) continue;
+          const axis = v3int(x, y, z);
+          const inverse = radDiv(RAD_ONE, vLenSq(axis))!;
+          // A half-turn about every grid direction is an exact orthogonal transformation.
+          const rotated = corners.map((point) =>
+            vAdd(v3int(1, -2, 3), vSub(vScale(vScale(axis, vDot(axis, point)), parseExact('2')), vScale(point, vLenSq(axis)))),
+          );
+          const transformed = rotated.map((point) => vScale(point, inverse));
+          for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
+            const circle: SceneCircle = { id: 'circle', kind, refs: ['a', 'b', 'c', 'd'] };
+            const frame = frameFor(circle, transformed);
+            for (const chart of ['positive', 'negative'] as const)
+              for (let n = -4; n <= 4; n += 1) {
+                const point = pointOnCircle(frame, { kind: 'on-circle', circleId: circle.id, chart, u: `${n}/4` });
+                if (typeof point === 'string') throw new Error(point);
+                assertCirclePoint(frame, point);
+              }
+          }
         }
-      }
-    }
   });
 
   it('converts valid clicks across figure scales without a fixed world-size cutoff', () => {
@@ -81,9 +88,17 @@ describe('exact face-circle points', () => {
       if (!built.ok) throw new Error(built.error);
       const circle: SceneCircle = { id: 'circle', kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'] };
       const resolved = resolveScene(built.scene);
-      const frame = frameFor(circle, circle.refs.map((ref) => resolved.byId.get(ref)!.position!));
+      const frame = frameFor(
+        circle,
+        circle.refs.map((ref) => resolved.byId.get(ref)!.position!),
+      );
       const target = vApprox(vAdd(frame.center, frame.first));
-      expect(circleClickToPointDef(circle.id, frame, target)).toEqual({ kind: 'on-circle', circleId: circle.id, chart: 'positive', u: '0' });
+      expect(circleClickToPointDef(circle.id, frame, target)).toEqual({
+        kind: 'on-circle',
+        circleId: circle.id,
+        chart: 'positive',
+        u: '0',
+      });
     }
   });
 
@@ -95,15 +110,21 @@ describe('exact face-circle points', () => {
     const normal = vApprox(frame.normal);
     for (const snap of [false, true]) {
       for (let degree = -180; degree <= 180; degree += 3) {
-        const radians = degree * Math.PI / 180;
-        const target = center.map((c, i) => c + Math.cos(radians) * first[i] + Math.sin(radians) * second[i] + 0.2 * normal[i]) as [number, number, number];
+        const radians = (degree * Math.PI) / 180;
+        const target = center.map((c, i) => c + Math.cos(radians) * first[i] + Math.sin(radians) * second[i] + 0.2 * normal[i]) as [
+          number,
+          number,
+          number,
+        ];
         const def = circleClickToPointDef(circle.id, frame, target, { snap });
         expect(def).not.toBeNull();
         const point = pointOnCircle(frame, def!);
         if (typeof point === 'string') throw new Error(point);
         assertCirclePoint(frame, point);
         const numeric = vApprox(point);
-        const error = Math.hypot(...numeric.map((value, i) => value - center[i] - Math.cos(radians) * first[i] - Math.sin(radians) * second[i]));
+        const error = Math.hypot(
+          ...numeric.map((value, i) => value - center[i] - Math.cos(radians) * first[i] - Math.sin(radians) * second[i]),
+        );
         expect(error).toBeLessThan(snap ? 0.71 : 0.001);
       }
     }
@@ -146,7 +167,10 @@ describe('exact face-circle points', () => {
       expect(resolved.errors).toEqual([]);
       const point = resolved.byId.get('M')!.position!;
       expect(vEq(point, vScale(before, parseExact(`(${a})/4`)))).toBe(true);
-      const frame = frameFor(circle, circle.refs.map((ref) => resolved.byId.get(ref)!.position!));
+      const frame = frameFor(
+        circle,
+        circle.refs.map((ref) => resolved.byId.get(ref)!.position!),
+      );
       assertCirclePoint(frame, point);
     }
   });
@@ -157,7 +181,11 @@ describe('exact face-circle points', () => {
     scene = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'midpoint', a: 'M', b: 'A1' } }).scene;
     scene = withSegment(scene, new Set(), 'M', 'N');
     scene.bodies.push({ id: 'sphere', kind: 'sphere', center: 'N', radius: { kind: 'expr', value: '1' } });
-    scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'on-body', bodyId: 'sphere', surface: 'sphere', chart: 'positive', u: '0', v: '0' } }).scene;
+    scene = addPoint(scene, {
+      name: 'K',
+      role: 'aux',
+      def: { kind: 'on-body', bodyId: 'sphere', surface: 'sphere', chart: 'positive', u: '0', v: '0' },
+    }).scene;
     for (const after of [withoutCircle(scene, circle.id), withoutPoint(scene, circle.refs[0])]) {
       expect(after.points.some((point) => ['M', 'N', 'K'].includes(point.id))).toBe(false);
       expect(after.segments).toEqual([]);
@@ -169,7 +197,11 @@ describe('exact face-circle points', () => {
 
   it('reports a removed circle and detects cycles through its reference points', () => {
     const { scene, circle } = fixture();
-    const added = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'on-circle', circleId: circle.id, chart: 'positive', u: '0' } }).scene;
+    const added = addPoint(scene, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'on-circle', circleId: circle.id, chart: 'positive', u: '0' },
+    }).scene;
     expect(resolveScene({ ...added, circles: [] }).errors[0].message).toContain('удалена');
     const cyclic = { ...added, circles: [{ ...circle, refs: ['M', ...circle.refs.slice(1)] }] };
     expect(resolveScene(cyclic).byId.get('M')?.position).toBeNull();

@@ -1,6 +1,20 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { canvas, drawerSettled, nextFrames, openFigureEditor, sceneSwitch, stopsOffScreen, tabRoute, waitForScene, openTaskFields, pointLabelAnchors, openViewMenu, viewMenuButton, walkthroughEntry } from './helpers';
+import {
+  canvas,
+  drawerSettled,
+  nextFrames,
+  openFigureEditor,
+  sceneSwitch,
+  stopsOffScreen,
+  tabRoute,
+  waitForScene,
+  openTaskFields,
+  pointLabelAnchors,
+  openViewMenu,
+  viewMenuButton,
+  walkthroughEntry,
+} from './helpers';
 
 /**
  * Layout. Checks what the module does not see: that the working drawing is not squeezed
@@ -23,8 +37,7 @@ async function flatWidth(page: Page): Promise<number> {
 
 /** How much wider than the window the page is: 0 — there is no horizontal scroll. */
 async function horizontalOverflow(page: Page): Promise<number> {
-  return await page.evaluate(() =>
-    document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  return await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
 
 /**
@@ -98,9 +111,17 @@ test('the top bar does not hide a button under a button', async ({ page }) => {
 
 for (const storage of ['available', 'blocked'] as const) {
   test(`document commands remain reachable across header breakpoints with storage ${storage}`, async ({ page }) => {
-    if (storage === 'blocked') await page.addInitScript(() => {
-      Object.defineProperty(window, 'indexedDB', { configurable: true, value: { open() { throw new DOMException('blocked', 'InvalidStateError'); } } });
-    });
+    if (storage === 'blocked')
+      await page.addInitScript(() => {
+        Object.defineProperty(window, 'indexedDB', {
+          configurable: true,
+          value: {
+            open() {
+              throw new DOMException('blocked', 'InvalidStateError');
+            },
+          },
+        });
+      });
     await open(page, 1920, 1080);
     const topbar = page.locator('.topbar');
     // On a wide bar these stay on the bar; the narrow bar keeps only the first and the
@@ -109,10 +130,21 @@ for (const storage of ['available', 'blocked'] as const) {
     const wideCommands = ['Сохранить', 'Поделиться', 'Справка', 'Отменить', 'Вернуть'];
     const moreCommands = ['Новая задача', 'Открыть файл…', 'Сохранить в файл…'];
     if (storage === 'blocked') await expect(topbar.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
-    const measure = (selector: string) => topbar.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
-      const box = node.getBoundingClientRect();
-      return { interactive: node.matches('button, input, select'), text: node.textContent?.trim() || 'title', x: box.x, y: box.y, right: box.right, bottom: box.bottom, height: box.height };
-    }));
+    const measure = (selector: string) =>
+      topbar.locator(selector).evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return {
+            interactive: node.matches('button, input, select'),
+            text: node.textContent?.trim() || 'title',
+            x: box.x,
+            y: box.y,
+            right: box.right,
+            bottom: box.bottom,
+            height: box.height,
+          };
+        }),
+      );
     for (const wideText of [false, true]) {
       if (wideText) await page.addStyleTag({ content: WIDE_TEXT });
       for (const width of [1920, 1851, 1850, 1701, 1700, 1680, 1440, 1400, 1366, 1280, 1001, 1000, 768, 601, 600, 390]) {
@@ -132,7 +164,8 @@ for (const storage of ['available', 'blocked'] as const) {
           expect(item.x, `${width}px ${item.text} left`).toBeGreaterThanOrEqual(0);
           expect(item.right, `${width}px ${item.text} right`).toBeLessThanOrEqual(width);
           for (const other of items.slice(index + 1)) {
-            const overlap = item.right > other.x + 0.5 && other.right > item.x + 0.5 && item.bottom > other.y + 0.5 && other.bottom > item.y + 0.5;
+            const overlap =
+              item.right > other.x + 0.5 && other.right > item.x + 0.5 && item.bottom > other.y + 0.5 && other.bottom > item.y + 0.5;
             expect(overlap, `${width}px ${item.text} overlaps ${other.text}`).toBe(false);
           }
         }
@@ -140,7 +173,8 @@ for (const storage of ['available', 'blocked'] as const) {
         else {
           // A wide bar hangs «Ещё» under its button: every command of it is whole and on screen.
           await more.click();
-          for (const command of moreCommands) await expect(topbar.getByRole('button', { name: command, exact: true }), `${width}px ${command}`).toBeVisible();
+          for (const command of moreCommands)
+            await expect(topbar.getByRole('button', { name: command, exact: true }), `${width}px ${command}`).toBeVisible();
           for (const item of await measure('.topbar__panel button:visible, .topbar__panel select:visible')) {
             expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
             expect(item.x, `${width}px ${item.text} left`).toBeGreaterThanOrEqual(0);
@@ -259,8 +293,14 @@ test('closed compact drawers are out of the keyboard route and an open one is in
     await toggle.click();
     await drawerSettled(page.locator(`.column--${side}`));
     const route = await tabRoute(page);
-    expect(route.filter((stop) => stop.column === side).map((stop) => stop.label), side).toContain(collapse);
-    expect(route.filter((stop) => stop.column !== null && stop.column !== side).map((stop) => stop.label), side).toEqual([]);
+    expect(
+      route.filter((stop) => stop.column === side).map((stop) => stop.label),
+      side,
+    ).toContain(collapse);
+    expect(
+      route.filter((stop) => stop.column !== null && stop.column !== side).map((stop) => stop.label),
+      side,
+    ).toEqual([]);
     expect(await stopsOffScreen(page, route), side).toEqual([]);
 
     // Closing the drawer from inside hands the keyboard back to the button that opens it.
@@ -297,14 +337,14 @@ test('a wide column folded from inside hands the keyboard to its stub', async ({
  * and its controls stand whole inside the window, nothing scrolls the page sideways, and the
  * rail keeps every tool, because nothing in the walkthrough is read-only.
  */
-test('the walkthrough card takes the problem column\'s place at every width and keeps the rail whole', async ({ page }) => {
+test("the walkthrough card takes the problem column's place at every width and keeps the rail whole", async ({ page }) => {
   const filled = async (width: number) => {
     if (width <= 1400) await page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true }).click();
     // A draft kept from an earlier width of this test already holds the data: its full fields
     // offer no more points to add.
     const first = page.getByLabel('Добавить точку: Первая прямая');
-    if (!await first.isVisible()) await openTaskFields(page);
-    if (!await first.isVisible() || !await first.isEnabled()) return;
+    if (!(await first.isVisible())) await openTaskFields(page);
+    if (!(await first.isVisible()) || !(await first.isEnabled())) return;
     await first.selectOption({ label: 'A' });
     await first.selectOption({ label: 'B' });
     const second = page.getByLabel('Добавить точку: Вторая прямая');
@@ -312,7 +352,11 @@ test('the walkthrough card takes the problem column\'s place at every width and 
     await second.selectOption({ label: 'C' });
   };
 
-  for (const [width, height] of [[1920, 1080], [1280, 800], [700, 900]] as const) {
+  for (const [width, height] of [
+    [1920, 1080],
+    [1280, 800],
+    [700, 900],
+  ] as const) {
     await open(page, width, height);
     const tools = await page.locator('.toolrail').getByRole('button').count();
     await filled(width);
@@ -370,20 +414,24 @@ test('the capture prompt keeps its full explanation in a narrow centre', async (
   await expect(message).toBeVisible();
   await expect(message).not.toHaveText('');
 
-  const clipped = await copy.locator('strong, span').evaluateAll((elements) => elements.map((element) => ({
-    text: element.textContent,
-    horizontal: element.scrollWidth > element.clientWidth + 1,
-    vertical: element.scrollHeight > element.clientHeight + 1,
-    whiteSpace: getComputedStyle(element).whiteSpace,
-    textOverflow: getComputedStyle(element).textOverflow,
-  })));
-  expect(clipped).toEqual(clipped.map(({ text }) => ({
-    text,
-    horizontal: false,
-    vertical: false,
-    whiteSpace: 'normal',
-    textOverflow: 'clip',
-  })));
+  const clipped = await copy.locator('strong, span').evaluateAll((elements) =>
+    elements.map((element) => ({
+      text: element.textContent,
+      horizontal: element.scrollWidth > element.clientWidth + 1,
+      vertical: element.scrollHeight > element.clientHeight + 1,
+      whiteSpace: getComputedStyle(element).whiteSpace,
+      textOverflow: getComputedStyle(element).textOverflow,
+    })),
+  );
+  expect(clipped).toEqual(
+    clipped.map(({ text }) => ({
+      text,
+      horizontal: false,
+      vertical: false,
+      whiteSpace: 'normal',
+      textOverflow: 'clip',
+    })),
+  );
 });
 
 test('on a tablet the scene is visible at once, and the task opens with one press', async ({ page }) => {
@@ -444,8 +492,7 @@ test('on a wide screen there are three columns and the left one is exactly 348 p
 
 test('the selected tab merges with the drawing under it', async ({ page }) => {
   await open(page, 1680, 1000);
-  const colour = (selector: string) =>
-    page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
+  const colour = (selector: string) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
   const tab = '.center-tabs__views .segmented__item.is-active';
 
   // Under the strip is the 3D scene — a tab of its colour, not white.
@@ -590,8 +637,7 @@ test("the drawing's floating buttons do not cover its labels", async ({ page }) 
         const at = label.getBoundingClientRect();
         if (at.width === 0) continue;
         for (const group of groups) {
-          if (at.right > group.box.left && at.left < group.box.right
-            && at.bottom > group.box.top && at.top < group.box.bottom) {
+          if (at.right > group.box.left && at.left < group.box.right && at.bottom > group.box.top && at.top < group.box.bottom) {
             hits.add(`«${label.textContent}» under «${group.text}»`);
           }
         }
@@ -599,9 +645,15 @@ test("the drawing's floating buttons do not cover its labels", async ({ page }) 
       return [...hits];
     }, panel);
 
-  for (const [width, height] of [[1680, 1000], [1366, 768]]) {
+  for (const [width, height] of [
+    [1680, 1000],
+    [1366, 768],
+  ]) {
     await open(page, width, height);
-    for (const [tab, panel] of [['Развёртка', '.net-panel'], ['Проекция', '.proj-panel']] as const) {
+    for (const [tab, panel] of [
+      ['Развёртка', '.net-panel'],
+      ['Проекция', '.proj-panel'],
+    ] as const) {
       await page.getByRole('button', { name: tab, exact: true }).click();
       await expect(page.locator(`${panel} svg`)).toBeVisible();
       await nextFrames(page);
@@ -642,10 +694,11 @@ test('the grab strip stays in the part of the drawing that the drawer left', asy
   await expect(stop).toBeVisible();
 
   /** What ends up under the pointer in the middle of the button — the button itself or the drawer over it. */
-  const reachable = async (): Promise<boolean> => await stop.evaluate((button) => {
-    const box = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-  });
+  const reachable = async (): Promise<boolean> =>
+    await stop.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    });
 
   await expect.poll(reachable, { message: 'the «Остановить выбор» button is reachable from under the task panel' }).toBe(true);
 
@@ -676,7 +729,7 @@ test('the annotations and view buttons keep clear of the drawing tabs and the ta
   for (const width of [760, 820, 900, 1000, 1100, 1199, 1400, 1680]) {
     await page.setViewportSize({ width, height: 800 });
     const toggle = page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
-    if (await toggle.isVisible() && (await page.locator('.workspace--panel-right').count()) === 0) await toggle.click();
+    if ((await toggle.isVisible()) && (await page.locator('.workspace--panel-right').count()) === 0) await toggle.click();
     if (width <= 1400) {
       await expect(page.locator('.workspace--panel-right'), `the task drawer is open at ${width}`).toHaveCount(1);
       await drawerSettled(page.locator('.column--right'));
@@ -692,7 +745,9 @@ test('the annotations and view buttons keep clear of the drawing tabs and the ta
       const name = (await button.textContent())?.trim() ?? '?';
       expect(box.height, `«${name}» is at least 40 px tall at ${width}`).toBeGreaterThanOrEqual(40 - 0.5);
       for (const tab of tabs) {
-        expect(meets(box, await rect(tab)), `«${name}» does not sit on the tab «${(await tab.textContent())?.trim()}» at ${width}`).toBe(false);
+        expect(meets(box, await rect(tab)), `«${name}» does not sit on the tab «${(await tab.textContent())?.trim()}» at ${width}`).toBe(
+          false,
+        );
       }
       // At the wide width the task column is a column beside the centre, which the check also covers.
       expect(meets(box, drawer), `«${name}» is not under the task drawer at ${width}`).toBe(false);
@@ -714,42 +769,47 @@ test('tool labels wrap between words and are not clipped', async ({ page }) => {
 
   /** Places where a new line began not after a space — that is, the word is torn. */
   const brokenWords = async (): Promise<string[]> =>
-    await page.locator('.toolrail .tool__label').evaluateAll((labels) => labels.flatMap((label) => {
-      const text = label.textContent ?? '';
-      const node = label.firstChild;
-      if (!node) return [];
-      const range = document.createRange();
-      const problems: string[] = [];
-      let previousTop: number | null = null;
-      for (let at = 0; at < text.length; at += 1) {
-        range.setStart(node, at);
-        range.setEnd(node, at + 1);
-        const box = range.getBoundingClientRect();
-        if (box.width === 0 && box.height === 0) continue;
-        if (previousTop !== null && box.top > previousTop + 1 && !/\s/.test(text[at - 1] ?? '')) {
-          problems.push(`«${text}» torn before «${text.slice(at, at + 4)}»`);
+    await page.locator('.toolrail .tool__label').evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const text = label.textContent ?? '';
+        const node = label.firstChild;
+        if (!node) return [];
+        const range = document.createRange();
+        const problems: string[] = [];
+        let previousTop: number | null = null;
+        for (let at = 0; at < text.length; at += 1) {
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const box = range.getBoundingClientRect();
+          if (box.width === 0 && box.height === 0) continue;
+          if (previousTop !== null && box.top > previousTop + 1 && !/\s/.test(text[at - 1] ?? '')) {
+            problems.push(`«${text}» torn before «${text.slice(at, at + 4)}»`);
+          }
+          previousTop = box.top;
         }
-        previousTop = box.top;
-      }
-      return problems;
-    }));
+        return problems;
+      }),
+    );
 
   expect(await brokenWords()).toEqual([]);
 
   // Two-word labels in this case do wrap, rather than squeeze into one line.
-  const lines = await page.locator('.toolrail .tool__label').evaluateAll((labels) => labels.map((label) => {
-    const range = document.createRange();
-    range.selectNodeContents(label);
-    return { text: label.textContent, lines: [...range.getClientRects()].filter((box) => box.width > 0).length };
-  }));
-  expect(lines.filter(({ text }) => (text ?? '').includes(' ')).map(({ lines: count }) => count >= 2))
-    .toEqual(lines.filter(({ text }) => (text ?? '').includes(' ')).map(() => true));
+  const lines = await page.locator('.toolrail .tool__label').evaluateAll((labels) =>
+    labels.map((label) => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return { text: label.textContent, lines: [...range.getClientRects()].filter((box) => box.width > 0).length };
+    }),
+  );
+  expect(lines.filter(({ text }) => (text ?? '').includes(' ')).map(({ lines: count }) => count >= 2)).toEqual(
+    lines.filter(({ text }) => (text ?? '').includes(' ')).map(() => true),
+  );
 
   // A label fits in width: the rail scrolls only vertically, and a word
   // that did not fit would be cut off.
-  const clipped = await page.locator('.toolrail .tool__label').evaluateAll((labels) => labels
-    .filter((label) => label.scrollWidth > label.clientWidth + 1)
-    .map((label) => label.textContent ?? ''));
+  const clipped = await page
+    .locator('.toolrail .tool__label')
+    .evaluateAll((labels) => labels.filter((label) => label.scrollWidth > label.clientWidth + 1).map((label) => label.textContent ?? ''));
   expect(clipped).toEqual([]);
   const rail = page.locator('.toolrail');
   expect(await rail.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
@@ -761,7 +821,8 @@ test('tool labels wrap between words and are not clipped', async ({ page }) => {
    * nothing there. Yet the defect lives exactly on the machines where the dictionary exists — so
    * the rule is also asked directly.
    */
-  const hyphenation = await page.locator('.toolrail .tool__label, .toolrail .tool')
+  const hyphenation = await page
+    .locator('.toolrail .tool__label, .toolrail .tool')
     .evaluateAll((nodes) => [...new Set(nodes.map((node) => getComputedStyle(node).hyphens))]);
   expect(hyphenation, 'hyphenation in a tool label').toEqual(['manual']);
 });
@@ -783,8 +844,7 @@ async function namesOutsideCanvas(page: Page): Promise<string[]> {
       const box = label.getBoundingClientRect();
       if (box.width === 0 && box.height === 0) continue;
       const name = label.querySelector('.scene-label__name')?.textContent ?? '?';
-      if (box.left < frame.left - 0.5 || box.right > frame.right + 0.5
-        || box.top < frame.top - 0.5 || box.bottom > frame.bottom + 0.5) {
+      if (box.left < frame.left - 0.5 || box.right > frame.right + 0.5 || box.top < frame.top - 0.5 || box.bottom > frame.bottom + 0.5) {
         outside.push(name);
       }
     }
@@ -818,7 +878,12 @@ test('the figure stays whole when a flat drawing takes half the panel', async ({
   // Wide windows are where the pair stands side by side and the 3D panel loses its
   // width; narrower ones stack the drawings and take height away instead. The frame has
   // to survive both, so the sweep covers both.
-  for (const [width, height] of [[1920, 1080], [2560, 1440], [1680, 1000], [1280, 800]]) {
+  for (const [width, height] of [
+    [1920, 1080],
+    [2560, 1440],
+    [1680, 1000],
+    [1280, 800],
+  ]) {
     await open(page, width, height);
     expect(await namesOutsideCanvas(page), `${width}×${height}, the figure alone`).toEqual([]);
 
@@ -826,10 +891,7 @@ test('the figure stays whole when a flat drawing takes half the panel', async ({
       await page.getByRole('button', { name: tab, exact: true }).click();
       await expect(canvas(page)).toBeVisible();
       await nextFrames(page);
-      await expect.poll(
-        () => namesOutsideCanvas(page),
-        { message: `${width}×${height}, «${tab}» beside the figure` },
-      ).toEqual([]);
+      await expect.poll(() => namesOutsideCanvas(page), { message: `${width}×${height}, «${tab}» beside the figure` }).toEqual([]);
     }
 
     // And the window itself: the same narrowing arrives from a resized browser window.
@@ -861,8 +923,7 @@ test('a panel that comes back to its width comes back to the same picture', asyn
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -400);
   // The dolly is damped: it eases over frames, so the zoomed size is what it settles on.
-  await expect.poll(() => figureSpread(page), { message: 'the zoom taken with the wheel' })
-    .toBeGreaterThan(fitted * 1.2);
+  await expect.poll(() => figureSpread(page), { message: 'the zoom taken with the wheel' }).toBeGreaterThan(fitted * 1.2);
   await nextFrames(page, 40);
   const zoomed = await figureSpread(page);
 
@@ -898,16 +959,21 @@ for (const width of [1366, 1920]) {
     await expect(row.getByRole('button')).toHaveCount(6);
     const clipped = await row.locator('button').evaluateAll((buttons) => {
       const group = buttons[0].closest('.view-menu__views')!.getBoundingClientRect();
-      return buttons.filter((button) => {
-        const box = button.getBoundingClientRect();
-        return box.width < 1 || box.left < group.left - 0.5 || box.right > group.right + 0.5;
-      }).map((button) => button.textContent ?? '?');
+      return buttons
+        .filter((button) => {
+          const box = button.getBoundingClientRect();
+          return box.width < 1 || box.left < group.left - 0.5 || box.right > group.right + 0.5;
+        })
+        .map((button) => button.textContent ?? '?');
     });
     expect(clipped, 'words cut off by the edge of the list').toEqual([]);
-    const heights = await row.getByRole('button').evaluateAll(
-      (buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)),
-    );
-    expect(heights.every((height) => height >= 40), `button heights: ${heights.join(', ')}`).toBe(true);
+    const heights = await row
+      .getByRole('button')
+      .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)));
+    expect(
+      heights.every((height) => height >= 40),
+      `button heights: ${heights.join(', ')}`,
+    ).toBe(true);
     const frame = (await panel.boundingBox())!;
     expect(frame.x, 'list left edge').toBeGreaterThanOrEqual(0);
     expect(frame.x + frame.width, 'list right edge').toBeLessThanOrEqual(width);

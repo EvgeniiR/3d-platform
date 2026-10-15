@@ -1,0 +1,124 @@
+question: Сечение плоскостью (M, C ∥ BD)
+answer: S = 6\sqrt{6} \approx 14,6969
+warnings: none
+
+1. След на грани BCS  [traces-face-BCS]
+   \alpha=(M, C \parallel BD)
+   M\in BS\subset(BCS)
+   C\in(BCS)
+   \alpha\cap(BCS)=MC
+   note: M лежит на ребре BS, C — вершина грани BCS: обе точки лежат в секущей плоскости и в плоскости грани BCS, поэтому прямая MC — след α на этой грани. Внутри грани след — сторона сечения MC.
+2. След на плоскости грани ABCD параллелен BD  [traces-face-ABCD]
+   C\in(ABCD)
+   BD\parallel\alpha
+   BD\subset(ABCD)
+   \alpha\cap(ABCD)=CX\parallel BD
+   B\in AX
+   CX\cap AD=X_{1}
+   note: Плоскость α параллельна BD по условию, а BD лежит в плоскости грани ABCD, поэтому α пересекает её по прямой, параллельной BD, — проводим её через C. Стороны сечения этот след не даёт; он пересекает продолжение ребра AB за точкой B в точке X. Продолжим AD до пересечения со следом — точка X₁.
+3. След на грани ABS  [traces-face-ABS]
+   M\in BS\subset(ABS)
+   B\in AX\subset(ABS)
+   \alpha\cap(ABS)=MX
+   MX\cap AS=P_{1}
+   note: M лежит на ребре BS, X лежит на прямой AB: обе точки лежат в секущей плоскости и в плоскости грани ABS, поэтому прямая MX — след α на этой грани. Внутри грани след — сторона сечения MP₁. Её концы — вершины сечения: P₁ на ребре AS.
+4. След на грани ADS  [traces-face-ADS]
+   P_{1}\in AS\subset(ADS)
+   D\in AX_{1}\subset(ADS)
+   \alpha\cap(ADS)=P_{1}X_{1}
+   P_{1}X_{1}\cap DS=P_{2}
+   note: P₁ лежит на ребре AS, X₁ лежит на прямой AD: обе точки лежат в секущей плоскости и в плоскости грани ADS, поэтому прямая P₁X₁ — след α на этой грани. Внутри грани след — сторона сечения P₁P₂. Её концы — вершины сечения: P₂ на ребре DS.
+5. След на грани CDS  [traces-face-CDS]
+   C\in(CDS)
+   P_{2}\in DS\subset(CDS)
+   \alpha\cap(CDS)=CP_{2}
+   note: C — вершина грани CDS, P₂ лежит на ребре DS: обе точки лежат в секущей плоскости и в плоскости грани CDS, поэтому прямая CP₂ — след α на этой грани. Внутри грани след — сторона сечения CP₂.
+6. Замыкаем многоугольник сечения  [traces-close]
+   \alpha\cap ABCDS=MP_{1}P_{2}C
+   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — четырёхугольник MP₁P₂C.
+7. Вспомогательная прямая MT ∥ BA  [planar-aux-M-B-A]
+   MT\parallel BA,\ T\in SA
+   note: Через M проводим прямую, параллельную BA: она пересекается с прямой SA — в точке T. Параллельные прямые дают пары подобных треугольников.
+8. Параллелограмм BXCD  [planar-parallelogram-B-trace-X-C-D]
+   BX\parallel DC,\ XC\parallel BD
+   BX=DC
+   note: Противоположные стороны BXCD попарно параллельны (BX ∥ DC — BA ∥ CD: ABCD — квадрат; XC ∥ BD — по построению) — это параллелограмм, и BX = DC.
+9. Средняя линия MT треугольника SBA  [planar-similar-S-B-A-M-planar-aux-6-0]
+   BA\parallel MT
+   \triangle SBA\sim\triangle SMT
+   \dfrac{SB}{SM}=\dfrac{SA}{ST}=\dfrac{BA}{MT}=2
+   note: Прямая MT параллельна стороне BA (по построению), поэтому отсекает от сторон угла S пропорциональные отрезки — вдвое меньшие: это средняя линия.
+10. Отрезки для подобия треугольников P₁TM и P₁AX  [planar-lengths-similar-trace-P1-A-trace-X-planar-aux-6-0-M]
+   AB=CD=BX
+   AX=AB+BX=2\,BX
+   AX=2\,BX=2\,DC
+   AX=2\,DC=2\,AB=4\,MT
+   note: Выражаем длины нужных отрезков через уже известные равные отрезки и их части. На одной прямой складываем соседние отрезки или вычитаем часть из целого.
+11. Подобие треугольников P₁TM и P₁AX  [planar-similar-trace-P1-A-trace-X-planar-aux-6-0-M]
+   TM\parallel AX
+   \triangle P_{1}TM\sim\triangle P_{1}AX
+   \dfrac{P_{1}T}{P_{1}A}=\dfrac{TM}{AX}=\dfrac{1}{4}
+   note: Прямая TM параллельна стороне AX (по построению), поэтому отсекает от сторон угла P₁ пропорциональные отрезки.
+12. Отношение на ребре AS  [school-step-18]
+   AT=AP_{1}-TP_{1}=\dfrac{3}{4}\,AP_{1}
+   TA=SA-ST=\dfrac{1}{2}\,SA
+   P_{1}A=\dfrac{4}{3}\,AT=\dfrac{2}{3}\,SA
+   SP_{1}=SA-P_{1}A=\dfrac{1}{3}\,SA
+   AP_{1}=\dfrac{4}{3}\,AT=\dfrac{2}{3}\,SA=2\,SP_{1}
+   \dfrac{AP_{1}}{P_{1}S}=2
+   note: Из подобия и доказанных параллельностей находим, в каком отношении вершина P₁ делит ребро AS.
+13. След на диагональном сечении SBD параллелен BD  [traces-section-SBD]
+   \alpha=(M, C \parallel BD)
+   M\in BS\subset(SBD)
+   BD\subset(SBD),\ \alpha\parallel BD
+   \alpha\cap(SBD)=MP_{2}\parallel BD
+   P_{2}\in DS
+   note: Плоскость SBD проходит через вершину и диагональ BD основания — диагональное сечение. α ∥ BD и BD лежит в его плоскости, поэтому α пересекает её по прямой, параллельной BD; проводим её через M до DS — точка P₂.
+14. Средняя линия P₂M треугольника SDB  [planar-similar-S-B-D-M-trace-P2]
+   P_{2}M\parallel DB
+   \triangle SP_{2}M\sim\triangle SDB
+   \dfrac{SP_{2}}{SD}=\dfrac{SM}{SB}=\dfrac{1}{2}
+   note: Прямая P₂M параллельна стороне DB (по построению), поэтому отсекает от сторон угла S пропорциональные отрезки — вдвое меньшие: это средняя линия.
+15. Отношение DP₂ : P₂S  [segment-plane-ratio-P2]
+   P_{2}=\alpha\cap DS
+   DP_{2}=SD-SP_{2}=\dfrac{1}{2}\,SD
+   DP_{2}=\dfrac{1}{2}\,SD=SP_{2}
+   \dfrac{DP_{2}}{P_{2}S}=1
+   note: P₂ — точка пересечения следа α в диагональном сечении SBD с отрезком DS; отношение найдено из подобия треугольников.
+16. Система координат  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   O=(0;0;0),\quad Ox\uparrow\uparrow AB
+   note: Начало координат — центр основания O; Ox сонаправлена с лучом AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины S. Основание лежит в плоскости Oxy (z = 0).
+17. Координаты вершин основания  [traces-coordinate-base]
+   \ell=AB=6,\quad n=4,\quad\theta=\dfrac{360^\circ}{n}=90^\circ
+   \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 45^\circ};0\right)\\&=\left(3;\ 3;\ 0\right)\end{aligned}
+   A=-\vec c=\left(-3;\ -3;\ 0\right)
+   \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(3;\ -3;\ 0\right)\end{aligned}
+   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)-\vec c\\&=\left(3;\ 3;\ 0\right)\end{aligned}
+   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)-\vec c\\&=\left(-3;\ 3;\ 0\right)\end{aligned}
+   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox. Вектор c ведёт из первой вершины в центр O: его компоненты — половина стороны и радиус вписанной окружности основания. Начало в центре, поэтому вычитаем c.
+18. Координаты верхних вершин  [traces-coordinate-height]
+   S=(0;0;h)=\left(0;\ 0;\ 6\right)
+   note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
+19. Точка M  [traces-derive-M]
+   \begin{aligned}M&=\dfrac{S+B}2\\&=\dfrac{\left(0;\ 0;\ 6\right)+\left(3;\ -3;\ 0\right)}{2}\\&=\left(\dfrac{3}{2};\ -\dfrac{3}{2};\ 3\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+20. Вершины сечения из построения  [traces-ratio-corners]
+   P_{1}=A+\dfrac{2}{3}\,\overrightarrow{AS}=\left(-1;\ -1;\ 4\right)
+   P_{2}=D+\dfrac{1}{2}\,\overrightarrow{DS}=\left(-\dfrac{3}{2};\ \dfrac{3}{2};\ 3\right)
+   note: Вершины сечения на рёбрах берём из построения: отношения, в которых они делят рёбра, найдены выше.
+21. Векторное произведение для сечения  [section-area-vector]
+   \vec{u_{1}} = \overrightarrow{MP_{1}} \times \overrightarrow{MP_{2}}
+   \vec{u_{1}} = \left(-3;\ -3;\ -6\right)
+   \vec{u_{2}} = \overrightarrow{MP_{2}} \times \overrightarrow{MC}
+   \vec{u_{2}} = \left(-9;\ -9;\ -18\right)
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   note: Сечение разбиваем на треугольники с общей вершиной M. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.
+22. Площадь сечения  [section-area]
+   \vec{u} = \left(-12;\ -12;\ -24\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(-12\right)^2+\left(-12\right)^2\\&{}+\left(-24\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{864}=12\sqrt{6}
+   S = \dfrac{1}{2}\cdot12\sqrt{6}
+   S = 6\sqrt{6}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

@@ -5,9 +5,8 @@ import { resolveStatementReference, statementParts } from '../tasks/statement';
 import { taskFieldsMissingFromStatement } from './statementTokens';
 import { canonicalDocument, parseDocument } from './persist';
 import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
-import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
-
-const run = (state: AppState, ...actions: Action[]): AppState => actions.reduce(reducer, state);
+import { createInitialState, toDocumentState, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 const OCTAHEDRON = 'polyhedron-A+B+C+D1';
 
@@ -69,14 +68,22 @@ describe('a polyhedron on points in a body field', () => {
     const doc = toDocumentState(state);
     const withRef = {
       ...doc,
-      statement: { mode: 'scene', edited: true, nodes: [{ id: 'n1', kind: 'reference', reference: { kind: 'polyhedron', polyhedronId: OCTAHEDRON } }] },
+      statement: {
+        mode: 'scene',
+        edited: true,
+        nodes: [{ id: 'n1', kind: 'reference', reference: { kind: 'polyhedron', polyhedronId: OCTAHEDRON } }],
+      },
     };
     const parsed = parseDocument(JSON.parse(JSON.stringify(withRef)));
     expect(parsed.ok).toBe(true);
-    const missing = parseDocument(JSON.parse(JSON.stringify({
-      ...withRef,
-      scene: { ...doc.scene, polyhedra: [] },
-    })));
+    const missing = parseDocument(
+      JSON.parse(
+        JSON.stringify({
+          ...withRef,
+          scene: { ...doc.scene, polyhedra: [] },
+        }),
+      ),
+    );
     expect(missing.ok && missing.warnings.length).toBeGreaterThan(0);
   });
 });
@@ -84,7 +91,10 @@ describe('a polyhedron on points in a body field', () => {
 describe('the statement of a task about a polyhedron on points', () => {
   it('names the object in the field, and follows the field to the figure and back', () => {
     const asked = run(withObject('polyhedron-kind'), { type: 'set-task-from-polyhedron', id: OCTAHEDRON, kind: 'polyhedron-kind' });
-    const text = (state: AppState) => statementParts(state, []).map((part) => part.kind === 'text' ? part.text : part.text).join('');
+    const text = (state: AppState) =>
+      statementParts(state, [])
+        .map((part) => (part.kind === 'text' ? part.text : part.text))
+        .join('');
     expect(text(asked)).toMatch(/^Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами .*\. Определите вид тела: многогранник ABCD₁\.$/);
     const figure = run(asked, { type: 'set-slot-target', key: 'body', value: 'figure' });
     expect(text(figure)).toMatch(/Определите вид тела: ABCDA₁B₁C₁D₁\.$/);

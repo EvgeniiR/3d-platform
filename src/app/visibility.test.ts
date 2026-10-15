@@ -1,22 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeFigure, type FigureFace } from '../model/figure';
-import { resolveScene } from '../model/scene';
 import type { SceneObjectSelection } from './selection';
-import { visibilityAction, objectActions, type ObjectActionContext } from './objectActions';
-import { createInitialState, reducer, type Action, type AppState } from './store';
+import { visibilityAction, objectActions } from './objectActions';
+import { createInitialState, type Action, type AppState } from './store';
 import { hasHiddenObjects, hiddenObjects, hideableRef, withHidden } from './visibility';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
-function facesOf(state: AppState): FigureFace[] {
-  return computeFigure(state.scene, resolveScene(state.scene)).faces;
-}
-
-function context(state: AppState): ObjectActionContext {
-  return { state, faces: facesOf(state) };
-}
+import { facesOf } from '../test/scenes';
+import { run, objectContext } from '../test/storeHarness';
 
 /** A cube with the midpoint of CC₁ and the segment A–M drawn to it. */
 function drawing(): { state: AppState; point: string; segment: string } {
@@ -30,8 +18,11 @@ function drawing(): { state: AppState; point: string; segment: string } {
   return { state, point, segment: state.scene.segments[state.scene.segments.length - 1].id };
 }
 
-const hide = (id: string, kind: 'point' | 'segment' | 'circle' | 'section' | 'body'): Action =>
-  ({ type: 'set-object-hidden', object: { kind, id }, hidden: true });
+const hide = (id: string, kind: 'point' | 'segment' | 'circle' | 'section' | 'body'): Action => ({
+  type: 'set-object-hidden',
+  object: { kind, id },
+  hidden: true,
+});
 
 describe('what can be hidden', () => {
   it('a construction can, a vertex, edge and face of a polyhedron cannot', () => {
@@ -39,23 +30,26 @@ describe('what can be hidden', () => {
     const face = facesOf(state)[0];
     const vertexId = state.scene.points.find((candidate) => candidate.name === 'A')?.id ?? '';
     expect(hideableRef(state.scene, { kind: 'point', id: point })).toEqual({ kind: 'point', id: point });
-    expect(hideableRef(state.scene, { kind: 'segment', id: segment, pointIds: [vertexId, point] }))
-      .toEqual({ kind: 'segment', id: segment });
+    expect(hideableRef(state.scene, { kind: 'segment', id: segment, pointIds: [vertexId, point] })).toEqual({
+      kind: 'segment',
+      id: segment,
+    });
     expect(hideableRef(state.scene, { kind: 'point', id: vertexId })).toBeNull();
     expect(hideableRef(state.scene, { kind: 'face', ids: [...face.ids] })).toBeNull();
-    expect(hideableRef(state.scene, {
-      kind: 'edge',
-      key: [face.ids[0], face.ids[1]].sort().join('|'),
-      pointIds: [face.ids[0], face.ids[1]],
-    })).toBeNull();
+    expect(
+      hideableRef(state.scene, {
+        kind: 'edge',
+        key: [face.ids[0], face.ids[1]].sort().join('|'),
+        pointIds: [face.ids[0], face.ids[1]],
+      }),
+    ).toBeNull();
   });
 
   it('a vertex never gets the “Hide” action', () => {
     const state = createInitialState();
     const vertexId = state.scene.points.find((point) => point.name === 'A')?.id ?? '';
     expect(visibilityAction(state, { kind: 'point', id: vertexId })).toBeNull();
-    expect(objectActions(context(state), { kind: 'point', id: vertexId }).map((action) => action.id))
-      .not.toContain('hidden');
+    expect(objectActions(objectContext(state), { kind: 'point', id: vertexId }).map((action) => action.id)).not.toContain('hidden');
   });
 
   it('tracks all four construction kinds independently', () => {
@@ -185,12 +179,7 @@ describe('the task statement outweighs tidying the drawing', () => {
   it('such an object cannot be hidden, and the action explains why', () => {
     const { state, point } = drawing();
     const a = state.scene.points.find((candidate) => candidate.name === 'A')?.id ?? '';
-    const inTask = run(
-      state,
-      { type: 'set-active-slot', key: 'l1' },
-      { type: 'pick-point', id: a },
-      { type: 'pick-point', id: point },
-    );
+    const inTask = run(state, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-point', id: a }, { type: 'pick-point', id: point });
     const entry = visibilityAction(inTask, { kind: 'point', id: point });
     expect(entry?.disabled).toBe(true);
     expect(entry?.hint).toContain('условии задачи');
@@ -203,17 +192,15 @@ describe('the task statement outweighs tidying the drawing', () => {
     const hiddenFirst = run(state, hide(segment, 'segment'));
     expect(hiddenObjects(hiddenFirst).segments.has(segment)).toBe(true);
 
-    const inTask = run(
-      hiddenFirst,
-      { type: 'set-active-slot', key: 'l1' },
-      { type: 'pick-segment', ids: [drawn.a, drawn.b] },
-    );
+    const inTask = run(hiddenFirst, { type: 'set-active-slot', key: 'l1' }, { type: 'pick-segment', ids: [drawn.a, drawn.b] });
     expect(hiddenObjects(inTask).segments.has(segment)).toBe(false);
-    expect(visibilityAction(inTask, {
-      kind: 'segment',
-      id: segment,
-      pointIds: [drawn.a, drawn.b],
-    })?.disabled).toBe(false);
+    expect(
+      visibilityAction(inTask, {
+        kind: 'segment',
+        id: segment,
+        pointIds: [drawn.a, drawn.b],
+      })?.disabled,
+    ).toBe(false);
   });
 
   it('keeps point and line constructions visible when the linked statement names them', () => {
@@ -235,8 +222,7 @@ describe('the task statement outweighs tidying the drawing', () => {
 
     expect(hiddenObjects(linked).points.has(point)).toBe(false);
     expect(hiddenObjects(linked).segments.has(segment)).toBe(false);
-    expect(visibilityAction({ ...state, statement: linked.statement }, { kind: 'point', id: point })?.disabled)
-      .toBe(true);
+    expect(visibilityAction({ ...state, statement: linked.statement }, { kind: 'point', id: point })?.disabled).toBe(true);
   });
 });
 
@@ -304,11 +290,7 @@ describe('hiding lives in the document', () => {
   });
 
   it('template resizing preserves hidden auxiliary anchors and round solids', () => {
-    const sphere = run(
-      createInitialState(),
-      { type: 'set-template', id: 'sphere' },
-      { type: 'set-task-kind', kind: 'angle-lines' },
-    );
+    const sphere = run(createInitialState(), { type: 'set-template', id: 'sphere' }, { type: 'set-task-kind', kind: 'angle-lines' });
     const body = sphere.scene.bodies[0];
     const centre = sphere.scene.points.find((point) => point.id === (body.kind === 'sphere' ? body.center : ''));
     if (!body || !centre) throw new Error('The sphere template is incomplete');
@@ -339,8 +321,11 @@ describe('the wording of hiding is the same for the inspector, the menu and the 
     const entry = visibilityAction(after, selection);
     expect(entry?.label).toBe('Показать точку');
     expect(entry?.active).toBe(true);
-    expect(run(after, ...(entry?.effect.kind === 'dispatch' ? entry.effect.actions : [])).scene.points
-      .find((candidate) => candidate.id === point)?.hidden).toBeUndefined();
+    expect(
+      run(after, ...(entry?.effect.kind === 'dispatch' ? entry.effect.actions : [])).scene.points.find(
+        (candidate) => candidate.id === point,
+      )?.hidden,
+    ).toBeUndefined();
   });
 
   it('a round solid gets the action under its own word', () => {

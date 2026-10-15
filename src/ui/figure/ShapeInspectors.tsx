@@ -1,0 +1,134 @@
+import { tr } from '../../i18n/messages';
+/** The inspectors of a face, a circle, a polyhedron on points and a round body. */
+
+import type { ReactNode } from 'react';
+import type { ResolvedPolyhedron } from '../../model/polyhedra';
+import { faceName } from '../../model/sceneNames';
+import { canonicalFaceKey } from '../../model/sceneObjects';
+import { bodyWord, describeBody, describeCircle, describePolyhedron } from '../../model/sceneWording';
+import { bodyMeasures, circleMeasures, faceMeasures } from '../../model/measures';
+import { bodyColor } from '../../scene/palette';
+import { Callout } from '../atoms';
+import type { SceneObjectSelection } from '../../app/selection';
+import { ObjectStyleEditor } from './ObjectStyleEditor';
+import type { InspectorContext } from './inspectorContext';
+
+/** «Многогранник на выбранных точках: вершин 6, граней 8» — what the hull of the points came to. */
+function polyhedronFacts(found: ResolvedPolyhedron): string {
+  const vertices = new Set(found.faces.flatMap((face) => face.ids)).size;
+  return tr('Многогранник на выбранных точках: вершин {{0}}, граней {{1}}.', [vertices, found.faces.length]);
+}
+
+export function inspectFace(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'face' }>): ReactNode {
+  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { state, dispatch } = props;
+  const face = props.faces.find((candidate) => [...candidate.ids].sort().join('|') === [...selection.ids].sort().join('|'));
+  if (!face) return unavailable;
+  const key = canonicalFaceKey(face.ids);
+  const painted = scene.faceStyles.find((style) => style.key === key);
+  return shell(
+    title,
+    <>
+      {main}
+      {/* The fill is the face's styling, like the colour of an edge: the face itself still comes
+            from the hull (D-030). «Обычный» (Normal) removes the fill and restores the general
+            fill; the «Заливка поверхностей» (Fill surfaces) switch removes that too — there is
+            nothing to paint when the drawing has no surface. */}
+      {appearance(
+        <ObjectStyleEditor
+          current={painted?.color ?? 'default'}
+          label={tr('грань {{0}}', [faceName(scene, face.ids)])}
+          onColor={(color) =>
+            dispatch({
+              type: 'set-face-color',
+              key,
+              color: color === 'default' ? null : color,
+            })
+          }
+        />,
+      )}
+      {removals}
+    </>,
+    faceMeasures(face.positions, state.scale),
+  );
+}
+
+export function inspectCircle(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'circle' }>): ReactNode {
+  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { state, dispatch } = props;
+  const circle = scene.circles.find((candidate) => candidate.id === selection.id);
+  const resolved = props.circles.find((candidate) => candidate.id === selection.id);
+  if (!circle) return unavailable;
+  // The circle's name is already the inspector heading; repeating it on the next line
+  // would be the same sentence written twice.
+  return shell(
+    title,
+    <>
+      {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
+      {main}
+      {/* Thickness is an action, like the midpoint of an edge: one press with a
+            visible result. Only the palette stays here. */}
+      {appearance(
+        <ObjectStyleEditor
+          current={circle.color ?? 'default'}
+          label={describeCircle(scene, circle)}
+          onColor={(color) => dispatch({ type: 'set-circle-color', id: circle.id, color })}
+        />,
+      )}
+      {removals}
+    </>,
+    resolved?.geometry ? circleMeasures(resolved.geometry.radiusSq, state.scale) : [],
+  );
+}
+
+export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'polyhedron' }>): ReactNode {
+  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { dispatch } = props;
+  const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
+  const found = props.polyhedra.find((candidate) => candidate.id === selection.id);
+  if (!polyhedron) return unavailable;
+  // The heading already names the object by the points it stands on; the line below says
+  // what it is — a polyhedron drawn and measured, never cut (D-001) — or why it is not.
+  return shell(
+    title,
+    <>
+      {found && found.error === null ? <p className="definition-card">{polyhedronFacts(found)}</p> : null}
+      {found?.error ? <Callout kind="error">{found.error}</Callout> : null}
+      {main}
+      {appearance(
+        <ObjectStyleEditor
+          current={polyhedron.color ?? 'default'}
+          label={describePolyhedron(scene, polyhedron)}
+          onColor={(color) => dispatch({ type: 'set-polyhedron-color', id: polyhedron.id, color })}
+        />,
+      )}
+      {removals}
+    </>,
+  );
+}
+
+export function inspectBody(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'body' }>): ReactNode {
+  const { props, scene, main, appearance, removals, title, shell, unavailable } = ctx;
+  const { state, dispatch } = props;
+  const body = scene.bodies.find((candidate) => candidate.id === selection.id);
+  const resolvedBody = props.bodies.find((candidate) => candidate.id === selection.id);
+  if (!body) return unavailable;
+  return shell(
+    title,
+    <>
+      <strong>{describeBody(scene, body)}</strong>
+      {resolvedBody?.error ? <Callout kind="error">{resolvedBody.error}</Callout> : null}
+      {main}
+      {appearance(
+        <ObjectStyleEditor
+          current={body.color ?? 'default'}
+          label={bodyWord(body.kind)}
+          colorOf={bodyColor}
+          onColor={(color) => dispatch({ type: 'set-body-color', id: body.id, color })}
+        />,
+      )}
+      {removals}
+    </>,
+    resolvedBody?.geometry ? bodyMeasures(resolvedBody.geometry, state.scale) : [],
+  );
+}

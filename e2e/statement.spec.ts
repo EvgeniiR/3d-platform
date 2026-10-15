@@ -1,5 +1,21 @@
 import { expect, test } from './fixtures';
-import { canvas, clickScene, findPointSpot, openFigureEditor, SPOT, waitForSavedDraft, waitForScene, waitForStoredWork, openTaskFields, methodLine, openMethodChoice, openWalkthrough, walkthroughCard, walkthroughEntry, exitWalkthrough } from './helpers';
+import {
+  canvas,
+  clickScene,
+  findPointSpot,
+  openFigureEditor,
+  SPOT,
+  waitForSavedDraft,
+  waitForScene,
+  waitForStoredWork,
+  openTaskFields,
+  methodLine,
+  openMethodChoice,
+  openWalkthrough,
+  walkthroughCard,
+  walkthroughEntry,
+  exitWalkthrough,
+} from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -11,13 +27,13 @@ test.beforeEach(async ({ page }) => {
 test('visible control labels are their accessible names', async ({ page }) => {
   await expect(page.locator('.toolrail').getByRole('button', { name: 'Поставить точку', exact: true })).toHaveText('Поставить точку');
   await expect(page.getByRole('combobox', { name: 'Что найти', exact: true })).toBeVisible();
-  const mismatches = await page.locator('.toolrail button').evaluateAll((buttons) => buttons.flatMap((button) => {
-    const visible = button.textContent?.trim() ?? '';
-    const accessible = button.getAttribute('aria-label') ?? '';
-    return accessible.toLocaleLowerCase('ru-RU').includes(visible.toLocaleLowerCase('ru-RU'))
-      ? []
-      : [{ visible, accessible }];
-  }));
+  const mismatches = await page.locator('.toolrail button').evaluateAll((buttons) =>
+    buttons.flatMap((button) => {
+      const visible = button.textContent?.trim() ?? '';
+      const accessible = button.getAttribute('aria-label') ?? '';
+      return accessible.toLocaleLowerCase('ru-RU').includes(visible.toLocaleLowerCase('ru-RU')) ? [] : [{ visible, accessible }];
+    }),
+  );
   expect(mismatches).toEqual([]);
 });
 
@@ -26,18 +42,22 @@ test("the live objects of the starting template follow the figure's parameters",
   await page.getByLabel('Длина ребра', { exact: true }).fill('5');
   await expect(page.getByRole('button', { name: 'Объект условия, параметр: длина ребра = 5' })).toBeVisible();
 
-  const heights = await page.locator('.statement-token button').evaluateAll((buttons) =>
-    buttons.map((button) => button.getBoundingClientRect().height),
-  );
+  const heights = await page
+    .locator('.statement-token button')
+    .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().height));
   expect(heights.length).toBeGreaterThan(0);
   expect(heights.every((height) => height >= 40)).toBe(true);
 
-  const undersized = await page.locator(
-    '.task-panel button:visible, .task-panel select:visible, .task-panel textarea:visible, .task-panel [contenteditable="true"]:visible',
-  ).evaluateAll((controls) => controls.flatMap((control) => {
-    const height = control.getBoundingClientRect().height;
-    return height < 40 ? [{ label: control.getAttribute('aria-label') ?? control.textContent?.trim(), height }] : [];
-  }));
+  const undersized = await page
+    .locator(
+      '.task-panel button:visible, .task-panel select:visible, .task-panel textarea:visible, .task-panel [contenteditable="true"]:visible',
+    )
+    .evaluateAll((controls) =>
+      controls.flatMap((control) => {
+        const height = control.getBoundingClientRect().height;
+        return height < 40 ? [{ label: control.getAttribute('aria-label') ?? control.textContent?.trim(), height }] : [];
+      }),
+    );
   expect(undersized).toEqual([]);
 });
 
@@ -145,7 +165,11 @@ test('the solution starts closed and leaves with the walkthrough when the data c
   await expect(firstStep).toHaveAttribute('aria-pressed', 'true');
 
   await exitWalkthrough(page);
-  await page.locator('.task-panel').getByRole('button', { name: /Убрать точку .* из поля/ }).first().click();
+  await page
+    .locator('.task-panel')
+    .getByRole('button', { name: /Убрать точку .* из поля/ })
+    .first()
+    .click();
   await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.solution__question')).toHaveCount(0);
 });
@@ -161,7 +185,9 @@ test('multiline text, plain-text paste and Cyrillic survive a reload', async ({ 
   await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe('Первая строка\nВторая строка');
   await editor.press('Shift+Enter');
   await editor.type('Третья строка');
-  await expect.poll(() => editor.evaluate((element) => (element as HTMLElement).innerText)).toBe('Первая строка\nВторая строка\nТретья строка');
+  await expect
+    .poll(() => editor.evaluate((element) => (element as HTMLElement).innerText))
+    .toBe('Первая строка\nВторая строка\nТретья строка');
   await editor.evaluate((element) => {
     const selection = window.getSelection();
     const range = document.createRange();
@@ -259,7 +285,10 @@ test('a statement placeholder switches picking on the drawing on and offers only
   await page.locator('.toolrail').getByRole('button', { name: 'Выбор объектов' }).click();
 
   const slot = page.locator('.slot').filter({ has: page.getByText('Первая прямая', { exact: true }) });
-  await page.getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ }).first().click();
+  await page
+    .getByRole('button', { name: /Объект условия, данные задачи: объект не выбран/ })
+    .first()
+    .click();
 
   // The drawing awaits an object at once — there is no separate button to press for it.
   await expect(page.locator('.capture-bar')).toContainText('Первая прямая');
@@ -352,8 +381,7 @@ test('the data block never folds where it is the only surface', async ({ page })
   // A linked statement with one field unnamed: the divergence is visible only here.
   const editor = page.locator('.statement-editor');
   await editor.getByRole('button', { name: 'Убрать «объект не выбран» из текста условия' }).first().click();
-  await page.getByRole('dialog', { name: 'Не называть это поле в условии?' })
-    .getByRole('button', { name: 'Убрать из текста' }).click();
+  await page.getByRole('dialog', { name: 'Не называть это поле в условии?' }).getByRole('button', { name: 'Убрать из текста' }).click();
 
   await expect(page.locator('.slot').first()).toBeVisible();
   await expect(page.locator('.slot').filter({ hasText: 'Условие не называет это поле' })).toHaveCount(1);
@@ -361,8 +389,10 @@ test('the data block never folds where it is the only surface', async ({ page })
 
   // Plain text has no places for fields at all, so the block stays the only surface.
   await page.getByRole('button', { name: 'Обычный текст', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Сделать условие обычным текстом?' })
-    .getByRole('button', { name: 'Заменить связанный текст' }).click();
+  await page
+    .getByRole('dialog', { name: 'Сделать условие обычным текстом?' })
+    .getByRole('button', { name: 'Заменить связанный текст' })
+    .click();
   await expect(page.locator('.slot').first()).toBeVisible();
   await expect(data.getByRole('button', { name: 'Показать поля' })).toHaveCount(0);
   await expect(data.getByRole('button', { name: 'Очистить данные' })).toBeVisible();
@@ -503,7 +533,6 @@ test('statement selection suspends a sketch line through Escape, Undo and comple
   await expect(points).toHaveCount(2);
 });
 
-
 /**
  * One click on one edge, one name.
  *
@@ -537,6 +566,5 @@ test('a line is called the same by the object menu and by the statement', async 
 
   await expect(page.locator('.statement-token--taskField .statement-token__value').first()).toHaveText(named);
   // And the sentence a teacher reads out loud says the same name in place.
-  await expect(page.getByRole('textbox', { name: 'Условие, связанное с фигурой' }))
-    .toContainText(`прямыми ${named}`);
+  await expect(page.getByRole('textbox', { name: 'Условие, связанное с фигурой' })).toContainText(`прямыми ${named}`);
 });

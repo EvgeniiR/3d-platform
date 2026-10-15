@@ -40,14 +40,10 @@ const SHOWN_NAME = '[A-Z\u2080-\u2089]+';
  * is the shape of the result: a point on a face with fractions that are multiples of a quarter, along the named edges.
  * After reducing the fraction the denominator can only be 1, 2 or 4.
  */
-export const ON_FACE_SNAPPED = new RegExp(
-  `^на грани ${SHOWN_NAME}: -?\\d+(\\/[24])? по ${SHOWN_NAME}, -?\\d+(\\/[24])? по ${SHOWN_NAME}$`,
-);
+export const ON_FACE_SNAPPED = new RegExp(`^на грани ${SHOWN_NAME}: -?\\d+(\\/[24])? по ${SHOWN_NAME}, -?\\d+(\\/[24])? по ${SHOWN_NAME}$`);
 
 /** The same, but with approximate values — this is how a switched-off snapping looks. */
-export const ON_FACE_FREE = new RegExp(
-  `^на грани ${SHOWN_NAME}: -?\\d+\\.\\d+ по ${SHOWN_NAME}, -?\\d+\\.\\d+ по ${SHOWN_NAME}$`,
-);
+export const ON_FACE_FREE = new RegExp(`^на грани ${SHOWN_NAME}: -?\\d+\\.\\d+ по ${SHOWN_NAME}, -?\\d+\\.\\d+ по ${SHOWN_NAME}$`);
 
 /** A point on an edge: «на ребре AB, 1 : 3 от A». */
 export const ON_EDGE = new RegExp(`^на ребре ${SHOWN_NAME}, \\d+ : \\d+ от ${SHOWN_NAME}$`);
@@ -134,11 +130,12 @@ export function flatSwitch(page: Page, label: string, panel: '.net-panel' | '.pr
  */
 export async function nextFrames(page: Page, count = 2): Promise<void> {
   await page.evaluate(
-    (frames) => new Promise<void>((resolve) => {
-      let left = frames;
-      const step = () => (left -= 1) > 0 ? requestAnimationFrame(step) : resolve();
-      requestAnimationFrame(step);
-    }),
+    (frames) =>
+      new Promise<void>((resolve) => {
+        let left = frames;
+        const step = () => ((left -= 1) > 0 ? requestAnimationFrame(step) : resolve());
+        requestAnimationFrame(step);
+      }),
     count,
   );
 }
@@ -161,7 +158,9 @@ export interface TabStop {
  * the end of the order) is passed through, not recorded.
  */
 export async function tabRoute(page: Page, limit = 150): Promise<TabStop[]> {
-  await page.evaluate(() => { (window as unknown as { tabRouteSeen: Set<Element> }).tabRouteSeen = new Set(); });
+  await page.evaluate(() => {
+    (window as unknown as { tabRouteSeen: Set<Element> }).tabRouteSeen = new Set();
+  });
   const stops: TabStop[] = [];
   let outside = 0;
   for (let press = 0; press < limit; press += 1) {
@@ -205,7 +204,10 @@ export async function stopsOffScreen(page: Page, stops: TabStop[]): Promise<stri
   const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   return stops
     .filter((stop) => stop.left < -0.5 || stop.top < -0.5 || stop.right > width + 0.5 || stop.bottom > height + 0.5)
-    .map((stop) => `${stop.label} at x ${Math.round(stop.left)}…${Math.round(stop.right)}, y ${Math.round(stop.top)}…${Math.round(stop.bottom)}`);
+    .map(
+      (stop) =>
+        `${stop.label} at x ${Math.round(stop.left)}…${Math.round(stop.right)}, y ${Math.round(stop.top)}…${Math.round(stop.bottom)}`,
+    );
 }
 
 /**
@@ -224,11 +226,7 @@ export async function stopsOffScreen(page: Page, stops: TabStop[]): Promise<stri
  * point: two reads taken back to back can both land before the chain has even started, and
  * «unchanged» would then mean «not begun».
  */
-export async function steadyReading<T>(
-  page: Page,
-  read: () => Promise<T>,
-  message = 'the drawing stopped changing',
-): Promise<T> {
+export async function steadyReading<T>(page: Page, read: () => Promise<T>, message = 'the drawing stopped changing'): Promise<T> {
   const spacing = 10;
   const repeats = 3;
   let previous = JSON.stringify(await read());
@@ -248,8 +246,7 @@ export async function pointLabelAnchors(page: Page): Promise<{ id: string; x: nu
   return page.locator('.viewport-labels [data-point-label]').evaluateAll((elements) =>
     elements.map((element) => {
       const label = element as HTMLElement;
-      const coordinates = [...label.style.transform.matchAll(/(-?[\d.]+)px/g)]
-        .map((match) => Number(match[1]));
+      const coordinates = [...label.style.transform.matchAll(/(-?[\d.]+)px/g)].map((match) => Number(match[1]));
       if (coordinates.length !== 2) throw new Error(`Point ${label.dataset.pointLabel} has no rendered projection`);
       return { id: label.dataset.pointLabel!, x: coordinates[0], y: coordinates[1] };
     }),
@@ -294,9 +291,7 @@ export async function previewAt(
 }
 
 /** A grid of probes over the canvas — it is used to look for a spot with the needed behaviour. */
-const PROBES: [number, number][] = [0.58, 0.5, 0.66, 0.42].flatMap((fy) =>
-  [0.34, 0.4, 0.28, 0.46].map((fx): [number, number] => [fx, fy]),
-);
+const PROBES: [number, number][] = [0.58, 0.5, 0.66, 0.42].flatMap((fy) => [0.34, 0.4, 0.28, 0.46].map((fx): [number, number] => [fx, fy]));
 
 /**
  * Places inside visible faces — in fractions of the canvas size.
@@ -380,11 +375,20 @@ export async function openFigureRoute(page: Page, route: FigureRoute): Promise<v
  */
 export async function chooseTaughtValue(page: Page, label: string, value: string): Promise<void> {
   const native = page.locator(`select[aria-label="${label}"]`);
-  if (await native.count() > 0) { await native.selectOption(value); return; }
+  if ((await native.count()) > 0) {
+    await native.selectOption(value);
+    return;
+  }
   const field = page.getByLabel(label);
   const taught = page.locator('.taught-select__option[data-practice-choice="taught"]');
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0 || 'ontouchstart' in window);
-  if (touch) { await field.tap(); await taught.tap(); } else { await field.click(); await taught.click(); }
+  if (touch) {
+    await field.tap();
+    await taught.tap();
+  } else {
+    await field.click();
+    await taught.click();
+  }
   await expect(page.locator('.taught-select__list')).toHaveCount(0);
 }
 
@@ -394,7 +398,7 @@ export async function openFigureEditor(page: Page, coordinates = true): Promise<
   // Existing geometry journeys edit coordinates; overview tests request the compact editor.
   if (coordinates) {
     const toggle = page.getByRole('button', { name: 'Координаты вершин', exact: true });
-    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
   }
 }
 
@@ -406,7 +410,7 @@ export async function openFigureEditor(page: Page, coordinates = true): Promise<
 export async function openObjectCatalog(page: Page): Promise<void> {
   await openFigureRoute(page, 'overview');
   const elements = page.locator('.column--left').getByRole('button', { name: 'Элементы фигуры', exact: true });
-  if (await elements.count() > 0 && (await elements.getAttribute('aria-expanded')) !== 'true') await elements.click();
+  if ((await elements.count()) > 0 && (await elements.getAttribute('aria-expanded')) !== 'true') await elements.click();
 }
 
 /** The new point form. */
@@ -457,10 +461,9 @@ export async function expectOpenedTask(page: Page, title: string | RegExp): Prom
 /** Wait until the scene is assembled: the canvas exists and the cube's vertices are computed. */
 export async function waitForScene(page: Page, dismissWelcome = true): Promise<void> {
   await expect(canvas(page)).toBeVisible();
-  await expect.poll(
-    () => page.locator('.viewport-labels .scene-label__name').count(),
-    { message: 'the initial figure vertices are rendered' },
-  ).toBeGreaterThanOrEqual(8);
+  await expect
+    .poll(() => page.locator('.viewport-labels .scene-label__name').count(), { message: 'the initial figure vertices are rendered' })
+    .toBeGreaterThanOrEqual(8);
   if (dismissWelcome) {
     const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
     if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
@@ -482,17 +485,24 @@ export async function waitForSavedDraft(page: Page, fragment: string): Promise<v
 
 /** The draft on disk as one line — it tells both the content and the written revision. */
 export async function readDraft(page: Page): Promise<string> {
-  return await page.evaluate(() => new Promise<string>((resolve) => {
-    const opening = indexedDB.open('stereometry-documents-scoped');
-    opening.onerror = () => resolve('');
-    opening.onsuccess = () => {
-      const db = opening.result;
-      if (!db.objectStoreNames.contains('draft')) return resolve('');
-      const rows = db.transaction('draft', 'readonly').objectStore('draft').getAll();
-      rows.onerror = () => resolve('');
-      rows.onsuccess = () => { const value = JSON.stringify(rows.result); db.close(); resolve(value); };
-    };
-  }));
+  return await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const opening = indexedDB.open('stereometry-documents-scoped');
+        opening.onerror = () => resolve('');
+        opening.onsuccess = () => {
+          const db = opening.result;
+          if (!db.objectStoreNames.contains('draft')) return resolve('');
+          const rows = db.transaction('draft', 'readonly').objectStore('draft').getAll();
+          rows.onerror = () => resolve('');
+          rows.onsuccess = () => {
+            const value = JSON.stringify(rows.result);
+            db.close();
+            resolve(value);
+          };
+        };
+      }),
+  );
 }
 
 /**
@@ -505,19 +515,22 @@ export async function readDraft(page: Page): Promise<string> {
  */
 export async function waitForStoredWork(page: Page): Promise<void> {
   await expect
-    .poll(async () => {
-      const element = page.locator('.save-status');
-      const status = (await element.locator('.save-status__detail').textContent()) ?? '';
-      const [revision, documentId, stage] = await Promise.all([
-        element.getAttribute('data-revision'),
-        element.getAttribute('data-document'),
-        element.getAttribute('data-stage'),
-      ]);
-      const draft = await readDraft(page);
-      const stored = /"revision":(\d+)/.exec(draft)?.[1] ?? '—';
-      const sameDocument = documentId !== null && draft.includes(documentId);
-      return `экран ${revision}/${stage}, черновик ${stored}${sameDocument ? '' : ' (другой документ)'}: ${status}`;
-    }, { message: 'work saved' })
+    .poll(
+      async () => {
+        const element = page.locator('.save-status');
+        const status = (await element.locator('.save-status__detail').textContent()) ?? '';
+        const [revision, documentId, stage] = await Promise.all([
+          element.getAttribute('data-revision'),
+          element.getAttribute('data-document'),
+          element.getAttribute('data-stage'),
+        ]);
+        const draft = await readDraft(page);
+        const stored = /"revision":(\d+)/.exec(draft)?.[1] ?? '—';
+        const sameDocument = documentId !== null && draft.includes(documentId);
+        return `экран ${revision}/${stage}, черновик ${stored}${sameDocument ? '' : ' (другой документ)'}: ${status}`;
+      },
+      { message: 'work saved' },
+    )
     .toContain(': на устройстве');
 }
 
@@ -566,13 +579,7 @@ export async function useCoarsePointer(page: Page): Promise<void> {
  * The substeps are mandatory — finger jitter differs from a deliberate drag not
  * by the final displacement but by how it was accumulated.
  */
-export async function touchDrag(
-  page: Page,
-  from: { x: number; y: number },
-  dx: number,
-  dy: number,
-  steps = 8,
-): Promise<void> {
+export async function touchDrag(page: Page, from: { x: number; y: number }, dx: number, dy: number, steps = 8): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
     cdp.send('Input.dispatchTouchEvent', {
@@ -604,13 +611,7 @@ export async function touchDrag(
  * Command order survives the batch: CDP runs the commands of one session in the order
  * they were sent.
  */
-export async function touchTap(
-  page: Page,
-  from: { x: number; y: number },
-  dx: number,
-  dy: number,
-  steps = 8,
-): Promise<void> {
+export async function touchTap(page: Page, from: { x: number; y: number }, dx: number, dy: number, steps = 8): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
     cdp.send('Input.dispatchTouchEvent', {
@@ -677,33 +678,41 @@ async function svgPointerPath(
   end: 'pointerup' | 'pointercancel' = 'pointerup',
 ): Promise<void> {
   await expect(target).toHaveAttribute('data-native-pointer-stream', 'ready');
-  await target.evaluate((element, input) => {
-    const emit = (type: string, point: { x: number; y: number }, buttons: number) => {
-      element.dispatchEvent(new PointerEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: point.x,
-        clientY: point.y,
-        pointerId: 41,
-        pointerType: 'touch',
-        isPrimary: true,
-        button: 0,
-        buttons,
-      }));
-    };
-    emit('pointerdown', input.points[0], 1);
-    for (const point of input.points.slice(1)) emit('pointermove', point, 1);
-    emit(input.end, input.points[input.points.length - 1], 0);
-  }, { points, end });
+  await target.evaluate(
+    (element, input) => {
+      const emit = (type: string, point: { x: number; y: number }, buttons: number) => {
+        element.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: point.x,
+            clientY: point.y,
+            pointerId: 41,
+            pointerType: 'touch',
+            isPrimary: true,
+            button: 0,
+            buttons,
+          }),
+        );
+      };
+      emit('pointerdown', input.points[0], 1);
+      for (const point of input.points.slice(1)) emit('pointermove', point, 1);
+      emit(input.end, input.points[input.points.length - 1], 0);
+    },
+    { points, end },
+  );
   await nextFrames(target.page(), 3);
 }
 
 /** SVG pointer handlers without the flaky CDP touch hit-test path. */
 export async function svgTouchDrag(target: Locator, from: { x: number; y: number }, dx: number, dy: number, steps = 8): Promise<void> {
-  await svgPointerPath(target, Array.from({ length: steps + 1 }, (_, step) => ({
-    x: from.x + (dx * step) / steps,
-    y: from.y + (dy * step) / steps,
-  })));
+  await svgPointerPath(
+    target,
+    Array.from({ length: steps + 1 }, (_, step) => ({
+      x: from.x + (dx * step) / steps,
+      y: from.y + (dy * step) / steps,
+    })),
+  );
 }
 
 /**
@@ -725,19 +734,24 @@ export async function svgTouchHold(target: Locator): Promise<{
   await expect(target).toHaveAttribute('data-native-pointer-stream', 'ready');
   let last = { x: 0, y: 0 };
   const emit = (type: string, point: { x: number; y: number }, buttons: number) =>
-    target.evaluate((element, input) => {
-      element.dispatchEvent(new PointerEvent(input.type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: input.point.x,
-        clientY: input.point.y,
-        pointerId: 41,
-        pointerType: 'touch',
-        isPrimary: true,
-        button: 0,
-        buttons: input.buttons,
-      }));
-    }, { type, point, buttons });
+    target.evaluate(
+      (element, input) => {
+        element.dispatchEvent(
+          new PointerEvent(input.type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: input.point.x,
+            clientY: input.point.y,
+            pointerId: 41,
+            pointerType: 'touch',
+            isPrimary: true,
+            button: 0,
+            buttons: input.buttons,
+          }),
+        );
+      },
+      { type, point, buttons },
+    );
 
   return {
     down: async (at) => {
@@ -765,46 +779,50 @@ export async function svgTouchHold(target: Locator): Promise<{
  */
 export async function svgTouchJitterAtPolygon(polygon: Locator, dx: number, dy: number): Promise<void> {
   await expect(polygon).toBeVisible();
-  await polygon.evaluate((element, input) => {
-    const face = element as SVGPolygonElement;
-    const svg = face.ownerSVGElement;
-    const matrix = face.getScreenCTM();
-    if (!svg || svg.dataset.nativePointerStream !== 'ready' || !matrix || face.points.numberOfItems === 0) {
-      throw new Error('SVG polygon is not ready for a pointer gesture');
-    }
+  await polygon.evaluate(
+    (element, input) => {
+      const face = element as SVGPolygonElement;
+      const svg = face.ownerSVGElement;
+      const matrix = face.getScreenCTM();
+      if (!svg || svg.dataset.nativePointerStream !== 'ready' || !matrix || face.points.numberOfItems === 0) {
+        throw new Error('SVG polygon is not ready for a pointer gesture');
+      }
 
-    let x = 0;
-    let y = 0;
-    for (let point = 0; point < face.points.numberOfItems; point += 1) {
-      x += face.points.getItem(point).x;
-      y += face.points.getItem(point).y;
-    }
-    const center = new DOMPoint(x / face.points.numberOfItems, y / face.points.numberOfItems)
-      .matrixTransform(matrix);
-    const out = Array.from({ length: 5 }, (_, step) => ({
-      x: center.x + (input.dx * step) / 4,
-      y: center.y + (input.dy * step) / 4,
-    }));
-    const points = [...out, ...out.slice(0, -1).reverse()];
-    const emit = (type: string, point: { x: number; y: number }, buttons: number) => {
-      const hit = document.elementFromPoint(point.x, point.y);
-      if (!hit || !svg.contains(hit)) throw new Error('Pointer path left the tested SVG');
-      hit.dispatchEvent(new PointerEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: point.x,
-        clientY: point.y,
-        pointerId: 41,
-        pointerType: 'touch',
-        isPrimary: true,
-        button: 0,
-        buttons,
+      let x = 0;
+      let y = 0;
+      for (let point = 0; point < face.points.numberOfItems; point += 1) {
+        x += face.points.getItem(point).x;
+        y += face.points.getItem(point).y;
+      }
+      const center = new DOMPoint(x / face.points.numberOfItems, y / face.points.numberOfItems).matrixTransform(matrix);
+      const out = Array.from({ length: 5 }, (_, step) => ({
+        x: center.x + (input.dx * step) / 4,
+        y: center.y + (input.dy * step) / 4,
       }));
-    };
-    emit('pointerdown', points[0], 1);
-    for (const point of points.slice(1)) emit('pointermove', point, 1);
-    emit('pointerup', points[points.length - 1], 0);
-  }, { dx, dy });
+      const points = [...out, ...out.slice(0, -1).reverse()];
+      const emit = (type: string, point: { x: number; y: number }, buttons: number) => {
+        const hit = document.elementFromPoint(point.x, point.y);
+        if (!hit || !svg.contains(hit)) throw new Error('Pointer path left the tested SVG');
+        hit.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: point.x,
+            clientY: point.y,
+            pointerId: 41,
+            pointerType: 'touch',
+            isPrimary: true,
+            button: 0,
+            buttons,
+          }),
+        );
+      };
+      emit('pointerdown', points[0], 1);
+      for (const point of points.slice(1)) emit('pointermove', point, 1);
+      emit('pointerup', points[points.length - 1], 0);
+    },
+    { dx, dy },
+  );
 }
 
 export async function svgTouchCancel(target: Locator, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
@@ -825,11 +843,7 @@ export async function viewBoxOf(locator: Locator): Promise<number[]> {
  * the `grab` cursor — that is, until a draggable point is under the pointer.
  * Requires the «Двигать точки» mode to be on.
  */
-export async function findPointSpot(
-  page: Page,
-  name: string,
-  options: { preferInterior?: boolean } = {},
-): Promise<[number, number]> {
+export async function findPointSpot(page: Page, name: string, options: { preferInterior?: boolean } = {}): Promise<[number, number]> {
   const box = await canvas(page).boundingBox();
   // The spec names a point as it is recorded in the document — «B1». The drawing shows
   // what a person reads, so the name is translated by the same rule as in the product.
@@ -852,10 +866,18 @@ export async function findPointSpot(
     await page.mouse.move(x, y);
     // Read the native hover result after its frame in one browser round trip. A
     // separate locator lookup for every probe adds no useful wait and is expensive.
-    return page.evaluate((expected) => new Promise<boolean>((resolve) => requestAnimationFrame(() => {
-      resolve(document.querySelector<HTMLCanvasElement>('.viewport canvas')?.style.cursor === 'grab'
-        && document.querySelector('.scene-readout__name')?.textContent === expected);
-    })), shown);
+    return page.evaluate(
+      (expected) =>
+        new Promise<boolean>((resolve) =>
+          requestAnimationFrame(() => {
+            resolve(
+              document.querySelector<HTMLCanvasElement>('.viewport canvas')?.style.cursor === 'grab' &&
+                document.querySelector('.scene-readout__name')?.textContent === expected,
+            );
+          }),
+        ),
+      shown,
+    );
   };
 
   // The inward ray is a cheap first probe for the ordinary label layout.
@@ -869,7 +891,8 @@ export async function findPointSpot(
     } else if (hits.length > 0) break;
   }
   if (hits.length > 0) {
-    const first = hits[0], last = hits[hits.length - 1];
+    const first = hits[0],
+      last = hits[hits.length - 1];
     return normalized({ x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 });
   }
 
@@ -887,15 +910,18 @@ export async function findPointSpot(
     // Centre the contiguous hit interval on both axes; a border hit can otherwise
     // become a face pick when a caller changes tools before starting the drag.
     for (const axis of ['x', 'y'] as const) {
-      let low = 0, high = 0;
-      for (const sign of [-1, 1]) for (let distance = 4; distance <= 24; distance += 4) {
-        const point = { ...interior, [axis]: interior[axis] + sign * distance };
-        if (!(await matches(point.x, point.y))) break;
-        if (sign < 0) low = -distance; else high = distance;
-      }
+      let low = 0,
+        high = 0;
+      for (const sign of [-1, 1])
+        for (let distance = 4; distance <= 24; distance += 4) {
+          const point = { ...interior, [axis]: interior[axis] + sign * distance };
+          if (!(await matches(point.x, point.y))) break;
+          if (sign < 0) low = -distance;
+          else high = distance;
+        }
       interior[axis] += (low + high) / 2;
     }
-    return normalized(await matches(interior.x, interior.y) ? interior : seed);
+    return normalized((await matches(interior.x, interior.y)) ? interior : seed);
   }
   throw new Error(`Point ${name} could not be caught under the cursor`);
 }
@@ -970,7 +996,7 @@ export async function copyShareLink(page: Page): Promise<string> {
  */
 export async function openTaskFields(page: Page): Promise<void> {
   const open = page.getByRole('button', { name: 'Показать поля' });
-  if (await open.count() > 0) await open.first().click();
+  if ((await open.count()) > 0) await open.first().click();
 }
 
 /** Chooses a standard camera view (or «вписать») in the «Вид» list and closes the list again. */
@@ -999,13 +1025,13 @@ export async function openMethodChoice(page: Page): Promise<Locator> {
 }
 
 /** Folds the method list again, when it is open. */
-export async function closeMethodChoice(page: Page): Promise<void> {
+async function closeMethodChoice(page: Page): Promise<void> {
   const change = page.getByRole('button', { name: /^Сменить/ });
   if ((await change.getAttribute('aria-expanded')) === 'true') await change.click();
 }
 
 /** The radio of a method by its code (`coordinate`, `synthetic`, `traces`, `volume`). */
-export function methodRadio(group: Locator, code: string): Locator {
+function methodRadio(group: Locator, code: string): Locator {
   return group.locator(`input[type="radio"][value="${code}"]`);
 }
 
@@ -1028,29 +1054,59 @@ export async function expectMethod(page: Page, code: string): Promise<void> {
 export async function expectMethodAvailable(page: Page, code: string, available: boolean): Promise<void> {
   const group = await openMethodChoice(page);
   const radio = methodRadio(group, code);
-  if (available) await expect(radio).toBeEnabled(); else await expect(radio).toBeDisabled();
+  if (available) await expect(radio).toBeEnabled();
+  else await expect(radio).toBeDisabled();
   await closeMethodChoice(page);
 }
 
+/** The «Библиотека» button of the top bar. */
+export function libraryButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'Библиотека', exact: true });
+}
+
+/** The open library dialog. */
+export function libraryDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Библиотека', exact: true });
+}
+
+/** How `openTaskbookPreview` finds the task in the task book list. */
+export interface TaskbookPick {
+  /** The figure filter's option value, for a task that is easier to find under a filter. */
+  figure?: string;
+  /** Type the title into the search field first (default): the collection is paged, so a task is found by name, not by being near the top. */
+  search?: boolean;
+  /** Match the whole title: “…: diagonal section” is also the start of “…: diagonal section BB₁D”. */
+  exact?: boolean;
+}
+
 /** Opens the task book on a task by its title and shows its preview; returns the library dialog and the preview. */
-export async function openTaskbookPreview(page: Page, title: string) {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+export async function openTaskbookPreview(page: Page, title: string, pick: TaskbookPick = {}) {
+  await libraryButton(page).click();
+  const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
   await dialog.getByRole('button', { name: 'Все задачи' }).click();
-  await dialog.locator('.library-item', { hasText: title }).first().click();
+  if (pick.figure) await dialog.getByLabel('Фигура в задачнике', { exact: true }).selectOption(pick.figure);
+  if (pick.search !== false) await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
+  const items = dialog.locator('.library-item');
+  await (pick.exact ? items.filter({ has: page.getByText(title, { exact: true }) }) : items.filter({ hasText: title })).first().click();
   const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
   await expect(preview).toContainText(title);
   return { dialog, preview };
 }
 
-/** Puts a task of the task book on the board, confirming the replacement of the scene that is there. */
-export async function openTaskbookTask(page: Page, title: string): Promise<void> {
-  const { dialog, preview } = await openTaskbookPreview(page, title);
+/**
+ * Puts a task of the task book on the board, confirming the replacement of the scene that is there,
+ * and waits until the board shows it: the task's title in the title field and the scene drawn.
+ */
+export async function openTaskbookTask(page: Page, title: string, pick: TaskbookPick = {}): Promise<void> {
+  const { dialog, preview } = await openTaskbookPreview(page, title, pick);
   await preview.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+  await expectOpenedTask(page, title);
+  await page.waitForSelector('.viewport canvas');
+  await nextFrames(page);
 }
 
 /**
@@ -1109,11 +1165,13 @@ export async function openAppearance(inspector: Locator): Promise<void> {
 
 /** Opens a prepared state as a file: the way to a state the screen itself would not let one reach. */
 export async function openDocumentState(page: Page, state: AppState): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const modal = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const modal = libraryDialog(page);
   const chooser = page.waitForEvent('filechooser');
   await modal.getByRole('button', { name: 'Открыть файл', exact: true }).click();
-  await (await chooser).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
+  await (
+    await chooser
+  ).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
   const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
   // The file is read asynchronously, so the question may arrive after the chooser returned: an
   // instant `isVisible` check misses it and leaves the backdrop over the page. The question is
@@ -1179,7 +1237,10 @@ export async function showAnswer(page: Page): Promise<void> {
  */
 export async function focusStep(page: Page, number: number): Promise<Locator> {
   const rows = walkthroughCard(page).locator('.steps > li');
-  await rows.nth(number - 1).locator('button.step').click();
+  await rows
+    .nth(number - 1)
+    .locator('button.step')
+    .click();
   const row = rows.nth(number - 1);
   await expect(row.locator('button.step')).toHaveAttribute('aria-current', 'step');
   return row;
@@ -1188,7 +1249,9 @@ export async function focusStep(page: Page, number: number): Promise<Locator> {
 /** Everything the opened steps write out, read by putting each of them in focus in turn. */
 export async function stepsText(page: Page): Promise<string> {
   const texts: string[] = [];
-  await forEachStep(page, async (row) => { texts.push((await row.textContent()) ?? ''); });
+  await forEachStep(page, async (row) => {
+    texts.push((await row.textContent()) ?? '');
+  });
   return texts.join('\n');
 }
 
@@ -1236,7 +1299,7 @@ export async function inspectorAction(page: Page, name: string): Promise<Locator
   const disclosure = inspector.locator('.panel-disclosure').filter({ has: action });
   if (await disclosure.count()) {
     const toggle = disclosure.locator(':scope > button');
-    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
   }
   return inspector.getByRole('button', { name, exact: true });
 }

@@ -1,12 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { waitForScene } from './helpers';
+import { libraryButton, libraryDialog, waitForScene } from './helpers';
 
-const tasks = (page: Page) => page.getByRole('dialog', { name: 'Библиотека', exact: true });
+const tasks = (page: Page) => libraryDialog(page);
 const cards = (page: Page) => tasks(page).locator('.library-item');
 
 async function openTaskbook(page: Page) {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await libraryButton(page).click();
   await tasks(page).getByRole('tab', { name: 'Задачник', exact: true }).click();
   await tasks(page).getByRole('button', { name: 'Все задачи' }).click();
   return tasks(page);

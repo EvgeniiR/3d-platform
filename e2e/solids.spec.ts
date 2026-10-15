@@ -1,6 +1,25 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { addPointByCoords, canvas, clickScene, closeDisplayMenu, copyShareLink, displaySwitch, findPointSpot, openBodyForm, openFigureEditor, openObjectCatalog, pointDefs, previewAt, waitForScene, openTaskFields, openWalkthrough, walkthroughCard, walkthroughEntry, exitWalkthrough } from './helpers';
+import {
+  addPointByCoords,
+  canvas,
+  clickScene,
+  closeDisplayMenu,
+  copyShareLink,
+  displaySwitch,
+  findPointSpot,
+  openBodyForm,
+  openFigureEditor,
+  openObjectCatalog,
+  pointDefs,
+  previewAt,
+  waitForScene,
+  openTaskFields,
+  openWalkthrough,
+  walkthroughCard,
+  walkthroughEntry,
+  exitWalkthrough,
+} from './helpers';
 
 const ROUND_BODY_PROBES: readonly [number, number][] = [
   [0.5, 0.5],
@@ -70,9 +89,7 @@ test('a cone blank gives a solid and no vertices', async ({ page }) => {
   await expect(page.locator('.coords tbody tr')).toHaveCount(0);
 
   await openObjectCatalog(page);
-  await expect(page.getByTestId('body-def')).toHaveText([
-    'конус с вершиной S и основанием O, радиус 2',
-  ]);
+  await expect(page.getByTestId('body-def')).toHaveText(['конус с вершиной S и основанием O, радиус 2']);
   await expect(page.locator('.object-row__error')).toHaveCount(0);
 });
 
@@ -139,11 +156,7 @@ test('“Place a point here” places a point on the surface of a round solid', 
   await select.click();
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not visible');
-  await page.mouse.click(
-    box.x + box.width * preview.spot[0],
-    box.y + box.height * preview.spot[1],
-    { button: 'right' },
-  );
+  await page.mouse.click(box.x + box.width * preview.spot[0], box.y + box.height * preview.spot[1], { button: 'right' });
 
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Шар');
@@ -182,7 +195,7 @@ test('a sphere is built from a scene point and stays inscribed when the size cha
   await expect(page.locator('.object-row__error')).toHaveCount(0);
 });
 
-test('a sphere inside a cube is hidden by it both on the scene and on the detached drawing', async ({ page }) => {
+test('a sphere inside a cube keeps its whole outline both on the scene and on the detached drawing', async ({ page }) => {
   await addPointByCoords(page, '2', '2', '2');
 
   await openBodyForm(page);
@@ -193,11 +206,11 @@ test('a sphere inside a cube is hidden by it both on the scene and on the detach
 
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
-  // The cube faces occlude the sphere outline, so the hidden part is dashed.
+  // The sphere's silhouette is a conceptual outline the cube's faces do not dash: one solid circle.
   // This view looks along the equator axis. Its projection would overlap the outline,
   // so the equator is omitted.
-  await expect(page.getByTestId('projection-body-hidden')).toHaveCount(1);
-  await expect(page.getByTestId('projection-body-arc')).toHaveCount(0);
+  await expect(page.getByTestId('projection-body-hidden')).toHaveCount(0);
+  await expect(page.getByTestId('projection-body-arc')).toHaveCount(1);
 });
 
 test('a round body supplies transverse and axial projection bases with its complete givens', async ({ page }) => {
@@ -235,10 +248,7 @@ test('a round-solid net pairs conventional symbols with exact values', async ({ 
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
 
-  await expect(page.getByTestId('net-solid-measure')).toHaveText([
-    '2πr = 4π',
-    'h = 5',
-  ]);
+  await expect(page.getByTestId('net-solid-measure')).toHaveText(['2πr = 4π', 'h = 5']);
 });
 
 test('a straight segment on a developable solid piece gets one exact net label', async ({ page }) => {
@@ -263,7 +273,8 @@ test('a straight segment on a developable solid piece gets one exact net label',
   // The hidden marker still supplies the exact surface chart used to place the line.
   await expect(page.getByTestId('net-point')).toHaveCount(2);
   await openObjectCatalog(page);
-  await page.locator('[data-catalog-group="aux"] .object-row-line')
+  await page
+    .locator('[data-catalog-group="aux"] .object-row-line')
     .filter({ hasText: 'боковой поверхности' })
     .getByTestId('visibility-toggle')
     .first()
@@ -359,7 +370,11 @@ test('replacing a sole round-solid template keeps its volume task ready', async 
   await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
   await page.getByLabel('Что найти').selectOption('solid-volume');
 
-  for (const [templateId, bodyWord] of [['cylinder', 'цилиндр'], ['cone', 'конус'], ['sphere', 'шар']] as const) {
+  for (const [templateId, bodyWord] of [
+    ['cylinder', 'цилиндр'],
+    ['cone', 'конус'],
+    ['sphere', 'шар'],
+  ] as const) {
     if ((await page.getByLabel('Заготовка фигуры').inputValue()) !== templateId) {
       await page.getByLabel('Заготовка фигуры').selectOption(templateId);
       // The task data names the solid that is leaving, so the replacement is asked about first.
@@ -420,8 +435,7 @@ test('a transverse cylinder section produces a circle with pi in its exact area'
   await page.getByRole('button', { name: 'Построить поперечное сечение' }).click();
   await openObjectCatalog(page);
   await page.getByTestId('section-row').click();
-  await page.locator('.column--left .object-inspector')
-    .getByRole('button', { name: 'Найти площадь этого сечения' }).click();
+  await page.locator('.column--left .object-inspector').getByRole('button', { name: 'Найти площадь этого сечения' }).click();
 
   await expect(page.getByLabel('Что сечём', { exact: true })).toHaveValue('body-1');
   await expect(page.locator('.slot').filter({ hasText: 'Секущая плоскость' }).locator('.slot__count')).toHaveText('3/3');
@@ -516,9 +530,13 @@ test('an axial section of a cylinder is an object, and gives its own four letter
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();
   await expect(inspector.getByRole('button', { name: 'Убрать осевое сечение' })).toBeVisible();
-  await expect.poll(() => inspector.locator('.object-inspector__body > .btn').evaluateAll((buttons) =>
-    buttons.every((button) => button.scrollWidth <= button.clientWidth + 1),
-  )).toBe(true);
+  await expect
+    .poll(() =>
+      inspector
+        .locator('.object-inspector__body > .btn')
+        .evaluateAll((buttons) => buttons.every((button) => button.scrollWidth <= button.clientWidth + 1)),
+    )
+    .toBe(true);
 
   // The press builds the object, not a set of loose lines: one rim point names the plane
   // and nothing is drawn until the letters are asked for — by the object's own press.
@@ -594,8 +612,11 @@ test('deleting a point that a construction depends on asks first', async ({ page
 
   // The base centre holds the solid, the axis and the circle point: it cannot be carried off silently.
   await openObjectCatalog(page);
-  await page.locator('[data-catalog-group="aux"] .object-row, [data-catalog-group="vertices"] .object-row')
-    .filter({ hasText: 'O' }).first().click();
+  await page
+    .locator('[data-catalog-group="aux"] .object-row, [data-catalog-group="vertices"] .object-row')
+    .filter({ hasText: 'O' })
+    .first()
+    .click();
   await inspector.getByRole('button', { name: /^Удалить точку/ }).click();
 
   const dialog = page.getByRole('dialog', { name: /^Удалить точку O\?$/ });
@@ -665,7 +686,10 @@ test('a sphere in front of a polyhedron wins over the face behind it', async ({ 
     await body.getByTestId('visibility-toggle').click();
     const behind = await previewAt(page, probe);
     await body.getByTestId('visibility-toggle').click();
-    if (/ по /.test(behind ?? '')) { spot = probe; break; }
+    if (/ по /.test(behind ?? '')) {
+      spot = probe;
+      break;
+    }
   }
   expect(spot, 'a probe with only the cube face behind the sphere').not.toBeNull();
   await body.getByTestId('visibility-toggle').click();

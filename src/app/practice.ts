@@ -25,9 +25,11 @@ import { tr } from '../i18n/messages';
 
 import { sameProjectionBase } from '../geometry/project';
 import { displayName } from '../math/format';
-import { faceName, faceRefsForDisplay, findPointByDefinition, nextAuxName, pointName, sameDefinition, sectionOnPlane } from '../model/scene';
+import { sameDefinition } from '../model/definitions';
+import { faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
+import { findPointByDefinition, nextAuxName, sectionOnPlane } from '../model/sceneObjects';
 import type { ScenePoint, SceneSection, Segment } from '../model/types';
-import type { ViewportFlags } from '../scene/viewport';
+import type { ViewportFlags } from '../scene/view';
 import { usedPointNames } from './pointNames';
 import { lineNaming } from './segmentNames';
 import { isLineSelection, type SceneObjectSelection } from './selection';
@@ -56,9 +58,9 @@ const VIEW_FACE: readonly string[] = ['A', 'B', 'B1', 'A1'];
 /** The end both drawn segments start from. */
 const CUT_START = 'A';
 
-const samePair = (a: string, b: string, c: string, d: string): boolean =>
-  (a === c && b === d) || (a === d && b === c);
-const sameFlags = (a: ViewportFlags, b: ViewportFlags) => Object.keys(b).every((key) => a[key as keyof ViewportFlags] === b[key as keyof ViewportFlags]);
+const samePair = (a: string, b: string, c: string, d: string): boolean => (a === c && b === d) || (a === d && b === c);
+const sameFlags = (a: ViewportFlags, b: ViewportFlags) =>
+  Object.keys(b).every((key) => a[key as keyof ViewportFlags] === b[key as keyof ViewportFlags]);
 const segmentBetween = (state: AppState, a: string, b: string): Segment | undefined =>
   state.scene.segments.find((segment) => samePair(segment.a, segment.b, a, b));
 
@@ -79,7 +81,11 @@ export function practiceTrace(state: AppState): ScenePoint | null {
   const midpoint = practiceMidpoint(state);
   if (!midpoint) return null;
   return findPointByDefinition(state.scene, {
-    kind: 'cross-lines', a: CUT_START, b: midpoint.id, c: TRACE_EDGE[0], d: TRACE_EDGE[1],
+    kind: 'cross-lines',
+    a: CUT_START,
+    b: midpoint.id,
+    c: TRACE_EDGE[0],
+    d: TRACE_EDGE[1],
   });
 }
 /** The trace line D₁N: the line the cutting plane leaves on the plane of the top face. */
@@ -99,7 +105,12 @@ export function practiceSection(state: AppState): SceneSection | undefined {
  * accusative ready to follow “press”, and the face the last drawing is built from —
  * under the one traversal the whole platform names that face by.
  */
-export interface PracticeNames { midpoint: string; trace: string; cut: string; face: string }
+export interface PracticeNames {
+  midpoint: string;
+  trace: string;
+  cut: string;
+  face: string;
+}
 
 /**
  * The letters the lesson's two built points carry.
@@ -124,7 +135,7 @@ export function practiceNames(state: AppState): PracticeNames {
   return {
     midpoint: midpointName,
     trace: displayName(trace ? pointName(state.scene, trace.id) : nextAuxName(new Set([...used, midpointName]))),
-    cut: named ? `${named.noun.it} ${named.name}` : tr("отрезок A{{0}}", [midpointName]),
+    cut: named ? `${named.noun.it} ${named.name}` : tr('отрезок A{{0}}', [midpointName]),
     face: faceName(state.scene, VIEW_FACE),
   };
 }
@@ -149,17 +160,32 @@ export interface PracticeStage {
  * the walk starts at the milestone already seen, so «not folded» cannot count before then.
  */
 export function practiceStep(state: AppState, observed: number, stage: PracticeStage): number {
-  const reached = [state.templateId === 'box' && !state.figureEdited, Boolean(practiceDiagonal(state)),
+  const reached = [
+    state.templateId === 'box' && !state.figureEdited,
+    Boolean(practiceDiagonal(state)),
     state.mode === 'select' && state.pendingSegmentStart === null,
-    Boolean(practiceMidpoint(state)), Boolean(practiceCut(state)),
-    stage.folded, !stage.folded,
-    Boolean(practiceTrace(state)), Boolean(practiceTraceLine(state)), Boolean(practiceSection(state)),
-    state.centerView === 'net', state.centerView === 'projection',
-    state.projectionBase?.kind === 'vertex' && state.projectionBase.id === 'A',
-    Boolean(state.projectionBase && sameProjectionBase(state.projectionBase, { kind: 'face', ids: [...VIEW_FACE] })),
-    state.centerView === 'figure', sameFlags(state.flags, PRACTICE_WIREFRAME), sameFlags(state.flags, PRACTICE_DEFAULT),
-    stage.taskbook, state.libraryTaskId !== null,
-    state.solved, state.revealed > 0, !state.hideAnswer];
+    Boolean(practiceMidpoint(state)),
+    Boolean(practiceCut(state)),
+    stage.folded,
+    !stage.folded,
+    Boolean(practiceTrace(state)),
+    Boolean(practiceTraceLine(state)),
+    Boolean(practiceSection(state)),
+    state.presentation.centerView === 'net',
+    state.presentation.centerView === 'projection',
+    state.presentation.projectionBase?.kind === 'vertex' && state.presentation.projectionBase.id === 'A',
+    Boolean(
+      state.presentation.projectionBase && sameProjectionBase(state.presentation.projectionBase, { kind: 'face', ids: [...VIEW_FACE] }),
+    ),
+    state.presentation.centerView === 'figure',
+    sameFlags(state.presentation.flags, PRACTICE_WIREFRAME),
+    sameFlags(state.presentation.flags, PRACTICE_DEFAULT),
+    stage.taskbook,
+    state.libraryTaskId !== null,
+    state.solved,
+    state.revealed > 0,
+    !state.hideAnswer,
+  ];
   let step = observed;
   while (step < reached.length && reached[step]) step++;
   return step;
@@ -169,10 +195,7 @@ export function practiceStep(state: AppState, observed: number, stage: PracticeS
  * marks that value and the list itself offers it; both need the same source, so neither
  * the mark nor the guided list can drift from what `practiceAllows` will accept.
  */
-export function practiceListChoice(
-  state: AppState,
-  step: number,
-): { control: 'template' | 'projection-base'; value: string } | null {
+export function practiceListChoice(state: AppState, step: number): { control: 'template' | 'projection-base'; value: string } | null {
   if (step === 0) return { control: 'template', value: 'box' };
   if (step === 12) return { control: 'projection-base', value: 'v:A' };
   // A face is offered under the one traversal the whole platform names it by, so the
@@ -208,7 +231,7 @@ export type PracticeWait =
  * action starts from, or the one a started request is still waiting for. The three read
  * differently to a teacher, so the copy keys off this rather than off the step number.
  */
-export type PracticeRole = 'endpoint' | 'object' | 'operand';
+type PracticeRole = 'endpoint' | 'object' | 'operand';
 
 /** The name this step's target goes by: the copy keys off it, the panel finds a control by it. */
 export function practiceTargetKey(wait: PracticeWait | null): string | null {
@@ -296,8 +319,7 @@ export function practicePickAllowed(
   if (wait.kind !== 'line') return false;
   const ids = hit.pointIds;
   if (!ids || ids.length !== 2) return false;
-  return (hit.kind === 'segment' || hit.kind === 'edge' || hit.kind === 'line')
-    && samePair(ids[0], ids[1], wait.a, wait.b);
+  return (hit.kind === 'segment' || hit.kind === 'edge' || hit.kind === 'line') && samePair(ids[0], ids[1], wait.a, wait.b);
 }
 
 /** Do these chosen objects name the cut and the object the step builds with it? */
@@ -315,8 +337,7 @@ function namesCutAnd(
 }
 const namesTraceEdge = (selection: SceneObjectSelection): boolean =>
   isLineSelection(selection) && samePair(selection.pointIds[0], selection.pointIds[1], TRACE_EDGE[0], TRACE_EDGE[1]);
-const namesSectionPoint = (selection: SceneObjectSelection): boolean =>
-  selection.kind === 'point' && selection.id === SECTION_POINT;
+const namesSectionPoint = (selection: SceneObjectSelection): boolean => selection.kind === 'point' && selection.id === SECTION_POINT;
 
 /** Only this fixed lesson's commands; ordinary document reducers have no tutorial policy. */
 export function practiceAllows(state: AppState, step: number, action: Action): boolean {
@@ -327,8 +348,10 @@ export function practiceAllows(state: AppState, step: number, action: Action): b
   if (action.type === 'remember-construction') return true;
   if (action.type === 'set-template') return step === 0 && action.id === 'box';
   if (action.type === 'set-mode') {
-    return (action.mode === 'draw' && (step === 1 || step === 4 || step === 8))
-      || (action.mode === 'select' && (step === 2 || step === 3 || step === 7 || step === 9));
+    return (
+      (action.mode === 'draw' && (step === 1 || step === 4 || step === 8)) ||
+      (action.mode === 'select' && (step === 2 || step === 3 || step === 7 || step === 9))
+    );
   }
   if (action.type === 'pick-point') return practiceEndpointAllowed(state, step, action.id);
   if (action.type === 'add-derived-point') {
@@ -336,13 +359,24 @@ export function practiceAllows(state: AppState, step: number, action: Action): b
   }
   if (action.type === 'intersect-lines') return step === 7 && namesCutAnd(state, action.selections, namesTraceEdge);
   if (action.type === 'add-section-from-pair') return step === 9 && namesCutAnd(state, action.selections, namesSectionPoint);
-  if (action.type === 'set-center-view') return (step === 10 && action.view === 'net') || (step === 11 && action.view === 'projection') || (step === 14 && action.view === 'figure');
-  if (action.type === 'set-projection-base') {
-    if (!action.base) return false;
-    if (step === 12) return action.base.kind === 'vertex' && action.base.id === 'A';
-    return step === 13 && sameProjectionBase(action.base, { kind: 'face', ids: [...VIEW_FACE] });
+  if (action.type === 'set-presentation') {
+    switch (action.key) {
+      case 'centerView':
+        return (
+          (step === 10 && action.value === 'net') ||
+          (step === 11 && action.value === 'projection') ||
+          (step === 14 && action.value === 'figure')
+        );
+      case 'projectionBase':
+        if (!action.value) return false;
+        if (step === 12) return action.value.kind === 'vertex' && action.value.id === 'A';
+        return step === 13 && sameProjectionBase(action.value, { kind: 'face', ids: [...VIEW_FACE] });
+      case 'flags':
+        return (step === 15 && sameFlags(action.value, PRACTICE_WIREFRAME)) || (step === 16 && sameFlags(action.value, PRACTICE_DEFAULT));
+      default:
+        return false;
+    }
   }
-  if (action.type === 'set-flags') return (step === 15 && sameFlags(action.flags, PRACTICE_WIREFRAME)) || (step === 16 && sameFlags(action.flags, PRACTICE_DEFAULT));
   // The teacher picks the exercise; the lesson only says when the taskbook is the step.
   if (action.type === 'load-library-task') return step === 18;
   // The closing chapter answers in the task's own column: the exercise is solved, its
@@ -357,9 +391,15 @@ export function practiceAllows(state: AppState, step: number, action: Action): b
   // Reading a solution is free from the moment its first step is open: the lesson names the
   // press that finishes it (the answer), not the order in which the class goes through the
   // rest. None of these changes the document, only what of the solution is on view.
-  if (action.type === 'reveal-next' || action.type === 'reveal-prev' || action.type === 'reveal-all'
-    || action.type === 'toggle-hide-answer') return step >= PRACTICE_SOLVE + 1;
+  if (
+    action.type === 'reveal-next' ||
+    action.type === 'reveal-prev' ||
+    action.type === 'reveal-all' ||
+    action.type === 'toggle-hide-answer'
+  )
+    return step >= PRACTICE_SOLVE + 1;
   // The views a revealed solution keeps in step with itself: no document changes.
-  if (action.type === 'set-active-step' || action.type === 'collapse-steps' || action.type === 'set-walkthrough-view') return step >= PRACTICE_SOLVE;
+  if (action.type === 'set-active-step' || action.type === 'collapse-steps' || action.type === 'set-walkthrough-view')
+    return step >= PRACTICE_SOLVE;
   return false;
 }

@@ -16,16 +16,7 @@ import type { DrawingBase } from '../geometry/project';
 import type { Plane } from '../geometry/section';
 import { angleAnswer, formatNumber, radToPlain } from '../math/format';
 import { radAbs, radDiv, radIsZero, radMul } from '../math/rad';
-import {
-  vApprox,
-  vCentroid,
-  vCross,
-  vDot,
-  vIsZero,
-  vLen,
-  vSub,
-  type V3,
-} from '../math/vec3';
+import { vApprox, vCentroid, vCross, vDot, vIsZero, vLen, vSub, type V3 } from '../math/vec3';
 import type { FigureGeometry } from './figure';
 
 /** The normal of a face from the first three non-degenerate vertices — as the layout takes it too. */
@@ -90,10 +81,7 @@ export interface ProjectionLabels {
   angleText(vertex: string, a: string, b: string): string | null;
 }
 
-export function projectionLabels(
-  geometry: FigureGeometry,
-  base: DrawingBase,
-): ProjectionLabels | null {
+export function projectionLabels(geometry: FigureGeometry, base: DrawingBase): ProjectionLabels | null {
   const plane = projectionPlaneOf(geometry, base);
   if (!plane) return null;
 

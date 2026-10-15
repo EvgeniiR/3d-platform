@@ -5,7 +5,8 @@ import { type Rad, radAdd, radDiv, radEq, radMul, radMulRat, radSqrt, radSub } f
 import { rat } from '../math/rational';
 import { type V3, vCentroid, vEq, vLenSq, vMid, vSub } from '../math/vec3';
 import { computeFigure } from './figure';
-import { resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { sceneFromTemplate } from './sceneTemplate';
 import { activeParams, getTemplate, resolveTemplateDimensions, statedParams, SUPPORTED_NGONS, templateBuildContext } from './templates';
 
 function points(id: string, params: Record<string, string>): V3[] {
@@ -13,11 +14,12 @@ function points(id: string, params: Record<string, string>): V3[] {
   if (!built.ok) throw new Error(`${id} ${JSON.stringify(params)}: ${built.error}`);
   const resolved = resolveScene(built.scene);
   expect(computeFigure(built.scene, resolved).analysis.status).toBe('valid');
-  return resolved.valid.map(point => point.position);
+  return resolved.valid.map((point) => point.position);
 }
 
 function sameFigure(id: string, expected: Record<string, string>, actual: Record<string, string>): void {
-  const a = points(id, expected), b = points(id, actual);
+  const a = points(id, expected),
+    b = points(id, actual);
   expect(b).toHaveLength(a.length);
   for (let index = 0; index < a.length; index++) expect(vEq(a[index], b[index]), `${id} point ${index}`).toBe(true);
 }
@@ -39,94 +41,166 @@ describe('regular figures from alternate givens', () => {
   });
 
   it('recovers boxes over a grid of three edge lengths in both diagonal definitions', () => {
-    for (const a of [1, 3, 5]) for (const b of [2, 4]) for (const c of [1, 6]) {
-      const actual = { a: String(a), b: String(b), c: String(c) };
-      sameFigure('box', actual, { definition: 'space-diagonal', a: String(a), b: String(b), spaceDiagonal: `√${a*a+b*b+c*c}` });
-      sameFigure('box', actual, {
-        definition: 'face-diagonals', baseDiagonal: `√${a*a+b*b}`,
-        faceDiagonalAB: `√${a*a+c*c}`, faceDiagonalAD: `√${b*b+c*c}`,
-      });
-    }
+    for (const a of [1, 3, 5])
+      for (const b of [2, 4])
+        for (const c of [1, 6]) {
+          const actual = { a: String(a), b: String(b), c: String(c) };
+          sameFigure('box', actual, {
+            definition: 'space-diagonal',
+            a: String(a),
+            b: String(b),
+            spaceDiagonal: `√${a * a + b * b + c * c}`,
+          });
+          sameFigure('box', actual, {
+            definition: 'face-diagonals',
+            baseDiagonal: `√${a * a + b * b}`,
+            faceDiagonalAB: `√${a * a + c * c}`,
+            faceDiagonalAD: `√${b * b + c * c}`,
+          });
+        }
   });
 
   it('cancels one shared radical scale before recovering box and pyramid roots', () => {
     const scale = parseExact('1+√2+√3');
-    sameFigure('box', { a: scaled(scale, '4'), b: scaled(scale, '3'), c: scaled(scale, '5') }, {
-      definition: 'face-diagonals', baseDiagonal: scaled(scale, '5'),
-      faceDiagonalAB: scaled(scale, '√41'), faceDiagonalAD: scaled(scale, '√34'),
-    });
-    sameFigure('box', { a: scaled(scale, '4'), b: scaled(scale, '3'), c: scaled(scale, '5') }, {
-      definition: 'space-diagonal', a: scaled(scale, '4'), b: scaled(scale, '3'), spaceDiagonal: scaled(scale, '5*√2'),
-    });
-    for (const [heightMode, key, value] of [['lateral-edge', 'lateralEdge', '√34'], ['apothem', 'apothem', '5']]) {
-      sameFigure('pyramid', { n: '4', a: scaled(scale, '6'), h: scaled(scale, '4') }, {
-        n: '4', a: scaled(scale, '6'), heightMode, [key]: scaled(scale, value),
-      });
+    sameFigure(
+      'box',
+      { a: scaled(scale, '4'), b: scaled(scale, '3'), c: scaled(scale, '5') },
+      {
+        definition: 'face-diagonals',
+        baseDiagonal: scaled(scale, '5'),
+        faceDiagonalAB: scaled(scale, '√41'),
+        faceDiagonalAD: scaled(scale, '√34'),
+      },
+    );
+    sameFigure(
+      'box',
+      { a: scaled(scale, '4'), b: scaled(scale, '3'), c: scaled(scale, '5') },
+      {
+        definition: 'space-diagonal',
+        a: scaled(scale, '4'),
+        b: scaled(scale, '3'),
+        spaceDiagonal: scaled(scale, '5*√2'),
+      },
+    );
+    for (const [heightMode, key, value] of [
+      ['lateral-edge', 'lateralEdge', '√34'],
+      ['apothem', 'apothem', '5'],
+    ]) {
+      sameFigure(
+        'pyramid',
+        { n: '4', a: scaled(scale, '6'), h: scaled(scale, '4') },
+        {
+          n: '4',
+          a: scaled(scale, '6'),
+          heightMode,
+          [key]: scaled(scale, value),
+        },
+      );
     }
   });
 
   it('accepts inradius inputs for every supported base and circumradius inputs when exact', () => {
-    for (const id of ['prism', 'pyramid']) for (const n of SUPPORTED_NGONS) for (const a of ['1/2', '2', '5']) {
-      const legacy = { n: String(n), a, h: '4', origin: 'vertex' };
-      const base = points(id, legacy).slice(0, n);
-      const center = vCentroid(base);
-      const inradius = radToPlain(vLenSq(vSub(center, vMid(base[0], base[1]))));
-      const r = radSqrt(parseExact(inradius))!;
-      sameFigure(id, legacy, { ...legacy, baseMeasure: 'inradius', baseInradius: radToPlain(r) });
-      if (n === 8) {
-        const refused = sceneFromTemplate(id, { n: '8', baseMeasure: 'circumradius', baseCircumradius: '2', h: '4' });
-        expect(refused.ok).toBe(false);
-      } else {
-        const R = radSqrt(vLenSq(vSub(center, base[0])))!;
-        expect(R).not.toBeNull();
-        sameFigure(id, legacy, { ...legacy, baseMeasure: 'circumradius', baseCircumradius: radToPlain(R) });
-      }
-    }
+    for (const id of ['prism', 'pyramid'])
+      for (const n of SUPPORTED_NGONS)
+        for (const a of ['1/2', '2', '5']) {
+          const legacy = { n: String(n), a, h: '4', origin: 'vertex' };
+          const base = points(id, legacy).slice(0, n);
+          const center = vCentroid(base);
+          const inradius = radToPlain(vLenSq(vSub(center, vMid(base[0], base[1]))));
+          const r = radSqrt(parseExact(inradius))!;
+          sameFigure(id, legacy, { ...legacy, baseMeasure: 'inradius', baseInradius: radToPlain(r) });
+          if (n === 8) {
+            const refused = sceneFromTemplate(id, { n: '8', baseMeasure: 'circumradius', baseCircumradius: '2', h: '4' });
+            expect(refused.ok).toBe(false);
+          } else {
+            const R = radSqrt(vLenSq(vSub(center, base[0])))!;
+            expect(R).not.toBeNull();
+            sameFigure(id, legacy, { ...legacy, baseMeasure: 'circumradius', baseCircumradius: radToPlain(R) });
+          }
+        }
   });
 
   it('preserves the exact lateral edge or apothem across base types and lengths', () => {
-    for (const n of SUPPORTED_NGONS) for (const side of ['1', '3', '1+√2+√3']) for (const mode of ['lateral-edge', 'apothem']) {
-      const reference = points('pyramid', { n: String(n), a: '1', h: '1', origin: 'vertex' });
-      const center = vCentroid(reference.slice(0, n));
-      const target = mode === 'lateral-edge' ? reference[0] : vMid(reference[0], reference[1]);
-      const projectionSq = vLenSq(vSub(center, target));
-      // Given e+h=u and e−h=v with uv equal to the projection square.
-      // This supplies an independent, exactly realizable family even for an octagon.
-      const u = parseExact('8');
-      const v = radDiv(projectionSq, u)!;
-      const length = radMulRat(radAdd(u, v), rat(1n, 2n));
-      const h = radMulRat(radSub(u, v), rat(1n, 2n));
-      const scale = parseExact(side);
-      const given = radMul(scale, length);
-      const result = points('pyramid', { n: String(n), a: side, heightMode: mode, [mode === 'lateral-edge' ? 'lateralEdge' : 'apothem']: radToPlain(given), origin: 'vertex' });
-      const foot = mode === 'lateral-edge' ? result[0] : vMid(result[0], result[1]);
-      expect(radEq(vLenSq(vSub(result[n], foot)), squared(given))).toBe(true);
-      sameFigure('pyramid', { n: String(n), a: side, h: radToPlain(radMul(scale, h)), origin: 'vertex' }, { n: String(n), a: side, heightMode: mode, [mode === 'lateral-edge' ? 'lateralEdge' : 'apothem']: radToPlain(given), origin: 'vertex' });
-    }
+    for (const n of SUPPORTED_NGONS)
+      for (const side of ['1', '3', '1+√2+√3'])
+        for (const mode of ['lateral-edge', 'apothem']) {
+          const reference = points('pyramid', { n: String(n), a: '1', h: '1', origin: 'vertex' });
+          const center = vCentroid(reference.slice(0, n));
+          const target = mode === 'lateral-edge' ? reference[0] : vMid(reference[0], reference[1]);
+          const projectionSq = vLenSq(vSub(center, target));
+          // Given e+h=u and e−h=v with uv equal to the projection square.
+          // This supplies an independent, exactly realizable family even for an octagon.
+          const u = parseExact('8');
+          const v = radDiv(projectionSq, u)!;
+          const length = radMulRat(radAdd(u, v), rat(1n, 2n));
+          const h = radMulRat(radSub(u, v), rat(1n, 2n));
+          const scale = parseExact(side);
+          const given = radMul(scale, length);
+          const result = points('pyramid', {
+            n: String(n),
+            a: side,
+            heightMode: mode,
+            [mode === 'lateral-edge' ? 'lateralEdge' : 'apothem']: radToPlain(given),
+            origin: 'vertex',
+          });
+          const foot = mode === 'lateral-edge' ? result[0] : vMid(result[0], result[1]);
+          expect(radEq(vLenSq(vSub(result[n], foot)), squared(given))).toBe(true);
+          sameFigure(
+            'pyramid',
+            { n: String(n), a: side, h: radToPlain(radMul(scale, h)), origin: 'vertex' },
+            {
+              n: String(n),
+              a: side,
+              heightMode: mode,
+              [mode === 'lateral-edge' ? 'lateralEdge' : 'apothem']: radToPlain(given),
+              origin: 'vertex',
+            },
+          );
+        }
   });
 
   it('sweeps every exact inclination, base, origin and supported inclination kind', () => {
-    for (const n of SUPPORTED_NGONS) for (const angle of ['15', '30', '45', '60', '75']) for (const origin of ['vertex', 'center']) for (const edge of [true, false]) {
-      const params = { n: String(n), a: '3', heightMode: edge ? 'edge-inclination' : 'face-inclination', [edge ? 'edgeInclination' : 'faceInclination']: angle, origin };
-      if (n === 8 && edge) {
-        expect(sceneFromTemplate('pyramid', params).ok).toBe(false);
-        continue;
-      }
-      const result = points('pyramid', params);
-      const center = vCentroid(result.slice(0, n));
-      const target = edge ? result[0] : vMid(result[0], result[1]);
-      const theta = rat(BigInt(angle));
-      expect(radEq(radMul(squared(result[n].z), squared(cosDeg(theta))), radMul(vLenSq(vSub(center, target)), squared(sinDeg(theta))))).toBe(true);
-    }
+    for (const n of SUPPORTED_NGONS)
+      for (const angle of ['15', '30', '45', '60', '75'])
+        for (const origin of ['vertex', 'center'])
+          for (const edge of [true, false]) {
+            const params = {
+              n: String(n),
+              a: '3',
+              heightMode: edge ? 'edge-inclination' : 'face-inclination',
+              [edge ? 'edgeInclination' : 'faceInclination']: angle,
+              origin,
+            };
+            if (n === 8 && edge) {
+              expect(sceneFromTemplate('pyramid', params).ok).toBe(false);
+              continue;
+            }
+            const result = points('pyramid', params);
+            const center = vCentroid(result.slice(0, n));
+            const target = edge ? result[0] : vMid(result[0], result[1]);
+            const theta = rat(BigInt(angle));
+            expect(
+              radEq(radMul(squared(result[n].z), squared(cosDeg(theta))), radMul(vLenSq(vSub(center, target)), squared(sinDeg(theta)))),
+            ).toBe(true);
+          }
   });
 
   it('refuses invalid or degenerate diagonal and pyramid data across the boundary', () => {
-    for (const diagonal of ['0', '-1', '4', '5']) expect(sceneFromTemplate('box', { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: diagonal }).ok).toBe(false);
-    for (const diagonal of ['0', '-1', '3', '√8']) expect(sceneFromTemplate('box', { definition: 'face-diagonals', baseDiagonal: '2', faceDiagonalAB: '2', faceDiagonalAD: diagonal }).ok).toBe(false);
-    for (const heightMode of ['lateral-edge', 'apothem']) for (const given of ['0', '-1', '1', heightMode === 'lateral-edge' ? '3*√2' : '3']) {
-      expect(sceneFromTemplate('pyramid', { n: '4', a: '6', heightMode, [heightMode === 'lateral-edge' ? 'lateralEdge' : 'apothem']: given }).ok).toBe(false);
-    }
-    for (const angle of ['0', '90', '180', '12']) expect(sceneFromTemplate('pyramid', { n: '4', a: '2', heightMode: 'edge-inclination', edgeInclination: angle }).ok).toBe(false);
+    for (const diagonal of ['0', '-1', '4', '5'])
+      expect(sceneFromTemplate('box', { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: diagonal }).ok).toBe(false);
+    for (const diagonal of ['0', '-1', '3', '√8'])
+      expect(
+        sceneFromTemplate('box', { definition: 'face-diagonals', baseDiagonal: '2', faceDiagonalAB: '2', faceDiagonalAD: diagonal }).ok,
+      ).toBe(false);
+    for (const heightMode of ['lateral-edge', 'apothem'])
+      for (const given of ['0', '-1', '1', heightMode === 'lateral-edge' ? '3*√2' : '3']) {
+        expect(
+          sceneFromTemplate('pyramid', { n: '4', a: '6', heightMode, [heightMode === 'lateral-edge' ? 'lateralEdge' : 'apothem']: given })
+            .ok,
+        ).toBe(false);
+      }
+    for (const angle of ['0', '90', '180', '12'])
+      expect(sceneFromTemplate('pyramid', { n: '4', a: '2', heightMode: 'edge-inclination', edgeInclination: angle }).ok).toBe(false);
   });
 
   it('distinguishes unsupported exact roots from geometrically impossible data', () => {
@@ -142,8 +216,8 @@ describe('regular figures from alternate givens', () => {
     sameFigure('pyramid', { n: '4', a: '2', h: '4' }, { n: '4', a: '2', h: '4', lateralEdge: 'broken', apothem: '-3' });
     const cube = getTemplate('cube')!;
     const params = { definition: 'face-diagonal', faceDiagonal: '4*√2', a: 'broken' };
-    expect(activeParams(cube, params).map(parameter => parameter.key)).toEqual(['definition', 'faceDiagonal']);
-    expect(statedParams(cube, params).map(parameter => parameter.key)).toEqual(['faceDiagonal']);
+    expect(activeParams(cube, params).map((parameter) => parameter.key)).toEqual(['definition', 'faceDiagonal']);
+    expect(statedParams(cube, params).map((parameter) => parameter.key)).toEqual(['faceDiagonal']);
     expect(radEq(resolveTemplateDimensions('cube', params).a, parseExact('4'))).toBe(true);
   });
 
@@ -154,8 +228,23 @@ describe('regular figures from alternate givens', () => {
       ['cube', { definition: 'face-diagonal', faceDiagonal: scaled(scale, '4*√2') }, { definition: 'space-diagonal' }, ['spaceDiagonal']],
       ['cube', { definition: 'space-diagonal', spaceDiagonal: scaled(scale, '4*√3') }, { definition: 'edge' }, ['a']],
       ['box', { a: scaled(scale, '4'), b: scaled(scale, '3'), c: scaled(scale, '5') }, { definition: 'space-diagonal' }, ['spaceDiagonal']],
-      ['box', { a: scaled(scale, '4'), b: scaled(scale, '3'), c: scaled(scale, '5') }, { definition: 'face-diagonals' }, ['baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD']],
-      ['box', { definition: 'face-diagonals', baseDiagonal: scaled(scale, '5'), faceDiagonalAB: scaled(scale, '√41'), faceDiagonalAD: scaled(scale, '√34') }, { definition: 'edges' }, ['a', 'b', 'c']],
+      [
+        'box',
+        { a: scaled(scale, '4'), b: scaled(scale, '3'), c: scaled(scale, '5') },
+        { definition: 'face-diagonals' },
+        ['baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD'],
+      ],
+      [
+        'box',
+        {
+          definition: 'face-diagonals',
+          baseDiagonal: scaled(scale, '5'),
+          faceDiagonalAB: scaled(scale, '√41'),
+          faceDiagonalAD: scaled(scale, '√34'),
+        },
+        { definition: 'edges' },
+        ['a', 'b', 'c'],
+      ],
       ['prism', { n: '6', a: scaled(scale, '4'), h: '5' }, { baseMeasure: 'circumradius' }, ['baseCircumradius']],
       ['pyramid', { n: '4', a: scaled(scale, '6'), h: scaled(scale, '4') }, { heightMode: 'lateral-edge' }, ['lateralEdge']],
       ['pyramid', { n: '4', a: scaled(scale, '6'), h: scaled(scale, '4') }, { heightMode: 'apothem' }, ['apothem']],
@@ -182,20 +271,23 @@ describe('regular figures from alternate givens', () => {
     expect(template.deriveInput!('unrelated', context)).toBeNull();
   });
 
-  it.each(SUPPORTED_NGONS.flatMap(n => ['edge', 'face']
-    .filter(kind => n !== 8 || kind !== 'edge').map(kind => ({ n, kind }))))('matches first-use inclination choices exactly for n=$n, $kind inclination', ({ n, kind }) => {
-    const template = getTemplate('pyramid')!;
-    const edge = kind === 'edge';
-    for (const angle of ['15', '30', '45', '60', '75']) for (const side of ['2', '1/7', '√2', '1+√2+√3', '1+√2+√3+√5+√7+√11', '√2+√3+√5+√7+√11+√13']) {
-      const key = edge ? 'edgeInclination' : 'faceInclination';
-      const input = { n: String(n), a: side, heightMode: edge ? 'edge-inclination' : 'face-inclination', [key]: angle };
-      const { h } = resolveTemplateDimensions('pyramid', input);
-      const current = { n: String(n), a: side, h: radToPlain(h) };
-      const context = templateBuildContext(template, current);
-      expect(template.deriveChoice!(key, context), JSON.stringify(input)).toBe(angle);
-      if (side === '2') sameFigure('pyramid', current, { ...current, heightMode: input.heightMode, [key]: angle });
-    }
-  });
+  it.each(SUPPORTED_NGONS.flatMap((n) => ['edge', 'face'].filter((kind) => n !== 8 || kind !== 'edge').map((kind) => ({ n, kind }))))(
+    'matches first-use inclination choices exactly for n=$n, $kind inclination',
+    ({ n, kind }) => {
+      const template = getTemplate('pyramid')!;
+      const edge = kind === 'edge';
+      for (const angle of ['15', '30', '45', '60', '75'])
+        for (const side of ['2', '1/7', '√2', '1+√2+√3', '1+√2+√3+√5+√7+√11', '√2+√3+√5+√7+√11+√13']) {
+          const key = edge ? 'edgeInclination' : 'faceInclination';
+          const input = { n: String(n), a: side, heightMode: edge ? 'edge-inclination' : 'face-inclination', [key]: angle };
+          const { h } = resolveTemplateDimensions('pyramid', input);
+          const current = { n: String(n), a: side, h: radToPlain(h) };
+          const context = templateBuildContext(template, current);
+          expect(template.deriveChoice!(key, context), JSON.stringify(input)).toBe(angle);
+          if (side === '2') sameFigure('pyramid', current, { ...current, heightMode: input.heightMode, [key]: angle });
+        }
+    },
+  );
 
   it('leaves unsupported or merely nearby inclinations unmatched', () => {
     const template = getTemplate('pyramid')!;

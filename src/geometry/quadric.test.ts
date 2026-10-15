@@ -203,10 +203,7 @@ describe('the outline of a round solid', () => {
     const outline = solidSilhouette(cylinder, pointEye([1000, 0, 2]));
     const feet = outline.segments.map(([start]) => start);
     expect(feet.map((foot) => foot[0])).toEqual(feet.map(() => expect.closeTo(0, 2)));
-    expect(feet.map((foot) => Math.abs(foot[1])).sort()).toEqual([
-      expect.closeTo(2, 2),
-      expect.closeTo(2, 2),
-    ]);
+    expect(feet.map((foot) => Math.abs(foot[1])).sort()).toEqual([expect.closeTo(2, 2), expect.closeTo(2, 2)]);
   });
 
   it('the silhouette generatrices of a cone end at its apex and start on its base circle', () => {

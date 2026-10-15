@@ -3,27 +3,30 @@ import katex from 'katex';
 import { SYMBOL_SCALE, PLAIN_SCALE, unitScale } from '../math/dimension';
 import { resolveBodies } from '../model/bodies';
 import { givenRoundBodyHeight, roundBodyGivens, roundTemplateGivens } from '../model/roundBodyGivens';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
 import type { Scene } from '../model/types';
 import { statementBodyText } from '../tasks/bodyStatement';
 import { coordinateSteps } from './constructedPoints';
 import { roundDimensionEvidence } from './roundDimensions';
-import { solve, type SolveInput } from './solvers';
+import { solve } from './solvers';
 import { templateCoordinateSteps } from './templateCoordinates';
-import { NOTE_BUDGET } from './types';
-
-function scene(kind: 'cone' | 'cylinder' | 'sphere', params: Record<string, string>): Scene {
-  const built = sceneFromTemplate(kind, params);
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
+import { NOTE_BUDGET, type SolveInput } from './types';
+import { templateScene } from '../test/scenes';
 
 function data(scene: Scene): SolveInput {
   const resolved = resolveScene(scene);
   expect(resolved.errors).toEqual([]);
-  const bodies = resolveBodies(scene, resolved).flatMap(body => body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : []);
-  return { scene, allPoints: resolved.valid, slots: { body: [] }, bodies,
-    targets: { 'solid-volume': scene.bodies[0].id, 'solid-surface-area': scene.bodies[0].id } };
+  const bodies = resolveBodies(scene, resolved).flatMap((body) =>
+    body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : [],
+  );
+  return {
+    scene,
+    allPoints: resolved.valid,
+    slots: { body: [] },
+    bodies,
+    targets: { 'solid-volume': scene.bodies[0].id, 'solid-surface-area': scene.bodies[0].id },
+  };
 }
 
 const CASES: [Scene['bodies'][number]['kind'], Record<string, string>, string, string][] = [
@@ -35,39 +38,47 @@ const CASES: [Scene['bodies'][number]['kind'], Record<string, string>, string, s
 
 describe('round-solid proofs retain their selected givens', () => {
   it('states original diameters, slants and angles without supplying derived radius, height or coordinates', () => {
-    for (const [kind, params] of CASES) for (const scale of [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')]) {
-      const built = scene(kind, params), body = built.bodies[0];
-      const text = statementBodyText(built, body, scale);
-      expect(text).not.toContain('высота равна');
-      expect(text).not.toContain('системе координат');
-      if (params.radiusMode === 'diameter') {
-        expect(text).toContain('диамет');
-        expect(text).not.toContain('радиус');
+    for (const [kind, params] of CASES)
+      for (const scale of [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')]) {
+        const built = templateScene(kind, params),
+          body = built.bodies[0];
+        const text = statementBodyText(built, body, scale);
+        expect(text).not.toContain('высота равна');
+        expect(text).not.toContain('системе координат');
+        if (params.radiusMode === 'diameter') {
+          expect(text).toContain('диамет');
+          expect(text).not.toContain('радиус');
+        }
+        if (params.heightMode === 'slant') expect(text).toContain('образующая равна 5');
+        if (params.heightMode === 'inclination') expect(text).toContain('угол образующей с плоскостью основания равен 45°');
+        if (params.heightMode === 'axial-diagonal') expect(text).toContain('диагональ осевого сечения равна 10');
+        expect(givenRoundBodyHeight(built, body)).toBeNull();
+        expect(roundBodyGivens(built, body)).toEqual({ coordinatePoints: [], missing: [] });
       }
-      if (params.heightMode === 'slant') expect(text).toContain('образующая равна 5');
-      if (params.heightMode === 'inclination') expect(text).toContain('угол образующей с плоскостью основания равен 45°');
-      if (params.heightMode === 'axial-diagonal') expect(text).toContain('диагональ осевого сечения равна 10');
-      expect(givenRoundBodyHeight(built, body)).toBeNull();
-      expect(roundBodyGivens(built, body)).toEqual({ coordinatePoints: [], missing: [] });
-    }
   });
 
   it('derives needed canonical dimensions before substituting volume and surface formulas', () => {
     for (const [kind, params, volume, surface] of CASES) {
-      const built = scene(kind, params), input = data(built);
+      const built = templateScene(kind, params),
+        input = data(built);
       for (const task of ['solid-volume', 'solid-surface-area'] as const) {
         const result = solve(task, input);
         expect(result.ok).toBe(true);
         if (!result.ok) throw new Error(result.error);
-        if (task === 'solid-volume' || surface) expect(result.solution.answerTex.split(' \\approx')[0]).toBe(task === 'solid-volume' ? volume : surface);
-        const ids = result.solution.steps.map(step => step.id);
+        if (task === 'solid-volume' || surface)
+          expect(result.solution.answerTex.split(' \\approx')[0]).toBe(task === 'solid-volume' ? volume : surface);
+        const ids = result.solution.steps.map((step) => step.id);
         if (params.radiusMode === 'diameter') expect(ids.indexOf('solid-r-diameter')).toBeGreaterThanOrEqual(0);
-        if (kind !== 'sphere') expect(ids.indexOf('solid-h-template')).toBeGreaterThanOrEqual(0);
+        // A cone's total surface reads the slant height: when it is the given, no height is derived.
+        const readsHeight = kind !== 'sphere' && !(kind === 'cone' && params.heightMode === 'slant' && task === 'solid-surface-area');
+        expect(ids.includes('solid-h-template')).toBe(readsHeight);
         expect(ids).not.toContain('solid-coordinate-givens');
         expect(ids).not.toContain('solid-h-coordinate-distance');
-        expect(result.solution.steps.map(step => step.note).join(' ')).not.toContain('Высота задана в условии');
-        if (params.radiusMode === 'diameter') expect(result.solution.steps.map(step => step.note).join(' ')).not.toContain('Радиус задан в условии');
-        if (params.heightMode === 'slant') expect(result.solution.steps.flatMap(step => step.lines).join(' ')).not.toContain('l^2=r^2+h^2=');
+        expect(result.solution.steps.map((step) => step.note).join(' ')).not.toContain('Высота задана в условии');
+        if (params.radiusMode === 'diameter')
+          expect(result.solution.steps.map((step) => step.note).join(' ')).not.toContain('Радиус задан в условии');
+        if (params.heightMode === 'slant')
+          expect(result.solution.steps.flatMap((step) => step.lines).join(' ')).not.toContain('l^2=r^2+h^2=');
         expect(result.solution.warnings).toEqual([]);
         for (const step of result.solution.steps) {
           expect(step.note?.length ?? 0).toBeLessThanOrEqual(NOTE_BUDGET);
@@ -79,44 +90,58 @@ describe('round-solid proofs retain their selected givens', () => {
 
   it('keeps diameter and axial diagonal distinct and derives the radius needed by a height-only request', () => {
     for (const [kind, params] of CASES.filter(([kind, params]) => kind !== 'sphere' && params.radiusMode === 'diameter')) {
-      const built = scene(kind, params), input = data(built);
+      const built = templateScene(kind, params),
+        input = data(built);
       const evidence = roundDimensionEvidence(built, built.bodies[0], input.bodies![0].geometry, { radius: false, height: true });
       expect(evidence.steps[0].id).toBe('solid-r-diameter');
       expect(evidence.steps[0].lines).toEqual(['D=6', 'r=\\dfrac{D}{2}=3']);
       expect(evidence.steps[1].id).toBe('solid-h-template');
       if (kind === 'cylinder') {
         expect(evidence.steps[1].lines).toContain('d=10');
-        expect(evidence.steps.flatMap(step => step.lines).join(' ')).not.toContain('d=6');
+        expect(evidence.steps.flatMap((step) => step.lines).join(' ')).not.toContain('d=6');
       }
     }
   });
 
   it('derives a native round axis frame and surface point without reclassifying generated coordinates as givens', () => {
     for (const [kind, params] of CASES) {
-      const built = scene(kind, params), input = data(built);
+      const built = templateScene(kind, params),
+        input = data(built);
       const evidence = templateCoordinateSteps(input, input.allPoints!);
-      expect(evidence.steps.some(step => step.id === 'coordinate-round-axis')).toBe(true);
+      expect(evidence.steps.some((step) => step.id === 'coordinate-round-axis')).toBe(true);
       expect(evidence.derivedIds.size).toBe(built.points.length);
-      const definition = kind === 'sphere'
-        ? { kind: 'sphere-angle' as const, bodyId: built.bodies[0].id, latitude: '30', longitude: '45' }
-        : { kind: 'side-angle' as const, bodyId: built.bodies[0].id, angle: '30', t: '1/2' };
+      const definition =
+        kind === 'sphere'
+          ? { kind: 'sphere-angle' as const, bodyId: built.bodies[0].id, latitude: '30', longitude: '45' }
+          : { kind: 'side-angle' as const, bodyId: built.bodies[0].id, angle: '30', t: '1/2' };
       const added = addPoint(built, { name: 'M', role: 'aux', def: definition });
       const derivedInput = data(added.scene);
-      const point = derivedInput.allPoints!.find(candidate => candidate.id === added.id)!;
+      const point = derivedInput.allPoints!.find((candidate) => candidate.id === added.id)!;
       const steps = coordinateSteps(derivedInput, [point]);
-      expect(steps.some(step => step.id === 'coordinate-round-axis')).toBe(true);
-      expect(steps.filter(step => step.id === 'coords').flatMap(step => step.cues).some(cue => cue.kind === 'point' && ['O', 'S', 'O₁'].includes(cue.label ?? ''))).toBe(false);
-      if (params.radiusMode === 'diameter') expect(steps.find(step => step.id === `round-radius-${built.bodies[0].id}`)?.note).toContain('половине заданного диаметра');
-      for (const step of steps) for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+      expect(steps.some((step) => step.id === 'coordinate-round-axis')).toBe(true);
+      expect(
+        steps
+          .filter((step) => step.id === 'coords')
+          .flatMap((step) => step.cues)
+          .some((cue) => cue.kind === 'point' && ['O', 'S', 'O₁'].includes(cue.label ?? '')),
+      ).toBe(false);
+      if (params.radiusMode === 'diameter')
+        expect(steps.find((step) => step.id === `round-radius-${built.bodies[0].id}`)?.note).toContain('половине заданного диаметра');
+      for (const step of steps)
+        for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
     }
   });
 
   it('withdraws original slant or diagonal premises after axis or radius changes and preserves independent diameter data', () => {
     for (const [kind, params] of CASES.filter(([kind]) => kind !== 'sphere')) {
-      const built = scene(kind, params), body = built.bodies[0];
+      const built = templateScene(kind, params),
+        body = built.bodies[0];
       if (body.kind === 'sphere') throw new Error('Expected an axis');
       const far = body.kind === 'cone' ? body.apex : body.top;
-      const moved: Scene = { ...built, points: built.points.map(point => point.id === far ? { ...point, def: { kind: 'coords', x: '0', y: '0', z: '7' } } : point) };
+      const moved: Scene = {
+        ...built,
+        points: built.points.map((point) => (point.id === far ? { ...point, def: { kind: 'coords', x: '0', y: '0', z: '7' } } : point)),
+      };
       expect(givenRoundBodyHeight(moved, moved.bodies[0])).toBeNull();
       const text = statementBodyText(moved, moved.bodies[0], PLAIN_SCALE);
       expect(text).toContain('(0; 0; 7)');
@@ -125,21 +150,32 @@ describe('round-solid proofs retain their selected givens', () => {
       expect(text).not.toContain('диагональ осевого сечения равна');
       expect(templateCoordinateSteps(data(moved), data(moved).allPoints!).steps).toEqual([]);
       if (params.radiusMode === 'diameter') expect(text).toContain('диамет');
-      const changedRadius: Scene = { ...built, bodies: built.bodies.map(candidate => ({ ...candidate, radius: { kind: 'expr', value: '4' } })) };
+      const changedRadius: Scene = {
+        ...built,
+        bodies: built.bodies.map((candidate) => ({ ...candidate, radius: { kind: 'expr', value: '4' } })),
+      };
       const certificate = roundTemplateGivens(changedRadius, changedRadius.bodies[0]);
       expect(certificate?.heightMatches).toBe(false);
       expect(certificate?.radiusMatches).toBe(false);
       expect(statementBodyText(changedRadius, changedRadius.bodies[0], PLAIN_SCALE)).not.toContain('диамет');
       const geometry = data(changedRadius).bodies![0].geometry;
-      expect(roundDimensionEvidence(changedRadius, changedRadius.bodies[0], geometry).steps.some(step => step.id === 'solid-h-coordinate-distance')).toBe(true);
+      expect(
+        roundDimensionEvidence(changedRadius, changedRadius.bodies[0], geometry).steps.some(
+          (step) => step.id === 'solid-h-coordinate-distance',
+        ),
+      ).toBe(true);
     }
   });
 
   it('does not certify a dependent axis merely because it resolves to the template position', () => {
-    const built = scene('cone', { r: '3', heightMode: 'slant', slantHeight: '5' });
-    const dependent: Scene = { ...built, points: [...built.points.map(point => point.id === 'S'
-      ? { ...point, def: { kind: 'midpoint' as const, a: 'O', b: 'T' } } : point),
-    { id: 'T', name: 'T', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '8' } }] };
+    const built = templateScene('cone', { r: '3', heightMode: 'slant', slantHeight: '5' });
+    const dependent: Scene = {
+      ...built,
+      points: [
+        ...built.points.map((point) => (point.id === 'S' ? { ...point, def: { kind: 'midpoint' as const, a: 'O', b: 'T' } } : point)),
+        { id: 'T', name: 'T', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '8' } },
+      ],
+    };
     expect(roundTemplateGivens(dependent, dependent.bodies[0])?.heightMatches).toBe(false);
     expect(roundBodyGivens(dependent, dependent.bodies[0]).missing).toContain('axis');
     const text = statementBodyText(dependent, dependent.bodies[0], PLAIN_SCALE);

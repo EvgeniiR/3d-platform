@@ -44,8 +44,7 @@ export interface DocumentRecord {
  */
 const MAX_DETAILS = 20;
 
-const INVALID_DOCUMENT =
-  'Работа записана в непонятном для облака виде и не отправлена. Она сохранена локально.';
+const INVALID_DOCUMENT = 'Работа записана в непонятном для облака виде и не отправлена. Она сохранена локально.';
 
 function reason(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;

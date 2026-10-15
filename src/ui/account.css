@@ -1,0 +1,75 @@
+/* The account panel and its sign-in form (`Account.tsx`). */
+
+.account__status {
+  margin: 8px 0;
+  color: var(--text-secondary);
+}
+
+.account__status--pending {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* Sign-in providers are equal: the same look, one strip, wrapping by width. */
+/* The ways to sign in are listed in a row, each with its own action. */
+.account__way-in + .account__way-in::before {
+  content: ' · ';
+  color: var(--text-secondary);
+}
+
+/* The switch between signing in and registering: two equal halves of the window's width,
+   each at least the touch target tall, the active one filled like any other segmented control. */
+.segmented.account__mode {
+  display: flex;
+  width: 100%;
+  margin: 4px 0 8px;
+}
+
+.account__mode .segmented__item {
+  flex: 1 1 0;
+  min-height: var(--target);
+  padding: 8px 14px;
+  font-size: var(--fs-body);
+}
+
+/* The sign-in form: fields in a column, actions below them. The divider before the providers is drawn
+   by the button strip itself with a margin — an extra line in a window of two fields only adds noise. */
+.account__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0 4px;
+}
+
+.account__providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+
+.account__providers .btn {
+  min-height: var(--target);
+  flex: 1 1 auto;
+}
+
+/* Direct account navigation is also a primary touch action. */
+.account > .btn {
+  min-height: 44px;
+}
+
+/* The buttons of the account forms and of the "letter sent" screens are the window's primary
+   actions: the visible button itself is at least the touch target tall, not only its invisible
+   extension (`.hit-target`). */
+.account__form .btn,
+.account .confirm__actions .btn {
+  min-height: var(--target);
+}
+
+/* A borderless ghost button reads as a caption, and "Forgot password?" must be seen as an
+   action by someone opening the window for the first time. */
+.account__form .btn--ghost,
+.account .confirm__actions .btn--ghost,
+.account__providers .btn--ghost {
+  border-color: var(--border-strong);
+}

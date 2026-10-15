@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { appLocale, type AppLocale } from '../i18n/locale';
 /** Small interface elements: buttons, fields, switches, panel sections. */
 
 import katex from 'katex';
@@ -13,12 +14,23 @@ export const FORMULA_FIT_LEAST = 0.5;
  * it stands in, instead of scrolling sideways — the walkthrough card shows a proof to a class,
  * and a line cut at the card's edge reads as unfinished. The share is written to `--formula-fit`,
  * which the card's stylesheet multiplies into the formula's size; it is measured again when the
- * room changes or the fonts arrive.
+ * room changes or the fonts arrive. A line that would still not fit at the smallest share (a
+ * narrow card at the largest text size) gets `data-wrap`, and the stylesheet lets it break after
+ * its relations and operators instead of scrolling.
  */
+/**
+ * A Russian decimal comma between digits, braced so TeX reads it as an ordinary symbol: a bare
+ * comma is punctuation and is followed by a space, which printed «2, 8868». Russian lists are
+ * written with a semicolon, so a comma between two digits is always a decimal one there.
+ */
+export function decimalCommaTex(tex: string, locale: AppLocale = appLocale()): string {
+  return locale === 'ru' ? tex.replace(/(\d),(?=\d)/g, '$1{,}') : tex;
+}
+
 export function Formula({ tex, block = false, fit = false }: { tex: string; block?: boolean; fit?: boolean }): ReactNode {
   const html = useMemo(() => {
     try {
-      return katex.renderToString(tex, { throwOnError: false, displayMode: block, strict: false });
+      return katex.renderToString(decimalCommaTex(tex), { throwOnError: false, displayMode: block, strict: false });
     } catch {
       return tex;
     }
@@ -30,15 +42,30 @@ export function Formula({ tex, block = false, fit = false }: { tex: string; bloc
     let alive = true;
     const measure = (): void => {
       element.style.removeProperty('--formula-fit');
+      element.removeAttribute('data-wrap');
       const room = element.clientWidth;
       const wanted = element.scrollWidth;
-      if (room > 0 && wanted > room) element.style.setProperty('--formula-fit', String(Math.max(FORMULA_FIT_LEAST, (room / wanted) * 0.99)));
+      if (room > 0 && wanted > room) {
+        const share = (room / wanted) * 0.99;
+        element.style.setProperty('--formula-fit', String(Math.max(FORMULA_FIT_LEAST, share)));
+        if (share < FORMULA_FIT_LEAST) element.setAttribute('data-wrap', '');
+      }
     };
     measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { if (alive) measure(); });
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (alive) measure();
+          });
     observer?.observe(element);
-    void document.fonts?.ready.then(() => { if (alive) measure(); });
-    return () => { alive = false; observer?.disconnect(); };
+    void document.fonts?.ready.then(() => {
+      if (alive) measure();
+    });
+    return () => {
+      alive = false;
+      observer?.disconnect();
+    };
   }, [html, fit, block]);
   return (
     <span
@@ -127,13 +154,7 @@ export function IconButton({
   variant?: 'ghost' | 'danger';
 }): ReactNode {
   return (
-    <button
-      type="button"
-      className={`icon-btn hit-target icon-btn--${variant}`}
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-    >
+    <button type="button" className={`icon-btn hit-target icon-btn--${variant}`} onClick={onClick} title={title} aria-label={title}>
       {label}
     </button>
   );
@@ -163,12 +184,15 @@ export function useExplanation(): ExplanationState {
  * The button is a whole `--target` square with a small `--icon-visual` circle drawn in it
  * (see `.explain-toggle`), so its real box, not only a transparent extension, is touchable.
  */
-export function ExplainToggle({ explanation, subject }: {
+export function ExplainToggle({
+  explanation,
+  subject,
+}: {
   explanation: ExplanationState;
   /** The name of the section the explanation belongs to, for the screen reader. */
   subject: string;
 }): ReactNode {
-  const label = tr("Пояснение: {{0}}", [subject]);
+  const label = tr('Пояснение: {{0}}', [subject]);
   return (
     <button
       type="button"
@@ -188,7 +212,10 @@ export function ExplainToggle({ explanation, subject }: {
  * The text a "?" reveals. The wrapper stays in the markup, empty and hidden, so that
  * `aria-controls` always resolves; its content exists only while it is open.
  */
-export function Explanation({ explanation, children }: {
+export function Explanation({
+  explanation,
+  children,
+}: {
   explanation: Pick<ExplanationState, 'open' | 'id'>;
   children: ReactNode;
 }): ReactNode {
@@ -212,7 +239,9 @@ export function ExplainedTitle({ title, children }: { title: string; children: R
         <span className="display-settings__title">{title}</span>
         <ExplainToggle explanation={explanation} subject={title} />
       </span>
-      <Explanation explanation={explanation}><p className="hint hint--tight">{children}</p></Explanation>
+      <Explanation explanation={explanation}>
+        <p className="hint hint--tight">{children}</p>
+      </Explanation>
     </>
   );
 }
@@ -266,7 +295,9 @@ export function Section({
             </button>
           </h3>
         ) : (
-          <h3 id={headingId} className={titleHidden ? 'sr-only' : 'section__title'}>{title}</h3>
+          <h3 id={headingId} className={titleHidden ? 'sr-only' : 'section__title'}>
+            {title}
+          </h3>
         )}
         {paragraphs.length > 0 && isOpen ? <ExplainToggle explanation={explanation} subject={title} /> : null}
         {actions ? <span className="section__actions">{actions}</span> : null}
@@ -275,7 +306,11 @@ export function Section({
         <div className="section__body">
           {paragraphs.length > 0 ? (
             <Explanation explanation={explanation}>
-              {paragraphs.map((paragraph, index) => <p className="hint" key={index}>{paragraph}</p>)}
+              {paragraphs.map((paragraph, index) => (
+                <p className="hint" key={index}>
+                  {paragraph}
+                </p>
+              ))}
             </Explanation>
           ) : null}
           {hint ? <p className="hint">{hint}</p> : null}
@@ -303,16 +338,12 @@ export function Field({
       <span className="field__label">{label}</span>
       {children}
       {errorId ? (
-        <span
-          id={errorId}
-          className={error ? 'field__error' : 'sr-only'}
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
+        <span id={errorId} className={error ? 'field__error' : 'sr-only'} role="status" aria-live="polite" aria-atomic="true">
           {error ?? ''}
         </span>
-      ) : error ? <span className="field__error">{error}</span> : null}
+      ) : error ? (
+        <span className="field__error">{error}</span>
+      ) : null}
     </label>
   );
 }
@@ -376,8 +407,8 @@ export function TextInput({
  * legibly its refusal. Only that screen is asked to give up the native list.
  */
 function useCoarsePointer(): boolean {
-  const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia('(pointer: coarse)') : null;
+  const query = () =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
   const [coarse, setCoarse] = useState(() => query()?.matches ?? false);
   useEffect(() => {
     const media = query();
@@ -422,7 +453,17 @@ export function Select<T extends string>({
   }, new Map());
 
   if (taught !== undefined && coarse && !disabled) {
-    return <TaughtSelect value={value} onChange={onChange} groups={groups} ariaLabel={ariaLabel} taught={taught} invalid={invalid} ariaDescribedBy={ariaDescribedBy} />;
+    return (
+      <TaughtSelect
+        value={value}
+        onChange={onChange}
+        groups={groups}
+        ariaLabel={ariaLabel}
+        taught={taught}
+        invalid={invalid}
+        ariaDescribedBy={ariaDescribedBy}
+      />
+    );
   }
 
   return (
@@ -537,7 +578,9 @@ function TaughtSelect<T extends string>({
       if (restoreFocus) host.current?.querySelector<HTMLButtonElement>('.select--taught')?.focus({ preventScroll: true });
     };
     const outside = (target: Node | null) => !host.current?.contains(target) && !panel.current?.contains(target);
-    const onPointerDown = (event: PointerEvent) => { if (outside(event.target as Node)) close(false); };
+    const onPointerDown = (event: PointerEvent) => {
+      if (outside(event.target as Node)) close(false);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       // Close only this list; the same key must not cancel a construction beneath it.
@@ -569,7 +612,11 @@ function TaughtSelect<T extends string>({
       }}
     >
       <span>{item.label}</span>
-      {item.value === value ? <span className="taught-select__current" aria-hidden="true">✓</span> : null}
+      {item.value === value ? (
+        <span className="taught-select__current" aria-hidden="true">
+          ✓
+        </span>
+      ) : null}
     </button>
   );
 
@@ -590,19 +637,29 @@ function TaughtSelect<T extends string>({
         }}
       >
         <span className="taught-select__value">{chosen?.label ?? ''}</span>
-        <span className="taught-select__arrow" aria-hidden="true">▾</span>
+        <span className="taught-select__arrow" aria-hidden="true">
+          ▾
+        </span>
       </button>
-      {open ? createPortal(
-        <div className="taught-select__list" id={`${id}-list`} ref={panel} role="listbox" aria-label={ariaLabel} tabIndex={-1}>
-          {[...groups.entries()].map(([group, list]) => group === ''
-            ? list.map(option)
-            : <div className="taught-select__group" key={group} role="group" aria-label={group}>
-                <span className="taught-select__group-name" aria-hidden="true">{group}</span>
-                {list.map(option)}
-              </div>)}
-        </div>,
-        host.current?.closest('.app') ?? document.body,
-      ) : null}
+      {open
+        ? createPortal(
+            <div className="taught-select__list" id={`${id}-list`} ref={panel} role="listbox" aria-label={ariaLabel} tabIndex={-1}>
+              {[...groups.entries()].map(([group, list]) =>
+                group === '' ? (
+                  list.map(option)
+                ) : (
+                  <div className="taught-select__group" key={group} role="group" aria-label={group}>
+                    <span className="taught-select__group-name" aria-hidden="true">
+                      {group}
+                    </span>
+                    {list.map(option)}
+                  </div>
+                ),
+              )}
+            </div>,
+            host.current?.closest('.app') ?? document.body,
+          )
+        : null}
     </div>
   );
 }
@@ -710,13 +767,18 @@ export function ToolButton({
 
 /** Sequential controls for a non-modal settings panel; hidden and gated targets are skipped. */
 function popoverTabStops(container: HTMLElement): HTMLElement[] {
-  return [...container.querySelectorAll<HTMLElement>(
-    'button, input:not([type="hidden"]), select, textarea, a[href], summary, [contenteditable="true"], [tabindex]',
-  )].filter((element) => element.tabIndex >= 0
-    && !element.matches(':disabled, [aria-disabled="true"]')
-    && !element.closest('[hidden], [inert], [aria-hidden="true"]')
-    && !['hidden', 'collapse'].includes(window.getComputedStyle(element).visibility)
-    && element.getClientRects().length > 0);
+  return [
+    ...container.querySelectorAll<HTMLElement>(
+      'button, input:not([type="hidden"]), select, textarea, a[href], summary, [contenteditable="true"], [tabindex]',
+    ),
+  ].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(':disabled, [aria-disabled="true"]') &&
+      !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      !['hidden', 'collapse'].includes(window.getComputedStyle(element).visibility) &&
+      element.getClientRects().length > 0,
+  );
 }
 
 /** Widest a `wide` popover grows: three columns of the settings list. */
@@ -784,9 +846,7 @@ export function Popover({
       }
       const size = menu.getBoundingClientRect();
       menu.style.left = `${Math.max(left, Math.min(anchor.right - size.width, right - size.width))}px`;
-      menu.style.top = placement === 'below'
-        ? `${anchor.bottom + 8}px`
-        : `${Math.max(top, anchor.top - size.height - 8)}px`;
+      menu.style.top = placement === 'below' ? `${anchor.bottom + 8}px` : `${Math.max(top, anchor.top - size.height - 8)}px`;
       menu.style.visibility = 'visible';
     };
     position();
@@ -799,12 +859,16 @@ export function Popover({
     observer?.observe(menu);
     if (workspace) observer?.observe(workspace);
     window.addEventListener('resize', position);
-    return () => { observer?.disconnect(); window.removeEventListener('resize', position); };
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', position);
+    };
   }, [open, wide, placement]);
 
   useEffect(() => {
     if (!closeRequested) return;
-    if (host.current?.contains(document.activeElement) || panel.current?.contains(document.activeElement)) host.current?.querySelector<HTMLButtonElement>('.popover__button')?.focus();
+    if (host.current?.contains(document.activeElement) || panel.current?.contains(document.activeElement))
+      host.current?.querySelector<HTMLButtonElement>('.popover__button')?.focus();
     setOpen(false);
   }, [closeRequested]);
 
@@ -812,15 +876,16 @@ export function Popover({
     if (!open) return undefined;
     const menu = panel.current;
     if (!menu) return undefined;
-    let lastMenuFocus = menu.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    let lastMenuFocus = menu.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     const repairFocus = () => {
       if (!host.current?.isConnected || !menu.isConnected) return;
       const active = document.activeElement;
       const controls = popoverTabStops(menu);
       // A browser may retain an invalidated control or blur it to the body. Recover
       // only focus owned by this panel; an outside focus/pointer move relinquishes it.
-      const ownsFocus = menu.contains(active)
-        || (active === document.body && lastMenuFocus !== null && lastMenuFocus !== menu && !controls.includes(lastMenuFocus));
+      const ownsFocus =
+        menu.contains(active) ||
+        (active === document.body && lastMenuFocus !== null && lastMenuFocus !== menu && !controls.includes(lastMenuFocus));
       if (ownsFocus && !controls.includes(active as HTMLElement)) {
         const next = controls[0] ?? menu;
         if (active !== next) next.focus({ preventScroll: true });
@@ -878,7 +943,9 @@ export function Popover({
     };
     const availability = new MutationObserver(repairFocus);
     availability.observe(menu, {
-      childList: true, subtree: true, attributes: true,
+      childList: true,
+      subtree: true,
+      attributes: true,
       attributeFilter: ['disabled', 'aria-disabled', 'hidden', 'aria-hidden', 'inert', 'tabindex', 'class', 'style'],
     });
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -909,7 +976,14 @@ export function Popover({
       >
         {label}
       </button>
-      {open ? createPortal(<div className="popover__panel" ref={panel} id={`${id}-panel`} role="group" aria-labelledby={`${id}-trigger`} tabIndex={-1}>{children}</div>, host.current?.closest('.app') ?? document.body) : null}
+      {open
+        ? createPortal(
+            <div className="popover__panel" ref={panel} id={`${id}-panel`} role="group" aria-labelledby={`${id}-trigger`} tabIndex={-1}>
+              {children}
+            </div>,
+            host.current?.closest('.app') ?? document.body,
+          )
+        : null}
     </div>
   );
 }
@@ -924,11 +998,7 @@ export function Callout({
   live?: 'polite' | 'assertive';
 }): ReactNode {
   return (
-    <div
-      className={`callout callout--${kind}`}
-      role={live ? (live === 'assertive' ? 'alert' : 'status') : undefined}
-      aria-live={live}
-    >
+    <div className={`callout callout--${kind}`} role={live ? (live === 'assertive' ? 'alert' : 'status') : undefined} aria-live={live}>
       {children}
     </div>
   );
@@ -937,7 +1007,7 @@ export function Callout({
 export function Chip({
   children,
   onRemove,
-  removeLabel = tr("Убрать"),
+  removeLabel = tr('Убрать'),
   color,
   title,
 }: {

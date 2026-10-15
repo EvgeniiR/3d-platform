@@ -34,8 +34,12 @@ function drawingOf(id: string): { pieces: Piece[]; lines: [Pt, Pt][] } {
     hidden: match[1].includes('--hidden'),
     at: match[2].split(' ').map((pair) => pair.split(',').map(Number) as Pt),
   }));
-  const lines: [Pt, Pt][] = [...markup.matchAll(/<line class="[^"]*" x1="([^"]*)" y1="([^"]*)" x2="([^"]*)" y2="([^"]*)"/g)]
-    .map((match) => [[Number(match[1]), Number(match[2])], [Number(match[3]), Number(match[4])]]);
+  const lines: [Pt, Pt][] = [...markup.matchAll(/<line class="[^"]*" x1="([^"]*)" y1="([^"]*)" x2="([^"]*)" y2="([^"]*)"/g)].map(
+    (match) => [
+      [Number(match[1]), Number(match[2])],
+      [Number(match[3]), Number(match[4])],
+    ],
+  );
   return { pieces, lines };
 }
 
@@ -109,7 +113,9 @@ describe('the circles of a round solid on the drawing', () => {
 
   it('cylinder: the generatrices join the two ellipses at their tangent points', () => {
     const { pieces, lines } = drawingOf('cylinder-volume');
-    const ellipses = loopsOf(pieces).map(ellipseOf).sort((one, other) => one.cy - other.cy);
+    const ellipses = loopsOf(pieces)
+      .map(ellipseOf)
+      .sort((one, other) => one.cy - other.cy);
     expect(lines).toHaveLength(2);
     for (const line of lines) {
       const [top, bottom] = [...line].sort((one, other) => one[1] - other[1]);

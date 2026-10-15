@@ -60,11 +60,20 @@ export function fillSlotActions(spec: SlotSpec, reference: StatementReference): 
   if (!slotAcceptsReference(spec, reference)) return null;
   switch (reference.kind) {
     case 'point':
-      return [{ type: 'set-active-slot', key: spec.key }, { type: 'pick-point', id: reference.pointId }];
+      return [
+        { type: 'set-active-slot', key: spec.key },
+        { type: 'pick-point', id: reference.pointId },
+      ];
     case 'line':
-      return [{ type: 'set-active-slot', key: spec.key }, { type: 'pick-segment', ids: [reference.a, reference.b] }];
+      return [
+        { type: 'set-active-slot', key: spec.key },
+        { type: 'pick-segment', ids: [reference.a, reference.b] },
+      ];
     case 'face':
-      return [{ type: 'set-active-slot', key: spec.key }, { type: 'pick-face', ids: [...reference.refs] }];
+      return [
+        { type: 'set-active-slot', key: spec.key },
+        { type: 'pick-face', ids: [...reference.refs] },
+      ];
     case 'body':
       return [{ type: 'set-slot-target', key: spec.key, value: reference.bodyId }];
     case 'polyhedron':

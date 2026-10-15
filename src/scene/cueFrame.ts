@@ -8,21 +8,31 @@ type Point = readonly [number, number, number];
  * Infinite line/plane backgrounds deliberately do not define a finite camera extent.
  */
 export function cueFramePoints(cues: readonly Cue[]): Point[] {
-  return cues.flatMap((cue): Point[] => {
-    switch (cue.kind) {
-      case 'point': return [vApprox(cue.at)];
-      case 'segment': case 'vector': return [vApprox(cue.from), vApprox(cue.to)];
-      case 'polygon': return cue.points.map(vApprox);
-      case 'angle': return [vApprox(cue.at), vApprox(cue.toward1), vApprox(cue.toward2)];
-      case 'circle': {
-        const centre = vApprox(cue.center), radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
-        // Cube corners bound the complete circle for every normal and displaced centre.
-        return [-1, 1].flatMap(x => [-1, 1].flatMap(y => [-1, 1].map(z =>
-          [centre[0] + x * radius, centre[1] + y * radius, centre[2] + z * radius] as Point)));
+  return cues
+    .flatMap((cue): Point[] => {
+      switch (cue.kind) {
+        case 'point':
+          return [vApprox(cue.at)];
+        case 'segment':
+        case 'vector':
+          return [vApprox(cue.from), vApprox(cue.to)];
+        case 'polygon':
+          return cue.points.map(vApprox);
+        case 'angle':
+          return [vApprox(cue.at), vApprox(cue.toward1), vApprox(cue.toward2)];
+        case 'circle': {
+          const centre = vApprox(cue.center),
+            radius = Math.sqrt(Math.max(0, radToNumber(cue.radiusSq)));
+          // Cube corners bound the complete circle for every normal and displaced centre.
+          return [-1, 1].flatMap((x) =>
+            [-1, 1].flatMap((y) => [-1, 1].map((z) => [centre[0] + x * radius, centre[1] + y * radius, centre[2] + z * radius] as Point)),
+          );
+        }
+        default:
+          return [];
       }
-      default: return [];
-    }
-  }).filter(point => point.every(Number.isFinite));
+    })
+    .filter((point) => point.every(Number.isFinite));
 }
 
 /** Keep the existing orbit centre and drawing scale; only camera reach can grow. */
@@ -50,7 +60,7 @@ export function openingFramePoints(
   own: readonly Point[],
   steps: readonly (readonly Point[])[],
 ): Point[] {
-  const near = steps.filter(points => cueFrameRadius(centre, figureRadius, points) <= figureRadius * OPENING_REACH);
+  const near = steps.filter((points) => cueFrameRadius(centre, figureRadius, points) <= figureRadius * OPENING_REACH);
   return [...own, ...near.flat()];
 }
 
@@ -67,8 +77,14 @@ export class CueFramePreparation {
   private prepared = false;
   private teacherView = false;
   private reached = 0;
-  reset(): void { this.prepared = false; this.teacherView = false; this.reached = 0; }
-  chooseView(): void { this.teacherView = true; }
+  reset(): void {
+    this.prepared = false;
+    this.teacherView = false;
+    this.reached = 0;
+  }
+  chooseView(): void {
+    this.teacherView = true;
+  }
   prepare(hasGeometry: boolean, reach = 0): boolean {
     if (!hasGeometry) return false;
     if (this.prepared && reach <= this.reached * (1 + 1e-6)) return false;

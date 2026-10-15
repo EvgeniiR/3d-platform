@@ -2,9 +2,19 @@ import { tr } from '../i18n/messages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogBackend, FavoriteEntry, TaskbookTarget } from './catalog';
 import {
-  FavoritesLimitError, emptyFavorites, isFavorite, mergeRemote, readFavorites, setFavorite,
-  settlePending, settleTransfer, transferSettled, transferableFromDevice, writeFavorites,
-  type FavoritesState, type PendingFavorite,
+  FavoritesLimitError,
+  emptyFavorites,
+  isFavorite,
+  mergeRemote,
+  readFavorites,
+  setFavorite,
+  settlePending,
+  settleTransfer,
+  transferSettled,
+  transferableFromDevice,
+  writeFavorites,
+  type FavoritesState,
+  type PendingFavorite,
 } from './favorites';
 import { isAccountPersistenceScope, type PersistenceScope } from './repository';
 
@@ -26,8 +36,8 @@ export interface FavoritesController {
   dismissDeviceOffer(): void;
 }
 
-const message = (failure: unknown) => failure instanceof Error ? failure.message
-  : tr("Не удалось изменить избранное. Отметка сохранена на устройстве.");
+const message = (failure: unknown) =>
+  failure instanceof Error ? failure.message : tr('Не удалось изменить избранное. Отметка сохранена на устройстве.');
 
 /**
  * A refusal the account will repeat for the same request: sending it again would only
@@ -44,19 +54,25 @@ function permanent(failure: unknown): boolean {
  * taskbook costs the account no request at all.
  */
 export function useFavorites(
-  scope: PersistenceScope, catalog: CatalogBackend | null,
-  signedIn: boolean, online: boolean, active: boolean,
+  scope: PersistenceScope,
+  catalog: CatalogBackend | null,
+  signedIn: boolean,
+  online: boolean,
+  active: boolean,
 ): FavoritesController {
   const [state, setState] = useState<FavoritesState>(() => readFavorites(scope));
   const [error, setError] = useState<string | null>(null);
   const [remoteRevision, setRemoteRevision] = useState(0);
   const current = useRef(state);
   const account = Boolean(catalog) && signedIn;
-  const apply = useCallback((next: FavoritesState) => {
-    current.current = next;
-    setState(next);
-    writeFavorites(scope, next);
-  }, [scope]);
+  const apply = useCallback(
+    (next: FavoritesState) => {
+      current.current = next;
+      setState(next);
+      writeFavorites(scope, next);
+    },
+    [scope],
+  );
 
   const sending = useRef(false);
   const push = useCallback(async () => {
@@ -73,7 +89,9 @@ export function useFavorites(
         }
         apply(settlePending(current.current, [change]));
       }
-    } finally { sending.current = false; }
+    } finally {
+      sending.current = false;
+    }
   }, [apply, catalog, online, signedIn]);
 
   useEffect(() => {
@@ -85,28 +103,36 @@ export function useFavorites(
         if (!alive) return;
         apply(mergeRemote(current.current, remote));
         setRemoteRevision((revision) => revision + 1);
-      } catch { /* The local list stays usable; the next opening asks again. */ }
+      } catch {
+        /* The local list stays usable; the next opening asks again. */
+      }
       if (alive) await push();
     })();
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [active, apply, catalog, online, push, signedIn]);
 
-  const toggle = useCallback((target: TaskbookTarget) => {
-    const marked = isFavorite(current.current, target);
-    try {
-      apply(setFavorite(current.current, target, !marked, new Date().toISOString(), account));
-      setError(null);
-    } catch (failure) {
-      setError(failure instanceof FavoritesLimitError ? failure.message : message(failure));
-      return;
-    }
-    void push();
-  }, [account, apply, push]);
+  const toggle = useCallback(
+    (target: TaskbookTarget) => {
+      const marked = isFavorite(current.current, target);
+      try {
+        apply(setFavorite(current.current, target, !marked, new Date().toISOString(), account));
+        setError(null);
+      } catch (failure) {
+        setError(failure instanceof FavoritesLimitError ? failure.message : message(failure));
+        return;
+      }
+      void push();
+    },
+    [account, apply, push],
+  );
 
   // Read once: what this browser held before the teacher signed in cannot change while
   // the account list is open in front of them.
   const [deviceMarks, setDeviceMarks] = useState<FavoritesState>(() =>
-    isAccountPersistenceScope(scope) && !transferSettled(scope) ? readFavorites('device') : emptyFavorites());
+    isAccountPersistenceScope(scope) && !transferSettled(scope) ? readFavorites('device') : emptyFavorites(),
+  );
   const deviceOffer = useMemo(() => transferableFromDevice(deviceMarks, state), [deviceMarks, state]);
   const closeOffer = useCallback(() => {
     settleTransfer(scope);

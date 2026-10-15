@@ -21,16 +21,16 @@ import { type CrossFailure, crossFailureText, crossLines } from '../geometry/cro
 import { capitalize } from '../math/format';
 import { radSign } from '../math/rad';
 import { vDot, vEq, vSub, type V3 } from '../math/vec3';
+import { findPointAt } from '../model/resolveScene';
+import { pointName } from '../model/sceneNames';
 import {
   addPoint,
   canonicalEdgeKey,
   extendedEdgeStyle,
   extendedSegment,
-  findPointAt,
   findPointByDefinition,
-  pointName,
   suggestAuxName,
-} from '../model/scene';
+} from '../model/sceneObjects';
 import type { PointDef, ResolvedScene, Scene } from '../model/types';
 import type { LineSelection } from './selection';
 
@@ -99,9 +99,7 @@ function withLineExtended(scene: Scene, line: Line): Scene {
   }
   return {
     ...scene,
-    segments: scene.segments.map((segment) => (
-      segment.id === line.key ? extendedSegment(segment) : segment
-    )),
+    segments: scene.segments.map((segment) => (segment.id === line.key ? extendedSegment(segment) : segment)),
   };
 }
 
@@ -109,9 +107,7 @@ function refusalText(why: CrossFailure): string {
   // “The intersection point could not be expressed exactly” is not a statement about the lines, so
   // it may not be read as one: a platform that cannot compute has not proved anything
   // about the drawing (D-069).
-  return why === 'inexpressible'
-    ? capitalize(crossFailureText(why))
-    : tr("Пересечения нет: {{0}}", [crossFailureText(why)]);
+  return why === 'inexpressible' ? capitalize(crossFailureText(why)) : tr('Пересечения нет: {{0}}', [crossFailureText(why)]);
 }
 
 /**
@@ -128,17 +124,12 @@ export function planLineIntersection(
 ): LineIntersectionPlan {
   const lines = selections.map((selection) => lineFacts(scene, resolved, selection));
   const [first, second] = lines;
-  if (!first || !second) return { ok: false, reason: tr("У одного из концов прямой нет координат") };
+  if (!first || !second) return { ok: false, reason: tr('У одного из концов прямой нет координат') };
   if (canonicalEdgeKey(first.a, first.b) === canonicalEdgeKey(second.a, second.b)) {
-    return { ok: false, reason: tr("Выберите две разные прямые") };
+    return { ok: false, reason: tr('Выберите две разные прямые') };
   }
 
-  const outcome = crossLines(
-    first.from,
-    vSub(first.to, first.from),
-    second.from,
-    vSub(second.to, second.from),
-  );
+  const outcome = crossLines(first.from, vSub(first.to, first.from), second.from, vSub(second.to, second.from));
   if (!outcome.ok) return { ok: false, reason: refusalText(outcome.why) };
 
   const continued = [first, second].filter((line) => !line.extend && beyondEnds(line, outcome.at));
@@ -152,8 +143,8 @@ export function planLineIntersection(
   // a vertex of the figure is “vertex”, a construction of the teacher's is “point”.
   const occupant = built ?? findPointAt(scene, def);
   if (occupant && !built) {
-    const where = occupant.role === 'vertex' ? tr("вершине") : tr("точке");
-    return { ok: false, reason: tr("Прямые пересекаются в {{0}} {{1}}", [where, pointName(scene, occupant.id)]) };
+    const where = occupant.role === 'vertex' ? tr('вершине') : tr('точке');
+    return { ok: false, reason: tr('Прямые пересекаются в {{0}} {{1}}', [where, pointName(scene, occupant.id)]) };
   }
 
   let next = scene;
@@ -165,9 +156,7 @@ export function planLineIntersection(
     pointId = built.id;
     placed = built.hidden ? 'restored' : 'standing';
     if (built.hidden) {
-      next = { ...next, points: next.points.map((point) => (
-        point.id === built.id ? { ...point, hidden: undefined } : point
-      )) };
+      next = { ...next, points: next.points.map((point) => (point.id === built.id ? { ...point, hidden: undefined } : point)) };
     }
   } else {
     const added = addPoint(next, { name: suggestAuxName(next), role: 'aux', def });
@@ -178,19 +167,21 @@ export function planLineIntersection(
 
   const name = pointName(next, pointId);
   const many = continued.length > 1;
-  const label = continued.length === 0
-    ? tr("Построить точку пересечения")
-    : placed === 'built'
-      ? tr("Продолжить {{0}} и построить точку пересечения", [many ? tr("прямые") : tr("прямую")])
-      : tr("Продолжить {{0}} до точки пересечения", [many ? tr("прямые") : tr("прямую")]);
-  const continuedText = many ? tr("Прямые продолжены") : tr("Прямая продолжена");
-  const message = placed === 'standing' && continued.length === 0
-    ? tr("Эта точка уже построена: {{0}}", [name])
-    : continued.length === 0
-      ? placed === 'restored'
-        ? tr("Точка пересечения {{0}} снова на чертеже", [name])
-        : tr("Точка пересечения: {{0}}", [name])
-      : tr("{{0}}; точка пересечения: {{1}}", [continuedText, name]);
+  const label =
+    continued.length === 0
+      ? tr('Построить точку пересечения')
+      : placed === 'built'
+        ? tr('Продолжить {{0}} и построить точку пересечения', [many ? tr('прямые') : tr('прямую')])
+        : tr('Продолжить {{0}} до точки пересечения', [many ? tr('прямые') : tr('прямую')]);
+  const continuedText = many ? tr('Прямые продолжены') : tr('Прямая продолжена');
+  const message =
+    placed === 'standing' && continued.length === 0
+      ? tr('Эта точка уже построена: {{0}}', [name])
+      : continued.length === 0
+        ? placed === 'restored'
+          ? tr('Точка пересечения {{0}} снова на чертеже', [name])
+          : tr('Точка пересечения: {{0}}', [name])
+        : tr('{{0}}; точка пересечения: {{1}}', [continuedText, name]);
 
   return { ok: true, scene: next, pointId, label, message, done: next === scene };
 }

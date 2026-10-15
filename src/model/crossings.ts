@@ -29,7 +29,7 @@ import { type V3, vApprox, vDot, vEq, vSub } from '../math/vec3';
 import { radToNumber } from '../math/rad';
 import { faceBoundaryEdges, type FigureFace } from './figure';
 import type { SegmentCrossing } from './onSegment';
-import { canonicalEdgeKey } from './scene';
+import { canonicalEdgeKey } from './sceneObjects';
 import type { PointDef, ResolvedScene, Scene } from './types';
 
 /** How far a point still counts as "on the line of this segment": as far as a drag allows. */
@@ -128,8 +128,7 @@ function mayCross(first: Placed, second: Placed): boolean {
 
   let gapSq = 0;
   for (let axis = 0; axis < 3; axis += 1) {
-    const gap = (first.origin[axis] + t * first.leg[axis])
-      - (second.origin[axis] + s * second.leg[axis]);
+    const gap = first.origin[axis] + t * first.leg[axis] - (second.origin[axis] + s * second.leg[axis]);
     gapSq += gap * gap;
   }
   return gapSq <= GAP * GAP * Math.max(a, c);
@@ -176,8 +175,15 @@ export function collectCrossings(
     const leg = numSub(vApprox(to), origin);
     const direction = vSub(to, from);
     placed.push({
-      key: canonicalEdgeKey(a, b), a, b, from, to, direction,
-      origin, leg, legSq: radToNumber(vDot(direction, direction)),
+      key: canonicalEdgeKey(a, b),
+      a,
+      b,
+      from,
+      to,
+      direction,
+      origin,
+      leg,
+      legSq: radToNumber(vDot(direction, direction)),
     });
   };
   for (const segment of scene.segments) {
@@ -199,8 +205,7 @@ export function collectCrossings(
       const second = placed[j];
       // A shared end is the only place two lines with a common point can meet, and that
       // place is a vertex rather than a find. Recognising it by id costs nothing.
-      if (first.a === second.a || first.a === second.b
-        || first.b === second.a || first.b === second.b) continue;
+      if (first.a === second.a || first.a === second.b || first.b === second.a || first.b === second.b) continue;
       if (!mayCross(first, second)) continue;
       const outcome = crossLines(first.from, first.direction, second.from, second.direction);
       if (!outcome.ok) continue;
@@ -229,8 +234,12 @@ export function collectCrossings(
     if (!plane) continue;
     const normal = vApprox(plane.normal);
     planes.push({
-      ids: face.ids, corners: new Set(face.ids), plane,
-      point: vApprox(plane.point), normal, normalSq: numDot(normal, normal),
+      ids: face.ids,
+      corners: new Set(face.ids),
+      plane,
+      point: vApprox(plane.point),
+      normal,
+      normalSq: numDot(normal, normal),
     });
   }
 

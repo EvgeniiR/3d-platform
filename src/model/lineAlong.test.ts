@@ -3,16 +3,13 @@ import { planeFromPoints } from '../geometry/section';
 import { radIsZero } from '../math/rad';
 import { vCross, vDot, vIsZero, vSub, vTriple, type V3 } from '../math/vec3';
 import { computeFigure, topologyEdgeKeys } from './figure';
-import {
-  addPoint,
-  definitionRefs,
-  describeDefinition,
-  mapDefinitionRefs,
-  resolveScene,
-  sameDefinition,
-  sceneFromTemplate,
-} from './scene';
+import { definitionRefs, mapDefinitionRefs, sameDefinition } from './definitions';
+import { resolveScene } from './resolveScene';
+import { addPoint } from './sceneObjects';
+import { describeDefinition } from './sceneWording';
 import type { PointDef, Scene } from './types';
+import { boundFor, sampled } from '../test/tier';
+import { cubeScene } from '../test/scenes';
 
 /**
  * A line «through a, parallel to the line `along`» in the two definitions that intersect a
@@ -20,13 +17,7 @@ import type { PointDef, Scene } from './types';
  * against every direction and every face plane or edge line, the answer checked with exact
  * arithmetic rather than with an example.
  */
-function cube(): Scene {
-  const built = sceneFromTemplate('cube', { a: '4' });
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
-const base = cube();
+const base = cubeScene('4');
 const vertices = base.points.filter((point) => point.role === 'vertex').map((point) => point.id);
 const edges = [...topologyEdgeKeys(computeFigure(base, resolveScene(base)).faces)].map((key) => key.split('|') as [string, string]);
 const faces = computeFigure(base, resolveScene(base)).faces.map((face) => face.ids);
@@ -46,12 +37,19 @@ function withProbes(): { scene: Scene; probes: string[] } {
   return { scene, probes };
 }
 
-const directions: [string, string][] = [];
+const allDirections: [string, string][] = [];
 for (let i = 0; i < vertices.length; i += 1) {
-  for (let j = i + 1; j < vertices.length; j += 1) directions.push([vertices[i], vertices[j]]);
+  for (let j = i + 1; j < vertices.length; j += 1) allDirections.push([vertices[i], vertices[j]]);
 }
+/** The fast tier takes every sixth direction. */
+const STRIDE = 6;
+const directions = sampled(allDirections, STRIDE);
 
-interface Probe { def: PointDef; k: string; along: [string, string] }
+interface Probe {
+  def: PointDef;
+  k: string;
+  along: [string, string];
+}
 
 function sweep(build: (k: string, along: [string, string]) => PointDef[]) {
   const { scene: grid, probes } = withProbes();
@@ -101,8 +99,8 @@ describe('cross-plane through a point along a direction', () => {
         expect(vIsZero(vCross(vSub(position, at(one.k)), direction))).toBe(true);
       }
     });
-    expect(resolvedCount).toBeGreaterThan(1000);
-    expect(refusedCount).toBeGreaterThan(1000);
+    expect(resolvedCount).toBeGreaterThan(boundFor(1000, STRIDE));
+    expect(refusedCount).toBeGreaterThan(boundFor(1000, STRIDE));
   });
 });
 
@@ -131,8 +129,8 @@ describe('cross-lines through a point along a direction', () => {
         expect(vIsZero(vCross(vSub(position, c), second))).toBe(true);
       }
     });
-    expect(resolvedCount).toBeGreaterThan(500);
-    expect(refusedCount).toBeGreaterThan(500);
+    expect(resolvedCount).toBeGreaterThan(boundFor(500, STRIDE));
+    expect(refusedCount).toBeGreaterThan(boundFor(500, STRIDE));
   });
 });
 
@@ -140,7 +138,11 @@ describe('a direction of two coinciding points', () => {
   it('is refused by name in both definitions', () => {
     const [a, s] = vertices;
     const plane = addPoint(base, { name: '#1', role: 'aux', def: { kind: 'cross-plane', a, along: [s, s], refs: faces[0] } });
-    const lines = addPoint(plane.scene, { name: '#2', role: 'aux', def: { kind: 'cross-lines', a, along: [s, s], c: edges[0][0], d: edges[0][1] } });
+    const lines = addPoint(plane.scene, {
+      name: '#2',
+      role: 'aux',
+      def: { kind: 'cross-lines', a, along: [s, s], c: edges[0][0], d: edges[0][1] },
+    });
     const resolved = resolveScene(lines.scene);
     const name = base.points.find((point) => point.id === s)!.name;
     for (const id of [plane.id, lines.id]) {
@@ -159,8 +161,13 @@ describe('identity, references and names of an along definition', () => {
     expect(definitionRefs(crossing)).toEqual([a, b, c, d, vertices[4]]);
     const mapped = mapDefinitionRefs(projection, (id) => `x${id}`);
     expect(mapped).toEqual({ kind: 'cross-plane', a: `x${a}`, along: [`x${b}`, `x${c}`], refs: faces[0].map((id) => `x${id}`) });
-    expect(mapDefinitionRefs(crossing, (id) => `x${id}`))
-      .toEqual({ kind: 'cross-lines', a: `x${a}`, along: [`x${b}`, `x${c}`], c: `x${d}`, d: `x${vertices[4]}` });
+    expect(mapDefinitionRefs(crossing, (id) => `x${id}`)).toEqual({
+      kind: 'cross-lines',
+      a: `x${a}`,
+      along: [`x${b}`, `x${c}`],
+      c: `x${d}`,
+      d: `x${vertices[4]}`,
+    });
   });
 
   it('is the same point for the direction spelt either way, and never the point through two ends', () => {
@@ -179,7 +186,11 @@ describe('identity, references and names of an along definition', () => {
     const scene = base;
     const edgeSet = topologyEdgeKeys(computeFigure(scene, resolveScene(scene)).faces);
     const name = (id: string) => scene.points.find((point) => point.id === id)!.name;
-    expect(describeDefinition(scene, edgeSet, projection)).toMatch(new RegExp(`^проекция ${name(a)} на плоскость .+ вдоль ${name(b)}${name(c)}$|^проекция ${name(a)} на плоскость .+ вдоль ${name(c)}${name(b)}$`));
+    expect(describeDefinition(scene, edgeSet, projection)).toMatch(
+      new RegExp(
+        `^проекция ${name(a)} на плоскость .+ вдоль ${name(b)}${name(c)}$|^проекция ${name(a)} на плоскость .+ вдоль ${name(c)}${name(b)}$`,
+      ),
+    );
     expect(describeDefinition(scene, edgeSet, { ...projection, shift: '1/8' })).toContain('на плоскость, параллельную');
     expect(describeDefinition(scene, edgeSet, crossing)).toContain(`пересечение прямой через ${name(a)} ∥ `);
     expect(describeDefinition(scene, edgeSet, crossing)).toMatch(/ с прямой \S+$/);

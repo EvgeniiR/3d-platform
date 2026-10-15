@@ -1,0 +1,301 @@
+# UI: panels, text, layout and gestures
+
+The interface: the composition root, emphasis, the construction column, selection and actions, text and theme, layout, density, pointer gestures, and the built-in help with the practical introduction. Code: `src/app/App.tsx`, `src/ui/`, `src/input/`. The module map, data flow and shared invariants are in [the architecture](../architecture.md).
+
+## UI
+
+The primary scenario is a teacher at a PC; the second is an interactive whiteboard, where significant
+actions need neither keyboard nor hover and targets are large. The interface speaks domain terms; an
+internal model distinction becomes a user-facing action only where a correct geometric operation stands
+behind it. The "Problem" column poses the task (what is sought, statement, canonical data, method) and
+always stays the authoring form; the solution is explained in the walkthrough (D-099).
+
+**The composition root.** `src/app/App.tsx` holds `WorkspaceSessions` and the workspace component, which owns the reducer
+and wires the rest; each concern has its own module and the workspace passes them values and setters. Persistence is
+`useDocumentSession` (its windows are `DocumentDialogs`, its notices `WorkspaceNotices`); selection, the object menu and the
+sketch selection are `useSelectionState`, `useObjectInteraction` and `useSketchSelection`; the keyboard is
+`useWorkspaceKeys`; the columns are `useShellLayout`; `drawingPicks.ts` says what a press on each drawing means. What is
+drawn is derived in `src/app/workspaceView/`: pure builders (the render model, the net sheet and fold plan, the projection,
+hover previews, cues, the centre layout, the status strip's precedence and the capture bar) with thin hooks that run them
+under `useMemo`, so the rules are tested without React. `CenterTabs`, `CenterStatus` and `ObjectContextMenu` are the
+presentational parts of the centre. The net and the projection share their hit testing and gestures
+(`src/ui/flatHitTest.ts`, `src/ui/useFlatDrawingInteraction.ts`) and receive one props object built once in `drawingPicks.ts`.
+
+**Stylesheets.** `src/styles.css` keeps the tokens, the base rules and the workspace layout; a part with its own
+vocabulary keeps its rules in a stylesheet its component imports (`sketch/sketch.css`, `flatDrawing.css` for the
+net and the projection, `walkthrough.css`, `modals.css`, `account.css`, and the older ones beside their components).
+A rule of one family never lives in two places, and tests that read styles take them all through
+`stylesheets.testSupport.ts`.
+
+**Emphasis is a hierarchy.** `Button` has three levels: `primary` (the one thing a region exists for; a
+region shows at most one at a time; a disabled primary keeps its tint), `default` (outlined), `ghost`
+(frequent minor actions, navigation, cancel). Inside a column a border belongs to inputs, outlined buttons
+and the column itself; sections are told apart by heading, space and a divider, so no bordered box nests in
+another. **Explanations are read on request**: text saying what a control or mode does sits behind one "?"
+per section (local state, never persisted, never hover). What stays on screen: why something is disabled or
+refused, empty-state guidance, a status or result, the one instruction of an active mode, a warning about
+data loss, a number format.
+
+**The left column ("Construction")** has one named route state `overview | editor | add` (workspace state in
+`App`, so Escape and entering the walkthrough can send it home). Exactly one route shows, a selection overlays
+the current route without replacing it, and every back control names its destination. The column is `src/ui/figure/`: `FigurePanel.tsx` only chooses between the route and the inspector, and the rows of the objects list come from `src/app/catalogGroups.ts`. Ownership is split once:
+the editor owns the figure itself (template, sizes, vertices), the overview's object list and the inspector
+own scene objects, and no object is editable from two places by different means. The figure editor commits
+only a valid subset: invalid syntax or a nonpositive length attaches to its field, a remembered draft always
+wins, a refused draft is never described by the overview, and changing the definition is one undoable edit
+(one shared preflight serves the loss confirmation and the reducer; family-owned derivations carry a figure across a definition change using exact predicates).
+
+**Selection** is one transient ordered `SceneObjectSelections` of at most three (`MAX_SELECTED_OBJECTS`) (a
+cutting plane is named by three points and nothing takes four), the only selection state there is (D-082),
+never in the document, history or autosave. A plain click replaces the set; Ctrl/Cmd-click toggles, appends
+while there is room and then replaces the member added last (the first is the object an action started from).
+`src/app/selection.ts` keeps the set live after deletion, rebuild or undo, and one function gives the string that stands for an object's identity. Every drawing maps its hit to the same semantic selection and highlight;
+hovering a catalogue row or focusing a statement reference lights the same object in `focus` colour on every
+drawing. A topology edge edits `scene.edgeStyles`, never a fabricated segment.
+
+**Actions.** One list per object (`src/app/objectActions.ts`, computed from the scene alone) feeds the
+inspector and the context menu, which draws the entries marked for it in the same order and wording and adds
+"Properties…" (the menu is derived, never picked). Each action carries its removal question, so dependants are
+asked about in one voice from the inspector button, the menu and the Delete key; destructive entries sit last
+behind a separator. `ObjectAction.group` (mathematical categories) changes presentation only. Measurements,
+names, definition cards and the colour palette are not actions; thickness is (one press, one result).
+The hide/show action is shared by the list and the catalogue eye. "View this face / from this vertex" are ordinary
+store actions on the projection base; "Make this the front face" is a `turn` effect (camera only, no undo step,
+only where the 3D scene is on screen). A transient "Repeat: …" accelerator copies only a semantic kind
+(`AppState.lastConstruction`, workspace state, never target ids or closures), so geometry and undo stay
+single-sourced. Click-location placement ("Place a point here") exists only in the menu and goes through the one function every way of clicking uses.
+
+**An action that needs more than one object is offered on the object it starts from** (D-093).
+`src/app/multiObjectActions.ts` is the one table: asked with one object it returns every action that can
+start there (each opening a request, `effect.kind === 'collect'`), asked with the whole set it returns the same
+entries planned and ready or disabled with a reason; it plans nothing itself (each construction's own planner
+in `src/app/*Constructions.ts` and `lineIntersections.ts` owns wording, availability and refusals once,
+D-072). An action whose next object does not exist in the scene is not listed. Constructions come before the
+two questions (angle, distance) because the questions replace the task, the step least expected by accident. A
+construction whose operand is a typed value stays a form; "+ Add an object" forms remain as the by-name route.
+Pressing a `collect` entry starts an ordinary capture (D-042): the workspace keeps only `collectingActionId` and the
+request bar is recomputed from it plus the current selection; while it waits the drawings stop offering what
+cannot answer it (the accepted kinds go to all three drawings, which share one pick rule in `src/ui/flatPicking.ts`), a point is the one
+exception that takes the press whatever was asked, a click that cannot be taken is answered in words and
+changes nothing (at a board a slip of the finger is ordinary), a right press names an object too, and the
+capture is exclusive with task-slot and statement captures. The last object runs the construction as one
+history step; a refusal keeps the objects and says the same sentence the disabled inspector button shows
+(D-069). A successful construction is recorded in transient `AppState.created` and selected so its own
+actions are at hand; the handover does not replace an open add form or editor.
+
+A line in a definition may be "through a point parallel to a line": `cross-plane` and `cross-lines` take either
+the second end or a direction `along: [S, C]` (exactly one), which is how parallels and projections along a
+direction are written without a new definition kind (D-039); such a line has no drawn ends and is never a
+section corner. Identity is the definition, never the position (`src/model/definitions.ts`): a point standing at a face centre is not that centre, so the button says the spot is
+taken. The comparison treats as equal exactly the orders a definition does not mean (a line's ends, the two lines of
+a crossing, a face cycle) and keeps the ones it does (a ratio's direction, `on-face` basis), and rewrites
+nothing in a stored document (`definitionIdentity.test.ts` sweeps it).
+
+**Gestures and keys.** Three gestures open the one context menu through one function in `src/scene/pointerController.ts`:
+right click, a long press (any pointer but the mouse, dropped past the drag threshold, owning
+the press so it does not also become a tap) and the keyboard (`ContextMenu`/Shift+F10, at the projected
+object). The menu stands beside its anchor, not over it (`src/ui/menuPlacement.ts`, each axis decided on its
+own). The menu also lists "Into the statement: …" entries performing the very click they stand for
+(rules `slotTakes`/`slotFilled` live beside `SlotSpec` in `solve/types.ts`), so menu, drawing and placeholder
+cannot drift. **Escape is one ladder**, one rung per press: cancel what the user started (statement capture,
+unfinished segment, point drag, armed task slot, open menu), and only then return to rest (`select`, no
+selection, overview); in a text field it belongs to the field. A click on nothing deselects only when a second
+pick over every kind also misses, and cancels nothing started. Delete/Backspace take the object's `danger`
+action from the list. One question (`keyBelongsElsewhere` in `src/app/workspaceKeys.ts`, which also holds the Escape ladder and the Delete
+target as pure decisions) decides which presses belong to the drawing (text field, modal, open menu, drag in progress). Keys `1`–`4` are the rail's tools (`1`–`9` on Sketch) by
+physical position (`event.code`) in rail order, `F` fits; Space is bound to nothing. Waiting
+for task data is started by the user, never by the app. Entering the walkthrough neutralizes the workspace
+(tool Select, pending construction settled, every capture, menu and selection cancelled, column folded) and
+refuses nothing afterwards.
+
+**What just went is said under the drawing**: `state.message` is `AppMessage { text, undo? }`, one channel;
+removing reducers set `undo`, and a message with `undo` takes over `.center-status` beside an "Undo" button
+(a board has no Ctrl+Z). It is workspace state and expires on the timer. The status strip says what is wanted
+next from explicit `ObjectAction.nextStep` metadata and the selection description (never by parsing a button
+label), quotes the first available button of a chosen set verbatim instead of retelling it, says the first
+refusal when every entry is refused, and ranks errors, tools, unfinished segments and captures above any
+neutral hint. A contextual "Start segment here" records transient single-action ownership; a persistent Draw
+tool keeps owning clicks.
+
+**Measurements are exact and closed until asked for.** `src/model/measures.ts` returns exact measurements for a
+selected segment, face, circle, section or solid from the same core as the solvers (π stays symbolic, the
+document scale applies), because a volume formula cannot live in markup. The numbers sit behind "Show
+dimensions" (they are usually the task's answer and a click happens in front of the class; `ObjectInspector`
+is keyed by the selection so the next object arrives closed; a point's coordinates are not an answer and stay
+open). "Lengths and areas" writes one measurement beside the selected object, off by default, prepared state;
+the scene receives the finished string from the same call the inspector uses, so label and row cannot differ
+by a character. The net and projection use `MeasureForm` `exact` for edges (labelling every edge with `≈`
+would drown the drawing), the inspector and the scene use `full`. The net labels one visible copy per
+scene-object id, so a seam never prints a length twice. A hidden endpoint stays mapping data (D-055).
+
+**The overview's Objects list** groups the teacher's objects by kind under foldable headings with counts; the
+figure's own topology folds into "Figure elements"; an object that failed to build is named in its row, so an
+edit cannot silently break an inscribed solid, and a figure warning names the vertex and offers to open it.
+
+**Header and compact shell.** `src/ui/Topbar.tsx` is document-centred: Library (navigation), title, Save and work
+state, global Undo/Redo, then Share, Help and "More ▾" (one disclosure, not an ARIA menu, since it holds a select
+and a segmented control; it carries the device settings, language and theme). Targets are at least 40 px (48 px
+with a coarse pointer). Save keeps its label and position, and only meaningful work awaiting an explicit save
+gets the accent. At up to 600 px, or 1000 px with a coarse pointer, Save, Share, Undo/Redo and Help move into
+"More ▾"; Escape closes it and restores focus, modal commands first focus the persistent trigger, and error rows
+wrap instead of clamping. The "View" list is a `Popover` portaled inside the app (above drawers, below modal
+confirmations) so guided target discovery and theme inheritance work.
+
+## Text and readability
+
+Text colour is assigned by role, not by a shade: `--text` primary, `--text-secondary` a meaningful secondary
+role (hints, counters, statuses, values), `--text-decorative` a label that explains nothing (capitalized
+section headers, chevrons), `--text-disabled`. Contrast is at least 4.5:1 (the decorative role on the panels
+where it is used, the others on every background), checked by `src/ui/contrast.test.ts` against the application's stylesheets.
+Font size follows the `--fs-body / --fs-secondary / --fs-caption / --fs-micro` scale; instructional text is
+never below `--fs-secondary` (it is read from a classroom distance), `--fs-caption` is for dense tables,
+`--fs-micro` only for capitalized headers, and the whole scale grows with a coarse pointer. A disabled state
+is a style, not transparency: on a projector a translucent button becomes a smudge.
+
+### Theme
+
+The theme (light or dark; the whole application including the scene, flat drawings, sketch, notes, guided
+lesson and help) is a device preference like the camera, not lesson preparation (D-016): `src/app/theme.ts`
+reads and writes it in `localStorage`, it never enters the document, `DraftSnapshot` or history, and it stays
+a fixed pair of themes to bound the testing surface. Without a stored choice it is light whatever the
+operating system prefers: the platform is shown to a class first, a projector cannot draw black, and
+following the system would carry a teacher's dark desktop onto the classroom projector unchosen.
+
+- One `Theme` value drives both the CSS token set (`documentElement.dataset.theme`) and
+  `src/scene/palette.ts`, which repaints the same `PALETTE` object in place. Renderers
+  read `PALETTE.xxx` fresh at every rebuild and `App`'s single `figure` memo (the one place a colour name
+  becomes a number) lists the theme among its dependencies.
+- Every colour a component shows is a token: numbers live only in `:root` / `:root[data-theme='dark']`
+  blocks (the shared set in `styles.css` and the local sets a self-contained part keeps beside its rules);
+  component rules use `var(--…)`. `src/ui/themeTokens.test.ts` fails on a colour literal elsewhere, a dark
+  token the light set lacks and an undefined variable.
+- The structure is inverted in lightness. The step cue colours (`PALETTE.cue`, `--cue-*`) have a dark set that
+  separates the first and second object by lightness, because the light blue and violet are indistinguishable
+  by hue for a deuteranope; signal colours (`drawn`, selection, hover, halos) are the same on both themes;
+  on a solid accent fill the dark theme writes dark text (`--on-accent`).
+- Guards: `contrast.test.ts` sweeps both token sets, `e2e/theme.spec.ts` measures visible text against what is
+  really behind it, `palette.test.ts` holds line colours to 3:1 on light and 4.5:1 on dark and keeps each
+  `background` equal to `--scene-surface`, `statementAccent.test.ts` keeps `--cue-*` equal to `PALETTE.cue`.
+
+### The size of the drawing
+
+The drawing has a size of its own ("normal / larger / large" in View → Labels), prepared with the lesson and
+saved with it, because on a classroom projector a vertex name is about a centimetre tall. One control
+multiplies everything read at a distance (label text, offsets from the marker, point markers, line widths,
+arrowheads); enlarging only letters would leave them over hairlines. The factors live only in `src/scene/view.ts`; the scene multiplies every `linewidth` in one place
+ so bold stays as much bolder as designed, a marker and its click sphere grow
+together, and the stylesheet receives the step as `--scene-label-scale` and `--flat-line`. The step is never
+applied on its own: entering the walkthrough enlarges nothing (the class must not be shown another drawing);
+the walkthrough card reads the same step through `--walkthrough-scale`.
+
+## Layout
+
+Layout has two independent axes, and they never share a media query.
+
+- **The centre split** is a container query on the canvas width inside the centre column, not on the window:
+  a collapsed side column changes the available width at the same window size, and the 96 px tool rail
+  (sized by its longest label word, which cannot wrap) takes width that has nothing to do with whether two
+  drawings fit side by side. They stand side by side while each has the measured minimum (390 px), otherwise
+  they stack; at phone width the figure yields its place to the selected flat drawing while the saved
+  "figure alongside" setting is unchanged. A companion drawing that cannot exist is removed from the split
+  and its exact refusal is overlaid on the 3D scene instead of an empty half panel.
+- **The shell** is resolved by the window. Column widths are variables, not a layout per combination of
+  collapsed columns. Below 1400 px the centre stays in place and the side columns become mutually exclusive
+  slide-out drawers that stay in the tree (scroll position and the WebGL context survive). A closed column is
+  `inert`; focus inside a column as it closes moves in the same commit to the control that brings it back;
+  a focus scheduled for a column that opens must wait for the commit that opens it. A drawer overlays the
+  drawing without resizing its canvas or camera; from 760 px both drawers start below the full-width drawing
+  header, below 760 px the phone's full overlay policy applies.
+
+**Layers.** What sits above the drawing obeys one scale of `--z-*` variables; the scene writes a `z-index` on
+every vertex label by camera distance, so the label layer needs its own stacking context to keep those numbers
+from leaking over buttons and popups. Labels sit above the canvas and below everything a hand reaches for.
+
+**Drawer insets.** The area an overlay drawer covers is recorded in `--drawer-left-inset` /
+`--drawer-right-inset` (registered `@property` lengths, so script reads them computed). Corner button groups,
+the capture strip, the drawing header, the flat-drawing fit and the camera flight all take them from the same
+place (`src/ui/drawerCover.ts`), each only the part that reaches its own canvas. The capture strip hangs over
+the drawing and takes no presses except its "Stop selecting" (a swallowed press at a board makes an object
+unreachable); standing it in the layout would shift the drawing under the aiming hand. Appearing content must
+never resize the canvas during an interaction, because a refit would move the point under the pointer.
+
+**The width of "Problem"** is a device preference (`src/app/panelWidth.ts`, `localStorage`, never the
+document): `PanelResizeHandle` (an ARIA `separator`) sets `--task-width`, which feeds the column and drawer
+variables and the right drawer inset, so every consumer sees the same two numbers. The column and the drawer
+remember separately (one covers the drawing, the other takes room from it); limits are applied where the width
+is read, so a window that shrinks and grows returns the panel to the stored choice. A drag moves only the
+variable and commits once; afterwards the scene refits only an untouched automatic frame.
+
+**Fitting a flat drawing** ("fit" on the net and projection) is computed in screen points, with
+labels, leaving room for the buttons only when the drawing runs into them, and in the strip a drawer leaves. Two
+position rules are mandatory. The middle of the canvas is the middle of the *geometry*, not of the area measured
+with labels (labels are asymmetric, and a click at the canvas centre must still land in the narrow face-centre
+snap); labels and buttons only constrain the size, with room reserved on both sides at once. And the drawing is
+measured once per drawing at a frame known in advance, because the bounding box of `<text>` is not scale-invariant and
+re-measuring would give a slightly different frame on every "fit".
+
+**The vertical layout** reserves height for exactly two fixed strips; everything else lives in the side rail or
+overlays the canvas. The vertical rail is identical in every workspace state (the walkthrough included) and
+every icon carries a label, since a board has no tooltip. The centre header combines the drawing tabs with
+"Annotations" and "View ▾" (`src/ui/ViewMenu.tsx`: camera views, quick looks, label switches and drawing size,
+rarely changed switches behind "More settings"); the View panel is a non-modal disclosure with a logical keyboard
+route, not a focus trap. The bottom strip carries only the current mode, exactly the next action, the capture
+bar, undo notices and, with the walkthrough collapsed, the step remote; snapping hints, drag direction and
+coordinate entry are overlays above the canvas. The strip also carries the way back from a loss ("Undo" beside a
+removal notice, "Reset" beside a broken figure, which undoes the whole editing session of vertex moves), in every
+state of the workspace, because a board has no Ctrl+Z. The header has explicit tiers (one row above 1700 px, two rows to 1001 px, stacked to 601 px with a fine pointer, narrow disclosure below); a solid accent belongs only to the active tool and to meaningful work awaiting Save.
+
+**Labels.** DOM labels in the 3D scene are laid out after projection in screen coordinates, in priority order:
+vertices, the selected object's size, solution-cue labels, axis letters; when room is tight a coordinate row
+disappears before a point name. Crowded labels search rings around their anchor and keep a still-valid offset
+through small camera moves; an off-camera anchor does not take its cue label off-canvas. Visible control wording
+is also the accessible name (an `aria-label` may clarify a symbol but must contain the visible label).
+The projection lays out its names, heights, lengths and angle texts by the same solver (`projectionLabels.ts`), with its dots and right-angle marks as obstacles: each word keeps its usual place until it collides.
+
+## Density and touch targets
+
+Size is set by tokens: `--target` (minimum touch target), `--control-h` (visible height), `--icon-visual`; all
+three grow with a coarse pointer. A touch target need not be as large as it is drawn: `.hit-target` adds a
+transparent `::after` expansion, and adjacent targets must not overlap (they would steal each other's presses).
+Inputs and lists cannot be expanded that way, so their `min-height` is real. `e2e/targets.spec.ts` sweeps every
+interactive element across several states for size and overlap.
+
+## Pointer gestures
+
+`src/input/gesture.ts` is the one place that decides whether something is a click or a drag. Thresholds depend on
+the pointer kind (`mouse` vs `coarse`, a stylus counts as coarse) and are the same in the 3D scene, the net and
+the projection. The module guarantees that the offset is returned with the threshold already subtracted (no jump
+when the gesture fires) and that pointer capture is taken on the stable element (`<svg>`, canvas), not a child.
+Panels must handle `pointercancel` and `lostpointercapture`, or a broken drag stays alive and the next touch pans
+instead of placing a point. The long-press duration lives here too; the long press has no drag threshold of its own — the
+pointer's drag threshold serves, so no gap exists in which the gesture means neither.
+
+## Built-in help and practical introduction
+
+A fresh ordinary visit shows `HelpWelcome` after draft hydration; starting or skipping records the
+browser dismissal preference (page memory if storage is unavailable). Restored work, incoming links and
+account-return visits never get an automatic invitation. Help (`src/ui/HelpModal.tsx`, `src/ui/help/`)
+stays a permanent manual entry.
+
+**Two sessions.** `WorkspaceSessions` in `App.tsx` owns the ordinary `ScopedApp` and at most one temporary
+practice `ScopedApp`, with the same reducer, controls, solver and renderer. Each has its own portal host and
+only the active one is attached, so inactive UI state and camera survive without duplicate ids, focus
+targets or canvas hit areas; a shared activity boundary guards the global keyboard handlers,
+`Viewport.setActive` suspends frames and long press, and a detached host never fits the camera to a zero
+size. The ordinary session keeps its repository, draft debounce, writes, history, routes and selections
+untouched; practice has a memory repository, no authentication, no autosave and no URL imports, and no
+unrestricted Undo/Redo. Account-scope changes dispose the scoped sessions.
+
+**Lifecycle.** Return detaches practice without discarding it; restart confirms loss of the practice
+only; reload restores the ordinary draft. Completion on a clean original adopts the practice document
+through `apply-document` (bumping the draft token). With meaningful ordinary work the primary action
+returns to it, and taking the chosen exercise into it goes through the ordinary document-replacement route, so the displaced lesson lands in Recovery and nothing is lost silently.
+
+**The guided lesson** is a bounded sequence of real states observed in the document (`src/app/practice.ts`), not a tour of buttons: milestones the document cannot report (an open window, an
+unfolded figure) are passed in as `PracticeStage`; no timer or acknowledgement button advances it. It is
+one school construction (a section by trace) ending in a library exercise's solution walkthrough, and it
+does not prescribe the exercise. The command guard gates only the temporary session's user commands
+(construction commands only over the lesson's own operands), `PracticeGuide` makes other controls inert and
+rings the live target, and one function is the single answer to "what to press next" for the card, the panel and the drawing. Action buttons carry their action id as the practice target, so copy names a
+construction rather than a selector. The lesson starts with a clean display; ordinary display defaults stay
+independent. The `IntroDrawing` illustration is shared by the welcome and the Help overview.

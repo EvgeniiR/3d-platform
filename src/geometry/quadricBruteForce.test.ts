@@ -101,9 +101,7 @@ describe('quadric kernel against brute force', () => {
           // Outward normal along the generatrix: radial for a cylinder, tilted for a cone.
           const radial = unit(sub(start, solid.base));
           if (!radial) continue;
-          const normal = solid.kind === 'cylinder'
-            ? radial
-            : unit(add(scale(radial, height), scale(axis, solid.radius)));
+          const normal = solid.kind === 'cylinder' ? radial : unit(add(scale(radial, height), scale(axis, solid.radius)));
           if (!normal) continue;
           touched += 1;
           // Edge-on to the viewer: the normal is perpendicular to the line of sight at any point of the generatrix.
@@ -120,9 +118,10 @@ describe('quadric kernel against brute force', () => {
     let hidden = 0;
     for (let round = 0; round < 300; round += 1) {
       for (const solid of solidsOf(random)) {
-        const eye: Eye = random() < 0.5
-          ? { kind: 'point', at: [random() * 20 - 10, random() * 20 - 10, random() * 20 - 10] }
-          : { kind: 'parallel', direction: unit([random() * 2 - 1, random() * 2 - 1, random() * 2 - 1]) ?? [0, 0, -1] };
+        const eye: Eye =
+          random() < 0.5
+            ? { kind: 'point', at: [random() * 20 - 10, random() * 20 - 10, random() * 20 - 10] }
+            : { kind: 'parallel', direction: unit([random() * 2 - 1, random() * 2 - 1, random() * 2 - 1]) ?? [0, 0, -1] };
         const from: Vec = [random() * 8 - 4, random() * 8 - 4, random() * 8 - 4];
         const to: Vec = [random() * 8 - 4, random() * 8 - 4, random() * 8 - 4];
         const direction = sub(to, from);

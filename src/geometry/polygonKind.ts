@@ -11,10 +11,21 @@ import { type V3, vCross, vDot, vIsZero, vLenSq, vSub } from '../math/vec3';
  * called only “quadrilateral” (D-013).
  */
 export type PolygonKindCode =
-  | 'equilateral-triangle' | 'isosceles-right-triangle' | 'isosceles-triangle' | 'right-triangle' | 'scalene-triangle'
-  | 'square' | 'rectangle' | 'rhombus' | 'parallelogram'
-  | 'isosceles-trapezoid' | 'right-trapezoid' | 'trapezoid' | 'quadrilateral'
-  | 'regular-polygon' | 'polygon';
+  | 'equilateral-triangle'
+  | 'isosceles-right-triangle'
+  | 'isosceles-triangle'
+  | 'right-triangle'
+  | 'scalene-triangle'
+  | 'square'
+  | 'rectangle'
+  | 'rhombus'
+  | 'parallelogram'
+  | 'isosceles-trapezoid'
+  | 'right-trapezoid'
+  | 'trapezoid'
+  | 'quadrilateral'
+  | 'regular-polygon'
+  | 'polygon';
 
 export interface PolygonKind {
   code: PolygonKindCode;
@@ -28,32 +39,37 @@ export interface PolygonKind {
 }
 
 const NAMES: Record<number, string> = {
-  3: tr("треугольник"), 4: tr("четырёхугольник"), 5: tr("пятиугольник"), 6: tr("шестиугольник"), 7: tr("семиугольник"), 8: tr("восьмиугольник"),
+  3: tr('треугольник'),
+  4: tr('четырёхугольник'),
+  5: tr('пятиугольник'),
+  6: tr('шестиугольник'),
+  7: tr('семиугольник'),
+  8: tr('восьмиугольник'),
 };
 
 export function polygonName(count: number): string {
-  return NAMES[count] ?? tr("{{0}}-угольник", [count]);
+  return NAMES[count] ?? tr('{{0}}-угольник', [count]);
 }
 
 const LABELS: Record<Exclude<PolygonKindCode, 'regular-polygon' | 'polygon'>, string> = {
-  'equilateral-triangle': tr("равносторонний треугольник"),
-  'isosceles-right-triangle': tr("равнобедренный прямоугольный треугольник"),
-  'isosceles-triangle': tr("равнобедренный треугольник"),
-  'right-triangle': tr("прямоугольный треугольник"),
-  'scalene-triangle': tr("разносторонний треугольник"),
-  square: tr("квадрат"),
-  rectangle: tr("прямоугольник"),
-  rhombus: tr("ромб"),
-  parallelogram: tr("параллелограмм"),
-  'isosceles-trapezoid': tr("равнобедренная трапеция"),
-  'right-trapezoid': tr("прямоугольная трапеция"),
-  trapezoid: tr("трапеция"),
-  quadrilateral: tr("четырёхугольник"),
+  'equilateral-triangle': tr('равносторонний треугольник'),
+  'isosceles-right-triangle': tr('равнобедренный прямоугольный треугольник'),
+  'isosceles-triangle': tr('равнобедренный треугольник'),
+  'right-triangle': tr('прямоугольный треугольник'),
+  'scalene-triangle': tr('разносторонний треугольник'),
+  square: tr('квадрат'),
+  rectangle: tr('прямоугольник'),
+  rhombus: tr('ромб'),
+  parallelogram: tr('параллелограмм'),
+  'isosceles-trapezoid': tr('равнобедренная трапеция'),
+  'right-trapezoid': tr('прямоугольная трапеция'),
+  trapezoid: tr('трапеция'),
+  quadrilateral: tr('четырёхугольник'),
 };
 
 /** Nominative Russian name of the kind, e.g. “isosceles trapezoid”, “regular hexagon”. */
 export function polygonKindLabel(kind: PolygonKind): string {
-  if (kind.code === 'regular-polygon') return tr("правильный {{0}}", [polygonName(kind.corners)]);
+  if (kind.code === 'regular-polygon') return tr('правильный {{0}}', [polygonName(kind.corners)]);
   if (kind.code === 'polygon') return polygonName(kind.corners);
   return LABELS[kind.code];
 }
@@ -126,4 +142,3 @@ export function classifyPolygon(polygon: readonly V3[]): PolygonKind {
   }
   return result('polygon');
 }
-

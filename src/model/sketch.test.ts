@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure, toSolvePoints } from './figure';
-import { resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { sceneFromTemplate } from './sceneTemplate';
 import {
   addSketchAngle,
   addSketchArea,
@@ -11,13 +12,10 @@ import {
   addSketchPoint,
   addSketchStroke,
   captionSketchLine,
-  canReverseSketchLine,
-  canSetSketchLineKind,
   deleteSketchBlob,
   deleteSketchAngle,
   deleteSketchArea,
   deleteSketchLabel,
-  deleteSketchLine,
   deleteSketchLineWithOwnedPoints,
   deleteSketchObjects,
   deleteSketchPoint,
@@ -57,7 +55,6 @@ import {
   setSketchStrokeDashed,
   sketchBlobFrame,
   sketchBlobPathInFrame,
-  sketchBounds,
   sketchLineMidpoint,
   sketchObjectsMoveIssue,
   sketchPointMoveIssue,
@@ -75,7 +72,14 @@ function sketchWithNames(names: readonly string[]): Sketch {
 describe('emptySketch', () => {
   it('has nothing in any of its lists', () => {
     expect(emptySketch()).toEqual({
-      points: [], lines: [], blobs: [], labels: [], strokes: [], circles: [], angles: [], areas: [],
+      points: [],
+      lines: [],
+      blobs: [],
+      labels: [],
+      strokes: [],
+      circles: [],
+      angles: [],
+      areas: [],
     });
   });
 });
@@ -85,17 +89,35 @@ describe('runtime numeric invariants', () => {
     const sketch = emptySketch();
     expect(addSketchPoint(sketch, Number.NaN, 0).sketch).toBe(sketch);
     expect(addSketchBlob(sketch, []).sketch).toBe(sketch);
-    expect(addSketchBlob(sketch, [[0, 0], [1, 0], [Number.POSITIVE_INFINITY, 1]]).sketch).toBe(sketch);
+    expect(
+      addSketchBlob(sketch, [
+        [0, 0],
+        [1, 0],
+        [Number.POSITIVE_INFINITY, 1],
+      ]).sketch,
+    ).toBe(sketch);
     expect(addSketchLabel(sketch, 0, Number.NEGATIVE_INFINITY).sketch).toBe(sketch);
-    expect(addSketchStroke(sketch, [[0, 0], [Number.NaN, 1]])).toBeNull();
+    expect(
+      addSketchStroke(sketch, [
+        [0, 0],
+        [Number.NaN, 1],
+      ]),
+    ).toBeNull();
     expect(addSketchCircle(sketch, 0, 0, Number.POSITIVE_INFINITY, 1)).toBeNull();
   });
 
   it('keeps every non-finite direct or group move as strict identity', () => {
     const point = addSketchPoint(emptySketch(), 0, 0);
-    const blob = addSketchBlob(point.sketch, [[0, 0], [2, 0], [1, 1]]);
+    const blob = addSketchBlob(point.sketch, [
+      [0, 0],
+      [2, 0],
+      [1, 1],
+    ]);
     const label = addSketchLabel(blob.sketch, 0, 0, 'x');
-    const stroke = addSketchStroke(label.sketch, [[0, 0], [1, 1]])!;
+    const stroke = addSketchStroke(label.sketch, [
+      [0, 0],
+      [1, 1],
+    ])!;
     const circle = addSketchCircle(stroke.sketch, 0, 0, 1, 1)!;
     const sketch = circle.sketch;
 
@@ -105,8 +127,7 @@ describe('runtime numeric invariants', () => {
     expect(moveSketchStroke(sketch, stroke.id, Number.NaN, 0)).toBe(sketch);
     expect(moveSketchCircle(sketch, circle.id, 0, Number.POSITIVE_INFINITY)).toBe(sketch);
     expect(moveSketchObjects(sketch, [{ kind: 'point', id: point.id }], Number.NaN, 1)).toBe(sketch);
-    expect(duplicateSketchObjects(sketch, [{ kind: 'point', id: point.id }], Number.POSITIVE_INFINITY, 0).sketch)
-      .toBe(sketch);
+    expect(duplicateSketchObjects(sketch, [{ kind: 'point', id: point.id }], Number.POSITIVE_INFINITY, 0).sketch).toBe(sketch);
   });
 });
 
@@ -275,13 +296,6 @@ describe('sketch lines', () => {
     expect(line).toMatchObject({ dashed: false, equalMarks: 0, parallelMarks: 0 });
   });
 
-  it('deletes exactly the targeted line', () => {
-    const a = addSketchPoint(emptySketch(), 0, 0);
-    const b = addSketchPoint(a.sketch, 1, 1);
-    const { sketch, id } = addSketchLine(b.sketch, a.id, b.id)!;
-    expect(deleteSketchLine(sketch, id).lines).toEqual([]);
-  });
-
   function lineSketch(): { sketch: Sketch; id: string } {
     const a = addSketchPoint(emptySketch(), 0, 0);
     const b = addSketchPoint(a.sketch, 1, 1);
@@ -329,7 +343,16 @@ describe('line types and plane relations', () => {
   function relatedLine(): { sketch: Sketch; lineId: string; blobId: string; a: string; b: string } {
     const a = addSketchPoint(emptySketch(), -2, 0);
     const b = addSketchPoint(a.sketch, 2, 0);
-    const blob = addSketchBlob(b.sketch, [[-1, -1], [1, -1], [1, 1], [-1, 1]], 'α');
+    const blob = addSketchBlob(
+      b.sketch,
+      [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ],
+      'α',
+    );
     const line = addSketchLine(blob.sketch, a.id, b.id)!;
     return { sketch: line.sketch, lineId: line.id, blobId: blob.id, a: a.id, b: b.id };
   }
@@ -370,8 +393,7 @@ describe('line types and plane relations', () => {
     const after = deleteSketchBlob(related, source.blobId);
     expect(after.lines.find((line) => line.id === bystander.id)).toBe(before);
     // The line that did name the cloud is a new object, because it genuinely changed.
-    expect(after.lines.find((line) => line.id === source.lineId))
-      .not.toBe(related.lines.find((line) => line.id === source.lineId));
+    expect(after.lines.find((line) => line.id === source.lineId)).not.toBe(related.lines.find((line) => line.id === source.lineId));
   });
 
   it('keeps opposite directed vectors distinct while deduplicating undirected lines', () => {
@@ -413,7 +435,7 @@ describe('line types and plane relations', () => {
     expect(reverseSketchLine(marked, forwardRay.id)).toBe(marked);
     expect(marked.lines).toHaveLength(3);
 
-    const withoutCollision = deleteSketchLine(marked, backwardRay.id);
+    const withoutCollision = deleteSketchLineWithOwnedPoints(marked, backwardRay.id).sketch;
     const reversed = reverseSketchLine(withoutCollision, forwardRay.id);
     expect(reversed).not.toBe(withoutCollision);
     expect(reversed.lines.find((line) => line.id === forwardRay.id)).toMatchObject({ a: b.id, b: a.id, kind: 'ray' });
@@ -428,13 +450,10 @@ describe('line types and plane relations', () => {
     const backward = addSketchLine(forward.sketch, b.id, a.id, 'ray')!;
 
     expect(setSketchLineKindIssue(backward.sketch, segment.id, 'ray')).toBe('duplicate');
-    expect(canSetSketchLineKind(backward.sketch, segment.id, 'ray')).toBe(false);
     expect(setSketchLineKindIssue(backward.sketch, segment.id, 'segment')).toBeNull();
-    expect(canSetSketchLineKind(backward.sketch, segment.id, 'segment')).toBe(true);
     expect(setSketchLineKindIssue(backward.sketch, 'gone', 'segment')).toBe('missing-line');
 
     expect(reverseSketchLineIssue(backward.sketch, forward.id)).toBe('duplicate');
-    expect(canReverseSketchLine(backward.sketch, forward.id)).toBe(false);
     expect(reverseSketchLineIssue(backward.sketch, segment.id)).toBe('not-directed');
     expect(reverseSketchLineIssue(backward.sketch, 'gone')).toBe('missing-line');
   });
@@ -464,7 +483,10 @@ describe('line types and plane relations', () => {
 describe('sketch object groups', () => {
   it('preserves identity for stale-only move and delete refs', () => {
     const point = addSketchPoint(emptySketch(), 0, 0).sketch;
-    const stale = [{ kind: 'point' as const, id: 'gone' }, { kind: 'line' as const, id: 'gone' }];
+    const stale = [
+      { kind: 'point' as const, id: 'gone' },
+      { kind: 'line' as const, id: 'gone' },
+    ];
     expect(moveSketchObjects(point, stale, 1, 1)).toBe(point);
     expect(deleteSketchObjects(point, stale)).toBe(point);
   });
@@ -475,18 +497,36 @@ describe('sketch object groups', () => {
     const c = addSketchPoint(b.sketch, 4, 0);
     const ab = addSketchLine(c.sketch, a.id, b.id)!;
     const bc = addSketchLine(ab.sketch, b.id, c.id)!;
-    const moved = moveSketchObjects(bc.sketch, [
-      { kind: 'line', id: ab.id },
-      { kind: 'line', id: bc.id },
-    ], 1, -2);
+    const moved = moveSketchObjects(
+      bc.sketch,
+      [
+        { kind: 'line', id: ab.id },
+        { kind: 'line', id: bc.id },
+      ],
+      1,
+      -2,
+    );
     expect(moved.points.find((point) => point.id === b.id)).toMatchObject({ x: 3, y: -2 });
-    expect(moved.points.map((point) => [point.x, point.y])).toEqual([[1, -2], [3, -2], [5, -2]]);
+    expect(moved.points.map((point) => [point.x, point.y])).toEqual([
+      [1, -2],
+      [3, -2],
+      [5, -2],
+    ]);
   });
 
   it('duplicates a line and plane with new ids and remaps their occlusion relation', () => {
     const a = addSketchPoint(emptySketch(), -2, 0);
     const b = addSketchPoint(a.sketch, 2, 0);
-    const plane = addSketchBlob(b.sketch, [[-1, -1], [1, -1], [1, 1], [-1, 1]], 'α');
+    const plane = addSketchBlob(
+      b.sketch,
+      [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ],
+      'α',
+    );
     const line = addSketchLine(plane.sketch, a.id, b.id)!;
     const related = setSketchLineOccludedByList(line.sketch, line.id, [plane.id]);
     const result = duplicateSketchObjects(related, [
@@ -504,7 +544,15 @@ describe('sketch object groups', () => {
 
   it('deletes a heterogeneous group and leaves no dangling line-to-plane relation', () => {
     const point = addSketchPoint(emptySketch(), 0, 0);
-    const plane = addSketchBlob(point.sketch, [[-1, -1], [1, -1], [1, 1]], 'α');
+    const plane = addSketchBlob(
+      point.sketch,
+      [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+      ],
+      'α',
+    );
     const label = addSketchLabel(plane.sketch, 3, 3, 'x');
     const after = deleteSketchObjects(label.sketch, [
       { kind: 'point', id: point.id },
@@ -539,10 +587,7 @@ describe('deleteSketchLineWithOwnedPoints', () => {
     return addSketchPoint(sketch, x, y, undefined, kind === 'implicit' ? 'line' : undefined);
   }
 
-  function twoPointLine(
-    originA: EndpointKind,
-    originB: EndpointKind,
-  ): { sketch: Sketch; lineId: string; a: string; b: string } {
+  function twoPointLine(originA: EndpointKind, originB: EndpointKind): { sketch: Sketch; lineId: string; a: string; b: string } {
     const pa = endpointPoint(emptySketch(), 0, 0, originA);
     const pb = endpointPoint(pa.sketch, 1, 1, originB);
     const line = addSketchLine(pb.sketch, pa.id, pb.id)!;
@@ -557,15 +602,10 @@ describe('deleteSketchLineWithOwnedPoints', () => {
       for (const originB of ENDPOINT_KINDS) {
         const { sketch, lineId, a, b } = twoPointLine(originA, originB);
         const { sketch: after, removedPointIds } = deleteSketchLineWithOwnedPoints(sketch, lineId);
-        const expectedRemoved = [
-          ...(originA === 'implicit' ? [a] : []),
-          ...(originB === 'implicit' ? [b] : []),
-        ];
+        const expectedRemoved = [...(originA === 'implicit' ? [a] : []), ...(originB === 'implicit' ? [b] : [])];
         expect(new Set(removedPointIds)).toEqual(new Set(expectedRemoved));
         expect(after.lines).toEqual([]);
-        expect(after.points.map((p) => p.id).sort()).toEqual(
-          [a, b].filter((id) => !expectedRemoved.includes(id)).sort(),
-        );
+        expect(after.points.map((p) => p.id).sort()).toEqual([a, b].filter((id) => !expectedRemoved.includes(id)).sort());
       }
     }
   });
@@ -655,7 +695,10 @@ describe('deleteSketchLineWithOwnedPoints', () => {
   });
 
   it('a point shared by two lines goes only once both lines are gone, in either deletion order', () => {
-    for (const order of [['first', 'second'], ['second', 'first']] as const) {
+    for (const order of [
+      ['first', 'second'],
+      ['second', 'first'],
+    ] as const) {
       const a = addSketchPoint(emptySketch(), 0, 0);
       const shared = endpointPoint(a.sketch, 1, 0, 'implicit');
       const c = addSketchPoint(shared.sketch, 2, 0);
@@ -700,7 +743,12 @@ describe('explicit sketch setters', () => {
 });
 
 describe('sketch blobs', () => {
-  const path: [number, number][] = [[0, 0], [4, 0], [4, 3], [0, 3]];
+  const path: [number, number][] = [
+    [0, 0],
+    [4, 0],
+    [4, 3],
+    [0, 3],
+  ];
 
   it('translates every vertex of the path by the same offset, over a grid of offsets', () => {
     const { sketch, id } = addSketchBlob(emptySketch(), path, 'α');
@@ -715,7 +763,11 @@ describe('sketch blobs', () => {
 
   it('reshape replaces the outline entirely', () => {
     const { sketch, id } = addSketchBlob(emptySketch(), path, 'α');
-    const newPath: [number, number][] = [[10, 10], [12, 10], [11, 13]];
+    const newPath: [number, number][] = [
+      [10, 10],
+      [12, 10],
+      [11, 13],
+    ];
     const reshaped = reshapeSketchBlob(sketch, id, newPath);
     expect(reshaped.blobs.find((b) => b.id === id)?.path).toEqual(newPath);
   });
@@ -792,34 +844,21 @@ describe('isSketchEmpty', () => {
   it('is true only for the sketch with nothing in it', () => {
     expect(isSketchEmpty(emptySketch())).toBe(true);
     expect(isSketchEmpty(addSketchPoint(emptySketch(), 0, 0).sketch)).toBe(false);
-    expect(isSketchEmpty(addSketchBlob(emptySketch(), [[0, 0], [1, 0], [1, 1]]).sketch)).toBe(false);
+    expect(
+      isSketchEmpty(
+        addSketchBlob(emptySketch(), [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+        ]).sketch,
+      ),
+    ).toBe(false);
     expect(isSketchEmpty(addSketchLabel(emptySketch(), 0, 0, 'x').sketch)).toBe(false);
   });
 
   it('stays true after adding and then removing the same point (lines cannot outlive it)', () => {
     const { sketch, id } = addSketchPoint(emptySketch(), 0, 0);
     expect(isSketchEmpty(deleteSketchPoint(sketch, id))).toBe(true);
-  });
-});
-
-describe('sketchBounds', () => {
-  it('is null for a sketch with nothing placed', () => {
-    expect(sketchBounds(emptySketch())).toBeNull();
-  });
-
-  it('covers every point, label and blob vertex, over a grid of positions', () => {
-    for (let x = -6; x <= 6; x += 3) {
-      for (let y = -6; y <= 6; y += 3) {
-        let sketch = addSketchPoint(emptySketch(), x, y).sketch;
-        sketch = addSketchLabel(sketch, x - 2, y + 1, 't').sketch;
-        sketch = addSketchBlob(sketch, [[x + 3, y + 3], [x + 5, y + 3], [x + 5, y + 5]]).sketch;
-        const bounds = sketchBounds(sketch)!;
-        expect(bounds.minX).toBeLessThanOrEqual(Math.min(x, x - 2));
-        expect(bounds.minY).toBeLessThanOrEqual(Math.min(y, y + 1));
-        expect(bounds.maxX).toBeGreaterThanOrEqual(x + 5);
-        expect(bounds.maxY).toBeGreaterThanOrEqual(y + 5);
-      }
-    }
   });
 });
 
@@ -845,7 +884,15 @@ describe('a sketch never reaches the solvers or coordinate export', () => {
     }
     const withLine = addSketchLine(sketch, sketch.points[0].id, sketch.points[1].id);
     if (withLine) sketch = withLine.sketch;
-    sketch = addSketchBlob(sketch, [[0, 0], [1, 0], [1, 1]], 'α').sketch;
+    sketch = addSketchBlob(
+      sketch,
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+      'α',
+    ).sketch;
     sketch = addSketchLabel(sketch, 0, 0, 'note').sketch;
     decorated = { ...bare, sketch };
 
@@ -868,7 +915,11 @@ describe('a sketch never reaches the solvers or coordinate export', () => {
 
 describe('freehand strokes', () => {
   it('stores the traced path as given, and refuses one that is not a path', () => {
-    const traced: [number, number][] = [[0, 0], [1, 2], [3, 1]];
+    const traced: [number, number][] = [
+      [0, 0],
+      [1, 2],
+      [3, 1],
+    ];
     const added = addSketchStroke(emptySketch(), traced);
     expect(added?.sketch.strokes[0].path).toEqual(traced);
     expect(added?.sketch.strokes[0].dashed).toBe(false);
@@ -877,21 +928,38 @@ describe('freehand strokes', () => {
   });
 
   it('copies the path rather than keeping the caller’s array', () => {
-    const traced: [number, number][] = [[0, 0], [1, 1]];
+    const traced: [number, number][] = [
+      [0, 0],
+      [1, 1],
+    ];
     const added = addSketchStroke(emptySketch(), traced);
     traced[0][0] = 99;
     expect(added?.sketch.strokes[0].path[0][0]).toBe(0);
   });
 
   it('moves as one mark, every point by the same offset', () => {
-    const added = addSketchStroke(emptySketch(), [[0, 0], [2, 1], [4, -3]]);
+    const added = addSketchStroke(emptySketch(), [
+      [0, 0],
+      [2, 1],
+      [4, -3],
+    ]);
     const moved = moveSketchStroke(added!.sketch, added!.id, 1.5, -0.5);
-    expect(moved.strokes[0].path).toEqual([[1.5, -0.5], [3.5, 0.5], [5.5, -3.5]]);
+    expect(moved.strokes[0].path).toEqual([
+      [1.5, -0.5],
+      [3.5, 0.5],
+      [5.5, -3.5],
+    ]);
   });
 
   it('assigns dashed and deletes without touching anything else', () => {
-    const one = addSketchStroke(emptySketch(), [[0, 0], [1, 1]])!;
-    const two = addSketchStroke(one.sketch, [[2, 2], [3, 3]])!;
+    const one = addSketchStroke(emptySketch(), [
+      [0, 0],
+      [1, 1],
+    ])!;
+    const two = addSketchStroke(one.sketch, [
+      [2, 2],
+      [3, 3],
+    ])!;
     const dashed = setSketchStrokeDashed(two.sketch, one.id, true);
     expect(dashed.strokes[0].dashed).toBe(true);
     expect(dashed.strokes[1].dashed).toBe(false);
@@ -902,7 +970,11 @@ describe('freehand strokes', () => {
   });
 
   it('adds and removes an arrowhead idempotently for curved leaders', () => {
-    const added = addSketchStroke(emptySketch(), [[0, 0], [1, 2], [3, 1]])!;
+    const added = addSketchStroke(emptySketch(), [
+      [0, 0],
+      [1, 2],
+      [3, 1],
+    ])!;
     const arrow = setSketchStrokeArrow(added.sketch, added.id, true);
     expect(arrow.strokes[0].arrow).toBe(true);
     expect(setSketchStrokeArrow(arrow, added.id, true)).toBe(arrow);
@@ -1030,7 +1102,11 @@ describe('closed sketch areas', () => {
     expect(setSketchAreaStyle(area.sketch, area.id, 'hatch').areas[0].style).toBe('hatch');
 
     const moved = moveSketchObjects(area.sketch, [{ kind: 'area', id: area.id }], 2, -1);
-    expect(moved.points.map((point) => [point.x, point.y])).toEqual([[2, -1], [6, -1], [3, 2]]);
+    expect(moved.points.map((point) => [point.x, point.y])).toEqual([
+      [2, -1],
+      [6, -1],
+      [3, 2],
+    ]);
   });
 
   it('rejects an open/invalid boundary and removes the area with any defining point', () => {
@@ -1046,7 +1122,13 @@ describe('closed sketch areas', () => {
   it('rejects near-zero and self-intersecting boundaries while preserving a concave order', () => {
     let sketch = emptySketch();
     const ids: string[] = [];
-    for (const [x, y] of [[0, 0], [4, 0], [1, 1], [4, 4], [0, 4]] as const) {
+    for (const [x, y] of [
+      [0, 0],
+      [4, 0],
+      [1, 1],
+      [4, 4],
+      [0, 4],
+    ] as const) {
       const added = addSketchPoint(sketch, x, y);
       sketch = added.sketch;
       ids.push(added.id);
@@ -1076,13 +1158,23 @@ describe('closed sketch areas', () => {
 
     const translated = moveSketchObjects(area.sketch, [{ kind: 'area', id: area.id }], 4, -2);
     expect(translated).not.toBe(area.sketch);
-    expect(translated.points.map(({ x, y }) => [x, y])).toEqual([[4, -2], [6, -2], [6, 0], [4, 0]]);
+    expect(translated.points.map(({ x, y }) => [x, y])).toEqual([
+      [4, -2],
+      [6, -2],
+      [6, 0],
+      [4, 0],
+    ]);
   });
 });
 
 describe('numeric sketch transforms and relation assignment', () => {
   it('resizes and rotates a plane cloud, preserving the rotation on a duplicate', () => {
-    const added = addSketchBlob(emptySketch(), [[-1, -0.5], [1, -0.5], [1, 0.5], [-1, 0.5]]);
+    const added = addSketchBlob(emptySketch(), [
+      [-1, -0.5],
+      [1, -0.5],
+      [1, 0.5],
+      [-1, 0.5],
+    ]);
     const transformed = transformSketchBlob(added.sketch, added.id, { width: 4, height: 2, rotation: 90 });
     const blob = transformed.blobs[0];
     expect(blob.rotation).toBe(90);
@@ -1096,7 +1188,11 @@ describe('numeric sketch transforms and relation assignment', () => {
 
   it('keeps intrinsic cloud dimensions through width, rotation, then height edits', () => {
     const added = addSketchBlob(emptySketch(), [
-      [-3, -1], [1.5, -1.2], [3, 0.25], [0.75, 1.6], [-2.5, 0.8],
+      [-3, -1],
+      [1.5, -1.2],
+      [3, 0.25],
+      [0.75, 1.6],
+      [-2.5, 0.8],
     ]);
     const widened = transformSketchBlob(added.sketch, added.id, { width: 8, height: 3, rotation: 0 });
     const widenedFrame = sketchBlobFrame(widened.blobs[0])!;
@@ -1120,11 +1216,16 @@ describe('numeric sketch transforms and relation assignment', () => {
   });
 
   it('reframes a rotated cloud around a fixed opposite corner for direct handles', () => {
-    const added = addSketchBlob(emptySketch(), [[-2, -1], [2, -1], [2, 1], [-2, 1]]);
+    const added = addSketchBlob(emptySketch(), [
+      [-2, -1],
+      [2, -1],
+      [2, 1],
+      [-2, 1],
+    ]);
     const rotated = transformSketchBlob(added.sketch, added.id, { width: 4, height: 2, rotation: 30 });
     const blob = rotated.blobs[0];
     const current = sketchBlobFrame(blob)!;
-    const radians = current.rotation * Math.PI / 180;
+    const radians = (current.rotation * Math.PI) / 180;
     const rotate = ([x, y]: readonly [number, number]): [number, number] => [
       x * Math.cos(radians) - y * Math.sin(radians),
       x * Math.sin(radians) + y * Math.cos(radians),
@@ -1160,7 +1261,12 @@ describe('numeric sketch transforms and relation assignment', () => {
     expect(transformSketchCircle(changed, circle.id, geometry)).toBe(changed);
     expect(transformSketchCircle(changed, circle.id, { ...geometry, rx: 0 })).toBe(changed);
 
-    const blob = addSketchBlob(emptySketch(), [[0, 0], [2, 0], [2, 1], [0, 1]]);
+    const blob = addSketchBlob(emptySketch(), [
+      [0, 0],
+      [2, 0],
+      [2, 1],
+      [0, 1],
+    ]);
     expect(transformSketchBlob(blob.sketch, blob.id, { width: 0, height: 1, rotation: 0 })).toBe(blob.sketch);
   });
 
@@ -1168,8 +1274,16 @@ describe('numeric sketch transforms and relation assignment', () => {
     const a = addSketchPoint(emptySketch(), 0, 0);
     const b = addSketchPoint(a.sketch, 3, 0);
     const line = addSketchLine(b.sketch, a.id, b.id)!;
-    const alpha = addSketchBlob(line.sketch, [[0, 0], [1, 0], [1, 1]]);
-    const beta = addSketchBlob(alpha.sketch, [[2, 0], [3, 0], [3, 1]]);
+    const alpha = addSketchBlob(line.sketch, [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ]);
+    const beta = addSketchBlob(alpha.sketch, [
+      [2, 0],
+      [3, 0],
+      [3, 1],
+    ]);
     const assigned = setSketchLineOccludedByList(beta.sketch, line.id, [beta.id, 'gone', alpha.id, beta.id]);
     expect(assigned.lines[0].occludedBy).toEqual([alpha.id, beta.id]);
     expect(setSketchLineOccludedByList(assigned, line.id, [beta.id, alpha.id])).toBe(assigned);
@@ -1185,11 +1299,18 @@ describe('setSketchAccent', () => {
     sketch = c.sketch;
     const line = addSketchLine(sketch, a.id, b.id)!;
     sketch = line.sketch;
-    const blob = addSketchBlob(sketch, [[0, 0], [1, 0], [1, 1]]);
+    const blob = addSketchBlob(sketch, [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ]);
     sketch = blob.sketch;
     const label = addSketchLabel(sketch, 2, 2, 'подпись');
     sketch = label.sketch;
-    const stroke = addSketchStroke(sketch, [[0, 0], [1, 1]])!;
+    const stroke = addSketchStroke(sketch, [
+      [0, 0],
+      [1, 1],
+    ])!;
     sketch = stroke.sketch;
     const circle = addSketchCircle(sketch, 0, 0, 2, 2)!;
     sketch = circle.sketch;
@@ -1199,13 +1320,20 @@ describe('setSketchAccent', () => {
     sketch = area.sketch;
 
     const each: [SketchObjectKind, string][] = [
-      ['point', a.id], ['line', line.id], ['blob', blob.id], ['label', label.id],
-      ['stroke', stroke.id], ['circle', circle.id], ['angle', angle.id], ['area', area.id],
+      ['point', a.id],
+      ['line', line.id],
+      ['blob', blob.id],
+      ['label', label.id],
+      ['stroke', stroke.id],
+      ['circle', circle.id],
+      ['angle', angle.id],
+      ['area', area.id],
     ];
     for (const [kind, id] of each) {
       const on = setSketchAccent(sketch, kind, id, true);
-      const found = [...on.points, ...on.lines, ...on.blobs, ...on.labels, ...on.strokes, ...on.circles, ...on.angles, ...on.areas]
-        .find((object) => object.id === id);
+      const found = [...on.points, ...on.lines, ...on.blobs, ...on.labels, ...on.strokes, ...on.circles, ...on.angles, ...on.areas].find(
+        (object) => object.id === id,
+      );
       expect(found?.accent).toBe(true);
       // Off again is the document it was before, field and all.
       expect(setSketchAccent(on, kind, id, false)).toEqual(sketch);
@@ -1213,17 +1341,17 @@ describe('setSketchAccent', () => {
   });
 });
 
-describe('isSketchEmpty and sketchBounds with the newer objects', () => {
+describe('isSketchEmpty with the newer objects', () => {
   it('counts a lone stroke or circle as a drawing worth confirming before it is discarded', () => {
-    expect(isSketchEmpty(addSketchStroke(emptySketch(), [[0, 0], [1, 1]])!.sketch)).toBe(false);
+    expect(
+      isSketchEmpty(
+        addSketchStroke(emptySketch(), [
+          [0, 0],
+          [1, 1],
+        ])!.sketch,
+      ),
+    ).toBe(false);
     expect(isSketchEmpty(addSketchCircle(emptySketch(), 0, 0, 1, 1)!.sketch)).toBe(false);
-  });
-
-  it('fits a stroke by its path and a circle by its box, not by its centre', () => {
-    const stroke = addSketchStroke(emptySketch(), [[-2, 1], [3, -4]])!;
-    expect(sketchBounds(stroke.sketch)).toEqual({ minX: -2, minY: -4, maxX: 3, maxY: 1 });
-    const circle = addSketchCircle(emptySketch(), 1, -1, 3, 2)!;
-    expect(sketchBounds(circle.sketch)).toEqual({ minX: -2, minY: -3, maxX: 4, maxY: 1 });
   });
 });
 

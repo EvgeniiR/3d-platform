@@ -1,14 +1,19 @@
 /*
  * Service worker: the platform opens even when the network does not answer.
  *
- * The build is a single self-contained `index.html` (`vite.config.ts`), so exactly one
- * document has to be kept: the code, the styles and the KaTeX fonts already live inside it.
- * There is no asset manifest to go stale, and nothing to precache besides the page.
+ * The build is the page plus hashed files under `assets/` (`vite.config.ts`): the scripts, the
+ * stylesheet and the help pictures. Two things are kept. The page document is fetched network
+ * first (below). The hashed files are kept from `precache.json`, the build's own list of
+ * them: the page names only its entry, and the rest are reached by dynamic imports and from
+ * scripts, so nothing but the list can say what an offline open needs. The files are stored
+ * on install and after every page refresh, those no longer listed are dropped, and the
+ * stored ones are served cache first — a hashed name never changes its content, and a missing
+ * one falls through to the network.
  *
- * Network first, cache as the fallback. While there is a connection the teacher always
- * gets the freshly deployed build and the stored copy is refreshed behind it; the moment
- * the network is gone, the last known good copy is served instead of the browser's error
- * page. A network that is up but does not answer is treated the same way once it has had
+ * Network first for the page, cache as the fallback. While there is a connection the teacher
+ * always gets the freshly deployed build and the stored copy is refreshed behind it; the
+ * moment the network is gone, the last known good copy is served instead of the browser's
+ * error page. A network that is up but does not answer is treated the same way once it has had
  * three seconds (D-089): the request is not abandoned, and if it completes it refreshes the
  * copy for the next open.
  *
@@ -18,14 +23,50 @@
  * (`infra/Caddyfile`), because the bare domain answers with a redirect to the application
  * path, and a redirect is exactly what a browser with no network cannot follow.
  */
-const CACHE_NAME = 'stereometry-shell-v1';
+const CACHE_NAME = 'stereometry-app-v2';
 const APP_SHELL_URL = new URL('./', self.location).href;
 const APP_SHELL_PATH = new URL(APP_SHELL_URL).pathname;
+const ASSET_PREFIX = new URL('./assets/', self.location).pathname;
+const MANIFEST_URL = new URL('./precache.json', self.location).href;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.add(APP_SHELL_URL)));
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.add(APP_SHELL_URL);
+      // The files are fetched on the next refresh if this attempt fails, so the page itself
+      // is what the installation depends on.
+      await keepAssets(cache).catch(() => {});
+    }),
+  );
 });
+
+/**
+ * Stores the files the build lists that are not stored yet and drops the stored ones it no
+ * longer lists. Without a readable list nothing is dropped: the development server answers
+ * the same address with the page, and an outage must not empty the store.
+ */
+async function keepAssets(cache) {
+  const response = await fetch(MANIFEST_URL, { cache: 'no-store' });
+  if (!response.ok) return;
+  const { assets } = await response.json();
+  if (!Array.isArray(assets)) return;
+  const wanted = new Set(assets.filter((name) => typeof name === 'string' && name.startsWith('assets/'))
+    .map((name) => new URL(name, self.location).href));
+  const stored = new Set((await cache.keys()).map((request) => request.url));
+  await Promise.all([...stored]
+    .filter((url) => new URL(url).pathname.startsWith(ASSET_PREFIX) && !wanted.has(url))
+    .map((url) => cache.delete(url)));
+  await Promise.all([...wanted].filter((url) => !stored.has(url)).map(async (url) => {
+    const asset = await fetch(url);
+    if (isStorableAsset(asset)) await cache.put(url, asset);
+  }));
+}
+
+/** A file, not the page a host answers with for an address it does not know. */
+function isStorableAsset(response) {
+  return response.ok && !(response.headers.get('content-type') || '').includes('text/html');
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -73,7 +114,10 @@ async function answer(event) {
   }));
   event.waitUntil(network.then(
     async ({ copy }) => {
-      if (copy) await (await caches.open(CACHE_NAME)).put(APP_SHELL_URL, copy);
+      if (!copy) return;
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(APP_SHELL_URL, copy);
+      await keepAssets(cache);
     },
     () => {},
   ).catch(() => {}));
@@ -106,13 +150,20 @@ function fromStore(request, cached) {
   return Response.redirect(APP_SHELL_URL, 302);
 }
 
+/** A stored hashed file as is; anything else, and anything missing, from the network. */
+async function assetAnswer(request) {
+  // `ignoreVary` for the reason given in `answer`: the stored file carries `Vary: Accept-Encoding`.
+  const stored = await caches.match(request, { ignoreVary: true }).catch(() => undefined);
+  return stored || fetch(request);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  // Only page openings. The application is one file: there are no separate scripts or
-  // styles that would be worth storing on their own.
-  if (request.method !== 'GET' || request.mode !== 'navigate') return;
+  if (request.method !== 'GET') return;
+  const { pathname } = new URL(request.url);
   // The server speaks for itself. A request to the API that fails has to fail as a
   // request, not quietly turn into the page.
-  if (new URL(request.url).pathname.startsWith('/api/')) return;
-  event.respondWith(answer(event));
+  if (pathname.startsWith('/api/')) return;
+  if (request.mode === 'navigate') event.respondWith(answer(event));
+  else if (pathname.startsWith(ASSET_PREFIX)) event.respondWith(assetAnswer(request));
 });

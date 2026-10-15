@@ -1,0 +1,66 @@
+question: Сечение плоскостью SAG
+answer: S = 3\sqrt{2}+3\sqrt{6} \approx 11,5911
+warnings: none
+
+1. Система координат  [coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   O=(0;0;0),\quad Ox\uparrow\uparrow AB
+   note: Начало координат — центр основания O; Ox сонаправлена с лучом AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины S. Основание лежит в плоскости Oxy (z = 0).
+2. Координаты вершин основания  [coordinate-base]
+   \ell=AB=2,\quad n=12,\quad\theta=\dfrac{360^\circ}{n}=30^\circ
+   \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 15^\circ};0\right)\\&=\left(1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
+   A=-\vec c=\left(-1;\ -2-\sqrt{3};\ 0\right)
+   \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(1;\ -2-\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)-\vec c\\&=\left(1+\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)-\vec c\\&=\left(2+\sqrt{3};\ -1;\ 0\right)\end{aligned}
+   \begin{aligned}E&=\ell\left(\sum_{j=0}^{3}\cos j\theta;\ \sum_{j=0}^{3}\sin j\theta;\ 0\right)-\vec c\\&=\left(2+\sqrt{3};\ 1;\ 0\right)\end{aligned}
+   \begin{aligned}F&=\ell\left(\sum_{j=0}^{4}\cos j\theta;\ \sum_{j=0}^{4}\sin j\theta;\ 0\right)-\vec c\\&=\left(1+\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}G&=\ell\left(\sum_{j=0}^{5}\cos j\theta;\ \sum_{j=0}^{5}\sin j\theta;\ 0\right)-\vec c\\&=\left(1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}H&=\ell\left(\sum_{j=0}^{6}\cos j\theta;\ \sum_{j=0}^{6}\sin j\theta;\ 0\right)-\vec c\\&=\left(-1;\ 2+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}K&=\ell\left(\sum_{j=0}^{7}\cos j\theta;\ \sum_{j=0}^{7}\sin j\theta;\ 0\right)-\vec c\\&=\left(-1-\sqrt{3};\ 1+\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}L&=\ell\left(\sum_{j=0}^{8}\cos j\theta;\ \sum_{j=0}^{8}\sin j\theta;\ 0\right)-\vec c\\&=\left(-2-\sqrt{3};\ 1;\ 0\right)\end{aligned}
+   \begin{aligned}M&=\ell\left(\sum_{j=0}^{9}\cos j\theta;\ \sum_{j=0}^{9}\sin j\theta;\ 0\right)-\vec c\\&=\left(-2-\sqrt{3};\ -1;\ 0\right)\end{aligned}
+   \begin{aligned}N&=\ell\left(\sum_{j=0}^{10}\cos j\theta;\ \sum_{j=0}^{10}\sin j\theta;\ 0\right)-\vec c\\&=\left(-1-\sqrt{3};\ -1-\sqrt{3};\ 0\right)\end{aligned}
+   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox. Вектор c ведёт из первой вершины в центр O: его компоненты — половина стороны и радиус вписанной окружности основания. Начало в центре, поэтому вычитаем c.
+3. Координаты верхних вершин  [coordinate-height]
+   S=(0;0;h)=\left(0;\ 0;\ 3\right)
+   note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
+4. Нормаль плоскости  [cutting-plane-normal]
+   \vec{w} = \overrightarrow{SA} \times \overrightarrow{SG}
+   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -2-\sqrt{3} & -3\\1 & 2+\sqrt{3} & -3\end{vmatrix}
+   \vec{w} = \left(12+6\sqrt{3};\ -6;\ 0\right)
+   \vec{n} = \dfrac{1}{6}\cdot \vec{w}
+   \vec{n} = \left(2+\sqrt{3};\ -1;\ 0\right)
+   note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
+5. Секущая плоскость  [cutting-plane]
+   \vec{n}\cdot((x;y;z)-\left(0;\ 0;\ 3\right))=0
+   note: Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.
+6. Положение вершин относительно плоскости  [section-signs]
+   \begin{aligned}f(x;y;z)&=\left(2+\sqrt{3};\ -1;\ 0\right)\\&{}\cdot((x;y;z)-\left(0;\ 0;\ 3\right))\end{aligned}
+   f(L)=-8-4\sqrt{3}
+   f(K)=f(M)=-6-4\sqrt{3}
+   f(H)=f(N)=-4-2\sqrt{3}
+   f(G)=f(A)=f(S)=0
+   f(F)=f(B)=4+2\sqrt{3}
+   f(E)=f(C)=6+4\sqrt{3}
+   f(D)=8+4\sqrt{3}
+   note: Подставляем вершины в уравнение плоскости. Нулевое значение означает принадлежность плоскости; ребро с разными знаками на концах пересекает её внутри отрезка. При двух нулях всё ребро лежит в плоскости.
+7. Вершины и рёбра в плоскости  [section-on-plane]
+   G,\;A,\;S\in\alpha
+   SA,\;GS\subset\alpha
+   note: Вершины с нулевой подстановкой уже принадлежат сечению. Если оба конца ребра лежат в плоскости, всё ребро входит в пересечение; его концы учитываем по одному разу.
+8. Вершины сечения  [section-polygon]
+   S\to A\to G
+   note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — треугольник SAG.
+9. Векторное произведение для треугольника SAG  [section-area-triangle-1]
+   \vec{u}=\overrightarrow{SA}\times\overrightarrow{SG}
+   \begin{aligned}\vec{u}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-1 & -2-\sqrt{3} & -3\\1 & 2+\sqrt{3} & -3\end{vmatrix}\\&=\left(12+6\sqrt{3};\ -6;\ 0\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+10. Площадь сечения  [section-area]
+   \vec{u} = \left(12+6\sqrt{3};\ -6;\ 0\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(12+6\sqrt{3}\right)^2+\left(-6\right)^2\\&{}+0^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{288+144\sqrt{3}}=6\sqrt{2}+6\sqrt{6}
+   S = \dfrac{1}{2}\cdot\left(6\sqrt{2}+6\sqrt{6}\right)
+   S = 3\sqrt{2}+3\sqrt{6}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

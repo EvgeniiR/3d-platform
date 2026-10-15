@@ -20,22 +20,16 @@ export interface FigureFace {
   positions: V3[];
 }
 
-export type FigureStatus = 'valid' | 'incomplete' | 'invalid';
+type FigureStatus = 'valid' | 'incomplete' | 'invalid';
 
 export interface FigureIssue {
-  code:
-    | 'invalid-coordinate'
-    | 'insufficient-vertices'
-    | 'hull-failed'
-    | 'interior-vertex'
-    | 'vertex-on-face'
-    | 'coincident-vertex';
+  code: 'invalid-coordinate' | 'insufficient-vertices' | 'hull-failed' | 'interior-vertex' | 'vertex-on-face' | 'coincident-vertex';
   severity: 'warning' | 'error';
   message: string;
   pointIds?: string[];
 }
 
-export interface FigureCapabilities {
+interface FigureCapabilities {
   faces: boolean;
   sections: boolean;
   unfolding: boolean;
@@ -80,9 +74,7 @@ const CONVEX_CAPABILITIES: FigureCapabilities = {
 export function capabilityError(analysis: FigureAnalysis, capability: FigureCapability): string | null {
   if (analysis.capabilities[capability]) return null;
   const issue = analysis.issues.find((item) => item.severity === 'error') ?? analysis.issues[0];
-  return issue
-    ? tr("Операция недоступна: {{0}}", [issue.message])
-    : tr("Операция доступна только для замкнутого выпуклого многогранника");
+  return issue ? tr('Операция недоступна: {{0}}', [issue.message]) : tr('Операция доступна только для замкнутого выпуклого многогранника');
 }
 
 export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeometry {
@@ -92,12 +84,14 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
 
   if (brokenVertices.length > 0) {
     const names = brokenVertices.map((point) => displayName(point.name)).join(', ');
-    return invalidGeometry(resolved, [{
-      code: 'invalid-coordinate',
-      severity: 'error',
-      message: tr("Исправьте координаты вершин: {{0}}", [names]),
-      pointIds: brokenVertices.map((point) => point.id),
-    }]);
+    return invalidGeometry(resolved, [
+      {
+        code: 'invalid-coordinate',
+        severity: 'error',
+        message: tr('Исправьте координаты вершин: {{0}}', [names]),
+        pointIds: brokenVertices.map((point) => point.id),
+      },
+    ]);
   }
 
   if (vertices.length < 4) {
@@ -110,11 +104,16 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
         // A set of vertices that is still too small is a course of work, not a breakage: the
         // first vertex could not be added otherwise. So the message counts how many are
         // left and does not say "fix this"; the tone of the hint is chosen by the interface from the code.
-        issues: vertices.length === 0 ? [] : [{
-          code: 'insufficient-vertices',
-          severity: 'warning',
-          message: tr("Вершин {{0}} из 4 — многогранник появится, когда их станет четыре", [vertices.length]),
-        }],
+        issues:
+          vertices.length === 0
+            ? []
+            : [
+                {
+                  code: 'insufficient-vertices',
+                  severity: 'warning',
+                  message: tr('Вершин {{0}} из 4 — многогранник появится, когда их станет четыре', [vertices.length]),
+                },
+              ],
         capabilities: BLOCKED_CAPABILITIES,
       },
     };
@@ -127,14 +126,19 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
   // is still built, so the report says what happened to it and nothing more. Two vertices
   // in one spot are named even when the hull failed — otherwise “four vertices are needed”
   // would argue with a table that plainly shows eight.
-  const merged: FigureIssue[] = hull.coincident.length === 0 ? [] : [{
-    code: 'coincident-vertex',
-    severity: 'warning',
-    message: hull.coincident
-      .map((pair) => tr("Вершины {{0}} и {{1}} стоят в одной точке", [nameOf(pair.id), nameOf(pair.with)]))
-      .join('; '),
-    pointIds: hull.coincident.map((pair) => pair.id),
-  }];
+  const merged: FigureIssue[] =
+    hull.coincident.length === 0
+      ? []
+      : [
+          {
+            code: 'coincident-vertex',
+            severity: 'warning',
+            message: hull.coincident
+              .map((pair) => tr('Вершины {{0}} и {{1}} стоят в одной точке', [nameOf(pair.id), nameOf(pair.with)]))
+              .join('; '),
+            pointIds: hull.coincident.map((pair) => pair.id),
+          },
+        ];
 
   const faces: FigureFace[] = hull.faces.map((ids) => ({
     ids,
@@ -145,7 +149,7 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
       {
         code: 'hull-failed',
         severity: 'error',
-        message: hull.warning ?? tr("Не удалось построить выпуклую оболочку"),
+        message: hull.warning ?? tr('Не удалось построить выпуклую оболочку'),
       },
       ...merged,
     ]);
@@ -156,11 +160,7 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
     issues.push({
       code: 'vertex-on-face',
       severity: 'warning',
-      message: vertexPhrase(
-        hull.onFace.map(nameOf),
-        tr("лежит внутри грани, а не в её углу"),
-        tr("лежат внутри граней, а не в их углах"),
-      ),
+      message: vertexPhrase(hull.onFace.map(nameOf), tr('лежит внутри грани, а не в её углу'), tr('лежат внутри граней, а не в их углах')),
       pointIds: [...hull.onFace],
     });
   }
@@ -174,8 +174,8 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
       severity: 'warning',
       message: vertexPhrase(
         interior.map((point) => displayName(point.name)),
-        tr("лежит внутри выпуклой оболочки и не входит в её поверхность"),
-        tr("лежат внутри выпуклой оболочки и не входят в её поверхность"),
+        tr('лежит внутри выпуклой оболочки и не входит в её поверхность'),
+        tr('лежат внутри выпуклой оболочки и не входят в её поверхность'),
       ),
       pointIds: interior.map((point) => point.id),
     });
@@ -188,7 +188,7 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
       status: 'valid',
       // Faces of a figure built from a template need no explaining; the notice belongs
       // where vertices are typed in by hand and faces appear as if by themselves.
-      notice: scene.template ? null : tr("Грани автоматически построены как выпуклая оболочка введённых вершин."),
+      notice: scene.template ? null : tr('Грани автоматически построены как выпуклая оболочка введённых вершин.'),
       issues,
       capabilities: CONVEX_CAPABILITIES,
     },
@@ -197,7 +197,7 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
 
 /** The message is read by the teacher: one vertex "lies", several — "lie" (Russian agreement of number). */
 function vertexPhrase(names: readonly string[], one: string, many: string): string {
-  return names.length === 1 ? tr("Вершина {{0}} {{1}}", [names[0], one]) : tr("Вершины {{0}} {{1}}", [names.join(', '), many]);
+  return names.length === 1 ? tr('Вершина {{0}} {{1}}', [names[0], one]) : tr('Вершины {{0}} {{1}}', [names.join(', '), many]);
 }
 
 function invalidGeometry(resolved: ResolvedScene, issues: FigureIssue[]): FigureGeometry {
@@ -221,15 +221,12 @@ function invalidGeometry(resolved: ResolvedScene, issues: FigureIssue[]): Figure
  * the vertices either way, and a file that disagrees describes a body the platform
  * does not support — non-convex, or simply stale.
  */
-export function describeFacesMismatch(
-  declared: readonly string[][],
-  faces: readonly FigureFace[],
-): string | null {
+export function describeFacesMismatch(declared: readonly string[][], faces: readonly FigureFace[]): string | null {
   const key = (ids: readonly string[]) => [...ids].sort().join('|');
   const actual = new Set(faces.map((face) => key(face.ids)));
   const written = new Set(declared.map(key));
   if (actual.size === written.size && [...written].every((face) => actual.has(face))) return null;
-  return tr("Грани в файле не совпадают с выпуклой оболочкой вершин; фигура построена по вершинам");
+  return tr('Грани в файле не совпадают с выпуклой оболочкой вершин; фигура построена по вершинам');
 }
 
 /**
@@ -297,7 +294,7 @@ export function slotsToPoints(
   const unresolved: Record<string, string> = {};
   const causeOf = (id: string): string | undefined => {
     const failed = resolved?.byId.get(id);
-    return failed?.error ? tr("Точка {{0}}: {{1}}", [displayName(failed.name), failed.error]) : undefined;
+    return failed?.error ? tr('Точка {{0}}: {{1}}', [displayName(failed.name), failed.error]) : undefined;
   };
   for (const [key, value] of Object.entries(slots)) {
     const chosen: Pt[] = [];

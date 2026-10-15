@@ -21,7 +21,7 @@
 import type { AppLocale } from './locale';
 
 /** The public origin; it is already printed in the README. */
-export const SITE_ORIGIN = 'https://mathplatform.app';
+const SITE_ORIGIN = 'https://mathplatform.app';
 /** The application path, the same as `infra/Caddyfile` and `server/appPath.ts`. */
 const APP_PATH = '/stereometry/';
 const SITE_NAME = 'mathplatform.app';
@@ -54,7 +54,8 @@ export interface SitePageTexts {
 export const SITE_PAGE: Record<AppLocale, SitePageTexts> = {
   ru: {
     title: 'Стереометрия: чертёж и решение задач для учителя',
-    description: 'Площадка для учителя математики: 3D-чертежи многогранников, сечения, развёртки и точные пошаговые решения задач по стереометрии для 10–11 класса и ЕГЭ.',
+    description:
+      'Площадка для учителя математики: 3D-чертежи многогранников, сечения, развёртки и точные пошаговые решения задач по стереометрии для 10–11 класса и ЕГЭ.',
     heading: 'Стереометрия: чертёж и решение задач',
     lead: 'Онлайн-площадка для учителя математики: подготовить к уроку задачу по стереометрии 10–11 класса или ЕГЭ и разобрать её с классом — на компьютере или на интерактивной доске.',
     features: [
@@ -71,7 +72,8 @@ export const SITE_PAGE: Record<AppLocale, SitePageTexts> = {
   },
   en: {
     title: 'Solid geometry: drawing and solution for teachers',
-    description: 'A workspace for mathematics teachers: 3D drawings of polyhedra, sections, nets and exact step-by-step solutions of grade 10–11 solid geometry problems.',
+    description:
+      'A workspace for mathematics teachers: 3D drawings of polyhedra, sections, nets and exact step-by-step solutions of grade 10–11 solid geometry problems.',
     heading: 'Solid geometry: drawing and solution',
     lead: 'An online workspace for mathematics teachers: prepare a grade 10–11 solid geometry problem for a lesson and work through it with the class — at a computer or on an interactive whiteboard.',
     features: [
@@ -92,7 +94,9 @@ const VARIANT_LOCALE: Record<SiteVariant, AppLocale> = { bare: 'ru', ru: 'ru', e
 const VARIANT_QUERY: Record<SiteVariant, string> = { bare: '', ru: '?lang=ru', en: '?lang=en' };
 const OPEN_GRAPH_LOCALE: Record<AppLocale, string> = { ru: 'ru_RU', en: 'en_US' };
 
-export function siteVariantLocale(variant: SiteVariant): AppLocale { return VARIANT_LOCALE[variant]; }
+export function siteVariantLocale(variant: SiteVariant): AppLocale {
+  return VARIANT_LOCALE[variant];
+}
 /** The address a variant is served at: its canonical URL and its `og:url`. */
 export function siteVariantUrl(variant: SiteVariant): string {
   return `${SITE_ORIGIN}${APP_PATH}${VARIANT_QUERY[variant]}`;
@@ -100,9 +104,8 @@ export function siteVariantUrl(variant: SiteVariant): string {
 
 /*
  * The rendered blocks are fenced by comments. The build finds the fences to swap one
- * variant's blocks for another's (`vite.config.ts`), and the offline packer finds them to
- * drop the search metadata from the page that travels on a flash drive
- * (`scripts/pack.mjs`). The placeholders are what `index.html` holds in the source.
+ * variant's blocks for another's (`vite.config.ts`). The placeholders are what `index.html`
+ * holds in the source.
  */
 export const HEAD_PLACEHOLDER = '<!--site-head-->';
 export const INTRO_PLACEHOLDER = '<!--site-intro-->';
@@ -110,8 +113,7 @@ export const HEAD_FENCE = { open: '<!--site-head:begin-->', close: '<!--site-hea
 export const INTRO_FENCE = { open: '<!--site-intro:begin-->', close: '<!--site-intro:end-->' } as const;
 
 function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 /** JSON inside a `<script>` ends at the first `</script`; `<` is escaped so that no text can. */
@@ -131,7 +133,7 @@ function jsonForScript(value: unknown): string {
  * see, and the text is the same for both. A crawler that renders scripts, such as Google's,
  * reads the application; the raw text is for those that do not, such as Yandex's indexer.
  *
- * It follows the theme tokens of the application stylesheet, which is inlined in the same
+ * It follows the theme tokens of the application stylesheet, which is linked from the same
  * head, so that a revealed introduction is legible on the stored dark background too; the
  * fallbacks are the light values for the case that stylesheet is the very thing that failed.
  */
@@ -206,7 +208,7 @@ export function renderSiteIntro(locale: AppLocale, pages: Record<AppLocale, Site
     `<h1>${e(text.heading)}</h1>`,
     `<p>${e(text.lead)}</p>`,
     `<ul>`,
-    ...text.features.map(feature => `<li>${e(feature)}</li>`),
+    ...text.features.map((feature) => `<li>${e(feature)}</li>`),
     `</ul>`,
     `<p class="site-intro__loading">${e(text.loading)}</p>`,
     `<noscript><p>${e(text.noscript)}</p></noscript>`,

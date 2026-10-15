@@ -1,12 +1,7 @@
 import { CLOUD_API_BASE, cloudConfigured } from '../cloud/config';
 
 /** Event names are closed: analytics never accepts a task, scene, account, or free-form value. */
-export const TELEMETRY_EVENTS = [
-  'application-opened',
-  'scene-edited',
-  'solution-prepared',
-  'share-created',
-] as const;
+const TELEMETRY_EVENTS = ['application-opened', 'scene-edited', 'solution-prepared', 'share-created'] as const;
 
 export type TelemetryEvent = (typeof TELEMETRY_EVENTS)[number];
 
@@ -22,7 +17,7 @@ function createVisitorId(): string | null {
 }
 
 /** A random local token identifies a browser for aggregate counts only; it is never an account id. */
-export function visitorId(): string | null {
+function visitorId(): string | null {
   try {
     const stored = localStorage.getItem(VISITOR_ID_KEY);
     if (stored && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(stored)) return stored;

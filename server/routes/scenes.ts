@@ -57,12 +57,9 @@ function readCursor(query: unknown): number {
   const raw = (query as { since?: unknown } | undefined)?.since;
   if (raw === undefined || raw === '') return 0;
   if (typeof raw !== 'string' || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
-    throw new ApiError(
-      400,
-      'invalid-cursor',
-      'Не удалось получить список задач: запрос собран неверно. Обновите страницу и повторите.',
-      { details: [{ path: 'since', message: 'a non-negative decimal `seq` is required' }] },
-    );
+    throw new ApiError(400, 'invalid-cursor', 'Не удалось получить список задач: запрос собран неверно. Обновите страницу и повторите.', {
+      details: [{ path: 'since', message: 'a non-negative decimal `seq` is required' }],
+    });
   }
   return Number(raw);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { isDraggable } from '../model/drag';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import type { PointDef, Scene } from '../model/types';
 import { LIBRARY } from '../tasks/library';
 import type { DraftSnapshot } from './history';
@@ -43,11 +43,16 @@ function only(changes: LessonChanges | null, ...filled: (keyof LessonChanges)[])
 
 function valuesMoved(def: PointDef): PointDef | null {
   switch (def.kind) {
-    case 'coords': return { ...def, x: `${def.x}+1` };
-    case 'ratio': return { ...def, m: `${def.m}+1` };
-    case 'on-line': return { ...def, t: `${def.t}+1` };
-    case 'on-face': return { ...def, u: `${def.u}/2` };
-    default: return null;
+    case 'coords':
+      return { ...def, x: `${def.x}+1` };
+    case 'ratio':
+      return { ...def, m: `${def.m}+1` };
+    case 'on-line':
+      return { ...def, t: `${def.t}+1` };
+    case 'on-face':
+      return { ...def, u: `${def.u}/2` };
+    default:
+      return null;
   }
 }
 
@@ -68,7 +73,9 @@ describe('describing what differs from the start of the walkthrough', () => {
       const scene = state.scene;
       const removals: Action[] = [
         ...scene.points.filter((point) => point.role === 'aux').map((point): Action => ({ type: 'remove-point', id: point.id })),
-        ...scene.segments.filter((segment) => segment.kind === 'drawn').map((segment): Action => ({ type: 'remove-segment', id: segment.id })),
+        ...scene.segments
+          .filter((segment) => segment.kind === 'drawn')
+          .map((segment): Action => ({ type: 'remove-segment', id: segment.id })),
         ...scene.circles.map((circle): Action => ({ type: 'remove-circle', id: circle.id })),
         ...scene.polyhedra.map((polyhedron): Action => ({ type: 'remove-polyhedron', id: polyhedron.id })),
         ...scene.sections.map((section): Action => ({ type: 'remove-section', id: section.id })),
@@ -176,14 +183,15 @@ describe('describing what differs from the start of the walkthrough', () => {
         expect(describeLessonChanges(snap(state), snap(after))!.problem, id).toEqual(['условие']);
       }
       const rescaled = run(state, { type: 'set-scale', scale: { kind: 'unit', unit: 'cm' } as AppState['scale'] });
-      if (rescaled.scale !== state.scale) expect(describeLessonChanges(snap(state), snap(rescaled))!.problem, id).toEqual(['единица длины']);
+      if (rescaled.scale !== state.scale)
+        expect(describeLessonChanges(snap(state), snap(rescaled))!.problem, id).toEqual(['единица длины']);
     }
     expect(seen).toBeGreaterThan(50);
   });
 
   it('reports a moved library premise and its corrected condition together, and restores both on undo', () => {
-    const state = onBoard(LIBRARY.find(task => task.id === 'school-prism3-quarter-edge')!);
-    const point = state.scene.points.find(candidate => candidate.name === 'M')!;
+    const state = onBoard(LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!);
+    const point = state.scene.points.find((candidate) => candidate.name === 'M')!;
     const changed = run(state, { type: 'set-point-param', id: point.id, key: 'm', value: '2' });
     const changes = describeLessonChanges(snap(state), snap(changed))!;
     only(changes, 'moved', 'problem');

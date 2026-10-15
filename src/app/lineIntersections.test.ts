@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import { vApprox } from '../math/vec3';
-import { addPoint, canonicalEdgeKey, resolveScene, sceneFromTemplate, withSegment } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint, canonicalEdgeKey, withSegment } from '../model/sceneObjects';
 import type { Scene } from '../model/types';
 import { planLineIntersection } from './lineIntersections';
 import type { LineSelection } from './selection';
-
-function cube(): Scene {
-  const built = sceneFromTemplate('cube', { a: '4' });
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
+import { cubeScene } from '../test/scenes';
 
 function named(scene: Scene, name: string): string {
   const point = scene.points.find((candidate) => candidate.name === name);
@@ -28,9 +24,7 @@ function edge(scene: Scene, one: string, two: string): Extract<LineSelection, { 
 }
 
 function drawn(scene: Scene, a: string, b: string): LineSelection {
-  const segment = scene.segments.find((candidate) => (
-    (candidate.a === a && candidate.b === b) || (candidate.a === b && candidate.b === a)
-  ));
+  const segment = scene.segments.find((candidate) => (candidate.a === a && candidate.b === b) || (candidate.a === b && candidate.b === a));
   if (!segment) throw new Error('the segment has not been drawn');
   return { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] };
 }
@@ -51,26 +45,17 @@ function positionOf(scene: Scene, id: string): [number, number, number] {
  * exactly the configuration the trace method starts from.
  */
 function traceScene(): Scene {
-  const base = cube();
+  const base = cubeScene('4');
   const q = addPoint(base, { name: 'Q', role: 'aux', def: { kind: 'coords', x: '17/5', y: '0', z: '2' } });
   return withSegment(q.scene, edgesOf(q.scene), named(base, 'A'), q.id);
 }
 
 describe('building the intersection of two selected lines', () => {
   it('builds the point where two drawn diagonals cross inside the drawing', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const edges = edgesOf(base);
-    const scene = withSegment(
-      withSegment(base, edges, named(base, 'A'), named(base, 'B1')),
-      edges,
-      named(base, 'B'),
-      named(base, 'A1'),
-    );
-    const outcome = plan(
-      scene,
-      drawn(scene, named(base, 'A'), named(base, 'B1')),
-      drawn(scene, named(base, 'B'), named(base, 'A1')),
-    );
+    const scene = withSegment(withSegment(base, edges, named(base, 'A'), named(base, 'B1')), edges, named(base, 'B'), named(base, 'A1'));
+    const outcome = plan(scene, drawn(scene, named(base, 'A'), named(base, 'B1')), drawn(scene, named(base, 'B'), named(base, 'A1')));
 
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
@@ -84,7 +69,7 @@ describe('building the intersection of two selected lines', () => {
   });
 
   it('builds the point where an edge and a segment cross inside the drawing', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const over = addPoint(base, { name: 'P', role: 'aux', def: { kind: 'coords', x: '2', y: '-1', z: '-1' } });
     const under = addPoint(over.scene, { name: 'R', role: 'aux', def: { kind: 'coords', x: '2', y: '1', z: '1' } });
     const scene = withSegment(under.scene, edgesOf(under.scene), over.id, under.id);
@@ -121,7 +106,7 @@ describe('building the intersection of two selected lines', () => {
   });
 
   it('continues only the line that has to be continued, and says so in the singular', () => {
-    const base = cube();
+    const base = cubeScene('4');
     // A segment standing outside the cube, in the plane of the face ABB₁A₁: it crosses the
     // line of edge A₁B₁ halfway along itself, but two units past the vertex B₁.
     const low = addPoint(base, { name: 'P', role: 'aux', def: { kind: 'coords', x: '6', y: '0', z: '2' } });
@@ -174,9 +159,7 @@ describe('building the intersection of two selected lines', () => {
     if (!built.ok) return;
     const hidden: Scene = {
       ...built.scene,
-      points: built.scene.points.map((point) => (
-        point.id === built.pointId ? { ...point, hidden: true as const } : point
-      )),
+      points: built.scene.points.map((point) => (point.id === built.pointId ? { ...point, hidden: true as const } : point)),
     };
 
     const outcome = plan(hidden, edge(scene, 'A1', 'B1'), drawn(scene, named(scene, 'A'), named(scene, 'Q')));
@@ -190,14 +173,9 @@ describe('building the intersection of two selected lines', () => {
   });
 
   it('names the point already standing where the lines meet, and builds no twin', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const edges = edgesOf(base);
-    const scene = withSegment(
-      withSegment(base, edges, named(base, 'A'), named(base, 'B1')),
-      edges,
-      named(base, 'B'),
-      named(base, 'A1'),
-    );
+    const scene = withSegment(withSegment(base, edges, named(base, 'A'), named(base, 'B1')), edges, named(base, 'B'), named(base, 'A1'));
     // The centre of the face is where the two diagonals cross; a point built as the centre
     // of that face is a different assertion about the same place (D-039).
     const centre = addPoint(scene, {
@@ -220,25 +198,25 @@ describe('building the intersection of two selected lines', () => {
    * the figure gives it.
    */
   it('names the vertex two edges meet at, and builds no second point on it', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const outcome = plan(base, edge(base, 'A', 'B'), edge(base, 'B', 'C'));
     expect(outcome).toEqual({ ok: false, reason: 'Прямые пересекаются в вершине B' });
   });
 
   it('calls a vertex with an index by the name the drawing shows', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const outcome = plan(base, edge(base, 'A', 'A1'), edge(base, 'A1', 'B1'));
     expect(outcome).toEqual({ ok: false, reason: 'Прямые пересекаются в вершине A₁' });
   });
 
   it('refuses skew lines in the words the platform already has', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const outcome = plan(base, edge(base, 'A', 'B'), edge(base, 'C', 'C1'));
     expect(outcome).toEqual({ ok: false, reason: 'Пересечения нет: прямые скрещиваются и не пересекаются' });
   });
 
   it('refuses parallel lines in the words the platform already has', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const outcome = plan(base, edge(base, 'A', 'B'), edge(base, 'D', 'C'));
     expect(outcome).toEqual({ ok: false, reason: 'Пересечения нет: прямые параллельны или совпадают' });
   });
@@ -254,7 +232,7 @@ describe('building the intersection of two selected lines', () => {
       ['P3', '1', '0', '1'],
       ['P4', '√5+√7', '1', '√11+√13'],
     ];
-    let scene: Scene = { ...cube(), points: [], segments: [], template: null };
+    let scene: Scene = { ...cubeScene('4'), points: [], segments: [], template: null };
     const ids: string[] = [];
     for (const [name, x, y, z] of points) {
       const added = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z } });
@@ -268,7 +246,7 @@ describe('building the intersection of two selected lines', () => {
   });
 
   it('refuses a line chosen twice', () => {
-    const base = cube();
+    const base = cubeScene('4');
     const outcome = plan(base, edge(base, 'A', 'B'), edge(base, 'B', 'A'));
     expect(outcome).toEqual({ ok: false, reason: 'Выберите две разные прямые' });
   });

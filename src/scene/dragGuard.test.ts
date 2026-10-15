@@ -102,15 +102,17 @@ describe('worldPerPixelAt', () => {
 describe('worldPerPixelParallel', () => {
   it('equals the perspective scale at the orbit centre, over a grid', () => {
     let checked = 0;
-    for (const distance of [2, 7, 20, 90]) for (const fovDegrees of [20, 42, 70]) for (const height of [200, 600, 1080, 2160]) {
-      const fov = (fovDegrees * Math.PI) / 180;
-      for (const cosIncidence of [1, 0.6, 0.12]) {
-        const perspective = worldPerPixelAt({ distance, cosIncidence, fov, height });
-        const parallel = worldPerPixelParallel({ halfHeight: distance * Math.tan(fov / 2), cosIncidence, height });
-        expect(parallel / perspective, `${distance} ${fovDegrees} ${height} ${cosIncidence}`).toBeCloseTo(1, 12);
-        checked += 1;
-      }
-    }
+    for (const distance of [2, 7, 20, 90])
+      for (const fovDegrees of [20, 42, 70])
+        for (const height of [200, 600, 1080, 2160]) {
+          const fov = (fovDegrees * Math.PI) / 180;
+          for (const cosIncidence of [1, 0.6, 0.12]) {
+            const perspective = worldPerPixelAt({ distance, cosIncidence, fov, height });
+            const parallel = worldPerPixelParallel({ halfHeight: distance * Math.tan(fov / 2), cosIncidence, height });
+            expect(parallel / perspective, `${distance} ${fovDegrees} ${height} ${cosIncidence}`).toBeCloseTo(1, 12);
+            checked += 1;
+          }
+        }
     expect(checked).toBe(4 * 3 * 4 * 3);
   });
 

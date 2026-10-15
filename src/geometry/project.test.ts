@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure, faceBoundaryEdges } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { defaultParams, getTemplate } from '../model/templates';
 import {
   baseExists,
@@ -33,15 +34,14 @@ function templateFigure(id: string, params: Record<string, string> = {}): Projec
       role: point.role,
       xyz: at.get(point.id) as Vec,
     })),
-    segments: faceBoundaryEdges(geometry.faces)
-      .map(([a, b]) => ({
-        id: `topology-${a}|${b}`,
-        aId: a,
-        bId: b,
-        kind: 'edge' as const,
-        a: at.get(a) as Vec,
-        b: at.get(b) as Vec,
-      })),
+    segments: faceBoundaryEdges(geometry.faces).map(([a, b]) => ({
+      id: `topology-${a}|${b}`,
+      aId: a,
+      bId: b,
+      kind: 'edge' as const,
+      a: at.get(a) as Vec,
+      b: at.get(b) as Vec,
+    })),
     faces: geometry.faces.map((face) => ({
       ids: [...face.ids],
       corners: face.positions.map((position) => vApprox(position) as Vec),
@@ -60,7 +60,10 @@ function idOf(input: ProjectionInput, name: string): string {
 
 /** A face by the names of its vertices — the order does not matter. */
 function faceOf(input: ProjectionInput, names: string[]): string[] {
-  const wanted = names.map((name) => idOf(input, name)).sort().join('|');
+  const wanted = names
+    .map((name) => idOf(input, name))
+    .sort()
+    .join('|');
   const face = input.faces.find((candidate) => [...candidate.ids].sort().join('|') === wanted);
   if (!face) throw new Error(`No face ${names.join('')}`);
   return [...face.ids];
@@ -123,8 +126,7 @@ describe('detached drawing relative to a face', () => {
     // and would still look plausible.
     for (const face of projection.faces) {
       const normal = storedNormal(face.corners);
-      const facing =
-        normal[0] * projection.view[0] + normal[1] * projection.view[1] + normal[2] * projection.view[2];
+      const facing = normal[0] * projection.view[0] + normal[1] * projection.view[1] + normal[2] * projection.view[2];
       if (Math.abs(facing) < 1e-9) continue;
       expect(Math.sign(signedArea(face.at))).toBe(-Math.sign(facing));
     }
@@ -186,10 +188,7 @@ describe('detached drawing relative to a face', () => {
     // The base is seen in true size, and the apex exactly at its centre:
     // the very drawing a problem about the pyramid's height starts with.
     const corners = ['A', 'B', 'C', 'D'].map((name) => flatOf(projection, pyramid, name));
-    const middle: Pt2 = [
-      corners.reduce((sum, at) => sum + at[0], 0) / 4,
-      corners.reduce((sum, at) => sum + at[1], 0) / 4,
-    ];
+    const middle: Pt2 = [corners.reduce((sum, at) => sum + at[0], 0) / 4, corners.reduce((sum, at) => sum + at[1], 0) / 4];
     expect(distance2(flatOf(projection, pyramid, 'S'), middle)).toBeCloseTo(0, 9);
 
     // The lateral edges are hidden by the solid: both of their faces are turned away from the viewer.
@@ -245,7 +244,11 @@ describe('drawing and space', () => {
 
   it('a round trip loses nothing', () => {
     const projection = project(cube, { kind: 'face', ids: bottom });
-    for (const at of [[0, 0], [1.5, -2.25], [-3, 4]] as Pt2[]) {
+    for (const at of [
+      [0, 0],
+      [1.5, -2.25],
+      [-3, 4],
+    ] as Pt2[]) {
       const back = spaceToFlat(projection, flatToSpace(projection, at));
       expect(distance2(back, at)).toBeCloseTo(0, 9);
     }
@@ -280,9 +283,7 @@ describe('choice of the basis', () => {
     expect(baseExists(cube, base as NonNullable<typeof base>)).toBe(true);
     // The lower face of a cube, not a random lateral one: analysis starts from the base.
     expect(base?.kind).toBe('face');
-    expect([...(base as { kind: 'face'; ids: readonly string[] }).ids].sort()).toEqual(
-      [...faceOf(cube, ['A', 'B', 'C', 'D'])].sort(),
-    );
+    expect([...(base as { kind: 'face'; ids: readonly string[] }).ids].sort()).toEqual([...faceOf(cube, ['A', 'B', 'C', 'D'])].sort());
   });
 
   it('a vanished basis is recognized and does not crash the drawing', () => {
@@ -349,10 +350,7 @@ describe('a continued line on the orthographic drawing', () => {
     };
     return {
       ...input,
-      segments: [
-        ...input.segments,
-        { id: 'drawn', aId: a, bId: b, kind: 'drawn', a: at(a), b: at(b), ...(extend ? { extend } : {}) },
-      ],
+      segments: [...input.segments, { id: 'drawn', aId: a, bId: b, kind: 'drawn', a: at(a), b: at(b), ...(extend ? { extend } : {}) }],
     };
   }
 
@@ -426,7 +424,10 @@ describe('a continued line on the orthographic drawing', () => {
 
       // Both dashes lie on the line and point away from it, each at least half its length.
       const length = distance2(a, b);
-      for (const [dash, end] of [[continuation.before[0], a], [continuation.after[1], b]] as const) {
+      for (const [dash, end] of [
+        [continuation.before[0], a],
+        [continuation.after[1], b],
+      ] as const) {
         const cross = (dash[0] - a[0]) * (b[1] - a[1]) - (dash[1] - a[1]) * (b[0] - a[0]);
         expect(cross).toBeCloseTo(0, 6);
         expect(distance2(dash, end)).toBeGreaterThanOrEqual(length * 0.5 - 1e-9);
@@ -483,10 +484,10 @@ describe('lines that coincide on the drawing', () => {
     const a = flatOf(projection, cube, 'A');
     const b = flatOf(projection, cube, 'B');
 
-    const there = projection.edges.filter((edge) => (
-      (distance2(edge.a, a) < 1e-9 && distance2(edge.b, b) < 1e-9)
-      || (distance2(edge.a, b) < 1e-9 && distance2(edge.b, a) < 1e-9)
-    ));
+    const there = projection.edges.filter(
+      (edge) =>
+        (distance2(edge.a, a) < 1e-9 && distance2(edge.b, b) < 1e-9) || (distance2(edge.a, b) < 1e-9 && distance2(edge.b, a) < 1e-9),
+    );
     expect(there).toHaveLength(1);
     expect(there[0].sourceId).toBe('drawn');
     // The edge AB is visible, so the place stays a solid line whatever the drawn line's

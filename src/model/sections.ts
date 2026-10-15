@@ -38,7 +38,9 @@ import { displayName, radToPlain, type RootValue } from '../math/format';
 import { radAdd, radAsRat, radDiv, radFromRat, radMul, radSqrt, radSub, radToNumber, type Rad } from '../math/rad';
 import { rat, ratIsZero, type Rat } from '../math/rational';
 import { vDot, vEq, vLenSq, vParallel, vSub, type V3 } from '../math/vec3';
-import { faceRefsForDisplay, planeNames, planeShare, pointName, sectionPlaneRef } from './scene';
+import { planeShare } from './definitions';
+import { faceRefsForDisplay, planeNames, pointName } from './sceneNames';
+import { sectionPlaneRef } from './sceneObjects';
 import { readPlaneRef, resolvePlaneDef, type PlaneForm } from './planeRef';
 import { bodyFrame, pointOnBody, pointOnRim, type BodySurfaceDef } from './bodySurface';
 import { solidSection } from './solidSection';
@@ -58,10 +60,8 @@ import type { ResolvedScene, Scene, SceneSection } from './types';
  * definition is the assertion: “point of the base circle at an angle of 0°” is what a class
  * reads, and `bodySurfacePoint` is the one place it becomes a position.
  */
-export type SectionVertexSupport =
-  | { kind: 'vertex'; pointId: string }
-  | { kind: 'edge'; a: string; b: string }
-  | { kind: 'surface'; def: BodySurfaceDef };
+type SectionVertexSupport =
+  { kind: 'vertex'; pointId: string } | { kind: 'edge'; a: string; b: string } | { kind: 'surface'; def: BodySurfaceDef };
 
 export interface SectionPolygonGeometry {
   kind: 'polygon';
@@ -83,7 +83,7 @@ export interface SectionPolygonGeometry {
   note?: string;
 }
 
-export interface SectionCircleGeometry {
+interface SectionCircleGeometry {
   kind: 'circle';
   center: V3;
   /** The plane's normal — what the drawing builds the circle and its projection from. */
@@ -103,7 +103,7 @@ export type SectionGeometry = SectionPolygonGeometry | SectionCircleGeometry;
  * across a cube meets it at both ends of the slider. It has zero area, so no polygon is
  * drawn for it (D-069); what is drawn is the touched point or edge itself, exact.
  */
-export interface SectionContact {
+interface SectionContact {
   /** The touched point, or the two ends of the touched edge. */
   points: V3[];
   /** What the contact is, in the platform's one sentence for it: “The plane touches the polyhedron at vertex C₁”. */
@@ -130,18 +130,14 @@ export interface ResolvedSection {
 }
 
 /** What a cutting plane is laid against: the polyhedron, or one round solid. */
-export type SectionTarget =
-  | { kind: 'polyhedron'; faces: readonly FigureFace[] }
-  | { kind: 'body'; id: string; geometry: BodyGeometry };
+export type SectionTarget = { kind: 'polyhedron'; faces: readonly FigureFace[] } | { kind: 'body'; id: string; geometry: BodyGeometry };
 
 /**
  * Outcome of one cutting plane against its target, before it is named. A contact is a
  * refusal to build a section — a form asked for a new one says why and builds nothing — that
  * carries the touched points, which an existing object draws (`SectionContact`).
  */
-export type SectionOutcome =
-  | { ok: true; geometry: SectionGeometry }
-  | { ok: false; reason: string; contact?: V3[] };
+export type SectionOutcome = { ok: true; geometry: SectionGeometry } | { ok: false; reason: string; contact?: V3[] };
 
 function pointKey(p: V3): string {
   return `${radToPlain(p.x)}|${radToPlain(p.y)}|${radToPlain(p.z)}`;
@@ -163,8 +159,8 @@ export function sectionTarget(
 ): SectionTarget | string {
   if (target === undefined) return { kind: 'polyhedron', faces };
   const body = (bodies ?? resolveBodies(scene, resolved)).find((candidate) => candidate.id === target);
-  if (!body) return tr("Тело, которое рассекала эта плоскость, удалено");
-  if (!body.geometry) return body.error ?? tr("Тело не построено");
+  if (!body) return tr('Тело, которое рассекала эта плоскость, удалено');
+  if (!body.geometry) return body.error ?? tr('Тело не построено');
   return { kind: 'body', id: target, geometry: body.geometry };
 }
 
@@ -187,12 +183,7 @@ const RIM_ANGLES = Array.from({ length: 24 }, (_, index) => index * 15);
  * when neither is exact — then the corner has no name, and the press that would build it
  * refuses instead of inventing one.
  */
-function rimDefinition(
-  bodyId: string,
-  geometry: BodyGeometry,
-  cap: 'base' | 'top',
-  at: V3,
-): BodySurfaceDef | null {
+function rimDefinition(bodyId: string, geometry: BodyGeometry, cap: 'base' | 'top', at: V3): BodySurfaceDef | null {
   for (const angle of RIM_ANGLES) {
     const candidate = pointOnRim(geometry, cap, rat(BigInt(angle)));
     if (typeof candidate !== 'string' && vEq(candidate, at)) {
@@ -213,7 +204,11 @@ function rimDefinition(
   const vRat = radAsRat(v);
   if (uRat === null || vRat === null) return null;
   const candidate: Extract<BodySurfaceDef, { kind: 'on-body' }> = {
-    kind: 'on-body', bodyId, surface: cap, u: ratText(uRat), v: ratText(vRat),
+    kind: 'on-body',
+    bodyId,
+    surface: cap,
+    u: ratText(uRat),
+    v: ratText(vRat),
   };
   // Proposed, then verified against the corner itself. The projection onto the frame drops
   // the offset along the axis, so a point on the top rim yields chart coordinates that are
@@ -253,11 +248,7 @@ function solidSupports(
 }
 
 /** The section a plane cuts out of the polyhedron: the walk, and the names for its answers. */
-function polyhedronOutcome(
-  scene: Scene,
-  plane: Plane,
-  faces: readonly FigureFace[],
-): SectionOutcome {
+function polyhedronOutcome(scene: Scene, plane: Plane, faces: readonly FigureFace[]): SectionOutcome {
   if (faces.length === 0) {
     // This object cuts the polyhedron, and a scene made of round solids has none. The
     // sentence says that rather than «у фигуры не определены грани», which in a cylinder
@@ -265,13 +256,17 @@ function polyhedronOutcome(
     // same fact, so the refusal has one voice wherever a teacher meets it.
     return {
       ok: false,
-      reason: scene.bodies.length > 0
-        ? tr("В сцене нет многогранника: круглое тело рассекается выбором тела в поле «Что сечём»")
-        : tr("У фигуры не определены грани"),
+      reason:
+        scene.bodies.length > 0
+          ? tr('В сцене нет многогранника: круглое тело рассекается выбором тела в поле «Что сечём»')
+          : tr('У фигуры не определены грани'),
     };
   }
 
-  const cut = crossSection(faces.map((face) => face.positions), plane);
+  const cut = crossSection(
+    faces.map((face) => face.positions),
+    plane,
+  );
   if (!cut.ok) return { ok: false, reason: cut.error };
 
   // Which vertex of the figure stands at a given exact position. The section walk is
@@ -291,7 +286,7 @@ function polyhedronOutcome(
     const id = vertexAt(cut.section.point);
     return {
       ok: false,
-      reason: tr("Плоскость касается многогранника в вершине {{0}}", [id === null ? '?' : pointName(scene, id)]),
+      reason: tr('Плоскость касается многогранника в вершине {{0}}', [id === null ? '?' : pointName(scene, id)]),
       contact: [cut.section.point],
     };
   }
@@ -300,9 +295,11 @@ function polyhedronOutcome(
     // however the walk happened to collect its two ends.
     const ids = cut.section.endpoints.map(vertexAt);
     const named = ids.every((id): id is string => id !== null)
-      ? faceRefsForDisplay(scene, ids).map((id) => pointName(scene, id)).join('')
+      ? faceRefsForDisplay(scene, ids)
+          .map((id) => pointName(scene, id))
+          .join('')
       : '?';
-    return { ok: false, reason: tr("Плоскость касается многогранника по ребру {{0}}", [named]), contact: [...cut.section.endpoints] };
+    return { ok: false, reason: tr('Плоскость касается многогранника по ребру {{0}}', [named]), contact: [...cut.section.endpoints] };
   }
 
   const supportOf = (support: SectionSupport): SectionVertexSupport | null => {
@@ -336,11 +333,7 @@ function polyhedronOutcome(
  * instead of drawing a plausible curve (D-069). What this function adds is the names: a rim
  * corner gets the definition a teacher would write beside it.
  */
-function solidOutcome(
-  scene: Scene,
-  plane: Plane,
-  target: { kind: 'body'; id: string; geometry: BodyGeometry },
-): SectionOutcome {
+function solidOutcome(scene: Scene, plane: Plane, target: { kind: 'body'; id: string; geometry: BodyGeometry }): SectionOutcome {
   const cut = solidSection(target.geometry, plane);
   if (!cut.ok) {
     // `solidSection` writes its reasons as clause fragments, because a solution step reads
@@ -384,11 +377,7 @@ function solidOutcome(
  * «Сечение» form of «+ Добавить объект», which has to refuse *before* the press rather
  * than build an object that immediately explains itself.
  */
-export function sectionOutcome(
-  scene: Scene,
-  corners: readonly [V3, V3, V3],
-  target: SectionTarget,
-): SectionOutcome {
+export function sectionOutcome(scene: Scene, corners: readonly [V3, V3, V3], target: SectionTarget): SectionOutcome {
   const plane = planeFromPoints(corners[0], corners[1], corners[2]);
   if (!plane) return { ok: false, reason: COLLINEAR };
   return planeOutcome(scene, plane, target);
@@ -396,12 +385,10 @@ export function sectionOutcome(
 
 /** The section an already fixed plane cuts out of a target — moved or not. */
 export function planeOutcome(scene: Scene, plane: Plane, target: SectionTarget): SectionOutcome {
-  return target.kind === 'polyhedron'
-    ? polyhedronOutcome(scene, plane, target.faces)
-    : solidOutcome(scene, plane, target);
+  return target.kind === 'polyhedron' ? polyhedronOutcome(scene, plane, target.faces) : solidOutcome(scene, plane, target);
 }
 
-const COLLINEAR = tr("Три точки плоскости лежат на одной прямой");
+const COLLINEAR = tr('Три точки плоскости лежат на одной прямой');
 
 /**
  * The vertices a moved plane is swept across: every resolved vertex of the polyhedron.
@@ -424,25 +411,23 @@ export function polyhedronVertices(resolved: ResolvedScene): V3[] {
  * the axis and a cone in a hyperbola; neither is built (`solidSection`), so moving such a
  * plane is refused here in one sentence instead of producing a refusal at every stop.
  */
-export function targetSweep(
-  normal: V3,
-  target: SectionTarget,
-  vertices: readonly V3[],
-): PlaneSweep | string {
+export function targetSweep(normal: V3, target: SectionTarget, vertices: readonly V3[]): PlaneSweep | string {
   if (target.kind === 'polyhedron') {
-    return planeSweep(normal, vertices) ?? tr("В сцене нет многогранника, поперёк которого переносится плоскость");
+    return planeSweep(normal, vertices) ?? tr('В сцене нет многогранника, поперёк которого переносится плоскость');
   }
   const { geometry } = target;
   if (geometry.kind === 'sphere') {
     // n·C ± |n|·R, and |n|·R = √(n·n · R²): one root of a product, exact or refused.
     const middle = vDot(normal, geometry.center);
     const half = radSqrt(radMul(vLenSq(normal), geometry.radiusSq));
-    if (half === null) return tr("Параллельный перенос недоступен: положение касательной плоскости не выражается точно");
+    if (half === null) return tr('Параллельный перенос недоступен: положение касательной плоскости не выражается точно');
     return { lo: radSub(middle, half), hi: radAdd(middle, half) };
   }
   const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
   if (!vParallel(normal, vSub(end, geometry.base))) {
-    return tr("Параллельный перенос есть только у сечения поперёк оси: плоскости, параллельные этой, рассекают тело по фигурам, которые площадка не строит");
+    return tr(
+      'Параллельный перенос есть только у сечения поперёк оси: плоскости, параллельные этой, рассекают тело по фигурам, которые площадка не строит',
+    );
   }
   return planeSweep(normal, [geometry.base, end]) as PlaneSweep;
 }
@@ -485,7 +470,7 @@ export function sectionShiftRange(
   if (typeof sweep === 'string') return sweep;
   const min = shareAt(plane, sweep.lo, sweep);
   const max = shareAt(plane, sweep.hi, sweep);
-  if (min === null || max === null) return tr("Параллельный перенос недоступен: тело не имеет толщины поперёк плоскости");
+  if (min === null || max === null) return tr('Параллельный перенос недоступен: тело не имеет толщины поперёк плоскости');
   const width = radSub(sweep.hi, sweep.lo);
   return {
     min,
@@ -504,7 +489,7 @@ export function sectionShiftRange(
 function unresolvedPlanePoint(resolved: ResolvedScene, section: Pick<SceneSection, 'plane'>): string | null {
   for (const ref of section.plane) {
     const point = resolved.byId.get(ref);
-    if (!point?.position) return tr("Точка {{0}} не вычислена", [displayName(point?.name ?? ref)]);
+    if (!point?.position) return tr('Точка {{0}} не вычислена', [displayName(point?.name ?? ref)]);
   }
   return null;
 }
@@ -515,18 +500,14 @@ function unresolvedPlanePoint(resolved: ResolvedScene, section: Pick<SceneSectio
  * definition's own, and it is the normal a stored share is measured along — for three points
  * exactly the (P₂ − P₁) × (P₃ − P₁) every share was written against.
  */
-export function sectionBasePlane(
-  scene: Scene,
-  resolved: ResolvedScene,
-  section: Pick<SceneSection, 'plane' | 'form'>,
-): Plane | string {
+export function sectionBasePlane(scene: Scene, resolved: ResolvedScene, section: Pick<SceneSection, 'plane' | 'form'>): Plane | string {
   const def = readPlaneRef(sectionPlaneRef(section), { exactlyThree: section.form === undefined });
   if (typeof def === 'string') return def;
   const outcome = resolvePlaneDef(
     def,
     (id) => {
       const point = resolved.byId.get(id);
-      return point?.position ? { position: point.position } : { error: tr("Точка {{0}} не вычислена", [displayName(point?.name ?? id)]) };
+      return point?.position ? { position: point.position } : { error: tr('Точка {{0}} не вычислена', [displayName(point?.name ?? id)]) };
     },
     (id) => pointName(scene, id),
     planeNames(scene),
@@ -538,18 +519,13 @@ export function sectionBasePlane(
  * The cutting plane a section stands on right now: the plane of its definition, then moved
  * by its share when it has one. The reason instead when there is no such plane.
  */
-function cuttingPlane(
-  plane: Plane,
-  shift: string | undefined,
-  target: SectionTarget,
-  vertices: readonly V3[],
-): Plane | string {
+function cuttingPlane(plane: Plane, shift: string | undefined, target: SectionTarget, vertices: readonly V3[]): Plane | string {
   const share = planeShare(shift);
-  if (share === null) return tr("Перенос плоскости записан неверно");
+  if (share === null) return tr('Перенос плоскости записан неверно');
   if (ratIsZero(share)) return plane;
   const sweep = targetSweep(plane.normal, target, vertices);
   if (typeof sweep === 'string') return sweep;
-  return shiftPlane(plane, radFromRat(share), sweep) ?? tr("Перенесённая плоскость не выражается точно");
+  return shiftPlane(plane, radFromRat(share), sweep) ?? tr('Перенесённая плоскость не выражается точно');
 }
 
 /**
@@ -560,18 +536,10 @@ function cuttingPlane(
  * resolve reports that point rather than the cut — the cause is one step earlier, and the
  * same holds for a body that no longer resolves.
  */
-export function resolveSections(
-  scene: Scene,
-  resolved: ResolvedScene,
-  faces: readonly FigureFace[],
-): ResolvedSection[] {
+export function resolveSections(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[]): ResolvedSection[] {
   // Resolved once for the whole list: see `sectionTarget`.
-  const bodies = scene.sections.some((section) => section.target !== undefined)
-    ? resolveBodies(scene, resolved)
-    : [];
-  const vertices = scene.sections.some((section) => section.shift !== undefined)
-    ? polyhedronVertices(resolved)
-    : [];
+  const bodies = scene.sections.some((section) => section.target !== undefined) ? resolveBodies(scene, resolved) : [];
+  const vertices = scene.sections.some((section) => section.shift !== undefined) ? polyhedronVertices(resolved) : [];
   return scene.sections.map((section) => {
     const base = {
       id: section.id,

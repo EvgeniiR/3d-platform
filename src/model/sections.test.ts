@@ -15,16 +15,13 @@ import {
   type SectionPolygonGeometry,
   type SectionTarget,
 } from './sections';
-import { canonicalEdgeKey, describeSection, resolveScene, sceneFromTemplate, sectionId, sectionOnPlane, updateSection, withSection } from './scene';
+import { resolveScene } from './resolveScene';
+import { canonicalEdgeKey, sectionId, sectionOnPlane, updateSection, withSection } from './sceneObjects';
+import { describeSection } from './sceneWording';
 import type { PlaneRef } from './planeRef';
 import { radIsZero } from '../math/rad';
 import type { PointDef, Scene, ScenePoint } from './types';
-
-function template(id: string, params: Record<string, string>): Scene {
-  const built = sceneFromTemplate(id, params);
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
+import { templateScene } from '../test/scenes';
 
 function withAux(scene: Scene, id: string, def: PointDef): Scene {
   const point: ScenePoint = { id, name: id, role: 'aux', def };
@@ -89,11 +86,11 @@ function triples(ids: readonly string[], step: number): [string, string, string]
 
 describe('sections of the scene, over a sweep of cutting planes', () => {
   const figures: [string, Scene][] = [
-    ['cube', template('cube', { a: '4' })],
-    ['box', template('box', { a: '4', b: '3', c: '5' })],
-    ['regular prism', template('prism', { n: '6', a: '2', h: '5' })],
-    ['regular pyramid', template('pyramid', { n: '4', a: '4', h: '5' })],
-    ['tetrahedron', template('tetrahedron', { a: '4' })],
+    ['cube', templateScene('cube', { a: '4' })],
+    ['box', templateScene('box', { a: '4', b: '3', c: '5' })],
+    ['regular prism', templateScene('prism', { n: '6', a: '2', h: '5' })],
+    ['regular pyramid', templateScene('pyramid', { n: '4', a: '4', h: '5' })],
+    ['tetrahedron', templateScene('tetrahedron', { a: '4' })],
   ];
 
   for (const [name, base] of figures) {
@@ -117,7 +114,12 @@ describe('sections of the scene, over a sweep of cutting planes', () => {
 
         const corners = plane.map((id) => resolved.byId.get(id)?.position as V3);
         const geometry = planeFromPoints(corners[0], corners[1], corners[2]);
-        const oracle = geometry ? crossSection(faces.map((face) => face.positions), geometry) : null;
+        const oracle = geometry
+          ? crossSection(
+              faces.map((face) => face.positions),
+              geometry,
+            )
+          : null;
 
         if (!section.geometry) {
           // A refusal is a refusal on both sides: either the oracle refused too, or it
@@ -164,7 +166,7 @@ describe('sections of the scene, over a sweep of cutting planes', () => {
 });
 
 describe('a plane that gives no section says so', () => {
-  const cube = template('cube', { a: '4' });
+  const cube = templateScene('cube', { a: '4' });
 
   function reason(scene: Scene, plane: [string, string, string]): string | null {
     const { resolved, faces } = figureOf(scene);
@@ -188,18 +190,25 @@ describe('a plane that gives no section says so', () => {
   });
 
   it('refuses a plane that misses the figure', () => {
-    const scene = ([['P', '0', '0'], ['Q', '1', '0'], ['R', '0', '1']] as const)
-      .reduce((current, [id, x, y]) => withAux(current, id, { kind: 'coords', x, y, z: '40' }), cube);
+    const scene = (
+      [
+        ['P', '0', '0'],
+        ['Q', '1', '0'],
+        ['R', '0', '1'],
+      ] as const
+    ).reduce((current, [id, x, y]) => withAux(current, id, { kind: 'coords', x, y, z: '40' }), cube);
     expect(reason(scene, ['P', 'Q', 'R'])).toBe('Плоскость не пересекает фигуру');
   });
 
   it('names the vertex a plane merely touches', () => {
     // x + y + z = 0 passes through A(0; 0; 0) and leaves the whole cube on one side.
     // Zero area is not a section (D-069), so the object resolves with that explanation.
-    const scene = withAux(
-      withAux(cube, 'P', { kind: 'coords', x: '1', y: '-1', z: '0' }),
-      'Q', { kind: 'coords', x: '0', y: '1', z: '-1' },
-    );
+    const scene = withAux(withAux(cube, 'P', { kind: 'coords', x: '1', y: '-1', z: '0' }), 'Q', {
+      kind: 'coords',
+      x: '0',
+      y: '1',
+      z: '-1',
+    });
     expect(reason(scene, ['A', 'P', 'Q'])).toBe('Плоскость касается многогранника в вершине A');
     expect(contactPoints(scene, ['A', 'P', 'Q'])).toEqual(['(0; 0; 0)']);
   });
@@ -233,13 +242,13 @@ describe('a plane that gives no section says so', () => {
 describe('identity and naming', () => {
   it('is the same section whichever order the three points are named in', () => {
     expect(sectionId(['B', 'A', 'C'])).toBe(sectionId(['A', 'C', 'B']));
-    const cube = template('cube', { a: '4' });
+    const cube = templateScene('cube', { a: '4' });
     const once = withSection(cube, ['A', 'B', 'C']);
     expect(withSection(once, ['C', 'B', 'A']).sections).toHaveLength(1);
   });
 
   it('keeps the order the teacher named — that order is the spoken name', () => {
-    const cube = template('cube', { a: '4' });
+    const cube = templateScene('cube', { a: '4' });
     expect(withSection(cube, ['C', 'A', 'B']).sections[0].plane).toEqual(['C', 'A', 'B']);
   });
 
@@ -248,14 +257,14 @@ describe('identity and naming', () => {
     // The polyhedron keeps the spelling it always had, so no stored document notices.
     expect(sectionId(['A', 'B', 'C'])).toBe('x:A|B|C');
 
-    const cube = template('cube', { a: '4' });
+    const cube = templateScene('cube', { a: '4' });
     const both = withSection(withSection(cube, ['A', 'B', 'C']), ['A', 'B', 'C'], 'body-1');
     expect(both.sections).toHaveLength(2);
     expect(both.sections.map((section) => section.target)).toEqual([undefined, 'body-1']);
   });
 
   it('recognises the section standing on a plane, and only for the body it cuts', () => {
-    const cube = withSection(template('cube', { a: '4' }), ['A', 'B', 'C1']);
+    const cube = withSection(templateScene('cube', { a: '4' }), ['A', 'B', 'C1']);
     expect(sectionOnPlane(cube, ['C1', 'A', 'B'])?.id).toBe(cube.sections[0].id);
     expect(sectionOnPlane(cube, ['A', 'B', 'C1'], 'body-1')).toBeNull();
     expect(sectionOnPlane(cube, ['A', 'B'])).toBeNull();
@@ -265,9 +274,14 @@ describe('identity and naming', () => {
 
 describe('a scene without a polyhedron says that, and not that the figure has no faces', () => {
   it('names the round solid as the thing cut by its own constructions', () => {
-    const cylinder = template('cylinder', { r: '2', h: '5' });
-    const scene = ([['P', '0', '0'], ['Q', '1', '0'], ['R', '0', '1']] as const)
-      .reduce((current, [id, x, y]) => withAux(current, id, { kind: 'coords', x, y, z: '1' }), cylinder);
+    const cylinder = templateScene('cylinder', { r: '2', h: '5' });
+    const scene = (
+      [
+        ['P', '0', '0'],
+        ['Q', '1', '0'],
+        ['R', '0', '1'],
+      ] as const
+    ).reduce((current, [id, x, y]) => withAux(current, id, { kind: 'coords', x, y, z: '1' }), cylinder);
     const { resolved, faces } = figureOf(scene);
     expect(faces).toHaveLength(0);
     const corners = ['P', 'Q', 'R'].map((id) => resolved.byId.get(id)?.position as V3);
@@ -282,7 +296,7 @@ describe('a scene without a polyhedron says that, and not that the figure has no
 
 describe('the creation form asks the same question as the object', () => {
   it('refuses before the press with the sentence the object would carry', () => {
-    const cube = template('cube', { a: '4' });
+    const cube = templateScene('cube', { a: '4' });
     const scene = withAux(cube, 'M', { kind: 'midpoint', a: 'A', b: 'B' });
     const { resolved, faces } = figureOf(scene);
     const corners = ['A', 'B', 'M'].map((id) => resolved.byId.get(id)?.position as V3);
@@ -296,8 +310,13 @@ describe('the creation form asks the same question as the object', () => {
 describe('the polygon follows the figure, because only the plane is stored', () => {
   /** The same section — the plane z = 1 — laid on cubes of two different sizes. */
   function cutAt(edge: string): { geometry: NonNullable<ReturnType<typeof resolveSections>[0]['geometry']> | null; error: string | null } {
-    const base = ([['P', '0', '0'], ['Q', '1', '0'], ['R', '0', '1']] as const)
-      .reduce((current, [id, x, y]) => withAux(current, id, { kind: 'coords', x, y, z: '1' }), template('cube', { a: edge }));
+    const base = (
+      [
+        ['P', '0', '0'],
+        ['Q', '1', '0'],
+        ['R', '0', '1'],
+      ] as const
+    ).reduce((current, [id, x, y]) => withAux(current, id, { kind: 'coords', x, y, z: '1' }), templateScene('cube', { a: edge }));
     const scene = withSection(base, ['P', 'Q', 'R']);
     const { resolved, faces } = figureOf(scene);
     const [section] = resolveSections(scene, resolved, faces);
@@ -342,8 +361,21 @@ describe('round solids, over a sweep of cutting planes', () => {
 
   /** Planes laid through three named points, covering every case the solver distinguishes. */
   const planes: [string, [string, string, string][]][] = [
-    ['perpendicular to the axis', [['p0', 'p1', 'p2'], ['q0', 'q1', 'q2'], ['s0', 's1', 's2']]],
-    ['axial', [['a0', 'a1', 'a2'], ['b0', 'b1', 'b2']]],
+    [
+      'perpendicular to the axis',
+      [
+        ['p0', 'p1', 'p2'],
+        ['q0', 'q1', 'q2'],
+        ['s0', 's1', 's2'],
+      ],
+    ],
+    [
+      'axial',
+      [
+        ['a0', 'a1', 'a2'],
+        ['b0', 'b1', 'b2'],
+      ],
+    ],
     ['oblique', [['o0', 'o1', 'o2']]],
     ['missing the solid', [['m0', 'm1', 'm2']]],
   ];
@@ -351,24 +383,38 @@ describe('round solids, over a sweep of cutting planes', () => {
   /** The anchors the planes above are named by, as ordinary points with coordinates. */
   const anchors: [string, [string, string, string]][] = [
     // z = 2: perpendicular to the axis, inside every body.
-    ['p0', ['0', '0', '2']], ['p1', ['1', '0', '2']], ['p2', ['0', '1', '2']],
+    ['p0', ['0', '0', '2']],
+    ['p1', ['1', '0', '2']],
+    ['p2', ['0', '1', '2']],
     // z = 0: the base plane itself.
-    ['q0', ['0', '0', '0']], ['q1', ['1', '0', '0']], ['q2', ['0', '1', '0']],
+    ['q0', ['0', '0', '0']],
+    ['q1', ['1', '0', '0']],
+    ['q2', ['0', '1', '0']],
     // z = 9/2: above a cone's apex but inside a sphere of radius 5 centred at the origin.
-    ['s0', ['0', '0', '9/2']], ['s1', ['1', '0', '9/2']], ['s2', ['0', '1', '9/2']],
+    ['s0', ['0', '0', '9/2']],
+    ['s1', ['1', '0', '9/2']],
+    ['s2', ['0', '1', '9/2']],
     // y = 0 and x = 0: two axial planes.
-    ['a0', ['0', '0', '0']], ['a1', ['1', '0', '0']], ['a2', ['0', '0', '1']],
-    ['b0', ['0', '0', '0']], ['b1', ['0', '1', '0']], ['b2', ['0', '0', '1']],
+    ['a0', ['0', '0', '0']],
+    ['a1', ['1', '0', '0']],
+    ['a2', ['0', '0', '1']],
+    ['b0', ['0', '0', '0']],
+    ['b1', ['0', '1', '0']],
+    ['b2', ['0', '0', '1']],
     // A plane through the axis's foot but tilted: oblique for a cylinder and a cone.
-    ['o0', ['0', '0', '1']], ['o1', ['1', '0', '2']], ['o2', ['0', '1', '1']],
+    ['o0', ['0', '0', '1']],
+    ['o1', ['1', '0', '2']],
+    ['o2', ['0', '1', '1']],
     // z = 40: past everything.
-    ['m0', ['0', '0', '40']], ['m1', ['1', '0', '40']], ['m2', ['0', '1', '40']],
+    ['m0', ['0', '0', '40']],
+    ['m1', ['1', '0', '40']],
+    ['m2', ['0', '1', '40']],
   ];
 
   for (const [bodyName, templateId, params] of bodies) {
     const base = anchors.reduce(
       (scene, [id, [x, y, z]]) => withAux(scene, id, { kind: 'coords', x, y, z }),
-      template(templateId, params),
+      templateScene(templateId, params),
     );
     const bodyId = base.bodies[0].id;
 
@@ -441,19 +487,29 @@ describe('round solids, over a sweep of cutting planes', () => {
  */
 describe('sections given by parallelism, over a sweep', () => {
   const figures: [string, Scene][] = [
-    ['cube', template('cube', { a: '4' })],
-    ['regular triangular pyramid', template('pyramid', { n: '3', a: '6', h: '4' })],
+    ['cube', templateScene('cube', { a: '4' })],
+    ['regular triangular pyramid', templateScene('pyramid', { n: '3', a: '6', h: '4' })],
   ];
 
   /** Every `stride`-th item; deterministic, so a failure reproduces. */
-  const thin = <T,>(items: T[], cap: number) => {
+  const thin = <T>(items: T[], cap: number) => {
     const stride = Math.max(1, Math.ceil(items.length / cap));
     return items.filter((_, index) => index % stride === 0);
   };
 
-  interface Case { ref: PlaneRef; point: string; normal: V3; degenerate: string | null }
+  interface Case {
+    ref: PlaneRef;
+    point: string;
+    normal: V3;
+    degenerate: string | null;
+  }
 
-  function expectOracle(scene: Scene, faces: readonly FigureFace[], resolved: ReturnType<typeof resolveScene>, item: Case): 'polygon' | 'none' {
+  function expectOracle(
+    scene: Scene,
+    faces: readonly FigureFace[],
+    resolved: ReturnType<typeof resolveScene>,
+    item: Case,
+  ): 'polygon' | 'none' {
     const [section] = resolveSections(withSection(scene, item.ref), resolved, faces);
     expect(section.form).toBe(item.ref.form);
     if (item.degenerate !== null) {
@@ -462,7 +518,10 @@ describe('sections given by parallelism, over a sweep', () => {
       return 'none';
     }
     const at = resolved.byId.get(item.point)?.position as V3;
-    const oracle = crossSection(faces.map((face) => face.positions), { point: at, normal: item.normal });
+    const oracle = crossSection(
+      faces.map((face) => face.positions),
+      { point: at, normal: item.normal },
+    );
     if (!section.geometry) {
       expect(!oracle.ok || oracle.section.kind !== 'polygon', JSON.stringify(item.ref)).toBe(true);
       expect(section.error ?? section.contact?.text).toBeTruthy();
@@ -494,7 +553,9 @@ describe('sections given by parallelism, over a sweep', () => {
             const normal = vCross(vSub(pos(q), pos(p)), vSub(pos(b), pos(a)));
             const degenerate = vIsZero(normal)
               ? 'параллельны: через'
-              : radIsZero(vDot(normal, vSub(pos(a), pos(p)))) ? 'лежит в плоскости через' : null;
+              : radIsZero(vDot(normal, vSub(pos(a), pos(p))))
+                ? 'лежит в плоскости через'
+                : null;
             cases.push({ ref: { refs: [p, q, a, b], form: 'parallel-line' }, point: p, normal, degenerate });
           }
         }
@@ -545,11 +606,12 @@ describe('sections given by parallelism, over a sweep', () => {
 });
 
 describe('a section given by parallelism', () => {
-  const cube = template('cube', { a: '4' });
-  const withMids = [['K', 'A', 'B'], ['L', 'B', 'C'], ['N', 'A1', 'B1']].reduce(
-    (scene, [id, a, b]) => withAux(scene, id, { kind: 'midpoint', a, b }),
-    cube,
-  );
+  const cube = templateScene('cube', { a: '4' });
+  const withMids = [
+    ['K', 'A', 'B'],
+    ['L', 'B', 'C'],
+    ['N', 'A1', 'B1'],
+  ].reduce((scene, [id, a, b]) => withAux(scene, id, { kind: 'midpoint', a, b }), cube);
 
   it('states a contact rather than an error, with the touched vertex', () => {
     // Through A parallel to BDA₁: x + y + z = 0 meets the cube only at A.
@@ -560,19 +622,23 @@ describe('a section given by parallelism', () => {
     expect(section.contact?.text).toBe('Плоскость касается многогранника в вершине A');
   });
 
-  it('refuses in the definition\'s own words', () => {
+  it("refuses in the definition's own words", () => {
     const { resolved, faces } = figureOf(withMids);
     const refusal = (ref: PlaneRef) => resolveSections(withSection(withMids, ref), resolved, faces)[0].error;
     // AD lies in the base, and K, L lie in the base too.
-    expect(refusal({ refs: ['K', 'L', 'A', 'D'], form: 'parallel-line' }))
-      .toBe('Прямая AD лежит в плоскости через K и L, а не параллельна ей: задайте эту плоскость тремя точками или через прямую и точку');
+    expect(refusal({ refs: ['K', 'L', 'A', 'D'], form: 'parallel-line' })).toBe(
+      'Прямая AD лежит в плоскости через K и L, а не параллельна ей: задайте эту плоскость тремя точками или через прямую и точку',
+    );
     // KL ∥ AC.
-    expect(refusal({ refs: ['K', 'L', 'A1', 'C1'], form: 'parallel-line' }))
-      .toBe('Прямые KL и A₁C₁ параллельны: через K и L проходит много плоскостей, параллельных A₁C₁');
-    expect(refusal({ refs: ['K', 'A', 'B', 'A', 'A1'], form: 'parallel-lines' }))
-      .toBe('Прямая AB проходит через K, поэтому лежит в плоскости через K параллельно AB и AA₁, а не параллельна ей');
-    expect(refusal({ refs: ['K', 'A', 'B', 'C', 'D'], form: 'parallel-plane' }))
-      .toBe('Точка K лежит в плоскости ABCD: параллельная ей плоскость через K — сама эта плоскость');
+    expect(refusal({ refs: ['K', 'L', 'A1', 'C1'], form: 'parallel-line' })).toBe(
+      'Прямые KL и A₁C₁ параллельны: через K и L проходит много плоскостей, параллельных A₁C₁',
+    );
+    expect(refusal({ refs: ['K', 'A', 'B', 'A', 'A1'], form: 'parallel-lines' })).toBe(
+      'Прямая AB проходит через K, поэтому лежит в плоскости через K параллельно AB и AA₁, а не параллельна ей',
+    );
+    expect(refusal({ refs: ['K', 'A', 'B', 'C', 'D'], form: 'parallel-plane' })).toBe(
+      'Точка K лежит в плоскости ABCD: параллельная ей плоскость через K — сама эта плоскость',
+    );
   });
 
   it('is moved across the same range as the same plane given by three points', () => {
@@ -595,10 +661,12 @@ describe('a section given by parallelism', () => {
   });
 
   it('cuts a sphere where the parallel plane runs', () => {
-    const sphere = [['P', '0', '0', '2'], ['Q0', '0', '0', '0'], ['Q1', '1', '0', '0'], ['Q2', '0', '1', '0']].reduce(
-      (scene, [id, x, y, z]) => withAux(scene, id, { kind: 'coords', x, y, z }),
-      template('sphere', { r: '5' }),
-    );
+    const sphere = [
+      ['P', '0', '0', '2'],
+      ['Q0', '0', '0', '0'],
+      ['Q1', '1', '0', '0'],
+      ['Q2', '0', '1', '0'],
+    ].reduce((scene, [id, x, y, z]) => withAux(scene, id, { kind: 'coords', x, y, z }), templateScene('sphere', { r: '5' }));
     const bodyId = sphere.bodies[0].id;
     const scene = withSection(sphere, { refs: ['P', 'Q0', 'Q1', 'Q2'], form: 'parallel-plane' }, bodyId);
     const { resolved, faces } = figureOf(scene);
@@ -614,12 +682,12 @@ describe('a section given by parallelism', () => {
 });
 
 describe('the identity and the name of a section given by parallelism', () => {
-  const pyramid = template('pyramid', { n: '3', a: '6', h: '4' });
+  const pyramid = templateScene('pyramid', { n: '3', a: '6', h: '4' });
   const apex = pyramid.points.find((point) => point.role === 'vertex' && point.name === 'S')?.id ?? 'S';
-  const scene = [['K', 'A', apex], ['L', 'B', apex]].reduce(
-    (current, [id, a, b]) => withAux(current, id, { kind: 'midpoint', a, b }),
-    pyramid,
-  );
+  const scene = [
+    ['K', 'A', apex],
+    ['L', 'B', apex],
+  ].reduce((current, [id, a, b]) => withAux(current, id, { kind: 'midpoint', a, b }), pyramid);
 
   it('keeps every three-point id and gives each form its own', () => {
     expect(sectionId({ refs: ['C', 'A', 'B'] })).toBe('x:A|B|C');
@@ -663,14 +731,18 @@ describe('the identity and the name of a section given by parallelism', () => {
     // S, A, as the section's name does, not as the figure would call the edge.
     const { resolved, faces } = figureOf(scene);
     const [section] = resolveSections(withSection(scene, { refs: ['K', 'L', apex, 'A'], form: 'parallel-line' }), resolved, faces);
-    expect(section.error).toBe('Прямая SA лежит в плоскости через K и L, а не параллельна ей: задайте эту плоскость тремя точками или через прямую и точку');
+    expect(section.error).toBe(
+      'Прямая SA лежит в плоскости через K и L, а не параллельна ей: задайте эту плоскость тремя точками или через прямую и точку',
+    );
   });
 
   it('names the body it cuts', () => {
-    const sphere = [['P', '0', '0', '2'], ['Q0', '0', '0', '0'], ['Q1', '1', '0', '0'], ['Q2', '0', '1', '0']].reduce(
-      (current, [id, x, y, z]) => withAux(current, id, { kind: 'coords', x, y, z }),
-      template('sphere', { r: '5' }),
-    );
+    const sphere = [
+      ['P', '0', '0', '2'],
+      ['Q0', '0', '0', '0'],
+      ['Q1', '1', '0', '0'],
+      ['Q2', '0', '1', '0'],
+    ].reduce((current, [id, x, y, z]) => withAux(current, id, { kind: 'coords', x, y, z }), templateScene('sphere', { r: '5' }));
     const cut = withSection(sphere, { refs: ['P', 'Q0', 'Q1', 'Q2'], form: 'parallel-plane' }, sphere.bodies[0].id);
     expect(describeSection(cut, cut.sections[0])).toMatch(/^сечение шара через P ∥ \(/);
   });

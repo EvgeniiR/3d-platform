@@ -20,9 +20,7 @@ import type { StatementReference } from './document';
 import type { AppState } from './store';
 import { FIGURE_TARGET, getTaskSpec, isPlaneSlotValue, slotHasValue, slotIds, targetTakes, type SlotSpec } from '../solve/types';
 
-export type StatementNodeRemoval =
-  | { kind: 'reset-slot'; slot: SlotSpec }
-  | { kind: 'remove-node'; id: string };
+export type StatementNodeRemoval = { kind: 'reset-slot'; slot: SlotSpec } | { kind: 'remove-node'; id: string };
 
 /** The field this reference stands for, if the current task still has it. */
 export function referencedSlot(state: AppState, reference: StatementReference): SlotSpec | null {
@@ -31,11 +29,7 @@ export function referencedSlot(state: AppState, reference: StatementReference): 
 }
 
 /** What the cross beside this token does. */
-export function statementNodeRemoval(
-  state: AppState,
-  nodeId: string,
-  reference: StatementReference,
-): StatementNodeRemoval {
+export function statementNodeRemoval(state: AppState, nodeId: string, reference: StatementReference): StatementNodeRemoval {
   const slot = referencedSlot(state, reference);
   // A placeholder of a field the task no longer has is an ordinary broken token: there is
   // no value behind it to clear, and only removal repairs the sentence.
@@ -72,9 +66,7 @@ export function statementNamesTaskField(state: AppState, key: string): boolean {
   const slot = getTaskSpec(state.taskKind).slots.find((candidate) => candidate.key === key);
   const value = state.slots[key];
   const ids = slotIds(value);
-  const target = slot?.target
-    ? ids[0] ?? (targetTakes(slot.target, 'figure') ? FIGURE_TARGET : null)
-    : null;
+  const target = slot?.target ? (ids[0] ?? (targetTakes(slot.target, 'figure') ? FIGURE_TARGET : null)) : null;
   return state.statement.nodes.some((node) => {
     if (node.kind !== 'reference') return false;
     const reference = node.reference;

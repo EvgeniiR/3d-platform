@@ -74,7 +74,11 @@ test('restoring a template removes an added coincident vertex and survives undo 
   await expect(page.getByLabel('x вершины E', { exact: true })).toHaveValue('0');
   await openObjectCatalog(page);
   await expect(page.getByText('Вершины E и A стоят в одной точке', { exact: true })).toBeVisible();
-  await expect(page.locator('.column--left .callout--warning').filter({ hasText: 'Вершины изменены вручную — фигура больше не совпадает с заготовкой.' })).toBeVisible();
+  await expect(
+    page
+      .locator('.column--left .callout--warning')
+      .filter({ hasText: 'Вершины изменены вручную — фигура больше не совпадает с заготовкой.' }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Вернуть заготовку', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Вернуть фигуру к заготовке?' });
@@ -101,7 +105,8 @@ test('restoring a template removes an added coincident vertex and survives undo 
 });
 
 test('restoring from the editor lists dependent objects and task data before removing them', async ({ page }) => {
-  const prepared = run(createInitialState(),
+  const prepared = run(
+    createInitialState(),
     { type: 'add-vertex' },
     { type: 'set-point-coord', id: 'E', axis: 'x', value: '9' },
     { type: 'add-derived-point', name: 'M', def: { kind: 'midpoint', a: 'E', b: 'B' } },

@@ -7,7 +7,13 @@
 import { plainName } from '../math/format';
 
 const CYCLIC_KINDS = new Set(['construct-section', 'construct-parallel-sections']);
-const CONSTRUCTIONS = new Set(['construct-section', 'construct-parallel-sections', 'construct-parallel-line', 'construct-projection', 'lines-position']);
+const CONSTRUCTIONS = new Set([
+  'construct-section',
+  'construct-parallel-sections',
+  'construct-parallel-line',
+  'construct-projection',
+  'lines-position',
+]);
 
 /**
  * The answer with the letters of constructed points (those not among `own`, the names of the task's own scene)
@@ -22,12 +28,22 @@ export function normalizedAnswer(kind: string, solution: { answerTex: string; an
   const tokens: string[] = [];
   const tex = solution.answerTex.replace(/(?<![\\a-z])[A-Z](?:_\{\d+\})?/g, (token) => {
     const name = plainName(token.replace(/_\{(\d+)\}/, '$1'));
-    if (cyclic) { tokens.push('#'); return '#'; }
-    if (own.has(name)) { tokens.push(name); return token; }
+    if (cyclic) {
+      tokens.push('#');
+      return '#';
+    }
+    if (own.has(name)) {
+      tokens.push(name);
+      return token;
+    }
     if (!seen.has(name)) seen.set(name, `#${seen.size + 1}`);
     tokens.push(seen.get(name)!);
     return seen.get(name)!;
   });
-  if (!cyclic) return `${tex}|${(solution.answerText ?? '').replace(/(?<![А-Яа-я])[A-Z][₀-₉]*/g, (t) => (own.has(plainName(t)) ? t : '#'))}`;
-  return `${tokens.length}|${(solution.answerText ?? '').split('— ').pop()!.replace(/[A-Za-z][A-Za-z₀-₉]*/g, '')}`;
+  if (!cyclic)
+    return `${tex}|${(solution.answerText ?? '').replace(/(?<![А-Яа-я])[A-Z][₀-₉]*/g, (t) => (own.has(plainName(t)) ? t : '#'))}`;
+  return `${tokens.length}|${(solution.answerText ?? '')
+    .split('— ')
+    .pop()!
+    .replace(/[A-Za-z][A-Za-z₀-₉]*/g, '')}`;
 }

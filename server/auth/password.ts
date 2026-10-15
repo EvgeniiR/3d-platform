@@ -23,7 +23,8 @@ import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordLength } from '../../
 function scrypt(password: string, salt: Buffer, keyLength: number, options: ScryptOptions): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     scryptCallback(password, salt, keyLength, options, (error, key) => {
-      if (error) reject(error); else resolve(key);
+      if (error) reject(error);
+      else resolve(key);
     });
   });
 }
@@ -52,7 +53,10 @@ export function passwordProblem(password: string): string | null {
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(SALT_BYTES);
   const key = await scrypt(password, salt, KEY_BYTES, {
-    N: COST, r: BLOCK_SIZE, p: PARALLELISM, maxmem: MAX_MEMORY,
+    N: COST,
+    r: BLOCK_SIZE,
+    p: PARALLELISM,
+    maxmem: MAX_MEMORY,
   });
   return ['scrypt', COST, BLOCK_SIZE, PARALLELISM, salt.toString('base64url'), key.toString('base64url')].join('$');
 }
@@ -91,7 +95,10 @@ export async function verifyPassword(password: string, stored: string): Promise<
   let actual: Buffer;
   try {
     actual = await scrypt(password, Buffer.from(salt, 'base64url'), expected.length, {
-      N: Number(cost), r: Number(blockSize), p: Number(parallelism), maxmem: MAX_MEMORY,
+      N: Number(cost),
+      r: Number(blockSize),
+      p: Number(parallelism),
+      maxmem: MAX_MEMORY,
     });
   } catch {
     return false;

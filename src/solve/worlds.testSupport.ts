@@ -3,15 +3,17 @@
  * against — shared by every test that walks the whole space of a figure's points instead of
  * the handful a task book happens to ask.
  */
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { radToNumber } from '../math/rad';
 import type { PlaneRef } from '../model/planeRef';
-import type { Scene } from '../model/types';
 import { givenPlane } from './givenPlane';
-import type { SolveInput } from './solvers';
-import type { GivenPlane, Pt } from './types';
+
+import type { GivenPlane, Pt, SolveInput } from './types';
+import { budgetFor } from '../test/tier';
+import { templateScene } from '../test/scenes';
 
 export type Vec = [number, number, number];
 export const at = (point: Pt): Vec => [radToNumber(point.position.x), radToNumber(point.position.y), radToNumber(point.position.z)];
@@ -21,8 +23,18 @@ export const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] 
 export const len = (a: Vec): number => Math.sqrt(dot(a, a));
 export const degrees = (radians: number): number => (radians * 180) / Math.PI;
 
-export interface World { label: string; points: Pt[]; input: SolveInput }
-export interface Extra { name: string; a: string; b: string; m?: string; n?: string }
+export interface World {
+  label: string;
+  points: Pt[];
+  input: SolveInput;
+}
+export interface Extra {
+  name: string;
+  a: string;
+  b: string;
+  m?: string;
+  n?: string;
+}
 
 /**
  * A figure with auxiliary points of the kinds the solvers treat specially: a midpoint,
@@ -31,14 +43,13 @@ export interface Extra { name: string; a: string; b: string; m?: string; n?: str
  * fraction, in whichever role that chain's own division happens to need one.
  */
 export function world(template: string, params: Record<string, string>, extras: Extra[]): World {
-  const built = sceneFromTemplate(template, params);
-  if (!built.ok) throw new Error(`${template}: ${built.error}`);
-  let scene: Scene = built.scene;
+  let scene = templateScene(template, params);
   const idOf = (name: string): string => scene.points.find((point) => point.name === name)!.id;
   for (const extra of extras) {
-    const def = extra.m !== undefined && extra.n !== undefined
-      ? { kind: 'ratio' as const, a: idOf(extra.a), b: idOf(extra.b), m: extra.m, n: extra.n }
-      : { kind: 'midpoint' as const, a: idOf(extra.a), b: idOf(extra.b) };
+    const def =
+      extra.m !== undefined && extra.n !== undefined
+        ? { kind: 'ratio' as const, a: idOf(extra.a), b: idOf(extra.b), m: extra.m, n: extra.n }
+        : { kind: 'midpoint' as const, a: idOf(extra.a), b: idOf(extra.b) };
     scene = addPoint(scene, { name: extra.name, role: 'aux', def }).scene;
   }
   const resolved = resolveScene(scene);
@@ -51,23 +62,26 @@ export function world(template: string, params: Record<string, string>, extras: 
       scene,
       allPoints: points,
       faces: figure.faces.map((face) => face.positions),
-      bodies: resolveBodies(scene, resolved).flatMap((body) => (body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : [])),
+      bodies: resolveBodies(scene, resolved).flatMap((body) =>
+        body.geometry ? [{ id: body.id, label: body.kind, geometry: body.geometry }] : [],
+      ),
       slots: {},
     },
   };
 }
 
-
 export function combos<T>(list: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   const walk = (from: number, current: T[]): void => {
-    if (current.length === size) { out.push([...current]); return; }
+    if (current.length === size) {
+      out.push([...current]);
+      return;
+    }
     for (let i = from; i < list.length; i += 1) walk(i + 1, [...current, list[i]]);
   };
   walk(0, []);
   return out;
 }
-
 
 /**
  * How many configurations of one kind on one figure the sweep may run.
@@ -87,7 +101,7 @@ export function combos<T>(list: readonly T[], size: number): T[][] {
  * how to audit deeper after a change to the machinery; a minute of `npm test` buys the
  * number below.
  */
-export const CAP = 120;
+export const CAP = budgetFor(120, 10);
 const SEED = 20260917;
 
 export function spread<T>(list: readonly T[], cap: number): T[] {
@@ -102,9 +116,11 @@ export function spread<T>(list: readonly T[], cap: number): T[] {
     const j = Math.floor(next() * (i + 1));
     [index[i], index[j]] = [index[j], index[i]];
   }
-  return index.slice(0, cap).sort((a, b) => a - b).map((i) => list[i]);
+  return index
+    .slice(0, cap)
+    .sort((a, b) => a - b)
+    .map((i) => list[i]);
 }
-
 
 /** Every plane this figure can name, as the field would hold it: three points or a construction. */
 export function planesOf(w: World): { label: string; given: GivenPlane }[] {
@@ -119,13 +135,15 @@ export function planesOf(w: World): { label: string; given: GivenPlane }[] {
   }
   const pairs = combos(w.points, 2);
   const forms = combos(pairs, 2).map(([through, direction]) => [...through, ...direction]);
-  for (const refs of spread(forms, 200)) push(`∥line ${refs.map((point) => point.name).join(',')}`, { refs: refs.map((point) => point.id), form: 'parallel-line' });
+  for (const refs of spread(forms, 200))
+    push(`∥line ${refs.map((point) => point.name).join(',')}`, { refs: refs.map((point) => point.id), form: 'parallel-line' });
   // A point and two directions.
   const doubles = combos(pairs, 2).flatMap(([first, second]) => w.points.slice(0, 6).map((point) => [point, ...first, ...second]));
-  for (const refs of spread(doubles, 100)) push(`∥lines ${refs.map((point) => point.name).join(',')}`, { refs: refs.map((point) => point.id), form: 'parallel-lines' });
+  for (const refs of spread(doubles, 100))
+    push(`∥lines ${refs.map((point) => point.name).join(',')}`, { refs: refs.map((point) => point.id), form: 'parallel-lines' });
   // A point through which the plane parallel to a plane of three points is drawn.
   const shifted = combos(w.points, 3).flatMap((face) => w.points.map((point) => [point, ...face]));
-  for (const refs of spread(shifted, 100)) push(`∥plane ${refs.map((point) => point.name).join(',')}`, { refs: refs.map((point) => point.id), form: 'parallel-plane' });
+  for (const refs of spread(shifted, 100))
+    push(`∥plane ${refs.map((point) => point.name).join(',')}`, { refs: refs.map((point) => point.id), form: 'parallel-plane' });
   return out;
 }
-

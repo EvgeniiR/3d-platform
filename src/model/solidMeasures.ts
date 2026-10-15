@@ -6,7 +6,7 @@ import { vLenSq, vSub } from '../math/vec3';
 import type { BodyGeometry } from './bodies';
 
 /** A positive term `coefficient * sqrt(radicand)`. */
-export interface RadicalMeasureTerm {
+interface RadicalMeasureTerm {
   coefficient: Rat;
   radicand: Rad;
 }
@@ -54,10 +54,7 @@ export function measuresOfSolid(body: BodyGeometry): SolidMeasures {
       slantSq: null,
       // V = pi*r^2*h; S = 2*pi*r^2 + 2*pi*r*h.
       volumeFactor: [term(rat(1n), volumeRadicand)],
-      surfaceFactor: [
-        term(rat(2n), radiusFourth),
-        term(rat(2n), radMul(radiusSq, heightSq)),
-      ],
+      surfaceFactor: [term(rat(2n), radiusFourth), term(rat(2n), radMul(radiusSq, heightSq))],
     };
   }
 
@@ -68,9 +65,6 @@ export function measuresOfSolid(body: BodyGeometry): SolidMeasures {
     slantSq,
     // V = 1/3*pi*r^2*h; S = pi*r^2 + pi*r*l.
     volumeFactor: [term(rat(1n, 3n), volumeRadicand)],
-    surfaceFactor: [
-      term(rat(1n), radiusFourth),
-      term(rat(1n), radMul(radiusSq, slantSq)),
-    ],
+    surfaceFactor: [term(rat(1n), radiusFourth), term(rat(1n), radMul(radiusSq, slantSq))],
   };
 }

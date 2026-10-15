@@ -24,10 +24,7 @@ import { unitLabel, type LengthUnit } from '../i18n/locale';
 
 export type DimensionPower = 0 | 1 | 2 | 3;
 
-export type MeasureScale =
-  | { kind: 'plain' }
-  | { kind: 'symbol'; symbol: 'a' }
-  | { kind: 'unit'; unit: LengthUnit };
+export type MeasureScale = { kind: 'plain' } | { kind: 'symbol'; symbol: 'a' } | { kind: 'unit'; unit: LengthUnit };
 
 export const PLAIN_SCALE: MeasureScale = { kind: 'plain' };
 export const SYMBOL_SCALE: MeasureScale = { kind: 'symbol', symbol: 'a' };
@@ -97,8 +94,7 @@ export function dimensionalPlain(value: string, power: DimensionPower, scale: Me
   const label = scaleLabelPlain(scale, power);
   const gap = plainGap(scale);
   if (value.startsWith('≈ ')) return `≈ ${value.slice(2)}${gap}${label}`;
-  const coefficient = scale.kind === 'unit' && /^-?\d+\/\d+$/.test(value)
-    ? value : valueInContextPlain(value, 'factor');
+  const coefficient = scale.kind === 'unit' && /^-?\d+\/\d+$/.test(value) ? value : valueInContextPlain(value, 'factor');
   return value === '1' ? label : `${coefficient}${gap}${label}`;
 }
 
@@ -113,11 +109,7 @@ function dimensionalTermTex(value: string, power: DimensionPower, scale: Measure
  * The dimension is appended to every term of an exact/approximate answer:
  * `d = √2 \approx 1,4142` → `d = √2 a \approx 1,4142 a`.
  */
-export function dimensionalEquationTex(
-  equation: string,
-  power: DimensionPower,
-  scale: MeasureScale,
-): string {
+export function dimensionalEquationTex(equation: string, power: DimensionPower, scale: MeasureScale): string {
   if (power === 0 || !hasLabel(scale)) return equation;
   const equals = equation.indexOf('=');
   if (equals < 0) return dimensionalTermTex(equation, power, scale);

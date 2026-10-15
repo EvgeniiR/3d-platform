@@ -17,19 +17,7 @@
  * The module knows about neither three.js nor React, only numbers.
  */
 
-import {
-  add,
-  cross,
-  dot,
-  EPS,
-  length,
-  reject,
-  scale,
-  sub,
-  unit,
-  type Eye,
-  type Vec,
-} from './vec';
+import { add, cross, dot, EPS, length, reject, scale, sub, unit, type Eye, type Vec } from './vec';
 
 /** A round solid as the drawing sees it: numbers, not the exact model. */
 export type Solid =
@@ -93,7 +81,12 @@ function nonNegativeRange(a: number, b: number, c: number): Range[] {
   }
   const roots = realRoots(a, b, c);
   if (roots.length < 2) return a > 0 ? [WHOLE] : [];
-  return a > 0 ? [[-Infinity, roots[0]], [roots[1], Infinity]] : [[roots[0], roots[1]]];
+  return a > 0
+    ? [
+        [-Infinity, roots[0]],
+        [roots[1], Infinity],
+      ]
+    : [[roots[0], roots[1]]];
 }
 
 /** Where `start + t·slope` stays between `lo` and `hi` — the caps of a cylinder or cone. */
@@ -145,11 +138,7 @@ export function solidSpan(solid: Solid, from: Vec, direction: Vec): [number, num
 
   if (solid.kind === 'sphere') {
     const offset = sub(from, solid.center);
-    const roots = realRoots(
-      dot(direction, direction),
-      2 * dot(offset, direction),
-      dot(offset, offset) - solid.radius * solid.radius,
-    );
+    const roots = realRoots(dot(direction, direction), 2 * dot(offset, direction), dot(offset, offset) - solid.radius * solid.radius);
     return roots.length < 2 || roots[1] - roots[0] <= 0 ? null : [roots[0], roots[1]];
   }
 
@@ -165,11 +154,7 @@ export function solidSpan(solid: Solid, from: Vec, direction: Vec): [number, num
     // distance is measured on the components across the axis alone.
     const across = reject(offset, axis.direction);
     const step = reject(direction, axis.direction);
-    const tube = nonNegativeRange(
-      -dot(step, step),
-      -2 * dot(across, step),
-      solid.radius * solid.radius - dot(across, across),
-    );
+    const tube = nonNegativeRange(-dot(step, step), -2 * dot(across, step), solid.radius * solid.radius - dot(across, across));
     return boundedPiece(tube, slab);
   }
 
@@ -274,9 +259,7 @@ function ownSurfaceNormals(solid: Solid, at: Vec): Vec[] {
   // Only base circles are checked: the drawing does not cover the lateral surface of the solid
   // with lines, so the question of its visibility does not arise.
   if (!outward || Math.abs(length(radial) - solid.radius) > 1e-6 * Math.max(1, solid.radius)) return [];
-  const lateral = solid.kind === 'cylinder'
-    ? outward
-    : add(scale(outward, axis.height), scale(axis.direction, solid.radius));
+  const lateral = solid.kind === 'cylinder' ? outward : add(scale(outward, axis.height), scale(axis.direction, solid.radius));
   if (Math.abs(along) < 1e-6 * Math.max(1, axis.height)) {
     return [scale(axis.direction, -1), lateral];
   }
@@ -291,9 +274,7 @@ export function solidCircles(solid: Solid): SolidCircle[] {
   if (solid.radius <= EPS || solid.kind === 'sphere') return [];
   const axis = solidAxis(solid);
   if (!axis || axis.height < EPS) return [];
-  const circles: SolidCircle[] = [
-    { center: solid.base, normal: axis.direction, radius: solid.radius },
-  ];
+  const circles: SolidCircle[] = [{ center: solid.base, normal: axis.direction, radius: solid.radius }];
   if (solid.kind === 'cylinder') {
     circles.push({ center: solid.top, normal: axis.direction, radius: solid.radius });
   }
@@ -364,11 +345,13 @@ export function solidSilhouette(solid: Solid, eye: Eye): { segments: [Vec, Vec][
     const radius = solid.radius;
     return {
       segments: [],
-      circles: [{
-        center: add(solid.center, scale(normal, (radius * radius) / distance)),
-        normal,
-        radius: (radius * Math.sqrt(distance * distance - radius * radius)) / distance,
-      }],
+      circles: [
+        {
+          center: add(solid.center, scale(normal, (radius * radius) / distance)),
+          normal,
+          radius: (radius * Math.sqrt(distance * distance - radius * radius)) / distance,
+        },
+      ],
     };
   }
 
@@ -381,9 +364,7 @@ export function solidSilhouette(solid: Solid, eye: Eye): { segments: [Vec, Vec][
   if (eye.kind === 'point') {
     const toEye = sub(eye.at, solid.base);
     across = reject(toEye, axis.direction);
-    level = solid.kind === 'cylinder'
-      ? solid.radius
-      : (solid.radius * (axis.height - dot(axis.direction, toEye))) / axis.height;
+    level = solid.kind === 'cylinder' ? solid.radius : (solid.radius * (axis.height - dot(axis.direction, toEye))) / axis.height;
   } else {
     const view = unit(eye.direction);
     if (!view) return empty;
@@ -442,11 +423,7 @@ function circleShadowCuts(circle: SolidCircle, eye: Eye, from: Vec, direction: V
     const stepDepth = dot(normal, direction) / slant;
     const startOffset = sub(sub(from, circle.center), scale(view, startDepth));
     const stepOffset = sub(direction, scale(view, stepDepth));
-    return realRoots(
-      dot(stepOffset, stepOffset),
-      2 * dot(startOffset, stepOffset),
-      dot(startOffset, startOffset) - radius * radius,
-    );
+    return realRoots(dot(stepOffset, stepOffset), 2 * dot(startOffset, stepOffset), dot(startOffset, startOffset) - radius * radius);
   }
 
   const eyeDepth = dot(normal, sub(eye.at, circle.center));

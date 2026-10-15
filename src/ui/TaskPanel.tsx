@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { trRich } from './trRich';
 /**
  * The problem column: the statement of the task, the data it asks for and the method, and the one
  * press that opens the solution walkthrough. The solution itself is explained on the walkthrough's
@@ -13,8 +14,21 @@ import { displayName } from '../math/format';
 import type { Pt, SolveOutcome, TaskKind } from '../solve/types';
 import type { SolutionMethodOption } from '../solve/methods';
 import { followedRefusal as refusalOf, methodBlockReason, targetFieldValue, taskIsReady } from '../app/taskReadiness';
-import { FIGURE_TARGET, TASK_GROUPS, TASK_SPECS, getTaskSpec, isPlaneSlotValue, slotFilled, slotHasValue, slotIds, targetTakes, usesBodyFormulas, type SlotSpec } from '../solve/types';
-import { describePlane, describeSection, sectionOnPlane, sectionPlaneRef } from '../model/scene';
+import {
+  FIGURE_TARGET,
+  TASK_GROUPS,
+  TASK_SPECS,
+  getTaskSpec,
+  isPlaneSlotValue,
+  slotFilled,
+  slotHasValue,
+  slotIds,
+  targetTakes,
+  usesBodyFormulas,
+  type SlotSpec,
+} from '../solve/types';
+import { sectionOnPlane, sectionPlaneRef } from '../model/sceneObjects';
+import { describePlane, describeSection } from '../model/sceneWording';
 import { planSectionFromTask, sectionShifted, type SectionPlanePlan } from '../app/sectionConstructions';
 import { planTaskConstruction, taskConstructionHint } from '../app/taskConstruction';
 import type { FigureFace } from '../model/figure';
@@ -112,8 +126,10 @@ export function TaskPanel({
   const classVariantsTask = useClassVariantsTask(state);
   const variantsEligibility = useMemo(() => classVariantsEligibility(classVariantsTask), [classVariantsTask]);
   const variantsBlocked = !ready
-    ? tr("Заполните все данные задачи, чтобы подобрать варианты.")
-    : !variantsEligibility.ok ? classVariantsRefusalText(variantsEligibility.code) : null;
+    ? tr('Заполните все данные задачи, чтобы подобрать варианты.')
+    : !variantsEligibility.ok
+      ? classVariantsRefusalText(variantsEligibility.code)
+      : null;
   // What each block of the setup does is read on request, from a "?" in its heading.
   const statementHelp = useExplanation();
   const dataHelp = useExplanation();
@@ -182,46 +198,51 @@ export function TaskPanel({
    */
   const total = solution?.steps.length ?? 0;
   const walkthroughHint = !ready
-    ? tr("Заполните все данные задачи.")
+    ? tr('Заполните все данные задачи.')
     : solveBlocked
       ? solveBlocked
       : methodBlocked
-        ? tr("Выберите доступный метод решения.")
+        ? tr('Выберите доступный метод решения.')
         : state.solutionStale
-          ? (state.solutionStaleCause === 'drawing'
-            ? tr("Чертёж изменился — разбор начнётся с первого шага.")
-            : tr("Задача изменилась — разбор начнётся заново."))
+          ? state.solutionStaleCause === 'drawing'
+            ? tr('Чертёж изменился — разбор начнётся с первого шага.')
+            : tr('Задача изменилась — разбор начнётся заново.')
           : state.solved && state.revealed > 0 && total > 0
-            ? tr("Разбор продолжится с шага {{0}} из {{1}}", [stepProgress(state, solution?.steps.map((step) => step.id) ?? []).focus + 1, total])
-            : tr("Ответ и шаги останутся скрытыми, пока вы их не откроете");
+            ? tr('Разбор продолжится с шага {{0}} из {{1}}', [
+                stepProgress(state, solution?.steps.map((step) => step.id) ?? []).focus + 1,
+                total,
+              ])
+            : tr('Ответ и шаги останутся скрытыми, пока вы их не откроете');
 
   return (
     <div className="panel task-panel" ref={panelRef}>
       {pendingKind ? (
         <ConfirmModal
-          title={taskReplacementConfirmation(state, pendingKind)?.title ?? tr("Изменить тип задачи?")}
+          title={taskReplacementConfirmation(state, pendingKind)?.title ?? tr('Изменить тип задачи?')}
           consequence={taskReplacementConfirmation(state, pendingKind)?.consequence ?? ''}
-          confirmLabel={taskReplacementConfirmation(state, pendingKind)?.confirmLabel ?? tr("Заменить условие и данные")}
+          confirmLabel={taskReplacementConfirmation(state, pendingKind)?.confirmLabel ?? tr('Заменить условие и данные')}
           onConfirm={() => dispatch({ type: 'set-task-kind', kind: pendingKind })}
           onClose={() => setPendingKind(null)}
         />
       ) : null}
 
-      <Section title={tr("Задача")} titleHidden>
+      <Section title={tr('Задача')} titleHidden>
         <div className="task-setup">
           <label className="field">
-            <span className="field__label">{tr("Что найти")}</span>
+            <span className="field__label">{tr('Что найти')}</span>
             <select
               className="select select--wide"
               value={state.taskKind}
               onChange={(event) => chooseKind(event.target.value as TaskKind)}
-              aria-label={tr("Что найти")}
+              aria-label={tr('Что найти')}
               data-practice-target="task-kind"
             >
               {TASK_GROUPS.map((group) => (
                 <optgroup key={group.id} label={group.title}>
                   {TASK_SPECS.filter((candidate) => candidate.group === group.id).map((candidate) => (
-                    <option key={candidate.kind} value={candidate.kind}>{candidate.title}</option>
+                    <option key={candidate.kind} value={candidate.kind}>
+                      {candidate.title}
+                    </option>
                   ))}
                 </optgroup>
               ))}
@@ -231,8 +252,8 @@ export function TaskPanel({
           <div className="task-subsection">
             <div className="task-subsection__head">
               <div className="task-subsection__title">
-                <h3>{tr("Условие")}</h3>
-                <ExplainToggle explanation={statementHelp} subject={tr("Условие")} />
+                <h3>{tr('Условие')}</h3>
+                <ExplainToggle explanation={statementHelp} subject={tr('Условие')} />
               </div>
             </div>
             <StatementEditor
@@ -248,15 +269,20 @@ export function TaskPanel({
               onCancelScenePick={onCancelStatementPick}
             />
             {unnamedFields.length > 0 ? (
-              <Callout kind="info">{tr("Условие не называет: ")}{unnamedFields.map((field) => field.label).join(', ')}{tr(". Решение всё равно строится по этим полям — вернуть их в текст можно в «Данных задачи».")}</Callout>
+              <Callout kind="info">
+                {trRich(
+                  'Условие не называет: {{0}}. Решение всё равно строится по этим полям — вернуть их в текст можно в «Данных задачи».',
+                  [unnamedFields.map((field) => field.label).join(', ')],
+                )}
+              </Callout>
             ) : null}
           </div>
 
           <div className="task-subsection" data-practice-target="task-data">
             <div className="task-subsection__head">
               <div className="task-subsection__title">
-                <h3>{tr("Данные задачи")}</h3>
-                <ExplainToggle explanation={dataHelp} subject={tr("Данные задачи")} />
+                <h3>{tr('Данные задачи')}</h3>
+                <ExplainToggle explanation={dataHelp} subject={tr('Данные задачи')} />
               </div>
               <div className="task-subsection__actions">
                 {/*
@@ -267,7 +293,9 @@ export function TaskPanel({
                   that are not on screen would be the same defect in mirror.
                 */}
                 {dataShown ? (
-                  <Button size="sm" variant="ghost" disabled={!hasTaskData} onClick={() => dispatch({ type: 'clear-slots' })}>{tr("Очистить данные")}</Button>
+                  <Button size="sm" variant="ghost" disabled={!hasTaskData} onClick={() => dispatch({ type: 'clear-slots' })}>
+                    {tr('Очистить данные')}
+                  </Button>
                 ) : null}
                 {dataFoldable ? (
                   <Button
@@ -277,7 +305,7 @@ export function TaskPanel({
                     ariaControls="task-data-slots"
                     onClick={() => setDataOpen(!dataOpen)}
                   >
-                    {dataOpen ? tr("Скрыть поля") : tr("Показать поля")}
+                    {dataOpen ? tr('Скрыть поля') : tr('Показать поля')}
                   </Button>
                 ) : null}
               </div>
@@ -285,8 +313,8 @@ export function TaskPanel({
             <Explanation explanation={dataHelp}>
               <p className="hint hint--tight task-data-hint">
                 {dataShown
-                  ? tr("Поля здесь и в условии связаны. Нажмите поле, затем укажите объект на чертеже.")
-                  : tr("Все поля есть в условии. Нажмите нужное поле в тексте, затем укажите объект на чертеже.")}
+                  ? tr('Поля здесь и в условии связаны. Нажмите поле, затем укажите объект на чертеже.')
+                  : tr('Все поля есть в условии. Нажмите нужное поле в тексте, затем укажите объект на чертеже.')}
               </p>
             </Explanation>
             <div className="slots" id="task-data-slots" hidden={!dataShown}>
@@ -298,16 +326,23 @@ export function TaskPanel({
                  * words (D-012). The divergence is therefore visible here and is repaired with
                  * one button instead of staying silent.
                  */
-                const unnamed = state.statement.mode === 'scene' && !named ? (
-                  <p className="slot__unnamed">
-                    <span>{tr("Условие не называет это поле")}</span>
-                    <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'mention-task-field', key: field.key })}>{tr("Вернуть в условие")}</Button>
-                  </p>
-                ) : null;
+                const unnamed =
+                  state.statement.mode === 'scene' && !named ? (
+                    <p className="slot__unnamed">
+                      <span>{tr('Условие не называет это поле')}</span>
+                      <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'mention-task-field', key: field.key })}>
+                        {tr('Вернуть в условие')}
+                      </Button>
+                    </p>
+                  ) : null;
                 const focusField = {
                   // A mouse's hover only: a tap raises the compatibility events and never ends them.
-                  onPointerEnter: (event: PointerEvent) => { if (event.pointerType === 'mouse') onStatementReferenceFocus({ kind: 'taskField', key: field.key }); },
-                  onPointerLeave: (event: PointerEvent) => { if (event.pointerType === 'mouse') onStatementReferenceFocus(null); },
+                  onPointerEnter: (event: PointerEvent) => {
+                    if (event.pointerType === 'mouse') onStatementReferenceFocus({ kind: 'taskField', key: field.key });
+                  },
+                  onPointerLeave: (event: PointerEvent) => {
+                    if (event.pointerType === 'mouse') onStatementReferenceFocus(null);
+                  },
                 };
                 if (field.target) {
                   const value = targetValue(field);
@@ -320,10 +355,20 @@ export function TaskPanel({
                   const offeredBodies = targetTakes(field.target, 'body') ? bodies : [];
                   const offeredPolyhedra = targetTakes(field.target, 'polyhedron') ? polyhedra : [];
                   const options = [
-                    ...(figureOption ? [{ value: FIGURE_TARGET, label: tr("многогранник") }] : []),
-                    ...(figureOption ? [] : [{ value: '', label: offeredBodies.length + offeredPolyhedra.length > 0 ? tr("выберите тело") : tr("нет вычисляемых тел") }]),
+                    ...(figureOption ? [{ value: FIGURE_TARGET, label: tr('многогранник') }] : []),
+                    ...(figureOption
+                      ? []
+                      : [
+                          {
+                            value: '',
+                            label: offeredBodies.length + offeredPolyhedra.length > 0 ? tr('выберите тело') : tr('нет вычисляемых тел'),
+                          },
+                        ]),
                     ...offeredBodies.map((body) => ({ value: body.id, label: body.label })),
-                    ...offeredPolyhedra.map((item) => ({ value: item.id, label: item.error ? tr("{{0}} (не построен)", [item.label]) : item.label })),
+                    ...offeredPolyhedra.map((item) => ({
+                      value: item.id,
+                      label: item.error ? tr('{{0}} (не построен)', [item.label]) : item.label,
+                    })),
                   ];
                   return (
                     <div className={'slot' + (value ? ' is-full' : '')} key={field.key} {...focusField}>
@@ -341,7 +386,7 @@ export function TaskPanel({
                         disabled={bodies.length + polyhedra.length === 0 && !figureOption}
                         onClick={() => dispatch({ type: 'set-active-slot', key: state.activeSlot === field.key ? null : field.key })}
                       >
-                        {state.activeSlot === field.key ? tr("Остановить выбор") : tr("Выбрать на чертеже")}
+                        {state.activeSlot === field.key ? tr('Остановить выбор') : tr('Выбрать на чертеже')}
                       </Button>
                       {unnamed}
                     </div>
@@ -354,11 +399,7 @@ export function TaskPanel({
                 const isActive = state.activeSlot === field.key;
                 const isFull = slotFilled(field, state.slots[field.key]);
                 return (
-                  <div
-                    key={field.key}
-                    className={`slot${isActive ? ' is-active' : ''}${isFull ? ' is-full' : ''}`}
-                    {...focusField}
-                  >
+                  <div key={field.key} className={`slot${isActive ? ' is-active' : ''}${isFull ? ' is-full' : ''}`} {...focusField}>
                     <div className="slot__row">
                       <button
                         type="button"
@@ -370,14 +411,18 @@ export function TaskPanel({
                         onClick={() => dispatch({ type: 'set-active-slot', key: isActive ? null : field.key })}
                       >
                         <span className="slot__label">{field.label}</span>
-                        {givenPlane ? null : <span className="slot__count" aria-live="polite">{chosen.length}/{field.count}</span>}
-                        <span className="slot__action">{isActive ? tr("Остановить выбор") : tr("Выбрать на чертеже")}</span>
+                        {givenPlane ? null : (
+                          <span className="slot__count" aria-live="polite">
+                            {chosen.length}/{field.count}
+                          </span>
+                        )}
+                        <span className="slot__action">{isActive ? tr('Остановить выбор') : tr('Выбрать на чертеже')}</span>
                       </button>
                       {chosen.length > 0 ? (
                         <button
                           type="button"
                           className="slot__clear"
-                          aria-label={tr("Очистить поле «{{0}}»", [field.label])}
+                          aria-label={tr('Очистить поле «{{0}}»', [field.label])}
                           onClick={() => dispatch({ type: 'restart-slot', key: field.key })}
                         >
                           ×
@@ -388,30 +433,36 @@ export function TaskPanel({
                       {givenPlane ? (
                         <Chip
                           onRemove={() => dispatch({ type: 'slot-remove-point', key: field.key, index: 0 })}
-                          removeLabel={tr("Убрать плоскость из поля «{{0}}»", [field.label])}
+                          removeLabel={tr('Убрать плоскость из поля «{{0}}»', [field.label])}
                         >
                           {fieldText(field.key)}
                         </Chip>
-                      ) : chosen.map((id, index) => (
-                        <Chip
-                          key={`${id}-${index}`}
-                          onRemove={() => dispatch({ type: 'slot-remove-point', key: field.key, index })}
-                          removeLabel={tr("Убрать точку {{0}} из поля «{{1}}»", [nameOf(id), field.label])}
-                        >
-                          {nameOf(id)}
-                        </Chip>
-                      ))}
+                      ) : (
+                        chosen.map((id, index) => (
+                          <Chip
+                            key={`${id}-${index}`}
+                            onRemove={() => dispatch({ type: 'slot-remove-point', key: field.key, index })}
+                            removeLabel={tr('Убрать точку {{0}} из поля «{{1}}»', [nameOf(id), field.label])}
+                          >
+                            {nameOf(id)}
+                          </Chip>
+                        ))
+                      )}
                       {!isFull ? (
                         <select
                           className="slot__picker"
                           value=""
-                          aria-label={tr("Добавить точку: {{0}}", [field.label])}
+                          aria-label={tr('Добавить точку: {{0}}', [field.label])}
                           onChange={(event) => {
                             if (event.target.value) dispatch({ type: 'slot-add-point', key: field.key, id: event.target.value });
                           }}
                         >
-                          <option value="">{tr("+ точка")}</option>
-                          {points.map((point) => <option key={point.id} value={point.id}>{displayName(point.name)}</option>)}
+                          <option value="">{tr('+ точка')}</option>
+                          {points.map((point) => (
+                            <option key={point.id} value={point.id}>
+                              {displayName(point.name)}
+                            </option>
+                          ))}
                         </select>
                       ) : null}
                     </div>
@@ -434,7 +485,9 @@ export function TaskPanel({
                   size="sm"
                   disabled={!sectionFromTask.ok || sectionFromTask.existing}
                   onClick={() => dispatch({ type: 'add-section-from-task' })}
-                >{tr("Построить сечение на чертеже")}</Button>
+                >
+                  {tr('Построить сечение на чертеже')}
+                </Button>
                 {/*
                   A disabled press says why, in the sentence the object itself would
                   carry. When the cut is already there it is named, so the teacher can
@@ -472,15 +525,22 @@ export function TaskPanel({
               </div>
             ) : null}
           </div>
-
         </div>
-        {statementWarning ? <Callout kind="info" live="polite">
-          <strong>{tr("Условие нужно дополнить")}</strong>
-          <p>{statementWarning}</p>
-          <Button onClick={() => {
-            requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>(`[aria-label="${tr("Условие, связанное с фигурой")}"]`)?.focus());
-          }}>{tr("Дополнить условие")}</Button>
-        </Callout> : null}
+        {statementWarning ? (
+          <Callout kind="info" live="polite">
+            <strong>{tr('Условие нужно дополнить')}</strong>
+            <p>{statementWarning}</p>
+            <Button
+              onClick={() => {
+                requestAnimationFrame(() =>
+                  panelRef.current?.querySelector<HTMLElement>(`[aria-label="${tr('Условие, связанное с фигурой')}"]`)?.focus(),
+                );
+              }}
+            >
+              {tr('Дополнить условие')}
+            </Button>
+          </Callout>
+        ) : null}
         <MethodChooser
           method={state.solutionMethod}
           options={methodOptions}
@@ -502,21 +562,31 @@ export function TaskPanel({
             practiceTarget="solve-run"
             onClick={onOpenWalkthrough}
             disabled={!ready || solveBlocked !== null || methodBlocked !== null}
-          >{tr("Разбор решения")}</Button>
+          >
+            {tr('Разбор решения')}
+          </Button>
           {/* Beside the walkthrough, not in the section header: the header is hidden, and an action there
               made a whole row for one small button at the far edge. */}
-          {onOpenClassVariants
-            ? <Button
-                onClick={onOpenClassVariants}
-                disabled={variantsBlocked !== null}
-                title={variantsBlocked ?? tr("Подобрать варианты этой задачи с другими числовыми данными.")}
-              >{tr("Варианты задачи")}</Button>
-            : null}
-          <span className="hint hint--tight solve-row__hint" data-testid="walkthrough-hint">{walkthroughHint}</span>
+          {onOpenClassVariants ? (
+            <Button
+              onClick={onOpenClassVariants}
+              disabled={variantsBlocked !== null}
+              title={variantsBlocked ?? tr('Подобрать варианты этой задачи с другими числовыми данными.')}
+            >
+              {tr('Варианты задачи')}
+            </Button>
+          ) : null}
+          <span className="hint hint--tight solve-row__hint" data-testid="walkthrough-hint">
+            {walkthroughHint}
+          </span>
         </div>
       </Section>
 
-      {outcome && !outcome.ok && !methodBlocked && !followedRefusal ? <Callout kind="error" live="assertive">{outcome.error}</Callout> : null}
+      {outcome && !outcome.ok && !methodBlocked && !followedRefusal ? (
+        <Callout kind="error" live="assertive">
+          {outcome.error}
+        </Callout>
+      ) : null}
     </div>
   );
 }
@@ -527,13 +597,12 @@ export function TaskPanel({
  * refused either way. When that object's plane has been moved, though, what stands on the
  * drawing is not the cut the task names, and the sentence says how to make it that cut.
  */
-function existingSectionHint(
-  scene: Scene,
-  plan: Pick<Extract<SectionPlanePlan, { ok: true }>, 'plane' | 'form' | 'target'>,
-): string {
+function existingSectionHint(scene: Scene, plan: Pick<Extract<SectionPlanePlan, { ok: true }>, 'plane' | 'form' | 'target'>): string {
   const section = sectionOnPlane(scene, sectionPlaneRef(plan), plan.target);
   const named = describeSection(scene, section ?? plan);
   return section && sectionShifted(section)
-    ? tr("На чертеже уже стоит {{0}}: его плоскость перенесена параллельно, и «Вернуть» в свойствах сечения ставит её на эти три точки.", [named])
-    : tr("На чертеже уже стоит {{0}}.", [named]);
+    ? tr('На чертеже уже стоит {{0}}: его плоскость перенесена параллельно, и «Вернуть» в свойствах сечения ставит её на эти три точки.', [
+        named,
+      ])
+    : tr('На чертеже уже стоит {{0}}.', [named]);
 }

@@ -67,7 +67,10 @@ describe('circles on the drawings', () => {
     expect(ellipse.rx).toBeGreaterThanOrEqual(ellipse.ry);
 
     // And both original points lie on the ellipse found.
-    for (const point of [[4, 0], [3, 2]] as Pt2[]) {
+    for (const point of [
+      [4, 0],
+      [3, 2],
+    ] as Pt2[]) {
       const local = sub([point[0], point[1], 0], [0, 0, 0]);
       const cos = Math.cos(-ellipse.angle);
       const sin = Math.sin(-ellipse.angle);

@@ -55,7 +55,7 @@ import { reportSignedOut } from '../auth/authService';
 import { CLOUD_API_BASE } from './config';
 
 /** Neutral text for everything that is not a trustworthy server response. */
-const OFFLINE_MESSAGE = tr("Не удалось связаться с облаком. Работа сохранена локально, попробуйте повторить позже.");
+const OFFLINE_MESSAGE = tr('Не удалось связаться с облаком. Работа сохранена локально, попробуйте повторить позже.');
 
 interface ErrorBody {
   error?: { code?: unknown; message?: unknown };
@@ -99,7 +99,7 @@ function toBody(envelope: DocumentEnvelope): DocumentBody {
     // A retry is pointless: the same body gives the same answer. The work stays on disk and the
     // reason lands in the "not sent" list.
     throw new CloudRejectedError(
-      error instanceof Error ? error.message : tr("Работа не подходит для облака и сохранена локально."),
+      error instanceof Error ? error.message : tr('Работа не подходит для облака и сохранена локально.'),
       'payload-too-large',
     );
   }
@@ -120,10 +120,13 @@ function fromBody(raw: unknown, expectedDocumentId?: string): DocumentEnvelope |
   if (!parsed.ok) return null;
   // The same four checks the server makes: the envelope is denormalized for the sake of the
   // list, and a diverged envelope would mean a list that lies.
-  if (parsed.document.documentId !== raw.documentId
-    || parsed.document.revision !== raw.revision
-    || parsed.document.provenance.source !== raw.source
-    || parsed.document.scene.title !== raw.title) return null;
+  if (
+    parsed.document.documentId !== raw.documentId ||
+    parsed.document.revision !== raw.revision ||
+    parsed.document.provenance.source !== raw.source ||
+    parsed.document.scene.title !== raw.title
+  )
+    return null;
   return envelopeDocument(parsed.document, { createdAt: raw.createdAt }, raw.updatedAt);
 }
 
@@ -149,7 +152,10 @@ function precondition(value: CloudPrecondition): Record<string, string> {
 }
 
 export class HttpBackend implements CloudBackend {
-  constructor(readonly accountId: string, private readonly base: string = CLOUD_API_BASE) {}
+  constructor(
+    readonly accountId: string,
+    private readonly base: string = CLOUD_API_BASE,
+  ) {}
 
   async putScene(envelope: DocumentEnvelope, expected: CloudPrecondition): Promise<CloudWriteAck> {
     const body = toBody(envelope);
@@ -258,10 +264,7 @@ export class HttpBackend implements CloudBackend {
     return sortPublishedShares(shares);
   }
 
-  private async send(
-    path: string,
-    options: { method: string; headers?: Record<string, string>; body?: unknown },
-  ): Promise<unknown> {
+  private async send(path: string, options: { method: string; headers?: Record<string, string>; body?: unknown }): Promise<unknown> {
     const headers: Record<string, string> = { accept: 'application/json', 'accept-language': appLocale(), ...options.headers };
     if (options.body !== undefined) headers['content-type'] = 'application/json; charset=utf-8';
     let response: Response;
@@ -284,11 +287,9 @@ export class HttpBackend implements CloudBackend {
   }
 
   private failure(response: Response, payload: unknown): Error {
-    const body = isRecord(payload) ? payload as ErrorBody : {};
+    const body = isRecord(payload) ? (payload as ErrorBody) : {};
     const code = typeof body.error?.code === 'string' ? body.error.code : '';
-    const text = typeof body.error?.message === 'string' && body.error.message
-      ? body.error.message
-      : OFFLINE_MESSAGE;
+    const text = typeof body.error?.message === 'string' && body.error.message ? body.error.message : OFFLINE_MESSAGE;
 
     switch (response.status) {
       case 401:
@@ -307,7 +308,7 @@ export class HttpBackend implements CloudBackend {
         return new CloudRejectedError(text, code || String(response.status));
       case 429: {
         const retry = response.headers.get('retry-after');
-        return new Error(retry ? tr("{{0}} Повторить можно через {{1}} с.", [text, retry]) : text);
+        return new Error(retry ? tr('{{0}} Повторить можно через {{1}} с.', [text, retry]) : text);
       }
       default:
         // `500`, `502`, `503`, `504` and everything unrecognized are a temporary failure.

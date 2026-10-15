@@ -3,9 +3,18 @@ import { displayName, escapeName } from '../math/format';
 import { planeFromPoints } from '../geometry/section';
 import { vSub, vTriple } from '../math/vec3';
 import { radIsZero } from '../math/rad';
-import { NOT_SKEW_PAIR, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm, type PlaneNames, type PlaneRef } from '../model/planeRef';
-import type { SolveInput } from './solvers';
-import type { GivenPlane, Pt } from './types';
+import {
+  NOT_SKEW_PAIR,
+  formatPlane,
+  readPlaneRef,
+  resolvePlaneDef,
+  type PlaneDef,
+  type PlaneForm,
+  type PlaneNames,
+  type PlaneRef,
+} from '../model/planeRef';
+
+import type { GivenPlane, Pt, SolveInput } from './types';
 
 /** Names a plane is spoken with in the solver, from the points' own names. */
 function namesOf(byId: ReadonlyMap<string, Pt>, write: (name: string) => string): PlaneNames {
@@ -48,7 +57,7 @@ export function givenPlane(
   const def = readPlaneRef(ref, { exactlyThree: ref.form === undefined });
   if (typeof def === 'string') return def;
   const lost = ref.refs.find((id) => !byId.has(id));
-  if (lost !== undefined) return missing?.(lost) ?? tr("Точка {{0}} не найдена", [lost]);
+  if (lost !== undefined) return missing?.(lost) ?? tr('Точка {{0}} не найдена', [lost]);
   const at = (id: string) => byId.get(id) as Pt;
   const resolved = resolvePlaneDef(
     def,
@@ -76,9 +85,9 @@ export function planeOfSlot(input: SolveInput, key: string): GivenPlane | string
   const given = input.planes?.[key];
   if (given !== undefined) return given;
   const points = input.slots[key] ?? [];
-  if (points.length !== 3) return tr("Плоскость задаётся тремя точками, указано: {{0}}", [points.length]);
+  if (points.length !== 3) return tr('Плоскость задаётся тремя точками, указано: {{0}}', [points.length]);
   const plane = planeFromPoints(points[0].position, points[1].position, points[2].position);
-  if (!plane) return tr("Три точки лежат на одной прямой — плоскость не определена");
+  if (!plane) return tr('Три точки лежат на одной прямой — плоскость не определена');
   const display = points.map((point) => displayName(point.name)).join('');
   const tex = points.map((point) => escapeName(point.name)).join('');
   return { form: 'points', through: [...points], lines: [], parallelTo: null, plane, name: { display, tex } };
@@ -99,9 +108,9 @@ export function parallelPlaneSlot(input: SolveInput, key: string): boolean {
 export function parallelSectionPlanes(input: SolveInput): { alpha: GivenPlane; beta: GivenPlane } | string {
   const [a, b] = input.slots.l1 ?? [];
   const [c, d] = input.slots.l2 ?? [];
-  if (!a || !b || !c || !d) return tr("Не заполнено: нужны две прямые, по две точки каждая");
+  if (!a || !b || !c || !d) return tr('Не заполнено: нужны две прямые, по две точки каждая');
   const same = (one: Pt, two: Pt) => one.id === two.id;
-  if ((same(a, c) && same(b, d)) || (same(a, d) && same(b, c))) return tr("Выберите две разные прямые.");
+  if ((same(a, c) && same(b, d)) || (same(a, d) && same(b, c))) return tr('Выберите две разные прямые.');
   if (radIsZero(vTriple(vSub(b.position, a.position), vSub(c.position, a.position), vSub(d.position, a.position)))) return NOT_SKEW_PAIR;
   const byId = new Map<string, Pt>([a, b, c, d].map((point) => [point.id, point]));
   const alpha = givenPlane({ refs: [a.id, b.id, c.id, d.id], form: 'parallel-line' }, byId);

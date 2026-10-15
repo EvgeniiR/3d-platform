@@ -1,6 +1,20 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, clickScene, findPointSpot, openTaskFields, waitForScene, waitForStoredWork, expectMethod, expectMethodAvailable, openWalkthrough, stepRows, walkthroughEntry } from './helpers';
+import {
+  chooseMethod,
+  clickScene,
+  expectMethod,
+  expectMethodAvailable,
+  findPointSpot,
+  libraryButton,
+  libraryDialog,
+  openTaskFields,
+  openWalkthrough,
+  stepRows,
+  waitForScene,
+  waitForStoredWork,
+  walkthroughEntry,
+} from './helpers';
 
 /**
  * A proof task is posed the way every task is — pick the kind, point at the drawing — and the
@@ -44,7 +58,9 @@ test('the proofs are their own group of “What to find”, five kinds', async (
   ]);
 });
 
-test('a line parallel to a plane: the claim is proved, the answer stays hidden until shown, reload keeps the question', async ({ page }) => {
+test('a line parallel to a plane: the claim is proved, the answer stays hidden until shown, reload keeps the question', async ({
+  page,
+}) => {
   await askLineAndPlane(page, ['A', 'A1'], ['D', 'D1', 'C1']);
   await expect(slot(page, 'Прямая').locator('.chip')).toHaveCount(2);
   await expect(slot(page, 'Плоскость').locator('.chip')).toHaveCount(3);
@@ -54,7 +70,9 @@ test('a line parallel to a plane: the claim is proved, the answer stays hidden u
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText('Прямая AA₁ параллельна плоскости DD₁C₁');
-  await expect(page.locator('.answer__value annotation')).toHaveText(/^\\vec\{n\}\\cdot\\overrightarrow\{AA_\{1\}\}=0,\\ A\\notin DD_\{1\}C_\{1\}/);
+  await expect(page.locator('.answer__value annotation')).toHaveText(
+    /^\\vec\{n\}\\cdot\\overrightarrow\{AA_\{1\}\}=0,\\ A\\notin DD_\{1\}C_\{1\}/,
+  );
 
   // The board after a reload: the kind and both fields are there, and the answer is not.
   await waitForStoredWork(page);
@@ -76,11 +94,13 @@ test('the geometric method proves it by the criterion of §7, through the parall
   await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('AA₁ ∥ DD₁ по определению фигуры');
+  await expect(page.locator('.step__title').first()).toHaveText('AA₁ ∥ DD₁');
   await expect(page.locator('.step__title').last()).toHaveText('Признак параллельности прямой и плоскости');
   const lastStep = stepRows(page).last();
   await lastStep.locator('button.step').click();
-  await expect(lastStep).toContainText('Секущая плоскость через параллельные прямые AA₁ и DD₁');
+  // The criterion is applied through the parallel edge that lies in the plane.
+  await expect(lastStep).toContainText('параллельна прямой DD₁ этой плоскости. По признаку параллельности прямой и плоскости');
+  await expect(lastStep.locator('annotation').first()).toHaveText(/^AA_\{1\}\\parallel DD_\{1\},\\quad DD_\{1\}\\subset/);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The words are the claim, whichever argument proved it; the formula is this argument's own.
   await expect(page.getByTestId('answer-words')).toHaveText('Прямая AA₁ параллельна плоскости DD₁C₁');
@@ -97,8 +117,8 @@ test('a false claim is refused in words as soon as the fields are filled, and no
 
 test('three concurrent segments: the task-book entry opens with the geometric proof through the median plane', async ({ page }) => {
   const title = 'Тетраэдр: отрезки из вершин в центры противоположных граней';
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const dialog = libraryDialog(page);
   await dialog.getByRole('tab', { name: 'Задачник', exact: true }).click();
   await dialog.getByRole('button', { name: 'Все задачи' }).click();
   await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
@@ -115,5 +135,7 @@ test('three concurrent segments: the task-book entry opens with the geometric pr
   await expect(page.locator('.step__title').last()).toHaveText('Три отрезка проходят через точку K');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   // The words are the coordinate proof's, whichever argument proved the claim.
-  await expect(page.getByTestId('answer-words')).toHaveText('Отрезки AM₁, BM₂ и CM₃ пересекаются в точке K и делятся ею в отношении 3 : 1, считая от A, B и C');
+  await expect(page.getByTestId('answer-words')).toHaveText(
+    'Отрезки AM₁, BM₂ и CM₃ пересекаются в точке K и делятся ею в отношении 3 : 1, считая от A, B и C',
+  );
 });

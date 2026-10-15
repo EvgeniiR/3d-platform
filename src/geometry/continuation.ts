@@ -18,15 +18,12 @@
  * length it already has in hand.
  */
 
-import type { Vec } from '../model/onFace';
+import { dot, sub, type Vec } from './vec';
 
 /** How much further than the farthest point, so the dashes do not simply end on it. */
 const OVERSHOOT = 0.08;
 /** How far off the line a point may sit and still count as standing on it. */
 const OFF_LINE = 1e-6;
-
-const sub = (to: Vec, from: Vec): Vec => [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-const dot = (one: Vec, two: Vec): number => one[0] * two[0] + one[1] * two[1] + one[2] * two[2];
 
 /**
  * The share past the ends that the points standing on this line ask for; zero when none
@@ -65,13 +62,7 @@ export interface ContinuationFrame {
  * camera away is worse, so past each end it stops where it would leave the frame sphere. The second is
  * not bounded — a point standing on the line outside the frame is a point the line must reach.
  */
-export function continuationSpans(
-  a: Vec,
-  b: Vec,
-  standing: Iterable<Vec>,
-  outward: number,
-  frame: ContinuationFrame,
-): [number, number] {
+export function continuationSpans(a: Vec, b: Vec, standing: Iterable<Vec>, outward: number, frame: ContinuationFrame): [number, number] {
   const leg = sub(b, a);
   const length = Math.sqrt(dot(leg, leg));
   if (length < 1e-6) return [0, 0];
@@ -84,8 +75,5 @@ export function continuationSpans(
     const discriminant = toward * toward - beyondSq;
     return discriminant < 0 ? 0 : Math.max(0, -toward + Math.sqrt(discriminant));
   };
-  return [
-    Math.max(Math.min(outward, room(a, -1)), reach),
-    Math.max(Math.min(outward, room(b, 1)), reach),
-  ];
+  return [Math.max(Math.min(outward, room(a, -1)), reach), Math.max(Math.min(outward, room(b, 1)), reach)];
 }

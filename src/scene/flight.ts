@@ -41,7 +41,7 @@
 
 import type { PerspectiveCamera } from 'three';
 import { drawingAxes, rightFor } from '../geometry/project';
-import type { Vec } from '../geometry/vec';
+import { dot, sub as minus, type Vec } from '../geometry/vec';
 
 /** How long the flight takes: long enough to follow, short enough not to wait for. */
 export const FLIGHT_MS = 600;
@@ -49,7 +49,7 @@ export const FLIGHT_MS = 600;
 /** How far off the exact vertical a look straight down or up stands — as in the standard views. */
 export const POLE_MARGIN = 1e-4;
 
-export type Triple = readonly [number, number, number];
+export type Triple = Vec;
 
 /** Where a camera stands and the point its orbit turns about. */
 export interface CameraPose {
@@ -93,7 +93,7 @@ export interface FlightOptions {
 /** Slow out of the start and into the end: nothing jerks at either end of the turn. */
 export function easeInOut(t: number): number {
   const x = Math.min(1, Math.max(0, t));
-  return x < 0.5 ? 4 * x * x * x : 1 - ((-2 * x + 2) ** 3) / 2;
+  return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
 }
 
 function unit(v: Triple): Triple | null {
@@ -126,8 +126,6 @@ function endOf(view: Triple, up: Triple | null): { theta: number; phi: number } 
   return { theta: Math.atan2(toward[1], toward[0]), phi: above ? POLE_MARGIN : Math.PI - POLE_MARGIN };
 }
 
-const minus = (a: Triple, b: Triple): Triple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Triple, b: Triple): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const along = (a: Triple, v: Triple, k: number): Triple => [a[0] + v[0] * k, a[1] + v[1] * k, a[2] + v[2] * k];
 
 /**
@@ -154,7 +152,7 @@ export function planFlight(from: CameraPose, direction: Triple, options: FlightO
   const aim = options.aim ?? null;
   const target = aim ? along(aim, view, dot(minus(from.target, aim), view)) : from.target;
   const figure = options.figure;
-  const reach = (centre: Triple): number => figure ? figure.radius + Math.hypot(...minus(centre, figure.centre)) : 1;
+  const reach = (centre: Triple): number => (figure ? figure.radius + Math.hypot(...minus(centre, figure.centre)) : 1);
   const farther = (figure && aim ? Math.max(1, reach(target) / reach(from.target)) : 1) * Math.max(1, options.strip?.scale ?? 1);
   const shift0 = from.shift ?? 0;
   const shift1 = options.strip?.shift ?? 0;

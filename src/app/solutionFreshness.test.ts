@@ -2,14 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SYMBOL_SCALE } from '../math/dimension';
 import { LIBRARY } from '../tasks/library';
 import type { Scene } from '../model/types';
-import {
-  applyDocumentState,
-  createInitialState,
-  reducer,
-  toDocumentState,
-  type Action,
-  type AppState,
-} from './store';
+import { applyDocumentState, createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 /**
  * The two flags that describe an answer, and the one pair they never form.
@@ -32,10 +26,6 @@ import {
 /** A ready scene to hand to `load-scene`, built through the template's own defaults. */
 function templateScene(id: string): Scene {
   return reducer(createInitialState(), { type: 'set-template', id }).scene;
-}
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
 }
 
 function solvedCube(): AppState {
@@ -87,11 +77,11 @@ function corpusFor(state: AppState): Action[] {
     // Following the answer keeps it through a change of values; it must never keep a
     // stale one, so the pair it forms with every edit above is walked too.
     { type: 'set-exploring', value: true },
-    { type: 'set-step-reveal', value: 'question' },
+    { type: 'set-presentation', key: 'stepReveal', value: 'question' },
     { type: 'set-scene-title', title: 'Урок' },
     { type: 'set-scale', scale: SYMBOL_SCALE },
     { type: 'set-flag', key: 'labels', value: false },
-    { type: 'set-center-view', view: 'sketch' },
+    { type: 'set-presentation', key: 'centerView', value: 'sketch' },
     { type: 'add-sketch-point', x: 2, y: 3 },
     { type: 'set-object-hidden', object: { kind: 'point', id: vertex.id }, hidden: true },
     { type: 'set-mode', mode: 'move' },
@@ -111,23 +101,24 @@ describe('an answer is either current or gone, never both', () => {
     let sawStale = false;
     let sawSolvedAgain = false;
 
-    for (const base of [solvedCube(), exploringCube()]) for (const first of corpusFor(base)) {
-      const after = reducer(base, first);
-      expectConsistent(after, first.type);
-      if (after.solutionStale) sawStale = true;
+    for (const base of [solvedCube(), exploringCube()])
+      for (const first of corpusFor(base)) {
+        const after = reducer(base, first);
+        expectConsistent(after, first.type);
+        if (after.solutionStale) sawStale = true;
 
-      for (const second of corpusFor(after)) {
-        const then = reducer(after, second);
-        const trail = `${first.type} → ${second.type}`;
-        expectConsistent(then, trail);
-        if (then.solutionStale) sawStale = true;
-        if (then.solved) sawSolvedAgain = true;
-        // And once more over travel, which is the one place that reads both flags back
-        // out of a history entry instead of writing them from the action.
-        expectConsistent(reducer(then, { type: 'undo' }), `${trail} → undo`);
-        expectConsistent(run(then, { type: 'undo' }, { type: 'redo' }), `${trail} → undo → redo`);
+        for (const second of corpusFor(after)) {
+          const then = reducer(after, second);
+          const trail = `${first.type} → ${second.type}`;
+          expectConsistent(then, trail);
+          if (then.solutionStale) sawStale = true;
+          if (then.solved) sawSolvedAgain = true;
+          // And once more over travel, which is the one place that reads both flags back
+          // out of a history entry instead of writing them from the action.
+          expectConsistent(reducer(then, { type: 'undo' }), `${trail} → undo`);
+          expectConsistent(run(then, { type: 'undo' }, { type: 'redo' }), `${trail} → undo → redo`);
+        }
       }
-    }
 
     expect(sawStale, 'the corpus has to reach a stale answer, or it proves nothing').toBe(true);
     expect(sawSolvedAgain, 'the corpus has to reach a fresh answer again').toBe(true);

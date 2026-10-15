@@ -21,10 +21,11 @@ import { tr } from '../i18n/messages';
  * versions are kept. Silently picking one of two teachers' works is not allowed.
  */
 
-import type { DocumentEnvelope, SceneSyncState } from './document';
+import type { DocumentEnvelope } from './document';
 import { copyDocument } from './document';
 import type { SceneRepository } from './repository';
-import { accountPersistenceScope, cleanSceneTitle } from './repository';
+import { accountPersistenceScope } from './repository';
+import { cleanSceneTitle } from './repositoryPolicy';
 import type { PublishedShare, ShareFetchOutcome, ShareRecord } from './share';
 
 /**
@@ -98,7 +99,10 @@ export interface CloudConflictState {
  * all — the cursor is stale or the database was restored from a backup.
  */
 export class CloudConflictError extends Error {
-  constructor(message: string, readonly current: CloudConflictState | null) {
+  constructor(
+    message: string,
+    readonly current: CloudConflictState | null,
+  ) {
     super(message);
     this.name = 'CloudConflictError';
   }
@@ -110,7 +114,10 @@ export class CloudConflictError extends Error {
  * to the teacher in the «not sent» list. Otherwise one such operation would jam the whole queue.
  */
 export class CloudRejectedError extends Error {
-  constructor(message: string, readonly code: string) {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
     super(message);
     this.name = 'CloudRejectedError';
   }
@@ -143,7 +150,7 @@ export interface CloudBackend {
   listPublishedShares(): Promise<PublishedShare[]>;
 }
 
-export type CloudState =
+type CloudState =
   /** No account connected: scenes live only in this browser. */
   | 'off'
   /** A sync is in progress. */
@@ -165,33 +172,18 @@ export interface CloudStatus {
 
 export const OFFLINE_STATUS: CloudStatus = { state: 'off', pending: 0, lastSyncedAt: null, error: null };
 
-/** The sync badge of a particular scene. */
-export function sceneSyncState(
-  documentId: string,
-  { connected, pending, failed }: { connected: boolean; pending: ReadonlySet<string>; failed: boolean },
-): SceneSyncState {
-  if (!connected) return 'local';
-  if (!pending.has(documentId)) return 'synced';
-  return failed ? 'failed' : 'pending';
-}
-
-export function withSyncState(
-  envelopes: readonly DocumentEnvelope[],
-  context: { connected: boolean; pending: ReadonlySet<string>; failed: boolean },
-): DocumentEnvelope[] {
-  return envelopes.map((envelope) => ({ ...envelope, sync: sceneSyncState(envelope.documentId, context) }));
-}
-
 function message(error: unknown): string {
   if (error instanceof Error) return error.message;
-  return tr("Не удалось связаться с облаком");
+  return tr('Не удалось связаться с облаком');
 }
 
 /** The same «this is the same fact» test by which the server tells a retry from a divergence. */
 function sameDocument(local: DocumentEnvelope, incoming: DocumentEnvelope): boolean {
-  return local.revision === incoming.revision
-    && local.updatedAt === incoming.updatedAt
-    && JSON.stringify(local.payload) === JSON.stringify(incoming.payload);
+  return (
+    local.revision === incoming.revision &&
+    local.updatedAt === incoming.updatedAt &&
+    JSON.stringify(local.payload) === JSON.stringify(incoming.payload)
+  );
 }
 
 /**
@@ -214,7 +206,7 @@ class RetryBudget {
  * device already holds. The cache is the library's durable offline copy (D-022, D-098): a
  * network that neither answers nor fails must not hold the teacher at the loading surface.
  */
-export const START_SYNC_PATIENCE_MS = 3000;
+const START_SYNC_PATIENCE_MS = 3000;
 
 export class CloudSync {
   private running: Promise<CloudStatus> | null = null;
@@ -439,10 +431,7 @@ export class CloudSync {
    * decision, whereas an edit is not. But someone else's edit that the deletion caught goes to
    * recovery instead of disappearing.
    */
-  private async pushDelete(
-    operation: { documentId: string; seq: number | null },
-    retries: RetryBudget,
-  ): Promise<void> {
+  private async pushDelete(operation: { documentId: string; seq: number | null }, retries: RetryBudget): Promise<void> {
     // A scene that the cloud has never confirmed may be absent there altogether: deletion
     // never answers `404`, so the presented `seq` is immaterial in that case.
     try {
@@ -486,14 +475,10 @@ export class CloudSync {
     const remote = await this.backend.listScenes(await this.repository.cloudCursor());
     const pendingOperations = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER);
     const pending = new Set(
-      pendingOperations
-        .filter((operation) => operation.operation !== 'put-draft')
-        .map((operation) => operation.documentId),
+      pendingOperations.filter((operation) => operation.operation !== 'put-draft').map((operation) => operation.documentId),
     );
     const pendingDeletes = new Set(
-      pendingOperations
-        .filter((operation) => operation.operation === 'delete')
-        .map((operation) => operation.documentId),
+      pendingOperations.filter((operation) => operation.operation === 'delete').map((operation) => operation.documentId),
     );
 
     for (const { seq, envelope: incoming } of remote.changes) {
@@ -600,8 +585,7 @@ export class CloudSync {
       });
       return;
     }
-    const pending = (await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER))
-      .some((item) => item.operation === 'put-draft');
+    const pending = (await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER)).some((item) => item.operation === 'put-draft');
     const synced = await this.repository.draftSyncedPoint();
     // There is one draft row, but its documentId changes, so the row's `seq` is compared, not
     // the revision number: from a common ancestor both sides give the same number.
@@ -660,7 +644,9 @@ export class CloudSync {
     const desired = cleanSceneTitle(incoming.payload.scene.title);
     const unique = desired ? await this.repository.suggestUniqueSceneTitle(desired, undefined, true) : '';
     const copy = copyDocument(incoming.payload, 'user');
-    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title: unique } }, null, undefined, { preserveGeneratedTitle: true });
+    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title: unique } }, null, undefined, {
+      preserveGeneratedTitle: true,
+    });
   }
 
   async publishShare(record: ShareRecord): Promise<void> {

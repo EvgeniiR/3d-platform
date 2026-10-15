@@ -35,18 +35,16 @@ import { RAD_ONE, type Rad, radDiv, radEq, radMul, radMulRat, radSign, radSub } 
 import { rat } from '../math/rational';
 import { type V3, vAdd, vCross, vDot, vIsZero, vLen, vLenSq, vScale, vSub } from '../math/vec3';
 
-export interface FaceCircle {
+interface FaceCircle {
   center: V3;
   /** The squared radius: r itself is a square root and is taken only for the label. */
   radiusSq: Rad;
 }
 
-export type FaceCircleOutcome =
-  | { ok: true; circle: FaceCircle }
-  | { ok: false; reason: string };
+export type FaceCircleOutcome = { ok: true; circle: FaceCircle } | { ok: false; reason: string };
 
-const DEGENERATE = tr("грань вырождена: её вершины лежат на одной прямой");
-const INEXPRESSIBLE = tr("центр не выражается точно в поддерживаемых числах с корнями");
+const DEGENERATE = tr('грань вырождена: её вершины лежат на одной прямой');
+const INEXPRESSIBLE = tr('центр не выражается точно в поддерживаемых числах с корнями');
 
 /**
  * The circle through the vertices of a face.
@@ -56,7 +54,7 @@ const INEXPRESSIBLE = tr("центр не выражается точно в п�
  * not, and “almost” is not a case.
  */
 export function faceCircumcircle(corners: readonly V3[]): FaceCircleOutcome {
-  if (corners.length < 3) return { ok: false, reason: tr("для окружности нужны три вершины") };
+  if (corners.length < 3) return { ok: false, reason: tr('для окружности нужны три вершины') };
 
   const [p0, p1, p2] = corners;
   const a = vSub(p1, p0);
@@ -73,7 +71,7 @@ export function faceCircumcircle(corners: readonly V3[]): FaceCircleOutcome {
   const radiusSq = vLenSq(vSub(p0, center));
   for (const corner of corners.slice(3)) {
     if (!radEq(vLenSq(vSub(corner, center)), radiusSq)) {
-      return { ok: false, reason: tr("вершины этой грани не лежат на одной окружности") };
+      return { ok: false, reason: tr('вершины этой грани не лежат на одной окружности') };
     }
   }
   return { ok: true, circle: { center, radiusSq } };
@@ -93,7 +91,7 @@ export function faceCircumcircle(corners: readonly V3[]): FaceCircleOutcome {
  * the polygon is not an incentre.
  */
 export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
-  if (corners.length < 3) return { ok: false, reason: tr("для окружности нужны три вершины") };
+  if (corners.length < 3) return { ok: false, reason: tr('для окружности нужны три вершины') };
 
   const normal = vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]));
   if (vIsZero(normal)) return { ok: false, reason: DEGENERATE };
@@ -103,7 +101,7 @@ export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
   if (!first || !second) {
     return {
       ok: false,
-      reason: tr("длины сторон этой грани не выражаются точно, поэтому центр вписанной окружности нельзя построить точно"),
+      reason: tr('длины сторон этой грани не выражаются точно, поэтому центр вписанной окружности нельзя построить точно'),
     };
   }
 
@@ -111,9 +109,7 @@ export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
   if (!meeting.ok) {
     return {
       ok: false,
-      reason: meeting.why === 'inexpressible'
-        ? INEXPRESSIBLE
-        : tr("в этот многоугольник нельзя вписать окружность"),
+      reason: meeting.why === 'inexpressible' ? INEXPRESSIBLE : tr('в этот многоугольник нельзя вписать окружность'),
     };
   }
   const center = meeting.at;
@@ -130,19 +126,16 @@ export function faceIncircle(corners: readonly V3[]): FaceCircleOutcome {
   for (const { direction, leg } of sides) {
     const turn = radSign(vDot(vCross(direction, leg), normal));
     if (turn === 0 || (side !== 0 && turn !== side)) {
-      return { ok: false, reason: tr("в этот многоугольник нельзя вписать окружность") };
+      return { ok: false, reason: tr('в этот многоугольник нельзя вписать окружность') };
     }
     side = turn;
   }
   for (const other of sides.slice(1)) {
-    const equal = radSub(
-      radMul(sides[0].numerator, other.denominator),
-      radMul(other.numerator, sides[0].denominator),
-    );
+    const equal = radSub(radMul(sides[0].numerator, other.denominator), radMul(other.numerator, sides[0].denominator));
     if (radSign(equal) !== 0) {
       return {
         ok: false,
-        reason: tr("в этот многоугольник нельзя вписать окружность: она не коснулась бы всех сторон"),
+        reason: tr('в этот многоугольник нельзя вписать окружность: она не коснулась бы всех сторон'),
       };
     }
   }

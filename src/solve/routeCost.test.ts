@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STEP_WEIGHT, auxiliaryObjects, chooseRoute, pickRoute, routeCost, routeKey,
-  type RouteCode, type RouteOption, type StepKind,
+  STEP_WEIGHT,
+  argumentShape,
+  auxiliaryObjects,
+  chooseRoute,
+  compareShapes,
+  pickRoute,
+  routeCost,
+  routeKey,
+  type RouteCode,
+  type RouteOption,
+  type StepKind,
 } from './routes';
 import type { Solution, SolutionMethod } from './types';
 import { solve } from './solvers';
@@ -10,7 +19,10 @@ import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 
 function option(code: RouteCode, shape: StepKind[], steps = shape.length, cost = routeCost(shape)): RouteOption {
   const solution: Solution = {
-    question: 'q', answerTex: '1', cues: [], warnings: [],
+    question: 'q',
+    answerTex: '1',
+    cues: [],
+    warnings: [],
     steps: Array.from({ length: steps }, (_, i) => ({ id: `s${i}`, title: 't', lines: [], cues: [] })),
   };
   return { code, label: routeKey(code), cost, shape, solution };
@@ -24,8 +36,17 @@ const projection: RouteCode = { kind: 'projection', points: ['A', 'D', 'E', 'H']
 describe('route cost (§4.2 table)', () => {
   it('pins every weight of the table', () => {
     expect(STEP_WEIGHT).toEqual({
-      given: 0, listing: 0, closing: 0, trace: 1, lemma: 1, 'outside-point': 1,
-      'diagonal-section': 2, 'aux-line': 2, 'aux-plane': 3, projection: 3, 'linear-equation': 2,
+      given: 0,
+      listing: 0,
+      closing: 0,
+      trace: 1,
+      lemma: 1,
+      'outside-point': 1,
+      'diagonal-section': 2,
+      'aux-line': 2,
+      'aux-plane': 3,
+      projection: 3,
+      'linear-equation': 2,
     });
   });
 
@@ -65,8 +86,7 @@ describe('route choice', () => {
 
   it('ties on everything: face < diagonal section < parallel plane < projection', () => {
     const shape: StepKind[] = ['lemma'];
-    const at = (code: RouteCode, withSection = false) =>
-      option(code, withSection ? ['diagonal-section', 'lemma'] : shape, 3, 2);
+    const at = (code: RouteCode, withSection = false) => option(code, withSection ? ['diagonal-section', 'lemma'] : shape, 3, 2);
     // Equal cost, auxiliaries and steps: the carrier order alone decides.
     expect(pickRoute([at(projection), at(parallel)]).code).toEqual(parallel);
     expect(pickRoute([at(projection), at(face)]).code).toEqual(face);
@@ -89,8 +109,7 @@ describe('route choice', () => {
   });
 
   it('gives canonical distinct keys', () => {
-    const keys = [face, section, parallel, projection, { kind: 'traces', sections: [] } as RouteCode]
-      .map(routeKey);
+    const keys = [face, section, parallel, projection, { kind: 'traces', sections: [] } as RouteCode].map(routeKey);
     expect(new Set(keys).size).toBe(keys.length);
   });
 });
@@ -136,38 +155,73 @@ describe('chooseRoute', () => {
  * whether the default is the textbook's own route. Every package adds the rows it decides.
  */
 describe('default routes of the textbook examples', () => {
-  interface Pinned { id: string; method: SolutionMethod; route: RouteCode; cost: number; textbook: boolean; why?: string }
+  interface Pinned {
+    id: string;
+    method: SolutionMethod;
+    route: RouteCode;
+    cost: number;
+    textbook: boolean;
+    why?: string;
+  }
   const ROWS: Pinned[] = [
     // §7 пр. 3: the trace through K parallel to BD₁ in BDD₁B₁, then ordinary traces.
-    { id: 'supplement1-cube-kl-parallel-bd1', method: 'traces', route: { kind: 'traces', sections: [['B', 'D', 'D1', 'B1']] }, cost: 7, textbook: true },
+    {
+      id: 'supplement1-cube-kl-parallel-bd1',
+      method: 'traces',
+      route: { kind: 'traces', sections: [['B', 'D', 'D1', 'B1']] },
+      cost: 7,
+      textbook: true,
+    },
     // §7 пр. 5 by traces: the trace C₁M meets the face diagonal CD₁ of BCD₁A₁, and in that section
     // the parallel to BD₁ reaches BC inside the figure — one point off the figure fewer than the
     // textbook's ABC₁D₁, whose parallel through C₁ meets AB beyond B. ABC₁D₁ stays a route.
     {
-      id: 'supplement1-cube-mc1-parallel-bd1', method: 'traces', route: { kind: 'traces', sections: [['B', 'C', 'D1', 'A1']] }, cost: 6, textbook: false,
+      id: 'supplement1-cube-mc1-parallel-bd1',
+      method: 'traces',
+      route: { kind: 'traces', sections: [['B', 'C', 'D1', 'A1']] },
+      cost: 6,
+      textbook: false,
       why: 'BCD₁A₁ reaches BC without a point outside the figure',
     },
     // §7 пр. 5 by the geometric method: the ratio is found in the section that holds BC. The textbook draws the trace
     // in ABC₁D₁ and argues in the base (a point beyond B); BCD₁A₁ is cheaper and holds the segment itself.
     {
-      id: 'supplement1-cube-plane-c1m-bd1', method: 'synthetic', route: { kind: 'plane', points: ['B', 'C', 'D1', 'A1'] }, cost: 6, textbook: false,
+      id: 'supplement1-cube-plane-c1m-bd1',
+      method: 'synthetic',
+      route: { kind: 'plane', points: ['B', 'C', 'D1', 'A1'] },
+      cost: 6,
+      textbook: false,
       why: 'the trace meets BC inside the figure in BCD₁A₁, and one hourglass there beats the textbook detour through ABC₁D₁ and the base',
     },
     // §8 пр. 4 by the geometric method: BD₁ lies in three diagonal sections and each gives the same five steps and cost,
     // so the tie falls to the canonical order of the route codes. The textbook's projection onto AA₁D₁D along A₁C₁
     // (B → E, «пристроим такой же параллелепипед») costs 8 and is offered as a route (`segmentPlaneSchool.test.ts`).
     {
-      id: 'supplement1-box-plane-a1dc1', method: 'synthetic', route: { kind: 'plane', points: ['A', 'B', 'C1', 'D1'] }, cost: 6, textbook: false,
+      id: 'supplement1-box-plane-a1dc1',
+      method: 'synthetic',
+      route: { kind: 'plane', points: ['A', 'B', 'C1', 'D1'] },
+      cost: 6,
+      textbook: false,
       why: 'a section plus one hourglass beats the §8 projection set-up; the three sections tie by symmetry, and the textbook introduces projection on this very example',
     },
     // §10 пр. 1: the trace through D parallel to AN in ABD and two midlines cost 5; the textbook's plane through AN
     // parallel to DM (8) and a projection onto BCD along AN (7) are routes too.
     {
-      id: 'supplement1-tetrahedron-plane-dm-parallel-an', method: 'synthetic', route: { kind: 'plane', points: ['A', 'B', 'C'] }, cost: 5, textbook: false,
+      id: 'supplement1-tetrahedron-plane-dm-parallel-an',
+      method: 'synthetic',
+      route: { kind: 'plane', points: ['A', 'B', 'C'] },
+      cost: 5,
+      textbook: false,
       why: 'the trace of α in ABD is already the parallel to AN through D, so the auxiliary plane of the textbook adds a plane and a trace for the same ratio',
     },
     // Exercise 7.1: the diagonal section SAC plus similarity.
-    { id: 'supplement1-pyramid-plane-bn-ac', method: 'synthetic', route: { kind: 'plane', points: ['S', 'A', 'C'] }, cost: 4, textbook: true },
+    {
+      id: 'supplement1-pyramid-plane-bn-ac',
+      method: 'synthetic',
+      route: { kind: 'plane', points: ['S', 'A', 'C'] },
+      cost: 4,
+      textbook: true,
+    },
   ];
   // One answering route: the solution carries no route field, and the step it opens with is pinned instead.
   // §9 пр. 4 projects along KC (the textbook's D₁P is parallel to it) onto the base, where B₁ lands two edges beyond B
@@ -195,5 +249,26 @@ describe('default routes of the textbook examples', () => {
     expect(solved.solution.route).toEqual(row.route);
     expect(solved.solution.routes?.[0].cost).toBe(row.cost);
     expect(row.textbook || row.why !== undefined).toBe(true);
+  });
+});
+
+describe('the order of two arguments that are not selectable routes', () => {
+  /*
+   * A shorter school proof of an angle or a distance is chosen by the order of routes without
+   * its carrier: cost, then fewer constructed objects, then fewer steps. Each printed step is one
+   * theorem and each point the argument builds is an auxiliary object.
+   */
+  it('shapes an argument by its printed steps and the points it builds', () => {
+    expect(argumentShape(3, 0)).toEqual(['lemma', 'lemma', 'lemma']);
+    expect(routeCost(argumentShape(3, 1))).toBe(5);
+    expect(auxiliaryObjects(argumentShape(3, 2))).toBe(2);
+  });
+  it('prefers fewer steps, and between equal costs the argument that builds fewer points', () => {
+    expect(compareShapes(argumentShape(5, 0), argumentShape(7, 0))).toBeLessThan(0);
+    // A construction costs two theorems: five steps and a built point cost what seven steps do, and the tie goes to the one that builds nothing.
+    expect(routeCost(argumentShape(5, 1))).toBe(routeCost(argumentShape(7, 0)));
+    expect(compareShapes(argumentShape(5, 1), argumentShape(7, 0))).toBeGreaterThan(0);
+    expect(compareShapes(argumentShape(4, 1), argumentShape(6, 0), 4, 6)).toBeGreaterThan(0);
+    expect(compareShapes(argumentShape(6, 0), argumentShape(4, 1), 6, 4)).toBeLessThan(0);
   });
 });

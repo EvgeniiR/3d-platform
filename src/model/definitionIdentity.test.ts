@@ -18,9 +18,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { computeFigure } from './figure';
-import { addPoint, resolveScene, sameDefinition, sceneFromTemplate, withBody } from './scene';
+import { sameDefinition } from './definitions';
+import { addPoint, withBody } from './sceneObjects';
+import { sceneFromTemplate } from './sceneTemplate';
 import type { BodyRadius, PointDef, Scene } from './types';
+import { facesOf } from '../test/scenes';
 
 /** A cube with a constructed point and an axis, carrying all three round solids. */
 function figure(): Scene {
@@ -38,10 +40,6 @@ function figure(): Scene {
   let scene = withBody(top.scene, { kind: 'cylinder', base: base.id, top: top.id, radius });
   scene = withBody(scene, { kind: 'cone', base: base.id, apex: top.id, radius });
   return withBody(scene, { kind: 'sphere', center: base.id, radius });
-}
-
-function facesOf(scene: Scene) {
-  return computeFigure(scene, resolveScene(scene)).faces;
 }
 
 interface Sample {
@@ -76,7 +74,10 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       base: { kind: 'coords', x: '1', y: '2', z: '3' },
       // Numbers are text here, as they are in the document: `1` and `1/1` are two records.
       same: [],
-      other: [{ kind: 'coords', x: '1', y: '2', z: '4' }, { kind: 'coords', x: '1/1', y: '2', z: '3' }],
+      other: [
+        { kind: 'coords', x: '1', y: '2', z: '4' },
+        { kind: 'coords', x: '1/1', y: '2', z: '3' },
+      ],
     },
     midpoint: {
       base: { kind: 'midpoint', a, b },
@@ -113,17 +114,26 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
     },
     'face-incenter': {
       base: { kind: 'face-incenter', refs: face },
-      same: [{ kind: 'face-incenter', refs: rotated }, { kind: 'face-incenter', refs: reversed }],
+      same: [
+        { kind: 'face-incenter', refs: rotated },
+        { kind: 'face-incenter', refs: reversed },
+      ],
       other: [{ kind: 'face-incenter', refs: otherFace }],
     },
     'face-circumcenter': {
       base: { kind: 'face-circumcenter', refs: face },
-      same: [{ kind: 'face-circumcenter', refs: rotated }, { kind: 'face-circumcenter', refs: reversed }],
+      same: [
+        { kind: 'face-circumcenter', refs: rotated },
+        { kind: 'face-circumcenter', refs: reversed },
+      ],
       other: [{ kind: 'face-circumcenter', refs: otherFace }],
     },
     'face-common-circle-center': {
       base: { kind: 'face-common-circle-center', refs: face },
-      same: [{ kind: 'face-common-circle-center', refs: rotated }, { kind: 'face-common-circle-center', refs: reversed }],
+      same: [
+        { kind: 'face-common-circle-center', refs: rotated },
+        { kind: 'face-common-circle-center', refs: reversed },
+      ],
       other: [
         { kind: 'face-common-circle-center', refs: otherFace },
         { kind: 'face-incenter', refs: face },
@@ -146,7 +156,10 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       // the coefficient as 1 − t, which is arithmetic and not a difference in spelling.
       base: { kind: 'on-line', a, b, t: '5/4' },
       same: [],
-      other: [{ kind: 'on-line', a: b, b: a, t: '5/4' }, { kind: 'on-line', a, b, t: '-1/4' }],
+      other: [
+        { kind: 'on-line', a: b, b: a, t: '5/4' },
+        { kind: 'on-line', a, b, t: '-1/4' },
+      ],
     },
     'cross-circle': {
       base: { kind: 'cross-circle', circleId: 'circle-a', a, b, branch: 'first' },
@@ -203,14 +216,23 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
     },
     'foot-plane': {
       base: { kind: 'foot-plane', point: c, refs: face },
-      same: [{ kind: 'foot-plane', point: c, refs: rotated }, { kind: 'foot-plane', point: c, refs: reversed }],
-      other: [{ kind: 'foot-plane', point: d, refs: face }, { kind: 'foot-plane', point: c, refs: otherFace }],
+      same: [
+        { kind: 'foot-plane', point: c, refs: rotated },
+        { kind: 'foot-plane', point: c, refs: reversed },
+      ],
+      other: [
+        { kind: 'foot-plane', point: d, refs: face },
+        { kind: 'foot-plane', point: c, refs: otherFace },
+      ],
     },
     'foot-line': {
       // The foot of a perpendicular does not know which end of the line came first.
       base: { kind: 'foot-line', point: c, a, b },
       same: [{ kind: 'foot-line', point: c, a: b, b: a }],
-      other: [{ kind: 'foot-line', point: d, a, b }, { kind: 'foot-line', point: c, a, b: d }],
+      other: [
+        { kind: 'foot-line', point: d, a, b },
+        { kind: 'foot-line', point: c, a, b: d },
+      ],
     },
     'reflect-point': {
       // Not symmetric at all: the mirror image of P about C is not the image of C about P.
@@ -224,7 +246,10 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'reflect-plane', point: c, refs: rotated },
         { kind: 'reflect-plane', point: c, refs: reversed },
       ],
-      other: [{ kind: 'reflect-plane', point: d, refs: face }, { kind: 'reflect-plane', point: c, refs: otherFace }],
+      other: [
+        { kind: 'reflect-plane', point: d, refs: face },
+        { kind: 'reflect-plane', point: c, refs: otherFace },
+      ],
     },
     'rim-angle': {
       base: { kind: 'rim-angle', bodyId: cylinder, cap: 'base', angle: '30' },
@@ -372,27 +397,46 @@ describe('one construction is one definition, however it was written down', () =
  */
 describe('a plane given by parallelism is one plane, however its construction was written', () => {
   const [k, l, s, c, m, a, b] = ['K', 'L', 'S', 'C', 'M', 'A', 'B'];
-  const planes: { base: { refs: string[]; form: 'parallel-line' | 'parallel-lines' | 'parallel-plane' }; same: string[][]; other: { refs: string[]; form?: 'parallel-line' | 'parallel-lines' | 'parallel-plane' }[] }[] = [
+  const planes: {
+    base: { refs: string[]; form: 'parallel-line' | 'parallel-lines' | 'parallel-plane' };
+    same: string[][];
+    other: { refs: string[]; form?: 'parallel-line' | 'parallel-lines' | 'parallel-plane' }[];
+  }[] = [
     {
       base: { refs: [k, l, s, c], form: 'parallel-line' },
-      same: [[l, k, s, c], [k, l, c, s], [l, k, c, s]],
+      same: [
+        [l, k, s, c],
+        [k, l, c, s],
+        [l, k, c, s],
+      ],
       other: [{ refs: [s, c, k, l], form: 'parallel-line' }, { refs: [k, l, s, c] }, { refs: [k, l, s, c, a], form: 'parallel-lines' }],
     },
     {
       base: { refs: [m, s, c, a, b], form: 'parallel-lines' },
-      same: [[m, a, b, s, c], [m, c, s, b, a]],
-      other: [{ refs: [s, m, c, a, b], form: 'parallel-lines' }, { refs: [m, s, c, a, k], form: 'parallel-lines' }],
+      same: [
+        [m, a, b, s, c],
+        [m, c, s, b, a],
+      ],
+      other: [
+        { refs: [s, m, c, a, b], form: 'parallel-lines' },
+        { refs: [m, s, c, a, k], form: 'parallel-lines' },
+      ],
     },
     {
       base: { refs: [m, a, b, c], form: 'parallel-plane' },
-      same: [[m, c, b, a], [m, b, a, c]],
+      same: [
+        [m, c, b, a],
+        [m, b, a, c],
+      ],
       other: [{ refs: [a, m, b, c], form: 'parallel-plane' }, { refs: [m, a, b, c] }],
     },
   ];
 
   it('for every definition that holds a plane, both ways round', () => {
-    const wrap = (kind: 'cross-plane' | 'foot-plane' | 'reflect-plane', plane: { refs: string[]; form?: 'parallel-line' | 'parallel-lines' | 'parallel-plane' }): PointDef =>
-      kind === 'cross-plane' ? { kind, a: 'P', b: 'Q', ...plane } : { kind, point: 'P', ...plane };
+    const wrap = (
+      kind: 'cross-plane' | 'foot-plane' | 'reflect-plane',
+      plane: { refs: string[]; form?: 'parallel-line' | 'parallel-lines' | 'parallel-plane' },
+    ): PointDef => (kind === 'cross-plane' ? { kind, a: 'P', b: 'Q', ...plane } : { kind, point: 'P', ...plane });
     let checked = 0;
     for (const kind of ['cross-plane', 'foot-plane', 'reflect-plane'] as const) {
       for (const plane of planes) {

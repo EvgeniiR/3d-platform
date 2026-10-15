@@ -9,14 +9,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildSolveInput } from '../app/solveInput';
-import { createInitialState, reducer, type Action, type AppState } from '../app/store';
+import { createInitialState, type AppState } from '../app/store';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { getMethodOptions } from '../solve/methods';
 import { solve } from '../solve/solvers';
 import { LIBRARY } from '../tasks/library';
 import { classVariantsRefusalText, type ClassVariantsRefusal } from '../tasks/classVariants';
 import { TaskPanel } from './TaskPanel';
+import { run } from '../test/storeHarness';
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
@@ -30,10 +31,6 @@ afterEach(() => {
 });
 
 const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 async function renderPanel(state: AppState, options: { solveBlocked?: string | null; opened?: string[] } = {}): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -95,17 +92,27 @@ describe('the entry into problem variants', () => {
 
   it.each([
     { reason: 'no-template', change: (state) => ({ ...state, scene: { ...state.scene, template: null } }) },
-    { reason: 'plain-statement', change: (state) => ({ ...state, statement: { mode: 'plain', text: 'Teacher-authored problem', edited: true } }) },
+    {
+      reason: 'plain-statement',
+      change: (state) => ({ ...state, statement: { mode: 'plain', text: 'Teacher-authored problem', edited: true } }),
+    },
     { reason: 'no-stated-lengths', change: (state) => ({ ...state, statement: { mode: 'scene', nodes: [], edited: true } }) },
-    { reason: 'scale-only', change: () => run(createInitialState(), { type: 'load-library-task', task: LIBRARY.find((task) => task.id === 'cube-diagonals-perpendicular')! }) },
-  ] satisfies { reason: ClassVariantsRefusal; change: (state: AppState) => AppState }[])('keeps the disabled button and explains $reason', async ({ reason, change }) => {
-    const opened: string[] = [];
-    const button = variantsEntry(await renderPanel(change(loaded()), { opened }));
-    expect(button.disabled).toBe(true);
-    expect(button.title).toBe(classVariantsRefusalText(reason));
-    await act(async () => button.click());
-    expect(opened).toEqual([]);
-  });
+    {
+      reason: 'scale-only',
+      change: () =>
+        run(createInitialState(), { type: 'load-library-task', task: LIBRARY.find((task) => task.id === 'cube-diagonals-perpendicular')! }),
+    },
+  ] satisfies { reason: ClassVariantsRefusal; change: (state: AppState) => AppState }[])(
+    'keeps the disabled button and explains $reason',
+    async ({ reason, change }) => {
+      const opened: string[] = [];
+      const button = variantsEntry(await renderPanel(change(loaded()), { opened }));
+      expect(button.disabled).toBe(true);
+      expect(button.title).toBe(classVariantsRefusalText(reason));
+      await act(async () => button.click());
+      expect(opened).toEqual([]);
+    },
+  );
 
   it('enables the button when the task data are complete and opens the dialog', async () => {
     const opened: string[] = [];
@@ -118,7 +125,7 @@ describe('the entry into problem variants', () => {
 });
 
 describe('the entry into the walkthrough', () => {
-  it('is the column\'s primary press and opens the walkthrough', async () => {
+  it("is the column's primary press and opens the walkthrough", async () => {
     const opened: string[] = [];
     const host = await renderPanel(run(createInitialState(), { type: 'load-library-task', task: PRISM }), { opened });
     expect(entry(host)).toBeDefined();
@@ -137,17 +144,19 @@ describe('the entry into the walkthrough', () => {
   });
 
   it('is disabled with the reason a blocked surface gives', async () => {
-    const host = await renderPanel(run(createInitialState(), { type: 'load-library-task', task: PRISM }), { solveBlocked: 'Фигура не замкнута' });
+    const host = await renderPanel(run(createInitialState(), { type: 'load-library-task', task: PRISM }), {
+      solveBlocked: 'Фигура не замкнута',
+    });
     expect(entry(host).disabled).toBe(true);
     expect(hint(host)).toBe('Фигура не замкнута');
   });
 
   it('says where the walkthrough will go on, and when it will begin again', async () => {
     const loaded = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
-    const ids = (await (async () => {
+    const ids = await (async () => {
       const outcome = solve(loaded.taskKind, { ...buildSolveInput(loaded), method: loaded.solutionMethod, scale: loaded.scale });
       return outcome.ok ? outcome.solution.steps.map((step) => step.id) : [];
-    })());
+    })();
     const progressed = run(loaded, { type: 'reveal-next', stepIds: ids }, { type: 'reveal-next', stepIds: ids });
     expect(hint(await renderPanel(progressed))).toBe(`Разбор продолжится с шага 2 из ${ids.length}`);
     const stale = { ...loaded, solved: false, solutionStale: true };

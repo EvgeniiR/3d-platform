@@ -4,7 +4,9 @@ import { radEq, radIsZero, radSign } from '../math/rad';
 import { type V3, v3, v3int, vAdd, vCross, vDot, vEq, vLenSq, vScale, vSub } from '../math/vec3';
 import { intersectLineCircle } from './circleIntersection';
 import { circleGeometry, type ResolvedCircle } from './circles';
-import { addPoint, rebuildFromTemplate, resolveScene, sceneFromTemplate, withCircle, withoutCircle, withoutPoint } from './scene';
+import { resolveScene } from './resolveScene';
+import { addPoint, withCircle, withoutCircle, withoutPoint } from './sceneObjects';
+import { rebuildFromTemplate, sceneFromTemplate } from './sceneTemplate';
 import type { Scene, SceneCircle } from './types';
 
 type Geometry = NonNullable<ResolvedCircle['geometry']>;
@@ -46,15 +48,16 @@ describe('exact line-circle intersection', () => {
 
   it('sweeps lines crossing the plane and checks circle membership exactly', () => {
     const direction = v3int(1, 2, 3);
-    for (let x = -6; x <= 6; x += 1) for (let y = -6; y <= 6; y += 1) {
-      const crossing = v3int(x, y, 0);
-      const result = intersections(circle, vSub(crossing, direction), vAdd(crossing, direction));
-      expect(result).toHaveLength(x * x + y * y === 25 ? 1 : 0);
-      if (result.length) {
-        expect(result[0].branch).toBe('first');
-        expect(vEq(result[0].position, crossing)).toBe(true);
+    for (let x = -6; x <= 6; x += 1)
+      for (let y = -6; y <= 6; y += 1) {
+        const crossing = v3int(x, y, 0);
+        const result = intersections(circle, vSub(crossing, direction), vAdd(crossing, direction));
+        expect(result).toHaveLength(x * x + y * y === 25 ? 1 : 0);
+        if (result.length) {
+          expect(result[0].branch).toBe('first');
+          expect(vEq(result[0].position, crossing)).toBe(true);
+        }
       }
-    }
   });
 
   it('finds full-line intersections beyond the selected endpoints and on tilted circles', () => {
@@ -76,15 +79,21 @@ describe('exact line-circle intersection', () => {
     const definition: SceneCircle = { id: 'circle', kind: 'face-circumcircle', refs: ['a', 'b', 'c', 'd'] };
     const geometry = circleGeometry(definition, [v3int(0, 0, 0), v3(width, zero, zero), v3(width, one, zero), v3int(0, 1, 0)]);
     if (typeof geometry === 'string') throw new Error(geometry);
-    expect(intersectLineCircle(geometry, geometry.center, vAdd(geometry.center, v3int(1, 0, 0))))
-      .toEqual({ ok: false, reason: 'Точки пересечения прямой с окружностью не выражаются точно' });
+    expect(intersectLineCircle(geometry, geometry.center, vAdd(geometry.center, v3int(1, 0, 0)))).toEqual({
+      ok: false,
+      reason: 'Точки пересечения прямой с окружностью не выражаются точно',
+    });
   });
 
   it('rebuilds both branches from their line and circle and removes either dependency', () => {
     let scene = fixture();
     const circleId = scene.circles[0].id;
     for (const branch of ['first', 'second'] as const) {
-      scene = addPoint(scene, { name: branch === 'first' ? 'M' : 'N', role: 'aux', def: { kind: 'cross-circle', circleId, a: 'A', b: 'C', branch } }).scene;
+      scene = addPoint(scene, {
+        name: branch === 'first' ? 'M' : 'N',
+        role: 'aux',
+        def: { kind: 'cross-circle', circleId, a: 'A', b: 'C', branch },
+      }).scene;
     }
     const before = resolveScene(scene);
     expect(before.errors).toEqual([]);
@@ -93,7 +102,8 @@ describe('exact line-circle intersection', () => {
       if (!rebuilt.ok) throw new Error(rebuilt.error);
       const resolved = resolveScene(rebuilt.rebuilt.scene);
       expect(resolved.errors).toEqual([]);
-      for (const id of ['M', 'N']) expect(vEq(resolved.byId.get(id)!.position!, vScale(before.byId.get(id)!.position!, parseExact(`(${a})/4`)))).toBe(true);
+      for (const id of ['M', 'N'])
+        expect(vEq(resolved.byId.get(id)!.position!, vScale(before.byId.get(id)!.position!, parseExact(`(${a})/4`)))).toBe(true);
     }
     for (const after of [withoutCircle(scene, circleId), withoutPoint(scene, 'A')]) {
       expect(after.points.some((point) => point.id === 'M' || point.id === 'N')).toBe(false);
@@ -109,8 +119,10 @@ describe('exact line-circle intersection', () => {
     if (!rebuilt.ok) throw new Error(rebuilt.error);
     expect(resolveScene(rebuilt.rebuilt.scene).errors).toEqual([]);
     expect(rebuilt.rebuilt.dropped.points).toBe(0);
-    const cyclic = { ...scene, points: scene.points.map((point) => point.id === 'Q'
-      ? { ...point, def: { kind: 'midpoint' as const, a: 'M', b: 'C' } } : point) };
+    const cyclic = {
+      ...scene,
+      points: scene.points.map((point) => (point.id === 'Q' ? { ...point, def: { kind: 'midpoint' as const, a: 'M', b: 'C' } } : point)),
+    };
     expect(resolveScene(cyclic).byId.get('M')?.position).toBeNull();
     const dropped = rebuildFromTemplate(cyclic, 'cube', { a: '5' }, { keepWork: true });
     if (!dropped.ok) throw new Error(dropped.error);
@@ -119,7 +131,11 @@ describe('exact line-circle intersection', () => {
 
   it('does not invent a second branch when a secant becomes tangent', () => {
     let scene = fixture();
-    scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'cross-circle', circleId: scene.circles[0].id, a: 'A', b: 'B', branch: 'second' } }).scene;
+    scene = addPoint(scene, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'cross-circle', circleId: scene.circles[0].id, a: 'A', b: 'B', branch: 'second' },
+    }).scene;
     const result = resolveScene(scene).byId.get('M');
     expect(result?.position).toBeNull();
     expect(result?.error).toContain('Второй точки');

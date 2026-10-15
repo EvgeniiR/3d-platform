@@ -29,10 +29,7 @@ export interface QueryResult<Row extends object = Record<string, unknown>> {
 }
 
 export interface Queryable {
-  query<Row extends object = Record<string, unknown>>(
-    sql: string,
-    params?: readonly unknown[],
-  ): Promise<QueryResult<Row>>;
+  query<Row extends object = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<QueryResult<Row>>;
 
   /**
    * Run a script of several statements without parameters. Migrations need it: a migration

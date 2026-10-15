@@ -5,14 +5,11 @@ import { answerKey, type Solution } from '../solve/types';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { parseDocument } from './persist';
-import { applyDocumentState, createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
+import { applyDocumentState, createInitialState, reducer, toDocumentState, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 /** §8, example 4: the diagonal BD₁ against the plane A₁DC₁ — six routes, the default through a section. */
 const TASK = LIBRARY.find((task) => task.id === 'supplement1-box-plane-a1dc1')!;
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 /** The solution the workspace would draw for the state: the library input plus the state's route. */
 function explain(state: AppState, task: LibraryTask = TASK): Solution {
@@ -100,7 +97,10 @@ describe('the chosen solution route', () => {
 
   it('round-trips every route the task lists, `via` of a plane route included', () => {
     const state = opened(LIBRARY.find((task) => task.id === 'supplement1-box-plane-cm-b1d')!);
-    const routes = explain(state, LIBRARY.find((task) => task.id === 'supplement1-box-plane-cm-b1d')).routes!;
+    const routes = explain(
+      state,
+      LIBRARY.find((task) => task.id === 'supplement1-box-plane-cm-b1d'),
+    ).routes!;
     expect(routes.some((option) => option.code.kind === 'plane' && option.code.via)).toBe(true);
     for (const { code } of routes) {
       const document = toDocumentState({ ...state, solutionRoute: code });
@@ -114,7 +114,11 @@ describe('the chosen solution route', () => {
     ['an unknown kind', () => ({ kind: 'magic' }), 'solutionRoute.kind'],
     ['a non-object', () => 'plane', 'solutionRoute'],
     ['a point that is not in the scene', () => ({ kind: 'plane', points: ['A', 'B', 'nowhere'] }), 'solutionRoute.points'],
-    ['a projection line of three points', () => ({ kind: 'projection', points: ['A', 'B', 'C'], along: ['A', 'B', 'C'] }), 'solutionRoute.along'],
+    [
+      'a projection line of three points',
+      () => ({ kind: 'projection', points: ['A', 'B', 'C'], along: ['A', 'B', 'C'] }),
+      'solutionRoute.along',
+    ],
     ['a parallel-plane line of one point', () => ({ kind: 'parallel-plane', along: ['A'] }), 'solutionRoute.along'],
     ['a via that is not a list of lists', () => ({ kind: 'plane', points: ['A', 'B', 'C'], via: ['A'] }), 'solutionRoute.via[0]'],
     ['traces sections with a missing point', () => ({ kind: 'traces', sections: [['A', 'B', 'ghost']] }), 'solutionRoute.sections[0]'],
@@ -137,7 +141,11 @@ describe('the chosen solution route', () => {
 });
 
 describe('a task-book route pin', () => {
-  const PINNED: LibraryTask = { ...TASK, id: 'pinned-test', route: { kind: 'projection', points: ['A', 'A1', 'D1', 'D'], along: ['A1', 'C1'] } };
+  const PINNED: LibraryTask = {
+    ...TASK,
+    id: 'pinned-test',
+    route: { kind: 'projection', points: ['A', 'A1', 'D1', 'D'], along: ['A1', 'C1'] },
+  };
 
   it('maps the names of the entry to point ids when it loads', () => {
     const loaded = loadLibraryTask(PINNED);

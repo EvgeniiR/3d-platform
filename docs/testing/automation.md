@@ -4,6 +4,29 @@ Automated checks must assert product behaviour without encoding the machine or a
 hand-picked example into the result. The suite expresses this rule through its mechanics,
 not through comments that excuse nondeterminism.
 
+## What each layer checks
+
+`src/**/*.test.ts(x)` check exact arithmetic,
+model, geometry, reducers and plain React/SVG rendering; cloud sync is checked without a network against a fake
+`CloudBackend` (`src/app/cloud.test.ts`); `e2e/` checks raycasting, Three.js, touch, layout, persistence and the
+built page and its offline opening in a build with an empty `VITE_CLOUD_ENABLED` (the platform that works without an account);
+`playwright.cloud.config.ts` runs the real account/share UI, scoped IndexedDB and `CloudSync` over faked
+external boundaries, enabled only by the combination of the Vite mode `cloud-e2e` and `VITE_CLOUD_E2E=true` and
+built into its own folder of the run (`.runs/<name>/dist-cloud`). The two browser projects are `chromium` (a PC workstation, 1680×1000) and
+`board` (same size, touch and coarse pointer emulated through CDP by the automatic `e2e/fixtures.ts` fixture,
+because `hasTouch` does not match `(pointer: coarse)` and `isMobile` distorts layout). Shared geometric rules
+need both a unit test and a browser scenario; a deterministic run does not replace a live smoke test of the
+deployed API before a release. Properties are swept, not exemplified: `src/geometry/invariants.test.ts`
+(viewing directions, surface points), `src/solve/printedAnswers.test.ts` (methods agree on one configuration and
+match plain float vector algebra, with the answer read back out of `answerTex`; the cap is spread by a fixed
+seed over the whole space), and `e2e/board.spec.ts` for the state a user sees on first open and after reload.
+
+The repository checks itself too. `npm run lint:unused` (knip, configured in `knip.json`, also a CI step)
+fails on an unused export, file or dependency, a test counting as a consumer; `src/i18n/orphans.test.ts`
+fails on an English catalog key the product no longer asks for; `src/test/docs.test.ts` fails on a decision
+number cited without an entry in the record and on a documentation link or repository path that points
+nowhere.
+
 ## Wait for state, never elapsed time
 
 A browser test waits for the state caused by an action: animation frames rendered by the
@@ -87,6 +110,43 @@ per-wait budgets widen to the runner's numbers for it. That is not a licence for
 be slow: a scenario that genuinely hangs still fails, only later, while «the machine was
 busy» stops appearing in the failure list at all.
 
+## Running the browser suite
+
+The suite builds the whole application and drives a real Chromium, so it is the expensive
+check: iterate on typecheck and the unit tier, write the spec beside the change, and run it
+once when the change is complete. Two runs on one machine slow each other until tests time out
+for no fault of their own.
+
+- Run specs with `npm exec -- playwright test e2e/x.spec.ts [--workers 1]`. Playwright's own
+  options reach it only after the `--`; without it npm consumes them silently and the run
+  proceeds with Playwright's defaults. In an agent environment do not use `npm run test:e2e` or
+  `npm run check`: the nested preview server falls into the network sandbox and triggers an
+  extra permission request, which the direct `npm exec` prefix does not.
+- The cloud suite (`e2e/cloud.spec.ts`, `e2e/tasks.spec.ts`) has its own configuration:
+  `npm exec -- playwright test -c playwright.cloud.config.ts`. The ordinary run ignores
+  these two specs, and CI runs only the ordinary suite, so run the cloud one after changing the
+  account, sharing or taskbook interface.
+- The first line of a run says whether a graphics card or the processor draws the scene and
+  how many browsers run at once (see below).
+- A one-off manual check of a scenario outside the suite: the Chromium from
+  `playwright install` is usually absent in an agent environment, so run `npm run dev` and a
+  throwaway Playwright script from the project root (so `node_modules` resolves) with
+  `chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] })`. Wait
+  for `page.waitForSelector('.viewport canvas')` before a screenshot — the scene is drawn
+  asynchronously, and a fixed wait risks an empty frame — and delete the script afterwards.
+
+## Where a browser run lives
+
+Everything a browser run builds or writes is under `.runs/<name>/` (gitignored, and skipped by
+the dev server's watcher and dependency scan): `dist/` is the bundle it serves, `results/` the
+artifacts of failed tests, and `.runs/walkthrough/<date>-<scope>/` the screenshots of a manual
+walkthrough. The name is `E2E_RUN`, `default` when unset, and it also fixes the preview port
+(4173 for `default`, otherwise a stable hash of the name into 4200–4999). Two runs in one working
+tree must differ in `E2E_RUN` — then they share neither port, bundle nor artifacts; without it the
+second run would check a bundle the first one is rewriting. The cloud suite uses `dist-cloud/` and
+`results-cloud/` of the same run folder (port 4175 by default). `npm run build` without a run
+writes `dist/`, the folder the production image copies.
+
 ## Assert properties over the parameter that carries the defect
 
 When behaviour varies continuously or across a value domain, test a grid rather than an
@@ -99,7 +159,7 @@ example selected by the test author.
 - Surface-point grids cover every round-solid surface. They assert that a click creates a
   point on that surface, its exact coordinates resolve, and clicking an existing point does
   not move it.
-- Workspace-state tests cover the whole first-visible state and the state after reload. A
+- Workspace-state tests (`e2e/board.spec.ts`) cover the whole first-visible state and the state after reload. A
   helper test that begins by choosing a task cannot prove that no task-capture mode is
   active on first load.
 
@@ -115,6 +175,36 @@ Camera restoration and zoom checks compare the projected anchors attached to poi
 Their screen-space collision offsets may legitimately remain different after a view change;
 a label rectangle therefore cannot prove whether the camera returned. Label clipping and
 collision checks continue to inspect the actual displayed rectangles.
+
+## The unit suite has two tiers
+
+`npm test` runs every grid, every task of the book and every cell. `npm run test:fast`
+(`TEST_TIER=fast`) runs the same files with the heavy sweeps thinned, which is the tier
+to iterate with; the full tier runs once, when the work is complete. A sweep is thinned,
+never dropped: it keeps its tests and its aggregate checks and walks a sample of its cells,
+so a defect class keeps coverage in the fast tier. The sample is taken by the helpers in
+`src/test/tier.ts` (a stride over cells, a budget for strided grids, and `sampledPerGroup`
+for the task book, which keeps tasks of every kind) and the lower bounds of an aggregate
+check shrink with the sample (`boundFor`). A check that names particular tasks or pins an
+exact count keeps them in both tiers.
+
+`npm run test:related -- <changed source files>` runs only the test files that import them
+(fast tier), the loop to use between edits. Every unit test and hook has a 60 s budget
+(`vitest.config.ts`) so that a busy machine does not fail a test for no fault of its own; a
+test whose full-tier sweep needs longer states its own timeout, and none restates the default.
+
+The unit suite does not isolate test files: a worker keeps its modules from one file to the
+next, because importing the solver graph for every file cost more than many of the files'
+tests. A file that changes the interface language must not leave it changed (the first setup
+file resets it), and a file that needs a fresh module graph is listed in `vitest.config.ts`
+with the reason. The task book solved for the corpus tests is kept per worker and language
+(`librarySolutions`), so a test reads it and does not change it.
+
+The printed output of the section tasks is pinned as one readable text file per task and method
+(`src/solve/__snapshots__/sectionOutput/`; `vitest -u` rewrites them), so a changed wording
+shows in review as a changed sentence. The independent reason behind each exercise's
+expected answer is a test fixture (`src/tasks/book/oracleReasons.testSupport.ts`) and does not ship
+with the application.
 
 ## Manual review remains separate
 

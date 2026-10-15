@@ -77,7 +77,7 @@ as passed.
 3. Review a production build through a local preview for a release walkthrough. A focused
    development walkthrough may use the development server when faster feedback matters.
 4. Create a fresh browser context for each journey. Use a unique temporary output directory
-   under `walkthrough/<date>-<scope>/`.
+   under `.runs/walkthrough/<date>-<scope>/`.
 5. Wait for `.viewport canvas` to be visible and then for the state the next action depends
    on. Never use fixed sleeps. When rendering must settle, wait for animation frames.
 6. Before reloading or opening another document, wait until the visible autosave indicator
@@ -363,14 +363,14 @@ recovery explanation. Do not praise generic success.
 Store temporary evidence under:
 
 ```text
-walkthrough/<date>-<scope>/
+.runs/walkthrough/<date>-<scope>/
   report.md
   screenshots/
   scripts/
   logs/
 ```
 
-`walkthrough/` is intentionally ignored by Git. The report must contain:
+`.runs/` is intentionally ignored by Git. The report must contain:
 
 1. scope, build or revision, browser, and display/input profiles;
 2. an outcome and the three to seven most important findings;

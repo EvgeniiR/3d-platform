@@ -7,12 +7,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
 import type { Scene } from '../model/types';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
-import { solve, type SolveInput } from './solvers';
-import { answerKey, NOTE_BUDGET, type Solution } from './types';
+import { solve } from './solvers';
+import { answerKey, NOTE_BUDGET, type Solution, type SolveInput } from './types';
+import { templateScene } from '../test/scenes';
 
 /** No step prints an internal id, and every note fits. */
 function expectReadable(solution: Solution, where: string): void {
@@ -30,11 +32,11 @@ describe('the task-book entries', () => {
       'Сечение через ребро AB и середину L ребра CD',
       'Точка пересечения AM₁ и BM₂',
       'Подобие треугольников LBA и LM₁M₂',
-      'Песочные часы: треугольники AKB и M₁KM₂',
+      'Подобные треугольники AKB и M₁KM₂',
       'Сечение через ребро AC и середину N ребра BD',
       'Точка пересечения AM₁ и CM₃',
       'Подобие треугольников NCA и NM₁M₃',
-      'Песочные часы: треугольники AK₁C и M₁K₁M₃',
+      'Подобные треугольники AK₁C и M₁K₁M₃',
       'Три отрезка проходят через точку K',
     ],
     'supplement1-tetrahedron-proof-bimedians': [
@@ -47,7 +49,11 @@ describe('the task-book entries', () => {
       'Три отрезка проходят через точку T',
     ],
   };
-  for (const id of ['supplement1-tetrahedron-proof-face-centre-cevians', 'supplement1-tetrahedron-proof-bimedians', 'supplement1-tetrahedron-proof-cevian-bimedians']) {
+  for (const id of [
+    'supplement1-tetrahedron-proof-face-centre-cevians',
+    'supplement1-tetrahedron-proof-bimedians',
+    'supplement1-tetrahedron-proof-cevian-bimedians',
+  ]) {
     it(id, () => {
       const task = LIBRARY.find((entry) => entry.id === id)!;
       const { input } = libraryInput(task);
@@ -65,7 +71,11 @@ describe('the task-book entries', () => {
   }
 });
 
-interface Figure { name: string; template: string; params: Record<string, string> }
+interface Figure {
+  name: string;
+  template: string;
+  params: Record<string, string>;
+}
 
 const FIGURES: Figure[] = [
   { name: 'regular tetrahedron a=6', template: 'tetrahedron', params: { a: '6' } },
@@ -81,9 +91,7 @@ const FIGURES: Figure[] = [
  * task; that case has its own test below.
  */
 function figure({ template, params }: Figure, centres: boolean): { scene: Scene; names: string[] } {
-  const built = sceneFromTemplate(template, params);
-  if (!built.ok) throw new Error(built.error);
-  let scene = built.scene;
+  let scene = templateScene(template, params);
   const vertices = scene.points.filter((point) => point.role === 'vertex');
   expect(vertices.length).toBe(4);
   const names = vertices.map((point) => point.name);
@@ -92,7 +100,12 @@ function figure({ template, params }: Figure, centres: boolean): { scene: Scene;
       scene = addPoint(scene, { name: `E${i}${j}`, role: 'aux', def: { kind: 'midpoint', a: vertices[i].id, b: vertices[j].id } }).scene;
     }
     const face = vertices.filter((_, k) => k !== i).map((point) => point.id);
-    if (centres) scene = addPoint(scene, { name: `F${i}`, role: 'aux', def: { kind: 'face-center', refs: face, definition: 'triangle-medians' } }).scene;
+    if (centres)
+      scene = addPoint(scene, {
+        name: `F${i}`,
+        role: 'aux',
+        def: { kind: 'face-center', refs: face, definition: 'triangle-medians' },
+      }).scene;
   }
   return { scene, names };
 }
@@ -102,10 +115,7 @@ const mid = (i: number, j: number): string => `E${Math.min(i, j)}${Math.max(i, j
 
 /** The seven segments through the centroid: a vertex to the centre of the opposite face, and the midpoints of opposite edges. */
 function throughCentroid(names: string[]): Segment[] {
-  return [
-    ...names.map((name, i): Segment => [name, `F${i}`]),
-    [mid(0, 1), mid(2, 3)], [mid(0, 2), mid(1, 3)], [mid(0, 3), mid(1, 2)],
-  ];
+  return [...names.map((name, i): Segment => [name, `F${i}`]), [mid(0, 1), mid(2, 3)], [mid(0, 2), mid(1, 3)], [mid(0, 3), mid(1, 2)]];
 }
 
 /** The three medians of every face, from each vertex to the midpoint of the opposite side. */
@@ -121,7 +131,8 @@ function faceMedians(names: string[]): Segment[][] {
 
 function triples<T>(items: readonly T[]): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += 1) for (let j = i + 1; j < items.length; j += 1) for (let k = j + 1; k < items.length; k += 1) out.push([items[i], items[j], items[k]]);
+  for (let i = 0; i < items.length; i += 1)
+    for (let j = i + 1; j < items.length; j += 1) for (let k = j + 1; k < items.length; k += 1) out.push([items[i], items[j], items[k]]);
   return out;
 }
 
@@ -137,13 +148,17 @@ describe('a sweep over tetrahedra: every triple of segments through the centroid
   const answered = new Map<string, number>();
   const asked = new Map<string, number>();
   for (const shape of FIGURES) {
-    const withCentres = figure(shape, true), bare = figure(shape, false);
+    const withCentres = figure(shape, true),
+      bare = figure(shape, false);
     const cases = [
       ...triples(throughCentroid(withCentres.names)).map((segments) => ({ scene: withCentres.scene, segments })),
       ...faceMedians(bare.names).map((segments) => ({ scene: bare.scene, segments })),
     ];
     // One reversed segment in every other case: the ratio is then counted from the other end.
-    const oriented = cases.map(({ scene, segments }, index) => ({ scene, segments: index % 2 === 1 ? [segments[0], [segments[1][1], segments[1][0]] as Segment, segments[2]] : segments }));
+    const oriented = cases.map(({ scene, segments }, index) => ({
+      scene,
+      segments: index % 2 === 1 ? [segments[0], [segments[1][1], segments[1][0]] as Segment, segments[2]] : segments,
+    }));
     for (const { scene, segments } of oriented) {
       const where = `${shape.name}: ${segments.map((segment) => segment.join('')).join(', ')}`;
       it(where, () => {
@@ -178,8 +193,16 @@ describe('a point of the task at the meeting', () => {
   it('is the meeting by its definition when the task builds it as the crossing of two of the segments', () => {
     let { scene } = figure(regular, true);
     const id = (name: string) => scene.points.find((point) => point.name === name)!.id;
-    scene = addPoint(scene, { name: 'G', role: 'aux', def: { kind: 'cross-lines', a: id('A'), b: id('F0'), c: id('B'), d: id('F1') } }).scene;
-    const input = inputOf(scene, [['C', 'F2'], ['A', 'F0'], ['B', 'F1']]);
+    scene = addPoint(scene, {
+      name: 'G',
+      role: 'aux',
+      def: { kind: 'cross-lines', a: id('A'), b: id('F0'), c: id('B'), d: id('F1') },
+    }).scene;
+    const input = inputOf(scene, [
+      ['C', 'F2'],
+      ['A', 'F0'],
+      ['B', 'F1'],
+    ]);
     const school = solve('prove-segments-concurrent', { ...input, method: 'synthetic' });
     const exact = solve('prove-segments-concurrent', { ...input, method: 'coordinate' });
     expect(school.ok, school.ok ? '' : school.error).toBe(true);

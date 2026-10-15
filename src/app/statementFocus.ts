@@ -13,7 +13,7 @@ import { referencedSlot } from './statementTokens';
 import type { AppState } from './store';
 import type { HiddenObjects } from './visibility';
 
-export interface StatementFlatFocus {
+interface StatementFlatFocus {
   pointIds: string[];
   lineIds?: readonly string[];
   faceIds?: readonly string[];
@@ -27,9 +27,7 @@ export function sectionCue(geometry: SectionGeometry | null | undefined): Cue[] 
   if (geometry.kind === 'circle') {
     return [{ kind: 'circle', center: geometry.center, normal: geometry.normal, radiusSq: geometry.radiusSq, color: 'focus' }];
   }
-  return geometry.polygon.length >= 3
-    ? [{ kind: 'polygon', points: geometry.polygon, color: 'focus', filled: true }]
-    : [];
+  return geometry.polygon.length >= 3 ? [{ kind: 'polygon', points: geometry.polygon, color: 'focus', filled: true }] : [];
 }
 
 /**
@@ -46,20 +44,29 @@ export function statementFocus(
   hidden: HiddenObjects,
 ) {
   const resolved = reference
-    ? resolveStatementReference(state, reference, geometry.faces.map((face) => face.ids))
+    ? resolveStatementReference(
+        state,
+        reference,
+        geometry.faces.map((face) => face.ids),
+      )
     : null;
   const flat: StatementFlatFocus = { pointIds: [], bodyId: null, figure: false };
   const result = (cues: Cue[] = []) => ({ resolved, cues, flat });
   if (!reference || !resolved?.valid) return result();
   flat.pointIds = resolved.pointIds;
   const positionOf = (id: string) => geometry.points.find((point) => point.id === id)?.position;
-  const facesCue = (faces: readonly FigureFace[], filled = true): Cue[] => faces.map((face) => ({
-    kind: 'polygon', points: face.positions, color: 'focus', filled,
-  }));
+  const facesCue = (faces: readonly FigureFace[], filled = true): Cue[] =>
+    faces.map((face) => ({
+      kind: 'polygon',
+      points: face.positions,
+      color: 'focus',
+      filled,
+    }));
   const slot = referencedSlot(state, reference);
-  const target = reference.kind === 'taskField' && slot?.target
-    ? slotIds(state.slots[reference.key])[0] ?? (targetTakes(slot.target, 'figure') ? FIGURE_TARGET : null)
-    : null;
+  const target =
+    reference.kind === 'taskField' && slot?.target
+      ? (slotIds(state.slots[reference.key])[0] ?? (targetTakes(slot.target, 'figure') ? FIGURE_TARGET : null))
+      : null;
   if (reference.kind === 'figure' || reference.kind === 'parameter' || target === FIGURE_TARGET) {
     flat.figure = true;
     return result(facesCue(geometry.faces, reference.kind !== 'parameter'));
@@ -67,8 +74,7 @@ export function statementFocus(
   const polyhedronId = reference.kind === 'polyhedron' ? reference.polyhedronId : target;
   const polyhedron = polyhedra.find((candidate) => candidate.id === polyhedronId);
   if (reference.kind === 'polyhedron' || polyhedron) {
-    return result(polyhedron && polyhedron.error === null && !hidden.polyhedra.has(polyhedron.id)
-      ? facesCue(polyhedron.faces) : []);
+    return result(polyhedron && polyhedron.error === null && !hidden.polyhedra.has(polyhedron.id) ? facesCue(polyhedron.faces) : []);
   }
   const bodyId = reference.kind === 'body' ? reference.bodyId : target;
   if (bodyId) {
@@ -81,13 +87,13 @@ export function statementFocus(
   if (reference.kind === 'taskField' && slot?.target) return result();
 
   if (reference.kind === 'taskField' && slot?.plane) {
-    const face = geometry.faces.find((candidate) => candidate.ids.length === resolved.pointIds.length
-      && candidate.ids.every((id) => resolved.pointIds.includes(id)));
+    const face = geometry.faces.find(
+      (candidate) => candidate.ids.length === resolved.pointIds.length && candidate.ids.every((id) => resolved.pointIds.includes(id)),
+    );
     flat.faceIds = face?.ids;
     const named = sectionOfTaskField(state.scene, state.taskKind, state.slots, reference.key);
     // A hidden section is lesson preparation: hovering must not reveal its shape (D-055).
-    const shown = named && !hidden.sections.has(named.id)
-      ? sections.find((candidate) => candidate.id === named.id)?.geometry : undefined;
+    const shown = named && !hidden.sections.has(named.id) ? sections.find((candidate) => candidate.id === named.id)?.geometry : undefined;
     const cues = sectionCue(shown);
     if (cues.length > 0) return result(cues);
     const held = slotPlaneRef(state.slots[reference.key]);
@@ -103,9 +109,11 @@ export function statementFocus(
   if (reference.kind === 'taskField' && state.taskKind === 'tetrahedron-volume' && slot?.key === 'tetra') {
     const hull = convexHullFaces(resolved.pointIds.map((id, index) => ({ id, position: positions[index] })));
     // Degenerate data still identifies its points, but cannot promise a body or a face.
-    return result(hull.warning || hull.coincident.length > 0
-      ? positions.map((at) => ({ kind: 'point', at, color: 'focus' }))
-      : facesCue(hull.faces.map((ids) => ({ ids, positions: ids.map((id) => positionOf(id)!) }))));
+    return result(
+      hull.warning || hull.coincident.length > 0
+        ? positions.map((at) => ({ kind: 'point', at, color: 'focus' }))
+        : facesCue(hull.faces.map((ids) => ({ ids, positions: ids.map((id) => positionOf(id)!) }))),
+    );
   }
   if (positions.length === 1 && (reference.kind === 'point' || reference.kind === 'taskField')) {
     return result([{ kind: 'point', at: positions[0], color: 'focus' }]);
@@ -115,8 +123,9 @@ export function statementFocus(
     return result([{ kind: 'segment', from: positions[0], to: positions[1], color: 'focus' }]);
   }
   if (reference.kind === 'face' || (reference.kind === 'taskField' && positions.length === 3)) {
-    const face = geometry.faces.find((candidate) => candidate.ids.length === resolved.pointIds.length
-      && candidate.ids.every((id) => resolved.pointIds.includes(id)));
+    const face = geometry.faces.find(
+      (candidate) => candidate.ids.length === resolved.pointIds.length && candidate.ids.every((id) => resolved.pointIds.includes(id)),
+    );
     flat.faceIds = face?.ids;
     return result([{ kind: 'polygon', points: face?.positions ?? positions, color: 'focus', filled: true }]);
   }

@@ -18,15 +18,17 @@ export default defineConfig({
   target: 'node24',
   clean: true,
   sourcemap: true,
-  esbuildPlugins: [{
-    name: 'copy-migrations',
-    setup(build) {
-      // The runner reads the migrations directory next to itself (`new URL('./migrations/', import.meta.url)`),
-      // so in the build the `.sql` files must lie next to the bundle — that way the same path
-      // works both in the sources and in the image.
-      build.onEnd(async () => {
-        await cp('server/db/migrations', 'server/dist/migrations', { recursive: true });
-      });
+  esbuildPlugins: [
+    {
+      name: 'copy-migrations',
+      setup(build) {
+        // The runner reads the migrations directory next to itself (`new URL('./migrations/', import.meta.url)`),
+        // so in the build the `.sql` files must lie next to the bundle — that way the same path
+        // works both in the sources and in the image.
+        build.onEnd(async () => {
+          await cp('server/db/migrations', 'server/dist/migrations', { recursive: true });
+        });
+      },
     },
-  }],
+  ],
 });

@@ -27,15 +27,44 @@
   --intro-point: #34d3ba;
 }
 
-.intro-drawing { display: block; width: 100%; height: auto; overflow: visible; }
-.intro-drawing__labels { font-family: inherit; fill: var(--intro-label); }
-.intro-drawing__labels--point { fill: var(--intro-point); }
-.intro-drawing__face-top { fill: var(--intro-face-top); }
-.intro-drawing__face-side { fill: var(--intro-face-side); }
-.intro-drawing__face-front { fill: var(--intro-face-front); }
-.intro-drawing__hidden { stroke: var(--intro-hidden); }
-.intro-drawing__edges { stroke: var(--intro-edge); }
-.intro-drawing__vertices { fill: var(--intro-edge); }
-.intro-drawing__trace { stroke: var(--intro-section); }
-.intro-drawing__section { fill: var(--intro-section-fill); stroke: var(--intro-section); }
-.intro-drawing__points { fill: var(--intro-point); }
+.intro-drawing {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.intro-drawing__labels {
+  font-family: inherit;
+  fill: var(--intro-label);
+}
+.intro-drawing__labels--point {
+  fill: var(--intro-point);
+}
+.intro-drawing__face-top {
+  fill: var(--intro-face-top);
+}
+.intro-drawing__face-side {
+  fill: var(--intro-face-side);
+}
+.intro-drawing__face-front {
+  fill: var(--intro-face-front);
+}
+.intro-drawing__hidden {
+  stroke: var(--intro-hidden);
+}
+.intro-drawing__edges {
+  stroke: var(--intro-edge);
+}
+.intro-drawing__vertices {
+  fill: var(--intro-edge);
+}
+.intro-drawing__trace {
+  stroke: var(--intro-section);
+}
+.intro-drawing__section {
+  fill: var(--intro-section-fill);
+  stroke: var(--intro-section);
+}
+.intro-drawing__points {
+  fill: var(--intro-point);
+}

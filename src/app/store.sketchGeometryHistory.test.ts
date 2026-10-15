@@ -11,7 +11,18 @@ function stateWithGeometry() {
       sketch: {
         ...emptySketch(),
         circles: [{ id: 'circle', cx: 0, cy: 0, rx: 1, ry: 1, rotation: 0, style: 'solid' as const }],
-        blobs: [{ id: 'blob', label: 'α', path: [[-1, -1], [1, -1], [1, 1], [-1, 1]] as [number, number][] }],
+        blobs: [
+          {
+            id: 'blob',
+            label: 'α',
+            path: [
+              [-1, -1],
+              [1, -1],
+              [1, 1],
+              [-1, 1],
+            ] as [number, number][],
+          },
+        ],
       },
     },
   };
@@ -40,8 +51,7 @@ describe('sketch numeric geometry undo sessions', () => {
     });
 
     expect(widthSecondVisit.history.past).toHaveLength(initial.history.past.length + 3);
-    expect(reducer(widthSecondVisit, { type: 'undo' }).scene.sketch.circles[0])
-      .toMatchObject({ rx: 2, ry: 3 });
+    expect(reducer(widthSecondVisit, { type: 'undo' }).scene.sketch.circles[0]).toMatchObject({ rx: 2, ry: 3 });
   });
 
   it('keeps plane width and height in separate undo steps', () => {

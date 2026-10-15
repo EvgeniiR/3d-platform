@@ -1,6 +1,16 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { closeMore, nextFrames, openMore, openMoreViewSettings, openViewMenu, waitForScene, openWalkthrough } from './helpers';
+import {
+  closeMore,
+  libraryButton,
+  libraryDialog,
+  nextFrames,
+  openMore,
+  openMoreViewSettings,
+  openViewMenu,
+  openWalkthrough,
+  waitForScene,
+} from './helpers';
 import { illegibleText } from './legibility';
 
 /**
@@ -19,7 +29,9 @@ async function chooseTheme(page: Page, label: 'Светлая' | 'Тёмная')
 }
 
 async function legible(page: Page, screen: string, scope = 'body'): Promise<void> {
-  await page.evaluate(async () => { await document.fonts.ready; });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
   await nextFrames(page);
   expect(await illegibleText(page, scope), screen).toEqual([]);
 }
@@ -27,7 +39,7 @@ async function legible(page: Page, screen: string, scope = 'body'): Promise<void
 test('the stored theme is painted by the page itself, before any application script has run', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
   // The document as served, with its module script taken out: what the page shows then is
-  // only what the head and the inlined stylesheet do on their own.
+  // only what the head and the stylesheet do on their own.
   await page.route('**/', async (route) => {
     const response = await route.fetch();
     const html = (await response.text()).replace(/<script type="module"[\s\S]*?<\/script>/, '');
@@ -72,8 +84,8 @@ for (const theme of ['light', 'dark'] as const) {
     await legible(page, 'More menu', '.topbar__panel');
     await closeMore(page);
 
-    await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-    const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+    await libraryButton(page).click();
+    const library = libraryDialog(page);
     await library.getByText('Куб: M — середина CC', { exact: false }).first().click();
     const open = library.getByRole('button', { name: 'Открыть задачу' }).first();
     await expect(open).toBeVisible();
@@ -92,7 +104,11 @@ for (const theme of ['light', 'dark'] as const) {
     await legible(page, 'view menu', '.popover__panel');
     await page.keyboard.press('Escape');
 
-    for (const [tab, drawing] of [['Развёртка', '.net-svg'], ['Проекция', '.proj-svg'], ['Набросок', '.sketch-svg']] as const) {
+    for (const [tab, drawing] of [
+      ['Развёртка', '.net-svg'],
+      ['Проекция', '.proj-svg'],
+      ['Набросок', '.sketch-svg'],
+    ] as const) {
       await page.locator('.center-tabs').getByRole('button', { name: tab }).first().click();
       await expect(page.locator(drawing)).toBeVisible();
       await legible(page, tab);

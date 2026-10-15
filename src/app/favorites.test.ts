@@ -1,13 +1,24 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  FAVORITES_LIMIT, FavoritesLimitError, applyPending, emptyFavorites, favoriteKey, isFavorite,
-  mergeRemote, parseFavorites, partitionByFavorite, readFavorites, setFavorite, settlePending,
-  transferableFromDevice, writeFavorites, type FavoriteEntry, type FavoritesState,
+  FAVORITES_LIMIT,
+  FavoritesLimitError,
+  applyPending,
+  emptyFavorites,
+  favoriteKey,
+  isFavorite,
+  mergeRemote,
+  parseFavorites,
+  partitionByFavorite,
+  readFavorites,
+  setFavorite,
+  settlePending,
+  transferableFromDevice,
+  writeFavorites,
+  type FavoriteEntry,
+  type FavoritesState,
 } from './favorites';
 import { LIBRARY } from '../tasks/library';
-import {
-  LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS, matchesLibraryFilters, type LibraryFilters,
-} from '../tasks/catalogMetadata';
+import { LIBRARY_FIGURES, LIBRARY_LEVELS, LIBRARY_METHODS, matchesLibraryFilters, type LibraryFilters } from '../tasks/catalogMetadata';
 import { TASK_SPECS } from '../solve/types';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -17,8 +28,11 @@ const at = (minute: number) => new Date(Date.UTC(2026, 8, 13, 10, minute)).toISO
 
 /** Marks spread over the whole collection rather than a lucky card at the top of it. */
 function marked(step: number, offset = 0): FavoritesState {
-  const entries = LIBRARY.filter((_task, index) => index % step === offset)
-    .map((task, index) => ({ source: 'builtin' as const, id: task.id, addedAt: at(index) }));
+  const entries = LIBRARY.filter((_task, index) => index % step === offset).map((task, index) => ({
+    source: 'builtin' as const,
+    id: task.id,
+    addedAt: at(index),
+  }));
   return { entries, pending: [] };
 }
 
@@ -38,8 +52,7 @@ describe('favourites order the taskbook without changing what it contains', () =
     for (const filters of filterGrid) {
       const list = LIBRARY.filter((task) => matchesLibraryFilters(task, filters));
       const { favorites, rest } = partitionByFavorite(list, state, address);
-      expect([...favorites, ...rest].map((task) => task.id).sort())
-        .toEqual(list.map((task) => task.id).sort());
+      expect([...favorites, ...rest].map((task) => task.id).sort()).toEqual(list.map((task) => task.id).sort());
       expect(new Set([...favorites, ...rest]).size).toBe(list.length);
     }
   });
@@ -94,7 +107,11 @@ describe('marking and unmarking', () => {
 
   it('owes the account one write per address, whatever the teacher tapped offline', () => {
     let state = emptyFavorites();
-    for (const [favorite, minute] of [[true, 0], [false, 1], [true, 2]] as const) {
+    for (const [favorite, minute] of [
+      [true, 0],
+      [false, 1],
+      [true, 2],
+    ] as const) {
       state = setFavorite(state, task, favorite, at(minute), true);
     }
     expect(state.pending).toEqual([{ ...task, favorite: true, at: at(2) }]);
@@ -108,7 +125,11 @@ describe('marking and unmarking', () => {
 
   it('refuses to pass the limit and still lets the teacher make room', () => {
     const full: FavoritesState = {
-      entries: Array.from({ length: FAVORITES_LIMIT }, (_value, index) => ({ source: 'builtin' as const, id: `full-${index}`, addedAt: at(index % 60) })),
+      entries: Array.from({ length: FAVORITES_LIMIT }, (_value, index) => ({
+        source: 'builtin' as const,
+        id: `full-${index}`,
+        addedAt: at(index % 60),
+      })),
       pending: [],
     };
     expect(() => setFavorite(full, task, true, at(0), true)).toThrow(FavoritesLimitError);
@@ -133,8 +154,9 @@ describe('the account list and what has not reached it', () => {
 
   it('accepts what another device did to an address this one did not touch', () => {
     const state = mergeRemote(emptyFavorites(), remote);
-    expect(mergeRemote(state, [...remote, { source: 'builtin', id: 'from-other-device', addedAt: at(9) }])
-      .entries.map((entry) => entry.id)).toContain('from-other-device');
+    expect(
+      mergeRemote(state, [...remote, { source: 'builtin', id: 'from-other-device', addedAt: at(9) }]).entries.map((entry) => entry.id),
+    ).toContain('from-other-device');
   });
 
   it('settles only the writes the account confirmed', () => {
@@ -146,7 +168,12 @@ describe('the account list and what has not reached it', () => {
   });
 
   it('never lets a pending list outgrow the limit', () => {
-    const pending = Array.from({ length: FAVORITES_LIMIT + 20 }, (_value, index) => ({ source: 'builtin' as const, id: `queued-${index}`, favorite: true, at: at(index % 60) }));
+    const pending = Array.from({ length: FAVORITES_LIMIT + 20 }, (_value, index) => ({
+      source: 'builtin' as const,
+      id: `queued-${index}`,
+      favorite: true,
+      at: at(index % 60),
+    }));
     expect(applyPending([], pending)).toHaveLength(FAVORITES_LIMIT);
   });
 });
@@ -168,7 +195,17 @@ describe('stored marks', () => {
   });
 
   it('starts empty when the browser refuses storage', () => {
-    vi.stubGlobal('localStorage', { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); } });
+    vi.stubGlobal('localStorage', {
+      getItem() {
+        throw new Error('denied');
+      },
+      setItem() {
+        throw new Error('denied');
+      },
+      removeItem() {
+        throw new Error('denied');
+      },
+    });
     expect(readFavorites('device')).toEqual(emptyFavorites());
     expect(() => writeFavorites('device', marked(11))).not.toThrow();
   });
@@ -195,9 +232,17 @@ describe('stored marks', () => {
 describe('marks made before signing in', () => {
   it('offers only what the account does not already have', () => {
     const device = marked(5);
-    const account: FavoritesState = { entries: [device.entries[0], { source: 'builtin', id: 'account-only', addedAt: at(0) }], pending: [] };
+    const account: FavoritesState = {
+      entries: [device.entries[0], { source: 'builtin', id: 'account-only', addedAt: at(0) }],
+      pending: [],
+    };
     const offered = transferableFromDevice(device, account);
-    expect(offered.map((entry) => entry.id)).toEqual(device.entries.slice(1).reverse().map((entry) => entry.id));
+    expect(offered.map((entry) => entry.id)).toEqual(
+      device.entries
+        .slice(1)
+        .reverse()
+        .map((entry) => entry.id),
+    );
     expect(offered.some((entry) => entry.id === device.entries[0].id)).toBe(false);
   });
 

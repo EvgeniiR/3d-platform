@@ -13,10 +13,6 @@ type ExactDragEnd = Extract<Action, { type: 'drag-end' }>;
  * Returning the action order as data makes the pointerup-before-RAF race testable without
  * mounting the complete Three.js workspace.
  */
-export function finishExactDragActions(
-  pending: PendingExactDrag | null,
-): readonly (ExactDragMove | ExactDragEnd)[] {
-  return pending
-    ? [{ type: 'drag-move', id: pending.id, at: pending.at }, { type: 'drag-end' }]
-    : [{ type: 'drag-end' }];
+export function finishExactDragActions(pending: PendingExactDrag | null): readonly (ExactDragMove | ExactDragEnd)[] {
+  return pending ? [{ type: 'drag-move', id: pending.id, at: pending.at }, { type: 'drag-end' }] : [{ type: 'drag-end' }];
 }

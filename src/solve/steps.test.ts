@@ -93,8 +93,7 @@ describe('reconcileProgress carries the question stage of the last revealed step
     });
     // A scale step inserted in front shifts the counter; the waiting step still waits.
     const scaled = ['scale-normalization', ...base];
-    expect(reconcileProgress(base, scaled, { revealed: 3, activeStepId: 'dot-product', stage: 'question' }).stage)
-      .toBe('question');
+    expect(reconcileProgress(base, scaled, { revealed: 3, activeStepId: 'dot-product', stage: 'question' }).stage).toBe('question');
   });
 
   it('opens in full a step that was already opened in full, whatever became of the waiting one', () => {

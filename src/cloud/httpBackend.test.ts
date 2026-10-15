@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  CloudConflictError,
-  CloudRejectedError,
-  CloudUnauthenticatedError,
-} from '../app/cloud';
+import { CloudConflictError, CloudRejectedError, CloudUnauthenticatedError } from '../app/cloud';
 import { envelopeDocument, type DocumentEnvelope } from '../app/document';
 import { createInitialState, reducer, toDocumentState } from '../app/store';
 import { HttpBackend } from './httpBackend';
@@ -32,14 +28,17 @@ interface Call {
 
 /** The response is built anew on every call: a `Response` body can be read only once. */
 function respond(status: number, payload: unknown, headers: Record<string, string> = {}): () => Response {
-  return () => new Response(status === 204 ? null : JSON.stringify(payload), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-  });
+  return () =>
+    new Response(status === 204 ? null : JSON.stringify(payload), {
+      status,
+      headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
+    });
 }
 
 function fails(error: Error): () => never {
-  return () => { throw error; };
+  return () => {
+    throw error;
+  };
 }
 
 function stubFetch(...answers: (() => Response)[]): Call[] {
@@ -106,12 +105,26 @@ describe('conditional write headers', () => {
 describe('incremental list', () => {
   it('parses changes, deletions and the completeness flag', async () => {
     const scene = envelope('Сцена');
-    stubFetch(respond(200, {
-      seq: 131,
-      full: false,
-      changes: [{ seq: 129, ...body(scene) }, { seq: 130, documentId: 'broken', revision: 1, createdAt: scene.createdAt, updatedAt: scene.updatedAt, source: 'user', title: 'x', payload: { format: 'что-то другое' } }],
-      deleted: [{ seq: 131, documentId: 'gone' }],
-    }));
+    stubFetch(
+      respond(200, {
+        seq: 131,
+        full: false,
+        changes: [
+          { seq: 129, ...body(scene) },
+          {
+            seq: 130,
+            documentId: 'broken',
+            revision: 1,
+            createdAt: scene.createdAt,
+            updatedAt: scene.updatedAt,
+            source: 'user',
+            title: 'x',
+            payload: { format: 'что-то другое' },
+          },
+        ],
+        deleted: [{ seq: 131, documentId: 'gone' }],
+      }),
+    );
 
     const list = await new HttpBackend('teacher').listScenes(120);
 
@@ -136,10 +149,12 @@ describe('response code table', () => {
 
   it('409 arrives as a row state, not as a rejection', async () => {
     const other = envelope('Другая ветка');
-    stubFetch(respond(409, {
-      error: { code: 'conflict', message: 'Сцена изменена на другом устройстве.' },
-      current: { seq: 133, deleted: false, document: body(other) },
-    }));
+    stubFetch(
+      respond(409, {
+        error: { code: 'conflict', message: 'Сцена изменена на другом устройстве.' },
+        current: { seq: 133, deleted: false, document: body(other) },
+      }),
+    );
 
     const failure = await new HttpBackend('teacher').putScene(scene, 7).catch((error: unknown) => error);
 
@@ -151,13 +166,16 @@ describe('response code table', () => {
 
   it('409 over a tombstone returns no document, and a missing row returns no current at all', async () => {
     stubFetch(
-      respond(409, { error: { code: 'conflict', message: 'Сцена удалена на другом устройстве.' }, current: { seq: 9, deleted: true, document: null } }),
+      respond(409, {
+        error: { code: 'conflict', message: 'Сцена удалена на другом устройстве.' },
+        current: { seq: 9, deleted: true, document: null },
+      }),
       respond(409, { error: { code: 'conflict', message: 'Работы больше нет в облаке.' }, current: null }),
     );
     const backend = new HttpBackend('teacher');
 
-    const deleted = await failureOf(() => backend.putScene(scene, 7)) as CloudConflictError;
-    const absent = await failureOf(() => backend.putScene(scene, 7)) as CloudConflictError;
+    const deleted = (await failureOf(() => backend.putScene(scene, 7))) as CloudConflictError;
+    const absent = (await failureOf(() => backend.putScene(scene, 7))) as CloudConflictError;
 
     expect(deleted.current).toEqual({ seq: 9, deleted: true, document: null });
     expect(absent.current).toBeNull();
@@ -190,7 +208,10 @@ describe('response code table', () => {
   });
 
   it('500 and a connection break are equally temporary and name no reason', async () => {
-    stubFetch(respond(500, { error: { code: 'internal', message: 'Не удалось связаться с облаком.' } }), fails(new TypeError('network error')));
+    stubFetch(
+      respond(500, { error: { code: 'internal', message: 'Не удалось связаться с облаком.' } }),
+      fails(new TypeError('network error')),
+    );
     const backend = new HttpBackend('teacher');
     const server = await failureOf(() => backend.putScene(scene, 7));
     const offline = await failureOf(() => backend.putScene(scene, 7));
@@ -203,7 +224,10 @@ describe('response code table', () => {
     const calls = stubFetch(respond(200, { documentId: 'x', seq: 1 }));
     const huge = envelope('Слишком большая');
     const failure = await new HttpBackend('teacher')
-      .putScene({ ...huge, title: 'т'.repeat(3000), payload: { ...huge.payload, scene: { ...huge.payload.scene, title: 'т'.repeat(3000) } } }, null)
+      .putScene(
+        { ...huge, title: 'т'.repeat(3000), payload: { ...huge.payload, scene: { ...huge.payload.scene, title: 'т'.repeat(3000) } } },
+        null,
+      )
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(CloudRejectedError);
     expect(calls).toHaveLength(0);

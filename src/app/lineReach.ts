@@ -19,9 +19,12 @@
  * sentence — and a rule asked twice may not be written twice.
  */
 
-import { radSign, radSub } from '../math/rad';
-import { vDot, vSub } from '../math/vec3';
-import { canonicalEdgeKey } from '../model/scene';
+import { tr } from '../i18n/messages';
+import { radSign, radSub, radToNumber } from '../math/rad';
+import { tryParseExact } from '../math/parse';
+import { vApprox, vDot, vSub } from '../math/vec3';
+import { faceParameters, insideFace, type Vec } from '../model/onFace';
+import { canonicalEdgeKey } from '../model/sceneObjects';
 import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
 import { edgeLine, lineName, lineNoun, type LineFacts } from './segmentNames';
 
@@ -39,7 +42,12 @@ function linesOf(def: PointDef): [string, string][] {
   if (def.kind === 'on-line') return [[def.a, def.b]];
   if (def.kind === 'cross-plane') return def.b === undefined ? [] : [[def.a, def.b]];
   if (def.kind === 'cross-lines') {
-    return def.b === undefined ? [[def.c, def.d]] : [[def.a, def.b], [def.c, def.d]];
+    return def.b === undefined
+      ? [[def.c, def.d]]
+      : [
+          [def.a, def.b],
+          [def.c, def.d],
+        ];
   }
   return [];
 }
@@ -55,9 +63,7 @@ function linesOf(def: PointDef): [string, string][] {
  * gives it.
  */
 function drawnLine(scene: Scene, edges: ReadonlySet<string>, a: string, b: string): LineFacts {
-  const segment = scene.segments.find(
-    (candidate) => (candidate.a === a && candidate.b === b) || (candidate.a === b && candidate.b === a),
-  );
+  const segment = scene.segments.find((candidate) => (candidate.a === a && candidate.b === b) || (candidate.a === b && candidate.b === a));
   if (segment) return segment;
   const key = canonicalEdgeKey(a, b);
   const style = scene.edgeStyles.find((candidate) => candidate.key === key);
@@ -84,12 +90,7 @@ function beyondEnds(resolved: ResolvedScene, pointId: string, a: string, b: stri
  * Empty for every point that stands between the ends, and for every one whose line is
  * continued past them — there the drawing reaches the point and has nothing to explain.
  */
-export function unreachedLines(
-  scene: Scene,
-  edges: ReadonlySet<string>,
-  resolved: ResolvedScene,
-  point: ScenePoint,
-): UnreachedLine[] {
+export function unreachedLines(scene: Scene, edges: ReadonlySet<string>, resolved: ResolvedScene, point: ScenePoint): UnreachedLine[] {
   const result: UnreachedLine[] = [];
   for (const [a, b] of linesOf(point.def)) {
     if (!beyondEnds(resolved, point.id, a, b)) continue;
@@ -103,4 +104,39 @@ export function unreachedLines(
 /** “of segment AC” — the phrase a notice about such a line is built from, in its own noun. */
 export function unreachedLinePhrase(scene: Scene, line: UnreachedLine): string {
   return `${lineNoun(line.facts).of} ${lineName(scene, line.facts)}`;
+}
+
+/**
+ * One word for the catalogue row: the line this point stands on does not reach it.
+ *
+ * The rule itself is `unreachedLines` — «we do not forbid it, but we say it», the same
+ * choice and the same voice as `pointOffFace` below. Here it is only shortened to the width of
+ * a row, and it borrows the line's own noun so that the row and the object's heading do
+ * not call one line by two words.
+ */
+export function unreachedLineWord(scene: Scene, edges: ReadonlySet<string>, resolved: ResolvedScene, point: ScenePoint): string | null {
+  const [line] = unreachedLines(scene, edges, resolved, point);
+  return line ? tr('вне {{0}}', [lineNoun(line.facts).of]) : null;
+}
+
+/**
+ * Whether the point has gone past the edge of its face. Dragging past the edge is not allowed,
+ * but the input field accepts any number, and the point silently flew away from the face with
+ * the caption «на грани ABCD» (on face ABCD).
+ */
+export function pointOffFace(def: PointDef, resolved: ResolvedScene): boolean {
+  if (def.kind !== 'on-face') return false;
+  const u = tryParseExact(def.u);
+  const v = tryParseExact(def.v);
+  if (!u.ok || !v.ok) return false;
+
+  const corners: Vec[] = [];
+  for (const id of def.refs) {
+    const position = resolved.byId.get(id)?.position;
+    if (!position) return false;
+    corners.push(vApprox(position));
+  }
+  const polygon = corners.map((corner) => faceParameters(corners, corner)).filter((p): p is { u: number; v: number } => p !== null);
+  if (polygon.length !== corners.length) return false;
+  return !insideFace(polygon, radToNumber(u.value), radToNumber(v.value));
 }

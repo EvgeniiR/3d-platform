@@ -18,7 +18,13 @@ export type ChoiceParamDef = {
   /** Where the editor presents a choice; never stored in the document. */
   role?: 'givens' | 'coordinates';
   default: string;
-  options: { value: string; label: string; stated?: string; labelFor?: (name: NativeName) => string; statedFor?: (name: NativeName) => string }[];
+  options: {
+    value: string;
+    label: string;
+    stated?: string;
+    labelFor?: (name: NativeName) => string;
+    statedFor?: (name: NativeName) => string;
+  }[];
   /**
    * A choice that is itself a given of the figure, stated in a generated statement:
    * 'equals' → «∠BAD = 60°», 'phrase' → “vertex A₁ is projected to the midpoint of AB” (`statedClause`).
@@ -34,7 +40,16 @@ export type ChoiceParamDef = {
 };
 
 export type ParamDef =
-  | { key: string; label: string; labelKind?: 'notation'; labelFor?: (name: NativeName) => string; kind: 'expr'; default: string; hint?: string; when?: Record<string, readonly string[]> }
+  | {
+      key: string;
+      label: string;
+      labelKind?: 'notation';
+      labelFor?: (name: NativeName) => string;
+      kind: 'expr';
+      default: string;
+      hint?: string;
+      when?: Record<string, readonly string[]>;
+    }
   | ChoiceParamDef;
 
 /** The label of a stored choice; the stored value itself only for an unknown option. */
@@ -144,13 +159,16 @@ export interface TemplateDef {
   build(ctx: BuildContext): BuiltFigure;
 }
 
-
 /** Selects the fields that define the current figure; hidden fields are not givens. */
 export function activeParams(template: TemplateDef, values: Record<string, string> = {}): ParamDef[] {
-  return template.params.filter((param) => !param.when || Object.entries(param.when).every(([key, options]) => {
-    const selected = values[key] ?? template.params.find((candidate) => candidate.key === key)?.default ?? '';
-    return options.includes(selected);
-  }));
+  return template.params.filter(
+    (param) =>
+      !param.when ||
+      Object.entries(param.when).every(([key, options]) => {
+        const selected = values[key] ?? template.params.find((candidate) => candidate.key === key)?.default ?? '';
+        return options.includes(selected);
+      }),
+  );
 }
 
 /** Defaults include only the currently selected branch, so inactive fields are never required. */
@@ -160,7 +178,9 @@ export function defaultParams(template: TemplateDef, values: Record<string, stri
 
 /** Only active givens are committed; omitted legacy default selectors stay omitted. */
 export function storedTemplateParams(template: TemplateDef, values: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(activeParams(template, values)
-    .filter((param) => !(param.kind === 'choice' && param.role === 'givens' && values[param.key] === undefined))
-    .map((param) => [param.key, values[param.key] ?? param.default]));
+  return Object.fromEntries(
+    activeParams(template, values)
+      .filter((param) => !(param.kind === 'choice' && param.role === 'givens' && values[param.key] === undefined))
+      .map((param) => [param.key, values[param.key] ?? param.default]),
+  );
 }

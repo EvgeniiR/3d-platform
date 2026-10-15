@@ -38,24 +38,39 @@ export type CardsPerPage = 2 | 4;
 const FIGURE_BOX = { width: 265, height: 208 };
 
 /** One card: the number, a line for the name, the statement and, when asked, the figure. */
-export function ClassCard({ entry, withFigure, nameLine = true }: { entry: SheetEntry; withFigure: boolean; nameLine?: boolean }): ReactNode {
+export function ClassCard({
+  entry,
+  withFigure,
+  nameLine = true,
+}: {
+  entry: SheetEntry;
+  withFigure: boolean;
+  nameLine?: boolean;
+}): ReactNode {
   const figure = withFigure ? entry.drawing : null;
   return (
     <article className="class-card" data-variant={entry.variant.number}>
       <header className="class-card__head">
-        <h3 className="class-card__number">{tr("Вариант {{0}}", [entry.variant.number])}</h3>
-        {nameLine ? <p className="class-card__name">{tr("Фамилия, имя")}<span className="class-card__rule" /></p> : null}
+        <h3 className="class-card__number">{tr('Вариант {{0}}', [entry.variant.number])}</h3>
+        {nameLine ? (
+          <p className="class-card__name">
+            {tr('Фамилия, имя')}
+            <span className="class-card__rule" />
+          </p>
+        ) : null}
       </header>
       <div className="class-card__body">
         <p className="class-card__statement">
-          {entry.parts.map((part) => <Fragment key={part.id}>{part.text}</Fragment>)}
+          {entry.parts.map((part) => (
+            <Fragment key={part.id}>{part.text}</Fragment>
+          ))}
         </p>
         {figure ? (
           <FigureDrawing
             drawing={figure}
             width={FIGURE_BOX.width}
             height={FIGURE_BOX.height}
-            label={tr("Чертёж к варианту {{0}}", [entry.variant.number])}
+            label={tr('Чертёж к варианту {{0}}', [entry.variant.number])}
             className="class-card__figure"
           />
         ) : null}
@@ -67,14 +82,24 @@ export function ClassCard({ entry, withFigure, nameLine = true }: { entry: Sheet
 /** The answer of a variant: the words of an answer in words, then the formula. */
 export function AnswerCell({ answer }: { answer: SheetEntry['answer'] }): ReactNode {
   if (!answer) return '—';
-  return <>
-    {/* Text-size fractions: a display fraction doubles the height of the row. */}
-    {answer.answerText !== undefined ? <span>{answer.answerText} </span> : null}
-    <Formula tex={answer.answerTex.replace(/\\dfrac/g, '\\tfrac')} />
-  </>;
+  return (
+    <>
+      {/* Text-size fractions: a display fraction doubles the height of the row. */}
+      {answer.answerText !== undefined ? <span>{answer.answerText} </span> : null}
+      <Formula tex={answer.answerTex.replace(/\\dfrac/g, '\\tfrac')} />
+    </>
+  );
 }
 
-export function ClassVariantSheets({ entries, plan, perPage, withFigure, nameLine, title, print }: {
+export function ClassVariantSheets({
+  entries,
+  plan,
+  perPage,
+  withFigure,
+  nameLine,
+  title,
+  print,
+}: {
   entries: readonly SheetEntry[];
   /** The variant on each card (`cardPlan`): indexes into `entries`. */
   plan: readonly number[];
@@ -92,19 +117,21 @@ export function ClassVariantSheets({ entries, plan, perPage, withFigure, nameLin
     <div className="class-sheets">
       {pages.map((page, index) => (
         <section key={index} className={`class-sheet class-sheet--${perPage}`}>
-          {page.map((entry, at) => <ClassCard key={at} entry={entry} withFigure={withFigure} nameLine={nameLine} />)}
+          {page.map((entry, at) => (
+            <ClassCard key={at} entry={entry} withFigure={withFigure} nameLine={nameLine} />
+          ))}
         </section>
       ))}
       {print === 'cards' ? null : (
         <section className="class-answers">
-          <h2 className="class-answers__heading">{tr("Ответы для учителя")}</h2>
+          <h2 className="class-answers__heading">{tr('Ответы для учителя')}</h2>
           {title ? <p className="class-answers__task">{title}</p> : null}
           <table className="class-answers__table">
             <thead>
               <tr>
-                <th scope="col">{tr("Вариант")}</th>
-                <th scope="col">{tr("Данные")}</th>
-                <th scope="col">{tr("Ответ")}</th>
+                <th scope="col">{tr('Вариант')}</th>
+                <th scope="col">{tr('Данные')}</th>
+                <th scope="col">{tr('Ответ')}</th>
               </tr>
             </thead>
             <tbody>
@@ -112,7 +139,9 @@ export function ClassVariantSheets({ entries, plan, perPage, withFigure, nameLin
                 <tr key={entry.variant.number}>
                   <th scope="row">{entry.variant.number}</th>
                   <td>{entry.givens.map((given) => `${given.label} = ${given.text}`).join('; ')}</td>
-                  <td><AnswerCell answer={entry.answer} /></td>
+                  <td>
+                    <AnswerCell answer={entry.answer} />
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -19,15 +19,17 @@ export function letterBuiltPoints(solution: Solution, stored: readonly V3[]): So
   solution.steps.forEach((step, index) => {
     for (const cue of step.cues) {
       if (cue.kind !== 'point' || !cue.label || stored.some((place) => vEq(place, cue.at))) continue;
-      if (!built.some((known) => known.label === cue.label && vEq(known.at, cue.at))) built.push({ at: cue.at, label: cue.label, from: index });
+      if (!built.some((known) => known.label === cue.label && vEq(known.at, cue.at)))
+        built.push({ at: cue.at, label: cue.label, from: index });
     }
   });
   if (built.length === 0) return solution;
   const steps = solution.steps.map((step, index): SolutionStep => {
     const drawn = step.cues.flatMap(cornersOf);
-    const missing = built.filter(({ at, from }) => index > from && (
-      drawn.some((corner) => vEq(corner, at)) && !step.cues.some((cue) => cue.kind === 'point' && vEq(cue.at, at))
-    ));
+    const missing = built.filter(
+      ({ at, from }) =>
+        index > from && drawn.some((corner) => vEq(corner, at)) && !step.cues.some((cue) => cue.kind === 'point' && vEq(cue.at, at)),
+    );
     if (missing.length === 0) return step;
     return { ...step, cues: [...step.cues, ...missing.map(({ at, label }): Cue => ({ kind: 'point', at, label, color: 'aux' }))] };
   });

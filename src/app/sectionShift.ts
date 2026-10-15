@@ -17,7 +17,8 @@ import { radAsRat, radCmp, radFromRat, radMul, radToNumber, type Rad } from '../
 import { rat, ratAbs, ratCmp, ratEq, ratIsZero, ratMul, ratToNumber, type Rat } from '../math/rational';
 import type { FigureFace } from '../model/figure';
 import { approximateLengthText, lengthText } from '../model/measures';
-import { planeShare, sectionPlaneName } from '../model/scene';
+import { planeShare } from '../model/definitions';
+import { sectionPlaneName } from '../model/sceneWording';
 import { sectionShiftRange, type SectionShiftRange } from '../model/sections';
 import type { ResolvedScene, Scene, SceneSection } from '../model/types';
 
@@ -29,7 +30,7 @@ import type { ResolvedScene, Scene, SceneSection } from '../model/types';
  * between two of them, and a step is small enough that a triangle turns into a hexagon
  * under the class's eyes rather than in one jump.
  */
-export const SHIFT_STEPS = 48;
+const SHIFT_STEPS = 48;
 
 /**
  * Every share the slider stops at, in increasing order.
@@ -97,7 +98,7 @@ export function stepShift(stops: readonly Rat[], share: Rat, direction: 1 | -1):
  * Squared first, as every length is, and written by the one formatter every length uses —
  * the exact root, and the decimal behind «≈» when it is irrational (D-003). `null` at 0.
  */
-export function shiftDistance(range: SectionShiftRange, share: Rat, scale: MeasureScale): string | null {
+function shiftDistance(range: SectionShiftRange, share: Rat, scale: MeasureScale): string | null {
   if (ratIsZero(share)) return null;
   if (range.extentSq !== null) return lengthText(radMul(radFromRat(ratMul(share, share)), range.extentSq), scale);
   return approximateLengthText(ratToNumber(ratAbs(share)) * range.extent, scale);
@@ -137,11 +138,11 @@ export function planSectionShift(
 ): SectionShiftPlan {
   const share = planeShare(section.shift);
   const shifted = share === null || !ratIsZero(share);
-  if (share === null) return { offered: false, reason: tr("Перенос плоскости записан неверно"), shifted };
+  if (share === null) return { offered: false, reason: tr('Перенос плоскости записан неверно'), shifted };
   const range = sectionShiftRange(scene, resolved, faces, section);
   if (typeof range === 'string') return { offered: false, reason: range, shifted };
   const stops = shiftStops(range);
-  if (stops.length === 0) return { offered: false, reason: tr("Плоскость не удаётся перенести по шагам"), shifted };
+  if (stops.length === 0) return { offered: false, reason: tr('Плоскость не удаётся перенести по шагам'), shifted };
   return {
     offered: true,
     shifted,

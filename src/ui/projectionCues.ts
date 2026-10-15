@@ -20,8 +20,9 @@
 import { projectedCircle } from '../geometry/circle';
 import { projectVisibilitySpans, spaceToFlat, type Projection } from '../geometry/project';
 import type { Pt2, Vec } from '../geometry/vec';
-import { radIsZero, radToNumber } from '../math/rad';
-import { vApprox, vDot, vSub } from '../math/vec3';
+import { radToNumber } from '../math/rad';
+import { vApprox } from '../math/vec3';
+import { angleMark } from '../scene/cueShapes';
 import { cssColor, PALETTE } from '../scene/palette';
 import type { Cue } from '../solve/types';
 
@@ -66,7 +67,7 @@ export interface NamedPoint {
  * sans-serif letters, digits and signs average a little over half an em. An estimate — the
  * layout has no font to measure — and a generous one, so a label errs away from its line.
  */
-const CHARACTER_WIDTH = 0.62;
+export const CHARACTER_WIDTH = 0.62;
 
 /** The size a cue's words are written at, as a share of the drawing's letter size. */
 export const CUE_LABEL_SHARE = 0.9;
@@ -78,7 +79,7 @@ const LABEL_GAP = 0.25;
  * The centre of a cue's words on the drawing, written at `size` drawing units.
  *
  * One rule for every cue label, the one the scene places a measured length by
- * (`Viewport.measureOffsets`): the words step off their anchor along `away` by half their
+ * (`measureOffsets` in `scene/labelPlacement.ts`): the words step off their anchor along `away` by half their
  * own extent in that direction, and a little more. A name beside a horizontal side steps by
  * half its height, beside a vertical one by half its width, and across a diagonal by most
  * of both — so no corner of it lies on the line it names, and nothing of the line is hidden
@@ -92,18 +93,11 @@ export function cueLabelCentre(label: { at: Pt2; away: Pt2; text: string }, size
   return [label.at[0] + label.away[0] * reach, label.at[1] + label.away[1] * reach];
 }
 
-const ARC_STEPS = 32;
-/** How far along its arms the angle mark stands — the scene's own share. */
-const ARC_SHARE = 0.32;
 const DIAGONAL: Pt2 = [Math.SQRT1_2, Math.SQRT1_2];
 
 function norm(v: Pt2): Pt2 | null {
   const size = Math.hypot(v[0], v[1]);
   return size > 1e-9 && Number.isFinite(size) ? [v[0] / size, v[1] / size] : null;
-}
-
-function add3(a: Vec, b: Vec, k = 1): Vec {
-  return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 }
 
 /** Every straight piece the cues draw on the drawing, for letters to keep clear of. */
@@ -112,7 +106,10 @@ function flatStrokes(cues: readonly Cue[], flat: (at: Vec) => Pt2): [Pt2, Pt2][]
     if (cue.kind === 'segment' || cue.kind === 'vector') return [[flat(vApprox(cue.from)), flat(vApprox(cue.to))]];
     if (cue.kind === 'angle') {
       const at = flat(vApprox(cue.at));
-      return [[at, flat(vApprox(cue.toward1))], [at, flat(vApprox(cue.toward2))]];
+      return [
+        [at, flat(vApprox(cue.toward1))],
+        [at, flat(vApprox(cue.toward2))],
+      ];
     }
     if (cue.kind === 'polygon') {
       const corners = cue.points.map((point) => flat(vApprox(point)));
@@ -132,10 +129,16 @@ function clearOfLines(spot: Pt2, strokes: readonly [Pt2, Pt2][], near: number): 
   let x = 0;
   let y = 0;
   for (const [a, b] of strokes) {
-    for (const [end, other] of [[a, b], [b, a]] as const) {
+    for (const [end, other] of [
+      [a, b],
+      [b, a],
+    ] as const) {
       if (Math.hypot(end[0] - spot[0], end[1] - spot[1]) > near) continue;
       const out = norm([other[0] - end[0], other[1] - end[1]]);
-      if (out) { x += out[0]; y += out[1]; }
+      if (out) {
+        x += out[0];
+        y += out[1];
+      }
     }
   }
   return norm([-x, -y]) ?? DIAGONAL;
@@ -160,8 +163,10 @@ export function projectCues(projection: Projection, cues: readonly Cue[], named:
   const shapes: ProjectionOverlay[] = [];
   const span = Math.max(projection.bounds.max[0] - projection.bounds.min[0], projection.bounds.max[1] - projection.bounds.min[1], 1e-6);
   const near = (span * 0.01) ** 2;
-  const alreadyNamed = (text: string, at: Vec): boolean => named.some((point) => point.name === text
-    && (point.xyz[0] - at[0]) ** 2 + (point.xyz[1] - at[1]) ** 2 + (point.xyz[2] - at[2]) ** 2 <= near);
+  const alreadyNamed = (text: string, at: Vec): boolean =>
+    named.some(
+      (point) => point.name === text && (point.xyz[0] - at[0]) ** 2 + (point.xyz[1] - at[1]) ** 2 + (point.xyz[2] - at[2]) ** 2 <= near,
+    );
   const strokes = flatStrokes(cues, flat);
 
   for (const [index, cue] of cues.entries()) {
@@ -211,9 +216,11 @@ export function projectCues(projection: Projection, cues: readonly Cue[], named:
           ...(cue.kind === 'segment' && cue.dashed ? { dashed: true } : {}),
           ...(cue.kind === 'vector' ? { arrow: true } : {}),
         });
-        // A vector is named past its middle, towards the arrow, as in the scene.
+        // A vector is named past its middle, towards the arrow, as in the scene. A segment seen
+        // end-on is a point of the drawing: its name would print over that vertex's letter.
         const share = cue.kind === 'vector' ? 0.55 : 0.5;
-        label(cue.label, [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share], across(from, to));
+        const endOn = (to[0] - from[0]) ** 2 + (to[1] - from[1]) ** 2 <= near;
+        if (!endOn) label(cue.label, [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share], across(from, to));
         break;
       }
       case 'polygon': {
@@ -227,13 +234,15 @@ export function projectCues(projection: Projection, cues: readonly Cue[], named:
           }
         }
         if (cue.label && corners.length > 0) {
-          const centre = corners.map(flat).reduce<Pt2>((sum, p) => [sum[0] + p[0] / corners.length, sum[1] + p[1] / corners.length], [0, 0]);
+          const centre = corners
+            .map(flat)
+            .reduce<Pt2>((sum, p) => [sum[0] + p[0] / corners.length, sum[1] + p[1] / corners.length], [0, 0]);
           label(cue.label, centre, DIAGONAL);
         }
         break;
       }
       case 'angle':
-        angleMark(shapes, id, cue, color, flat);
+        angleMarkOverlay(shapes, id, cue, color, flat, projection.radius);
         break;
       // An infinite line and an unbounded plane have no finite mark to project: on the
       // flat drawing the plane of the step is the paper itself, and the scene beside the
@@ -246,52 +255,31 @@ export function projectCues(projection: Projection, cues: readonly Cue[], named:
   return shapes;
 }
 
-/** The projection of the scene's angle mark (`Viewport.addAngleCue`), and its letter outside it. */
-function angleMark(
+/** The projection of the scene's angle mark (`cueShapes.ts`), and its letter outside it. */
+function angleMarkOverlay(
   shapes: ProjectionOverlay[],
   id: string,
   cue: Extract<Cue, { kind: 'angle' }>,
   color: string,
   flat: (at: Vec) => Pt2,
+  sceneRadius: number,
 ): void {
-  const at = vApprox(cue.at);
-  const first = vApprox(vSub(cue.toward1, cue.at));
-  const second = vApprox(vSub(cue.toward2, cue.at));
-  const l1 = Math.hypot(...first);
-  const l2 = Math.hypot(...second);
-  if (!(l1 > 1e-12) || !(l2 > 1e-12)) return;
-  const d1: Vec = [first[0] / l1, first[1] / l1, first[2] / l1];
-  const d2: Vec = [second[0] / l2, second[1] / l2, second[2] / l2];
-  const radius = Math.min(l1, l2) * ARC_SHARE;
-  const vertex = flat(at);
-  const outward = (tip: Vec): Pt2 => norm([flat(tip)[0] - vertex[0], flat(tip)[1] - vertex[1]]) ?? DIAGONAL;
-
-  if (radIsZero(vDot(vSub(cue.toward1, cue.at), vSub(cue.toward2, cue.at)))) {
-    // A right angle is marked by its corner, as at the board.
-    const size = radius * 0.75;
-    const corner = add3(add3(at, d1, size), d2, size);
-    shapes.push({ id, kind: 'angle', at: [flat(add3(at, d1, size)), flat(corner), flat(add3(at, d2, size))], sector: null, color });
-    if (cue.label) shapes.push({ id: `${id}-label`, kind: 'label', at: flat(corner), away: outward(corner), text: cue.label, color });
-    return;
-  }
-
-  const cos = Math.min(1, Math.max(-1, d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]));
-  const angle = Math.acos(cos);
-  // The unit vector across d1 towards d2, in the plane of the angle.
-  const toward: Vec = [d2[0] - d1[0] * cos, d2[1] - d1[1] * cos, d2[2] - d1[2] * cos];
-  const across3 = Math.hypot(...toward);
-  if (!(across3 > 1e-12)) return;
-  const e: Vec = [toward[0] / across3, toward[1] / across3, toward[2] / across3];
-  const arc: Pt2[] = [];
-  for (let step = 0; step <= ARC_STEPS; step += 1) {
-    const t = (angle * step) / ARC_STEPS;
-    arc.push(flat(add3(add3(at, d1, radius * Math.cos(t)), e, radius * Math.sin(t))));
-  }
-  shapes.push({ id, kind: 'angle', at: arc, sector: [vertex, ...arc], color });
+  const mark = angleMark(cue, sceneRadius);
+  if (!mark) return;
+  const vertex = flat(mark.vertex);
+  // An angle whose plane is seen edge-on flattens into a stroke along its arms: no mark at all
+  // says less than one that reads as an angle of zero.
+  const arm1 = flat(vApprox(cue.toward1));
+  const arm2 = flat(vApprox(cue.toward2));
+  const u: Pt2 = [arm1[0] - vertex[0], arm1[1] - vertex[1]];
+  const w: Pt2 = [arm2[0] - vertex[0], arm2[1] - vertex[1]];
+  if (Math.abs(u[0] * w[1] - u[1] * w[0]) <= 1e-3 * Math.hypot(...u) * Math.hypot(...w)) return;
+  shapes.push({ id, kind: 'angle', at: mark.stroke.map(flat), sector: mark.sector ? [vertex, ...mark.sector.map(flat)] : null, color });
   if (cue.label) {
-    // Anchored at the middle of the arc itself, and stepped outwards along the bisector:
-    // the letter stands just outside the arc it names (`cueLabelCentre`).
-    const middle = add3(add3(at, d1, radius * Math.cos(angle / 2)), e, radius * Math.sin(angle / 2));
-    shapes.push({ id: `${id}-label`, kind: 'label', at: flat(middle), away: outward(middle), text: cue.label, color });
+    // Anchored on the mark itself, and stepped outwards, away from the vertex: the letter stands just
+    // outside the arc it names (`cueLabelCentre`).
+    const anchor = flat(mark.label.anchor);
+    const away = norm([anchor[0] - vertex[0], anchor[1] - vertex[1]]) ?? DIAGONAL;
+    shapes.push({ id: `${id}-label`, kind: 'label', at: anchor, away, text: cue.label, color });
   }
 }

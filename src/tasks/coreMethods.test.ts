@@ -14,7 +14,7 @@ const ROWS: Record<string, SolutionMethod[]> = {
   'cube-diagonals-perpendicular': ['synthetic', 'coordinate'],
   'cube-face-diagonals': ['synthetic', 'coordinate'],
   'cube-midpoint-angle': ['synthetic', 'coordinate'],
-  'cube-line-plane': ['synthetic', 'coordinate'],
+  'cube-line-plane': ['synthetic', 'volume', 'coordinate'],
   'cube-planes-angle': ['synthetic', 'coordinate'],
   'cube-dihedral-abc1': ['synthetic', 'coordinate'],
   'cube-distance-point-plane': ['synthetic', 'volume', 'coordinate'],
@@ -33,9 +33,18 @@ const ROWS: Record<string, SolutionMethod[]> = {
 
 describe('main collection entries that open with a school method', () => {
   it('has a row for every unmarked-collection entry of the original list that advertises a school method, and no other', () => {
-    const advertised = LIBRARY.filter((task) => task.collection === undefined && task.sourceFamily === undefined
-      && !task.id.startsWith('school-') && task.id !== 'pyramid4-volume' && task.id !== 'prism6-volume' && task.id !== 'prism6-surface-area'
-      && (task.methods ?? []).some((method) => method !== 'coordinate')).map((task) => task.id).sort();
+    const advertised = LIBRARY.filter(
+      (task) =>
+        task.collection === undefined &&
+        task.sourceFamily === undefined &&
+        !task.id.startsWith('school-') &&
+        task.id !== 'pyramid4-volume' &&
+        task.id !== 'prism6-volume' &&
+        task.id !== 'prism6-surface-area' &&
+        (task.methods ?? []).some((method) => method !== 'coordinate'),
+    )
+      .map((task) => task.id)
+      .sort();
     expect(Object.keys(ROWS).sort()).toEqual(advertised);
   });
 

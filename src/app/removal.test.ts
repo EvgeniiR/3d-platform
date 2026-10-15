@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
-import { describeSceneRemoval, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
+import { describeSceneRemoval } from '../model/sceneWording';
 import type { Scene } from '../model/types';
 import { getTemplate, defaultParams, TEMPLATES } from '../model/templates';
 import { slotIds } from '../solve/types';
@@ -9,7 +11,8 @@ import { LIBRARY } from '../tasks/library';
 import { objectActions, type ObjectAction } from './objectActions';
 import { describeRemovalOf, removalCount } from './removal';
 import type { SceneObjectSelection } from './selection';
-import { canUndo, createInitialState, describeLoss, isLossless, rebuildLoss, reducer, type Action, type AppState } from './store';
+import { canUndo, createInitialState, describeLoss, isLossless, rebuildLoss, reducer, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 /**
  * «What the dialog lists is what the reducer removes, and the line afterwards counts the same»,
@@ -19,10 +22,6 @@ import { canUndo, createInitialState, describeLoss, isLossless, rebuildLoss, red
  * The ground truth here is not the production record: it is the difference of the object ids
  * of the two scenes, read by this test on its own and worded by the model's own sentence.
  */
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 function contextOf(state: AppState) {
   return { state, faces: computeFigure(state.scene, resolveScene(state.scene)).faces, hit: null, projectionBase: null };
@@ -46,7 +45,14 @@ function lostIds(before: Scene, after: Scene, skip: ReadonlySet<string>): Ids {
   const now = idsOf(after);
   const was = idsOf(before);
   const gone = (key: keyof Ids) => was[key].filter((id) => !now[key].includes(id) && !skip.has(id));
-  return { points: gone('points'), segments: gone('segments'), circles: gone('circles'), polyhedra: gone('polyhedra'), sections: gone('sections'), bodies: gone('bodies') };
+  return {
+    points: gone('points'),
+    segments: gone('segments'),
+    circles: gone('circles'),
+    polyhedra: gone('polyhedra'),
+    sections: gone('sections'),
+    bodies: gone('bodies'),
+  };
 }
 
 function total(lost: Ids): number {
@@ -126,9 +132,13 @@ describe('what a removal says it removes', () => {
             expect(action.confirm, label).toBeDefined();
             expect(action.confirm?.consequence, label).toContain(expected);
             asked += 1;
-            for (const word of ['сечение', 'данные задачи', 'отрез', 'точк', 'цилиндр', 'конус', 'шар', 'многогранник']) if (expected.includes(word)) seen.add(word);
+            for (const word of ['сечение', 'данные задачи', 'отрез', 'точк', 'цилиндр', 'конус', 'шар', 'многогранник'])
+              if (expected.includes(word)) seen.add(word);
           } else if (action.confirm) {
-            expect(selection.kind === 'point' && state.scene.points.find((p) => p.id === (selection as { id: string }).id)?.role === 'vertex', label).toBe(true);
+            expect(
+              selection.kind === 'point' && state.scene.points.find((p) => p.id === (selection as { id: string }).id)?.role === 'vertex',
+              label,
+            ).toBe(true);
           }
 
           // The line: the same sentence, undoable, so that the way back is on the screen.
@@ -167,10 +177,15 @@ describe('what a removal says it removes', () => {
           const after = reducer(state, { type: 'set-template', id });
           if (after === state || loss === null) continue;
           const label = `${LIBRARY[index].id} -> ${id}`;
-          const skip = new Set([...state.scene.points.slice(0, ownedPoints).map((p) => p.id), ...state.scene.bodies.slice(0, ownedBodies).map((b) => b.id)]);
+          const skip = new Set([
+            ...state.scene.points.slice(0, ownedPoints).map((p) => p.id),
+            ...state.scene.bodies.slice(0, ownedBodies).map((b) => b.id),
+          ]);
           const lost = lostIds(state.scene, after.scene, skip);
           // Another figure starts from empty fields; the same figure keeps what it still holds.
-          const same = after.scene.template?.id === template?.id && state.scene.points.slice(0, ownedPoints).every((p, i) => after.scene.points[i]?.id === p.id);
+          const same =
+            after.scene.template?.id === template?.id &&
+            state.scene.points.slice(0, ownedPoints).every((p, i) => after.scene.points[i]?.id === p.id);
           const emptied = same ? 0 : fieldObjects(state);
           const expected = [worded(state.scene, lost), emptied > 0 ? 'данные задачи' : null].filter(Boolean).join(', ');
           expect(describeLoss(loss).replace(/, упоминание фигуры в условии/, ''), label).toBe(expected);

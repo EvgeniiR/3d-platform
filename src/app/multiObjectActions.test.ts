@@ -1,24 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { computeFigure, faceBoundaryEdges, type FigureFace } from '../model/figure';
-import { canonicalEdgeKey, resolveScene } from '../model/scene';
-import { acceptsOperand, objectActions, type ObjectAction, type ObjectActionContext } from './objectActions';
+import { faceBoundaryEdges } from '../model/figure';
+import { canonicalEdgeKey } from '../model/sceneObjects';
+import { acceptsOperand, objectActions, type ObjectAction } from './objectActions';
 import { multiObjectActions, collectingAction } from './multiObjectActions';
 import { operandKind, type SceneObjectSelection } from './selection';
-import { createInitialState, reducer, type Action, type AppState } from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
+import { createInitialState, reducer, type AppState } from './store';
+import { facesOf } from '../test/scenes';
+import { run, objectContext } from '../test/storeHarness';
 
 const cube = (): AppState => run(createInitialState(), { type: 'set-template', id: 'cube' });
-
-function facesOf(state: AppState): FigureFace[] {
-  return computeFigure(state.scene, resolveScene(state.scene)).faces;
-}
-
-function context(state: AppState): ObjectActionContext {
-  return { state, faces: facesOf(state) };
-}
 
 function named(state: AppState, name: string): string {
   const point = state.scene.points.find((candidate) => candidate.name === name);
@@ -62,20 +52,16 @@ function everyObject(state: AppState): SceneObjectSelection[] {
 }
 
 /** Fill a started request greedily, taking the first objects the waiting step accepts. */
-function complete(
-  state: AppState,
-  anchor: SceneObjectSelection,
-  action: ObjectAction,
-): SceneObjectSelection[] {
+function complete(state: AppState, anchor: SceneObjectSelection, action: ObjectAction): SceneObjectSelection[] {
   if (action.effect.kind !== 'collect') throw new Error(`${action.id} asks for nothing`);
   const chosen = [anchor];
   const pool = everyObject(state);
   while (chosen.length < action.effect.request.total) {
-    const request = collectingAction(context(state), action.id, chosen)?.request;
+    const request = collectingAction(objectContext(state), action.id, chosen)?.request;
     if (!request) break;
-    const next = pool.find((candidate) =>
-      acceptsOperand(request, candidate)
-      && !chosen.some((taken) => JSON.stringify(taken) === JSON.stringify(candidate)));
+    const next = pool.find(
+      (candidate) => acceptsOperand(request, candidate) && !chosen.some((taken) => JSON.stringify(taken) === JSON.stringify(candidate)),
+    );
     if (!next) break;
     chosen.push(next);
   }
@@ -87,10 +73,7 @@ function complete(
  * every kind of object an action takes, sections of both constructions among them.
  */
 function richCube(): AppState {
-  const start = run(
-    cube(),
-    { type: 'add-face-circle', kind: 'face-incircle', refs: facesOf(cube())[0].ids },
-  );
+  const start = run(cube(), { type: 'add-face-circle', kind: 'face-incircle', refs: facesOf(cube())[0].ids });
   const at = (name: string): string => named(start, name);
   return run(
     start,
@@ -117,9 +100,9 @@ describe('an action over several objects can always be started from one', () => 
     for (const first of objects) {
       for (const second of objects) {
         if (JSON.stringify(first) === JSON.stringify(second)) continue;
-        for (const action of multiObjectActions(context(state), [first, second])) {
+        for (const action of multiObjectActions(objectContext(state), [first, second])) {
           checked += 1;
-          const started = multiObjectActions(context(state), [first]);
+          const started = multiObjectActions(objectContext(state), [first]);
           expect(ids(started), `${action.id} on ${first.kind}+${second.kind}`).toContain(action.id);
         }
       }
@@ -130,7 +113,7 @@ describe('an action over several objects can always be started from one', () => 
   it('every started request can be finished, and finishes as the same action', () => {
     const state = richCube();
     for (const anchor of everyObject(state)) {
-      for (const action of multiObjectActions(context(state), [anchor])) {
+      for (const action of multiObjectActions(objectContext(state), [anchor])) {
         expect(action.effect.kind, action.id).toBe('collect');
         if (action.effect.kind !== 'collect') continue;
         expect(action.effect.request.total).toBeGreaterThan(1);
@@ -141,8 +124,7 @@ describe('an action over several objects can always be started from one', () => 
         const { atLeast, total } = action.effect.request;
         if (atLeast === undefined) expect(chosen, `${action.id} from ${anchor.kind}`).toHaveLength(total);
         else expect(chosen.length, `${action.id} from ${anchor.kind}`).toBeGreaterThanOrEqual(atLeast);
-        const finished = multiObjectActions(context(state), chosen)
-          .find((candidate) => candidate.id === action.id);
+        const finished = multiObjectActions(objectContext(state), chosen).find((candidate) => candidate.id === action.id);
         expect(finished, `${action.id} from ${anchor.kind}`).toBeDefined();
         expect(['dispatch', 'select']).toContain(finished?.effect.kind);
       }
@@ -152,8 +134,7 @@ describe('an action over several objects can always be started from one', () => 
   it('a started action lights its own button and asks for one kind of object at a time', () => {
     const state = cube();
     const line = edge(state, 'A', 'B');
-    const started = multiObjectActions(context(state), [line])
-      .find((action) => action.id === 'intersect-lines');
+    const started = multiObjectActions(objectContext(state), [line]).find((action) => action.id === 'intersect-lines');
     if (started?.effect.kind !== 'collect') throw new Error('the intersection must ask for a line');
     expect(started.effect.request.title).toBe('Точка пересечения прямых');
     expect(started.effect.request.total).toBe(2);
@@ -169,10 +150,10 @@ describe('what is offered, and what is not', () => {
     // No circle has been built: «пересечение с окружностью» would open a request that
     // could only be cancelled.
     const bare = cube();
-    expect(ids(multiObjectActions(context(bare), [edge(bare, 'A', 'B')]))).not.toContain('intersect-circle');
+    expect(ids(multiObjectActions(objectContext(bare), [edge(bare, 'A', 'B')]))).not.toContain('intersect-circle');
 
     const withCircle = run(bare, { type: 'add-face-circle', kind: 'face-incircle', refs: facesOf(bare)[0].ids });
-    expect(ids(multiObjectActions(context(withCircle), [edge(withCircle, 'A', 'B')]))).toContain('intersect-circle');
+    expect(ids(multiObjectActions(objectContext(withCircle), [edge(withCircle, 'A', 'B')]))).toContain('intersect-circle');
   });
 
   it('a set that fits no action is answered with an empty list, not a wrong one', () => {
@@ -182,14 +163,14 @@ describe('what is offered, and what is not', () => {
       { kind: 'face', ids: [...faces[0].ids] },
       { kind: 'face', ids: [...faces[1].ids] },
     ];
-    expect(multiObjectActions(context(state), two)).toEqual([]);
+    expect(multiObjectActions(objectContext(state), two)).toEqual([]);
   });
 
   it('a round solid takes part in no action over several objects', () => {
     const state = run(createInitialState(), { type: 'set-template', id: 'cube' });
     const body: SceneObjectSelection = { kind: 'body', id: 'нет такого' };
     expect(operandKind(body)).toBeNull();
-    expect(multiObjectActions(context(state), [body])).toEqual([]);
+    expect(multiObjectActions(objectContext(state), [body])).toEqual([]);
   });
 
   it('a section is an operand: it starts the parallel section and answers a request for a plane', () => {
@@ -197,39 +178,41 @@ describe('what is offered, and what is not', () => {
     const [cut] = state.scene.sections;
     const section: SceneObjectSelection = { kind: 'section', id: cut.id };
     expect(operandKind(section)).toBe('section');
-    const started = multiObjectActions(context(state), [section]);
+    const started = multiObjectActions(objectContext(state), [section]);
     expect(ids(started)).toEqual(['section-parallel-plane', 'project-along']);
     const action = started[0];
     if (action.effect.kind !== 'collect') throw new Error('a section starts a request');
     expect(action.label).toBe('Построить сечение параллельно этому через точку…');
     expect(action.effect.request.accepts).toEqual(['point']);
     // And from a point it is one of the objects the request for a plane takes.
-    const fromPoint = multiObjectActions(context(state), [{ kind: 'point', id: named(state, 'D1') }])
-      .find((candidate) => candidate.id === 'section-parallel-plane');
+    const fromPoint = multiObjectActions(objectContext(state), [{ kind: 'point', id: named(state, 'D1') }]).find(
+      (candidate) => candidate.id === 'section-parallel-plane',
+    );
     if (fromPoint?.effect.kind !== 'collect') throw new Error('a point starts a request');
     expect(fromPoint.effect.request.accepts).toEqual(['face', 'section']);
     expect(acceptsOperand(fromPoint.effect.request, section)).toBe(true);
     expect(fromPoint.effect.request.refusal).toContain('Нужно сечение');
     // A scene without any section does not offer a request no section could answer... but
     // the face still can, so the offer stays.
-    expect(ids(multiObjectActions(context(cube()), [{ kind: 'point', id: named(cube(), 'A') }])))
-      .toContain('section-parallel-plane');
+    expect(ids(multiObjectActions(objectContext(cube()), [{ kind: 'point', id: named(cube(), 'A') }]))).toContain('section-parallel-plane');
   });
 });
 
 describe('the wording and the refusals come from the planners', () => {
   it('two edges through one vertex name that vertex instead of building a second point', () => {
     const state = cube();
-    const intersection = multiObjectActions(context(state), [edge(state, 'A', 'B'), edge(state, 'B', 'C')])
-      .find((action) => action.id === 'intersect-lines');
+    const intersection = multiObjectActions(objectContext(state), [edge(state, 'A', 'B'), edge(state, 'B', 'C')]).find(
+      (action) => action.id === 'intersect-lines',
+    );
     expect(intersection?.disabled).toBe(true);
     expect(intersection?.hint).toContain('вершине B');
   });
 
   it('skew lines are refused for a plane, in the planner’s own words', () => {
     const state = cube();
-    const plane = multiObjectActions(context(state), [edge(state, 'A', 'B'), edge(state, 'C', 'C1')])
-      .find((action) => action.id === 'section-pair');
+    const plane = multiObjectActions(objectContext(state), [edge(state, 'A', 'B'), edge(state, 'C', 'C1')]).find(
+      (action) => action.id === 'section-pair',
+    );
     expect(plane?.disabled).toBe(true);
     expect(plane?.hint).toContain('скрещива');
   });
@@ -241,14 +224,14 @@ describe('the wording and the refusals come from the planners', () => {
       { kind: 'point', id: named(state, 'B') },
       { kind: 'point', id: named(state, 'C1') },
     ];
-    const build = multiObjectActions(context(state), three).find((action) => action.id === 'section-points');
+    const build = multiObjectActions(objectContext(state), three).find((action) => action.id === 'section-points');
     expect(build?.label).toBe('Построить сечение плоскостью ABC₁');
     expect(build?.disabled).toBeFalsy();
     if (build?.effect.kind !== 'dispatch') throw new Error('a full set builds');
 
     const after = build.effect.actions.reduce(reducer, state);
     expect(after.scene.sections).toHaveLength(1);
-    const again = multiObjectActions(context(after), three).find((action) => action.id === 'section-points');
+    const again = multiObjectActions(objectContext(after), three).find((action) => action.id === 'section-points');
     expect(again?.disabled).toBe(true);
     expect(again?.hint).toContain('уже построено');
   });
@@ -260,7 +243,7 @@ describe('the wording and the refusals come from the planners', () => {
       { kind: 'point', id: named(state, 'A1') },
       { kind: 'face', ids: [...faces[0].ids] },
     ];
-    const foot = multiObjectActions(context(state), pair).find((action) => action.id === 'foot-plane');
+    const foot = multiObjectActions(objectContext(state), pair).find((action) => action.id === 'foot-plane');
     if (foot?.effect.kind !== 'dispatch') throw new Error('a full set builds');
     const built = foot.effect.actions[0];
     expect(built.type).toBe('add-derived-point');
@@ -278,7 +261,7 @@ describe('the wording and the refusals come from the planners', () => {
 describe('the list the inspector and the menu both draw', () => {
   it('a point offers its constructions first and the two questions last', () => {
     const state = cube();
-    const actions = multiObjectActions(context(state), [{ kind: 'point', id: named(state, 'A') }]);
+    const actions = multiObjectActions(objectContext(state), [{ kind: 'point', id: named(state, 'A') }]);
     expect(ids(actions)).toEqual([
       'section-points',
       'section-pair',
@@ -297,23 +280,30 @@ describe('the list the inspector and the menu both draw', () => {
     // The menu carries the constructions of a section by a point — through points, a point
     // and a line, parallel to a line or a plane — and the polyhedron on points; the rest live in the inspector's group only,
     // a menu carrying all of them stood taller than the drawing (see `ENTRIES`).
-    expect(actions.filter((action) => action.menu).map((action) => action.id))
-      .toEqual(['section-points', 'section-pair', 'section-parallel-line', 'section-parallel-plane', 'polyhedron-points']);
+    expect(actions.filter((action) => action.menu).map((action) => action.id)).toEqual([
+      'section-points',
+      'section-pair',
+      'section-parallel-line',
+      'section-parallel-plane',
+      'polyhedron-points',
+    ]);
   });
 
   it('a line offers, in the menu too, every section and every construction between lines', () => {
     const state = cube();
-    const actions = multiObjectActions(context(state), [edge(state, 'A', 'B')]);
-    expect(actions.filter((action) => action.menu).map((action) => action.id)).toEqual([
-      'section-pair',
-      'section-line-parallel',
-      'section-pair-skew',
-      'intersect-lines',
-      'intersect-circle',
-      'parallel-line',
-      'project-along',
-      'segment-along',
-    ].filter((id) => ids(actions).includes(id)));
+    const actions = multiObjectActions(objectContext(state), [edge(state, 'A', 'B')]);
+    expect(actions.filter((action) => action.menu).map((action) => action.id)).toEqual(
+      [
+        'section-pair',
+        'section-line-parallel',
+        'section-pair-skew',
+        'intersect-lines',
+        'intersect-circle',
+        'parallel-line',
+        'project-along',
+        'segment-along',
+      ].filter((id) => ids(actions).includes(id)),
+    );
     // Every action that starts a section, an intersection or a construction between lines
     // from a line is in the menu; what is not there is asked of a face, a section or a circle.
     for (const id of ['section-line-parallel', 'section-pair-skew', 'parallel-line', 'project-along', 'segment-along']) {
@@ -321,22 +311,22 @@ describe('the list the inspector and the menu both draw', () => {
     }
   });
 
-  it('every action the menu offers on a point or a line is one of the inspector\'s, in its order', () => {
+  it("every action the menu offers on a point or a line is one of the inspector's, in its order", () => {
     const state = cube();
     for (const selection of [{ kind: 'point', id: named(state, 'A') } as SceneObjectSelection, edge(state, 'A', 'B')]) {
-      const own = objectActions(context(state), selection);
+      const own = objectActions(objectContext(state), selection);
       const several = own.filter((action) => action.several);
       const inMenu = several.filter((action) => action.menu).map((action) => action.id);
-      expect(inMenu).toEqual(ids(multiObjectActions(context(state), [selection])).filter((id) => inMenu.includes(id)));
+      expect(inMenu).toEqual(ids(multiObjectActions(objectContext(state), [selection])).filter((id) => inMenu.includes(id)));
     }
   });
 
   it('the object’s own list carries the group, in the same order', () => {
     const state = cube();
     const selection: SceneObjectSelection = { kind: 'point', id: named(state, 'A') };
-    const own = objectActions(context(state), selection);
+    const own = objectActions(objectContext(state), selection);
     const several = own.filter((action) => action.several);
-    expect(ids(several)).toEqual(ids(multiObjectActions(context(state), [selection])));
+    expect(ids(several)).toEqual(ids(multiObjectActions(objectContext(state), [selection])));
     // The group stands after what the object can do alone and before its removal.
     const first = own.findIndex((action) => action.several);
     expect(own.slice(0, first).some((action) => action.several)).toBe(false);
@@ -350,7 +340,7 @@ describe('the parallel sections', () => {
     asText(state, ...names).map((id) => ({ kind: 'point', id }));
 
   function press(state: AppState, selections: SceneObjectSelection[], id: string): AppState {
-    const action = multiObjectActions(context(state), selections).find((candidate) => candidate.id === id);
+    const action = multiObjectActions(objectContext(state), selections).find((candidate) => candidate.id === id);
     if (action?.effect.kind !== 'dispatch') throw new Error(`${id} does not build over ${selections.length} objects`);
     expect(action.disabled, action.hint).toBeFalsy();
     return action.effect.actions.reduce(reducer, state);
@@ -364,39 +354,36 @@ describe('the parallel sections', () => {
     expect(built.message?.text).toContain('ечение через A и C ∥ BB₁');
     expect(built.created).toEqual({ kind: 'section', id: built.scene.sections[0].id });
     // The same plane again is refused where it is offered, not silently rebuilt.
-    const again = multiObjectActions(context(built), [...points(state, 'A', 'C'), edge(state, 'B', 'B1')])
-      .find((action) => action.id === 'section-parallel-line');
+    const again = multiObjectActions(objectContext(built), [...points(state, 'A', 'C'), edge(state, 'B', 'B1')]).find(
+      (action) => action.id === 'section-parallel-line',
+    );
     expect(again?.disabled).toBe(true);
     expect(again?.hint).toBe('Такое сечение уже построено.');
   });
 
   it('a point and two lines build a plane parallel to both', () => {
     const state = cube();
-    const built = press(
-      state,
-      [...points(state, 'A1'), edge(state, 'B', 'C'), edge(state, 'B', 'B1')],
-      'section-parallel-line',
-    );
+    const built = press(state, [...points(state, 'A1'), edge(state, 'B', 'C'), edge(state, 'B', 'B1')], 'section-parallel-line');
     expect(built.scene.sections[0]).toMatchObject({ form: 'parallel-lines' });
   });
 
   it('the request in the middle asks for a line after two points, and for either after a line', () => {
     const state = cube();
-    const start = multiObjectActions(context(state), points(state, 'A'))
-      .find((action) => action.id === 'section-parallel-line');
+    const start = multiObjectActions(objectContext(state), points(state, 'A')).find((action) => action.id === 'section-parallel-line');
     if (start?.effect.kind !== 'collect') throw new Error('a point starts it');
     expect(start.effect.request.total).toBe(3);
-    const afterPoint = collectingAction(context(state), 'section-parallel-line', points(state, 'A', 'C'))?.request;
+    const afterPoint = collectingAction(objectContext(state), 'section-parallel-line', points(state, 'A', 'C'))?.request;
     expect(afterPoint?.accepts).toEqual(['line']);
     expect(afterPoint?.prompt).toBe('Укажите прямую, которой параллельна плоскость');
-    const afterLine = collectingAction(context(state), 'section-parallel-line', [
+    const afterLine = collectingAction(objectContext(state), 'section-parallel-line', [
       ...points(state, 'A'),
       edge(state, 'B', 'B1'),
     ])?.request;
     expect(afterLine?.accepts).toEqual(['point', 'line']);
     // Three points are the business of «по трём точкам».
-    expect(multiObjectActions(context(state), points(state, 'A', 'C', 'B1'))
-      .some((action) => action.id === 'section-parallel-line')).toBe(false);
+    expect(
+      multiObjectActions(objectContext(state), points(state, 'A', 'C', 'B1')).some((action) => action.id === 'section-parallel-line'),
+    ).toBe(false);
   });
 
   it('a line through a line: skew lines build, meeting and parallel lines are refused in words', () => {
@@ -404,20 +391,28 @@ describe('the parallel sections', () => {
     const skew = press(state, [edge(state, 'A', 'B'), edge(state, 'C', 'C1')], 'section-line-parallel');
     expect(skew.scene.sections[0]).toMatchObject({ form: 'parallel-line' });
 
-    const meeting = multiObjectActions(context(state), [edge(state, 'A', 'B'), edge(state, 'B', 'C')])
-      .find((action) => action.id === 'section-line-parallel');
+    const meeting = multiObjectActions(objectContext(state), [edge(state, 'A', 'B'), edge(state, 'B', 'C')]).find(
+      (action) => action.id === 'section-line-parallel',
+    );
     expect(meeting?.disabled).toBe(true);
     expect(meeting?.hint).toBe('Прямые пересекаются: сечение через них строится кнопкой «Построить сечение через эту прямую и точку…».');
 
-    const parallel = multiObjectActions(context(state), [edge(state, 'A', 'B'), edge(state, 'D', 'C')])
-      .find((action) => action.id === 'section-line-parallel');
+    const parallel = multiObjectActions(objectContext(state), [edge(state, 'A', 'B'), edge(state, 'D', 'C')]).find(
+      (action) => action.id === 'section-line-parallel',
+    );
     expect(parallel?.disabled).toBe(true);
     expect(parallel?.hint).toContain('параллельны');
   });
 
   it('a face and a point build the plane parallel to the face; the point in the face is refused', () => {
     const state = cube();
-    const base = facesOf(state).find((face) => face.ids.map((id) => state.scene.points.find((p) => p.id === id)?.name).sort().join('') === 'ABCD');
+    const base = facesOf(state).find(
+      (face) =>
+        face.ids
+          .map((id) => state.scene.points.find((p) => p.id === id)?.name)
+          .sort()
+          .join('') === 'ABCD',
+    );
     if (!base) throw new Error('no base');
     const face: SceneObjectSelection = { kind: 'face', ids: [...base.ids] };
     const built = press(state, [{ kind: 'point', id: named(state, 'B1') }, face], 'section-parallel-plane');
@@ -426,8 +421,9 @@ describe('the parallel sections', () => {
     const fromFace = press(state, [face, { kind: 'point', id: named(state, 'B1') }], 'section-parallel-plane');
     expect(fromFace.scene.sections[0].id).toBe(built.scene.sections[0].id);
 
-    const inside = multiObjectActions(context(state), [{ kind: 'point', id: named(state, 'A') }, face])
-      .find((action) => action.id === 'section-parallel-plane');
+    const inside = multiObjectActions(objectContext(state), [{ kind: 'point', id: named(state, 'A') }, face]).find(
+      (action) => action.id === 'section-parallel-plane',
+    );
     expect(inside?.disabled).toBe(true);
     expect(inside?.hint).toContain('не должна лежать среди точек');
   });
@@ -444,8 +440,9 @@ describe('the parallel sections', () => {
 
     const moved = run(withCut, { type: 'set-section-shift', id: cut.id, shift: '1/12' });
     if (moved.scene.sections[0].shift === undefined) throw new Error('the fixture did not move the section');
-    const refused = multiObjectActions(context(moved), [cut, { kind: 'point', id: named(moved, 'A1') }])
-      .find((action) => action.id === 'section-parallel-plane');
+    const refused = multiObjectActions(objectContext(moved), [cut, { kind: 'point', id: named(moved, 'A1') }]).find(
+      (action) => action.id === 'section-parallel-plane',
+    );
     expect(refused?.disabled).toBe(true);
     expect(refused?.hint).toBe('Сечение перенесено: сначала верните плоскость кнопкой «Вернуть».');
   });
@@ -453,13 +450,17 @@ describe('the parallel sections', () => {
   it('names a refused plane through a point parallel to two lines by the two lines', () => {
     const state = cube();
     // AB and AD both pass through A, so the plane through A parallel to them is the base.
-    const refused = multiObjectActions(context(state), [
-      { kind: 'point', id: named(state, 'A') }, edge(state, 'A', 'B'), edge(state, 'A', 'D'),
+    const refused = multiObjectActions(objectContext(state), [
+      { kind: 'point', id: named(state, 'A') },
+      edge(state, 'A', 'B'),
+      edge(state, 'A', 'D'),
     ]).find((action) => action.id === 'section-parallel-line');
     expect(refused?.disabled).toBe(true);
     expect(refused?.label).toBe('Построить сечение параллельно двум прямым');
-    const oneLine = multiObjectActions(context(state), [
-      { kind: 'point', id: named(state, 'A') }, { kind: 'point', id: named(state, 'B') }, edge(state, 'A', 'D'),
+    const oneLine = multiObjectActions(objectContext(state), [
+      { kind: 'point', id: named(state, 'A') },
+      { kind: 'point', id: named(state, 'B') },
+      edge(state, 'A', 'D'),
     ]).find((action) => action.id === 'section-parallel-line');
     expect(oneLine?.disabled).toBe(true);
     expect(oneLine?.label).toBe('Построить сечение параллельно прямой');
@@ -471,7 +472,7 @@ describe('the parallel sections', () => {
     const both = press(state, pair, 'section-pair-skew');
     expect(both.scene.sections).toHaveLength(2);
     expect(both.scene.sections.every((section) => section.form === 'parallel-line')).toBe(true);
-    const done = multiObjectActions(context(both), pair).find((action) => action.id === 'section-pair-skew');
+    const done = multiObjectActions(objectContext(both), pair).find((action) => action.id === 'section-pair-skew');
     expect(done?.disabled).toBe(true);
     expect(done?.hint).toBe('Оба сечения уже построены');
 
@@ -483,14 +484,20 @@ describe('the parallel sections', () => {
     const rest = press(one, pair, 'section-pair-skew');
     expect(rest.scene.sections).toHaveLength(2);
     // Pressed by a dispatch that ignores the button, the reducer still says the same.
-    expect(reducer(both, { type: 'add-parallel-section-pair', a: [named(both, 'A'), named(both, 'C')], b: [named(both, 'B1'), named(both, 'D1')] }).scene.sections)
-      .toHaveLength(2);
+    expect(
+      reducer(both, {
+        type: 'add-parallel-section-pair',
+        a: [named(both, 'A'), named(both, 'C')],
+        b: [named(both, 'B1'), named(both, 'D1')],
+      }).scene.sections,
+    ).toHaveLength(2);
   });
 
   it('lines that are not skew are refused for the pair, in the planner’s words', () => {
     const state = cube();
-    const meeting = multiObjectActions(context(state), [edge(state, 'A', 'B'), edge(state, 'B', 'C')])
-      .find((action) => action.id === 'section-pair-skew');
+    const meeting = multiObjectActions(objectContext(state), [edge(state, 'A', 'B'), edge(state, 'B', 'C')]).find(
+      (action) => action.id === 'section-pair-skew',
+    );
     expect(meeting?.disabled).toBe(true);
     expect(meeting?.hint).toBe('Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.');
   });
@@ -505,30 +512,29 @@ describe('the parallel sections', () => {
     it.each(objects.map((anchor, index) => [index, anchor.kind] as const))('anchor %i (%s)', (index) => {
       const anchor = objects[index];
       anchorsRun += 1;
-      for (const action of multiObjectActions(context(state), [anchor])) {
+      for (const action of multiObjectActions(objectContext(state), [anchor])) {
         if (action.effect.kind !== 'collect' || action.effect.request.total !== 3) continue;
         // Every way of naming the two objects the request still wants, not only the first.
         const second = objects.filter((candidate) => {
           if (JSON.stringify(candidate) === JSON.stringify(anchor)) return false;
-          const request = collectingAction(context(state), action.id, [anchor])?.request;
+          const request = collectingAction(objectContext(state), action.id, [anchor])?.request;
           return request !== undefined && acceptsOperand(request, candidate);
         });
         for (const two of second) {
-          const request = collectingAction(context(state), action.id, [anchor, two])?.request;
+          const request = collectingAction(objectContext(state), action.id, [anchor, two])?.request;
           if (!request) continue;
           for (const three of objects) {
             if ([anchor, two].some((taken) => JSON.stringify(taken) === JSON.stringify(three))) continue;
             if (!acceptsOperand(request, three)) continue;
             completions += 1;
-            const finished = multiObjectActions(context(state), [anchor, two, three])
-              .find((candidate) => candidate.id === action.id);
+            const finished = multiObjectActions(objectContext(state), [anchor, two, three]).find((candidate) => candidate.id === action.id);
             expect(finished, `${action.id}: ${anchor.kind} ${two.kind} ${three.kind}`).toBeDefined();
             expect(finished?.effect.kind).toBe('dispatch');
             if (finished?.disabled) expect(finished.hint, `${action.id} disabled without a reason`).toBeTruthy();
           }
         }
       }
-    }, 60_000);
+    });
     it('has tried every anchor and found enough completions', () => {
       expect(anchorsRun).toBe(objects.length);
       expect(completions).toBeGreaterThan(50);
@@ -543,7 +549,7 @@ describe('lines and projections along a direction', () => {
     return { kind: 'face', ids: found.ids };
   };
   const find = (state: AppState, selections: SceneObjectSelection[], id: string): ObjectAction => {
-    const action = multiObjectActions(context(state), selections).find((candidate) => candidate.id === id);
+    const action = multiObjectActions(objectContext(state), selections).find((candidate) => candidate.id === id);
     if (!action) throw new Error(`no ${id}`);
     return action;
   };
@@ -572,7 +578,14 @@ describe('lines and projections along a direction', () => {
     const anEdge = find(state, [{ kind: 'point', id: named(state, 'A') }, edge(state, 'D', 'C')], 'parallel-line');
     expect(anEdge.disabled).toBe(true);
     expect(anEdge.hint).toBe('Эта прямая — ребро AB');
-    const built = find(state, [{ kind: 'point', id: named(state, 'A') }, { kind: 'segment', id: 'x', pointIds: [named(state, 'B1'), named(state, 'D')] }], 'parallel-line');
+    const built = find(
+      state,
+      [
+        { kind: 'point', id: named(state, 'A') },
+        { kind: 'segment', id: 'x', pointIds: [named(state, 'B1'), named(state, 'D')] },
+      ],
+      'parallel-line',
+    );
     expect(built.effect.kind).toBe('dispatch');
   });
 
@@ -585,12 +598,20 @@ describe('lines and projections along a direction', () => {
     const second = find(state, [{ kind: 'point', id: named(state, 'A1') }, edge(state, 'A', 'B')], 'project-along');
     if (second.effect.kind !== 'collect') throw new Error('asks for a plane');
     expect(second.effect.request).toMatchObject({ prompt: 'Укажите грань или сечение — плоскость проекции', accepts: ['face', 'section'] });
-    const done = find(state, [{ kind: 'point', id: named(state, 'A1') }, edge(state, 'A', 'B'), face(state, ['B', 'C', 'C1'])], 'project-along');
+    const done = find(
+      state,
+      [{ kind: 'point', id: named(state, 'A1') }, edge(state, 'A', 'B'), face(state, ['B', 'C', 'C1'])],
+      'project-along',
+    );
     expect(done.effect.kind).toBe('dispatch');
     // The image is the vertex B₁, which stands there already: nothing to build, and it is said.
     expect(done.disabled).toBe(true);
     expect(done.hint).toContain('B₁');
-    const parallel = find(state, [{ kind: 'point', id: named(state, 'A1') }, edge(state, 'A', 'B'), face(state, ['A', 'B', 'A1'])], 'project-along');
+    const parallel = find(
+      state,
+      [{ kind: 'point', id: named(state, 'A1') }, edge(state, 'A', 'B'), face(state, ['A', 'B', 'A1'])],
+      'project-along',
+    );
     expect(parallel.disabled).toBe(true);
     expect(parallel.hint).toMatch(/параллельна плоскости .+: проекции вдоль неё нет$/);
   });
@@ -629,24 +650,26 @@ describe('a polyhedron on chosen points', () => {
 
   it('is started from one point and asks for points without a fixed number', () => {
     const { state, centres } = cubeWithCentres();
-    const started = multiObjectActions(context(state), [point(centres[0])]).find((action) => action.id === 'polyhedron-points');
+    const started = multiObjectActions(objectContext(state), [point(centres[0])]).find((action) => action.id === 'polyhedron-points');
     if (started?.effect.kind !== 'collect') throw new Error('one point starts a request');
     expect(started.label).toBe('Построить многогранник на точках…');
     expect(started.effect.request).toMatchObject({ atLeast: 4, total: 40, accepts: ['point'] });
     // Three points are still short of a body: the request stays a request.
-    const three = multiObjectActions(context(state), centres.slice(0, 3).map(point)).find((action) => action.id === 'polyhedron-points');
+    const three = multiObjectActions(objectContext(state), centres.slice(0, 3).map(point)).find(
+      (action) => action.id === 'polyhedron-points',
+    );
     expect(three?.effect.kind).toBe('collect');
   });
 
   it('is complete from four points on, keeps the request open, and builds in one undo step', () => {
     const { state, centres } = cubeWithCentres();
     const named = centres.map(point);
-    const ready = multiObjectActions(context(state), named).find((action) => action.id === 'polyhedron-points');
+    const ready = multiObjectActions(objectContext(state), named).find((action) => action.id === 'polyhedron-points');
     expect(ready?.label).toBe('Построить многогранник на этих точках');
     expect(ready?.disabled).toBe(false);
     expect(ready?.more).toMatchObject({ atLeast: 4, total: 40 });
     // The workspace keeps collecting while the set can still grow.
-    expect(collectingAction(context(state), 'polyhedron-points', named)?.request.atLeast).toBe(4);
+    expect(collectingAction(objectContext(state), 'polyhedron-points', named)?.request.atLeast).toBe(4);
     if (ready?.effect.kind !== 'dispatch') throw new Error('a complete set builds');
     const built = run(state, ...ready.effect.actions);
     expect(built.scene.polyhedra).toHaveLength(1);
@@ -658,8 +681,9 @@ describe('a polyhedron on chosen points', () => {
   it('chooses the existing object for the same set, in any order, instead of building a second', () => {
     const { state, centres } = cubeWithCentres();
     const built = run(state, { type: 'add-polyhedron', refs: centres });
-    const again = multiObjectActions(context(built), [...centres].reverse().map(point))
-      .find((action) => action.id === 'polyhedron-points');
+    const again = multiObjectActions(objectContext(built), [...centres].reverse().map(point)).find(
+      (action) => action.id === 'polyhedron-points',
+    );
     expect(again?.effect).toEqual({ kind: 'select', selection: { kind: 'polyhedron', id: built.scene.polyhedra[0].id } });
     expect(again?.hint).toContain('уже построен');
     const twice = run(built, { type: 'add-polyhedron', refs: [...centres].reverse() });
@@ -670,13 +694,14 @@ describe('a polyhedron on chosen points', () => {
   it('is refused in words for a flat set, a point inside, and a repeated point', () => {
     const { state, centres } = cubeWithCentres();
     const base = facesOf(state)[0].ids;
-    const flat = multiObjectActions(context(state), base.map(point)).find((action) => action.id === 'polyhedron-points');
+    const flat = multiObjectActions(objectContext(state), base.map(point)).find((action) => action.id === 'polyhedron-points');
     expect(flat?.disabled).toBe(true);
     expect(flat?.hint).toBe('Точки лежат в одной плоскости: многогранника нет');
     const centre = run(state, { type: 'add-derived-point', def: { kind: 'midpoint', a: centres[0], b: centres[1] } });
     const inside = centre.scene.points[centre.scene.points.length - 1].id;
-    const withInner = multiObjectActions(context(centre), [...centres.slice(0, 5), inside].map(point))
-      .find((action) => action.id === 'polyhedron-points');
+    const withInner = multiObjectActions(objectContext(centre), [...centres.slice(0, 5), inside].map(point)).find(
+      (action) => action.id === 'polyhedron-points',
+    );
     expect(withInner?.disabled).toBe(true);
     expect(withInner?.hint).toContain('лежит внутри многогранника');
     expect(reducer(state, { type: 'add-polyhedron', refs: [centres[0], centres[0], ...centres.slice(1, 4)] }).scene.polyhedra).toEqual([]);
@@ -686,6 +711,6 @@ describe('a polyhedron on chosen points', () => {
     const state = run(createInitialState(), { type: 'set-template', id: 'tetrahedron' });
     const [a] = state.scene.points;
     const three: typeof state = { ...state, scene: { ...state.scene, points: state.scene.points.slice(0, 3) } };
-    expect(ids(multiObjectActions(context(three), [point(a.id)]))).not.toContain('polyhedron-points');
+    expect(ids(multiObjectActions(objectContext(three), [point(a.id)]))).not.toContain('polyhedron-points');
   });
 });

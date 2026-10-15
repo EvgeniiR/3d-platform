@@ -1,6 +1,20 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseCameraView, clickScene, dragScene, findPointSpot, nextFrames, openCircleForm, openObjectCatalog, pointCentres, pointDefs, sceneSwitch, waitForScene, waitForStoredWork, openAppearance} from './helpers';
+import {
+  chooseCameraView,
+  clickScene,
+  dragScene,
+  findPointSpot,
+  nextFrames,
+  openCircleForm,
+  openObjectCatalog,
+  pointCentres,
+  pointDefs,
+  sceneSwitch,
+  waitForScene,
+  waitForStoredWork,
+  openAppearance,
+} from './helpers';
 
 /** The name a document keeps, from the name a person reads: «B₁» is written «B1». */
 function documentName(shown: string): string {
@@ -17,7 +31,11 @@ function documentName(shown: string): string {
  */
 async function faceOfCircle(page: Page): Promise<string[]> {
   const label = await page.getByLabel('Грань для окружности').locator('option').nth(1).textContent();
-  const shown = (label ?? '').split('—')[0].trim().match(/[A-Z][₀-₉]*/g) ?? [];
+  const shown =
+    (label ?? '')
+      .split('—')[0]
+      .trim()
+      .match(/[A-Z][₀-₉]*/g) ?? [];
   if (shown.length !== 4) throw new Error(`Could not parse the face name: «${label}»`);
   return shown.map(documentName);
 }
@@ -59,7 +77,8 @@ const DIAGONAL_SHARE = 0.3;
  * click off the points standing at its ends and its middle.
  */
 function flatLine(page: Page, [a, b]: readonly [string, string]): Locator {
-  return page.getByTestId('projection')
+  return page
+    .getByTestId('projection')
     .locator(`[data-line-a="${a}"][data-line-b="${b}"], [data-line-a="${b}"][data-line-b="${a}"]`)
     .locator('line')
     .first();
@@ -121,7 +140,7 @@ async function contourAt(circle: Locator, degrees: number): Promise<{ x: number;
     const attr = (name: string) => Number(curve.getAttribute(name));
     const rx = curve.hasAttribute('r') ? attr('r') : attr('rx');
     const ry = curve.hasAttribute('r') ? attr('r') : attr('ry');
-    const radians = angle * Math.PI / 180;
+    const radians = (angle * Math.PI) / 180;
     const point = new DOMPoint(attr('cx') + rx * Math.cos(radians), attr('cy') + ry * Math.sin(radians)).matrixTransform(matrix);
     return { x: point.x, y: point.y };
   }, degrees);
@@ -281,41 +300,53 @@ test('hidden circles stop accepting contour clicks and deleting a circle names i
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(1);
 });
 
-
-for (const camera of ['default', 'top', 'oblique'] as const) test(`dragging a circle point in 3D keeps exact membership and each gesture is undoable (${camera})`, async ({ page }) => {
-  test.setTimeout(Math.max(test.info().timeout, 60_000));
-  await buildCircle(page, 'face-circumcircle');
-  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
-  const at = await contourAt(page.getByTestId('projection-circle'), 0);
-  await page.mouse.click(at.x, at.y);
-  await expect(pointDefs(page)).toHaveCount(2);
-  const name = (await page.getByTestId('point-row').last().locator('strong').textContent())!;
-  await page.getByRole('group', { name: 'Какой чертёж показывать' }).getByRole('button', { name: 'Фигура', exact: true }).click();
-  await page.locator('.toolrail').getByRole('button', { name: /^Выбрать —/ }).click();
-  if (camera === 'top') await chooseCameraView(page, 'сверху');
-  if (camera === 'oblique') await dragScene(page, [.5, .3], [.63, .37]);
-  await page.getByTestId('point-row').last().click();
-  const coordinates = page.getByTestId('measure-row');
-  const original = await coordinates.allTextContents();
-  await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
-  await sceneSwitch(page, 'К характерным точкам').click();
-  let changedDirections = 0;
-  // Sweep actual directions and camera views. Returning to the same exact position
-  // can retain a different collision-avoiding label placement after the drag.
-  // A radial screen drag may leave the point unchanged, so require several real moves.
-  for (const [dx, dy] of [[.12, 0], [0, .12], [-.12, 0], [0, -.12], [.09, .09], [-.09, .09], [-.09, -.09], [.09, -.09]]) {
-    const start = await findPointSpot(page, name, { preferInterior: true });
-    await dragScene(page, start, [start[0] + dx, start[1] + dy]);
-    await expect(page.locator('.definition-card').first()).toContainText('окружности');
-    await expect(page.locator('.object-inspector').getByRole('button', { name: /^Провести радиус/ })).toBeEnabled();
-    if (JSON.stringify(await coordinates.allTextContents()) === JSON.stringify(original)) continue;
-    changedDirections++;
-    await page.getByRole('group', { name: 'История изменений' }).getByRole('button', { name: 'Отменить', exact: true }).click();
-    await expect.poll(() => coordinates.allTextContents()).toEqual(original);
-  }
-  expect(changedDirections).toBeGreaterThanOrEqual(4);
-});
+for (const camera of ['default', 'top', 'oblique'] as const)
+  test(`dragging a circle point in 3D keeps exact membership and each gesture is undoable (${camera})`, async ({ page }) => {
+    test.setTimeout(Math.max(test.info().timeout, 60_000));
+    await buildCircle(page, 'face-circumcircle');
+    await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+    await page.locator('.toolrail').getByRole('button', { name: 'Поставить точку' }).click();
+    const at = await contourAt(page.getByTestId('projection-circle'), 0);
+    await page.mouse.click(at.x, at.y);
+    await expect(pointDefs(page)).toHaveCount(2);
+    const name = (await page.getByTestId('point-row').last().locator('strong').textContent())!;
+    await page.getByRole('group', { name: 'Какой чертёж показывать' }).getByRole('button', { name: 'Фигура', exact: true }).click();
+    await page
+      .locator('.toolrail')
+      .getByRole('button', { name: /^Выбрать —/ })
+      .click();
+    if (camera === 'top') await chooseCameraView(page, 'сверху');
+    if (camera === 'oblique') await dragScene(page, [0.5, 0.3], [0.63, 0.37]);
+    await page.getByTestId('point-row').last().click();
+    const coordinates = page.getByTestId('measure-row');
+    const original = await coordinates.allTextContents();
+    await page.locator('.toolrail').getByRole('button', { name: 'Двигать точки' }).click();
+    await sceneSwitch(page, 'К характерным точкам').click();
+    let changedDirections = 0;
+    // Sweep actual directions and camera views. Returning to the same exact position
+    // can retain a different collision-avoiding label placement after the drag.
+    // A radial screen drag may leave the point unchanged, so require several real moves.
+    for (const [dx, dy] of [
+      [0.12, 0],
+      [0, 0.12],
+      [-0.12, 0],
+      [0, -0.12],
+      [0.09, 0.09],
+      [-0.09, 0.09],
+      [-0.09, -0.09],
+      [0.09, -0.09],
+    ]) {
+      const start = await findPointSpot(page, name, { preferInterior: true });
+      await dragScene(page, start, [start[0] + dx, start[1] + dy]);
+      await expect(page.locator('.definition-card').first()).toContainText('окружности');
+      await expect(page.locator('.object-inspector').getByRole('button', { name: /^Провести радиус/ })).toBeEnabled();
+      if (JSON.stringify(await coordinates.allTextContents()) === JSON.stringify(original)) continue;
+      changedDirections++;
+      await page.getByRole('group', { name: 'История изменений' }).getByRole('button', { name: 'Отменить', exact: true }).click();
+      await expect.poll(() => coordinates.allTextContents()).toEqual(original);
+    }
+    expect(changedDirections).toBeGreaterThanOrEqual(4);
+  });
 
 /**
  * The circle and a line it is named together with: a secant and a tangent.
@@ -325,7 +356,10 @@ for (const camera of ['default', 'top', 'oblique'] as const) test(`dragging a ci
  * The diagonal is nobody's edge, so it is drawn first — and that is the only difference
  * between the two runs.
  */
-for (const [through, expectedPoints] of [['diagonal', 3], ['side', 2]] as const) {
+for (const [through, expectedPoints] of [
+  ['diagonal', 3],
+  ['side', 2],
+] as const) {
   test(`a circle and the line along the face ${through} build exact intersection points in one undo step`, async ({ page }) => {
     const face = await buildCircle(page, 'face-incircle');
     const ends = through === 'diagonal' ? [face[0], face[2]] : [face[0], face[1]];
@@ -345,7 +379,9 @@ for (const [through, expectedPoints] of [['diagonal', 3], ['side', 2]] as const)
     await expect(pointDefs(page)).toHaveCount(1);
     await page.getByRole('button', { name: 'Вернуть', exact: true }).click();
     await waitForStoredWork(page);
-    await page.reload(); await waitForScene(page); await openObjectCatalog(page);
+    await page.reload();
+    await waitForScene(page);
+    await openObjectCatalog(page);
     await expect(pointDefs(page)).toHaveCount(expectedPoints);
     await expect(page.locator('.coords__error')).toHaveCount(0);
   });
@@ -361,13 +397,24 @@ for (const first of ['face-incircle', 'face-circumcircle'] as const) {
     await expect(page.getByTestId('point-row').first().locator('strong')).toHaveText(originalName!);
     for (const label of ['вписанная', 'описанная']) {
       await openObjectCatalog(page);
-      await page.getByTestId('circle-row').filter({ has: page.getByTestId('circle-def').filter({ hasText: new RegExp(`^${label}`) }) }).click();
-      await page.getByRole('button', { name: label === 'вписанная' ? 'Провести радиусы к точкам касания' : 'Провести радиусы к вершинам', exact: true }).click();
+      await page
+        .getByTestId('circle-row')
+        .filter({ has: page.getByTestId('circle-def').filter({ hasText: new RegExp(`^${label}`) }) })
+        .click();
+      await page
+        .getByRole('button', {
+          name: label === 'вписанная' ? 'Провести радиусы к точкам касания' : 'Провести радиусы к вершинам',
+          exact: true,
+        })
+        .click();
     }
     await openObjectCatalog(page);
     await expect(pointDefs(page)).toHaveCount(5);
     await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(8);
-    await waitForStoredWork(page); await page.reload(); await waitForScene(page); await openObjectCatalog(page);
+    await waitForStoredWork(page);
+    await page.reload();
+    await waitForScene(page);
+    await openObjectCatalog(page);
     await expect(page.getByTestId('circle-row')).toHaveCount(2);
     await expect(pointDefs(page)).toHaveCount(5);
     await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(8);
@@ -419,7 +466,8 @@ for (const first of ['contacts', 'intersection'] as const) {
     // Both routes reach the same point, and the platform says so out loud the moment the
     // line is named — and repeats it beside that very button (D-069).
     await expect(page.locator('.toast')).toContainText('Все точки пересечения уже отмечены.');
-    const repeat = page.locator('.column--left .several-inspector .object-action-entry')
+    const repeat = page
+      .locator('.column--left .several-inspector .object-action-entry')
       .filter({ hasText: 'Построить точки пересечения прямой' });
     await expect(repeat.getByRole('button')).toBeDisabled();
     await expect(repeat.locator('.hint')).toContainText('Все точки пересечения уже отмечены.');
@@ -429,7 +477,10 @@ for (const first of ['contacts', 'intersection'] as const) {
     await openObjectCatalog(page);
     await expect(pointDefs(page)).toHaveCount(5);
     await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(4);
-    await waitForStoredWork(page); await page.reload(); await waitForScene(page); await openObjectCatalog(page);
+    await waitForStoredWork(page);
+    await page.reload();
+    await waitForScene(page);
+    await openObjectCatalog(page);
     await expect(pointDefs(page)).toHaveCount(5);
     await expect(page.locator('.coords__error')).toHaveCount(0);
   });
@@ -447,7 +498,7 @@ test('a circle point offers an antipode and their diameter reuses both endpoints
     const control = page.getByRole('button', { name });
     const bounds = await control.boundingBox();
     expect(bounds?.height).toBeGreaterThanOrEqual(40);
-    expect(await control.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(await control.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   }
   await page.getByRole('button', { name: /^Построить диаметрально противоположную точку/ }).click();
   await openObjectCatalog(page);
@@ -468,7 +519,8 @@ test('a circle point offers an antipode and their diameter reuses both endpoints
   await clickAlongFlatLine(page, flatLine(page, diameter), 0.25);
 
   await expect(page.locator('.toast')).toContainText('Все точки пересечения уже отмечены.');
-  const repeat = page.locator('.column--left .several-inspector .object-action-entry')
+  const repeat = page
+    .locator('.column--left .several-inspector .object-action-entry')
     .filter({ hasText: 'Построить точки пересечения прямой' });
   await expect(repeat.getByRole('button')).toBeDisabled();
   await expect(repeat.locator('.hint')).toContainText('Все точки пересечения уже отмечены.');

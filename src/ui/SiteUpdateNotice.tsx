@@ -12,18 +12,31 @@ export function SiteUpdateNotice({ canReload, storageUnavailable }: { canReload:
     return watchSiteVersion(import.meta.env.VITE_BUILD_ID, setVersion);
   }, []);
   if (!version || version === dismissed) return null;
-  return <aside className="site-update" aria-label={tr("Обновление площадки")}>
-    <div className="site-update__text" role="status">
-      <strong>{tr("Доступна новая версия площадки.")}</strong>
-      <span>{storageUnavailable
-        ? tr("Сначала экспортируйте задачу: автосохранение недоступно.")
-        : canReload
-          ? tr("Задача сохранена на устройстве. При перезагрузке пометки и показ шагов сбросятся.")
-          : tr("Ожидаем сохранения текущей работы на устройстве…")}</span>
-    </div>
-    <div className="site-update__actions">
-      <Button onClick={() => { if (canReload) location.reload(); }} disabled={!canReload}>{tr("Перезагрузить страницу")}</Button>
-      <Button variant="ghost" onClick={() => setDismissed(version)}>{tr("Позже")}</Button>
-    </div>
-  </aside>;
+  return (
+    <aside className="site-update" aria-label={tr('Обновление площадки')}>
+      <div className="site-update__text" role="status">
+        <strong>{tr('Доступна новая версия площадки.')}</strong>
+        <span>
+          {storageUnavailable
+            ? tr('Сначала экспортируйте задачу: автосохранение недоступно.')
+            : canReload
+              ? tr('Задача сохранена на устройстве. При перезагрузке пометки и показ шагов сбросятся.')
+              : tr('Ожидаем сохранения текущей работы на устройстве…')}
+        </span>
+      </div>
+      <div className="site-update__actions">
+        <Button
+          onClick={() => {
+            if (canReload) location.reload();
+          }}
+          disabled={!canReload}
+        >
+          {tr('Перезагрузить страницу')}
+        </Button>
+        <Button variant="ghost" onClick={() => setDismissed(version)}>
+          {tr('Позже')}
+        </Button>
+      </div>
+    </aside>
+  );
 }

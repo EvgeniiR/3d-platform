@@ -15,6 +15,7 @@ import {
   radMulRat,
   radNeg,
   radSign,
+  radSub,
   radToNumber,
 } from '../math/rad';
 import { rat, type Rat } from '../math/rational';
@@ -29,6 +30,7 @@ import {
   plainName,
   formatNumber,
   needsApprox,
+  preferredAngle,
   radToTex,
   rootValue,
   vecToTex,
@@ -69,16 +71,15 @@ export function vectorTex(from: Pt, to: Pt): string {
  * on a line of its own, so the substitution never has to be read sideways.
  */
 export function dotSubstitutionLines(nameTex: string, u: V3, v: V3, result: Rad): string[] {
-  const terms = [[u.x, v.x], [u.y, v.y], [u.z, v.z]].map(([a, b]): SignedTerm => ({
+  const terms = [
+    [u.x, v.x],
+    [u.y, v.y],
+    [u.z, v.z],
+  ].map(([a, b]): SignedTerm => ({
     tex: `${factorTex(a)}\\cdot${factorTex(b)}`,
   }));
   const widest = Math.max(...terms.map((term) => approximateWidth(term.tex)));
   return [alignedSumTex(nameTex, terms, widest > 8 ? 1 : SUMMANDS_PER_LINE), `${nameTex}=${radToTex(result)}`];
-}
-
-/** Substitution into a squared length: 4²+4²+6² */
-export function squaresSubstitutionTex(v: V3): string {
-  return [v.x, v.y, v.z].map((c) => `${valueInContextTex(c, 'power-base')}^2`).join('+');
 }
 
 /** The cross product written as a determinant. */
@@ -117,10 +118,14 @@ export function lengthDerivation(nameTex: string, v: V3): LengthDerivation {
   const norm = `\\left|${nameTex}\\right|`;
   const underRootTex = `\\sqrt{${radToTex(lengthSquared)}}`;
   const result = value.exact ? radToTex(value.exact) : underRootTex;
-  return {lines: [
-    `\\begin{aligned}${norm}^{2}&=${valueInContextTex(v.x, 'power-base')}^2+${valueInContextTex(v.y, 'power-base')}^2\\\\&{}+${valueInContextTex(v.z, 'power-base')}^2\\end{aligned}`,
-    `${norm}=${underRootTex}${result===underRootTex?'':`=${result}`}`,
-  ], value, lengthSquared};
+  return {
+    lines: [
+      `\\begin{aligned}${norm}^{2}&=${valueInContextTex(v.x, 'power-base')}^2+${valueInContextTex(v.y, 'power-base')}^2\\\\&{}+${valueInContextTex(v.z, 'power-base')}^2\\end{aligned}`,
+      `${norm}=${underRootTex}${result === underRootTex ? '' : `=${result}`}`,
+    ],
+    value,
+    lengthSquared,
+  };
 }
 
 /** The product of two lengths: |a|·|b| = √(|a|²·|b|²). */
@@ -193,13 +198,36 @@ export function angleFromValue(fn: AngleFunction, value: ExactOrApprox): { tex: 
   }
   const clamp = (t: number) => Math.min(1, Math.max(-1, t));
   const radians =
-    fn === 'arccos'
-      ? Math.acos(clamp(value.approx))
-      : fn === 'arcsin'
-        ? Math.asin(clamp(value.approx))
-        : Math.atan(value.approx);
+    fn === 'arccos' ? Math.acos(clamp(value.approx)) : fn === 'arcsin' ? Math.asin(clamp(value.approx)) : Math.atan(value.approx);
   const degrees = (radians * 180) / Math.PI;
   return { tex: `\\operatorname{${fn}}\\left(${value.tex}\\right) \\approx ${degMinTex(degrees)}`, degrees };
+}
+
+/**
+ * The two lines that bring an acute angle given by its sine or cosine to the tangent, when the
+ * answer is written with `arctg` (`preferredAngle`): the other function from the Pythagorean
+ * identity, then their quotient. Empty when the answer keeps its function or is in degrees.
+ */
+export function tangentLines(fn: 'arcsin' | 'arccos', value: ExactOrApprox): string[] {
+  const exact = value.exact;
+  if (!exact || preferredAngle(fn, exact).fn !== 'arctg') return [];
+  const known = fn === 'arcsin' ? 'sin' : 'cos';
+  const other = fn === 'arcsin' ? 'cos' : 'sin';
+  const complement = rootValue(radSub(RAD_ONE, radMul(exact, exact)));
+  const tangent = preferredAngle(fn, exact).value;
+  return [
+    `\\${other}\\varphi=\\sqrt{1-\\${known}^2\\varphi}=${complement.tex}`,
+    `\\operatorname{tg}\\varphi=\\dfrac{\\sin\\varphi}{\\cos\\varphi}=${radToTex(tangent)}`,
+  ];
+}
+
+/**
+ * The sentence that justifies `tangentLines` in the closing note (with a leading space): the angle is acute, so the
+ * function found from the identity is positive and the answer goes through the tangent.
+ */
+export function tangentNote(fn: 'arcsin' | 'arccos', value: ExactOrApprox): string {
+  if (tangentLines(fn, value).length === 0) return '';
+  return ' ' + tr('Угол острый, поэтому {{0}} > 0; ответ записываем через тангенс.', [fn === 'arcsin' ? 'cos φ' : 'sin φ']);
 }
 
 /** The absolute value of a number, formatted: |x| = value. */
@@ -262,11 +290,7 @@ export function sumLines(name: string, terms: readonly string[], total: string |
   for (let at = 0; at < terms.length; at += SUMMANDS_PER_LINE) {
     chunks.push(terms.slice(at, at + SUMMANDS_PER_LINE));
   }
-  return [
-    `${name} = ${chunks[0].join('+')}`,
-    ...chunks.slice(1).map((chunk) => `\\qquad{}+ ${chunk.join('+')}`),
-    ...tail,
-  ];
+  return [`${name} = ${chunks[0].join('+')}`, ...chunks.slice(1).map((chunk) => `\\qquad{}+ ${chunk.join('+')}`), ...tail];
 }
 
 /** One summand of a substituted formula, together with the sign it is written under. */
@@ -296,9 +320,7 @@ export function substitutedTerm(value: Rad, coefficient: Rad = RAD_ONE): SignedT
 
 /** A signed chain of summands; the leading one carries a sign only when it is negative. */
 function signedChain(terms: readonly SignedTerm[], leading: boolean): string {
-  return terms
-    .map((term, index) => `${term.negative ? '-' : leading && index === 0 ? '' : '+'}${term.tex}`)
-    .join('');
+  return terms.map((term, index) => `${term.negative ? '-' : leading && index === 0 ? '' : '+'}${term.tex}`).join('');
 }
 
 /** A signed sum as one written expression, for a substitution that stands inside a formula. */
@@ -314,7 +336,7 @@ export function signedSumTex(terms: readonly SignedTerm[]): string {
  * a new equality. The symbolic formula and the substitution under it are written by this
  * one generator, so the two cannot break their line in different places.
  */
-export function alignedSumTex(name: string, terms: readonly SignedTerm[], perRow = SUMMANDS_PER_LINE): string {
+function alignedSumTex(name: string, terms: readonly SignedTerm[], perRow = SUMMANDS_PER_LINE): string {
   const rows: string[] = [];
   for (let at = 0; at < terms.length; at += perRow) {
     rows.push(signedChain(terms.slice(at, at + perRow), at === 0));
@@ -338,8 +360,7 @@ export function approximateWidth(tex: string): number {
     .replace(/\\sqrt\{([^{}]*)\}/g, '√$1')
     .replace(/\\dfrac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2')
     .replace(/\\cdot/g, '·')
-    .replace(/[{}^_]/g, '')
-    .length;
+    .replace(/[{}^_]/g, '').length;
 }
 
 /**
@@ -357,7 +378,7 @@ export const CHAIN_GLYPHS = 30;
 export function equalityChainTex(parts: readonly string[], glyphs = CHAIN_GLYPHS): string {
   if (parts.length < 3 || approximateWidth(parts.join('=')) <= glyphs) return parts.join('=');
   const [first, second, ...rest] = parts;
-  return `\\begin{aligned}${first}&=${second}${rest.map(part => `\\\\&=${part}`).join('')}\\end{aligned}`;
+  return `\\begin{aligned}${first}&=${second}${rest.map((part) => `\\\\&=${part}`).join('')}\\end{aligned}`;
 }
 
 /**
@@ -437,11 +458,17 @@ function isSumTex(tex: string): boolean {
 /** Is the whole expression one fraction, so that it needs no parentheses of its own? */
 function isOneFraction(tex: string): boolean {
   if (!tex.startsWith('\\dfrac{')) return false;
-  let depth = 0, groups = 0;
+  let depth = 0,
+    groups = 0;
   for (let at = '\\dfrac'.length; at < tex.length; at += 1) {
     if (tex[at] === '{') depth += 1;
-    else if (tex[at] === '}') { depth -= 1; if (depth === 0) { groups += 1; if (groups === 2) return at === tex.length - 1; } }
-    else if (depth === 0) return false;
+    else if (tex[at] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        groups += 1;
+        if (groups === 2) return at === tex.length - 1;
+      }
+    } else if (depth === 0) return false;
   }
   return false;
 }
@@ -454,7 +481,8 @@ function dividedSubstitutionTex(numeratorTex: string, denominatorTex: string): s
   // the way `a·b : 4\sqrt2` can, and the two parentheses it saves are what put
   // `AH₁=\dfrac{12}{5}\cdot 12 : \left(\dfrac{12\sqrt{26}}{5}\right)` eight pixels over
   // the 309 px column.
-  const below = isOneFraction(denominatorTex) ? denominatorTex : `\\left(${denominatorTex}\\right)`;
+  // A whole number divides as it stands: `… : 2`, not `… : \left(2\right)`.
+  const below = isOneFraction(denominatorTex) || /^\d+$/.test(denominatorTex) ? denominatorTex : `\\left(${denominatorTex}\\right)`;
   return `${above} : ${below}`;
 }
 
@@ -488,11 +516,12 @@ export function ratioSubstitutionTex(factors: readonly (Rad | DisplayValue)[], d
 }
 
 /** Equal summands collected into one multiple, in order of first appearance. */
-export function collectEqual(pieces: readonly DisplayValue[]): { count: number; value: DisplayValue }[] {
+function collectEqual(pieces: readonly DisplayValue[]): { count: number; value: DisplayValue }[] {
   const groups: { count: number; value: DisplayValue }[] = [];
   for (const value of pieces) {
-    const same = groups.find((group) => (group.value.exact !== null && value.exact !== null
-      ? radEq(group.value.exact, value.exact) : group.value.tex === value.tex));
+    const same = groups.find((group) =>
+      group.value.exact !== null && value.exact !== null ? radEq(group.value.exact, value.exact) : group.value.tex === value.tex,
+    );
     if (same) same.count += 1;
     else groups.push({ count: 1, value });
   }
@@ -500,7 +529,7 @@ export function collectEqual(pieces: readonly DisplayValue[]): { count: number; 
 }
 
 /** One multiple of a repeated summand: `6·10`, and `10` when it stands alone. */
-export function multipleTex(count: number, value: DisplayValue): string {
+function multipleTex(count: number, value: DisplayValue): string {
   // A lone summand needs no parentheses; only a factor of a product does.
   return count === 1 ? value.tex : `${count}\\cdot ${valueInContextTex(value, 'factor')}`;
 }
@@ -517,7 +546,11 @@ export function multipleTex(count: number, value: DisplayValue): string {
  */
 export function sumOfPieces(name: string, pieces: readonly DisplayValue[], total: string): string[] {
   if (pieces.length < 2) return [`${name} = ${total}`];
-  return sumLines(name, collectEqual(pieces).map(({ count, value }) => multipleTex(count, value)), total);
+  return sumLines(
+    name,
+    collectEqual(pieces).map(({ count, value }) => multipleTex(count, value)),
+    total,
+  );
 }
 
 /**
@@ -534,7 +567,11 @@ export function sumOfPieces(name: string, pieces: readonly DisplayValue[], total
  * radical, and neither may be shortened to keep them on one line together. `S = ½|u⃗|`
  * itself is said in the step's explanation rather than spent as a line of formula.
  */
-export function areaFromVectorLines(symbol: string, areaName: string, sum: V3): {
+export function areaFromVectorLines(
+  symbol: string,
+  areaName: string,
+  sum: V3,
+): {
   lines: string[];
   area: RootValue;
 } {
@@ -571,19 +608,36 @@ export function areaFromVectorLines(symbol: string, areaName: string, sum: V3): 
  *
  * `names` are the corners' TeX names in the polygon's own traversal order.
  */
-export function polygonAreaLines(names: readonly string[], polygon: readonly V3[]): {
+export function polygonAreaLines(
+  names: readonly string[],
+  polygon: readonly V3[],
+): {
   lines: string[];
   area: RootValue;
+} {
+  const vector = polygonAreaVectorLines(names, polygon);
+  const closing = areaFromVectorLines('u', 'S', vector.sum);
+  return { lines: [...vector.lines, ...closing.lines], area: closing.area };
+}
+
+/**
+ * The first half of `polygonAreaLines`: the cross product of each triangle's two sides and,
+ * for a polygon of more than three corners, their sum, which is the vector `u⃗` whose length
+ * is twice the area. A caller that gives the length its own step stops here.
+ */
+export function polygonAreaVectorLines(
+  names: readonly string[],
+  polygon: readonly V3[],
+): {
+  lines: string[];
+  sum: V3;
 } {
   const sum = polygonAreaVector(polygon);
   const side = (corner: number) => vSub(polygon[corner], polygon[0]);
   const arrow = (corner: number) => `\\overrightarrow{${names[0]}${names[corner]}}`;
   const lines: string[] = [];
   if (polygon.length === 3) {
-    lines.push(
-      `\\vec{u} = ${arrow(1)} \\times ${arrow(2)}`,
-      `\\vec{u} = ${crossDeterminantTex(side(1), side(2))}`,
-    );
+    lines.push(`\\vec{u} = ${arrow(1)} \\times ${arrow(2)}`, `\\vec{u} = ${crossDeterminantTex(side(1), side(2))}`);
   } else {
     const parts: string[] = [];
     for (let corner = 1; corner + 1 < polygon.length; corner += 1) {
@@ -594,13 +648,15 @@ export function polygonAreaLines(names: readonly string[], polygon: readonly V3[
     }
     lines.push(...sumLines('\\vec{u}', parts, null));
   }
-  const closing = areaFromVectorLines('u', 'S', sum);
-  lines.push(...closing.lines);
-  return { lines, area: closing.area };
+  return { lines, sum };
 }
 
 /** Triangulation, accumulation, and conversion to area are distinct mathematical actions. */
-export function polygonAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[], namedTriangle?: (triangle: readonly V3[]) => string | null): SolutionStep[] {
+export function polygonAreaSteps(
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+  namedTriangle?: (triangle: readonly V3[]) => string | null,
+): SolutionStep[] {
   const cue = { kind: 'polygon' as const, points: [...polygon], color: 'result' as const, filled: true };
   const sum = polygonAreaVector(polygon);
   const steps: SolutionStep[] = [];
@@ -610,18 +666,43 @@ export function polygonAreaSteps(labels: readonly PolygonLabel[], polygon: reado
     const piece = polygon.length === 3 ? '\\vec{u}' : `\\vec{u_{${corner}}}`;
     const triangle = [polygon[0], polygon[corner], polygon[corner + 1]];
     const name = namedTriangle?.(triangle) ?? `${labels[0].display}${labels[corner].display}${labels[corner + 1].display}`;
-    steps.push({ id: `section-area-triangle-${corner}`, title: tr('Вектор площади треугольника {{0}}', [name]),
-      lines: [`${piece}=\\overrightarrow{${labels[0].tex}${labels[corner].tex}}\\times\\overrightarrow{${labels[0].tex}${labels[corner + 1].tex}}`, equalityChainTex([piece, crossDeterminantTex(u, v), vecToTex(vCross(u, v))])],
-      note: tr('Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.'),
+    steps.push({
+      id: `section-area-triangle-${corner}`,
+      title: tr('Векторное произведение для треугольника {{0}}', [name]),
+      lines: [
+        `${piece}=\\overrightarrow{${labels[0].tex}${labels[corner].tex}}\\times\\overrightarrow{${labels[0].tex}${labels[corner + 1].tex}}`,
+        equalityChainTex([piece, crossDeterminantTex(u, v), vecToTex(vCross(u, v))]),
+      ],
+      note: tr(
+        'Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.',
+      ),
       cues: [{ kind: 'polygon', points: triangle, color: 'a', filled: true }],
     });
   }
-  if (polygon.length > 3) steps.push({ id: 'section-area-sum', title: tr('Сумма векторов площадей'),
-    lines: [...sumLines('\\vec{u}', Array.from({ length: polygon.length - 2 }, (_, index) => `\\vec{u_{${index + 1}}}`), null), `\\vec{u}=${vecToTex(sum)}`],
-    note: tr('Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.'), cues: [cue],
+  if (polygon.length > 3)
+    steps.push({
+      id: 'section-area-sum',
+      title: tr('Сумма векторных произведений'),
+      lines: [
+        ...sumLines(
+          '\\vec{u}',
+          Array.from({ length: polygon.length - 2 }, (_, index) => `\\vec{u_{${index + 1}}}`),
+          null,
+        ),
+        `\\vec{u}=${vecToTex(sum)}`,
+      ],
+      note: tr(
+        'Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.',
+      ),
+      cues: [cue],
+    });
+  steps.push({
+    id: 'section-area',
+    title: tr('Площадь сечения'),
+    lines: areaFromVectorLines('u', 'S', sum).lines,
+    note: tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.'),
+    cues: [cue],
   });
-  steps.push({ id: 'section-area', title: tr('Площадь сечения'), lines: areaFromVectorLines('u', 'S', sum).lines,
-    note: tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.'), cues: [cue] });
   return steps;
 }
 
@@ -635,11 +716,11 @@ export function polygonAreaSteps(labels: readonly PolygonLabel[], polygon: reado
  */
 export function sectionAreaNote(firstCornerDisplay: string, corners: number): string {
   return corners === 3
-    ? tr("Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть ")
-      + tr("удвоенной площади треугольника. Половина этой длины и есть ответ.")
-    : tr("Сечение разбиваем на треугольники с общей вершиной {{0}}. Векторное произведение сторон одного ", [firstCornerDisplay])
-      + tr("треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые ")
-      + tr("направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.");
+    ? tr('Векторное произведение двух сторон треугольника по длине равно площади параллелограмма на них, то есть ') +
+        tr('удвоенной площади треугольника. Половина этой длины и есть ответ.')
+    : tr('Сечение разбиваем на треугольники с общей вершиной {{0}}. Векторное произведение сторон одного ', [firstCornerDisplay]) +
+        tr('треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые ') +
+        tr('направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.');
 }
 
 /**
@@ -686,7 +767,9 @@ export function labelPolygon(
   return polygon.map((position) => {
     const named = nameAt(position);
     if (named !== null) return nameLabel(named);
-    do { index += 1; } while (reserved.has(`P${index}`));
+    do {
+      index += 1;
+    } while (reserved.has(`P${index}`));
     return nameLabel(`P${index}`);
   });
 }

@@ -2,27 +2,27 @@ import { describe, expect, it } from 'vitest';
 import { vEq } from '../math/vec3';
 import { isBodySurfaceDef } from './bodySurface';
 import { isDraggable } from './drag';
-import {
-  addPoint, circleId, definitionRefs, faceCircleCenterDefSupports, resolveScene, sceneFromTemplate, withoutPoint,
-} from './scene';
-import type { PointDef, Scene, SceneCircle } from './types';
+import { circleId, definitionRefs, faceCircleCenterDefSupports } from './definitions';
+import { resolveScene } from './resolveScene';
+import { addPoint, withoutPoint } from './sceneObjects';
+import { sceneFromTemplate } from './sceneTemplate';
+import type { PointDef, SceneCircle } from './types';
+import { cubeScene } from '../test/scenes';
 
 const refs = ['A', 'B', 'C', 'D'];
 const common: PointDef = { kind: 'face-common-circle-center', refs };
-function cube(size: string): Scene {
-  const built = sceneFromTemplate('cube', { a: size });
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
 function circle(kind: SceneCircle['kind'], face = refs): SceneCircle {
   return { id: circleId(kind, face), kind, refs: face };
 }
 
 describe('common face-circle centre assertion', () => {
   it.each(['1/3', '1', '2', '7', 'sqrt(2)'])('proves both centre properties at scale %s', (size) => {
-    let scene = cube(size);
-    for (const [name, kind] of [['O', 'face-common-circle-center'], ['I', 'face-incenter'], ['C0', 'face-circumcenter']] as const) {
+    let scene = cubeScene(size);
+    for (const [name, kind] of [
+      ['O', 'face-common-circle-center'],
+      ['I', 'face-incenter'],
+      ['C0', 'face-circumcenter'],
+    ] as const) {
       scene = addPoint(scene, { name, role: 'aux', def: { kind, refs } }).scene;
     }
     const resolved = resolveScene(scene);
@@ -34,7 +34,7 @@ describe('common face-circle centre assertion', () => {
   });
 
   it.each(['1', '2', '5'])('refuses distinct exact triangle centres at scale %s and invalidates dependants', (size) => {
-    const base = cube(size);
+    const base = cubeScene(size);
     const scene = {
       ...base,
       points: base.points.map((point) => {
@@ -45,7 +45,11 @@ describe('common face-circle centre assertion', () => {
       }),
     };
     const centre = addPoint(scene, { name: 'O', role: 'aux', def: { kind: 'face-common-circle-center', refs: ['A', 'B', 'C'] } });
-    const withDependant = addPoint(centre.scene, { name: 'T', role: 'aux', def: { kind: 'foot-line', point: centre.id, a: 'A', b: 'B' } }).scene;
+    const withDependant = addPoint(centre.scene, {
+      name: 'T',
+      role: 'aux',
+      def: { kind: 'foot-line', point: centre.id, a: 'A', b: 'B' },
+    }).scene;
     const resolved = resolveScene(withDependant);
     expect(resolved.byId.get(centre.id)?.position).toBeNull();
     expect(resolved.byId.get(centre.id)?.error).toContain('больше не совпадают');
@@ -60,7 +64,7 @@ describe('common face-circle centre assertion', () => {
   });
 
   it('keeps centre dependencies and cannot be dragged onto another surface', () => {
-    const centre = addPoint(cube('2'), { name: 'O', role: 'aux', def: common });
+    const centre = addPoint(cubeScene('2'), { name: 'O', role: 'aux', def: common });
     const dependant = addPoint(centre.scene, { name: 'T', role: 'aux', def: { kind: 'foot-line', point: centre.id, a: 'A', b: 'B' } });
     expect(definitionRefs(common)).toEqual(refs);
     expect(isDraggable(common)).toBe(false);

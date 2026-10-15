@@ -22,10 +22,12 @@ const pickerFor = (page: Page, label: string): Locator => page.getByLabel(`До�
 /** Every option but the leading placeholder is a point name, read straight from the DOM. */
 async function nameOptions(picker: Locator): Promise<{ value: string; text: string }[]> {
   const options = await picker.locator('option').all();
-  const withValues = await Promise.all(options.map(async (option) => ({
-    value: (await option.getAttribute('value')) ?? '',
-    text: ((await option.textContent()) ?? '').trim(),
-  })));
+  const withValues = await Promise.all(
+    options.map(async (option) => ({
+      value: (await option.getAttribute('value')) ?? '',
+      text: ((await option.textContent()) ?? '').trim(),
+    })),
+  );
   return withValues.filter((option) => option.value !== '');
 }
 

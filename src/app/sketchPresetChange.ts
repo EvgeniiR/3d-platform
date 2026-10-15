@@ -13,10 +13,7 @@ export interface SketchReplacementConfirmation {
  * Shared guard behind both confirmations below: nothing needs confirming while the
  * sketch is still empty, because there is nothing to lose yet.
  */
-function confirmUnlessEmpty(
-  sketch: Sketch,
-  confirmation: SketchReplacementConfirmation,
-): SketchReplacementConfirmation | null {
+function confirmUnlessEmpty(sketch: Sketch, confirmation: SketchReplacementConfirmation): SketchReplacementConfirmation | null {
   return isSketchEmpty(sketch) ? null : confirmation;
 }
 
@@ -27,14 +24,11 @@ function confirmUnlessEmpty(
  * a teacher's own drawing is exactly the destructive-action problem AGENTS.md forbids. No
  * confirmation is needed while the sketch is still empty: there is nothing to lose yet.
  */
-export function sketchPresetReplacementConfirmation(
-  sketch: Sketch,
-  presetTitle: string,
-): SketchReplacementConfirmation | null {
+export function sketchPresetReplacementConfirmation(sketch: Sketch, presetTitle: string): SketchReplacementConfirmation | null {
   return confirmUnlessEmpty(sketch, {
-    title: tr("Заменить набросок?"),
-    consequence: tr("Текущий набросок будет заменён готовой схемой «{{0}}».", [presetTitle]),
-    confirmLabel: tr("Вставить схему"),
+    title: tr('Заменить набросок?'),
+    consequence: tr('Текущий набросок будет заменён готовой схемой «{{0}}».', [presetTitle]),
+    confirmLabel: tr('Вставить схему'),
   });
 }
 
@@ -46,13 +40,13 @@ export function sketchPresetReplacementConfirmation(
  */
 export function sketchClearConfirmation(sketch: Sketch): SketchReplacementConfirmation | null {
   return confirmUnlessEmpty(sketch, {
-    title: tr("Очистить набросок?"),
-    consequence: tr("Все точки, линии, облака и надписи текущего наброска будут удалены."),
+    title: tr('Очистить набросок?'),
+    consequence: tr('Все точки, линии, облака и надписи текущего наброска будут удалены.'),
     // Deliberately not the same wording as the trigger button (“Clear the sketch”): a
     // teacher scanning the confirm dialog for the button to press should not have to
     // tell it apart from the one that opened the dialog by anything but reading closely
     // — the same reason `taskReplacementConfirmation`'s dialog answers a question
     // (“Change problem type?”) with a distinct action label, not a repeat of it.
-    confirmLabel: tr("Да, очистить набросок"),
+    confirmLabel: tr('Да, очистить набросок'),
   });
 }

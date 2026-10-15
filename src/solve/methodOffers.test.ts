@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildSolveInput } from '../app/solveInput';
 import { createInitialState, reducer } from '../app/store';
-import { LIBRARY } from '../tasks/library';
 import { getMethodOptions } from './methods';
 import type { SolutionMethod } from './types';
+import { atLeast, BOOK } from '../tasks/libraryTier.testSupport';
 
 /**
  * The list of methods says which ones cannot answer a task and why. A reason that ends «Выберите
@@ -20,7 +20,7 @@ describe('the methods a refusal recommends', () => {
   it('are all available for the task the refusal is about', () => {
     const wrong: string[] = [];
     let recommendations = 0;
-    for (const task of LIBRARY) {
+    for (const task of BOOK) {
       const state = reducer(createInitialState(), { type: 'load-library-task', task });
       const options = getMethodOptions(state.taskKind, { ...buildSolveInput(state), scale: state.scale });
       for (const option of options) {
@@ -31,11 +31,12 @@ describe('the methods a refusal recommends', () => {
         recommendations += 1;
         for (const { method, word } of NAMES) {
           if (method === option.method || !word.test(tail)) continue;
-          if (!options.find((other) => other.method === method)?.available) wrong.push(`${task.id}: ${option.method} says «${tail}», ${method} is unavailable`);
+          if (!options.find((other) => other.method === method)?.available)
+            wrong.push(`${task.id}: ${option.method} says «${tail}», ${method} is unavailable`);
         }
       }
     }
-    expect(recommendations, 'the sweep met no refusal that recommends a method').toBeGreaterThan(20);
+    expect(recommendations, 'the sweep met no refusal that recommends a method').toBeGreaterThan(atLeast(20));
     expect(wrong).toEqual([]);
   }, 120_000);
 });

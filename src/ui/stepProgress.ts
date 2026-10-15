@@ -41,14 +41,11 @@ export function stepProgress(
     revealed,
     waiting,
     allOpen: revealed === total && !waiting,
-    nextLabel: waiting ? tr("Показать вычисление") : revealed === 0 ? tr("Показать первый шаг") : tr("Следующий шаг"),
+    nextLabel: waiting ? tr('Показать вычисление') : revealed === 0 ? tr('Показать первый шаг') : tr('Следующий шаг'),
   };
 }
 
 /** What the strip under the drawing says while the card is open: the step in focus, as the card does. */
-export function stepStatusText(
-  state: Pick<AppState, 'revealed' | 'revealedStage' | 'activeStepId'>,
-  stepIds: readonly string[],
-): string {
-  return tr("Разбор решения: шаг {{0}} из {{1}}", [stepProgress(state, stepIds).focus + 1, stepIds.length]);
+export function stepStatusText(state: Pick<AppState, 'revealed' | 'revealedStage' | 'activeStepId'>, stepIds: readonly string[]): string {
+  return tr('Разбор решения: шаг {{0}} из {{1}}', [stepProgress(state, stepIds).focus + 1, stepIds.length]);
 }

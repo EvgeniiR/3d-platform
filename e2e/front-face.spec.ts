@@ -1,13 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import {
-  canvas,
-  openObjectCatalog,
-  pointLabelAnchors,
-  setParallelProjection,
-  steadyReading,
-  waitForScene,
-} from './helpers';
+import { canvas, openObjectCatalog, pointLabelAnchors, setParallelProjection, steadyReading, waitForScene } from './helpers';
 
 /**
  * “Make this the front face”: the camera flies to the way a textbook draws a solid with
@@ -67,7 +60,10 @@ function largestFace(at: Anchors): string {
 
 /** The four vertices' labels of a face, in any order and any traversal: «ABB₁A₁» is «AA₁B₁B». */
 async function faceRow(page: Page, corners: readonly string[]): Promise<Locator> {
-  const wanted = corners.map((name) => name.replace('1', '₁')).sort().join(',');
+  const wanted = corners
+    .map((name) => name.replace('1', '₁'))
+    .sort()
+    .join(',');
   const group = page.locator('[data-catalog-group="faces"]');
   const toggle = group.locator('.catalog-group__toggle');
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
@@ -133,7 +129,7 @@ test('a lateral face is turned to the textbook view from the inspector', async (
   expectTextbook(await turnFromInspector(page, touch), 'B', 'C', 'A', 'B1', 'BCC₁B₁');
 });
 
-test('a base turned from the context menu keeps the teacher\'s side', async ({ page }) => {
+test("a base turned from the context menu keeps the teacher's side", async ({ page }) => {
   await setParallelProjection(page, true);
   const before = await settledAnchors(page);
   // The nearest corner of the opening view: the one the camera stands over.

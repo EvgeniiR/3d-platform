@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { computeFigure, type FigureFace } from '../model/figure';
-import { canonicalEdgeKey, resolveScene } from '../model/scene';
+import { canonicalEdgeKey } from '../model/sceneObjects';
 import { LIBRARY } from '../tasks/library';
 import { multiObjectActions } from './multiObjectActions';
-import { objectActions, type ObjectAction, type ObjectActionContext } from './objectActions';
+import { objectActions, type ObjectAction } from './objectActions';
 import {
   practiceAllows,
   practiceCut,
@@ -26,9 +25,9 @@ import {
 } from './practice';
 import type { SceneObjectSelection, SceneObjectSelections } from './selection';
 import { createInitialState, reducer, type Action, type AppState } from './store';
+import { facesOf } from '../test/scenes';
+import { objectContext } from '../test/storeHarness';
 
-const facesOf = (state: AppState): FigureFace[] => computeFigure(state.scene, resolveScene(state.scene)).faces;
-const context = (state: AppState): ObjectActionContext => ({ state, faces: facesOf(state), hit: null, projectionBase: null });
 const edge = (a: string, b: string): SceneObjectSelection => ({ kind: 'edge', key: canonicalEdgeKey(a, b), pointIds: [a, b] });
 const lineOf = (state: AppState, a: string, b: string): SceneObjectSelection => {
   const segment = state.scene.segments.find((one) => (one.a === a && one.b === b) || (one.a === b && one.b === a));
@@ -74,9 +73,10 @@ class Lesson {
   }
   /** The action of that name, over whatever is chosen. */
   action(id: string): ObjectAction {
-    const found = this.chosen.length === 1
-      ? objectActions(context(this.state), this.chosen[0]).find((one) => one.id === id)
-      : multiObjectActions(context(this.state), this.chosen).find((one) => one.id === id);
+    const found =
+      this.chosen.length === 1
+        ? objectActions(objectContext(this.state), this.chosen[0]).find((one) => one.id === id)
+        : multiObjectActions(objectContext(this.state), this.chosen).find((one) => one.id === id);
     expect(found, `action ${id} is offered`).toBeTruthy();
     return found!;
   }
@@ -173,19 +173,19 @@ describe('fixed interface practice', () => {
     expect(practiceSection(lesson.state)).toBeDefined();
     expect(lesson.step).toBe(10);
 
-    lesson.run({ type: 'set-center-view', view: 'net' });
+    lesson.run({ type: 'set-presentation', key: 'centerView', value: 'net' });
     expect(lesson.step).toBe(11);
-    lesson.run({ type: 'set-center-view', view: 'projection' });
+    lesson.run({ type: 'set-presentation', key: 'centerView', value: 'projection' });
     expect(lesson.step).toBe(12);
-    lesson.run({ type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } });
+    lesson.run({ type: 'set-presentation', key: 'projectionBase', value: { kind: 'vertex', id: 'A' } });
     expect(lesson.step).toBe(13);
-    lesson.run({ type: 'set-projection-base', base: { kind: 'face', ids: ['A', 'B', 'B1', 'A1'] } });
+    lesson.run({ type: 'set-presentation', key: 'projectionBase', value: { kind: 'face', ids: ['A', 'B', 'B1', 'A1'] } });
     expect(lesson.step).toBe(14);
-    lesson.run({ type: 'set-center-view', view: 'figure' });
+    lesson.run({ type: 'set-presentation', key: 'centerView', value: 'figure' });
     expect(lesson.step).toBe(15);
-    lesson.run({ type: 'set-flags', flags: PRACTICE_WIREFRAME });
+    lesson.run({ type: 'set-presentation', key: 'flags', value: PRACTICE_WIREFRAME });
     expect(lesson.step).toBe(16);
-    lesson.run({ type: 'set-flags', flags: PRACTICE_DEFAULT });
+    lesson.run({ type: 'set-presentation', key: 'flags', value: PRACTICE_DEFAULT });
     expect(lesson.step).toBe(17);
     lesson.taskbookOpen = true;
     expect(lesson.step).toBe(18);
@@ -244,22 +244,32 @@ describe('fixed interface practice', () => {
     const state = lesson.state;
     const ids = ['one', 'two'];
     const navigation: Action[] = [
-      { type: 'reveal-next', stepIds: ids }, { type: 'reveal-prev', stepIds: ids }, { type: 'reveal-all', stepIds: ids },
-      { type: 'toggle-hide-answer' }, { type: 'collapse-steps' }, { type: 'set-active-step', id: 'one' },
-      { type: 'set-walkthrough-view', view: 'collapsed' }, { type: 'set-walkthrough-view', view: 'card' },
+      { type: 'reveal-next', stepIds: ids },
+      { type: 'reveal-prev', stepIds: ids },
+      { type: 'reveal-all', stepIds: ids },
+      { type: 'toggle-hide-answer' },
+      { type: 'collapse-steps' },
+      { type: 'set-active-step', id: 'one' },
+      { type: 'set-walkthrough-view', view: 'collapsed' },
+      { type: 'set-walkthrough-view', view: 'card' },
     ];
     for (const action of navigation) {
       for (let step = 0; step <= PRACTICE_STEPS; step++) {
-        const expected = action.type === 'collapse-steps' || action.type === 'set-active-step' || action.type === 'set-walkthrough-view'
-          ? step >= PRACTICE_SOLVE : step >= PRACTICE_SOLVE + 1;
+        const expected =
+          action.type === 'collapse-steps' || action.type === 'set-active-step' || action.type === 'set-walkthrough-view'
+            ? step >= PRACTICE_SOLVE
+            : step >= PRACTICE_SOLVE + 1;
         expect(practiceAllows(state, step, action), `${action.type} at ${step}`).toBe(expected);
       }
     }
     // The figure and the exercise stay as they were: editing is not part of reading.
     const editing: Action[] = [
-      { type: 'set-template', id: 'cube' }, { type: 'set-mode', mode: 'draw' }, { type: 'undo' },
-      { type: 'set-center-view', view: 'net' }, { type: 'load-library-task', task: LIBRARY[1] },
-      { type: 'set-flags', flags: PRACTICE_WIREFRAME },
+      { type: 'set-template', id: 'cube' },
+      { type: 'set-mode', mode: 'draw' },
+      { type: 'undo' },
+      { type: 'set-presentation', key: 'centerView', value: 'net' },
+      { type: 'load-library-task', task: LIBRARY[1] },
+      { type: 'set-presentation', key: 'flags', value: PRACTICE_WIREFRAME },
     ];
     for (const action of editing) {
       for (const step of [PRACTICE_SOLVE + 1, PRACTICE_SOLVE + 2, PRACTICE_STEPS]) {
@@ -277,11 +287,11 @@ describe('fixed interface practice', () => {
     const lesson = throughTheSection();
     const state = lesson.state;
     const stage = { taskbook: false, folded: false };
-    expect(practiceStep({ ...state, flags: PRACTICE_CLEAN }, 15, stage)).toBe(15);
-    expect(practiceStep({ ...state, flags: PRACTICE_WIREFRAME }, 15, stage)).toBe(16);
-    expect(practiceStep({ ...state, flags: PRACTICE_DEFAULT }, 15, stage)).toBe(15);
-    expect(practiceStep({ ...state, flags: PRACTICE_CLEAN }, 16, stage)).toBe(16);
-    expect(practiceStep({ ...state, flags: PRACTICE_DEFAULT }, 16, stage)).toBe(17);
+    expect(practiceStep({ ...state, presentation: { ...state.presentation, flags: PRACTICE_CLEAN } }, 15, stage)).toBe(15);
+    expect(practiceStep({ ...state, presentation: { ...state.presentation, flags: PRACTICE_WIREFRAME } }, 15, stage)).toBe(16);
+    expect(practiceStep({ ...state, presentation: { ...state.presentation, flags: PRACTICE_DEFAULT } }, 15, stage)).toBe(15);
+    expect(practiceStep({ ...state, presentation: { ...state.presentation, flags: PRACTICE_CLEAN } }, 16, stage)).toBe(16);
+    expect(practiceStep({ ...state, presentation: { ...state.presentation, flags: PRACTICE_DEFAULT } }, 16, stage)).toBe(17);
   });
 
   it('shares endpoint restrictions for every vertex of both segments it draws', () => {
@@ -302,7 +312,7 @@ describe('fixed interface practice', () => {
     const midpoint = practiceMidpoint(drawing.state)!;
     const cutting = { ...drawing.state, mode: 'draw' as const, pendingSegmentStart: null };
     for (const point of cutting.scene.points) {
-      const allowed = [ 'A', midpoint.id ].includes(point.id);
+      const allowed = ['A', midpoint.id].includes(point.id);
       expect(practiceEndpointAllowed(cutting, 4, point.id)).toBe(allowed);
       expect(practiceEndpointAllowed({ ...cutting, pendingSegmentStart: 'A' }, 4, point.id)).toBe(allowed && point.id !== 'A');
       expect(practiceEndpointAllowed(cutting, 5, point.id)).toBe(false);
@@ -315,8 +325,11 @@ describe('fixed interface practice', () => {
     const lesson = throughTheSection();
     const midpoint = practiceMidpoint(lesson.state)!;
     const forbidden: Action[] = [
-      { type: 'undo' }, { type: 'redo' }, { type: 'set-template', id: 'cube' },
-      { type: 'set-task-kind', kind: 'angle-lines' }, { type: 'finish-segment-at', x: '1', y: '2', z: '3' },
+      { type: 'undo' },
+      { type: 'redo' },
+      { type: 'set-template', id: 'cube' },
+      { type: 'set-task-kind', kind: 'angle-lines' },
+      { type: 'finish-segment-at', x: '1', y: '2', z: '3' },
     ];
     for (let step = 0; step <= PRACTICE_STEPS; step++) {
       for (const action of forbidden) expect(practiceAllows(lesson.state, step, action)).toBe(false);
@@ -326,8 +339,8 @@ describe('fixed interface practice', () => {
       { action: { type: 'add-derived-point', def: { kind: 'midpoint', a: 'B', b: 'B1' } }, step: 3 },
       { action: { type: 'intersect-lines', selections: [cut, edge('A1', 'B1')] }, step: 7 },
       { action: { type: 'add-section-from-pair', selections: [cut, { kind: 'point', id: 'D1' }] }, step: 9 },
-      { action: { type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } }, step: 12 },
-      { action: { type: 'set-projection-base', base: { kind: 'face', ids: ['B1', 'A1', 'A', 'B'] } }, step: 13 },
+      { action: { type: 'set-presentation', key: 'projectionBase', value: { kind: 'vertex', id: 'A' } }, step: 12 },
+      { action: { type: 'set-presentation', key: 'projectionBase', value: { kind: 'face', ids: ['B1', 'A1', 'A', 'B'] } }, step: 13 },
     ];
     for (const { action, step } of taught) {
       for (let at = 0; at <= PRACTICE_STEPS; at++) {
@@ -356,9 +369,10 @@ describe('fixed interface practice', () => {
     /** Every point and every edge of the box, and what the step does with a press on it. */
     const sweep = (lesson: Lesson, expected: { kind: string; id?: string; pointIds?: [string, string] }[]) => {
       const takes = (hit: { kind: string; id?: string; pointIds?: readonly string[] }) =>
-        expected.some((one) => one.kind === hit.kind
-          && (one.id ?? '') === (hit.id ?? '')
-          && (one.pointIds ?? []).join('|') === (hit.pointIds ?? []).join('|'));
+        expected.some(
+          (one) =>
+            one.kind === hit.kind && (one.id ?? '') === (hit.id ?? '') && (one.pointIds ?? []).join('|') === (hit.pointIds ?? []).join('|'),
+        );
       for (const point of lesson.state.scene.points) {
         const hit = { kind: 'point', id: point.id };
         expect(lesson.takes(hit), `point ${point.name}`).toBe(takes(hit));
@@ -374,7 +388,10 @@ describe('fixed interface practice', () => {
     };
 
     expect(lesson.target).toBe('object');
-    sweep(lesson, [{ kind: 'segment', pointIds: ['B', 'B1'] }, { kind: 'segment', pointIds: ['B1', 'B'] }]);
+    sweep(lesson, [
+      { kind: 'segment', pointIds: ['B', 'B1'] },
+      { kind: 'segment', pointIds: ['B1', 'B'] },
+    ]);
     lesson.choose(edge('B', 'B1'));
     expect(lesson.target).toBe('midpoint');
     sweep(lesson, []);
@@ -384,7 +401,10 @@ describe('fixed interface practice', () => {
     expect(lesson.target).toBe('draw-tool');
     lesson.run({ type: 'set-mode', mode: 'draw' });
     expect(lesson.target).toBe('endpoint');
-    sweep(lesson, [{ kind: 'point', id: 'A' }, { kind: 'point', id: midpoint.id }]);
+    sweep(lesson, [
+      { kind: 'point', id: 'A' },
+      { kind: 'point', id: midpoint.id },
+    ]);
     lesson.run({ type: 'pick-point', id: 'A' });
     sweep(lesson, [{ kind: 'point', id: midpoint.id }]);
     lesson.run({ type: 'pick-point', id: midpoint.id });
@@ -404,7 +424,10 @@ describe('fixed interface practice', () => {
     expect(lesson.target).toBe('intersect-lines');
     lesson.collecting = 'intersect-lines';
     expect(lesson.target).toBe('operand');
-    sweep(lesson, [{ kind: 'segment', pointIds: ['A1', 'B1'] }, { kind: 'segment', pointIds: ['B1', 'A1'] }]);
+    sweep(lesson, [
+      { kind: 'segment', pointIds: ['A1', 'B1'] },
+      { kind: 'segment', pointIds: ['B1', 'A1'] },
+    ]);
     lesson.choose(lineOf(lesson.state, 'A', midpoint.id), edge('A1', 'B1')).press('intersect-lines');
     lesson.collecting = null;
     const trace = practiceTrace(lesson.state)!;
@@ -413,7 +436,10 @@ describe('fixed interface practice', () => {
     expect(lesson.target).toBe('draw-tool');
     lesson.run({ type: 'set-mode', mode: 'draw' });
     expect(lesson.target).toBe('endpoint');
-    sweep(lesson, [{ kind: 'point', id: 'D1' }, { kind: 'point', id: trace.id }]);
+    sweep(lesson, [
+      { kind: 'point', id: 'D1' },
+      { kind: 'point', id: trace.id },
+    ]);
     lesson.run({ type: 'pick-point', id: 'D1' });
     sweep(lesson, [{ kind: 'point', id: trace.id }]);
     lesson.run({ type: 'pick-point', id: trace.id });

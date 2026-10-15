@@ -25,8 +25,13 @@ function sizes(viewport: { width: number; height: number }): { width: number; he
 /** Anchors over the whole window, edges and a fractional step included. */
 function anchors(viewport: { width: number; height: number }): { x: number; y: number }[] {
   const steps = 23;
-  const along = (extent: number) => Array.from({ length: steps + 1 }, (_, index) => (extent * index) / steps)
-    .concat([0.5, MENU_MARGIN, extent - MENU_MARGIN, extent - 0.5]);
+  const along = (extent: number) =>
+    Array.from({ length: steps + 1 }, (_, index) => (extent * index) / steps).concat([
+      0.5,
+      MENU_MARGIN,
+      extent - MENU_MARGIN,
+      extent - 0.5,
+    ]);
   return along(viewport.width).flatMap((x) => along(viewport.height).map((y) => ({ x, y })));
 }
 
@@ -56,9 +61,11 @@ describe('context menu placement', () => {
           if ((fitsRight || fitsLeft) && strictlyInside(anchor.x, left, size.width)) fail('covers the anchor horizontally');
           if ((fitsBelow || fitsAbove) && strictlyInside(anchor.y, top, size.height)) fail('covers the anchor vertically');
           if (fitsRight && left !== Math.max(MENU_MARGIN, anchor.x)) fail('does not open to the right');
-          if (!fitsRight && fitsLeft && left + size.width !== Math.min(anchor.x, viewport.width - MENU_MARGIN)) fail('does not end at the anchor on the left');
+          if (!fitsRight && fitsLeft && left + size.width !== Math.min(anchor.x, viewport.width - MENU_MARGIN))
+            fail('does not end at the anchor on the left');
           if (fitsBelow && top !== Math.max(MENU_MARGIN, anchor.y)) fail('does not open downwards');
-          if (!fitsBelow && fitsAbove && top + size.height !== Math.min(anchor.y, viewport.height - MENU_MARGIN)) fail('does not end at the anchor above');
+          if (!fitsBelow && fitsAbove && top + size.height !== Math.min(anchor.y, viewport.height - MENU_MARGIN))
+            fail('does not end at the anchor above');
           checked += 1;
         }
       }

@@ -1,6 +1,5 @@
 import type { ProjectionBase } from '../geometry/project';
 import type { MeasureScale } from '../math/dimension';
-import { PLAIN_SCALE } from '../math/dimension';
 import type { Scene } from '../model/types';
 import type { LabelScale, Projection, ViewportFlags } from '../scene/view';
 import type { RouteCode } from '../solve/routes';
@@ -34,7 +33,7 @@ export type StepReveal = 'full' | 'question';
 /** The codes in the order the document accepts them. */
 export const STEP_REVEALS: readonly StepReveal[] = ['full', 'question'];
 
-export type StatementGenerator = { kind: 'scene' } | { kind: 'library'; taskId: string };
+type StatementGenerator = { kind: 'scene' } | { kind: 'library'; taskId: string };
 
 export type StatementState =
   | {
@@ -82,9 +81,7 @@ export type StatementReference =
   | { kind: 'parameter'; key: string; clause?: true }
   | { kind: 'taskField'; key: string };
 
-export type StatementNode =
-  | { id: string; kind: 'text'; text: string }
-  | { id: string; kind: 'reference'; reference: StatementReference };
+export type StatementNode = { id: string; kind: 'text'; text: string } | { id: string; kind: 'reference'; reference: StatementReference };
 
 let statementNodeSequence = 0;
 
@@ -305,7 +302,7 @@ export function createDocumentId(): string {
   try {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   } catch {
-    // file:// and some embedded webviews do not provide randomUUID outside a secure context.
+    // Plain-http hosts and some embedded webviews do not provide randomUUID outside a secure context.
   }
   return `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
@@ -336,5 +333,3 @@ export function copyDocument(document: DocumentState, source: DocumentSource = '
     provenance: { ...document.provenance, source },
   };
 }
-
-export const DEFAULT_SCALE = PLAIN_SCALE;

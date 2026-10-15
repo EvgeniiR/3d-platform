@@ -34,7 +34,13 @@ function goesRound(cycle: readonly V3[], a: readonly V3[]): boolean {
 /** The points of the first source that names this polygon, in the order it writes them. */
 export function namedPlane(vertices: readonly V3[], naming: PlaneNaming | undefined): Pt[] | null {
   for (const source of naming ?? []) {
-    if (goesRound(vertices, source.map((point) => point.position))) return [...source];
+    if (
+      goesRound(
+        vertices,
+        source.map((point) => point.position),
+      )
+    )
+      return [...source];
   }
   return null;
 }

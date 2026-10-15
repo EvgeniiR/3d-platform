@@ -9,20 +9,28 @@ import { describe, expect, it } from 'vitest';
 import { vecToTex } from '../math/format';
 import { vEq } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { addPoint, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
 import type { PointDef, Scene } from '../model/types';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { SYMBOL_SCALE } from '../math/dimension';
 import { coordinateSteps } from './constructedPoints';
 import { coordsStep } from './planeSteps';
-import { solve, type SolveInput } from './solvers';
-import { NOTE_BUDGET, type Pt } from './types';
+import { solve } from './solvers';
+import { NOTE_BUDGET, type Pt, type SolveInput } from './types';
 import { at, combos, spread, world, len, sub, type World } from './worlds.testSupport';
 
 const FIGURES = (): World[] => [
-  world('cube', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'N', a: 'C', b: 'C1' }, { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' }]),
-  world('tetrahedron', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'N', a: 'C', b: 'D' }]),
+  world('cube', { a: '6' }, [
+    { name: 'M', a: 'A', b: 'B' },
+    { name: 'N', a: 'C', b: 'C1' },
+    { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' },
+  ]),
+  world('tetrahedron', { a: '6' }, [
+    { name: 'M', a: 'A', b: 'B' },
+    { name: 'N', a: 'C', b: 'D' },
+  ]),
 ];
 
 /** The input the workspace builds for a scene. */
@@ -89,32 +97,41 @@ describe('the derivation of a point defined as an intersection, over a spread of
       // A point that falls on the vertex leaves no segment to measure.
       if (vEq(point.position, vertex.position)) continue;
       const outcome = solve('segment-length', { ...input, slots: { segment: [vertex, point] } });
-      if (!outcome.ok) { failures.push(`${where}: refused «${outcome.error}»`); continue; }
+      if (!outcome.ok) {
+        failures.push(`${where}: refused «${outcome.error}»`);
+        continue;
+      }
       const steps = outcome.solution.steps;
       const step = steps.find((candidate) => candidate.id === `derive-${added.id}`);
-      if (!step) { failures.push(`${where}: no derive step; steps ${steps.map((s) => s.id).join()}`); continue; }
+      if (!step) {
+        failures.push(`${where}: no derive step; steps ${steps.map((s) => s.id).join()}`);
+        continue;
+      }
       derived += 1;
-      const shape = `${def.kind}/${'along' in def ? 'along' : 'ends'}/${def.kind === 'cross-plane' ? def.form ?? 'points' : '-'}`;
+      const shape = `${def.kind}/${'along' in def ? 'along' : 'ends'}/${def.kind === 'cross-plane' ? (def.form ?? 'points') : '-'}`;
       byShape.set(shape, (byShape.get(shape) ?? 0) + 1);
       // The printed coordinates are the scene's own resolution of the point.
-      if (!step.lines.at(-1)!.endsWith(vecToTex(point.position))) failures.push(`${where}: last line «${step.lines.at(-1)}» is not ${vecToTex(point.position)}`);
+      if (!step.lines.at(-1)!.endsWith(vecToTex(point.position)))
+        failures.push(`${where}: last line «${step.lines.at(-1)}» is not ${vecToTex(point.position)}`);
       if (step.cues.length === 0) failures.push(`${where}: empty cues`);
       if (step.title !== 'Точка X') failures.push(`${where}: title ${step.title}`);
-      if ((step.note ?? '').length === 0 || (step.note ?? '').length > NOTE_BUDGET) failures.push(`${where}: note of ${(step.note ?? '').length}`);
+      if ((step.note ?? '').length === 0 || (step.note ?? '').length > NOTE_BUDGET)
+        failures.push(`${where}: note of ${(step.note ?? '').length}`);
       if (/[а-яё]/i.test(step.lines.join(''))) failures.push(`${where}: Cyrillic in a formula`);
       // The point is not listed as given, its refs are, and the derivation comes right after the coordinates.
-      const coords = steps.find(candidate => candidate.id === 'coords')!;
+      const coords = steps.find((candidate) => candidate.id === 'coords')!;
       if (coords?.lines.some((line) => line.startsWith('X\\left('))) failures.push(`${where}: X listed with the given`);
       if (steps.indexOf(step) <= steps.indexOf(coords!)) failures.push(`${where}: derivation before dependencies`);
       // The answer is still the length of AX, read off the printed formula.
       const truth = len(sub(at(point), at(vertex)));
       const tex = outcome.solution.answerTex;
       const number = tex.includes('\\approx') ? tex.split('\\approx')[1].match(/(\d+(?:,\d+)?)/) : tex.match(/=\s*(\d+)\s*$/);
-      if (number && Math.abs(Number(number[1].replace(',', '.')) - truth) > 1e-3 * Math.max(1, truth)) failures.push(`${where}: answer ${tex}, truth ${truth}`);
+      if (number && Math.abs(Number(number[1].replace(',', '.')) - truth) > 1e-3 * Math.max(1, truth))
+        failures.push(`${where}: answer ${tex}, truth ${truth}`);
     }
   }
 
-  it('finds every constructed point in a step of its own, with the scene\'s coordinates', () => {
+  it("finds every constructed point in a step of its own, with the scene's coordinates", () => {
     expect(failures.slice(0, 10)).toEqual([]);
   });
 
@@ -125,19 +142,35 @@ describe('the derivation of a point defined as an intersection, over a spread of
 
   it('derives every shape of construction: a plane of three points or by parallelism, a line through two points or along one', () => {
     expect([...byShape.keys()].sort()).toEqual([
-      'cross-lines/along/-', 'cross-lines/ends/-', 'cross-plane/along/points', 'cross-plane/ends/parallel-line', 'cross-plane/ends/parallel-lines', 'cross-plane/ends/parallel-plane', 'cross-plane/ends/points',
+      'cross-lines/along/-',
+      'cross-lines/ends/-',
+      'cross-plane/along/points',
+      'cross-plane/ends/parallel-line',
+      'cross-plane/ends/parallel-lines',
+      'cross-plane/ends/parallel-plane',
+      'cross-plane/ends/points',
     ]);
     for (const [shape, count] of byShape) expect(count, shape).toBeGreaterThan(20);
   });
 });
 
 describe('a chain of constructed points', () => {
-  const tetrahedron = world('tetrahedron', { a: '6' }, [{ name: 'K', a: 'B', b: 'D' }, { name: 'L', a: 'C', b: 'D' }, { name: 'M', a: 'A', b: 'B' }]);
+  const tetrahedron = world('tetrahedron', { a: '6' }, [
+    { name: 'K', a: 'B', b: 'D' },
+    { name: 'L', a: 'C', b: 'D' },
+    { name: 'M', a: 'A', b: 'B' },
+  ]);
   const scene = tetrahedron.input.scene!;
   const id = (name: string) => scene.points.find((point) => point.name === name)!.id;
 
   it('derives P before Q, and lists what both stand on', () => {
-    const p = withPoint(scene, 'P', { kind: 'cross-plane', a: id('A'), b: id('K'), refs: [id('B'), id('L'), id('C'), id('M')], form: 'parallel-line' });
+    const p = withPoint(scene, 'P', {
+      kind: 'cross-plane',
+      a: id('A'),
+      b: id('K'),
+      refs: [id('B'), id('L'), id('C'), id('M')],
+      form: 'parallel-line',
+    });
     if (!p) throw new Error('P does not resolve');
     const q = withPoint(p.scene, 'Q', { kind: 'cross-lines', a: p.id, along: [id('C'), id('M')], c: id('B'), d: id('L') });
     if (!q) throw new Error('Q does not resolve');
@@ -146,19 +179,22 @@ describe('a chain of constructed points', () => {
     const outcome = solve('segment-length', { ...input, slots: { segment: [pp, qq] } });
     if (!outcome.ok) throw new Error(outcome.error);
     const steps = outcome.solution.steps;
-    expect(steps.findIndex(step => step.id === `derive-${p.id}`)).toBeLessThan(steps.findIndex(step => step.id === `derive-${q.id}`));
-    const listed = steps.filter(step => !step.id.startsWith('derive-')).flatMap(step => step.lines).join('\n');
+    expect(steps.findIndex((step) => step.id === `derive-${p.id}`)).toBeLessThan(steps.findIndex((step) => step.id === `derive-${q.id}`));
+    const listed = steps
+      .filter((step) => !step.id.startsWith('derive-'))
+      .flatMap((step) => step.lines)
+      .join('\n');
     for (const name of ['A', 'B', 'C', 'D']) expect(listed, name).toContain(name);
     expect(listed).not.toContain('P\\left(');
     expect(listed).not.toContain('Q\\left(');
     // The second derivation stands on the first: its lines name P.
-    expect(steps.find(step => step.id === `derive-${q.id}`)!.lines.join('')).toContain('P');
+    expect(steps.find((step) => step.id === `derive-${q.id}`)!.lines.join('')).toContain('P');
   });
 
-  it('keeps the given points given: a midpoint, a moved section\'s corner, and the whole of a scene without definitions', () => {
+  it("keeps the given points given: a midpoint, a moved section's corner, and the whole of a scene without definitions", () => {
     const points = tetrahedron.points.slice(0, 3);
     const plain = inputOf(scene, {});
-    expect(coordinateSteps(plain, points).some(step => step.id === 'coordinate-frame')).toBe(true);
+    expect(coordinateSteps(plain, points).some((step) => step.id === 'coordinate-frame')).toBe(true);
     expect(coordinateSteps({ slots: {} }, points)).toEqual([coordsStep(points)]);
 
     const moved = withPoint(scene, 'S', { kind: 'cross-plane', a: id('A'), b: id('K'), refs: [id('B'), id('L'), id('C')], shift: '1/8' });
@@ -183,15 +219,22 @@ describe('the library coordinate preparation', () => {
     let checked = 0;
     for (const task of LIBRARY) {
       const { input } = libraryInput(task);
-      const derivable = input.scene!.points.some((point) => point.def.kind === 'cross-lines' || (point.def.kind === 'cross-plane' && point.def.shift === undefined));
+      const derivable = input.scene!.points.some(
+        (point) => point.def.kind === 'cross-lines' || (point.def.kind === 'cross-plane' && point.def.shift === undefined),
+      );
       // A library task with a constructed point (CT-4) is derived on purpose and is not this test's subject.
       if (derivable) continue;
       const points = input.allPoints!;
       const steps = coordinateSteps(input, points);
-      const given = steps.find(step => step.id === 'coords')!;
-      for (const point of input.scene!.points.filter(point => ['midpoint', 'ratio', 'face-center', 'polyhedron-center', 'foot-line', 'foot-plane'].includes(point.def.kind))) {
-        expect(steps.some(step => step.id === `derive-${point.id}`), `${task.id} / ${point.name}`).toBe(true);
-        expect(given?.lines.some(line => line.startsWith(`${point.name}\\left(`)) ?? false, `${task.id} / ${point.name}`).toBe(false);
+      const given = steps.find((step) => step.id === 'coords')!;
+      for (const point of input.scene!.points.filter((point) =>
+        ['midpoint', 'ratio', 'face-center', 'polyhedron-center', 'foot-line', 'foot-plane'].includes(point.def.kind),
+      )) {
+        expect(
+          steps.some((step) => step.id === `derive-${point.id}`),
+          `${task.id} / ${point.name}`,
+        ).toBe(true);
+        expect(given?.lines.some((line) => line.startsWith(`${point.name}\\left(`)) ?? false, `${task.id} / ${point.name}`).toBe(false);
       }
       checked += 1;
     }

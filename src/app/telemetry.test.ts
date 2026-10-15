@@ -6,16 +6,29 @@ const BROWSER_ID = '96311f90-8d5f-4f16-afc2-fd0269db5c3f';
 
 function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
   const values = new Map<string, string>();
-  return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); } };
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      values.set(key, value);
+    },
+  };
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('anonymous telemetry reporter', () => {
   it('sends each fixed event once per day with the random browser token', async () => {
     const request = vi.fn(async () => new Response(null, { status: 204 }));
     const browserId = vi.fn(() => BROWSER_ID);
-    const report = createTelemetryReporter({ enabled: true, request, browserId, now: () => new Date('2026-09-22T10:00:00Z'), silenced: () => false });
+    const report = createTelemetryReporter({
+      enabled: true,
+      request,
+      browserId,
+      now: () => new Date('2026-09-22T10:00:00Z'),
+      silenced: () => false,
+    });
 
     report('application-opened');
     report('application-opened');
@@ -23,12 +36,25 @@ describe('anonymous telemetry reporter', () => {
     await Promise.resolve();
 
     expect(request).toHaveBeenCalledTimes(2);
-    expect(request).toHaveBeenNthCalledWith(1, '/api/telemetry', expect.objectContaining({
-      method: 'POST', body: `{"event":"application-opened","browserId":"${BROWSER_ID}"}`, credentials: 'omit', keepalive: true,
-    }));
-    expect(request).toHaveBeenNthCalledWith(2, '/api/telemetry', expect.objectContaining({
-      body: `{"event":"scene-edited","browserId":"${BROWSER_ID}"}`, credentials: 'omit', keepalive: true,
-    }));
+    expect(request).toHaveBeenNthCalledWith(
+      1,
+      '/api/telemetry',
+      expect.objectContaining({
+        method: 'POST',
+        body: `{"event":"application-opened","browserId":"${BROWSER_ID}"}`,
+        credentials: 'omit',
+        keepalive: true,
+      }),
+    );
+    expect(request).toHaveBeenNthCalledWith(
+      2,
+      '/api/telemetry',
+      expect.objectContaining({
+        body: `{"event":"scene-edited","browserId":"${BROWSER_ID}"}`,
+        credentials: 'omit',
+        keepalive: true,
+      }),
+    );
   });
 
   it('reports again after UTC midnight from a page left open', async () => {
@@ -59,7 +85,9 @@ describe('anonymous telemetry reporter', () => {
     createTelemetryReporter({ enabled: false, request: disabled, silenced: () => false })('application-opened');
     expect(disabled).not.toHaveBeenCalled();
 
-    const failed = vi.fn(async () => { throw new Error('offline'); });
+    const failed = vi.fn(async () => {
+      throw new Error('offline');
+    });
     createTelemetryReporter({ enabled: true, request: failed, browserId: () => BROWSER_ID, silenced: () => false })('scene-edited');
     await Promise.resolve();
     expect(failed).toHaveBeenCalledOnce();
@@ -77,7 +105,10 @@ describe('anonymous telemetry reporter', () => {
     await Promise.resolve();
 
     expect(request).toHaveBeenCalledOnce();
-    expect(request).toHaveBeenCalledWith('/api/telemetry', expect.objectContaining({ body: expect.stringContaining('application-opened') }));
+    expect(request).toHaveBeenCalledWith(
+      '/api/telemetry',
+      expect.objectContaining({ body: expect.stringContaining('application-opened') }),
+    );
   });
 
   it('stays silent in a browser driven by automation', async () => {

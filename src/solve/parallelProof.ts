@@ -43,14 +43,17 @@ import { displayName, radToTex } from '../math/format';
 import { type Rad, radAbs, radEq, radFromRat, radIsZero, radSign, radSub, radToNumber, RAD_ONE } from '../math/rad';
 import { rat } from '../math/rational';
 import { type V3, vCross, vDot, vEq, vIsZero, vParallel, vSub } from '../math/vec3';
-import { parallelFaceIndices, parallelFacesReason, parallelSegmentsPremise, parallelSegmentsReason, type FigureReading } from './figureParallels';
+import { parallelFaceIndices, parallelFacesReason, parallelSegmentsPremise, type FigureReading } from './figureParallels';
 import { planeOfSlot } from './givenPlane';
 import { nameLabel } from './helpers';
-import { otherMethodsSentence } from './methodSupport';
-import { SchoolProof, SchoolProofError, combineSteps, segmentCue, texPoint } from './schoolProof';
-import type { SolveInput } from './solvers';
+import { otherMethodsTail } from './methodSupport';
+import { cheapest } from './schoolChoose';
+import { SchoolProof } from './schoolProof';
+import { combineSteps, segmentCue, texPoint } from './schoolText';
+import { SchoolProofError } from './schoolProofError';
+
 import { standardSections } from './standardSections';
-import type { Cue, Pt, Solution, SolutionStep, TaskKind } from './types';
+import type { Cue, Pt, Solution, SolutionStep, SolveInput } from './types';
 
 /** A fact a school proof asserts, in terms a test can check exactly. */
 export type ProofFact =
@@ -69,25 +72,16 @@ export type ProofFact =
 
 /** The kinds this engine proves; the concurrency of three segments stays coordinate only. */
 export type ParallelClaimKind = 'prove-lines-parallel' | 'prove-line-plane-parallel' | 'prove-planes-parallel' | 'prove-lines-skew';
-
-export function isParallelClaimKind(kind: TaskKind): kind is ParallelClaimKind {
-  return kind === 'prove-lines-parallel' || kind === 'prove-line-plane-parallel' || kind === 'prove-planes-parallel' || kind === 'prove-lines-skew';
-}
-
 /** The steps that prove something and the facts those steps assert. */
-export interface Derivation { steps: SolutionStep[]; facts: ProofFact[] }
+export interface Derivation {
+  steps: SolutionStep[];
+  facts: ProofFact[];
+}
 
 const NONE: Derivation = { steps: [], facts: [] };
 
 function join(...parts: readonly Derivation[]): Derivation {
   return { steps: combineSteps(...parts.map((part) => part.steps)), facts: parts.flatMap((part) => part.facts) };
-}
-
-/** The shortest of the derivations found — the first of equal length, so the choice is deterministic. */
-function shortest(options: readonly (Derivation | null)[]): Derivation | null {
-  let best: Derivation | null = null;
-  for (const option of options) if (option && (!best || option.steps.length < best.steps.length)) best = option;
-  return best;
 }
 
 const sub = (p: Pt, q: Pt): V3 => vSub(p.position, q.position);
@@ -167,18 +161,25 @@ const pointCue = (p: Pt, color: Cue['color'] = 'aux'): Cue => ({ kind: 'point', 
 /** Whether a fact holds in the exact model; the engine asserts nothing that does not. */
 function holds(fact: ProofFact): boolean {
   switch (fact.kind) {
-    case 'parallel': return vIsZero(vCross(sub(fact.b, fact.a), sub(fact.d, fact.c))) && !collinear(fact.c, fact.a, fact.b);
-    case 'translation': return vEq(sub(fact.b, fact.a), sub(fact.d, fact.c));
-    case 'in-plane': return onPlane(fact.point, planeRef(fact.plane));
-    case 'not-in-plane': return !onPlane(fact.point, planeRef(fact.plane));
-    case 'on-line': return collinear(fact.point, fact.a, fact.b);
-    case 'not-on-line': return !collinear(fact.point, fact.a, fact.b);
+    case 'parallel':
+      return vIsZero(vCross(sub(fact.b, fact.a), sub(fact.d, fact.c))) && !collinear(fact.c, fact.a, fact.b);
+    case 'translation':
+      return vEq(sub(fact.b, fact.a), sub(fact.d, fact.c));
+    case 'in-plane':
+      return onPlane(fact.point, planeRef(fact.plane));
+    case 'not-in-plane':
+      return !onPlane(fact.point, planeRef(fact.plane));
+    case 'on-line':
+      return collinear(fact.point, fact.a, fact.b);
+    case 'not-on-line':
+      return !collinear(fact.point, fact.a, fact.b);
     case 'planes-parallel': {
       const one = planeRef(fact.first);
       const two = planeRef(fact.second);
       return vIsZero(vCross(one.normal, two.normal)) && !onPlane(two.pts[0], one);
     }
-    case 'chords-meet': return chordsMeet(fact.a, fact.b, fact.c, fact.d);
+    case 'chords-meet':
+      return chordsMeet(fact.a, fact.b, fact.c, fact.d);
   }
 }
 
@@ -196,9 +197,17 @@ function chordsMeet(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
 }
 
 /** One segment of the translation graph, directed: the vector from `p` to `q`. */
-interface Node { p: Pt; q: Pt; key: string }
+interface Node {
+  p: Pt;
+  q: Pt;
+  key: string;
+}
 /** B − A = D − C, with its derivation; `distinct` when the two segments lie on different lines by their reason. */
-interface Edge { to: string; distinct: boolean; derive: () => Derivation }
+interface Edge {
+  to: string;
+  distinct: boolean;
+  derive: () => Derivation;
+}
 
 const nodeKey = (p: Pt, q: Pt): string => `${p.id}>${q.id}`;
 
@@ -226,10 +235,17 @@ export class ParallelEngine {
   private edgeCount = 0;
   private serial = 0;
 
-  constructor(readonly proof: SchoolProof, preferred: ReadonlySet<string> = new Set()) {
+  constructor(
+    readonly proof: SchoolProof,
+    preferred: ReadonlySet<string> = new Set(),
+  ) {
     const id = proof.templateId as FigureReading['templateId'];
     const count = proof.vertices.length;
-    this.figure = { templateId: id, n: id === 'prism' ? count / 2 : id === 'pyramid' ? count - 1 : 0, vertices: proof.vertices.map((p) => p.position) };
+    this.figure = {
+      templateId: id,
+      n: id === 'prism' ? count / 2 : id === 'pyramid' ? count - 1 : 0,
+      vertices: proof.vertices.map((p) => p.position),
+    };
     const hull = convexHullFaces(proof.vertices.map((p) => ({ id: p.id, position: p.position })));
     const byId = new Map(proof.vertices.map((p) => [p.id, p]));
     this.faces = hull.faces.map((face) => planeRef(proof.displayCycle(face.map((vertex) => byId.get(vertex)!))));
@@ -260,11 +276,15 @@ export class ParallelEngine {
 
   private step(title: string, lines: string[], note: string, cues: Cue[], facts: ProofFact[], premises: Derivation[] = []): Derivation {
     for (const fact of facts) {
-      if (!holds(fact)) throw new SchoolProofError(tr("Школьный вывод параллельности не подтвердился в точной модели."));
+      if (!holds(fact)) throw new SchoolProofError(tr('Школьный вывод параллельности не подтвердился в точной модели.'));
     }
     return join(...premises, { steps: [{ id: `school-parallel-${++this.serial}`, title, lines, note, cues }], facts });
   }
 
+  /** The cheapest of derivations by the measure plans rank routes by (`cheapest` of `schoolChoose.ts`). */
+  cheapest<T>(options: readonly (T | null)[], stepsOf: (option: T) => SolutionStep[]): T | null {
+    return cheapest(this.proof, options, stepsOf);
+  }
   private cached(key: string, compute: () => Derivation | null): Derivation | null {
     if (this.memo.has(key)) return this.memo.get(key)!;
     // A lemma that reaches its own question again has found no proof on that branch.
@@ -292,8 +312,11 @@ export class ParallelEngine {
    */
   diagonalSections(): { plane: PlaneRef; reason: string }[] {
     const labels = this.proof.vertices.map((p) => nameLabel(p.name));
-    return standardSections(this.figure, this.faces.map((face) => face.pts.map((p) => p.position)), (index) => labels[index])
-      .map((section) => ({ plane: planeRef(section.indices.map((index) => this.proof.vertices[index])), reason: section.reason }));
+    return standardSections(
+      this.figure,
+      this.faces.map((face) => face.pts.map((p) => p.position)),
+      (index) => labels[index],
+    ).map((section) => ({ plane: planeRef(section.indices.map((index) => this.proof.vertices[index])), reason: section.reason }));
   }
 
   /** The faces of the figure that contain `x`, by position. */
@@ -319,11 +342,17 @@ export class ParallelEngine {
       const memberships = plane.pts.map((p) => this.faceMembership(p, face));
       if (memberships.some((m) => m === null)) proof = null;
       else {
-        proof = this.step(tr("Плоскость {{0}} — плоскость грани {{1}}", [planeName(plane), planeName(face)]), [
-          `${plane.pts.map(texPoint).join(',\\ ')}\\in${planeTex(face)}`,
-          `${planeTex(plane)}=${planeTex(face)}`,
-        ], tr("Три точки {{0}} не лежат на одной прямой и принадлежат грани {{1}}, поэтому задают плоскость этой грани.", [plane.pts.map(name).join(', '), planeName(face)]),
-        [planeCue(face), ...plane.pts.map((p) => pointCue(p, 'result'))], [], memberships as Derivation[]);
+        proof = this.step(
+          tr('Плоскость {{0}} — плоскость грани {{1}}', [planeName(plane), planeName(face)]),
+          [`${plane.pts.map(texPoint).join(',\\ ')}\\in${planeTex(face)}`, `${planeTex(plane)}=${planeTex(face)}`],
+          tr('Три точки {{0}} не лежат на одной прямой и принадлежат грани {{1}}, поэтому задают плоскость этой грани.', [
+            plane.pts.map(name).join(', '),
+            planeName(face),
+          ]),
+          [planeCue(face), ...plane.pts.map((p) => pointCue(p, 'result'))],
+          [],
+          memberships as Derivation[],
+        );
       }
     }
     this.memo.set(key, proof);
@@ -352,7 +381,7 @@ export class ParallelEngine {
         const member = this.faceMembership(x, face.face);
         if (member) options.push(join(face.proof, member, { steps: [], facts: [{ kind: 'in-plane', point: x, plane: plane.pts }] }));
       }
-      const found = shortest(options);
+      const found = this.cheapest(options, (d) => d.steps);
       if (found) return found;
       // A line through a point of the plane parallel to a line of the plane lies in the plane.
       const lines: [Pt, Pt][] = [];
@@ -363,14 +392,25 @@ export class ParallelEngine {
           if (!alongside(y, x, u, v) || collinear(y, u, v)) continue;
           const parallel = this.parallel(y, x, u, v);
           if (!parallel) continue;
-          options.push(this.step(tr("Точка {{0}} в плоскости {{1}}", [name(x), planeName(plane)]), [
-            `${tex([y, x])}\\parallel ${tex([u, v])},\\quad ${texPoint(y)}\\in${planeTex(plane)},\\quad ${tex([u, v])}\\subset${planeTex(plane)}`,
-            `${texPoint(x)}\\in${planeTex(plane)}`,
-          ], tr("Прямая {{0}} проходит через точку {{1}} плоскости {{2}} параллельно прямой {{3}} этой плоскости, поэтому лежит в ней: плоскость через {{4}} и {{5}} содержит единственную параллель к {{6}} через {{7}}.", [names([y, x]), name(y), planeName(plane), names([u, v]), names([u, v]), name(y), names([u, v]), name(y)]),
-          [planeCue(plane), segmentCue(u, v), segmentCue(y, x, 'result'), pointCue(x, 'result')], [{ kind: 'in-plane', point: x, plane: plane.pts }], [parallel.proof]));
+          options.push(
+            this.step(
+              tr('Точка {{0}} в плоскости {{1}}', [name(x), planeName(plane)]),
+              [
+                `${tex([y, x])}\\parallel ${tex([u, v])},\\quad ${texPoint(y)}\\in${planeTex(plane)},\\quad ${tex([u, v])}\\subset${planeTex(plane)}`,
+                `${texPoint(x)}\\in${planeTex(plane)}`,
+              ],
+              tr(
+                'Прямая {{0}} проходит через точку {{1}} плоскости {{2}} параллельно прямой {{3}} этой плоскости, поэтому лежит в ней: плоскость через {{4}} и {{5}} содержит единственную параллель к {{6}} через {{7}}.',
+                [names([y, x]), name(y), planeName(plane), names([u, v]), names([u, v]), name(y), names([u, v]), name(y)],
+              ),
+              [planeCue(plane), segmentCue(u, v), segmentCue(y, x, 'result'), pointCue(x, 'result')],
+              [{ kind: 'in-plane', point: x, plane: plane.pts }],
+              [parallel.proof],
+            ),
+          );
         }
       }
-      return shortest(options);
+      return this.cheapest(options, (d) => d.steps);
     });
   }
 
@@ -383,31 +423,53 @@ export class ParallelEngine {
       // A vertex off a face: the face's plane holds no other vertex of the polyhedron.
       if (face && this.proof.isNative(x)) {
         const same = face.face.pts.length === plane.pts.length && face.face.pts.every((p) => plane.pts.some((q) => q.id === p.id));
-        return this.step(tr("Вершина {{0}} вне плоскости {{1}}", [name(x), planeName(plane)]), [`${texPoint(x)}\\notin${planeTex(plane)}`],
-          tr("{{0}} — вершина многогранника, не принадлежащая грани {{1}}{{2}}. Все остальные вершины многогранника лежат по одну сторону от плоскости грани, а не в ней.", [name(x), planeName(face.face), same ? '' : tr(" (её плоскость — {{0}})", [planeName(plane)])]),
-          [planeCue(plane), pointCue(x, 'result')], [fact], [face.proof]);
+        return this.step(
+          tr('Вершина {{0}} вне плоскости {{1}}', [name(x), planeName(plane)]),
+          [`${texPoint(x)}\\notin${planeTex(plane)}`],
+          tr(
+            '{{0}} — вершина многогранника, не принадлежащая грани {{1}}{{2}}. Плоскость грани выпуклого многогранника пересекает его только по этой грани, поэтому из вершин многогранника в ней лежат лишь вершины грани.',
+            [name(x), planeName(face.face), same ? '' : tr(' (её плоскость — {{0}})', [planeName(plane)])],
+          ),
+          [planeCue(plane), pointCue(x, 'result')],
+          [fact],
+          [face.proof],
+        );
       }
       const options: (Derivation | null)[] = [this.basesLemma(x, plane, fact)];
       if (depth > 0) {
         for (const d of this.proof.divisionOptions(x)) {
-          for (const [y, z, far] of [[d.a, d.b, !radIsZero(d.t)], [d.b, d.a, !radEq(d.t, RAD_ONE)]] as const) {
+          for (const [y, z, far] of [
+            [d.a, d.b, !radIsZero(d.t)],
+            [d.b, d.a, !radEq(d.t, RAD_ONE)],
+          ] as const) {
             if (!far || samePoint(x, y)) continue;
             const inside = this.inPlane(y, plane);
             if (!inside) continue;
             const outside = this.notInPlane(z, plane, depth - 1);
             if (!outside) continue;
-            options.push(this.step(tr("Точка {{0}} вне плоскости {{1}}", [name(x), planeName(plane)]), [
-              `${texPoint(x)}\\in ${tex([y, z])},\\ ${texPoint(y)}\\in${planeTex(plane)},\\ ${texPoint(z)}\\notin${planeTex(plane)}`,
-              `${texPoint(x)}\\notin${planeTex(plane)}`,
-            ], tr("Прямая {{0}} не лежит в плоскости {{1}}: её точка {{2}} вне плоскости. Поэтому она пересекает плоскость только в точке {{3}}, а {{4}} лежит на этой прямой и отлична от {{5}}.", [names([y, z]), planeName(plane), name(z), name(y), name(x), name(y)]),
-            [planeCue(plane), segmentCue(y, z), pointCue(x, 'result')], [fact, { kind: 'on-line', point: x, a: y, b: z }], [{ steps: d.steps, facts: [] }, inside, outside]));
+            options.push(
+              this.step(
+                tr('Точка {{0}} вне плоскости {{1}}', [name(x), planeName(plane)]),
+                [
+                  `${texPoint(x)}\\in ${tex([y, z])},\\ ${texPoint(y)}\\in${planeTex(plane)},\\ ${texPoint(z)}\\notin${planeTex(plane)}`,
+                  `${texPoint(x)}\\notin${planeTex(plane)}`,
+                ],
+                tr(
+                  'Прямая {{0}} не лежит в плоскости {{1}}: её точка {{2}} вне плоскости. Поэтому она пересекает плоскость только в точке {{3}}, а {{4}} лежит на этой прямой и отлична от {{5}}.',
+                  [names([y, z]), planeName(plane), name(z), name(y), name(x), name(y)],
+                ),
+                [planeCue(plane), segmentCue(y, z), pointCue(x, 'result')],
+                [fact, { kind: 'on-line', point: x, a: y, b: z }],
+                [{ steps: d.steps, facts: [] }, inside, outside],
+              ),
+            );
           }
         }
-        const found = shortest(options);
+        const found = this.cheapest(options, (d) => d.steps);
         if (found) return found;
         return this.traceLemma(x, plane, fact, depth);
       }
-      return shortest(options);
+      return this.cheapest(options, (d) => d.steps);
     });
   }
 
@@ -422,15 +484,21 @@ export class ParallelEngine {
     if (id !== 'prism' && id !== 'cube' && id !== 'box') return [];
     const face = this.faceOf(plane);
     if (!face) return [];
-    const at = (indices: number[]): PlaneRef | undefined => this.faces.find((f) => f.pts.length === indices.length && indices.every((i) => f.pts.some((p) => p.id === this.proof.vertices[i].id)));
+    const at = (indices: number[]): PlaneRef | undefined =>
+      this.faces.find(
+        (f) => f.pts.length === indices.length && indices.every((i) => f.pts.some((p) => p.id === this.proof.vertices[i].id)),
+      );
     const out: { own: PlaneRef; other: PlaneRef; proof: Derivation; byDefinition: boolean }[] = [];
     for (const [one, two] of parallelFaceIndices(id, this.proof.vertices.length, true)) {
       const first = at(one);
       const second = at(two);
       if (!first || !second) continue;
       // Only the bases of a prism are parallel by its definition; the opposite side faces of an even one are proved.
-      const byDefinition = id === 'prism' && parallelFacesReason(this.figure, one) === tr("основания призмы");
-      for (const [own, other] of [[first, second], [second, first]]) {
+      const byDefinition = id === 'prism' && parallelFacesReason(this.figure, one) === tr('основания призмы');
+      for (const [own, other] of [
+        [first, second],
+        [second, first],
+      ]) {
         if (samePlane(own, face.face)) out.push({ own, other, proof: face.proof, byDefinition });
       }
     }
@@ -443,20 +511,37 @@ export class ParallelEngine {
     const face = this.faceOf(plane);
     if (!face) return null;
     for (const [one, two] of parallelFaceIndices('prism', this.proof.vertices.length, false)) {
-      if (parallelFacesReason(this.figure, one) !== tr("основания призмы")) continue;
-      const first = this.faces.find((f) => f.pts.length === one.length && one.every((i) => f.pts.some((p) => p.id === this.proof.vertices[i].id)));
-      const second = this.faces.find((f) => f.pts.length === two.length && two.every((i) => f.pts.some((p) => p.id === this.proof.vertices[i].id)));
+      if (parallelFacesReason(this.figure, one) !== tr('основания призмы')) continue;
+      const first = this.faces.find(
+        (f) => f.pts.length === one.length && one.every((i) => f.pts.some((p) => p.id === this.proof.vertices[i].id)),
+      );
+      const second = this.faces.find(
+        (f) => f.pts.length === two.length && two.every((i) => f.pts.some((p) => p.id === this.proof.vertices[i].id)),
+      );
       if (!first || !second) continue;
-      if (this.claimPlanes.length === 2 && [first, second].every((base) => this.claimPlanes.some((claimed) => samePlane(claimed, base)))) return null;
-      for (const [own, other] of [[first, second], [second, first]]) {
+      if (this.claimPlanes.length === 2 && [first, second].every((base) => this.claimPlanes.some((claimed) => samePlane(claimed, base))))
+        return null;
+      for (const [own, other] of [
+        [first, second],
+        [second, first],
+      ]) {
         if (!samePlane(own, face.face)) continue;
         const member = this.faceMembership(x, other);
         if (!member) continue;
-        return this.step(tr("Точка {{0}} вне плоскости {{1}}", [name(x), planeName(plane)]), [
-          `${planeTex(own)}\\parallel${planeTex(other)},\\quad ${texPoint(x)}\\in${planeTex(other)}`,
-          `${texPoint(x)}\\notin${planeTex(plane)}`,
-        ], tr("Основания призмы лежат в параллельных плоскостях по определению призмы, а параллельные плоскости не имеют общих точек. Точка {{0}} лежит в плоскости основания {{1}}, поэтому не лежит в плоскости {{2}}.", [name(x), planeName(other), planeName(plane)]),
-        [planeCue(own), planeCue(other, 'b'), pointCue(x, 'result')], [fact, { kind: 'planes-parallel', first: own.pts, second: other.pts }], [face.proof, member]);
+        return this.step(
+          tr('Точка {{0}} вне плоскости {{1}}', [name(x), planeName(plane)]),
+          [
+            `${planeTex(own)}\\parallel${planeTex(other)},\\quad ${texPoint(x)}\\in${planeTex(other)}`,
+            `${texPoint(x)}\\notin${planeTex(plane)}`,
+          ],
+          tr(
+            'Основания призмы лежат в параллельных плоскостях по определению призмы, а параллельные плоскости не имеют общих точек. Точка {{0}} лежит в плоскости основания {{1}}, поэтому не лежит в плоскости {{2}}.',
+            [name(x), planeName(other), planeName(plane)],
+          ),
+          [planeCue(own), planeCue(other, 'b'), pointCue(x, 'result')],
+          [fact, { kind: 'planes-parallel', first: own.pts, second: other.pts }],
+          [face.proof, member],
+        );
       }
     }
     return null;
@@ -500,18 +585,45 @@ export class ParallelEngine {
           const offLine = this.notOnLine(x, y, z, depth - 1);
           if (!offLine) continue;
           const w = witness.point;
-          options.push(this.step(tr("Точка {{0}} вне плоскости {{1}}", [name(x), planeName(plane)]), [
-            `${planeTex(face)}\\cap${planeTex(plane)}=${tex([y, z])}`,
-            `${texPoint(x)}\\in${planeTex(face)},\\quad ${texPoint(x)}\\notin ${tex([y, z])}`,
-            `${texPoint(x)}\\notin${planeTex(plane)}`,
-          ], tr("Плоскости {{0}} и {{1}} различны (точка {{2}} {{3}}) и имеют общие точки {{4}} и {{5}}, поэтому пересекаются по прямой {{6}}. Точка {{7}} плоскости {{8}} не лежит на этой прямой, значит, не лежит и в плоскости {{9}}.", [planeName(face), planeName(plane), name(w), witness.inFace ? tr("первой не лежит во второй") : tr("второй не лежит в первой"), name(y), name(z), names([y, z]), name(x), planeName(face), planeName(plane)]),
-          [planeCue(face), planeCue(plane, 'b'), segmentCue(y, z), pointCue(x, 'result')],
-          [fact, { kind: 'in-plane', point: x, plane: face.pts }, { kind: 'in-plane', point: y, plane: face.pts }, { kind: 'in-plane', point: z, plane: face.pts }, { kind: 'in-plane', point: y, plane: plane.pts }, { kind: 'in-plane', point: z, plane: plane.pts }],
-          [member, witness.proof, ...(inFace as Derivation[]), ...(inPlane as Derivation[]), offLine]));
+          options.push(
+            this.step(
+              tr('Точка {{0}} вне плоскости {{1}}', [name(x), planeName(plane)]),
+              [
+                `${planeTex(face)}\\cap${planeTex(plane)}=${tex([y, z])}`,
+                `${texPoint(x)}\\in${planeTex(face)},\\quad ${texPoint(x)}\\notin ${tex([y, z])}`,
+                `${texPoint(x)}\\notin${planeTex(plane)}`,
+              ],
+              tr(
+                'Плоскости {{0}} и {{1}} различны (точка {{2}} {{3}}) и имеют общие точки {{4}} и {{5}}, поэтому пересекаются по прямой {{6}}. Точка {{7}} плоскости {{8}} не лежит на этой прямой, значит, не лежит и в плоскости {{9}}.',
+                [
+                  planeName(face),
+                  planeName(plane),
+                  name(w),
+                  witness.inFace ? tr('первой не лежит во второй') : tr('второй не лежит в первой'),
+                  name(y),
+                  name(z),
+                  names([y, z]),
+                  name(x),
+                  planeName(face),
+                  planeName(plane),
+                ],
+              ),
+              [planeCue(face), planeCue(plane, 'b'), segmentCue(y, z), pointCue(x, 'result')],
+              [
+                fact,
+                { kind: 'in-plane', point: x, plane: face.pts },
+                { kind: 'in-plane', point: y, plane: face.pts },
+                { kind: 'in-plane', point: z, plane: face.pts },
+                { kind: 'in-plane', point: y, plane: plane.pts },
+                { kind: 'in-plane', point: z, plane: plane.pts },
+              ],
+              [member, witness.proof, ...(inFace as Derivation[]), ...(inPlane as Derivation[]), offLine],
+            ),
+          );
         }
       }
     }
-    return shortest(options);
+    return this.cheapest(options, (d) => d.steps);
   }
 
   // ─── lines ───
@@ -535,9 +647,16 @@ export class ParallelEngine {
       if ([x, a, b].every((p) => this.proof.isNative(p))) {
         const face = this.faces.find((f) => [x, a, b].every((p) => f.pts.some((v) => v.id === p.id)));
         if (face) {
-          return this.step(tr("{{0}} не лежит на прямой {{1}}", [name(x), names([a, b])]), [`${texPoint(x)}\\notin ${line}`],
-            tr("{{0}}, {{1}} и {{2}} — вершины грани {{3}}. Грань — выпуклый многоугольник, и никакие три его вершины не лежат на одной прямой.", [name(x), name(a), name(b), planeName(face)]),
-            [planeCue(face), segmentCue(a, b), pointCue(x, 'result')], [fact]);
+          return this.step(
+            tr('{{0}} не лежит на прямой {{1}}', [name(x), names([a, b])]),
+            [`${texPoint(x)}\\notin ${line}`],
+            tr(
+              '{{0}}, {{1}} и {{2}} — вершины грани {{3}}. Грань — выпуклый многоугольник, и никакие три его вершины не лежат на одной прямой.',
+              [name(x), name(a), name(b), planeName(face)],
+            ),
+            [planeCue(face), segmentCue(a, b), pointCue(x, 'result')],
+            [fact],
+          );
         }
       }
       if (depth <= 0) return null;
@@ -549,17 +668,32 @@ export class ParallelEngine {
         if (ends.some((d) => !d)) continue;
         const off = this.notInPlane(x, face, depth - 1);
         if (!off) continue;
-        options.push(this.step(tr("{{0}} не лежит на прямой {{1}}", [name(x), names([a, b])]), [
-          `${line}\\subset${planeTex(face)},\\quad ${texPoint(x)}\\notin${planeTex(face)}`,
-          `${texPoint(x)}\\notin ${line}`,
-        ], tr("Прямая {{0}} лежит в плоскости {{1}}, а точка {{2}} — нет, поэтому {{3}} не лежит на {{4}}.", [names([a, b]), planeName(face), name(x), name(x), names([a, b])]),
-        [planeCue(face), segmentCue(a, b), pointCue(x, 'result')], [fact], [...(ends as Derivation[]), off]));
+        options.push(
+          this.step(
+            tr('{{0}} не лежит на прямой {{1}}', [name(x), names([a, b])]),
+            [`${line}\\subset${planeTex(face)},\\quad ${texPoint(x)}\\notin${planeTex(face)}`, `${texPoint(x)}\\notin ${line}`],
+            tr('Прямая {{0}} лежит в плоскости {{1}}, а точка {{2}} — нет, поэтому {{3}} не лежит на {{4}}.', [
+              names([a, b]),
+              planeName(face),
+              name(x),
+              name(x),
+              names([a, b]),
+            ]),
+            [planeCue(face), segmentCue(a, b), pointCue(x, 'result')],
+            [fact],
+            [...(ends as Derivation[]), off],
+          ),
+        );
       }
       for (const d of this.proof.divisionOptions(x)) {
         const division: Derivation = { steps: d.steps, facts: [{ kind: 'on-line', point: x, a: d.a, b: d.b }] };
         // Two lines with one common point have no other: the line of the division meets AB at a known point.
         const m: [Pt, Pt] = [d.a, d.b];
-        const meetings = [a, b, ...this.known.filter((z) => z.id !== a.id && z.id !== b.id && collinear(z, a, b) && collinear(z, m[0], m[1]))];
+        const meetings = [
+          a,
+          b,
+          ...this.known.filter((z) => z.id !== a.id && z.id !== b.id && collinear(z, a, b) && collinear(z, m[0], m[1])),
+        ];
         for (const z of meetings) {
           if (samePoint(z, x) || !collinear(z, m[0], m[1])) continue;
           const onM = this.onLine(z, m[0], m[1]);
@@ -576,11 +710,22 @@ export class ParallelEngine {
             if (proof && (!other || proof.steps.length < other.proof.steps.length)) other = { v, line: [from, to], proof };
           }
           if (!other) continue;
-          options.push(this.step(tr("{{0}} не лежит на прямой {{1}}", [name(x), names([a, b])]), [
-            `${tex(m)}\\cap ${line}=${texPoint(z)},\\quad ${texPoint(other.v)}\\notin ${tex(other.line)}`,
-            `${texPoint(x)}\\in ${tex(m)},\\quad ${texPoint(x)}\\notin ${line}`,
-          ], tr("Прямые {{0}} и {{1}} различны ({{2}} не лежит на {{3}}) и имеют общую точку {{4}}, поэтому других общих точек у них нет. {{5}} лежит на {{6}} и отлична от {{7}}, значит, не лежит на {{8}}.", [names(m), names([a, b]), name(other.v), names(other.line), name(z), name(x), names(m), name(z), names([a, b])]),
-          [segmentCue(a, b), segmentCue(m[0], m[1]), pointCue(x, 'result')], [fact, { kind: 'on-line', point: z, a: m[0], b: m[1] }, { kind: 'on-line', point: z, a, b }], [division, onM, onAB, other.proof]));
+          options.push(
+            this.step(
+              tr('{{0}} не лежит на прямой {{1}}', [name(x), names([a, b])]),
+              [
+                `${tex(m)}\\cap ${line}=${texPoint(z)},\\quad ${texPoint(other.v)}\\notin ${tex(other.line)}`,
+                `${texPoint(x)}\\in ${tex(m)},\\quad ${texPoint(x)}\\notin ${line}`,
+              ],
+              tr(
+                'Прямые {{0}} и {{1}} различны ({{2}} не лежит на {{3}}) и имеют общую точку {{4}}, поэтому других общих точек у них нет. {{5}} лежит на {{6}} и отлична от {{7}}, значит, не лежит на {{8}}.',
+                [names(m), names([a, b]), name(other.v), names(other.line), name(z), name(x), names(m), name(z), names([a, b])],
+              ),
+              [segmentCue(a, b), segmentCue(m[0], m[1]), pointCue(x, 'result')],
+              [fact, { kind: 'on-line', point: z, a: m[0], b: m[1] }, { kind: 'on-line', point: z, a, b }],
+              [division, onM, onAB, other.proof],
+            ),
+          );
         }
         options.push(this.parallelLineLemma(x, [d.a, d.b], a, b, fact, division));
       }
@@ -588,7 +733,7 @@ export class ParallelEngine {
         if (w.id === x.id || samePoint(w, x) || !alongside(x, w, a, b)) continue;
         options.push(this.parallelLineLemma(x, [x, w], a, b, fact, NONE));
       }
-      return shortest(options);
+      return this.cheapest(options, (d) => d.steps);
     });
   }
 
@@ -596,11 +741,18 @@ export class ParallelEngine {
   private parallelLineLemma(x: Pt, m: [Pt, Pt], a: Pt, b: Pt, fact: ProofFact, on: Derivation): Derivation | null {
     const parallel = this.directParallel(m[0], m[1], a, b, false);
     if (!parallel) return null;
-    return this.step(tr("{{0}} не лежит на прямой {{1}}", [name(x), names([a, b])]), [
-      `${texPoint(x)}\\in ${tex(m)},\\quad ${tex(m)}\\parallel ${tex([a, b])}`,
-      `${texPoint(x)}\\notin ${tex([a, b])}`,
-    ], tr("{{0}} лежит на прямой {{1}}, параллельной {{2}}, а параллельные прямые не имеют общих точек.", [name(x), names(m), names([a, b])]),
-    [segmentCue(a, b), segmentCue(m[0], m[1]), pointCue(x, 'result')], [fact], [on, parallel]);
+    return this.step(
+      tr('{{0}} не лежит на прямой {{1}}', [name(x), names([a, b])]),
+      [`${texPoint(x)}\\in ${tex(m)},\\quad ${tex(m)}\\parallel ${tex([a, b])}`, `${texPoint(x)}\\notin ${tex([a, b])}`],
+      tr('{{0}} лежит на прямой {{1}}, параллельной {{2}}, а параллельные прямые не имеют общих точек.', [
+        name(x),
+        names(m),
+        names([a, b]),
+      ]),
+      [segmentCue(a, b), segmentCue(m[0], m[1]), pointCue(x, 'result')],
+      [fact],
+      [on, parallel],
+    );
   }
 
   // ─── equal and parallel segments ───
@@ -608,18 +760,30 @@ export class ParallelEngine {
   /** Why two segments between vertices are equal, parallel and equally directed by the figure's definition. */
   private templateTranslation(p: Pt, q: Pt, r: Pt, s: Pt): string | null {
     if (![p, q, r, s].every((x) => this.proof.isNative(x)) || !this.isEdge(p, q) || !this.isEdge(r, s)) return null;
-    const premise = parallelSegmentsPremise(this.figure, [this.vertexIndex(p), this.vertexIndex(q)], [this.vertexIndex(r), this.vertexIndex(s)], (i) => name(this.proof.vertices[i]));
+    const premise = parallelSegmentsPremise(
+      this.figure,
+      [this.vertexIndex(p), this.vertexIndex(q)],
+      [this.vertexIndex(r), this.vertexIndex(s)],
+      (i) => name(this.proof.vertices[i]),
+    );
     if (!premise) return null;
     switch (this.figure.templateId) {
-      case 'cube': return tr("Все грани куба — квадраты, поэтому его рёбра одного направления равны и параллельны.");
-      case 'box': return tr("Все грани прямоугольного параллелепипеда — прямоугольники, поэтому его рёбра одного направления равны и параллельны.");
+      case 'cube':
+        return tr('Все грани куба — квадраты, поэтому его рёбра одного направления равны и параллельны.');
+      case 'box':
+        return tr('Все грани прямоугольного параллелепипеда — прямоугольники, поэтому его рёбра одного направления равны и параллельны.');
       case 'prism':
-        if (premise.kind === 'lateral-edges') return tr("Боковые рёбра призмы равны и параллельны по определению призмы.");
-        return premise.kind === 'same-polygon' ? tr("{{0}}: противоположные стороны этого многоугольника равны и параллельны.", [premise.text]) : null;
+        if (premise.kind === 'lateral-edges') return tr('Боковые рёбра призмы равны и параллельны по определению призмы.');
+        return premise.kind === 'same-polygon'
+          ? tr('{{0}}: противоположные стороны этого многоугольника равны и параллельны.', [premise.text])
+          : null;
       case 'pyramid':
       case 'octahedron':
-        return premise.kind === 'same-polygon' ? tr("{{0}}: противоположные стороны этого многоугольника равны и параллельны.", [premise.text]) : null;
-      default: return null;
+        return premise.kind === 'same-polygon'
+          ? tr('{{0}}: противоположные стороны этого многоугольника равны и параллельны.', [premise.text])
+          : null;
+      default:
+        return null;
     }
   }
 
@@ -639,8 +803,14 @@ export class ParallelEngine {
     const graph = this.graph!;
     const once = memoize(derive);
     let added = false;
-    for (const [from, to] of [[this.node(a, b), this.node(c, d)], [this.node(b, a), this.node(d, c)]]) {
-      for (const [x, y] of [[from, to], [to, from]]) {
+    for (const [from, to] of [
+      [this.node(a, b), this.node(c, d)],
+      [this.node(b, a), this.node(d, c)],
+    ]) {
+      for (const [x, y] of [
+        [from, to],
+        [to, from],
+      ]) {
         const list = graph.get(x.key) ?? [];
         if (list.some((edge) => edge.to === y.key)) continue;
         list.push({ to: y.key, distinct, derive: once });
@@ -666,15 +836,33 @@ export class ParallelEngine {
     this.graph = new Map();
     const vertices = this.proof.vertices;
     const segments: [Pt, Pt][] = [];
-    for (let i = 0; i < vertices.length; i += 1) for (let j = 0; j < vertices.length; j += 1) if (i !== j) segments.push([vertices[i], vertices[j]]);
+    for (let i = 0; i < vertices.length; i += 1)
+      for (let j = 0; j < vertices.length; j += 1) if (i !== j) segments.push([vertices[i], vertices[j]]);
     for (const [p, q] of segments) {
       for (const [r, s] of segments) {
-        if (p.id === r.id || clearly(flen(fsub(fsub(fl(q.position), fl(p.position)), fsub(fl(s.position), fl(r.position)))), flen(fl(q.position)) + flen(fl(s.position))) || !vEq(sub(q, p), sub(s, r))) continue;
+        if (
+          p.id === r.id ||
+          clearly(
+            flen(fsub(fsub(fl(q.position), fl(p.position)), fsub(fl(s.position), fl(r.position)))),
+            flen(fl(q.position)) + flen(fl(s.position)),
+          ) ||
+          !vEq(sub(q, p), sub(s, r))
+        )
+          continue;
         const reason = this.templateTranslation(p, q, r, s);
         if (!reason) continue;
-        this.addTranslation(p, q, r, s, true, () => this.translationStep(p, q, r, s, tr("{{0}} и {{1}} равны и параллельны", [names([p, q]), names([r, s])]),
-          [`${tex([p, q])}\\parallel ${tex([r, s])},\\quad ${tex([p, q])}=${tex([r, s])}`],
-          tr("{{0}} Отрезки {{1}} и {{2}} направлены одинаково.", [reason, names([p, q]), names([r, s])]), []));
+        this.addTranslation(p, q, r, s, true, () =>
+          this.translationStep(
+            p,
+            q,
+            r,
+            s,
+            tr('{{0}} и {{1}} равны и параллельны', [names([p, q]), names([r, s])]),
+            [`${tex([p, q])}\\parallel ${tex([r, s])},\\quad ${tex([p, q])}=${tex([r, s])}`],
+            tr('{{0}} Отрезки {{1}} и {{2}} направлены одинаково.', [reason, names([p, q]), names([r, s])]),
+            [],
+          ),
+        );
       }
     }
     // Where each known point divides a segment of known points, from either end.
@@ -682,7 +870,10 @@ export class ParallelEngine {
     for (const x of this.known) {
       for (const d of this.proof.divisionOptions(x)) {
         if (radSign(d.t) <= 0 || radSign(radSub(d.t, RAD_ONE)) >= 0) continue;
-        for (const [from, to, t] of [[d.a, d.b, d.t], [d.b, d.a, radSub(RAD_ONE, d.t)]] as const) {
+        for (const [from, to, t] of [
+          [d.a, d.b, d.t],
+          [d.b, d.a, radSub(RAD_ONE, d.t)],
+        ] as const) {
           const key = nodeKey(from, to);
           divisions.set(key, [...(divisions.get(key) ?? []), { x, t, steps: d.steps }]);
         }
@@ -693,8 +884,23 @@ export class ParallelEngine {
       for (const d of this.proof.divisionOptions(x)) {
         if (!radEq(d.t, RAD_ONE_HALF)) continue;
         const [a, b] = [d.a, d.b];
-        this.addTranslation(a, x, x, b, false, () => this.translationStep(a, x, x, b, `${names([a, x])} = ${names([x, b])}`, [`${tex([a, x])}=${tex([x, b])}`],
-          tr("{{0}} — середина {{1}}: отрезки {{2}} и {{3}} равны и направлены одинаково.", [name(x), names([a, b]), names([a, x]), names([x, b])]), [{ steps: d.steps, facts: [] }]));
+        this.addTranslation(a, x, x, b, false, () =>
+          this.translationStep(
+            a,
+            x,
+            x,
+            b,
+            `${names([a, x])} = ${names([x, b])}`,
+            [`${tex([a, x])}=${tex([x, b])}`],
+            tr('{{0}} — середина {{1}}: отрезки {{2}} и {{3}} равны и направлены одинаково.', [
+              name(x),
+              names([a, b]),
+              names([a, x]),
+              names([x, b]),
+            ]),
+            [{ steps: d.steps, facts: [] }],
+          ),
+        );
       }
     }
     // A segment joining points that divide two sides of a triangle in one ratio is that share of
@@ -706,19 +912,51 @@ export class ParallelEngine {
         for (const found of this.similarities(p, q)) {
           const { origin: o, a, b, t } = found;
           if (radSign(t) <= 0 || radSign(radSub(t, RAD_ONE)) >= 0) continue;
-          for (const [from, piece] of [[a, divisions.get(nodeKey(a, b)) ?? []], [b, divisions.get(nodeKey(b, a)) ?? []]] as const) {
+          for (const [from, piece] of [
+            [a, divisions.get(nodeKey(a, b)) ?? []],
+            [b, divisions.get(nodeKey(b, a)) ?? []],
+          ] as const) {
             for (const cut of piece) {
               // A cut at t from a is t·ab, and so is the piece from a cut at t from b up to b.
               const [x, y] = from.id === a.id ? [a, cut.x] : [cut.x, b];
               if (!radEq(cut.t, t)) continue;
               const midline = radEq(t, RAD_ONE_HALF);
-              this.addTranslation(p, q, x, y, true, () => this.translationStep(p, q, x, y, tr("{{0}} и {{1}} равны и параллельны", [names([p, q]), names([x, y])]), [
-                `\\dfrac{${tex([o, p])}}{${tex([o, a])}}=\\dfrac{${tex([o, q])}}{${tex([o, b])}}=${radToTex(t)}`,
-                `${tex([p, q])}\\parallel ${tex([a, b])},\\quad ${tex([p, q])}=${radToTex(t)}\\,${tex([a, b])}=${tex([x, y])}`,
-              ], midline
-                ? tr("{{0}} — средняя линия треугольника {{1}}: она параллельна стороне {{2}} и равна её половине {{3}}, направления {{4}} и {{5}} совпадают.", [names([p, q]), names([o, a, b]), names([a, b]), names([x, y]), names([p, q]), names([x, y])])
-                : tr("Точки {{0}} и {{1}} делят стороны {{2}} и {{3}} треугольника {{4}} в одном отношении, поэтому {{5}} ∥ {{6}} и {{7}} — та же доля стороны, что и {{8}}; направления совпадают.", [name(p), name(q), names([o, a]), names([o, b]), names([o, a, b]), names([p, q]), names([a, b]), names([p, q]), names([x, y])]),
-              [{ steps: found.steps, facts: [{ kind: 'parallel', a: p, b: q, c: a, d: b }] }, { steps: cut.steps, facts: [] }]));
+              this.addTranslation(p, q, x, y, true, () =>
+                this.translationStep(
+                  p,
+                  q,
+                  x,
+                  y,
+                  tr('{{0}} и {{1}} равны и параллельны', [names([p, q]), names([x, y])]),
+                  [
+                    `\\dfrac{${tex([o, p])}}{${tex([o, a])}}=\\dfrac{${tex([o, q])}}{${tex([o, b])}}=${radToTex(t)}`,
+                    `${tex([p, q])}\\parallel ${tex([a, b])},\\quad ${tex([p, q])}=${radToTex(t)}\\,${tex([a, b])}=${tex([x, y])}`,
+                  ],
+                  midline
+                    ? tr(
+                        '{{0}} — средняя линия треугольника {{1}}: она параллельна стороне {{2}} и равна её половине {{3}}, направления {{4}} и {{5}} совпадают.',
+                        [names([p, q]), names([o, a, b]), names([a, b]), names([x, y]), names([p, q]), names([x, y])],
+                      )
+                    : tr(
+                        'Точки {{0}} и {{1}} делят стороны {{2}} и {{3}} треугольника {{4}} в одном отношении, поэтому {{5}} ∥ {{6}} и {{7}} — та же доля стороны, что и {{8}}; направления совпадают.',
+                        [
+                          name(p),
+                          name(q),
+                          names([o, a]),
+                          names([o, b]),
+                          names([o, a, b]),
+                          names([p, q]),
+                          names([a, b]),
+                          names([p, q]),
+                          names([x, y]),
+                        ],
+                      ),
+                  [
+                    { steps: found.steps, facts: [{ kind: 'parallel', a: p, b: q, c: a, d: b }] },
+                    { steps: cut.steps, facts: [] },
+                  ],
+                ),
+              );
             }
           }
         }
@@ -744,11 +982,25 @@ export class ParallelEngine {
             for (const other of divisions.get(edge.to) ?? []) {
               if (!radEq(cut.t, other.t)) continue;
               const [x, y] = [cut.x, other.x];
-              grew = this.addTranslation(p, x, r, y, true, () => this.translationStep(p, x, r, y, tr("{{0}} и {{1}} равны и параллельны", [names([p, x]), names([r, y])]), [
-                `\\dfrac{${tex([p, x])}}{${tex([p, q])}}=\\dfrac{${tex([r, y])}}{${tex([r, s])}}=${radToTex(cut.t)}`,
-                `${tex([p, x])}\\parallel ${tex([r, y])},\\quad ${tex([p, x])}=${tex([r, y])}`,
-              ], tr("Точки {{0}} и {{1}} делят равные, параллельные и одинаково направленные отрезки {{2}} и {{3}} в одном отношении, считая от {{4}} и {{5}}. Поэтому отрезки {{6}} и {{7}} тоже равны, параллельны и направлены одинаково.", [name(x), name(y), names([p, q]), names([r, s]), name(p), name(r), names([p, x]), names([r, y])]),
-              [edge.derive(), { steps: cut.steps, facts: [] }, { steps: other.steps, facts: [] }])) || grew;
+              grew =
+                this.addTranslation(p, x, r, y, true, () =>
+                  this.translationStep(
+                    p,
+                    x,
+                    r,
+                    y,
+                    tr('{{0}} и {{1}} равны и параллельны', [names([p, x]), names([r, y])]),
+                    [
+                      `\\dfrac{${tex([p, x])}}{${tex([p, q])}}=\\dfrac{${tex([r, y])}}{${tex([r, s])}}=${radToTex(cut.t)}`,
+                      `${tex([p, x])}\\parallel ${tex([r, y])},\\quad ${tex([p, x])}=${tex([r, y])}`,
+                    ],
+                    tr(
+                      'Точки {{0}} и {{1}} делят равные, параллельные и одинаково направленные отрезки {{2}} и {{3}} в одном отношении, считая от {{4}} и {{5}}. Поэтому отрезки {{6}} и {{7}} тоже равны, параллельны и направлены одинаково.',
+                      [name(x), name(y), names([p, q]), names([r, s]), name(p), name(r), names([p, x]), names([r, y])],
+                    ),
+                    [edge.derive(), { steps: cut.steps, facts: [] }, { steps: other.steps, facts: [] }],
+                  ),
+                ) || grew;
             }
           }
         }
@@ -761,12 +1013,37 @@ export class ParallelEngine {
   /** PQSR is a parallelogram: its sides PQ and RS are equal and parallel, so PR and QS are too. */
   private parallelogramStep(p: Pt, q: Pt, s: Pt, r: Pt, premise: Derivation, apart?: Derivation): Derivation {
     const cycle = names([p, q, s, r]);
-    return this.step(tr("{{0}} — параллелограмм", [cycle]), [
-      `${tex([p, q])}\\parallel ${tex([r, s])},\\quad ${tex([p, q])}=${tex([r, s])}`,
-      `${tex([p, r])}\\parallel ${tex([q, s])},\\quad ${tex([p, r])}=${tex([q, s])}`,
-    ], tr("Стороны {{0}} и {{1}} четырёхугольника {{2}} равны, параллельны и направлены одинаково{{3}}, поэтому это параллелограмм. Значит, две другие его стороны {{4}} и {{5}} тоже равны и параллельны.", [names([p, q]), names([r, s]), cycle, apart ? tr(", а {{0}} не лежит на {{1}}", [name(r), names([p, q])]) : '', names([p, r]), names([q, s])]),
-    [{ kind: 'polygon', points: [p, q, s, r].map((x) => x.position), color: 'aux' }, segmentCue(p, q, 'a'), segmentCue(r, s, 'a'), segmentCue(p, r, 'result'), segmentCue(q, s, 'result')],
-    [{ kind: 'translation', a: p, b: q, c: r, d: s }, { kind: 'translation', a: p, b: r, c: q, d: s }, { kind: 'parallel', a: p, b: r, c: q, d: s }], [premise, ...(apart ? [apart] : [])]);
+    return this.step(
+      tr('{{0}} — параллелограмм', [cycle]),
+      [
+        `${tex([p, q])}\\parallel ${tex([r, s])},\\quad ${tex([p, q])}=${tex([r, s])}`,
+        `${tex([p, r])}\\parallel ${tex([q, s])},\\quad ${tex([p, r])}=${tex([q, s])}`,
+      ],
+      tr(
+        'Стороны {{0}} и {{1}} четырёхугольника {{2}} равны, параллельны и направлены одинаково{{3}}, поэтому это параллелограмм. Значит, две другие его стороны {{4}} и {{5}} тоже равны и параллельны.',
+        [
+          names([p, q]),
+          names([r, s]),
+          cycle,
+          apart ? tr(', а {{0}} не лежит на {{1}}', [name(r), names([p, q])]) : '',
+          names([p, r]),
+          names([q, s]),
+        ],
+      ),
+      [
+        { kind: 'polygon', points: [p, q, s, r].map((x) => x.position), color: 'aux' },
+        segmentCue(p, q, 'a'),
+        segmentCue(r, s, 'a'),
+        segmentCue(p, r, 'result'),
+        segmentCue(q, s, 'result'),
+      ],
+      [
+        { kind: 'translation', a: p, b: q, c: r, d: s },
+        { kind: 'translation', a: p, b: r, c: q, d: s },
+        { kind: 'parallel', a: p, b: r, c: q, d: s },
+      ],
+      [premise, ...(apart ? [apart] : [])],
+    );
   }
 
   /**
@@ -815,11 +1092,17 @@ export class ParallelEngine {
     const listed = segments.map((n) => tex([n.p, n.q]));
     // «∥» only where every two neighbours lie on different lines; a midpoint's halves share one.
     const apart = segments.every((n, i) => i === 0 || !collinear(n.p, segments[i - 1].p, segments[i - 1].q));
-    const proof = this.step(tr("{{0}} и {{1}} равны и направлены одинаково", [names([a, b]), names([c, d])]), [
-      listed.join('='), ...(apart ? [listed.join('\\parallel ')] : []),
-    ], tr("Соседние отрезки цепочки {{0}} равны и направлены одинаково. По теореме о трёх параллельных прямых {{1}} и {{2}} тоже равны, направлены одинаково и параллельны или лежат на одной прямой.", [segments.map((n) => names([n.p, n.q])).join(', '), names([a, b]), names([c, d])]),
-    segments.map((n, i) => segmentCue(n.p, n.q, i === 0 || i === segments.length - 1 ? 'result' : 'aux')),
-    [{ kind: 'translation', a, b, c, d }], premises);
+    const proof = this.step(
+      tr('{{0}} и {{1}} равны и направлены одинаково', [names([a, b]), names([c, d])]),
+      [listed.join('='), ...(apart ? [listed.join('\\parallel ')] : [])],
+      tr(
+        'Соседние отрезки цепочки {{0}} равны и направлены одинаково. По теореме о трёх параллельных прямых {{1}} и {{2}} тоже равны, направлены одинаково и параллельны или лежат на одной прямой.',
+        [segments.map((n) => names([n.p, n.q])).join(', '), names([a, b]), names([c, d])],
+      ),
+      segments.map((n, i) => segmentCue(n.p, n.q, i === 0 || i === segments.length - 1 ? 'result' : 'aux')),
+      [{ kind: 'translation', a, b, c, d }],
+      premises,
+    );
     return { proof, distinct: false };
   }
 
@@ -841,29 +1124,62 @@ export class ParallelEngine {
       const lines = `${tex([a, b])}\\parallel ${tex([c, d])}`;
       const cues = [segmentCue(a, b, 'a'), segmentCue(c, d, 'b')];
       if ([a, b, c, d].every((x) => this.proof.isNative(x))) {
-        const reason = parallelSegmentsReason(this.figure, [this.vertexIndex(a), this.vertexIndex(b)], [this.vertexIndex(c), this.vertexIndex(d)], (i) => name(this.proof.vertices[i]));
-        if (reason) {
-          return this.step(tr("{{0}} ∥ {{1}} по определению фигуры", [names([a, b]), names([c, d])]), [lines],
-            tr("Прямые {{0}} и {{1}} параллельны: {{2}}.", [names([a, b]), names([c, d]), /^[а-яё]/.test(reason) ? tr("это {{0}}", [reason]) : reason]), cues, [fact]);
+        const premise = parallelSegmentsPremise(
+          this.figure,
+          [this.vertexIndex(a), this.vertexIndex(b)],
+          [this.vertexIndex(c), this.vertexIndex(d)],
+          (i) => name(this.proof.vertices[i]),
+        );
+        if (premise) {
+          const reason = premise.text;
+          // The title states the relation only; the reason (for chords of one regular polygon, the axis of symmetry perpendicular to both) is in the note.
+          const title = tr('{{0}} ∥ {{1}}', [names([a, b]), names([c, d])]);
+          return this.step(
+            title,
+            [lines],
+            tr('Прямые {{0}} и {{1}} параллельны: {{2}}.', [
+              names([a, b]),
+              names([c, d]),
+              /^[а-яё]/.test(reason) ? tr('это {{0}}', [reason]) : reason,
+            ]),
+            cues,
+            [fact],
+          );
         }
       }
       const options: (Derivation | null)[] = [this.similarityParallel(a, b, c, d, fact), this.similarityParallel(c, d, a, b, fact)];
       // Equal, parallel, equally directed segments on two different lines.
-      for (const [x, y] of [[c, d], [d, c]]) {
+      for (const [x, y] of [
+        [c, d],
+        [d, c],
+      ]) {
         const found = this.translationPath(a, b, x, y);
         if (!found) continue;
         if (found.distinct) options.push(join(found.proof, { steps: [], facts: [fact] }));
         else if (withLemmas) {
           const apart = this.notOnLine(c, a, b, LEMMA_DEPTH - 1);
           if (apart) {
-            options.push(this.step(`${names([a, b])} ∥ ${names([c, d])}`, [`${tex([a, b])}=${tex([x, y])},\\quad ${texPoint(c)}\\notin ${tex([a, b])}`, lines],
-              tr("Отрезки {{0}} и {{1}} равны и направлены одинаково, а точка {{2}} не лежит на прямой {{3}}, поэтому прямые {{4}} и {{5}} параллельны.", [names([a, b]), names([x, y]), name(c), names([a, b]), names([a, b]), names([c, d])]),
-              cues, [fact], [found.proof, apart]));
+            options.push(
+              this.step(
+                `${names([a, b])} ∥ ${names([c, d])}`,
+                [`${tex([a, b])}=${tex([x, y])},\\quad ${texPoint(c)}\\notin ${tex([a, b])}`, lines],
+                tr(
+                  'Отрезки {{0}} и {{1}} равны и направлены одинаково, а точка {{2}} не лежит на прямой {{3}}, поэтому прямые {{4}} и {{5}} параллельны.',
+                  [names([a, b]), names([x, y]), name(c), names([a, b]), names([a, b]), names([c, d])],
+                ),
+                cues,
+                [fact],
+                [found.proof, apart],
+              ),
+            );
           }
         }
       }
       // AB and CD as the opposite sides of a parallelogram whose other sides are equal and parallel.
-      for (const [x, y] of [[c, d], [d, c]]) {
+      for (const [x, y] of [
+        [c, d],
+        [d, c],
+      ]) {
         if (!vEq(sub(x, a), sub(y, b)) || new Set([a.id, b.id, x.id, y.id]).size < 4) continue;
         const found = this.translationPath(a, x, b, y);
         if (!found) continue;
@@ -871,7 +1187,7 @@ export class ParallelEngine {
         if (apart === null) continue;
         options.push(join(this.parallelogramStep(a, x, y, b, found.proof, apart), { steps: [], facts: [fact] }));
       }
-      return shortest(options);
+      return this.cheapest(options, (d) => d.steps);
     });
   }
 
@@ -898,20 +1214,35 @@ export class ParallelEngine {
 
   /** pq ∥ ab where p, q divide Oa, Ob in one ratio: the midline, or the converse of Thales' theorem. */
   private similarityParallel(p: Pt, q: Pt, a: Pt, b: Pt, fact: ProofFact): Derivation | null {
-    const found = this.similarities(p, q).find(({ a: x, b: y }) => (samePoint(x, a) && samePoint(y, b)) || (samePoint(x, b) && samePoint(y, a)));
+    const found = this.similarities(p, q).find(
+      ({ a: x, b: y }) => (samePoint(x, a) && samePoint(y, b)) || (samePoint(x, b) && samePoint(y, a)),
+    );
     if (!found) return null;
     const o = found.origin;
     const [x, y] = [found.a, found.b];
     const midline = radEq(found.t, RAD_ONE_HALF);
     const ratio = radToTex(radAbs(found.t));
-    return this.step(midline ? tr("Средняя линия {{0}} треугольника {{1}}", [names([p, q]), names([o, x, y])]) : tr("{{0}} ∥ {{1}} по подобию", [names([p, q]), names([x, y])]), [
-      `\\dfrac{${tex([o, p])}}{${tex([o, x])}}=\\dfrac{${tex([o, q])}}{${tex([o, y])}}=${ratio}`,
-      `${tex([p, q])}\\parallel ${tex([a, b])}`,
-    ], midline
-      ? tr("{{0}} и {{1}} — середины сторон {{2}} и {{3}} треугольника {{4}}. Средняя линия треугольника параллельна его третьей стороне {{5}}.", [name(p), name(q), names([o, x]), names([o, y]), names([o, x, y]), names([x, y])])
-      : tr("Точки {{0}} и {{1}} делят прямые {{2}} и {{3}} в одном отношении, считая от {{4}}. Треугольники {{5}} и {{6}} подобны по углу и двум пропорциональным сторонам, поэтому соответственные углы равны и {{7}} ∥ {{8}}.", [name(p), name(q), names([o, x]), names([o, y]), name(o), names([o, p, q]), names([o, x, y]), names([p, q]), names([x, y])]),
-    [{ kind: 'polygon', points: [o, x, y].map((v) => v.position), color: 'aux' }, segmentCue(p, q, 'result'), segmentCue(x, y, 'b')],
-    [fact, { kind: 'parallel', a: p, b: q, c: x, d: y }], [{ steps: found.steps, facts: [] }]);
+    return this.step(
+      midline
+        ? tr('Средняя линия {{0}} треугольника {{1}}', [names([p, q]), names([o, x, y])])
+        : tr('{{0}} ∥ {{1}} по подобию', [names([p, q]), names([x, y])]),
+      [
+        `\\dfrac{${tex([o, p])}}{${tex([o, x])}}=\\dfrac{${tex([o, q])}}{${tex([o, y])}}=${ratio}`,
+        `${tex([p, q])}\\parallel ${tex([a, b])}`,
+      ],
+      midline
+        ? tr(
+            '{{0}} и {{1}} — середины сторон {{2}} и {{3}} треугольника {{4}}. Средняя линия треугольника параллельна его третьей стороне {{5}}.',
+            [name(p), name(q), names([o, x]), names([o, y]), names([o, x, y]), names([x, y])],
+          )
+        : tr(
+            'Точки {{0}} и {{1}} делят прямые {{2}} и {{3}} в одном отношении, считая от {{4}}. Треугольники {{5}} и {{6}} подобны по углу и двум пропорциональным сторонам, поэтому соответственные углы равны и {{7}} ∥ {{8}}.',
+            [name(p), name(q), names([o, x]), names([o, y]), name(o), names([o, p, q]), names([o, x, y]), names([p, q]), names([x, y])],
+          ),
+      [{ kind: 'polygon', points: [o, x, y].map((v) => v.position), color: 'aux' }, segmentCue(p, q, 'result'), segmentCue(x, y, 'b')],
+      [fact, { kind: 'parallel', a: p, b: q, c: x, d: y }],
+      [{ steps: found.steps, facts: [] }],
+    );
   }
 
   /** The known segments lying on the line AB, with the proof that their ends are on it. */
@@ -924,10 +1255,13 @@ export class ParallelEngine {
         const [p, q] = [points[i], points[j]];
         if (samePoint(p, q)) continue;
         // One line: both points of either pair lie on the other.
-        const ends = shortest([
-          this.onLine(p, a, b) && this.onLine(q, a, b) ? join(this.onLine(p, a, b)!, this.onLine(q, a, b)!) : null,
-          this.onLine(a, p, q) && this.onLine(b, p, q) ? join(this.onLine(a, p, q)!, this.onLine(b, p, q)!) : null,
-        ]);
+        const ends = this.cheapest(
+          [
+            this.onLine(p, a, b) && this.onLine(q, a, b) ? join(this.onLine(p, a, b)!, this.onLine(q, a, b)!) : null,
+            this.onLine(a, p, q) && this.onLine(b, p, q) ? join(this.onLine(a, p, q)!, this.onLine(b, p, q)!) : null,
+          ],
+          (d) => d.steps,
+        );
         if (ends) out.push({ p, q, proof: ends });
       }
     }
@@ -989,7 +1323,12 @@ export class ParallelEngine {
     const distinct = (): { proof: Derivation; point: Pt; line: [Pt, Pt] } | null => {
       if (apart !== undefined) return apart;
       apart = null;
-      for (const [x, p, q] of [[c, a, b], [d, a, b], [a, c, d], [b, c, d]] as const) {
+      for (const [x, p, q] of [
+        [c, a, b],
+        [d, a, b],
+        [a, c, d],
+        [b, c, d],
+      ] as const) {
         const proof = this.notOnLine(x, p, q);
         if (proof && (!apart || proof.steps.length < apart.proof.steps.length)) apart = { proof, point: x, line: [p, q] };
       }
@@ -1004,11 +1343,20 @@ export class ParallelEngine {
           if (!right) continue;
           const off = distinct();
           if (!off) return null;
-          const step = this.step(`${names([a, b])} ∥ ${names([c, d])}`, [
-            `${tex([a, b])}\\parallel ${tex([p, q])},\\quad ${tex([p, q])}\\parallel ${tex([c, d])}`,
-            `${texPoint(off.point)}\\notin ${tex(off.line)}`,
-          ], tr("Прямые {{0}} и {{1}} параллельны прямой {{2}} и различны ({{3}} не лежит на {{4}}), поэтому параллельны друг другу по теореме о трёх параллельных прямых.", [names([a, b]), names([c, d]), names([p, q]), name(off.point), names(off.line)]),
-          [segmentCue(a, b, 'a'), segmentCue(c, d, 'b'), segmentCue(p, q)], [fact], [one.proof, two.proof, left, right, off.proof]);
+          const step = this.step(
+            `${names([a, b])} ∥ ${names([c, d])}`,
+            [
+              `${tex([a, b])}\\parallel ${tex([p, q])},\\quad ${tex([p, q])}\\parallel ${tex([c, d])}`,
+              `${texPoint(off.point)}\\notin ${tex(off.line)}`,
+            ],
+            tr(
+              'Прямые {{0}} и {{1}} параллельны прямой {{2}} и различны ({{3}} не лежит на {{4}}), поэтому параллельны друг другу по теореме о трёх параллельных прямых.',
+              [names([a, b]), names([c, d]), names([p, q]), name(off.point), names(off.line)],
+            ),
+            [segmentCue(a, b, 'a'), segmentCue(c, d, 'b'), segmentCue(p, q)],
+            [fact],
+            [one.proof, two.proof, left, right, off.proof],
+          );
           consider(step, [p, q]);
         }
       }
@@ -1034,15 +1382,37 @@ function memoize<T>(compute: () => T): () => T {
 // ─── the four claims ───
 
 /** A school proof of a claim and the facts it asserts. */
-export interface ClaimProof { solution: Solution; facts: ProofFact[] }
+export interface ClaimProof {
+  solution: Solution;
+  facts: ProofFact[];
+}
 
-const WITH_POINTS = tr("Геометрический метод не разбирает плоскость, заданную параллельностью: его признаки параллельности опираются на точки плоскости. ");
+const WITH_POINTS = tr(
+  'Геометрический метод не разбирает плоскость, заданную параллельностью: его признаки параллельности опираются на точки плоскости. ',
+);
 
 function refuse(kind: ParallelClaimKind, sentence: string): never {
-  throw new SchoolProofError(`${sentence} ${otherMethodsSentence(kind, 'synthetic')}`);
+  throw new SchoolProofError(`${sentence} ${otherMethodsTail(kind, 'synthetic')}`);
 }
 
 /** A conclusion step under the stable id its kind's proof ends with. */
+/**
+ * «K лежит на CD по условию» for each of `points` that the statement places on a segment:
+ * the formulas `K ∈ CD` and the sentence that opens the note of the step that uses the point.
+ */
+function statedPlacements(proof: SchoolProof, points: readonly Pt[]): { lines: string[]; sentence: string } {
+  const found = points.flatMap((x) => {
+    const placement = proof.statedPlacement(x);
+    return placement ? [{ x, placement }] : [];
+  });
+  return {
+    lines: found.map(({ x, placement }) => `${texPoint(x)}\\in ${tex([placement.a, placement.b])}`),
+    sentence: found
+      .map(({ x, placement }) => tr('{{0}} лежит на {{1}} по условию. ', [name(x), names([placement.a, placement.b])]))
+      .join(''),
+  };
+}
+
 function conclusion(proof: SchoolProof, id: string, title: string, lines: string[], note: string, cues: Cue[]): SolutionStep {
   return { ...proof.step(title, lines, note, cues), id };
 }
@@ -1060,10 +1430,18 @@ function claimPlane(kind: ParallelClaimKind, engine: ParallelEngine, input: Solv
  * ones before any method ran), or a `SchoolProofError` naming what was not found.
  */
 export function claimProof(kind: ParallelClaimKind, proof: SchoolProof, input: SolveInput): ClaimProof {
-  const engine = new ParallelEngine(proof, new Set(Object.values(input.slots).flat().map((p) => p.id)));
+  const engine = new ParallelEngine(
+    proof,
+    new Set(
+      Object.values(input.slots)
+        .flat()
+        .map((p) => p.id),
+    ),
+  );
   const points = (key: string): Pt[] => input.slots[key].map((p) => proof.point(p.id));
   switch (kind) {
-    case 'prove-lines-parallel': return linesParallel(engine, points('l1'), points('l2'));
+    case 'prove-lines-parallel':
+      return linesParallel(engine, points('l1'), points('l2'));
     case 'prove-line-plane-parallel': {
       const { plane, display } = claimPlane(kind, engine, input, 'plane');
       // The school method first tries with the task's own points (`solveSchool`); the parallel-plane
@@ -1077,7 +1455,8 @@ export function claimProof(kind: ParallelClaimKind, proof: SchoolProof, input: S
       const two = claimPlane(kind, engine, input, 'plane2');
       return planesParallel(engine, one, two);
     }
-    case 'prove-lines-skew': return linesSkew(engine, points('l1'), points('l2'));
+    case 'prove-lines-skew':
+      return linesSkew(engine, points('l1'), points('l2'));
   }
 }
 
@@ -1092,22 +1471,55 @@ export function linesParallel(engine: ParallelEngine, [a, b]: Pt[], [c, d]: Pt[]
   const first = names([a, b]);
   const second = names([c, d]);
   const found = engine.parallel(a, b, c, d);
-  if (!found) refuse('prove-lines-parallel', tr("Геометрический метод не доказывает параллельность прямых {{0}} и {{1}}: цепочки через параллельные рёбра, средние линии и параллелограммы из свойств фигуры и условия он не нашёл.", [first, second]));
+  if (!found)
+    refuse(
+      'prove-lines-parallel',
+      tr(
+        'Геометрический метод не доказывает параллельность прямых {{0}} и {{1}}: цепочки через параллельные рёбра, средние линии и параллелограммы из свойств фигуры и условия он не нашёл.',
+        [first, second],
+      ),
+    );
   const cues: Cue[] = [segmentCue(a, b, 'a'), segmentCue(c, d, 'b')];
   const via = found.via;
-  const question = tr("Доказательство: прямые {{0}} и {{1}} параллельны", [first, second]);
-  const words = tr("Прямые {{0}} и {{1}} параллельны", [first, second]);
+  const question = tr('Доказательство: прямые {{0}} и {{1}} параллельны', [first, second]);
+  const words = tr('Прямые {{0}} и {{1}} параллельны', [first, second]);
   if (via) {
     // Through an intermediate line the argument ends in the theorem on three parallel lines,
     // which is the conclusion itself: that step closes the proof under the conclusion's name.
     const certificate = `${tex([a, b])}\\parallel ${tex(via)},\\ ${tex(via)}\\parallel ${tex([c, d])}`;
     const steps = combineSteps(found.proof.steps);
     const closing = steps[steps.length - 1];
-    return finish(question, words, certificate, { steps: steps.slice(0, -1), facts: found.proof.facts }, { ...closing, id: 'lines-parallel-conclusion', title: words }, cues);
+    return finish(
+      question,
+      words,
+      certificate,
+      { steps: steps.slice(0, -1), facts: found.proof.facts },
+      { ...closing, id: 'lines-parallel-conclusion', title: words },
+      cues,
+    );
   }
   const certificate = `${tex([a, b])}\\parallel ${tex([c, d])}`;
-  const last = conclusion(engine.proof, 'lines-parallel-conclusion', words, [certificate],
-    tr("Параллельность доказана выше из свойств фигуры и условия: прямые {{0}} и {{1}} параллельны.", [first, second]), cues);
+  // One step that already states the claim with its reason is the proof; a second step repeating it would only say «shown above».
+  const shown = combineSteps(found.proof.steps);
+  const only = shown[shown.length - 1];
+  if (only && only.lines.length === 1 && only.lines[0] === certificate) {
+    return finish(
+      question,
+      words,
+      certificate,
+      { steps: shown.slice(0, -1), facts: found.proof.facts },
+      { ...only, id: 'lines-parallel-conclusion', title: words },
+      cues,
+    );
+  }
+  const last = conclusion(
+    engine.proof,
+    'lines-parallel-conclusion',
+    words,
+    [certificate],
+    tr('Параллельность доказана выше из свойств фигуры и условия: прямые {{0}} и {{1}} параллельны.', [first, second]),
+    cues,
+  );
   return finish(question, words, certificate, found.proof, last, cues);
 }
 
@@ -1138,28 +1550,48 @@ function linePlane(engine: ParallelEngine, [m, n]: Pt[], alpha: PlaneRef, displa
       if (!best || proof.steps.length < best.proof.steps.length) best = { p: p.point, q: q.point, proof };
     }
   }
-  const refusal = (what: string): never => refuse(kind, tr("Геометрический метод не доказывает параллельность прямой {{0}} и плоскости {{1}}: {{2}}", [line, display, what]));
+  const refusal = (what: string): never =>
+    refuse(kind, tr('Геометрический метод не доказывает параллельность прямой {{0}} и плоскости {{1}}: {{2}}', [line, display, what]));
   const offM = best ? engine.notInPlane(m, alpha) : null;
   const offN = best ? engine.notInPlane(n, alpha) : null;
-  const off = shortest([offM, offN]);
+  const off = engine.cheapest([offM, offN], (d) => d.steps);
   if (!best || !off) {
     // The criterion of §7 found no parallel line in the plane: the line may lie in a plane parallel to it.
     const inParallel = complete ? lineInParallelPlane(engine, [m, n], alpha, display) : null;
     if (inParallel) return inParallel;
-    if (!best) refusal(tr("в этой плоскости он не нашёл прямую, параллельную {{0}} по свойствам фигуры и условию.", [line]));
-    refusal(tr("он не вывел, что прямая не лежит в этой плоскости."));
+    if (!best) refusal(tr('в этой плоскости он не нашёл прямую, параллельную {{0}} по свойствам фигуры и условию.', [line]));
+    refusal(tr('он не вывел, что прямая не лежит в этой плоскости.'));
   }
   const outside = off === offM ? m : n;
   const { p, q } = best!;
   const trace = tex([p, q]);
   const certificate = `${tex([m, n])}\\parallel ${trace},\\ ${trace}\\subset${planeTex(alpha)},\\ ${texPoint(outside)}\\notin${planeTex(alpha)}`;
   const cues: Cue[] = [planeCue(alpha, 'a'), segmentCue(m, n, 'b'), segmentCue(p, q, 'result')];
-  const last = conclusion(engine.proof, 'criterion-7', tr("Признак параллельности прямой и плоскости"), [
-    `${tex([m, n])}\\parallel ${trace},\\quad ${trace}\\subset${planeTex(alpha)}`,
-    `${texPoint(outside)}\\notin${planeTex(alpha)}\\ \\Rightarrow\\ ${tex([m, n])}\\parallel${planeTex(alpha)}`,
-  ], tr("Прямая {{0}} не лежит в плоскости {{1}} и параллельна прямой {{2}} этой плоскости. Секущая плоскость через параллельные прямые {{3}} и {{4}} пересекает {{5}} по прямой {{6}}, а с этим следом {{7}} общих точек не имеет, значит, не имеет их и с плоскостью.", [line, display, names([p, q]), line, names([p, q]), display, names([p, q]), line]),
-  cues);
-  return finish(tr("Доказательство: прямая {{0}} параллельна плоскости {{1}}", [line, display]), tr("Прямая {{0}} параллельна плоскости {{1}}", [line, display]), certificate, join(best!.proof, off!), last, cues);
+  const given = statedPlacements(engine.proof, [p, q]);
+  const last = conclusion(
+    engine.proof,
+    'criterion-7',
+    tr('Признак параллельности прямой и плоскости'),
+    [
+      ...given.lines,
+      `${tex([m, n])}\\parallel ${trace},\\quad ${trace}\\subset${planeTex(alpha)}`,
+      `${texPoint(outside)}\\notin${planeTex(alpha)}\\ \\Rightarrow\\ ${tex([m, n])}\\parallel${planeTex(alpha)}`,
+    ],
+    given.sentence +
+      tr(
+        'Прямая {{0}} не лежит в плоскости {{1}} и параллельна прямой {{2}} этой плоскости. По признаку параллельности прямой и плоскости {{0}} ∥ {{1}}.',
+        [line, display, names([p, q])],
+      ),
+    cues,
+  );
+  return finish(
+    tr('Доказательство: прямая {{0}} параллельна плоскости {{1}}', [line, display]),
+    tr('Прямая {{0}} параллельна плоскости {{1}}', [line, display]),
+    certificate,
+    join(best!.proof, off!),
+    last,
+    cues,
+  );
 }
 
 /**
@@ -1194,18 +1626,43 @@ function lineInParallelPlane(engine: ParallelEngine, [m, n]: Pt[], alpha: PlaneR
     if (!premise) continue;
     const certificate = `${tex([m, n])}\\subset${planeTex(other)},\\ ${planeTex(other)}\\parallel${planeTex(alpha)},\\ ${tex([m, n])}\\cap${planeTex(alpha)}=\\varnothing`;
     const cues: Cue[] = [planeCue(alpha, 'a'), planeCue(other, 'b'), segmentCue(m, n, 'result')];
-    const reason = byDefinition ? tr("Основания призмы параллельны по определению") : tr("Плоскости {{0}} и {{1}} параллельны (доказано выше)", [planeName(other), planeName(alpha)]);
-    const last = conclusion(engine.proof, 'criterion-9-line', tr("Прямая в параллельной плоскости"), [
-      `${tex([m, n])}\\subset${planeTex(other)}`,
-      `${planeTex(other)}\\parallel${planeTex(alpha)}`,
-      `${tex([m, n])}\\cap${planeTex(alpha)}=\\varnothing\\ \\Rightarrow\\ ${tex([m, n])}\\parallel${planeTex(alpha)}`,
-    ], tr("{{0}}; прямая, лежащая в одной из двух параллельных плоскостей, не имеет общих точек с другой, значит, параллельна ей.", [reason]), cues);
-    return finish(tr("Доказательство: прямая {{0}} параллельна плоскости {{1}}", [line, display]), tr("Прямая {{0}} параллельна плоскости {{1}}", [line, display]), certificate, join(proof, inM, inN, premise), last, cues);
+    const reason = byDefinition
+      ? tr('Основания призмы параллельны по определению')
+      : tr('Плоскости {{0}} и {{1}} параллельны (доказано выше)', [planeName(other), planeName(alpha)]);
+    const given = statedPlacements(engine.proof, [m, n]);
+    const last = conclusion(
+      engine.proof,
+      'criterion-9-line',
+      tr('Прямая в параллельной плоскости'),
+      [
+        ...given.lines,
+        `${tex([m, n])}\\subset${planeTex(other)}`,
+        `${planeTex(other)}\\parallel${planeTex(alpha)}`,
+        `${tex([m, n])}\\cap${planeTex(alpha)}=\\varnothing\\ \\Rightarrow\\ ${tex([m, n])}\\parallel${planeTex(alpha)}`,
+      ],
+      given.sentence +
+        tr('{{0}}; прямая, лежащая в одной из двух параллельных плоскостей, не имеет общих точек с другой, значит, параллельна ей.', [
+          reason,
+        ]),
+      cues,
+    );
+    return finish(
+      tr('Доказательство: прямая {{0}} параллельна плоскости {{1}}', [line, display]),
+      tr('Прямая {{0}} параллельна плоскости {{1}}', [line, display]),
+      certificate,
+      join(proof, inM, inN, premise),
+      last,
+      cues,
+    );
   }
   return null;
 }
 
-function planesParallel(engine: ParallelEngine, one: { plane: PlaneRef; display: string }, two: { plane: PlaneRef; display: string }): ClaimProof {
+function planesParallel(
+  engine: ParallelEngine,
+  one: { plane: PlaneRef; display: string },
+  two: { plane: PlaneRef; display: string },
+): ClaimProof {
   const kind = 'prove-planes-parallel';
   const [alpha, beta] = [one.plane, two.plane];
   engine.claimPlanes = [alpha, beta];
@@ -1247,36 +1704,83 @@ function planesParallel(engine: ParallelEngine, one: { plane: PlaneRef; display:
       if (!chosen || proof.steps.length < chosen.proof.steps.length) chosen = { o, x, y, first, second, proof };
     }
   }
-  if (!chosen) refuse(kind, tr("Геометрический метод не доказывает параллельность плоскостей {{0}} и {{1}}: в первой он не нашёл две пересекающиеся прямые, параллельные прямым второй по свойствам фигуры и условию.", [one.display, two.display]));
+  if (!chosen)
+    refuse(
+      kind,
+      tr(
+        'Геометрический метод не доказывает параллельность плоскостей {{0}} и {{1}}: в первой он не нашёл две пересекающиеся прямые, параллельные прямым второй по свойствам фигуры и условию.',
+        [one.display, two.display],
+      ),
+    );
   // The planes are distinct: a point of one off the other.
   let distinct: { point: Pt; proof: Derivation; offBeta: boolean } | null = null;
-  for (const [candidates, plane, offBeta] of [[inAlpha, beta, true], [inBeta, alpha, false]] as const) {
+  for (const [candidates, plane, offBeta] of [
+    [inAlpha, beta, true],
+    [inBeta, alpha, false],
+  ] as const) {
     for (const { point } of candidates) {
       const proof = engine.notInPlane(point, plane);
       if (proof && (!distinct || proof.steps.length < distinct.proof.steps.length)) distinct = { point, proof, offBeta };
     }
   }
-  if (!distinct) refuse(kind, tr("Геометрический метод не доказывает параллельность плоскостей {{0}} и {{1}}: он не вывел, что плоскости различны.", [one.display, two.display]));
+  if (!distinct)
+    refuse(
+      kind,
+      tr('Геометрический метод не доказывает параллельность плоскостей {{0}} и {{1}}: он не вывел, что плоскости различны.', [
+        one.display,
+        two.display,
+      ]),
+    );
   const { o, x, y, first, second } = chosen;
   const a1 = tex([first.r, first.s]);
   const b1 = tex([second.r, second.s]);
   const off = `${texPoint(distinct.point)}\\notin${planeTex(distinct.offBeta ? beta : alpha)}`;
   const certificate = `${tex([o, x])}\\parallel ${a1},\\ ${tex([o, y])}\\parallel ${b1},\\ ${off}`;
-  const cues: Cue[] = [planeCue(alpha, 'a'), planeCue(beta, 'b'), segmentCue(o, x, 'result'), segmentCue(o, y, 'result'), segmentCue(first.r, first.s), segmentCue(second.r, second.s)];
-  const last = conclusion(engine.proof, 'criterion-9', tr("Признак параллельности плоскостей"), [
-    `${tex([o, x])}\\parallel ${a1},\\quad ${tex([o, y])}\\parallel ${b1}`,
-    `${tex([o, x])}\\cap ${tex([o, y])}=${texPoint(o)},\\quad ${off}`,
-    `${planeTex(alpha)}\\parallel${planeTex(beta)}`,
-  ], tr("Пересекающиеся в точке {{0}} прямые {{1}} и {{2}} плоскости {{3}} соответственно параллельны прямым {{4}} и {{5}} плоскости {{6}}, а плоскости различны. По признаку параллельности плоскостей они параллельны.", [name(o), names([o, x]), names([o, y]), one.display, names([first.r, first.s]), names([second.r, second.s]), two.display]),
-  cues);
-  return finish(tr("Доказательство: плоскости {{0}} и {{1}} параллельны", [one.display, two.display]), tr("Плоскости {{0}} и {{1}} параллельны", [one.display, two.display]), certificate, join(chosen.proof, distinct.proof), last, cues);
+  const cues: Cue[] = [
+    planeCue(alpha, 'a'),
+    planeCue(beta, 'b'),
+    segmentCue(o, x, 'result'),
+    segmentCue(o, y, 'result'),
+    segmentCue(first.r, first.s),
+    segmentCue(second.r, second.s),
+  ];
+  const last = conclusion(
+    engine.proof,
+    'criterion-9',
+    tr('Признак параллельности плоскостей'),
+    [
+      `${tex([o, x])}\\parallel ${a1},\\quad ${tex([o, y])}\\parallel ${b1}`,
+      `${tex([o, x])}\\cap ${tex([o, y])}=${texPoint(o)},\\quad ${off}`,
+      `${planeTex(alpha)}\\parallel${planeTex(beta)}`,
+    ],
+    tr(
+      'Пересекающиеся в точке {{0}} прямые {{1}} и {{2}} плоскости {{3}} соответственно параллельны прямым {{4}} и {{5}} плоскости {{6}}, а плоскости различны. По признаку параллельности плоскостей они параллельны.',
+      [name(o), names([o, x]), names([o, y]), one.display, names([first.r, first.s]), names([second.r, second.s]), two.display],
+    ),
+    cues,
+  );
+  return finish(
+    tr('Доказательство: плоскости {{0}} и {{1}} параллельны', [one.display, two.display]),
+    tr('Плоскости {{0}} и {{1}} параллельны', [one.display, two.display]),
+    certificate,
+    join(chosen.proof, distinct.proof),
+    last,
+    cues,
+  );
 }
 
 /**
  * OX and OY are two lines, not one, because the lines of β parallel to them cross: were they one
  * line, those two would be parallel to it and so parallel or equal to each other.
  */
-function crossingParallels(engine: ParallelEngine, o: Pt, x: Pt, y: Pt, first: { r: Pt; s: Pt }, second: { r: Pt; s: Pt }): Derivation | null {
+function crossingParallels(
+  engine: ParallelEngine,
+  o: Pt,
+  x: Pt,
+  y: Pt,
+  first: { r: Pt; s: Pt },
+  second: { r: Pt; s: Pt },
+): Derivation | null {
   const common = [first.r, first.s].find((u) => u.id === second.r.id || u.id === second.s.id);
   if (!common) return null;
   const u = first.r.id === common.id ? first.s : first.r;
@@ -1284,11 +1788,20 @@ function crossingParallels(engine: ParallelEngine, o: Pt, x: Pt, y: Pt, first: {
   if (collinear(v, common, u)) return null;
   const apart = engine.notOnLine(v, common, u);
   if (!apart) return null;
-  return engine.lemma(tr("Прямые {{0}} и {{1}} не совпадают", [names([o, x]), names([o, y])]), [
-    `${tex([common, u])}\\cap ${tex([common, v])}=${texPoint(common)},\\quad ${texPoint(v)}\\notin ${tex([common, u])}`,
-    `${texPoint(y)}\\notin ${tex([o, x])}`,
-  ], tr("Прямые {{0}} и {{1}} проходят через точку {{2}}. Если бы они совпадали, параллельные им прямые {{3}} и {{4}} были бы параллельны или совпадали бы, а они пересекаются в точке {{5}}.", [names([o, x]), names([o, y]), name(o), names([common, u]), names([common, v]), name(common)]),
-  [segmentCue(o, x, 'result'), segmentCue(o, y, 'result'), segmentCue(common, u), segmentCue(common, v)], [{ kind: 'not-on-line', point: y, a: o, b: x }], [apart]);
+  return engine.lemma(
+    tr('Прямые {{0}} и {{1}} не совпадают', [names([o, x]), names([o, y])]),
+    [
+      `${tex([common, u])}\\cap ${tex([common, v])}=${texPoint(common)},\\quad ${texPoint(v)}\\notin ${tex([common, u])}`,
+      `${texPoint(y)}\\notin ${tex([o, x])}`,
+    ],
+    tr(
+      'Прямые {{0}} и {{1}} проходят через точку {{2}}. Если бы они совпадали, параллельные им прямые {{3}} и {{4}} были бы параллельны или совпадали бы, а они пересекаются в точке {{5}}.',
+      [names([o, x]), names([o, y]), name(o), names([common, u]), names([common, v]), name(common)],
+    ),
+    [segmentCue(o, x, 'result'), segmentCue(o, y, 'result'), segmentCue(common, u), segmentCue(common, v)],
+    [{ kind: 'not-on-line', point: y, a: o, b: x }],
+    [apart],
+  );
 }
 
 /**
@@ -1303,7 +1816,10 @@ function crossingParallels(engine: ParallelEngine, o: Pt, x: Pt, y: Pt, first: {
  */
 function skewInParallelPlanes(engine: ParallelEngine, l1: Pt[], l2: Pt[]): ClaimProof | null {
   let best: { line: Pt[]; other: Pt[]; own: PlaneRef; face: PlaneRef; p: Pt; q: Pt; off: Pt; proof: Derivation } | null = null;
-  for (const [line, far] of [[l1, l2], [l2, l1]]) {
+  for (const [line, far] of [
+    [l1, l2],
+    [l2, l1],
+  ]) {
     const [a, b] = line;
     const [c, d] = far;
     for (const alpha of engine.facesContaining(a, b)) {
@@ -1342,28 +1858,70 @@ function skewInParallelPlanes(engine: ParallelEngine, l1: Pt[], l2: Pt[]): Claim
   const [c, d] = other;
   const first = names(line);
   const second = names(other);
-  const meet = engine.lemma(tr("Прямые {{0}} и {{1}} пересекаются", [names([p, q]), second]), [
-    `${tex([p, q])}\\parallel ${tex(line)},\\quad ${texPoint(off)}\\notin ${tex([p, q])}`,
-    `${tex([p, q])}\\cap ${tex(other)}\\ne\\varnothing`,
-  ], tr("Отрезки {{0}} и {{1}} — хорды выпуклой грани {{2}}: {{3}}, поэтому они пересекаются. Прямые различны: {{4}} не лежит на {{5}}. Значит, {{6}} не параллельна {{7}}.", [names([p, q]), second, planeName(face), [c, d].some((x) => x.id === p.id || x.id === q.id) ? tr("у них общий конец") : tr("концы одного лежат по разные стороны от другого"), name(off), names([p, q]), names([p, q]), second]),
-  [planeCue(face, 'b'), segmentCue(p, q, 'result'), segmentCue(c, d, 'b')], [{ kind: 'chords-meet', a: p, b: q, c, d }]);
+  const meet = engine.lemma(
+    tr('Прямые {{0}} и {{1}} пересекаются', [names([p, q]), second]),
+    [
+      `${tex([p, q])}\\parallel ${tex(line)},\\quad ${texPoint(off)}\\notin ${tex([p, q])}`,
+      `${tex([p, q])}\\cap ${tex(other)}\\ne\\varnothing`,
+    ],
+    tr(
+      'Отрезки {{0}} и {{1}} — хорды выпуклой грани {{2}}: {{3}}, поэтому они пересекаются. Прямые различны: {{4}} не лежит на {{5}}. Значит, {{6}} не параллельна {{7}}.',
+      [
+        names([p, q]),
+        second,
+        planeName(face),
+        [c, d].some((x) => x.id === p.id || x.id === q.id)
+          ? tr('у них общий конец')
+          : tr('концы одного лежат по разные стороны от другого'),
+        name(off),
+        names([p, q]),
+        names([p, q]),
+        second,
+      ],
+    ),
+    [planeCue(face, 'b'), segmentCue(p, q, 'result'), segmentCue(c, d, 'b')],
+    [{ kind: 'chords-meet', a: p, b: q, c, d }],
+  );
   const certificate = `${tex(line)}\\subset${planeTex(own)},\\ ${tex(other)}\\subset${planeTex(face)},\\ ${planeTex(own)}\\parallel${planeTex(face)},\\ ${tex(line)}\\nparallel ${tex(other)}`;
   const cues: Cue[] = [planeCue(own, 'a'), planeCue(face, 'b'), segmentCue(a, b, 'a'), segmentCue(c, d, 'b')];
-  const last = conclusion(engine.proof, 'skew-criterion', tr("Скрещивающиеся прямые в параллельных плоскостях"), [
-    `${tex(line)}\\subset${planeTex(own)},\\quad ${tex(other)}\\subset${planeTex(face)},\\quad ${planeTex(own)}\\parallel${planeTex(face)}`,
-    `${tex([p, q])}\\parallel ${tex(line)},\\quad ${tex([p, q])}\\cap ${tex(other)}\\ne\\varnothing\\ \\Rightarrow\\ ${tex(line)}\\nparallel ${tex(other)}`,
-  ], tr("Прямая {{0}} лежит в плоскости {{1}}, а {{2}} — в параллельной ей плоскости {{3}}, поэтому общих точек у прямых нет. Они не параллельны: {{4}} ∥ {{5}} и пересекает {{6}}. Непараллельные прямые без общих точек скрещиваются.", [first, planeName(own), second, planeName(face), names([p, q]), first, second]),
-  cues);
-  return finish(tr("Доказательство: прямые {{0}} и {{1}} скрещиваются", [first, second]), tr("Прямые {{0}} и {{1}} скрещиваются", [first, second]), certificate, join(best.proof, meet), last, cues);
+  const last = conclusion(
+    engine.proof,
+    'skew-criterion',
+    tr('Скрещивающиеся прямые в параллельных плоскостях'),
+    [
+      `${tex(line)}\\subset${planeTex(own)},\\quad ${tex(other)}\\subset${planeTex(face)},\\quad ${planeTex(own)}\\parallel${planeTex(face)}`,
+      `${tex([p, q])}\\parallel ${tex(line)},\\quad ${tex([p, q])}\\cap ${tex(other)}\\ne\\varnothing\\ \\Rightarrow\\ ${tex(line)}\\nparallel ${tex(other)}`,
+    ],
+    tr(
+      'Прямая {{0}} лежит в плоскости {{1}}, а {{2}} — в параллельной ей плоскости {{3}}, поэтому общих точек у прямых нет. Они не параллельны: {{4}} ∥ {{5}} и пересекает {{6}}. Непараллельные прямые без общих точек скрещиваются.',
+      [first, planeName(own), second, planeName(face), names([p, q]), first, second],
+    ),
+    cues,
+  );
+  return finish(
+    tr('Доказательство: прямые {{0}} и {{1}} скрещиваются', [first, second]),
+    tr('Прямые {{0}} и {{1}} скрещиваются', [first, second]),
+    certificate,
+    join(best.proof, meet),
+    last,
+    cues,
+  );
 }
 
 export function linesSkew(engine: ParallelEngine, l1: Pt[], l2: Pt[]): ClaimProof {
   const kind = 'prove-lines-skew';
   let best: { a: Pt; b: Pt; c: Pt; d: Pt; plane: PlaneRef; x: Pt; y: Pt; proof: Derivation } | null = null;
-  for (const [[a, b], [c, d]] of [[l1, l2], [l2, l1]]) {
+  for (const [[a, b], [c, d]] of [
+    [l1, l2],
+    [l2, l1],
+  ]) {
     const planes = engine.facesContaining(a, b);
     for (const x of [c, d]) planes.push(engine.plane([a, b, x]));
-    const meeting = [c, d, ...engine.known.filter((p) => p.id !== c.id && p.id !== d.id && collinear(p, c, d) && !samePoint(p, c) && !samePoint(p, d))];
+    const meeting = [
+      c,
+      d,
+      ...engine.known.filter((p) => p.id !== c.id && p.id !== d.id && collinear(p, c, d) && !samePoint(p, c) && !samePoint(p, d)),
+    ];
     for (const plane of planes) {
       const ends = [engine.inPlane(a, plane), engine.inPlane(b, plane)];
       if (ends.some((e) => !e)) continue;
@@ -1391,14 +1949,37 @@ export function linesSkew(engine: ParallelEngine, l1: Pt[], l2: Pt[]): ClaimProo
     const opposite = skewInParallelPlanes(engine, l1, l2);
     if (opposite) return opposite;
   }
-  if (!best) refuse(kind, tr("Геометрический метод не доказывает, что прямые {{0}} и {{1}} скрещиваются: плоскости через одну из них, которую другая пересекала бы в точке вне первой, он не нашёл.", [first, second]));
+  if (!best)
+    refuse(
+      kind,
+      tr(
+        'Геометрический метод не доказывает, что прямые {{0}} и {{1}} скрещиваются: плоскости через одну из них, которую другая пересекала бы в точке вне первой, он не нашёл.',
+        [first, second],
+      ),
+    );
   const { a, b, c, d, plane, x, y } = best;
   const certificate = `${tex([a, b])}\\subset${planeTex(plane)},\\ ${tex([c, d])}\\cap${planeTex(plane)}=${texPoint(x)},\\ ${texPoint(x)}\\notin ${tex([a, b])}`;
   const cues: Cue[] = [planeCue(plane), segmentCue(l1[0], l1[1], 'a'), segmentCue(l2[0], l2[1], 'b'), pointCue(x, 'result')];
-  const last = conclusion(engine.proof, 'skew-criterion', tr("Признак скрещивающихся прямых"), [
-    `${tex([a, b])}\\subset${planeTex(plane)},\\quad ${texPoint(x)}\\in${planeTex(plane)}`,
-    `${texPoint(y)}\\notin${planeTex(plane)},\\quad ${texPoint(x)}\\notin ${tex([a, b])}`,
-  ], tr("Прямая {{0}} лежит в плоскости {{1}}, а прямая {{2}} пересекает эту плоскость в точке {{3}} (её точка {{4}} вне плоскости), не лежащей на {{5}}. По признаку скрещивающихся прямых {{6}} и {{7}} скрещиваются.", [names([a, b]), planeName(plane), names([c, d]), name(x), name(y), names([a, b]), first, second]),
-  cues);
-  return finish(tr("Доказательство: прямые {{0}} и {{1}} скрещиваются", [first, second]), tr("Прямые {{0}} и {{1}} скрещиваются", [first, second]), certificate, best.proof, last, [segmentCue(l1[0], l1[1], 'a'), segmentCue(l2[0], l2[1], 'b')]);
+  const last = conclusion(
+    engine.proof,
+    'skew-criterion',
+    tr('Признак скрещивающихся прямых'),
+    [
+      `${tex([a, b])}\\subset${planeTex(plane)},\\quad ${texPoint(x)}\\in${planeTex(plane)}`,
+      `${texPoint(y)}\\notin${planeTex(plane)},\\quad ${texPoint(x)}\\notin ${tex([a, b])}`,
+    ],
+    tr(
+      'Прямая {{0}} лежит в плоскости {{1}}, а прямая {{2}} пересекает эту плоскость в точке {{3}} (её точка {{4}} вне плоскости), не лежащей на {{5}}. По признаку скрещивающихся прямых {{6}} и {{7}} скрещиваются.',
+      [names([a, b]), planeName(plane), names([c, d]), name(x), name(y), names([a, b]), first, second],
+    ),
+    cues,
+  );
+  return finish(
+    tr('Доказательство: прямые {{0}} и {{1}} скрещиваются', [first, second]),
+    tr('Прямые {{0}} и {{1}} скрещиваются', [first, second]),
+    certificate,
+    best.proof,
+    last,
+    [segmentCue(l1[0], l1[1], 'a'), segmentCue(l2[0], l2[1], 'b')],
+  );
 }

@@ -13,9 +13,9 @@ const CASES = librarySolutions();
 
 /** The points of the figures a step draws in its own plane: its angles and its polygons. */
 function figurePoints(cues: readonly Cue[]): V3[][] {
-  return cues.flatMap((cue): V3[][] => cue.kind === 'angle' ? [[cue.at, cue.toward1, cue.toward2]]
-    : cue.kind === 'polygon' ? [[...cue.points]]
-      : []);
+  return cues.flatMap((cue): V3[][] =>
+    cue.kind === 'angle' ? [[cue.at, cue.toward1, cue.toward2]] : cue.kind === 'polygon' ? [[...cue.points]] : [],
+  );
 }
 
 describe('the drawing along a step direction', () => {
@@ -48,11 +48,12 @@ describe('the drawing along a step direction', () => {
         // Distances between points of the step's figure are the same on the paper.
         for (const figure of figurePoints(step.cues)) {
           const flatOf = (p: V3) => spaceToFlat(projection, vApprox(p) as Vec);
-          for (const [i, a] of figure.entries()) for (const b of figure.slice(i + 1)) {
-            const space = length(sub(vApprox(a) as Vec, vApprox(b) as Vec));
-            const [fa, fb] = [flatOf(a), flatOf(b)];
-            expect(Math.hypot(fa[0] - fb[0], fa[1] - fb[1]), where).toBeCloseTo(space, 9);
-          }
+          for (const [i, a] of figure.entries())
+            for (const b of figure.slice(i + 1)) {
+              const space = length(sub(vApprox(a) as Vec, vApprox(b) as Vec));
+              const [fa, fb] = [flatOf(a), flatOf(b)];
+              expect(Math.hypot(fa[0] - fb[0], fa[1] - fb[1]), where).toBeCloseTo(space, 9);
+            }
         }
         steps += 1;
       }

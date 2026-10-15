@@ -2,7 +2,8 @@ import { storedStatement } from './document';
 import { describe, expect, it, vi } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { faceRefsForDisplay, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { faceRefsForDisplay } from '../model/sceneNames';
 import type { StatementNode, StatementReference } from './document';
 import { DRAFT_HISTORY_LIMIT } from './history';
 import { validateDocumentState } from './persist';
@@ -16,10 +17,7 @@ import {
   type Action,
   type AppState,
 } from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
+import { run } from '../test/storeHarness';
 
 function sceneStatementNodes(state: AppState): StatementNode[] {
   if (state.statement.mode !== 'scene') throw new Error('expected a scene-linked statement');
@@ -29,21 +27,16 @@ function sceneStatementNodes(state: AppState): StatementNode[] {
 function appendPointReference(state: AppState, id: string, pointId = state.scene.points[0].id): Action {
   return {
     type: 'set-scene-statement',
-    nodes: [
-      ...sceneStatementNodes(state),
-      { id, kind: 'reference', reference: { kind: 'point', pointId } },
-    ],
+    nodes: [...sceneStatementNodes(state), { id, kind: 'reference', reference: { kind: 'point', pointId } }],
   };
 }
 
 function replaceFirstStatementText(state: AppState, text: string): Action {
-  const target = sceneStatementNodes(state).find(
-    (node): node is Extract<StatementNode, { kind: 'text' }> => node.kind === 'text',
-  );
+  const target = sceneStatementNodes(state).find((node): node is Extract<StatementNode, { kind: 'text' }> => node.kind === 'text');
   if (!target) throw new Error('expected statement text');
   return {
     type: 'set-scene-statement',
-    nodes: sceneStatementNodes(state).map((node) => node.id === target.id ? { ...target, text } : node),
+    nodes: sceneStatementNodes(state).map((node) => (node.id === target.id ? { ...target, text } : node)),
   };
 }
 
@@ -74,9 +67,11 @@ function provisionalExact(base = createInitialState()): { base: AppState; starte
   const origin = corners[0];
   const legA = corners[1];
   const legB = corners[corners.length - 1];
-  const at = [0, 1, 2].map(
-    (axis) => origin[axis] + 0.27 * (legA[axis] - origin[axis]) + 0.72 * (legB[axis] - origin[axis]),
-  ) as [number, number, number];
+  const at = [0, 1, 2].map((axis) => origin[axis] + 0.27 * (legA[axis] - origin[axis]) + 0.72 * (legB[axis] - origin[axis])) as [
+    number,
+    number,
+    number,
+  ];
   const started = reducer(drawing, {
     type: 'pick-face',
     ids,
@@ -148,11 +143,13 @@ describe('statement references inside a pending line transaction', () => {
       (node): node is Extract<StatementNode, { kind: 'reference' }> => node.kind === 'reference',
     );
     if (!target) throw new Error('expected an existing statement reference');
-    expect(reducer(started, {
-      type: 'replace-statement-reference',
-      id: target.id,
-      reference: { kind: 'point', pointId },
-    })).toBe(started);
+    expect(
+      reducer(started, {
+        type: 'replace-statement-reference',
+        id: target.id,
+        reference: { kind: 'point', pointId },
+      }),
+    ).toBe(started);
 
     const cancelled = reducer(started, { type: 'cancel-segment' });
     expect(statementNamesPoint(cancelled, pointId)).toBe(false);
@@ -177,7 +174,7 @@ describe('statement references inside a pending line transaction', () => {
   it('coalesces sketch-line statement typing and keeps the completed line as a separate Undo step', () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(20_000);
     try {
-      const base = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+      const base = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'sketch' });
       const started = reducer(base, { type: 'sketch-draw-at', x: 8, y: 9 });
       const [pointId] = started.pendingSketchLinePointIds;
       if (!pointId) throw new Error('expected a provisional sketch point');
@@ -219,7 +216,10 @@ describe('statement references inside a pending line transaction', () => {
     expect(withReference.history.past).toHaveLength(base.history.past.length + 2);
 
     const completed = reducer(withReference, {
-      type: 'finish-segment-at', x: '7', y: '8', z: '9',
+      type: 'finish-segment-at',
+      x: '7',
+      y: '8',
+      z: '9',
     });
     expect(completed.pendingSegmentStart).toBeNull();
     expect(completed.scene.segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(1);
@@ -257,7 +257,7 @@ describe('statement references inside a pending line transaction', () => {
   });
 
   it('preserves a provisional sketch line while replacing a reference, then cancels without an orphan', () => {
-    const base = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const base = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     const started = reducer(base, { type: 'sketch-draw-at', x: 8, y: 9 });
     const [pointId] = started.pendingSketchLinePointIds;
     const target = sceneStatementNodes(started).find(
@@ -267,7 +267,9 @@ describe('statement references inside a pending line transaction', () => {
     const replacement: StatementReference = { kind: 'point', pointId: base.scene.points[0].id };
 
     const replaced = reducer(started, {
-      type: 'replace-statement-reference', id: target.id, reference: replacement,
+      type: 'replace-statement-reference',
+      id: target.id,
+      reference: replacement,
     });
     expect(replaced.pendingSketchLineStart).toBe(started.pendingSketchLineStart);
     expect(replaced.pendingSketchLinePointIds).toEqual([pointId]);
@@ -303,7 +305,10 @@ describe('statement references inside a pending line transaction', () => {
     expectNoOrphanExactPoint(withReference, pointId);
 
     const completed = reducer(withReference, {
-      type: 'finish-segment-at', x: '11', y: '12', z: '13',
+      type: 'finish-segment-at',
+      x: '11',
+      y: '12',
+      z: '13',
     });
     expect(completed.history.past.length).toBeLessThanOrEqual(DRAFT_HISTORY_LIMIT);
     const withoutLine = reducer(completed, { type: 'undo' });

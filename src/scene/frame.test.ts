@@ -30,8 +30,17 @@ const FOV = 42;
 
 /** Container shapes, from a full-width desktop drawing to the narrow half of a pair. */
 const SIZES: readonly (readonly [number, number])[] = [
-  [1280, 760], [1180, 620], [1000, 700], [900, 900], [820, 940],
-  [640, 900], [560, 620], [498, 700], [420, 1000], [360, 360], [1600, 480],
+  [1280, 760],
+  [1180, 620],
+  [1000, 700],
+  [900, 900],
+  [820, 940],
+  [640, 900],
+  [560, 620],
+  [498, 700],
+  [420, 1000],
+  [360, 360],
+  [1600, 480],
 ];
 
 /** Directions the standard views look from, in the order the camera list offers them. */
@@ -215,10 +224,7 @@ describe('camera frame', () => {
         if (after >= before) continue;
         const scale = reframeScale(FOV, before, after);
         expect(scale, `${before} → ${after}`).toBeGreaterThan(1);
-        expect(scale).toBeCloseTo(
-          Math.sin(limitingHalfAngle(FOV, before)) / Math.sin(limitingHalfAngle(FOV, after)),
-          12,
-        );
+        expect(scale).toBeCloseTo(Math.sin(limitingHalfAngle(FOV, before)) / Math.sin(limitingHalfAngle(FOV, after)), 12);
       }
     }
   });
@@ -246,53 +252,66 @@ describe('the frame in both projections', () => {
 
   it('fits every figure exactly to its reach', () => {
     let checked = 0;
-    for (const projection of PROJECTIONS) for (const aspect of ASPECTS) for (const radius of RADII) {
-      const distance = fitDistance(radius, FOV, aspect, projection);
-      expect(frameReach(distance, FOV, aspect, projection), `${projection} ${aspect} ${radius}`)
-        .toBeCloseTo(Math.max(radius, 1), 9);
-      checked += 1;
-    }
+    for (const projection of PROJECTIONS)
+      for (const aspect of ASPECTS)
+        for (const radius of RADII) {
+          const distance = fitDistance(radius, FOV, aspect, projection);
+          expect(frameReach(distance, FOV, aspect, projection), `${projection} ${aspect} ${radius}`).toBeCloseTo(Math.max(radius, 1), 9);
+          checked += 1;
+        }
     expect(checked).toBe(PROJECTIONS.length * ASPECTS.length * RADII.length);
   });
 
   it('keeps the reach when the container reshapes', () => {
     let checked = 0;
-    for (const projection of PROJECTIONS) for (const before of ASPECTS) for (const after of ASPECTS) for (const distance of DISTANCES) {
-      const scaled = distance * reframeScale(FOV, before, after, projection);
-      expect(frameReach(scaled, FOV, after, projection), `${projection} ${before} → ${after}`)
-        .toBeCloseTo(frameReach(distance, FOV, before, projection), 9);
-      checked += 1;
-    }
+    for (const projection of PROJECTIONS)
+      for (const before of ASPECTS)
+        for (const after of ASPECTS)
+          for (const distance of DISTANCES) {
+            const scaled = distance * reframeScale(FOV, before, after, projection);
+            expect(frameReach(scaled, FOV, after, projection), `${projection} ${before} → ${after}`).toBeCloseTo(
+              frameReach(distance, FOV, before, projection),
+              9,
+            );
+            checked += 1;
+          }
     expect(checked).toBe(2 * ASPECTS.length ** 2 * DISTANCES.length);
   });
 
   it('keeps the reach when the projection is switched, and the two switches cancel', () => {
     let checked = 0;
-    for (const from of PROJECTIONS) for (const to of PROJECTIONS) for (const aspect of ASPECTS) for (const distance of DISTANCES) {
-      const scale = projectionSwitchScale(FOV, aspect, from, to);
-      expect(frameReach(distance * scale, FOV, aspect, to), `${from} → ${to} at ${aspect}`)
-        .toBeCloseTo(frameReach(distance, FOV, aspect, from), 9);
-      expect(scale * projectionSwitchScale(FOV, aspect, to, from)).toBeCloseTo(1, 12);
-      checked += 1;
-    }
+    for (const from of PROJECTIONS)
+      for (const to of PROJECTIONS)
+        for (const aspect of ASPECTS)
+          for (const distance of DISTANCES) {
+            const scale = projectionSwitchScale(FOV, aspect, from, to);
+            expect(frameReach(distance * scale, FOV, aspect, to), `${from} → ${to} at ${aspect}`).toBeCloseTo(
+              frameReach(distance, FOV, aspect, from),
+              9,
+            );
+            expect(scale * projectionSwitchScale(FOV, aspect, to, from)).toBeCloseTo(1, 12);
+            checked += 1;
+          }
     expect(checked).toBe(4 * ASPECTS.length * DISTANCES.length);
     // Perspective to parallel brings the rig nearer by the cosine of the limiting angle.
-    expect(projectionSwitchScale(FOV, 1.4, 'perspective', 'parallel'))
-      .toBeCloseTo(Math.cos(limitingHalfAngle(FOV, 1.4)), 12);
+    expect(projectionSwitchScale(FOV, 1.4, 'perspective', 'parallel')).toBeCloseTo(Math.cos(limitingHalfAngle(FOV, 1.4)), 12);
   });
 
   it('never draws the camera nearer for a strip, and fits parallel nearer than perspective', () => {
     let strips = 0;
-    for (const projection of PROJECTIONS) for (const [width, height] of SIZES) for (const share of [0.3, 0.5, 0.8]) {
-      const frame = stripFrame(FOV, width, height, { left: width * (1 - share), right: 0 }, projection);
-      if (!frame) continue;
-      strips += 1;
-      expect(frame.scale, `${projection} ${width}x${height} ${share}`).toBeGreaterThanOrEqual(1);
-    }
+    for (const projection of PROJECTIONS)
+      for (const [width, height] of SIZES)
+        for (const share of [0.3, 0.5, 0.8]) {
+          const frame = stripFrame(FOV, width, height, { left: width * (1 - share), right: 0 }, projection);
+          if (!frame) continue;
+          strips += 1;
+          expect(frame.scale, `${projection} ${width}x${height} ${share}`).toBeGreaterThanOrEqual(1);
+        }
     expect(strips).toBeGreaterThan(20);
-    for (const aspect of ASPECTS) for (const radius of RADII) {
-      expect(fitDistance(radius, FOV, aspect, 'parallel')).toBeLessThan(fitDistance(radius, FOV, aspect, 'perspective'));
-    }
+    for (const aspect of ASPECTS)
+      for (const radius of RADII) {
+        expect(fitDistance(radius, FOV, aspect, 'parallel')).toBeLessThan(fitDistance(radius, FOV, aspect, 'perspective'));
+      }
   });
 
   it('measures the parallel frame as the rig frame at the orbit centre', () => {
@@ -317,42 +336,54 @@ describe('the frame in both projections', () => {
  */
 describe('the fit beside an open drawer', () => {
   it('keeps the whole bounding sphere inside the strip the drawer leaves, from every direction', () => {
-    const canvases: [number, number][] = [[1244, 479], [1244, 588], [1798, 900], [900, 900], [800, 1000]];
+    const canvases: [number, number][] = [
+      [1244, 479],
+      [1244, 588],
+      [1798, 900],
+      [900, 900],
+      [800, 1000],
+    ];
     let checked = 0;
     const outside: string[] = [];
     for (const [width, height] of canvases) {
-      for (const share of [0.15, 0.3, 0.37, 0.5, 0]) for (const side of ['right', 'left'] as const) for (const bottom of [0, 60, 130, 200]) {
-        const sides = side === 'right' ? { left: 0, right: width * share } : { left: width * share, right: 0 };
-        const cover = { ...sides, bottom };
-        const strip = stripFrame(FOV, width, height, cover);
-        if (!strip) continue;
-        for (const radius of [1, 3.5, 12]) {
-          const distance = fitDistance(radius, FOV, width / height) * strip.scale;
-          for (let i = 0; i < 12; i += 1) for (const lift of [-0.95, -0.5, 0, 0.4, 0.9]) {
-            const turn = (2 * Math.PI * i) / 12;
-            const flat = Math.sqrt(1 - lift * lift);
-            const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.05, 2000);
-            camera.up.set(0, 0, 1);
-            camera.position.set(flat * Math.cos(turn) * distance, flat * Math.sin(turn) * distance, lift * distance);
-            camera.lookAt(0, 0, 0);
-            camera.updateMatrixWorld();
-            applyScreenShift(camera, strip.shift, width, height, strip.shiftY);
-            for (let a = 0; a < 16; a += 1) for (const b of [-0.9, -0.4, 0, 0.5, 0.95]) {
-              const round = Math.sqrt(1 - b * b);
-              const spot = new THREE.Vector3(
-                radius * round * Math.cos((2 * Math.PI * a) / 16),
-                radius * round * Math.sin((2 * Math.PI * a) / 16),
-                radius * b,
-              ).project(camera);
-              const x = (spot.x * 0.5 + 0.5) * width;
-              const y = (-spot.y * 0.5 + 0.5) * height;
-              const inside = x >= cover.left - 1e-6 && x <= width - cover.right + 1e-6 && y >= -1e-6 && y <= height - cover.bottom + 1e-6;
-              if (!inside && outside.length < 5) outside.push(`${width}x${height} ${side} ${share} r${radius} turn ${i} lift ${lift} at ${a},${b}: ${x},${y}`);
-              checked += 1;
+      for (const share of [0.15, 0.3, 0.37, 0.5, 0])
+        for (const side of ['right', 'left'] as const)
+          for (const bottom of [0, 60, 130, 200]) {
+            const sides = side === 'right' ? { left: 0, right: width * share } : { left: width * share, right: 0 };
+            const cover = { ...sides, bottom };
+            const strip = stripFrame(FOV, width, height, cover);
+            if (!strip) continue;
+            for (const radius of [1, 3.5, 12]) {
+              const distance = fitDistance(radius, FOV, width / height) * strip.scale;
+              for (let i = 0; i < 12; i += 1)
+                for (const lift of [-0.95, -0.5, 0, 0.4, 0.9]) {
+                  const turn = (2 * Math.PI * i) / 12;
+                  const flat = Math.sqrt(1 - lift * lift);
+                  const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.05, 2000);
+                  camera.up.set(0, 0, 1);
+                  camera.position.set(flat * Math.cos(turn) * distance, flat * Math.sin(turn) * distance, lift * distance);
+                  camera.lookAt(0, 0, 0);
+                  camera.updateMatrixWorld();
+                  applyScreenShift(camera, strip.shift, width, height, strip.shiftY);
+                  for (let a = 0; a < 16; a += 1)
+                    for (const b of [-0.9, -0.4, 0, 0.5, 0.95]) {
+                      const round = Math.sqrt(1 - b * b);
+                      const spot = new THREE.Vector3(
+                        radius * round * Math.cos((2 * Math.PI * a) / 16),
+                        radius * round * Math.sin((2 * Math.PI * a) / 16),
+                        radius * b,
+                      ).project(camera);
+                      const x = (spot.x * 0.5 + 0.5) * width;
+                      const y = (-spot.y * 0.5 + 0.5) * height;
+                      const inside =
+                        x >= cover.left - 1e-6 && x <= width - cover.right + 1e-6 && y >= -1e-6 && y <= height - cover.bottom + 1e-6;
+                      if (!inside && outside.length < 5)
+                        outside.push(`${width}x${height} ${side} ${share} r${radius} turn ${i} lift ${lift} at ${a},${b}: ${x},${y}`);
+                      checked += 1;
+                    }
+                }
             }
           }
-        }
-      }
     }
     expect(outside).toEqual([]);
     expect(checked).toBeGreaterThan(10000);

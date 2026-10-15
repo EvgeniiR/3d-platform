@@ -20,7 +20,7 @@
 import type { ProviderCredentials } from './providerEnv';
 import { credentialsFromEnv } from './providerEnv';
 
-export const OAUTH_PROVIDERS = ['google', 'yandex'] as const;
+const OAUTH_PROVIDERS = ['google', 'yandex'] as const;
 
 export type ProviderName = (typeof OAUTH_PROVIDERS)[number];
 
@@ -53,14 +53,14 @@ export interface ProviderProfile {
   readonly emailVerified: boolean;
 }
 
-export interface AuthorizationRequest {
+interface AuthorizationRequest {
   readonly state: string;
   /** base64url(sha256(code_verifier)); the verifier itself never goes out. */
   readonly codeChallenge: string;
   readonly redirectUri: string;
 }
 
-export interface ExchangeRequest {
+interface ExchangeRequest {
   readonly code: string;
   readonly codeVerifier: string;
   readonly redirectUri: string;
@@ -233,4 +233,3 @@ function requireString(value: unknown, what: string): string {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   throw new Error(`the provider response has no required field ${what}`);
 }
-

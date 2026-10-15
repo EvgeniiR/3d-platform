@@ -1,0 +1,300 @@
+/* The solution walkthrough card (D-099): the head, the steps in focus, the formulas, the answer band and the navigation (`Walkthrough.tsx`). */
+
+.walkthrough {
+  grid-column: 3;
+  grid-row: 1;
+  --walkthrough-scale: 1;
+  container: walkthrough / inline-size;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+@media (max-width: 1400px) {
+  .walkthrough {
+    grid-row: 2;
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 760px) {
+  .walkthrough {
+    grid-column: 1;
+    grid-row: 3;
+  }
+}
+
+.walkthrough .btn {
+  min-height: var(--target);
+}
+
+.walkthrough__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-soft);
+}
+
+.walkthrough__heading {
+  margin: 0;
+  color: var(--text-decorative);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.walkthrough__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* A step too long for the card scrolls here, inside it; the controls under it stay. */
+.walkthrough__scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 14px;
+  overflow: auto;
+  /* The card keeps the step in focus where it is itself (`WalkthroughCard`), exactly once. */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-decorative) var(--panel);
+}
+
+.walkthrough .statement {
+  margin: 0;
+  font-size: calc(18px * var(--walkthrough-scale));
+  line-height: 1.45;
+}
+
+.walkthrough .solution__question {
+  font-size: var(--fs-secondary);
+}
+
+/* Revealed steps are rows; the one in focus is written out under its row. */
+.walkthrough .steps {
+  gap: 6px;
+}
+
+.walkthrough .step {
+  padding: 6px 11px;
+}
+
+.walkthrough .step__head {
+  margin-bottom: 0;
+}
+
+.walkthrough .step__title {
+  font-size: var(--fs-step-title);
+}
+
+.walkthrough .step.is-current .step__title {
+  font-size: calc(24px * var(--walkthrough-scale));
+  line-height: 1.25;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.walkthrough .step.is-current .step__number {
+  width: calc(24px * var(--walkthrough-scale));
+  height: calc(24px * var(--walkthrough-scale));
+  font-size: calc(14px * var(--walkthrough-scale));
+}
+
+.walkthrough__step {
+  padding: 10px 4px 2px 12px;
+}
+
+.walkthrough__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.walkthrough__lines .formula {
+  /*
+   * The designed size where the card is wide; in a narrow one (a board at 900 px, a phone) the
+   * size follows the card, so that a long line of a proof is whole instead of scrolling
+   * sideways. The 24 is how many times the size a line of the longest proofs is wide, and the
+   * 34 px the card's own padding and border.
+   */
+  font-size: calc(min(23px, (100cqw - 34px) / 24) * var(--walkthrough-scale) * var(--formula-fit, 1));
+}
+
+.walkthrough .step__note {
+  margin: 14px 0 0;
+  padding-left: 12px;
+  border-left-width: 3px;
+  font-size: calc(22px * var(--walkthrough-scale));
+  line-height: 1.4;
+}
+
+.walkthrough .step__closed,
+.walkthrough__closed {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: calc(20px * var(--walkthrough-scale));
+  font-style: italic;
+}
+
+.walkthrough__views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.walkthrough__views .btn {
+  white-space: normal;
+  text-align: left;
+}
+
+/* The answer stands under the scrolling part, so a long step never pushes it away from the
+   class and from the press that opens it. A tall answer scrolls here rather than eating the card. */
+.walkthrough__answer {
+  flex: none;
+  max-height: 38%;
+  overflow: auto;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.walkthrough .answer {
+  font-size: calc(22px * var(--walkthrough-scale));
+}
+
+.walkthrough .answer__value {
+  font-size: inherit;
+}
+
+.walkthrough .answer .formula {
+  font-size: calc(23px * var(--walkthrough-scale));
+}
+
+@media (max-height: 820px) {
+  .walkthrough .answer .formula {
+    font-size: calc(18px * var(--walkthrough-scale));
+  }
+}
+
+/* What was built while the walkthrough lasted, and the one way back. It stands between the
+   card and its controls, so it is not scrolled away from a long step. */
+.walkthrough__changes {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  font-size: var(--fs-secondary);
+}
+
+.walkthrough__changes-text {
+  min-width: 0;
+  flex: 1 1 14em;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Two stable rows, so the controls never jump as labels change: back, the indicator and the
+ * next step on the first; the answer and the jump across the steps on the second. A card this
+ * narrow (a 1366 screen) has no room for four presses and the indicator in one row.
+ */
+.walkthrough__nav {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-soft);
+}
+
+.walkthrough__steps {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.walkthrough__nav .btn {
+  white-space: nowrap;
+}
+
+.walkthrough__progress {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.walkthrough__counter {
+  color: var(--accent-strong);
+  font-size: var(--fs-secondary);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.walkthrough__more-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* The step indicator: «●●○○», for the eye only — it takes no press. */
+.walkthrough__dots {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.walkthrough__dot {
+  flex: 0 1 11px;
+  aspect-ratio: 1;
+  min-width: 4px;
+  box-sizing: border-box;
+  border: 2px solid var(--text-secondary);
+  border-radius: 50%;
+}
+
+.walkthrough__dot.is-open {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.walkthrough__dot.is-current {
+  box-shadow:
+    0 0 0 2px var(--panel-soft),
+    0 0 0 4px var(--accent);
+}

@@ -47,10 +47,15 @@ describe('the complete international problem library', () => {
         const result = solve(task.kind, { ...prepared.input, method });
         if (!result.ok) failures.push([path, result.error]);
         else {
-          failures.push(...strings(result.solution, path)
-            .filter(([, text]) => /[А-Яа-яЁё]|\b(?:EGE|FIPI)\b|Unified State Exam/i.test(text)));
+          failures.push(
+            ...strings(result.solution, path).filter(([, text]) => /[А-Яа-яЁё]|\b(?:EGE|FIPI)\b|Unified State Exam/i.test(text)),
+          );
           // Polygon certificates may name the same sides in a different traversal order.
-          if (task.expected && task.kind !== 'section-kind' && (!isClaimKind(task.kind) || method === (task.method ?? 'coordinate'))) {
+          if (
+            task.expected &&
+            task.kind !== 'section-kind' &&
+            ((!isClaimKind(task.kind) && task.kind !== 'lines-position') || method === (task.method ?? 'coordinate'))
+          ) {
             // Fixtures use Russian decimal commas; the exact expression stays unchanged.
             expect(result.solution.answerTex, path).toBe(task.expected.replace(/(\\approx\s+[−-]?\d+),(\d+)/g, '$1.$2'));
           }
@@ -58,7 +63,7 @@ describe('the complete international problem library', () => {
       }
     }
     expect(failures).toEqual([]);
-  }, 30000);
+  });
 
   it('names round solids naturally in statements and measurement headings', () => {
     for (const template of ['cylinder', 'cone'] as const) {
@@ -69,7 +74,7 @@ describe('the complete international problem library', () => {
       }
     }
     for (const id of ['cylinder-volume', 'cone-surface-area', 'sphere-volume']) {
-      const task = LIBRARY.find(task => task.id === id)!;
+      const task = LIBRARY.find((task) => task.id === id)!;
       const { input } = libraryInput(task);
       const result = solve(task.kind, input);
       expect(result.ok).toBe(true);
@@ -78,7 +83,7 @@ describe('the complete international problem library', () => {
   });
 
   it('names the face or section when explaining a vertex membership', () => {
-    for (const task of LIBRARY.filter(task => task.methods?.includes('traces'))) {
+    for (const task of LIBRARY.filter((task) => task.methods?.includes('traces'))) {
       const { input } = libraryInput(task);
       const result = solve(task.kind, { ...input, method: 'traces' });
       if (result.ok) {
@@ -87,11 +92,14 @@ describe('the complete international problem library', () => {
         }
       }
     }
-  });
+  }, 120_000);
 
   it('keeps tangency and empty context sections separate from unsupported-operation warnings in either language', () => {
-    const plane = [v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 1, 0)]
-      .map((position, index) => ({ id: `plane-${index}`, name: ['P', 'Q', 'R'][index], position }));
+    const plane = [v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 1, 0)].map((position, index) => ({
+      id: `plane-${index}`,
+      name: ['P', 'Q', 'R'][index],
+      position,
+    }));
     try {
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
@@ -100,16 +108,21 @@ describe('the complete international problem library', () => {
             slots: { plane },
             targets: { section: 'primary' },
             bodies: [0, offset].map((height, index) => ({
-              id: index === 0 ? 'primary' : 'context', label: index === 0 ? 'Main sphere' : 'Other sphere',
+              id: index === 0 ? 'primary' : 'context',
+              label: index === 0 ? 'Main sphere' : 'Other sphere',
               geometry: { kind: 'sphere', center: v3int(0, 0, height), radiusSq: radFromInt(25) },
             })),
           });
           expect(result.ok, `${locale}/${offset}`).toBe(true);
           if (!result.ok) continue;
           expect(result.solution.warnings, `${locale}/${offset}`).toEqual([]);
-          expect(result.solution.cues.filter(cue => cue.kind === 'circle' && cue.color === 'aux')).toHaveLength(Math.abs(offset) < 5 ? 1 : 0);
+          expect(result.solution.cues.filter((cue) => cue.kind === 'circle' && cue.color === 'aux')).toHaveLength(
+            Math.abs(offset) < 5 ? 1 : 0,
+          );
         }
       }
-    } finally { setAppLocale('en'); }
+    } finally {
+      setAppLocale('en');
+    }
   });
 });

@@ -15,7 +15,12 @@ describe('deployed site version', () => {
     changed.mockReset();
     stop = () => {};
   });
-  afterEach(() => { stop(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  afterEach(() => {
+    stop();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('compares with the embedded build, bypasses caches and resolves the hosted subdirectory', async () => {
     stop = watchSiteVersion('current', changed);
@@ -32,15 +37,19 @@ describe('deployed site version', () => {
     expect(changed).toHaveBeenLastCalledWith(null);
   });
 
-  it.each([null, {}, { buildId: '' }, { buildId: 3 }, { buildId: ' '.repeat(5) }, { buildId: 'x'.repeat(129) }, '<html>fallback</html>'])('ignores invalid manifests: %j', async (body) => {
-    fetchVersion.mockResolvedValue(new Response(typeof body === 'string' ? body : JSON.stringify(body)));
-    stop = watchSiteVersion('current', changed);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(changed).not.toHaveBeenCalled();
-  });
+  it.each([null, {}, { buildId: '' }, { buildId: 3 }, { buildId: ' '.repeat(5) }, { buildId: 'x'.repeat(129) }, '<html>fallback</html>'])(
+    'ignores invalid manifests: %j',
+    async (body) => {
+      fetchVersion.mockResolvedValue(new Response(typeof body === 'string' ? body : JSON.stringify(body)));
+      stop = watchSiteVersion('current', changed);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(changed).not.toHaveBeenCalled();
+    },
+  );
 
   it('recovers quietly from offline and server failures', async () => {
-    fetchVersion.mockRejectedValueOnce(new TypeError('offline'))
+    fetchVersion
+      .mockRejectedValueOnce(new TypeError('offline'))
       .mockResolvedValueOnce(new Response('{}', { status: 503 }))
       .mockResolvedValue(new Response(JSON.stringify({ buildId: 'next' })));
     stop = watchSiteVersion('current', changed);
@@ -69,9 +78,12 @@ describe('deployed site version', () => {
   });
 
   it('aborts stalled checks, retries, and removes its listeners on cleanup', async () => {
-    fetchVersion.mockImplementationOnce((_url, options: RequestInit) => new Promise((_resolve, reject) => {
-      options.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-    }));
+    fetchVersion.mockImplementationOnce(
+      (_url, options: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
     stop = watchSiteVersion('current', changed);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fetchVersion.mock.calls[0][1].signal.aborted).toBe(true);
@@ -83,12 +95,5 @@ describe('deployed site version', () => {
     window.dispatchEvent(new Event('focus'));
     document.dispatchEvent(new Event('visibilitychange'));
     expect(fetchVersion).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not request anything for a standalone file', async () => {
-    vi.stubGlobal('location', { protocol: 'file:', href: 'file:///tmp/app.html' });
-    stop = watchSiteVersion('current', changed);
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(fetchVersion).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,11 @@ afterEach(() => {
   host = null;
 });
 
-async function render(options: readonly SolutionMethodOption[], method: SolutionMethod, extra: { ready?: boolean; reason?: string | null; onChange?: (method: SolutionMethod) => void } = {}): Promise<HTMLElement> {
+async function render(
+  options: readonly SolutionMethodOption[],
+  method: SolutionMethod,
+  extra: { ready?: boolean; reason?: string | null; onChange?: (method: SolutionMethod) => void } = {},
+): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (root) act(() => root!.unmount());
   host?.remove();
@@ -26,16 +30,18 @@ async function render(options: readonly SolutionMethodOption[], method: Solution
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<MethodChooser
-      method={method}
-      options={options}
-      ready={extra.ready ?? true}
-      formulaOnly={false}
-      reason={extra.reason ?? null}
-      onChange={extra.onChange ?? (() => undefined)}
-      routeFallback={false}
-      onRoute={() => undefined}
-    />);
+    root!.render(
+      <MethodChooser
+        method={method}
+        options={options}
+        ready={extra.ready ?? true}
+        formulaOnly={false}
+        reason={extra.reason ?? null}
+        onChange={extra.onChange ?? (() => undefined)}
+        routeFallback={false}
+        onRoute={() => undefined}
+      />,
+    );
   });
   return host;
 }
@@ -67,8 +73,14 @@ describe('the method list is one radio per method', () => {
       const node = await render(options, chosen);
       await act(async () => opener(node).click());
       const inputs = radios(node);
-      expect(inputs.map((input) => input.value), task.kind).toEqual(options.map((option) => option.method));
-      expect(inputs.filter((input) => input.checked), task.kind).toHaveLength(1);
+      expect(
+        inputs.map((input) => input.value),
+        task.kind,
+      ).toEqual(options.map((option) => option.method));
+      expect(
+        inputs.filter((input) => input.checked),
+        task.kind,
+      ).toHaveLength(1);
       expect(inputs.find((input) => input.checked)!.value, task.kind).toBe(chosen);
       for (const option of options) {
         const input = inputs.find((candidate) => candidate.value === option.method)!;
@@ -76,7 +88,8 @@ describe('the method list is one radio per method', () => {
         const row = input.closest('.method-option')!;
         expect(row.textContent, `${task.kind}: ${option.method} says what it does`).toContain(option.description);
         // An unavailable method says why, in its own row.
-        if (!option.available) expect(row.querySelector('.method-option__reason')?.textContent?.trim(), `${task.kind}: ${option.method} reason`).toBeTruthy();
+        if (!option.available)
+          expect(row.querySelector('.method-option__reason')?.textContent?.trim(), `${task.kind}: ${option.method} reason`).toBeTruthy();
       }
     }
     // The sweep proves something only if it reaches many kinds, and at least one has a method that is refused.
@@ -114,7 +127,9 @@ describe('the method list is one radio per method', () => {
     const node = await render(options, refused.method, { reason: refused.reason ?? 'причина' });
     expect(node.querySelectorAll('.solution-method__reason')).toHaveLength(1);
     await act(async () => opener(node).click());
-    const row = radios(node).find((input) => input.value === refused.method)!.closest('.method-option')!;
+    const row = radios(node)
+      .find((input) => input.value === refused.method)!
+      .closest('.method-option')!;
     expect(row.textContent).toContain('причина выше');
     expect(row.textContent).not.toContain(refused.reason ?? 'причина');
   });

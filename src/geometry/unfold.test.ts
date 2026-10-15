@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
 import { faceParameters } from '../model/onFace';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { defaultParams, getTemplate } from '../model/templates';
 import {
   foldTransforms,
@@ -212,11 +213,13 @@ describe('net', () => {
         if (seenEdges.has(edge)) continue;
         seenEdges.add(edge);
 
-        const parts = surfaceSegments(unfolding, [{
-          id: `drawn-${edge}`,
-          a: face.corners[index],
-          b: face.corners[next],
-        }]);
+        const parts = surfaceSegments(unfolding, [
+          {
+            id: `drawn-${edge}`,
+            a: face.corners[index],
+            b: face.corners[next],
+          },
+        ]);
         expect(parts.length, edge).toBeGreaterThan(1);
         expect(oneSurfaceSegmentPerSource(parts), edge).toHaveLength(1);
       }
@@ -274,8 +277,7 @@ describe('folding', () => {
       for (const [index, face] of unfolding.faces.entries()) {
         for (const at of face.flat) {
           const leg = placeAt(placements[index], at);
-          const off =
-            (leg[0] - origin[0]) * normal[0] + (leg[1] - origin[1]) * normal[1] + (leg[2] - origin[2]) * normal[2];
+          const off = (leg[0] - origin[0]) * normal[0] + (leg[1] - origin[1]) * normal[1] + (leg[2] - origin[2]) * normal[2];
           expect(Math.abs(off), `${id}: face ${index}`).toBeLessThan(1e-9);
         }
       }
@@ -343,10 +345,9 @@ describe('folding', () => {
     // Folded — the centre of its face; unfolded — still on it.
     const folded = placeAt(foldTransforms(unfolding, 0)[2], spot);
     const source = faces.find((f) => f.ids.join() === unfolding.faces[2].ids.join()) as UnfoldInput;
-    const centre = source.corners.reduce(
-      (acc, c) => [acc[0] + c[0] / 4, acc[1] + c[1] / 4, acc[2] + c[2] / 4] as unknown as Vec,
-      [0, 0, 0] as Vec,
-    );
+    const centre = source.corners.reduce((acc, c) => [acc[0] + c[0] / 4, acc[1] + c[1] / 4, acc[2] + c[2] / 4] as unknown as Vec, [
+      0, 0, 0,
+    ] as Vec);
     expect(distance(folded, centre)).toBeLessThan(1e-9);
   });
 });

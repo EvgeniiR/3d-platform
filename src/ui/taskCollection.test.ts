@@ -7,7 +7,12 @@ import { documentStatement, filterSceneCollection, collectionSearchMatches, sear
 
 function document(index: number): DocumentState {
   const initial = toDocumentState(createInitialState());
-  return { ...initial, documentId: `lesson-${index}`, scene: { ...initial.scene, title: `Lesson ${index}` }, statement: { mode: 'plain', text: `Surface point ${index}`, edited: true } };
+  return {
+    ...initial,
+    documentId: `lesson-${index}`,
+    scene: { ...initial.scene, title: `Lesson ${index}` },
+    statement: { mode: 'plain', text: `Surface point ${index}`, edited: true },
+  };
 }
 
 afterEach(() => setAppLocale('ru'));
@@ -16,11 +21,12 @@ describe('task collection search', () => {
   it('matches English names for a cuboid while preserving source text and specific prism queries', () => {
     setAppLocale('en');
     const names = ['cuboid', 'rectangular prism', 'rectangular cuboid', 'cuboids', 'rectangular prisms', 'rectangular cuboids'];
-    for (const name of names) for (const query of names) {
-      const text = `Teacher’s ${name} ABCD`;
-      expect(collectionSearchMatches(text, `  ${query.toUpperCase()}  ABCD`)).toBe(true);
-      expect(text).toBe(`Teacher’s ${name} ABCD`);
-    }
+    for (const name of names)
+      for (const query of names) {
+        const text = `Teacher’s ${name} ABCD`;
+        expect(collectionSearchMatches(text, `  ${query.toUpperCase()}  ABCD`)).toBe(true);
+        expect(text).toBe(`Teacher’s ${name} ABCD`);
+      }
     expect(collectionSearchMatches('A triangular prism', 'rectangular prism')).toBe(false);
     expect(collectionSearchMatches('A cuboid', 'triangular prism')).toBe(false);
     const authored = document(0);

@@ -16,9 +16,7 @@ const MIGRATIONS_DIRECTORY = new URL('./migrations/', import.meta.url);
 /** Returns the names of the files applied by this call; an empty array — the database is already up to date. */
 export async function migrate(db: Database, directory: URL = MIGRATIONS_DIRECTORY): Promise<string[]> {
   await db.exec(
-    'create table if not exists schema_migrations ('
-    + ' version text primary key,'
-    + ' applied_at timestamptz not null default now())',
+    'create table if not exists schema_migrations (' + ' version text primary key,' + ' applied_at timestamptz not null default now())',
   );
 
   const files = (await readdir(directory)).filter((name) => name.endsWith('.sql')).sort();

@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { LIBRARY } from '../tasks/library';
+import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { addPoint } from '../model/sceneObjects';
+import type { PointDef } from '../model/types';
+import { solve } from './solvers';
+import type { Solution } from './types';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
+import { templateScene } from '../test/scenes';
+
+/**
+ * The words of the coordinate method's own steps: how the frame is named, what a plane
+ * equation is written with, what the area-vector steps are called. `rigorLint.test.ts`
+ * sweeps the whole book for the wordings that are gone; these tests pin what stands in
+ * their place on single tasks.
+ */
+function coordinateSolution(id: string): Solution {
+  const task = LIBRARY.find((candidate) => candidate.id === id);
+  if (!task) throw new Error(`no task ${id}`);
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'coordinate', scale: null });
+  if (!result.ok) throw new Error(`${id}: ${result.error}`);
+  return result.solution;
+}
+
+const step = (solution: Solution, title: string) => {
+  const found = solution.steps.find((candidate) => candidate.title === title);
+  if (!found) throw new Error(`no step "${title}" among ${solution.steps.map((candidate) => candidate.title).join(' | ')}`);
+  return found;
+};
+
+describe('the coordinate frame', () => {
+  it('names the origin and the axes of a prism and puts the base in the plane Oxy', () => {
+    const frame = step(coordinateSolution('prism6-distance-plane'), 'Система координат');
+    expect(frame.lines).toContain('A=(0;0;0),\\quad Ox\\uparrow\\uparrow AB');
+    expect(frame.note).toBe(
+      'Начало координат — вершина A; Ox — вдоль AB, Oy — в плоскости основания, Oz — вдоль бокового ребра AA₁. Основание лежит в плоскости Oxy (z = 0).',
+    );
+  });
+
+  it('lifts each used top vertex of a prism by the height instead of writing a subscripted triple', () => {
+    const top = step(coordinateSolution('prism6-distance-plane'), 'Координаты верхних вершин');
+    expect(top.lines).toEqual(['h=3', 'C_{1}=C+(0;0;h)=\\left(3;\\ \\sqrt{3};\\ 3\\right)']);
+    expect(top.note).toContain('z = h');
+  });
+
+  it('derives the base and the lifted top of a twelve-sided prism in two compact steps, with no repeated coordinate table', () => {
+    const titles = coordinateSolution('school-prism12-surface').steps.map((candidate) => candidate.title);
+    expect(titles.slice(0, 3)).toEqual(['Система координат', 'Координаты вершин основания', 'Координаты верхних вершин']);
+    expect(titles.some((title) => title.startsWith('Координаты точек'))).toBe(false);
+  });
+
+  it('names the centre of the base when the origin is moved there, and points Oz at the apex', () => {
+    const frame = step(coordinateSolution('pyramid-dihedral-base'), 'Система координат');
+    expect(frame.lines).toContain('O=(0;0;0),\\quad Ox\\uparrow\\uparrow AB');
+    expect(frame.note).toContain('Начало координат — центр основания O;');
+    expect(frame.note).toContain('в сторону вершины S');
+  });
+
+  it('writes the side of the base as a named segment and the tangent as tg', () => {
+    const base = step(coordinateSolution('pyramid-dihedral-base'), 'Координаты вершин основания');
+    expect(base.lines[0]).toMatch(/^\\ell=AB=2,/);
+    expect(base.lines.join(' ')).toContain('\\operatorname{tg}');
+    expect(base.lines.join(' ')).not.toContain('\\tan');
+  });
+});
+
+describe('the plane equation and the distance to it', () => {
+  it('writes the plane in point–normal form with the real numbers, then expands it', () => {
+    const equation = step(coordinateSolution('cube-distance-point-plane'), 'Уравнение плоскости');
+    expect(equation.lines).toEqual([
+      '\\vec{n} = \\left(1;\\ 1;\\ -1\\right)',
+      '\\begin{aligned}&1\\cdot\\left(x-4\\right)+1\\cdot\\left(y-0\\right)\\\\&{}-1\\cdot\\left(z-0\\right) = 0\\end{aligned}',
+      'x+y-z-4 = 0',
+    ]);
+    expect(equation.note).toBe('Плоскость проходит через точку B перпендикулярно нормали n: n·(X − B) = 0; раскрываем скобки.');
+  });
+
+  it("writes the distance formula with the equation's own coefficients, not with letters A, B, C, D", () => {
+    const distance = step(coordinateSolution('cube-distance-point-plane'), 'Подстановка точки в формулу расстояния');
+    expect(distance.lines[0]).toBe(
+      '\\rho\\left(A;\\ BDC_{1}\\right) = \\dfrac{\\left|x_{A}+y_{A}-z_{A}-4\\right|}{\\sqrt{1^2+1^2+\\left(-1\\right)^2}}',
+    );
+  });
+
+  it('gives the true reason for not writing the equation when its coefficients are not integers', () => {
+    const projection = step(coordinateSolution('prism6-distance-plane'), 'Расстояние через проекцию на нормаль');
+    expect(projection.note).toContain('его коэффициенты не приводятся к целым числам');
+  });
+});
+
+describe('the area steps', () => {
+  it('call the cross product a cross product', () => {
+    const titles = coordinateSolution('cube-section-hexagon').steps.map((candidate) => candidate.title);
+    expect(titles.some((title) => /^Векторное произведение для треугольника /.test(title))).toBe(true);
+    expect(titles.some((title) => title.includes('Вектор площади'))).toBe(false);
+  });
+
+  it('do not cut a triangular face into triangles', () => {
+    const solution = coordinateSolution('school-octahedron-surface-area');
+    const faces = step(solution, 'Площадь грани ABS');
+    expect(faces.note).toContain('Площадь треугольника равна половине длины векторного произведения');
+    expect(faces.note).not.toContain('Разбиваем');
+  });
+});
+
+describe('the round bodies', () => {
+  /** A section whose plane the construction does not certify, so the coordinate method derives it. */
+  function roundCoordinateTitles(
+    template: 'cone' | 'cylinder' | 'sphere',
+    params: Record<string, string>,
+    defs: PointDef[],
+    plane: string[],
+  ): string[] {
+    let scene = templateScene(template, params);
+    defs.forEach((def, index) => {
+      scene = addPoint(scene, { name: ['M', 'N', 'K'][index], role: 'aux', def }).scene;
+    });
+    const result = solve('section', assembleSolveInput({ scene, taskKind: 'section', slots: { plane, target: ['body-1'] } }));
+    if (!result.ok) throw new Error(result.error);
+    return result.solution.steps.map((item) => item.title);
+  }
+
+  it('name the radius, the axis and the frame by the body, not by "the solid"', () => {
+    const rim = (cap: 'base' | 'top', angle: string): PointDef => ({ kind: 'rim-angle', bodyId: 'body-1', cap, angle });
+    expect(roundCoordinateTitles('cone', { r: '3', h: '4' }, [rim('base', '0'), rim('base', '180')], ['S', 'M', 'N'])).toContain(
+      'Радиус основания конуса',
+    );
+    const latitude = (value: string, longitude: string): PointDef => ({
+      kind: 'sphere-angle',
+      bodyId: 'body-1',
+      latitude: value,
+      longitude,
+    });
+    expect(
+      roundCoordinateTitles('sphere', { r: '3' }, [latitude('30', '0'), latitude('30', '90'), latitude('45', '180')], ['M', 'N', 'K']),
+    ).toEqual(expect.arrayContaining(['Радиус шара', 'Координатные направления шара']));
+    expect(roundCoordinateTitles('cylinder', { r: '3', h: '4' }, [rim('base', '0'), rim('top', '180')], ['O1', 'M', 'N'])).toContain(
+      'Вектор оси цилиндра',
+    );
+  });
+});
+
+describe('the kind of a polyhedron', () => {
+  it('counts vertices, edges and faces in the form their number takes', () => {
+    const kinds = LIBRARY.filter((task) => task.kind === 'polyhedron-kind');
+    expect(kinds.length).toBeGreaterThan(0);
+    for (const task of kinds) {
+      const notes = coordinateSolution(task.id)
+        .steps.map((s) => s.note ?? '')
+        .join(' ');
+      expect(notes).not.toMatch(/(?<!\d)(?:[2-4]|[2-9][2-4]) (вершин|рёбер|граней)(?![а-яё])/);
+    }
+  });
+});

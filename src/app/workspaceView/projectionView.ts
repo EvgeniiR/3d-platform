@@ -1,0 +1,176 @@
+/**
+ * What the orthographic drawing stands on and how it is built: the saved base, the plane of a
+ * solution step that temporarily replaces it, the projection itself, its exact labels and the
+ * list of bases the teacher chooses from. Pure builders over the render model.
+ */
+
+import { dimensionalPlain, hasLabel, type MeasureScale } from '../../math/dimension';
+import { displayName } from '../../math/format';
+import { baseExists, defaultBase, project, sameProjectionBase, type DrawingBase, type ProjectionBase } from '../../geometry/project';
+import { capabilityError, type FigureGeometry } from '../../model/figure';
+import { projectionLabels } from '../../model/projection';
+import { faceRefsForDisplay } from '../../model/sceneNames';
+import type { ResolvedScene, Scene } from '../../model/types';
+import { stepPlaneLabel } from '../../solve/stepViews';
+import { tr } from '../../i18n/messages';
+import type { Solution, StepView } from '../../solve/types';
+// The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
+import type { RenderFigure } from '../../scene/renderFigure';
+
+/**
+ * The key of a step's plane in the list of bases. It is never parsed back into a base: the
+ * entry is the one already standing, and choosing it changes nothing.
+ */
+export const STEP_PLANE_KEY = 'step:';
+
+/** A step whose plane the drawing stands on, with its place in the list of steps. */
+export interface StepPlane {
+  number: number;
+  view: Extract<StepView, { trueShape: true }>;
+}
+
+/** One row of the list of bases. */
+export interface BaseOption {
+  value: string;
+  label: string;
+  group: string;
+}
+
+/** A round body as the base list names it. */
+export interface BaseBody {
+  id: string;
+  kind: string;
+  label: string;
+}
+
+/** The base of the offset drawing as a string for the choice list and back. */
+export function parseBaseKey(value: string): ProjectionBase | null {
+  if (value.startsWith('v:')) return { kind: 'vertex', id: value.slice(2) };
+  if (value.startsWith('f:')) return { kind: 'face', ids: value.slice(2).split(',') };
+  if (value.startsWith('ba:')) return { kind: 'body-axis', id: value.slice(3) };
+  if (value.startsWith('bs:')) return { kind: 'body-side', id: value.slice(3) };
+  return null;
+}
+
+/**
+ * The base survives an edit of the figure while it still has what the drawing was built
+ * relative to; if it is gone — the first face is taken, so that the panel does not go empty.
+ */
+export function standingProjectionBase(figure: RenderFigure, chosen: ProjectionBase | null): ProjectionBase | null {
+  if (chosen && baseExists(figure, chosen)) return chosen;
+  return defaultBase(figure);
+}
+
+/**
+ * «Вынести на плоскость»: the step whose plane the drawing stands on, while it is a step
+ * on screen with a plane of its own. Its view is read from the solution as it is now, so
+ * a followed answer carries the drawing along with the moving point.
+ */
+export function stepPlaneOf(solution: Solution, stepPlaneId: string, revealed: number): StepPlane | null {
+  const index = solution.steps.findIndex((step) => step.id === stepPlaneId);
+  const view = index >= 0 && index < revealed ? solution.steps[index].view : undefined;
+  return view?.trueShape ? { number: index + 1, view } : null;
+}
+
+/** What the drawing is built relative to: the step's plane, or the base the lesson keeps. */
+export function drawingBaseOf(stepPlane: StepPlane | null, projectionBase: ProjectionBase | null): DrawingBase | null {
+  return stepPlane
+    ? {
+        kind: 'direction',
+        direction: stepPlane.view.direction,
+        ...(stepPlane.view.up ? { up: stepPlane.view.up } : {}),
+        through: stepPlane.view.plane.through,
+      }
+    : projectionBase;
+}
+
+export function buildProjection(figure: RenderFigure, geometry: FigureGeometry, drawingBase: DrawingBase | null) {
+  const built = project(figure, drawingBase ?? { kind: 'face', ids: [] });
+  // Same as for the net: for a scene with a single round body the reason is different, and
+  // `project` names it itself.
+  if (geometry.faces.length === 0 && figure.bodies.length > 0) return built;
+  const blocked = capabilityError(geometry.analysis, 'projection');
+  return blocked ? { ...built, warning: blocked } : built;
+}
+
+/**
+ * What can be labelled on the drawing is decided by exact arithmetic: a projection shortens
+ * lengths and angles, and labelling the shortened one with the true value would be a lie.
+ */
+export function buildProjectionText(geometry: FigureGeometry, drawingBase: DrawingBase | null, scale: MeasureScale) {
+  const labels = drawingBase ? projectionLabels(geometry, drawingBase) : null;
+  if (!labels || !hasLabel(scale)) return labels;
+  return {
+    ...labels,
+    heightOf(id: string) {
+      const value = labels.heightOf(id);
+      return value === null ? null : dimensionalPlain(value, 1, scale);
+    },
+  };
+}
+
+/** The list of bases: a step's plane, the faces, the vertices and the views of round bodies. */
+export function buildBaseOptions(input: {
+  figure: RenderFigure;
+  scene: Scene;
+  resolved: ResolvedScene;
+  bodies: readonly BaseBody[];
+  stepPlane: StepPlane | null;
+  stepPlaneId: string | null;
+}): BaseOption[] {
+  const { figure, scene, resolved, bodies, stepPlane, stepPlaneId } = input;
+  const nameOf = (id: string) => displayName(resolved.byId.get(id)?.name ?? '?');
+  return [
+    // A step's plane stands in the list as the current entry while the drawing is on it;
+    // choosing any other entry — the saved one included — returns to the lesson's bases.
+    // It is named by the plane's short name, so the entry fits the list whole.
+    ...(stepPlane && stepPlaneId
+      ? [
+          {
+            value: `${STEP_PLANE_KEY}${stepPlaneId}`,
+            label: stepPlaneLabel(stepPlane.number, stepPlane.view.plane),
+            group: tr('Решение'),
+          },
+        ]
+      : []),
+    // A face is called in the list by the same name as in the inspector, in the catalogue and
+    // in the menu title: its vertex order is one for the whole platform, otherwise «Грань ABCD»
+    // («Face ABCD») would have to be looked for in the list under the name «DCBA».
+    ...figure.faces.map((face) => {
+      const refs = faceRefsForDisplay(scene, face.ids);
+      return { value: `f:${refs.join(',')}`, label: refs.map(nameOf).join(''), group: tr('Грани') };
+    }),
+    ...figure.points
+      .filter((point) => point.role === 'vertex')
+      .map((point) => ({ value: `v:${point.id}`, label: displayName(point.name), group: tr('Вершины') })),
+    ...bodies.flatMap((body) =>
+      body.kind === 'sphere'
+        ? [{ value: `bs:${body.id}`, label: tr('{{0}}: вид шара', [body.label]), group: tr('Круглые тела') }]
+        : [
+            { value: `bs:${body.id}`, label: tr('{{0}}: поперёк оси', [body.label]), group: tr('Круглые тела') },
+            { value: `ba:${body.id}`, label: tr('{{0}}: вдоль оси', [body.label]), group: tr('Круглые тела') },
+          ],
+    ),
+  ];
+}
+
+/**
+ * Which list row counts as chosen. The base comes both from the document and from the face
+ * menu, and the vertex order in it may be anything — the face does not change from that. So
+ * the row is looked up by the base itself, not by a match of keys. A step's plane is its
+ * own entry.
+ */
+export function chosenBaseKey(
+  options: readonly BaseOption[],
+  projectionBase: ProjectionBase | null,
+  stepPlane: StepPlane | null,
+  stepPlaneId: string | null,
+): string {
+  if (stepPlane && stepPlaneId) return `${STEP_PLANE_KEY}${stepPlaneId}`;
+  if (!projectionBase) return '';
+  const match = options.find((option) => {
+    const base = parseBaseKey(option.value);
+    return base !== null && sameProjectionBase(base, projectionBase);
+  });
+  return match?.value ?? '';
+}

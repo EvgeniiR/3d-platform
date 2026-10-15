@@ -72,10 +72,10 @@ export function crossPlane(p: V3, d: V3, plane: Plane): CrossOutcome {
 export function crossFailureText(why: CrossFailure): string {
   switch (why) {
     case 'parallel':
-      return tr("прямые параллельны или совпадают");
+      return tr('прямые параллельны или совпадают');
     case 'skew':
-      return tr("прямые скрещиваются и не пересекаются");
+      return tr('прямые скрещиваются и не пересекаются');
     default:
-      return tr("точку пересечения не удалось выразить точно");
+      return tr('точку пересечения не удалось выразить точно');
   }
 }

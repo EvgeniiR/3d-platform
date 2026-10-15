@@ -1,7 +1,7 @@
 /** Plans a change of givens once, for the editor's loss preview and the reducer. */
 import { tr } from '../i18n/messages';
 import { radToPlain } from '../math/format';
-import { figureFollowsTemplate } from './scene';
+import { figureFollowsTemplate } from './sceneTemplate';
 import { activeParams, getTemplate, templateBuildContext } from './templates';
 import type { Scene } from './types';
 import { presentTemplate, templateNativeName } from './templatePresentation';
@@ -22,8 +22,15 @@ export function planTemplateParamChange(
   const unchanged = { params, error: null };
   const template = getTemplate(templateId);
   const selector = template?.params.find((parameter) => parameter.key === key);
-  if (!template || selector?.kind !== 'choice' || selector.role !== 'givens'
-    || !scene.template || scene.template.id !== templateId || !figureFollowsTemplate(scene)) return unchanged;
+  if (
+    !template ||
+    selector?.kind !== 'choice' ||
+    selector.role !== 'givens' ||
+    !scene.template ||
+    scene.template.id !== templateId ||
+    !figureFollowsTemplate(scene)
+  )
+    return unchanged;
 
   const before = new Set(activeParams(template, draft).map((parameter) => parameter.key));
   const source = templateBuildContext(template, scene.template.params, templateNativeName(template, scene));
@@ -46,7 +53,9 @@ export function planTemplateParamChange(
         const choice = template.deriveChoice?.(parameter.key, source) ?? null;
         derived = parameter.options.some((option) => option.value === choice) ? choice : null;
       }
-    } catch (failure) { reason = failure instanceof Error ? failure.message : null; }
+    } catch (failure) {
+      reason = failure instanceof Error ? failure.message : null;
+    }
     if (derived !== null) {
       params[parameter.key] = derived;
     } else {

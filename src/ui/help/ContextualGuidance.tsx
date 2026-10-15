@@ -2,9 +2,22 @@ import { type RefObject, useEffect } from 'react';
 import { guidanceCopy, type GuidanceNames } from './practiceGuidance';
 
 /** One stable reading surface; the actual workspace control remains the action. */
-export function ContextualGuidance({ root, step, target, first, names, feedback, active }: {
+export function ContextualGuidance({
+  root,
+  step,
+  target,
+  first,
+  names,
+  feedback,
+  active,
+}: {
   root: RefObject<HTMLDivElement | null>;
-  step: number; target: string; first: string | null; names: GuidanceNames; feedback: string | null; active: boolean;
+  step: number;
+  target: string;
+  first: string | null;
+  names: GuidanceNames;
+  feedback: string | null;
+  active: boolean;
 }) {
   const copy = guidanceCopy(step, target, first, names);
   useEffect(() => {
@@ -18,14 +31,16 @@ export function ContextualGuidance({ root, step, target, first, names, feedback,
     };
   }, [root, step, target, first, active]);
 
-  return <div className="practice-callout" data-subaction={`${step}:${target}:${first ?? ''}`} data-placement="coach">
-    <h2>{copy.title}</h2>
-    <div id="practice-explanation" aria-live="polite" aria-atomic="true">
-      <p className="practice-callout__instruction">{feedback ?? copy.instruction}</p>
-      <p className="practice-callout__purpose">{copy.purpose}</p>
+  return (
+    <div className="practice-callout" data-subaction={`${step}:${target}:${first ?? ''}`} data-placement="coach">
+      <h2>{copy.title}</h2>
+      <div id="practice-explanation" aria-live="polite" aria-atomic="true">
+        <p className="practice-callout__instruction">{feedback ?? copy.instruction}</p>
+        <p className="practice-callout__purpose">{copy.purpose}</p>
+      </div>
+      {copy.tip ? <p className="practice-callout__tip">{copy.tip}</p> : null}
     </div>
-    {copy.tip ? <p className="practice-callout__tip">{copy.tip}</p> : null}
-  </div>;
+  );
 }
 
 /**
@@ -36,10 +51,12 @@ export function ContextualGuidance({ root, step, target, first, names, feedback,
  */
 export function PracticeWindowNote({ step, target }: { step: number; target: string }) {
   const copy = guidanceCopy(step, target, null);
-  return <div className="practice-window-note" role="note" aria-live="polite" aria-atomic="true" data-subaction={`${step}:${target}`}>
-    <strong>{copy.title}</strong>
-    <p className="practice-callout__instruction">{copy.instruction}</p>
-    <p className="practice-callout__purpose">{copy.purpose}</p>
-    {copy.tip ? <p className="practice-window-note__tip">{copy.tip}</p> : null}
-  </div>;
+  return (
+    <div className="practice-window-note" role="note" aria-live="polite" aria-atomic="true" data-subaction={`${step}:${target}`}>
+      <strong>{copy.title}</strong>
+      <p className="practice-callout__instruction">{copy.instruction}</p>
+      <p className="practice-callout__purpose">{copy.purpose}</p>
+      {copy.tip ? <p className="practice-window-note__tip">{copy.tip}</p> : null}
+    </div>
+  );
 }

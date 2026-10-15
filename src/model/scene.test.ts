@@ -1,21 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
 import { computeFigure, topologyEdgeKeys } from './figure';
-import { addPoint, allocateId, isSceneEmpty, describeBody, describeDefinition, edgeName, faceName, faceRefsForDisplay, idFromName, pointName, resolveScene, sceneFromTemplate, segmentId, storedPointName, withSegment, withoutBody, withoutPoint } from './scene';
+import { resolveScene } from './resolveScene';
+import { edgeName, faceName, faceRefsForDisplay, pointName, storedPointName } from './sceneNames';
+import { addPoint, allocateId, isSceneEmpty, idFromName, segmentId, withSegment, withoutBody, withoutPoint } from './sceneObjects';
+import { sceneFromTemplate } from './sceneTemplate';
+import { describeBody, describeDefinition } from './sceneWording';
 import { addSketchPoint } from './sketch';
 import type { Scene } from './types';
+import { facesOf } from '../test/scenes';
+import { cubeScene, templateScene } from '../test/scenes';
 
 /** A cube with edge 2: vertices A…H, faces derived from the coordinates. */
-function cube(): Scene {
-  const built = sceneFromTemplate('cube', { a: '2' });
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
-function facesOf(scene: Scene) {
-  return computeFigure(scene, resolveScene(scene)).faces;
-}
-
 function edgesOf(scene: Scene): Set<string> {
   return topologyEdgeKeys(facesOf(scene));
 }
@@ -29,9 +25,14 @@ function faceIds(scene: Scene): string[] {
 
 describe('point on a face', () => {
   it('uses one face name for every rotation and traversal direction', () => {
-    const scene = cube();
-    const face = facesOf(scene).find((candidate) =>
-      candidate.ids.map((id) => scene.points.find((point) => point.id === id)?.name).sort().join('') === 'ABCD');
+    const scene = cubeScene('2');
+    const face = facesOf(scene).find(
+      (candidate) =>
+        candidate.ids
+          .map((id) => scene.points.find((point) => point.id === id)?.name)
+          .sort()
+          .join('') === 'ABCD',
+    );
     if (!face) throw new Error('the cube must have face ABCD');
     const canonical = faceRefsForDisplay(scene, face.ids);
     const rotated = [...face.ids.slice(2), ...face.ids.slice(0, 2)];
@@ -43,20 +44,28 @@ describe('point on a face', () => {
   });
 
   it('re-expresses face-point fractions in the canonical display traversal', () => {
-    const scene = cube();
-    const face = facesOf(scene).find((candidate) =>
-      candidate.ids.map((id) => scene.points.find((point) => point.id === id)?.name).sort().join('') === 'ABCD');
+    const scene = cubeScene('2');
+    const face = facesOf(scene).find(
+      (candidate) =>
+        candidate.ids
+          .map((id) => scene.points.find((point) => point.id === id)?.name)
+          .sort()
+          .join('') === 'ABCD',
+    );
     if (!face) throw new Error('the cube must have face ABCD');
     const [a, b, c, d] = faceRefsForDisplay(scene, face.ids);
     const text = describeDefinition(scene, edgesOf(scene), {
-      kind: 'on-face', refs: [a, d, c, b], u: '1/4', v: '1/2',
+      kind: 'on-face',
+      refs: [a, d, c, b],
+      u: '1/4',
+      v: '1/2',
     });
 
     expect(text).toBe('на грани ABCD: 1/2 по AB, 1/4 по AD');
   });
 
   it('decomposes along the two edges of the first corner', () => {
-    const base = cube();
+    const base = cubeScene('2');
     const face = faceIds(base);
     const { scene, id } = addPoint(base, {
       name: 'M',
@@ -83,7 +92,7 @@ describe('point on a face', () => {
   });
 
   it('stays exact: the face center comes out exactly from quarters', () => {
-    const base = cube();
+    const base = cubeScene('2');
     const face = faceIds(base);
     const { scene, id } = addPoint(base, {
       name: 'M',
@@ -108,7 +117,7 @@ describe('point on a face', () => {
   it('resolves the centres of both circles of a square face', () => {
     // On a square all three centres coincide, so the check is that they are computed
     // at all and land where the centre of the face is.
-    const base = cube();
+    const base = cubeScene('2');
     const face = faceIds(base);
     const { scene, id: inId } = addPoint(base, {
       name: 'M',
@@ -129,8 +138,7 @@ describe('point on a face', () => {
     for (const axis of ['x', 'y', 'z'] as const) {
       expect(radToNumber(inside[axis])).toBeCloseTo(radToNumber(around[axis]), 12);
     }
-    expect(describeDefinition(both, new Set(), both.points[both.points.length - 1].def))
-      .toContain('центр описанной окружности грани');
+    expect(describeDefinition(both, new Set(), both.points[both.points.length - 1].def)).toContain('центр описанной окружности грани');
   });
 
   it('says which circle a face does not have', () => {
@@ -138,9 +146,7 @@ describe('point on a face', () => {
     const built = sceneFromTemplate('box', { a: '2', b: '2', c: '4' });
     if (!built.ok) throw new Error(built.error);
     const side = facesOf(built.scene).find((face) => {
-      const heights = face.ids.map((id) => radToNumber(
-        resolveScene(built.scene).byId.get(id)?.position?.z ?? { terms: [] },
-      ));
+      const heights = face.ids.map((id) => radToNumber(resolveScene(built.scene).byId.get(id)?.position?.z ?? { terms: [] }));
       return Math.max(...heights) !== Math.min(...heights);
     });
     if (!side) throw new Error('the box must have a lateral face');
@@ -156,7 +162,7 @@ describe('point on a face', () => {
   });
 
   it('complains when the face has fewer than three vertices', () => {
-    const base = cube();
+    const base = cubeScene('2');
     const { scene } = addPoint(base, {
       name: 'M',
       role: 'aux',
@@ -168,7 +174,7 @@ describe('point on a face', () => {
   });
 
   it('disappears together with a vertex of the face', () => {
-    const base = cube();
+    const base = cubeScene('2');
     const face = faceIds(base);
     const { scene, id } = addPoint(base, {
       name: 'M',
@@ -180,7 +186,7 @@ describe('point on a face', () => {
   });
 
   it('is described in Russian', () => {
-    const base = cube();
+    const base = cubeScene('2');
     const face = faceIds(base);
     const text = describeDefinition(base, edgesOf(base), { kind: 'on-face', refs: face, u: '1/4', v: '1/2' });
     expect(text).toBe('на грани ABCD: 1/4 по AB, 1/2 по AD');
@@ -190,31 +196,40 @@ describe('point on a face', () => {
     const scene = sceneFromTemplate('cylinder', { r: '2', h: '5' });
     if (!scene.ok) throw new Error(scene.error);
     const body = scene.scene.bodies[0];
-    const describe = (def: Parameters<typeof describeDefinition>[2]) =>
-      describeDefinition(scene.scene, new Set(), def);
+    const describe = (def: Parameters<typeof describeDefinition>[2]) => describeDefinition(scene.scene, new Set(), def);
 
     // u² + v² = 1 is the base circle, not "somewhere in the base".
-    expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '1', v: '0' }))
-      .toContain('на окружности нижнего основания');
-    expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '1/2', v: '0' }))
-      .toContain('на нижнем основании');
-    expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '-1', v: '0' }))
-      .toContain('на окружности нижнего основания');
+    expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '1', v: '0' })).toContain('на окружности нижнего основания');
+    expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '1/2', v: '0' })).toContain('на нижнем основании');
+    expect(describe({ kind: 'on-body', bodyId: body.id, surface: 'base', u: '-1', v: '0' })).toContain('на окружности нижнего основания');
   });
 
   it('a sphere pole is called a pole, not a point on the sphere', () => {
     const scene = sceneFromTemplate('sphere', { r: '3' });
     if (!scene.ok) throw new Error(scene.error);
     const body = scene.scene.bodies[0];
-    const describe = (chart: 'positive' | 'negative') => describeDefinition(scene.scene, new Set(), {
-      kind: 'on-body', bodyId: body.id, surface: 'sphere', chart, u: '0', v: '0',
-    });
+    const describe = (chart: 'positive' | 'negative') =>
+      describeDefinition(scene.scene, new Set(), {
+        kind: 'on-body',
+        bodyId: body.id,
+        surface: 'sphere',
+        chart,
+        u: '0',
+        v: '0',
+      });
     expect(describe('positive')).toContain('верхняя точка');
     expect(describe('negative')).toContain('нижняя точка');
     // Not a pole — an ordinary point of the sphere.
-    expect(describeDefinition(scene.scene, new Set(), {
-      kind: 'on-body', bodyId: body.id, surface: 'sphere', chart: 'positive', u: '1/2', v: '0',
-    })).toContain('на сфере');
+    expect(
+      describeDefinition(scene.scene, new Set(), {
+        kind: 'on-body',
+        bodyId: body.id,
+        surface: 'sphere',
+        chart: 'positive',
+        u: '1/2',
+        v: '0',
+      }),
+    ).toContain('на сфере');
   });
 
   it('names sphere latitude and states longitude against the coordinate frame', () => {
@@ -241,7 +256,10 @@ describe('point on a face', () => {
     if (!scene.ok) throw new Error(scene.error);
     const bodyId = scene.scene.bodies[0].id;
     const text = describeDefinition(scene.scene, new Set(), {
-      kind: 'side-angle', bodyId, angle: '30', t: '1/3',
+      kind: 'side-angle',
+      bodyId,
+      angle: '30',
+      t: '1/3',
     });
     expect(text).toContain('на боковой поверхности');
     expect(text).toContain('угол 30°');
@@ -249,7 +267,7 @@ describe('point on a face', () => {
   });
 
   it('a point on an edge is described by a ratio and says from which endpoint', () => {
-    const base = cube();
+    const base = cubeScene('2');
     const [a, b] = base.points;
     const text = describeDefinition(base, edgesOf(base), { kind: 'ratio', a: a.id, b: b.id, m: '1', n: '3' });
     expect(text).toBe(`на ребре ${a.name}${b.name}, 1 : 3 от ${a.name}`);
@@ -258,7 +276,7 @@ describe('point on a face', () => {
 
 describe('faces after editing the figure', () => {
   it('removing a vertex leaves a whole figure, not a stump of a cube', () => {
-    const base = cube();
+    const base = cubeScene('2');
     expect(facesOf(base)).toHaveLength(6);
 
     const trimmed = withoutPoint(base, base.points[0].id);
@@ -270,7 +288,7 @@ describe('faces after editing the figure', () => {
   });
 
   it('removing an auxiliary point does not touch the faces', () => {
-    const base = cube();
+    const base = cubeScene('2');
     const { scene, id } = addPoint(base, {
       name: 'M',
       role: 'aux',
@@ -325,7 +343,7 @@ describe('point identifiers', () => {
 describe('projections, symmetry and a point of the base circle', () => {
   /** A cube with edge 2 and a free point above it. */
   function cubeWithPoint(x: string, y: string, z: string) {
-    const base = cube();
+    const base = cubeScene('2');
     const added = addPoint(base, { name: 'P', role: 'aux', def: { kind: 'coords', x, y, z } });
     return { scene: added.scene, id: added.id };
   }
@@ -348,8 +366,7 @@ describe('projections, symmetry and a point of the base circle', () => {
     const refs = bottomFace(scene);
     const added = addPoint(scene, { name: 'H', role: 'aux', def: { kind: 'foot-plane', point: id, refs } });
     expect(positionOf(added.scene, added.id)).toEqual([0.5, 1.5, 0]);
-    expect(describeDefinition(added.scene, new Set(), added.scene.points.at(-1)!.def))
-      .toMatch(/^проекция P на плоскость [A-Z0-9]+$/);
+    expect(describeDefinition(added.scene, new Set(), added.scene.points.at(-1)!.def)).toMatch(/^проекция P на плоскость [A-Z0-9]+$/);
   });
 
   it('reflection in a plane takes the point as far beyond it', () => {
@@ -381,14 +398,11 @@ describe('projections, symmetry and a point of the base circle', () => {
       def: { kind: 'reflect-point', point: id, center: center.id },
     });
     expect(positionOf(added.scene, added.id)).toEqual([0, 0, -1]);
-    expect(describeDefinition(added.scene, new Set(), added.scene.points.at(-1)!.def))
-      .toBe('симметрична P относительно O');
+    expect(describeDefinition(added.scene, new Set(), added.scene.points.at(-1)!.def)).toBe('симметрична P относительно O');
   });
 
   it('a point of the base circle: the angle is a multiple of 15°, otherwise the platform refuses', () => {
-    const built = sceneFromTemplate('cylinder', { r: '2', h: '5' });
-    if (!built.ok) throw new Error(built.error);
-    const scene = built.scene;
+    const scene = templateScene('cylinder', { r: '2', h: '5' });
     const bodyId = scene.bodies[0].id;
 
     const zero = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'rim-angle', bodyId, cap: 'base', angle: '0' } });
@@ -436,11 +450,9 @@ describe('projections, symmetry and a point of the base circle', () => {
       role: 'aux',
       def: { kind: 'sphere-angle', bodyId: sphereBody.id, latitude: '45', longitude: '30' },
     }).scene;
-    expect(withoutBody(withSpherePoint, sphereBody.id).points.some((point) => point.name === 'P'))
-      .toBe(false);
+    expect(withoutBody(withSpherePoint, sphereBody.id).points.some((point) => point.name === 'P')).toBe(false);
     const center = sphereBody.kind === 'sphere' ? sphereBody.center : '';
-    expect(withoutPoint(withSpherePoint, center).points.some((point) => point.name === 'P'))
-      .toBe(false);
+    expect(withoutPoint(withSpherePoint, center).points.some((point) => point.name === 'P')).toBe(false);
   });
 
   it('a sphere has no base circle, and the platform says so', () => {
@@ -458,7 +470,7 @@ describe('projections, symmetry and a point of the base circle', () => {
 
 describe('the name shown to a person', () => {
   it('writes the index as a subscript while leaving the document as is', () => {
-    const scene = cube();
+    const scene = cubeScene('2');
     expect(pointName(scene, 'A1')).toBe('A₁');
     expect(storedPointName(scene, 'A1')).toBe('A1');
     expect(scene.points.map((point) => point.id)).toContain('A1');
@@ -466,18 +478,17 @@ describe('the name shown to a person', () => {
   });
 
   it('writes an edge, a face and a point definition alike', () => {
-    const scene = cube();
+    const scene = cubeScene('2');
     expect(edgeName(scene, 'A', 'A1')).toBe('AA₁');
     expect(faceName(scene, ['A', 'A1', 'B1', 'B'])).toBe('AA₁B₁B');
     const withMid = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C1' } });
-    expect(describeDefinition(withMid.scene, edgesOf(withMid.scene), withMid.scene.points.at(-1)!.def))
-      .toBe('середина AC₁');
+    expect(describeDefinition(withMid.scene, edgesOf(withMid.scene), withMid.scene.points.at(-1)!.def)).toBe('середина AC₁');
   });
 
   it('the face traversal is chosen by the name in the document, not by its glyphs', () => {
     // Subscript characters are sorted by the collator under its own rules; if the traversal depended
     // on them, «Грань AA₁B₁B» would have to be looked up in the catalogue under another name.
-    const scene = cube();
+    const scene = cubeScene('2');
     expect(faceRefsForDisplay(scene, ['B', 'B1', 'A1', 'A'])).toEqual(['A', 'A1', 'B1', 'B']);
   });
 
@@ -490,17 +501,11 @@ describe('the name shown to a person', () => {
 });
 
 /** A document without a figure — the very «Пустая сцена» (empty scene) of the template list. */
-function emptyScene(): Scene {
-  const built = sceneFromTemplate('empty', {});
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
 describe('isSceneEmpty', () => {
   it('is true only when there is nothing the 3D stage could show', () => {
-    const empty = emptyScene();
+    const empty = templateScene('empty');
     expect(isSceneEmpty(empty)).toBe(true);
-    expect(isSceneEmpty(cube())).toBe(false);
+    expect(isSceneEmpty(cubeScene('2'))).toBe(false);
 
     // One hand-built vertex is already a figure, next to which there is something to place.
     const withOne = addPoint(empty, { name: 'A', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } });
@@ -508,7 +513,7 @@ describe('isSceneEmpty', () => {
   });
 
   it('does not confuse a drawn sketch with a figure — they are counted apart', () => {
-    const empty = emptyScene();
+    const empty = templateScene('empty');
     const drawn = addSketchPoint(empty.sketch, 1, 2);
     expect(isSceneEmpty({ ...empty, sketch: drawn.sketch })).toBe(true);
   });

@@ -19,7 +19,7 @@ import { vCross, vDot, vEq, vSub, type V3 } from '../math/vec3';
 import { polygonArea } from '../geometry/section';
 import { rootSumValue, type DisplayValue, type RootSumTerm, type RootValue } from '../math/format';
 
-export interface PolyhedronFaceMeasure {
+interface PolyhedronFaceMeasure {
   /** The face contour, in the order `convexHullFaces` produced it. */
   polygon: readonly V3[];
   /** Its exact area. */
@@ -27,7 +27,7 @@ export interface PolyhedronFaceMeasure {
 }
 
 /** One tetrahedron of the decomposition: the common apex and one triangle of a face. */
-export interface PolyhedronTetrahedron {
+interface PolyhedronTetrahedron {
   /** The triangle, in the face's own contour order. */
   base: readonly [V3, V3, V3];
   /** Six times the volume — the triple product itself, before the sixth is taken. */
@@ -43,7 +43,7 @@ export interface PolyhedronTetrahedron {
  * detail of measuring that one piece. A listing per triangle turns an ordinary hexagonal
  * prism into twelve lines of mixed products; per face it is five.
  */
-export interface PolyhedronPyramid {
+interface PolyhedronPyramid {
   /** The face it stands on. */
   face: PolyhedronFaceMeasure;
   /** The face's fan triangles, each already a tetrahedron on the apex. */
@@ -89,10 +89,7 @@ const SIXTH = rat(1n, 6n);
  * is still taken at the end rather than trusted: a sign convention is cheap to preserve
  * and expensive to depend on silently.
  */
-export function measuresOfPolyhedron(
-  faces: readonly (readonly V3[])[],
-  preferredApex?: V3,
-): PolyhedronMeasures | null {
+export function measuresOfPolyhedron(faces: readonly (readonly V3[])[], preferredApex?: V3): PolyhedronMeasures | null {
   const usable = faces.filter((face) => face.length >= 3);
   if (usable.length === 0) return null;
 
@@ -118,10 +115,7 @@ export function measuresOfPolyhedron(
     const tetrahedra: PolyhedronTetrahedron[] = [];
     for (let i = 1; i + 1 < polygon.length; i += 1) {
       const base: [V3, V3, V3] = [polygon[0], polygon[i], polygon[i + 1]];
-      const sixTimesVolume = vDot(
-        vSub(base[0], apex),
-        vCross(vSub(base[1], apex), vSub(base[2], apex)),
-      );
+      const sixTimesVolume = vDot(vSub(base[0], apex), vCross(vSub(base[1], apex), vSub(base[2], apex)));
       if (radSign(sixTimesVolume) === 0) continue;
       tetrahedra.push({ base, sixTimesVolume, volume: radAbs(radMulRat(sixTimesVolume, SIXTH)) });
     }

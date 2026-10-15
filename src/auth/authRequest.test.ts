@@ -13,25 +13,44 @@ async function load(cloud: boolean) {
   return import('./authRequest');
 }
 
-beforeEach(() => { vi.unstubAllGlobals(); });
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+beforeEach(() => {
+  vi.unstubAllGlobals();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe('the auth request', () => {
   it('reads a user, dropping an unknown provider but not the user', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => reply(200, USER)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => reply(200, USER)),
+    );
     const { requestAuthUser } = await load(true);
     expect(await requestAuthUser()).toEqual({ ...USER, providers: ['google'] });
   });
 
   it('treats 401 as "not signed in" and everything else that is not a user as a failure', async () => {
     const { requestAuthUser } = await load(true);
-    vi.stubGlobal('fetch', vi.fn(async () => reply(401)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => reply(401)),
+    );
     expect(await requestAuthUser()).toBeNull();
     for (const response of [() => reply(500), () => reply(200, { uid: 'u1' }), () => reply(200)]) {
-      vi.stubGlobal('fetch', vi.fn(async () => response()));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => response()),
+      );
       await expect(requestAuthUser()).rejects.toThrow();
     }
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('offline');
+      }),
+    );
     await expect(requestAuthUser()).rejects.toThrow();
   });
 
@@ -62,10 +81,15 @@ describe('the auth request', () => {
   it('keeps a failed early answer from surfacing as an unhandled rejection', async () => {
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('offline');
+      }),
+    );
     const { startAuthCheck } = await load(true);
     startAuthCheck();
-    await new Promise<void>(resolve => setTimeout(resolve, 10));
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
     process.off('unhandledRejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
   });

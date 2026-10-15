@@ -43,7 +43,7 @@ export function sortPublishedShares(shares: readonly PublishedShare[]): Publishe
 
 /** The address length beyond which a link should be considered inconvenient to pass on. */
 export const LONG_LINK_LIMIT = 8000;
-export const SHARE_ID_LENGTH = 16;
+const SHARE_ID_LENGTH = 16;
 const SHARE_ID_PATTERN = new RegExp(`^[A-Za-z0-9_-]{${SHARE_ID_LENGTH}}$`);
 
 /** The same external contract that the generator and the Firestore Rules apply. */
@@ -67,9 +67,7 @@ export function defaultShareKind(onlineAvailable: boolean): ShareKind {
   return chooseShareKind('id', onlineAvailable);
 }
 
-export type EmbeddedLinkAssessment =
-  | { kind: 'ready'; length: number; limit: number }
-  | { kind: 'too-long'; length: number; limit: number };
+export type EmbeddedLinkAssessment = { kind: 'ready'; length: number; limit: number } | { kind: 'too-long'; length: number; limit: number };
 
 /** The check runs before the address becomes a ready result in the UI. */
 export function assessEmbeddedLink(url: string, limit: number): EmbeddedLinkAssessment {
@@ -130,15 +128,10 @@ export function shareUrlEmbedded(document: DocumentState): string {
 }
 
 export type IncomingShare =
-  | { kind: 'id'; shareId: string }
-  | { kind: 'embedded'; document: DocumentState }
-  | { kind: 'broken'; errors: DocumentIssue[] };
+  { kind: 'id'; shareId: string } | { kind: 'embedded'; document: DocumentState } | { kind: 'broken'; errors: DocumentIssue[] };
 
 /** The result of reading a cloud snapshot does not confuse a missing record with a corrupted one. */
-export type ShareFetchOutcome =
-  | { kind: 'ready'; record: ShareRecord }
-  | { kind: 'not-found' }
-  | { kind: 'invalid' };
+export type ShareFetchOutcome = { kind: 'ready'; record: ShareRecord } | { kind: 'not-found' } | { kind: 'invalid' };
 
 /** Explicit states of an incoming link. The network and the presence of a client are settled
  * before fetch. */
@@ -203,7 +196,7 @@ export function readShare(hash: string): IncomingShare | null {
   if (byId) {
     return isShareId(byId[1])
       ? { kind: 'id', shareId: byId[1] }
-      : { kind: 'broken', errors: [{ path: 'shareId', message: tr("идентификатор онлайн-ссылки повреждён") }] };
+      : { kind: 'broken', errors: [{ path: 'shareId', message: tr('идентификатор онлайн-ссылки повреждён') }] };
   }
 
   const embedded = /[#&]s=([A-Za-z0-9_-]+)/.exec(hash);
@@ -212,14 +205,10 @@ export function readShare(hash: string): IncomingShare | null {
   try {
     raw = JSON.parse(fromBase64Url(embedded[1]));
   } catch {
-    return { kind: 'broken', errors: [{ path: '', message: tr("ссылка повреждена") }] };
+    return { kind: 'broken', errors: [{ path: '', message: tr('ссылка повреждена') }] };
   }
   const parsed = parseDocument(raw);
   return parsed.ok ? { kind: 'embedded', document: parsed.document } : { kind: 'broken', errors: parsed.errors };
-}
-
-export function hasShareLink(hash: string): boolean {
-  return /[#&][si]=/.test(hash);
 }
 
 export function parseShareRecord(raw: unknown): ShareRecord | null {

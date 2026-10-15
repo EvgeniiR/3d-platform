@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { statementReferenceNode, statementTextNode } from '../app/document';
 import { parseDocument } from '../app/persist';
-import { applyDocumentState, createInitialState, reducer, restoreDraftHistory, toDocumentState, toDraftHistoryRecord, type AppState } from '../app/store';
+import {
+  applyDocumentState,
+  createInitialState,
+  reducer,
+  restoreDraftHistory,
+  toDocumentState,
+  toDraftHistoryRecord,
+  type AppState,
+} from '../app/store';
 import { unitScale } from '../math/dimension';
-import { referenceOptions } from '../ui/StatementEditor';
-import { classVariantFromParams, classVariantsBasis, classVariantsEligibility, classVariantsLengths, generateClassVariants, variantGivens, variantStatementText } from './classVariants';
+import { referenceOptions } from './statementReferences';
+import {
+  classVariantFromParams,
+  classVariantsBasis,
+  classVariantsEligibility,
+  classVariantsLengths,
+  generateClassVariants,
+  variantGivens,
+  variantStatementText,
+} from './classVariants';
 import { resolveStatementReference, statementParts, statementText } from './statement';
 
 interface Case {
@@ -16,19 +32,97 @@ interface Case {
 }
 
 const CASES: Case[] = [
-  { id: 'cube', params: { definition: 'face-diagonal', faceDiagonal: '6' }, givens: ['faceDiagonal'], lengths: ['faceDiagonal'], inactive: ['a', 'spaceDiagonal'] },
-  { id: 'cube', params: { definition: 'space-diagonal', spaceDiagonal: '6' }, givens: ['spaceDiagonal'], lengths: ['spaceDiagonal'], inactive: ['a', 'faceDiagonal'] },
-  { id: 'box', params: { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: '13' }, givens: ['a', 'b', 'spaceDiagonal'], lengths: ['a', 'b', 'spaceDiagonal'], inactive: ['c', 'baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD'] },
-  { id: 'box', params: { definition: 'face-diagonals', baseDiagonal: '5', faceDiagonalAB: '6', faceDiagonalAD: '7' }, givens: ['baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD'], lengths: ['baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD'], inactive: ['a', 'b', 'c', 'spaceDiagonal'] },
-  { id: 'prism', params: { baseMeasure: 'circumradius', baseCircumradius: '3', h: '4' }, givens: ['baseCircumradius', 'h'], lengths: ['baseCircumradius', 'h'], inactive: ['a', 'baseInradius'] },
-  { id: 'prism', params: { baseMeasure: 'inradius', baseInradius: '3', h: '4' }, givens: ['baseInradius', 'h'], lengths: ['baseInradius', 'h'], inactive: ['a', 'baseCircumradius'] },
-  { id: 'pyramid', params: { n: '4', a: '6', heightMode: 'apothem', apothem: '5' }, givens: ['a', 'apothem'], lengths: ['a', 'apothem'], inactive: ['h', 'lateralEdge', 'edgeInclination', 'faceInclination'] },
-  { id: 'pyramid', params: { n: '4', a: '6', heightMode: 'lateral-edge', lateralEdge: '7' }, givens: ['a', 'lateralEdge'], lengths: ['a', 'lateralEdge'], inactive: ['h', 'apothem', 'edgeInclination', 'faceInclination'] },
-  { id: 'pyramid', params: { n: '4', a: '6', heightMode: 'edge-inclination', edgeInclination: '45' }, givens: ['a', 'edgeInclination'], lengths: ['a'], inactive: ['h', 'lateralEdge', 'apothem', 'faceInclination'] },
-  { id: 'pyramid', params: { n: '4', a: '6', heightMode: 'face-inclination', faceInclination: '45' }, givens: ['a', 'faceInclination'], lengths: ['a'], inactive: ['h', 'lateralEdge', 'apothem', 'edgeInclination'] },
-  { id: 'general-prism', params: { baseMode: 'sss', a: '3', b: '4', c: '5', h: '6', foot: 'A' }, givens: ['a', 'b', 'c', 'h', 'foot'], lengths: ['a', 'b', 'c', 'h'], inactive: ['angle', 'l'] },
-  { id: 'general-triangular-pyramid', params: { baseMode: 'sss', a: '3', b: '4', c: '5', verticalMode: 'lateral-edge', l: '7', foot: 'A' }, givens: ['a', 'b', 'c', 'l', 'foot'], lengths: ['a', 'b', 'c', 'l'], inactive: ['angle', 'h'] },
-  { id: 'general-tetrahedron', params: { baseMode: 'six-edges', a: '4', b: '4', c: '4', d: '4', e: '4', f: '4' }, givens: ['a', 'b', 'c', 'd', 'e', 'f'], lengths: ['a', 'b', 'c', 'd', 'e', 'f'], inactive: ['angle', 'h', 'foot', 'l'] },
+  {
+    id: 'cube',
+    params: { definition: 'face-diagonal', faceDiagonal: '6' },
+    givens: ['faceDiagonal'],
+    lengths: ['faceDiagonal'],
+    inactive: ['a', 'spaceDiagonal'],
+  },
+  {
+    id: 'cube',
+    params: { definition: 'space-diagonal', spaceDiagonal: '6' },
+    givens: ['spaceDiagonal'],
+    lengths: ['spaceDiagonal'],
+    inactive: ['a', 'faceDiagonal'],
+  },
+  {
+    id: 'box',
+    params: { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: '13' },
+    givens: ['a', 'b', 'spaceDiagonal'],
+    lengths: ['a', 'b', 'spaceDiagonal'],
+    inactive: ['c', 'baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD'],
+  },
+  {
+    id: 'box',
+    params: { definition: 'face-diagonals', baseDiagonal: '5', faceDiagonalAB: '6', faceDiagonalAD: '7' },
+    givens: ['baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD'],
+    lengths: ['baseDiagonal', 'faceDiagonalAB', 'faceDiagonalAD'],
+    inactive: ['a', 'b', 'c', 'spaceDiagonal'],
+  },
+  {
+    id: 'prism',
+    params: { baseMeasure: 'circumradius', baseCircumradius: '3', h: '4' },
+    givens: ['baseCircumradius', 'h'],
+    lengths: ['baseCircumradius', 'h'],
+    inactive: ['a', 'baseInradius'],
+  },
+  {
+    id: 'prism',
+    params: { baseMeasure: 'inradius', baseInradius: '3', h: '4' },
+    givens: ['baseInradius', 'h'],
+    lengths: ['baseInradius', 'h'],
+    inactive: ['a', 'baseCircumradius'],
+  },
+  {
+    id: 'pyramid',
+    params: { n: '4', a: '6', heightMode: 'apothem', apothem: '5' },
+    givens: ['a', 'apothem'],
+    lengths: ['a', 'apothem'],
+    inactive: ['h', 'lateralEdge', 'edgeInclination', 'faceInclination'],
+  },
+  {
+    id: 'pyramid',
+    params: { n: '4', a: '6', heightMode: 'lateral-edge', lateralEdge: '7' },
+    givens: ['a', 'lateralEdge'],
+    lengths: ['a', 'lateralEdge'],
+    inactive: ['h', 'apothem', 'edgeInclination', 'faceInclination'],
+  },
+  {
+    id: 'pyramid',
+    params: { n: '4', a: '6', heightMode: 'edge-inclination', edgeInclination: '45' },
+    givens: ['a', 'edgeInclination'],
+    lengths: ['a'],
+    inactive: ['h', 'lateralEdge', 'apothem', 'faceInclination'],
+  },
+  {
+    id: 'pyramid',
+    params: { n: '4', a: '6', heightMode: 'face-inclination', faceInclination: '45' },
+    givens: ['a', 'faceInclination'],
+    lengths: ['a'],
+    inactive: ['h', 'lateralEdge', 'apothem', 'edgeInclination'],
+  },
+  {
+    id: 'general-prism',
+    params: { baseMode: 'sss', a: '3', b: '4', c: '5', h: '6', foot: 'A' },
+    givens: ['a', 'b', 'c', 'h', 'foot'],
+    lengths: ['a', 'b', 'c', 'h'],
+    inactive: ['angle', 'l'],
+  },
+  {
+    id: 'general-triangular-pyramid',
+    params: { baseMode: 'sss', a: '3', b: '4', c: '5', verticalMode: 'lateral-edge', l: '7', foot: 'A' },
+    givens: ['a', 'b', 'c', 'l', 'foot'],
+    lengths: ['a', 'b', 'c', 'l'],
+    inactive: ['angle', 'h'],
+  },
+  {
+    id: 'general-tetrahedron',
+    params: { baseMode: 'six-edges', a: '4', b: '4', c: '4', d: '4', e: '4', f: '4' },
+    givens: ['a', 'b', 'c', 'd', 'e', 'f'],
+    lengths: ['a', 'b', 'c', 'd', 'e', 'f'],
+    inactive: ['angle', 'h', 'foot', 'l'],
+  },
 ];
 
 function board(cell: Case): AppState {
@@ -41,7 +135,9 @@ function board(cell: Case): AppState {
 
 function parameterKeys(state: Pick<AppState, 'statement'>): string[] {
   return state.statement.mode === 'scene'
-    ? state.statement.nodes.flatMap((node) => node.kind === 'reference' && node.reference.kind === 'parameter' ? [node.reference.key] : [])
+    ? state.statement.nodes.flatMap((node) =>
+        node.kind === 'reference' && node.reference.kind === 'parameter' ? [node.reference.key] : [],
+      )
     : [];
 }
 
@@ -51,12 +147,22 @@ describe('the selected mathematical givens across the document', () => {
       const state = reducer(board(cell), { type: 'set-scale', scale: unitScale('cm') });
       const where = `${cell.id}: ${JSON.stringify(cell.params)}`;
       expect(parameterKeys(state).sort(), where).toEqual([...cell.givens].sort());
-      expect(statementParts(state).filter((part) => part.kind === 'reference').every((part) => part.valid), where).toBe(true);
-      const offered = referenceOptions(state, []).flatMap((option) => option.reference.kind === 'parameter' ? [option.reference.key] : []);
+      expect(
+        statementParts(state)
+          .filter((part) => part.kind === 'reference')
+          .every((part) => part.valid),
+        where,
+      ).toBe(true);
+      const offered = referenceOptions(state, []).flatMap((option) =>
+        option.reference.kind === 'parameter' ? [option.reference.key] : [],
+      );
       expect(offered.sort(), where).toEqual([...cell.givens].sort());
-      for (const key of cell.lengths) expect(resolveStatementReference(state, { kind: 'parameter', key }).text, `${where}.${key}`).toContain('см');
-      for (const key of cell.givens.filter((key) => !cell.lengths.includes(key))) expect(resolveStatementReference(state, { kind: 'parameter', key }).text, `${where}.${key}`).not.toContain('см');
-      for (const key of cell.inactive) expect(resolveStatementReference(state, { kind: 'parameter', key }).valid, `${where}.${key}`).toBe(false);
+      for (const key of cell.lengths)
+        expect(resolveStatementReference(state, { kind: 'parameter', key }).text, `${where}.${key}`).toContain('см');
+      for (const key of cell.givens.filter((key) => !cell.lengths.includes(key)))
+        expect(resolveStatementReference(state, { kind: 'parameter', key }).text, `${where}.${key}`).not.toContain('см');
+      for (const key of cell.inactive)
+        expect(resolveStatementReference(state, { kind: 'parameter', key }).valid, `${where}.${key}`).toBe(false);
     }
   });
 
@@ -84,7 +190,13 @@ describe('the selected mathematical givens across the document', () => {
       expect(classVariantsLengths(state).map((length) => length.key)).toEqual(cell.lengths);
       const withInactive = {
         ...state,
-        scene: { ...state.scene, template: { ...state.scene.template!, params: { ...state.scene.template!.params, ...Object.fromEntries(cell.inactive.map((key) => [key, 'not a given'])) } } },
+        scene: {
+          ...state.scene,
+          template: {
+            ...state.scene.template!,
+            params: { ...state.scene.template!.params, ...Object.fromEntries(cell.inactive.map((key) => [key, 'not a given'])) },
+          },
+        },
       };
       expect(classVariantsBasis(withInactive), JSON.stringify(cell)).toBe(classVariantsBasis(state));
       expect(classVariantsEligibility(withInactive), JSON.stringify(cell)).toEqual(classVariantsEligibility(state));
@@ -105,7 +217,10 @@ describe('the selected mathematical givens across the document', () => {
 
   it('preserves an authored claim when switching inputs, marks its withdrawn given, and restores it with undo', () => {
     const initial = createInitialState();
-    const authored = reducer(initial, { type: 'set-scene-statement', nodes: [statementTextNode('An edge is '), statementReferenceNode({ kind: 'parameter', key: 'a' }), statementTextNode('.')] });
+    const authored = reducer(initial, {
+      type: 'set-scene-statement',
+      nodes: [statementTextNode('An edge is '), statementReferenceNode({ kind: 'parameter', key: 'a' }), statementTextNode('.')],
+    });
     const changed = reducer(authored, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' });
     expect(changed.templateError).toBeNull();
     expect(changed.statement).toBe(authored.statement);
@@ -143,14 +258,21 @@ describe('the selected mathematical givens across the document', () => {
     state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
     const side = statementReferenceNode({ kind: 'parameter', key: 'a' });
     const height = statementReferenceNode({ kind: 'parameter', key: 'h' });
-    state = reducer(state, { type: 'set-scene-statement', nodes: [statementTextNode('Base side: '), side, statementTextNode('; another given length: '), height] });
+    state = reducer(state, {
+      type: 'set-scene-statement',
+      nodes: [statementTextNode('Base side: '), side, statementTextNode('; another given length: '), height],
+    });
     expect(classVariantsEligibility(state)).toMatchObject({ ok: true, lengths: ['a', 'h'] });
     state = reducer(state, { type: 'set-template-param', key: 'heightMode', value: 'apothem' });
     state = reducer(state, { type: 'set-template-param', key: 'apothem', value: '5' });
     expect(state.templateError).toBeNull();
     expect(classVariantsEligibility(state)).toEqual({ ok: false, code: 'statement-incomplete' });
     expect(await generateClassVariants(state, { count: 2 })).toMatchObject({ ok: false, code: 'statement-incomplete' });
-    expect(classVariantFromParams(state, { a: '6', apothem: '5' })).toMatchObject({ ok: false, code: 'no-variants', reason: 'statement-incomplete' });
+    expect(classVariantFromParams(state, { a: '6', apothem: '5' })).toMatchObject({
+      ok: false,
+      code: 'no-variants',
+      reason: 'statement-incomplete',
+    });
 
     state = reducer(state, { type: 'replace-statement-reference', id: height.id, reference: { kind: 'parameter', key: 'apothem' } });
     expect(classVariantsEligibility(state)).toMatchObject({ ok: true, lengths: ['a', 'apothem'] });
@@ -160,7 +282,10 @@ describe('the selected mathematical givens across the document', () => {
   it('rejects a nonexistent face even when every named point still exists, and accepts its repaired reference', async () => {
     let state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
     const face = statementReferenceNode({ kind: 'face', refs: ['A', 'B', 'C1'] });
-    state = reducer(state, { type: 'set-scene-statement', nodes: [statementTextNode('Edge: '), statementReferenceNode({ kind: 'parameter', key: 'a' }), statementTextNode('; face: '), face] });
+    state = reducer(state, {
+      type: 'set-scene-statement',
+      nodes: [statementTextNode('Edge: '), statementReferenceNode({ kind: 'parameter', key: 'a' }), statementTextNode('; face: '), face],
+    });
     expect(classVariantsEligibility(state)).toEqual({ ok: false, code: 'statement-incomplete' });
     expect(await generateClassVariants(state, { count: 2 })).toMatchObject({ ok: false, code: 'statement-incomplete' });
     expect(classVariantFromParams(state, { a: '6' })).toMatchObject({ ok: false, code: 'no-variants', reason: 'statement-incomplete' });

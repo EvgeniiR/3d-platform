@@ -5,8 +5,14 @@ import { recognizePolyhedronCenter } from './polyhedronCenter';
 describe('polyhedron centre recognition', () => {
   it('recognizes a centrally symmetric box exactly', () => {
     const result = recognizePolyhedronCenter([
-      v3int(-2, -1, -3), v3int(2, -1, -3), v3int(2, 1, -3), v3int(-2, 1, -3),
-      v3int(-2, -1, 3), v3int(2, -1, 3), v3int(2, 1, 3), v3int(-2, 1, 3),
+      v3int(-2, -1, -3),
+      v3int(2, -1, -3),
+      v3int(2, 1, -3),
+      v3int(-2, 1, -3),
+      v3int(-2, -1, 3),
+      v3int(2, -1, 3),
+      v3int(2, 1, 3),
+      v3int(-2, 1, 3),
     ]);
 
     expect(result.supported).toBe(true);
@@ -16,9 +22,7 @@ describe('polyhedron centre recognition', () => {
   });
 
   it('recognizes the common centre of a regular tetrahedron', () => {
-    const result = recognizePolyhedronCenter([
-      v3int(1, 1, 1), v3int(1, -1, -1), v3int(-1, 1, -1), v3int(-1, -1, 1),
-    ]);
+    const result = recognizePolyhedronCenter([v3int(1, 1, 1), v3int(1, -1, -1), v3int(-1, 1, -1), v3int(-1, -1, 1)]);
 
     expect(result.supported).toBe(true);
     if (!result.supported) return;
@@ -27,9 +31,7 @@ describe('polyhedron centre recognition', () => {
   });
 
   it('does not invent one centre for an irregular tetrahedron', () => {
-    const result = recognizePolyhedronCenter([
-      v3int(0, 0, 0), v3int(3, 0, 0), v3int(0, 2, 0), v3int(0, 0, 1),
-    ]);
+    const result = recognizePolyhedronCenter([v3int(0, 0, 0), v3int(3, 0, 0), v3int(0, 2, 0), v3int(0, 0, 1)]);
 
     expect(result.supported).toBe(false);
     if (result.supported) return;
@@ -37,9 +39,7 @@ describe('polyhedron centre recognition', () => {
   });
 
   it('rejects a centrally symmetric but flat vertex set', () => {
-    const result = recognizePolyhedronCenter([
-      v3int(-1, -1, 0), v3int(1, -1, 0), v3int(1, 1, 0), v3int(-1, 1, 0),
-    ]);
+    const result = recognizePolyhedronCenter([v3int(-1, -1, 0), v3int(1, -1, 0), v3int(1, 1, 0), v3int(-1, 1, 0)]);
 
     expect(result.supported).toBe(false);
     if (result.supported) return;

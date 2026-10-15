@@ -1,0 +1,235 @@
+/**
+ * The render model of the figure: the one list of points, lines, faces, sections, circles and
+ * bodies that the scene and both flat drawings are given (D-030).
+ *
+ * Pure: every colour name turns into a number here and nowhere else, so the drawings know
+ * nothing of the palette, and what a drawing shows is decided once, from the same resolved
+ * scene, the same visibility and the same figure.
+ */
+
+import { dimensionalPlain, hasLabel, type MeasureScale } from '../../math/dimension';
+import { radToLabel, vecToLabel, displayName } from '../../math/format';
+import { radToNumber } from '../../math/rad';
+import { vApprox, type V3 } from '../../math/vec3';
+import { solidOfBody, type ResolvedBody } from '../../model/bodies';
+import type { ResolvedCircle } from '../../model/circles';
+import { faceBoundaryEdges, type FigureGeometry } from '../../model/figure';
+import { polyhedronEdges, type ResolvedPolyhedron } from '../../model/polyhedra';
+import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
+import type { ResolvedSection } from '../../model/sections';
+import type { ResolvedScene, Scene } from '../../model/types';
+import { bodyColor, segmentColor } from '../../scene/palette';
+// The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
+import type { RenderFigure } from '../../scene/renderFigure';
+import { circleFaceAttachments } from '../circleAttachments';
+import { sectionOwnSides } from '../sectionConstructions';
+import type { HiddenObjects } from '../visibility';
+
+/** Everything the render model is made of. */
+export interface RenderFigureInput {
+  scene: Scene;
+  scale: MeasureScale;
+  resolved: ResolvedScene;
+  geometry: FigureGeometry;
+  hidden: HiddenObjects;
+  polyhedra: readonly ResolvedPolyhedron[];
+  sections: readonly ResolvedSection[];
+  circles: readonly ResolvedCircle[];
+  bodies: readonly ResolvedBody[];
+}
+
+/** A caption, not a derivation: an unreadable exact fraction gives way to an approximation. */
+export function pointCoordinateLabel(position: V3, scale: MeasureScale): string {
+  return hasLabel(scale)
+    ? `(${[position.x, position.y, position.z].map((coordinate) => dimensionalPlain(radToLabel(coordinate), 1, scale)).join('; ')})`
+    : vecToLabel(position);
+}
+
+export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
+  const { scene, scale, resolved, geometry, hidden, polyhedra, sections, circles, bodies } = input;
+  const validIds = new Set(geometry.points.map((p) => p.id));
+  const positionById = new Map(geometry.points.map((p) => [p.id, vApprox(p.position)]));
+  const at = (id: string) => positionById.get(id) as [number, number, number];
+  const faceIdsForPoint = circleFaceAttachments(scene, new Map(geometry.points.map((point) => [point.id, point.position])));
+
+  const topologyEdges = faceBoundaryEdges(geometry.faces);
+  const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
+  const faceColors = new Map(scene.faceStyles.map((style) => [style.key, style.color]));
+  const segments = scene.segments
+    .filter((s) => validIds.has(s.a) && validIds.has(s.b) && !topologyKeys.has(canonicalEdgeKey(s.a, s.b)) && !hidden.segments.has(s.id))
+    .map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      aId: s.a,
+      bId: s.b,
+      a: at(s.a),
+      b: at(s.b),
+      faceIds: faceIdsForPoint(s.a, s.b),
+      extend: s.extend,
+      color: segmentColor(s.kind, s.color),
+      bold: s.bold,
+      arrow: s.arrow,
+    }));
+
+  // Topological edges are always produced from the single verified set of faces.
+  if (geometry.analysis.capabilities.faces) {
+    const styles = new Map(scene.edgeStyles.map((style) => [style.key, style]));
+    for (const [a, b] of topologyEdges) {
+      const key = canonicalEdgeKey(a, b);
+      const style = styles.get(key);
+      // The continuation and the arrow are the same kind of edge styling as colour and
+      // thickness: the line itself still comes from the faces of the shell (D-030). The arrow
+      // is drawn at the `b` end but stored by the end it stands on — the key is sorted by id
+      // and knows nothing of direction, so here the ends are put in the order of the arrow.
+      const arrowTo = style?.arrowTo === a || style?.arrowTo === b ? style.arrowTo : undefined;
+      const [from, to] = arrowTo === a ? [b, a] : [a, b];
+      segments.push({
+        id: `topology-${key}`,
+        kind: 'edge' as const,
+        aId: from,
+        bId: to,
+        a: at(from),
+        b: at(to),
+        faceIds: undefined,
+        extend: style?.extend,
+        color: segmentColor('edge', style?.color),
+        bold: style?.bold,
+        arrow: arrowTo !== undefined,
+      });
+    }
+  }
+
+  /*
+   * The edges of a polyhedron on chosen points join the same list as every other line, so
+   * the drawing, both flat drawings and the hit test need nothing of their own. They are
+   * derived on every pass (D-030) and never stored: an edge the figure already has, or a
+   * segment already drawn between the same points, is left to that line — two coincident
+   * strokes read as one thicker, unexplained line.
+   */
+  const occupied = segments.map((segment) => canonicalEdgeKey(segment.aId, segment.bId));
+  for (const side of polyhedronEdges(scene, polyhedra, hidden.polyhedra, occupied)) {
+    segments.push({
+      id: side.id,
+      kind: 'drawn' as const,
+      aId: side.a,
+      bId: side.b,
+      a: at(side.a),
+      b: at(side.b),
+      faceIds: undefined,
+      extend: undefined,
+      color: segmentColor('drawn', side.polyhedron.color),
+      bold: side.polyhedron.bold,
+      arrow: undefined,
+    });
+  }
+
+  return {
+    points: geometry.points
+      .filter((p) => !hidden.points.has(p.id))
+      .map((p) => ({
+        id: p.id,
+        // The one place a name reaches a drawing: the 3D labels, the net marks and the
+        // orthographic marks are all built from this list, so the index is written once.
+        name: displayName(p.name),
+        role: p.role,
+        xyz: at(p.id),
+        faceIds: faceIdsForPoint(p.id),
+        coords: pointCoordinateLabel(p.position, scale),
+      })),
+    segments,
+    faces: geometry.faces.map((face) => {
+      // A stale entry — a face the hull no longer has — simply colours nothing, exactly
+      // as a stale `edgeStyles` entry draws nothing (D-030).
+      const painted = faceColors.get(canonicalFaceKey(face.ids));
+      return {
+        ids: face.ids,
+        corners: face.positions.map((position) => vApprox(position)),
+        ...(painted === undefined ? {} : { color: segmentColor('drawn', painted) }),
+      };
+    }),
+    /**
+     * Sections: the polygon is recomputed from the current figure (D-092) and arrives here
+     * already computed. A section without geometry is not drawn as a polygon: a zero area is
+     * not a section (D-069). A plane that only touches the figure has its
+     * touched vertex or edge marked instead (`contactCues`); one that misses it draws
+     * nothing, and the reason stands in the catalogue and the inspector.
+     */
+    sections: sections.flatMap((section) => {
+      if (!section.geometry || hidden.sections.has(section.id)) return [];
+      const color = segmentColor('drawn', section.color);
+      /*
+       * A circular section goes to the drawing as a centre, a normal and a radius — like the
+       * circle of a face. The polyline is built by the drawing code, not by this assembly: in
+       * each of the three drawings it is its own, while the object is one. The body's own copy
+       * travels with it: the circle lies on the surface of that body, and the body itself
+       * covers half of it — even when the body is taken off the drawing and the section is
+       * left (hiding does not propagate, D-055).
+       */
+      if (section.geometry.kind === 'circle') {
+        const radius = Math.sqrt(Math.max(0, radToNumber(section.geometry.radiusSq)));
+        const body = bodies.find((candidate) => candidate.id === section.target);
+        if (radius <= 0 || !body?.geometry) return [];
+        return [
+          {
+            id: section.id,
+            corners: [],
+            sides: [],
+            color,
+            bold: section.bold,
+            circle: {
+              bodyId: body.id,
+              center: vApprox(section.geometry.center),
+              normal: vApprox(section.geometry.normal),
+              radius,
+              solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)),
+            },
+          },
+        ];
+      }
+      const polygon = section.geometry.polygon;
+      if (polygon.length < 3) return [];
+      const stored = scene.sections.find((candidate) => candidate.id === section.id);
+      // The one place the rule lives: a side already joined by a drawn segment, or
+      // running along an edge of the figure, is left to that line — two coincident
+      // strokes read as one thicker, unexplained line. The fill is unaffected, and all
+      // three drawings read this same record, so they cannot decide it differently.
+      const own = stored
+        ? sectionOwnSides(scene, stored, section.geometry, resolved, topologyKeys, hidden.segments)
+        : polygon.map((_, index) => index);
+      const corners = polygon.map((corner) => vApprox(corner));
+      return [
+        {
+          id: section.id,
+          corners,
+          sides: own.map((index) => ({ a: corners[index], b: corners[(index + 1) % corners.length] })),
+          color,
+          bold: section.bold,
+        },
+      ];
+    }),
+    circles: circles.flatMap((circle) => {
+      if (!circle.geometry || hidden.circles.has(circle.id)) return [];
+      const radius = Math.sqrt(Math.max(0, radToNumber(circle.geometry.radiusSq)));
+      return radius <= 0
+        ? []
+        : [
+            {
+              id: circle.id,
+              faceIds: circle.refs,
+              center: vApprox(circle.geometry.center),
+              normal: vApprox(circle.geometry.normal),
+              radius,
+              color: segmentColor('drawn', circle.color),
+              bold: circle.bold,
+            },
+          ];
+    }),
+    bodies: bodies.flatMap((body) => {
+      if (!body.geometry || hidden.bodies.has(body.id)) return [];
+      const radiusSq = radToNumber(body.geometry.radiusSq);
+      if (radiusSq <= 0) return [];
+      const solid = solidOfBody(body.geometry, radiusSq);
+      return [{ id: body.id, solid, color: bodyColor(body.color), bold: body.bold }];
+    }),
+  };
+}

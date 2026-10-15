@@ -6,23 +6,30 @@
  * off the side.
  */
 import { describe, expect, it } from 'vitest';
-import { defaultBase, project, type DrawingBase } from '../geometry/project';
+import { defaultBase, project, spaceToFlat, type DrawingBase } from '../geometry/project';
 import type { Pt2 } from '../geometry/vec';
 import { radIsZero } from '../math/rad';
 import { vApprox, vDot, vSub } from '../math/vec3';
 import { librarySolutions } from '../tasks/libraryCorpus.testSupport';
+import { atLeast } from '../tasks/libraryTier.testSupport';
 import { cueLabelCentre, projectCues, type NamedPoint, type ProjectionOverlay } from './projectionCues';
 
 const CASES = librarySolutions();
 
 function coordinates(shape: ProjectionOverlay): Pt2[] {
   switch (shape.kind) {
-    case 'point': return [shape.at];
-    case 'segment': return [...shape.at];
-    case 'polygon': return [...shape.at];
-    case 'angle': return [...shape.at, ...(shape.sector ?? [])];
-    case 'label': return [shape.at, shape.away];
-    case 'body': return [];
+    case 'point':
+      return [shape.at];
+    case 'segment':
+      return [...shape.at];
+    case 'polygon':
+      return [...shape.at];
+    case 'angle':
+      return [...shape.at, ...(shape.sector ?? [])];
+    case 'label':
+      return [shape.at, shape.away];
+    case 'body':
+      return [];
   }
 }
 
@@ -41,7 +48,9 @@ describe('step cues on the orthographic drawing', () => {
       for (const step of [...solution.steps, { id: 'final', cues: solution.cues, view: undefined }]) {
         const bases: DrawingBase[] = [
           ...(fallback ? [fallback] : []),
-          ...(step.view?.trueShape ? [{ kind: 'direction' as const, direction: step.view.direction, through: step.view.plane.through }] : []),
+          ...(step.view?.trueShape
+            ? [{ kind: 'direction' as const, direction: step.view.direction, through: step.view.plane.through }]
+            : []),
         ];
         for (const base of bases) {
           const projection = project(drawing, base);
@@ -64,7 +73,7 @@ describe('step cues on the orthographic drawing', () => {
         if (!step.view?.trueShape) continue;
         const projection = project(drawing, { kind: 'direction', direction: step.view.direction, through: step.view.plane.through });
         const shapes = projectCues(projection, step.cues);
-        const cueAngles = step.cues.flatMap((cue) => cue.kind === 'angle' ? [cue] : []);
+        const cueAngles = step.cues.flatMap((cue) => (cue.kind === 'angle' ? [cue] : []));
         const marks = shapes.filter((shape) => shape.kind === 'angle');
         expect(marks.length, `${task.id} / ${method} / ${step.id}`).toBe(cueAngles.length);
         for (const [index, cue] of cueAngles.entries()) {
@@ -72,7 +81,9 @@ describe('step cues on the orthographic drawing', () => {
           if (mark.kind !== 'angle') continue;
           const a = vApprox(vSub(cue.toward1, cue.at));
           const b = vApprox(vSub(cue.toward2, cue.at));
-          const truth = Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b)))));
+          const truth = Math.acos(
+            Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b)))),
+          );
           if (radIsZero(vDot(vSub(cue.toward1, cue.at), vSub(cue.toward2, cue.at)))) {
             expect(mark.sector, 'a right angle is a corner, not a sector').toBeNull();
             expect(angleOf(mark.at[1], mark.at[0], mark.at[2])).toBeCloseTo(Math.PI / 2, 9);
@@ -88,22 +99,40 @@ describe('step cues on the orthographic drawing', () => {
         }
       }
     }
-    expect(angles).toBeGreaterThan(40);
+    expect(angles).toBeGreaterThan(atLeast(40));
   });
 
-  it('writes every word a cue carries, except a letter the figure already writes in that place', () => {
+  it('writes every word a cue carries, except a letter the figure already writes in that place, a segment seen end-on or an angle seen edge-on', () => {
     for (const { task, drawing, solution } of CASES) {
       const named: NamedPoint[] = drawing.points.map((point) => ({ name: point.name, xyz: point.xyz }));
       const base = defaultBase(drawing);
       if (!base) continue;
       const projection = project(drawing, base);
+      const span = Math.max(projection.bounds.max[0] - projection.bounds.min[0], projection.bounds.max[1] - projection.bounds.min[1], 1e-6);
       for (const step of solution.steps) {
-        const words = projectCues(projection, step.cues, named).flatMap((shape) => shape.kind === 'label' ? [shape.text] : []);
+        const words = projectCues(projection, step.cues, named).flatMap((shape) => (shape.kind === 'label' ? [shape.text] : []));
         const expected = step.cues.flatMap((cue) => {
           if (!('label' in cue) || !cue.label || cue.kind === 'line' || cue.kind === 'plane') return [];
           if (cue.kind === 'point') {
             const at = vApprox(cue.at);
-            if (named.some((point) => point.name === cue.label && Math.hypot(point.xyz[0] - at[0], point.xyz[1] - at[1], point.xyz[2] - at[2]) < 1e-9)) return [];
+            if (
+              named.some(
+                (point) => point.name === cue.label && Math.hypot(point.xyz[0] - at[0], point.xyz[1] - at[1], point.xyz[2] - at[2]) < 1e-9,
+              )
+            )
+              return [];
+          }
+          if (cue.kind === 'segment' || cue.kind === 'vector') {
+            const from = spaceToFlat(projection, vApprox(cue.from));
+            const to = spaceToFlat(projection, vApprox(cue.to));
+            if (Math.hypot(to[0] - from[0], to[1] - from[1]) <= span * 0.01) return [];
+          }
+          if (cue.kind === 'angle') {
+            const [vertex, arm1, arm2] = [cue.at, cue.toward1, cue.toward2].map((at) => spaceToFlat(projection, vApprox(at)));
+            const u = [arm1[0] - vertex[0], arm1[1] - vertex[1]];
+            const w = [arm2[0] - vertex[0], arm2[1] - vertex[1]];
+            // An angle whose plane is seen edge-on is not drawn, and neither is its letter.
+            if (Math.abs(u[0] * w[1] - u[1] * w[0]) <= 1e-3 * Math.hypot(u[0], u[1]) * Math.hypot(w[0], w[1])) return [];
           }
           return [cue.label];
         });
@@ -120,7 +149,9 @@ describe('step cues on the orthographic drawing', () => {
       for (const step of solution.steps) {
         const bases: DrawingBase[] = [
           ...(fallback ? [fallback] : []),
-          ...(step.view?.trueShape ? [{ kind: 'direction' as const, direction: step.view.direction, through: step.view.plane.through }] : []),
+          ...(step.view?.trueShape
+            ? [{ kind: 'direction' as const, direction: step.view.direction, through: step.view.plane.through }]
+            : []),
         ];
         for (const base of bases) {
           const projection = project(drawing, base);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { constructCircleIntersections } from './circleIntersections';
 import { pointBelongsToCircle } from './circleConstructions';
 import { createInitialState, reducer } from './store';

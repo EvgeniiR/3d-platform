@@ -3,8 +3,8 @@ import { v3int, type V3 } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { namedPlane, planeLabel } from './planeNames';
-import { solve, type SolveInput } from './solvers';
-import type { Pt, SolutionStep, TaskKind } from './types';
+import { solve } from './solvers';
+import type { Pt, SolutionStep, TaskKind, SolveInput } from './types';
 
 /** The four corners of a unit square, named A–D in a cycle. */
 const corner: V3[] = [v3int(0, 0, 0), v3int(1, 0, 0), v3int(1, 1, 0), v3int(0, 1, 0)];
@@ -14,13 +14,23 @@ const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((name, i) => point(name, corner[i]
 describe('planeLabel', () => {
   it('writes a triangle in the order the task names it, whichever way round', () => {
     const triangle = corner.slice(0, 3);
-    for (const order of [[A, B, C], [C, B, A], [B, C, A], [A, C, B]]) {
+    for (const order of [
+      [A, B, C],
+      [C, B, A],
+      [B, C, A],
+      [A, C, B],
+    ]) {
       expect(planeLabel(triangle, { planeNames: [order] })?.display).toBe(order.map((p) => p.name).join(''));
     }
   });
 
   it('takes a quadrilateral named in a rotation or a reflection of its cycle', () => {
-    for (const order of [[A, B, C, D], [C, D, A, B], [D, C, B, A], [B, A, D, C]]) {
+    for (const order of [
+      [A, B, C, D],
+      [C, D, A, B],
+      [D, C, B, A],
+      [B, A, D, C],
+    ]) {
       expect(planeLabel(corner, { planeNames: [order] })?.display).toBe(order.map((p) => p.name).join(''));
     }
   });
@@ -32,8 +42,22 @@ describe('planeLabel', () => {
   });
 
   it('prefers the first source that applies, and passes over one that does not', () => {
-    expect(planeLabel(corner, { planeNames: [[D, C, B, A], [A, B, C, D]] })?.display).toBe('DCBA');
-    expect(planeLabel(corner, { planeNames: [[A, C, B, D], [B, C, D, A]] })?.display).toBe('BCDA');
+    expect(
+      planeLabel(corner, {
+        planeNames: [
+          [D, C, B, A],
+          [A, B, C, D],
+        ],
+      })?.display,
+    ).toBe('DCBA');
+    expect(
+      planeLabel(corner, {
+        planeNames: [
+          [A, C, B, D],
+          [B, C, D, A],
+        ],
+      })?.display,
+    ).toBe('BCDA');
   });
 
   it('is null when nothing names the face', () => {
@@ -44,10 +68,12 @@ describe('planeLabel', () => {
 
 /** Every step's text: what a reader of the solution sees. */
 const SUBSCRIPT = '₀₁₂₃₄₅₆₇₈₉';
-const text = (steps: readonly SolutionStep[]): string => steps
-  .map((step) => `${step.title}\n${step.lines.join('\n')}\n${step.note}`).join('\n')
-  // Formulas write A₁ as A_{1}; the sentence around them as A₁. One spelling to search in.
-  .replace(/_\{(\d)\}/g, (_match, digit: string) => SUBSCRIPT[Number(digit)]);
+const text = (steps: readonly SolutionStep[]): string =>
+  steps
+    .map((step) => `${step.title}\n${step.lines.join('\n')}\n${step.note}`)
+    .join('\n')
+    // Formulas write A₁ as A_{1}; the sentence around them as A₁. One spelling to search in.
+    .replace(/_\{(\d)\}/g, (_match, digit: string) => SUBSCRIPT[Number(digit)]);
 
 function named(id: string, names: string[]): SolveInput {
   const task = LIBRARY.find((candidate) => candidate.id === id)!;
@@ -56,7 +82,7 @@ function named(id: string, names: string[]): SolveInput {
   return { ...input, planeNames: [names.map(at)] };
 }
 
-describe('a face the task names is written in the task\'s order, in every method', () => {
+describe("a face the task names is written in the task's order, in every method", () => {
   it('the geometric argument of a parallelism claim', () => {
     const input = named('supplement1-cube-proof-planes-add1-bcc1', ['A', 'D', 'D1', 'A1']);
     const outcome = solve('prove-planes-parallel', { ...input, method: 'synthetic' });

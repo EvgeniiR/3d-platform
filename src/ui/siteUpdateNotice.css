@@ -8,7 +8,22 @@
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
-.site-update__text { display: grid; gap: 3px; flex: 1 1 360px; font-size: 14px; }
-.site-update__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.site-update .btn { min-height: 40px; }
-@media (pointer: coarse) { .site-update .btn { min-height: 48px; } }
+.site-update__text {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 360px;
+  font-size: 14px;
+}
+.site-update__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.site-update .btn {
+  min-height: 40px;
+}
+@media (pointer: coarse) {
+  .site-update .btn {
+    min-height: 48px;
+  }
+}

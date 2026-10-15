@@ -1,11 +1,11 @@
+import { buildSolveInput } from './solveInput';
 import { describe, expect, it } from 'vitest';
 import { vParallel } from '../math/vec3';
-import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolveScene } from '../model/scene';
 import { solve } from '../solve/solvers';
 import type { Solution } from '../solve/types';
 import { LIBRARY } from '../tasks/library';
-import { applyDocumentState, createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
+import { applyDocumentState, createInitialState, toDocumentState, type Action, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 /**
  * “Show in a plane”: the drawing stands on a step's own plane for as long as that step
@@ -14,21 +14,8 @@ import { applyDocumentState, createInitialState, reducer, toDocumentState, type 
  * returns to the lesson's base.
  */
 
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
 function explain(state: AppState): Solution {
-  const resolved = resolveScene(state.scene);
-  const figure = computeFigure(state.scene, resolved);
-  const points = toSolvePoints(figure);
-  const outcome = solve(state.taskKind, {
-    scene: state.scene,
-    slots: slotsToPoints(state.slots, points).slots,
-    allPoints: points,
-    faces: figure.faces.map((face) => face.positions),
-    method: state.solutionMethod,
-  });
+  const outcome = solve(state.taskKind, { ...buildSolveInput(state), method: state.solutionMethod });
   if (!outcome.ok) throw new Error(outcome.error);
   return outcome.solution;
 }
@@ -49,7 +36,7 @@ describe('a step plane on the orthographic drawing', () => {
     const { state, stepId } = onStepPlane();
     expect(state.stepPlaneId).toBe(stepId);
     expect(state.activeStepId).toBe(stepId);
-    const before = run(state, { type: 'set-projection-base', base: null });
+    const before = run(state, { type: 'set-presentation', key: 'projectionBase', value: null });
     expect(state.revision).toBe(before.revision);
     expect(state.history.past.length).toBe(before.history.past.length);
     expect(JSON.stringify(toDocumentState(state))).toBe(JSON.stringify(toDocumentState(before)));
@@ -58,12 +45,12 @@ describe('a step plane on the orthographic drawing', () => {
 
   it('gives way to any base chosen in the list — the saved one included — without a new revision', () => {
     const { state } = onStepPlane();
-    const same = run(state, { type: 'set-projection-base', base: state.projectionBase });
+    const same = run(state, { type: 'set-presentation', key: 'projectionBase', value: state.presentation.projectionBase });
     expect(same.stepPlaneId).toBeNull();
     expect(same.revision).toBe(state.revision);
-    const face = run(state, { type: 'set-projection-base', base: { kind: 'vertex', id: 'A' } });
+    const face = run(state, { type: 'set-presentation', key: 'projectionBase', value: { kind: 'vertex', id: 'A' } });
     expect(face.stepPlaneId).toBeNull();
-    expect(face.projectionBase).toEqual({ kind: 'vertex', id: 'A' });
+    expect(face.presentation.projectionBase).toEqual({ kind: 'vertex', id: 'A' });
     expect(face.revision).toBe(state.revision + 1);
   });
 
@@ -71,12 +58,14 @@ describe('a step plane on the orthographic drawing', () => {
     const { state, stepId } = onStepPlane();
     const other = explain(state).steps.find((step) => step.view?.trueShape && step.id !== stepId)!;
     expect(run(state, { type: 'show-step-plane', stepId: other.id }).stepPlaneId).toBe(other.id);
-    const shown = run(state,
-      { type: 'set-center-view', view: 'figure' },
-      { type: 'set-center-view', view: 'projection' },
-      { type: 'set-with-figure', value: false },
+    const shown = run(
+      state,
+      { type: 'set-presentation', key: 'centerView', value: 'figure' },
+      { type: 'set-presentation', key: 'centerView', value: 'projection' },
+      { type: 'set-presentation', key: 'withFigure', value: false },
       { type: 'set-active-step', id: null },
-      { type: 'reveal-next', stepIds: explain(state).steps.map((step) => step.id) });
+      { type: 'reveal-next', stepIds: explain(state).steps.map((step) => step.id) },
+    );
     expect(shown.stepPlaneId).toBe(stepId);
   });
 
@@ -85,11 +74,13 @@ describe('a step plane on the orthographic drawing', () => {
     const solved = run(createInitialState(), { type: 'load-library-task', task }, { type: 'solve' });
     const steps = explain(solved).steps;
     const step = steps.find((candidate) => candidate.view?.trueShape)!;
-    const start = run(solved,
+    const start = run(
+      solved,
       { type: 'reveal-all', stepIds: steps.map((candidate) => candidate.id) },
       { type: 'toggle-hide-answer' },
       { type: 'set-exploring', value: true },
-      { type: 'show-step-plane', stepId: step.id });
+      { type: 'show-step-plane', stepId: step.id },
+    );
     const moved = run(start, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
     expect(moved.stepPlaneId).toBe(step.id);
     // The plane is the step's view as the solution now computes it — here the vertical plane
@@ -113,7 +104,7 @@ describe('a step plane on the orthographic drawing', () => {
     for (const [trail, action] of endings) expect(run(state, action).stepPlaneId, trail).toBeNull();
     const reopened = applyDocumentState(state, toDocumentState(state));
     expect(reopened.stepPlaneId).toBeNull();
-    expect(reopened.projectionBase).toEqual(state.projectionBase);
+    expect(reopened.presentation.projectionBase).toEqual(state.presentation.projectionBase);
     expect(createInitialState().stepPlaneId).toBeNull();
   });
 });

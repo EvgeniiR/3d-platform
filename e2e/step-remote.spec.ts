@@ -57,7 +57,9 @@ test('the strip steps through the solution and shows the answer with the card fo
   await expect(caption(page)).toContainText(/^2\/\d+/);
 
   // One step back is the exact inverse of the step forward.
-  await remote(page).getByRole('button', { name: /Шаг назад/ }).click();
+  await remote(page)
+    .getByRole('button', { name: /Шаг назад/ })
+    .click();
   await expect(remote(page).getByText(/^шаг 1 из \d+$/)).toBeVisible();
   await expect(caption(page).locator('.step-caption__title')).toHaveText(first);
   await remote(page).getByRole('button', { name: 'Следующий шаг', exact: true }).click();
@@ -101,7 +103,11 @@ test('the step caption takes no presses and keeps clear of the view buttons and 
   // It overlaps neither the “Annotations” button nor the camera view buttons.
   const others = await page.evaluate(() => {
     const boxes: { label: string; left: number; top: number; right: number; bottom: number }[] = [];
-    for (const element of Array.from(document.querySelectorAll<HTMLElement>('.scene-ink-launch .btn, .center-tabs .btn, .center-tabs select, .center-tabs .segmented__item'))) {
+    for (const element of Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '.scene-ink-launch .btn, .center-tabs .btn, .center-tabs select, .center-tabs .segmented__item',
+      ),
+    )) {
       const r = element.getBoundingClientRect();
       if (r.width > 0) boxes.push({ label: element.textContent ?? '', left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     }

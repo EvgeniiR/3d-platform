@@ -7,8 +7,8 @@ export interface PublicProfile {
   publicName: string | null;
 }
 
-export const PUBLIC_NAME_MIN_LENGTH = 2;
-export const PUBLIC_NAME_MAX_LENGTH = 80;
+const PUBLIC_NAME_MIN_LENGTH = 2;
+const PUBLIC_NAME_MAX_LENGTH = 80;
 export const CATALOG_TITLE_MAX_LENGTH = 160;
 export const CATALOG_DESCRIPTION_MAX_LENGTH = 1200;
 export const CATALOG_PAGE_SIZE = 24;

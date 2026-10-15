@@ -17,7 +17,15 @@ const CAP = 50;
 const EPS = 1e-8;
 
 /** The value written after the last `=` of a printed line, with a trailing `\ne 0` dropped. */
-const lastValue = (line: string): number => printedArithmetic(line.split('=').pop()!.replace(/\\ne\s*0\s*$/, '').replace(/\\ne\\vec\{0\}$/, '').trim());
+const lastValue = (line: string): number =>
+  printedArithmetic(
+    line
+      .split('=')
+      .pop()!
+      .replace(/\\ne\s*0\s*$/, '')
+      .replace(/\\ne\\vec\{0\}$/, '')
+      .trim(),
+  );
 const vectorIn = (line: string): Vec => {
   const inside = /\\left\((.*)\\right\)\s*(?:\\ne\\vec\{0\})?\s*$/.exec(line.trim());
   if (!inside) throw new Error(`no vector in ${line}`);
@@ -34,7 +42,9 @@ const nearVec = (a: Vec, b: Vec): boolean => a.every((component, i) => near(comp
 const normalOf = (planeStep: SolutionStep): Vec => vectorIn(planeStep.lines.filter((line) => /^\\vec\{n\} = \\left\(/.test(line)).pop()!);
 
 function trueClaims(kind: ClaimKind) {
-  return claimCases(kind).filter((c) => c.holds).slice(0, CAP);
+  return claimCases(kind)
+    .filter((c) => c.holds)
+    .slice(0, CAP);
 }
 
 function solved(kind: ClaimKind, input: Parameters<typeof solve>[1]): Solution {
@@ -44,7 +54,13 @@ function solved(kind: ClaimKind, input: Parameters<typeof solve>[1]): Solution {
 }
 
 describe('every proof states its conclusions in steps, with cues and a bounded note', () => {
-  for (const kind of ['prove-lines-parallel', 'prove-line-plane-parallel', 'prove-planes-parallel', 'prove-lines-skew', 'prove-segments-concurrent'] as const) {
+  for (const kind of [
+    'prove-lines-parallel',
+    'prove-line-plane-parallel',
+    'prove-planes-parallel',
+    'prove-lines-skew',
+    'prove-segments-concurrent',
+  ] as const) {
     it(kind, () => {
       for (const { where, input } of trueClaims(kind)) {
         const solution = solved(kind, input);

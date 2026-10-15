@@ -27,11 +27,7 @@ function eyeDirections(): { name: string; eye: Eye }[] {
     for (let longitude = 0; longitude < 360; longitude += 30) {
       const phi = (latitude * Math.PI) / 180;
       const theta = (longitude * Math.PI) / 180;
-      const at: Vec = [
-        20 * Math.cos(phi) * Math.cos(theta),
-        20 * Math.cos(phi) * Math.sin(theta),
-        20 * Math.sin(phi),
-      ];
+      const at: Vec = [20 * Math.cos(phi) * Math.cos(theta), 20 * Math.cos(phi) * Math.sin(theta), 20 * Math.sin(phi)];
       eyes.push({ name: `point ${latitude}°/${longitude}°`, eye: { kind: 'point', at } });
       eyes.push({
         name: `parallel ${latitude}°/${longitude}°`,
@@ -93,12 +89,8 @@ describe('the outline of a round solid from any side', () => {
          * the drawing is different and mandatory: something solid must remain on it — otherwise
          * the solid has lost its boundary.
          */
-        const shownCircles = circles.reduce(
-          (total, circle) => total + splitCircle(solid, eye, circle).visible,
-          0,
-        );
-        expect(outline.segments.length + shownCircles, `solid without a visible boundary: ${name}`)
-          .toBeGreaterThan(0);
+        const shownCircles = circles.reduce((total, circle) => total + splitCircle(solid, eye, circle).visible, 0);
+        expect(outline.segments.length + shownCircles, `solid without a visible boundary: ${name}`).toBeGreaterThan(0);
       }
     }
   });
@@ -160,7 +152,11 @@ describe('a click on the surface of a round solid', () => {
     // radius reaches 60 characters instead of 43 for an integer radius. The explicit
     // 64-character policy preserves the exact label while `radIsReadable` still rejects
     // genuinely unwieldy coefficients such as -180200000/63057343.
-    { name: 'sphere of radius (sqrt(2)+sqrt(3))/2', geometry: { kind: 'sphere', center: v3int(0, 0, 0), radiusSq: radicalRadiusSq }, label: 64 },
+    {
+      name: 'sphere of radius (sqrt(2)+sqrt(3))/2',
+      geometry: { kind: 'sphere', center: v3int(0, 0, 0), radiusSq: radicalRadiusSq },
+      label: 64,
+    },
   ];
 
   /** Ray hit points on the surface: a grid of directions from the centre of the solid. */
@@ -213,8 +209,7 @@ describe('a click on the surface of a round solid', () => {
         if (!again) throw new Error(`${name}: repeated click did not produce a point`);
         const repeated = bodySurfacePoint(geometry, again);
         if (typeof repeated === 'string') throw new Error(`${name}: ${repeated}`);
-        expect(vApprox(repeated), `${name}: snapping drifted at ${hit.join(';')}`)
-          .toEqual(vApprox(point));
+        expect(vApprox(repeated), `${name}: snapping drifted at ${hit.join(';')}`).toEqual(vApprox(point));
       }
     }
   });
@@ -229,10 +224,16 @@ describe('the 15-degree angle ladder', () => {
   const HALF_STEP = 7.5;
   const sphereBody: BodyGeometry = { kind: 'sphere', center: v3int(1, 2, 3), radiusSq: radFromInt(4) };
   const coneBody: BodyGeometry = {
-    kind: 'cone', base: v3int(0, 0, 0), apex: v3int(0, 0, 5), radiusSq: radFromInt(9),
+    kind: 'cone',
+    base: v3int(0, 0, 0),
+    apex: v3int(0, 0, 5),
+    radiusSq: radFromInt(9),
   };
   const cylinderBody: BodyGeometry = {
-    kind: 'cylinder', base: v3int(0, 0, 0), top: v3int(0, 0, 5), radiusSq: radFromInt(4),
+    kind: 'cylinder',
+    base: v3int(0, 0, 0),
+    top: v3int(0, 0, 5),
+    radiusSq: radFromInt(4),
   };
 
   type Spot = [number, number, number];
@@ -270,8 +271,7 @@ describe('the 15-degree angle ladder', () => {
         const point = bodySurfacePoint(sphereBody, def);
         if (typeof point === 'string') throw new Error(point);
         const miss = missDegrees(center, hit, vApprox(point));
-        expect(miss, `miss at ${latitude}°/${longitude}°: ${miss.toFixed(2)}°`)
-          .toBeLessThanOrEqual(HALF_STEP * Math.SQRT2 + 1e-6);
+        expect(miss, `miss at ${latitude}°/${longitude}°: ${miss.toFixed(2)}°`).toBeLessThanOrEqual(HALF_STEP * Math.SQRT2 + 1e-6);
       }
     }
   });
@@ -302,7 +302,14 @@ describe('the 15-degree angle ladder', () => {
     // both cylinder caps.
     for (const [name, geometry, caps] of [
       ['cone', coneBody, [{ cap: 'base', height: 0, radius: 3 }]],
-      ['cylinder', cylinderBody, [{ cap: 'base', height: 0, radius: 2 }, { cap: 'top', height: 5, radius: 2 }]],
+      [
+        'cylinder',
+        cylinderBody,
+        [
+          { cap: 'base', height: 0, radius: 2 },
+          { cap: 'top', height: 5, radius: 2 },
+        ],
+      ],
     ] as const) {
       for (const { cap, height, radius } of caps) {
         for (let degrees = 0; degrees < 360; degrees += 3) {
@@ -313,8 +320,7 @@ describe('the 15-degree angle ladder', () => {
           const point = bodySurfacePoint(geometry, def!);
           if (typeof point === 'string') throw new Error(point);
           const at = vApprox(point);
-          expect(Math.hypot(at[0], at[1]), `${name}, ${degrees}°: left the rim`)
-            .toBeCloseTo(radius, 12);
+          expect(Math.hypot(at[0], at[1]), `${name}, ${degrees}°: left the rim`).toBeCloseTo(radius, 12);
           expect(at[2], `${name}, ${degrees}°: left the cap plane`).toBeCloseTo(height, 12);
         }
       }

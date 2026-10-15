@@ -42,7 +42,7 @@ import { tr } from '../i18n/messages';
  */
 
 import { capitalize } from '../math/format';
-import { edgeName, lineEndsForDisplay, lineNameForDisplay } from '../model/scene';
+import { edgeName, lineEndsForDisplay, lineNameForDisplay } from '../model/sceneNames';
 import type { EdgeStyleOverride, Scene } from '../model/types';
 
 /**
@@ -66,10 +66,7 @@ export interface LineFacts {
  * `b` here: from that point on an edge vector and a drawn vector are named by one and the
  * same rule, and neither can be written down in an order its arrowhead contradicts.
  */
-export function edgeLine(
-  pointIds: readonly [string, string],
-  style?: Pick<EdgeStyleOverride, 'extend' | 'arrowTo'>,
-): LineFacts {
+export function edgeLine(pointIds: readonly [string, string], style?: Pick<EdgeStyleOverride, 'extend' | 'arrowTo'>): LineFacts {
   const [first, second] = pointIds;
   const to = style?.arrowTo;
   if (to === first || to === second) {
@@ -119,42 +116,42 @@ export interface LineNoun {
 }
 
 const SEGMENT: LineNoun = {
-  one: tr("отрезок"),
-  of: tr("отрезка"),
-  it: tr("отрезок"),
-  pronoun: tr("его"),
+  one: tr('отрезок'),
+  of: tr('отрезка'),
+  it: tr('отрезок'),
+  pronoun: tr('его'),
   gender: 'masculine',
-  bold: tr("жирный"),
-  boldWith: tr("жирным"),
-  built: tr("построенный"),
-  hidden: tr("скрыт"),
-  removed: tr("удалён"),
+  bold: tr('жирный'),
+  boldWith: tr('жирным'),
+  built: tr('построенный'),
+  hidden: tr('скрыт'),
+  removed: tr('удалён'),
 };
 
 const VECTOR: LineNoun = {
-  one: tr("вектор"),
-  of: tr("вектора"),
-  it: tr("вектор"),
-  pronoun: tr("его"),
+  one: tr('вектор'),
+  of: tr('вектора'),
+  it: tr('вектор'),
+  pronoun: tr('его'),
   gender: 'masculine',
-  bold: tr("жирный"),
-  boldWith: tr("жирным"),
-  built: tr("построенный"),
-  hidden: tr("скрыт"),
-  removed: tr("удалён"),
+  bold: tr('жирный'),
+  boldWith: tr('жирным'),
+  built: tr('построенный'),
+  hidden: tr('скрыт'),
+  removed: tr('удалён'),
 };
 
 const LINE: LineNoun = {
-  one: tr("прямая"),
-  of: tr("прямой"),
-  it: tr("прямую"),
-  pronoun: tr("её"),
+  one: tr('прямая'),
+  of: tr('прямой'),
+  it: tr('прямую'),
+  pronoun: tr('её'),
   gender: 'feminine',
-  bold: tr("жирная"),
-  boldWith: tr("жирной"),
-  built: tr("построенная"),
-  hidden: tr("скрыта"),
-  removed: tr("удалена"),
+  bold: tr('жирная'),
+  boldWith: tr('жирной'),
+  built: tr('построенная'),
+  hidden: tr('скрыта'),
+  removed: tr('удалена'),
 };
 
 /**
@@ -166,16 +163,16 @@ const LINE: LineNoun = {
  * them.
  */
 const EDGE: LineNoun = {
-  one: tr("ребро"),
-  of: tr("ребра"),
-  it: tr("ребро"),
-  pronoun: tr("его"),
+  one: tr('ребро'),
+  of: tr('ребра'),
+  it: tr('ребро'),
+  pronoun: tr('его'),
   gender: 'neuter',
-  bold: tr("жирное"),
-  boldWith: tr("жирным"),
-  built: tr("построенное"),
-  hidden: tr("скрыто"),
-  removed: tr("удалено"),
+  bold: tr('жирное'),
+  boldWith: tr('жирным'),
+  built: tr('построенное'),
+  hidden: tr('скрыто'),
+  removed: tr('удалено'),
 };
 
 /** The word for a line that is gone from the scene, for a sentence that still needs one. */
@@ -208,9 +205,7 @@ export function lineNoun(line: Pick<LineFacts, 'arrow' | 'extend' | 'edge'>): Li
  * swaps.
  */
 export function lineName(scene: Scene, line: LineFacts): string {
-  return line.arrow
-    ? edgeName(scene, line.a, line.b)
-    : lineNameForDisplay(scene, line.a, line.b);
+  return line.arrow ? edgeName(scene, line.a, line.b) : lineNameForDisplay(scene, line.a, line.b);
 }
 
 /** The noun and the letters together — the one thing every surface asks for. */

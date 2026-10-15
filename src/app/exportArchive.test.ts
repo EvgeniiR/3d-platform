@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { envelopeDocument } from './document';
 import { createDocumentArchive } from './exportArchive';
 import { parseArchive } from './persist';
-import { MemorySceneRepository } from './repository';
+import { MemorySceneRepository } from './memoryRepository';
 import { createInitialState, reducer, toDocumentState } from './store';
 
 const NOW = '2026-10-13T12:00:00.000Z';
@@ -37,9 +37,18 @@ describe('archive export of current work', () => {
   it('includes a complete library beyond one page while retaining the document captured at the click', async () => {
     let state = createInitialState();
     const captured = toDocumentState(state);
-    const scenes = Array.from({ length: 73 }, (_, index) => envelopeDocument({ ...captured, documentId: `lesson-${index}` }, undefined, NOW));
+    const scenes = Array.from({ length: 73 }, (_, index) =>
+      envelopeDocument({ ...captured, documentId: `lesson-${index}` }, undefined, NOW),
+    );
     let release!: (value: typeof scenes) => void;
-    const repository = { listAllScenes: vi.fn(() => new Promise<typeof scenes>(resolve => { release = resolve; })) };
+    const repository = {
+      listAllScenes: vi.fn(
+        () =>
+          new Promise<typeof scenes>((resolve) => {
+            release = resolve;
+          }),
+      ),
+    };
     const exporting = createDocumentArchive(captured, repository, NOW);
     state = reducer(state, { type: 'set-template-param', key: 'a', value: '11' });
     release(scenes);
@@ -52,7 +61,8 @@ describe('archive export of current work', () => {
 
   it('rejects an unavailable complete library so a caller can offer retry instead of downloading a partial archive', async () => {
     const repository = { listAllScenes: vi.fn().mockRejectedValue(new Error('Library storage is unavailable')) };
-    await expect(createDocumentArchive(toDocumentState(createInitialState()), repository, NOW))
-      .rejects.toThrow('Library storage is unavailable');
+    await expect(createDocumentArchive(toDocumentState(createInitialState()), repository, NOW)).rejects.toThrow(
+      'Library storage is unavailable',
+    );
   });
 });

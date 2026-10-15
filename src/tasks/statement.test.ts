@@ -19,9 +19,7 @@ describe('document statement', () => {
     expect(state.statement.mode).toBe('scene');
     if (state.statement.mode !== 'scene') return;
     expect(state.statement.edited).toBe(false);
-    expect(state.statement.nodes.some(
-      (node) => node.kind === 'reference' && node.reference.kind === 'taskField',
-    )).toBe(true);
+    expect(state.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'taskField')).toBe(true);
     expect(statementText(state)).toContain('объект не выбран');
   });
 
@@ -42,8 +40,9 @@ describe('document statement', () => {
     expect(text).not.toMatch(/\s\./);
 
     const surface = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-surface-area' });
-    expect(statementText(surface))
-      .toBe('Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.');
+    expect(statementText(surface)).toBe(
+      'Дана фигура: куб ABCDA₁B₁C₁D₁ с параметрами длина ребра = 4. Найдите площадь полной поверхности тела: ABCDA₁B₁C₁D₁.',
+    );
   });
 
   it('on a scene with a polyhedron and a round body the statement follows the chosen body', () => {
@@ -86,11 +85,7 @@ describe('document statement', () => {
     const point = initial.scene.points[0];
     const linked = reducer(initial, {
       type: 'set-scene-statement',
-      nodes: [
-        statementTextNode('Дана точка '),
-        statementReferenceNode({ kind: 'point', pointId: point.id }),
-        statementTextNode('.'),
-      ],
+      nodes: [statementTextNode('Дана точка '), statementReferenceNode({ kind: 'point', pointId: point.id }), statementTextNode('.')],
     });
     expect(statementText(linked)).toBe('Дана точка A.');
 
@@ -185,11 +180,7 @@ describe('statement of a scene without a figure', () => {
     const initial = createInitialState();
     const withFigureMention = reducer(initial, {
       type: 'set-scene-statement',
-      nodes: [
-        statementTextNode('В фигуре '),
-        statementReferenceNode({ kind: 'figure' }),
-        statementTextNode(' найдите что-нибудь.'),
-      ],
+      nodes: [statementTextNode('В фигуре '), statementReferenceNode({ kind: 'figure' }), statementTextNode(' найдите что-нибудь.')],
     });
     expect(withFigureMention.statement).toMatchObject({ mode: 'scene', edited: true });
     expect(statementReferencesFigure(withFigureMention.statement)).toBe(true);
@@ -278,8 +269,9 @@ describe('a figure parameter carries the quantity label', () => {
   it('keeps an ordinary choice reference short while the generated given states the full mathematical premise', () => {
     const state = reducer(createInitialState(), { type: 'set-template', id: 'general-triangular-pyramid' });
     expect(resolveStatementReference(state, { kind: 'parameter', key: 'foot' }).text).toBe('пересечение медиан');
-    expect(resolveStatementReference(state, { kind: 'parameter', key: 'foot', clause: true }).text)
-      .toBe('вершина S проектируется в точку пересечения медиан треугольника ABC');
+    expect(resolveStatementReference(state, { kind: 'parameter', key: 'foot', clause: true }).text).toBe(
+      'вершина S проектируется в точку пересечения медиан треугольника ABC',
+    );
     expect(statementText(state)).toContain('вершина S проектируется в точку пересечения медиан треугольника ABC');
   });
 });
@@ -312,11 +304,16 @@ describe('toggles set in the statement', () => {
       expect(text, id).not.toContain('проектируется');
     }
     // Another option keeps the projection wording, and the tetrahedron's own vertex D is named.
-    expect(textFor('general-tetrahedron', { h: '4', foot: 'centroid' })).toContain('вершина D проектируется в точку пересечения медиан треугольника ABC');
+    expect(textFor('general-tetrahedron', { h: '4', foot: 'centroid' })).toContain(
+      'вершина D проектируется в точку пересечения медиан треугольника ABC',
+    );
   });
 
   it('follows the foot when it changes under a generated statement', () => {
-    let state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'general-prism' }), { type: 'set-task-kind', kind: 'solid-volume' });
+    let state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'general-prism' }), {
+      type: 'set-task-kind',
+      kind: 'solid-volume',
+    });
     state = reducer(state, { type: 'set-template-param', key: 'foot', value: 'A' });
     expect(statementText(state)).toContain('боковое ребро AA₁ перпендикулярно плоскости основания');
     state = reducer(state, { type: 'set-template-param', key: 'foot', value: 'mid-AC' });
@@ -324,13 +321,19 @@ describe('toggles set in the statement', () => {
   });
 
   it('keeps a common-noun label lower-case and starts the question after the givens', () => {
-    const state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'parallelepiped' }), { type: 'set-task-kind', kind: 'angle-lines' });
+    const state = reducer(reducer(createInitialState(), { type: 'set-template', id: 'parallelepiped' }), {
+      type: 'set-task-kind',
+      kind: 'angle-lines',
+    });
     const text = statementText(state);
     expect(text).toMatch(/с параметрами AB = 4, AD = 3, ∠BAD = \d+°, высота = 4, вершина A₁ проектируется в [^,]+\. Найдите угол/);
     expect(text).not.toContain('Высота');
     // A point-name label keeps its letters, and the question follows the core template's sizes.
     expect(textFor('cube', { a: '4' })).toContain('параметрами длина ребра = 4.');
-    const cube = reducer(reducer(createInitialState(), { type: 'set-template', id: 'cube' }), { type: 'set-task-kind', kind: 'angle-lines' });
+    const cube = reducer(reducer(createInitialState(), { type: 'set-template', id: 'cube' }), {
+      type: 'set-task-kind',
+      kind: 'angle-lines',
+    });
     expect(statementText(cube)).toContain('с параметрами длина ребра = ');
     expect(statementText(cube)).toMatch(/длина ребра = [^,]+\. Найдите угол/);
   });

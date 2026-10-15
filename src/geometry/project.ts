@@ -32,26 +32,25 @@ import { tr } from '../i18n/messages';
  */
 
 import { vApprox, type V3 } from '../math/vec3';
-import { arcMidpoint, circlePath, projectedCircle, type Ellipse } from './circle';
+import { circlePath, projectedCircle, type Ellipse } from './circle';
 import { standingReach } from './continuation';
-import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, solidSpan, sphereEquator, type Solid } from './quadric';
-import { insideFlat } from './unfold';
-import { edgeKey, frontFaces, occluded, outwardNormal, splitByVisibility, visibleEdgeKeys } from './visible';
+import { boxRadius, figureBox } from './extent';
+import { solidSpan, type Solid } from './quadric';
+import { insideConvex } from './polygon2';
 import {
-  add,
-  centroid,
-  cross,
-  dot,
-  EPS,
-  reject,
-  scale,
-  sub,
-  unit,
-  type Eye,
-  type Frame,
-  type Pt2,
-  type Vec,
-} from './vec';
+  edgeSpans,
+  lineSpans,
+  runsOf,
+  sceneVisibility,
+  solidOutline,
+  faceCirclePieces,
+  surfaceCirclePieces,
+  CIRCLE_STEPS,
+  type SceneVisibility,
+  type Span,
+} from './sceneVisibility';
+import { outwardNormal } from './visible';
+import { add, centroid, cross, dot, EPS, reject, scale, sub, unit, type Frame, type Pt2, type Vec } from './vec';
 
 /**
  * What the drawing is built relative to.
@@ -129,7 +128,7 @@ export interface ProjectedPoint {
   depth: number;
 }
 
-export interface ProjectedEdge {
+interface ProjectedEdge {
   /** The unique identifier of exactly this visible or hidden piece. */
   id: string;
   /** The source segment of the model: colour, thickness and arrow are taken from it. */
@@ -163,7 +162,7 @@ export interface ProjectedEdge {
  * The middle of the line is not here: the line itself is already among `edges`, cut by
  * visibility, and drawing over it would double the ink.
  */
-export interface ProjectedContinuation {
+interface ProjectedContinuation {
   /** The line it grows from: colour and thickness are taken from it. It has no other key
    *  and needs none — a line has one continuation. */
   sourceId: string;
@@ -179,7 +178,7 @@ export interface ProjectedContinuation {
   spaceB: Vec;
 }
 
-export interface ProjectedFace {
+interface ProjectedFace {
   ids: readonly string[];
   /** The vertices of the face on the drawing. */
   at: Pt2[];
@@ -199,10 +198,13 @@ export interface ProjectedFace {
  * A circle on the drawing is an ellipse: the parallel projection of a circle is an ellipse
  * exactly, not approximately. It gets its visibility from the face as a whole, as in the 3D scene.
  */
-export interface ProjectedCircle {
+interface ProjectedCircle {
   id: string;
   ellipse: Ellipse;
+  /** The whole circle is hidden (the face is turned away, or a round solid covers all of it). */
   hidden: boolean;
+  /** Pieces of the circle when a round solid covers only a part of it; `null` when it is of one visibility. */
+  arcs: { at: Pt2[]; hidden: boolean }[] | null;
 }
 
 /**
@@ -212,7 +214,7 @@ export interface ProjectedCircle {
  * inside the solid, and its far half is hidden — the general visibility rule cuts it by the
  * same boundaries as in the 3D scene (D-005).
  */
-export interface ProjectedSection {
+interface ProjectedSection {
   id: string;
   /** The vertices in traversal order — the translucent fill is drawn from them. */
   at: Pt2[];
@@ -232,7 +234,7 @@ export interface ProjectedSection {
  * circles. The far half of a base is hidden by the solid itself, so a circle comes in pieces,
  * not as a whole figure.
  */
-export interface ProjectedBody {
+interface ProjectedBody {
   id: string;
   /** The silhouette generatrices — they are the edge of the solid, so they are always visible. */
   segments: [Pt2, Pt2][];
@@ -262,6 +264,8 @@ export interface Projection {
   solids: Solid[];
   /** The index of the base face in `faces`, if the drawing is built relative to a face. */
   baseFace: number | null;
+  /** The radius of the sphere around the figure in space — the scene's own measure of size, from which cue marks are capped. */
+  radius: number;
   bounds: { min: Pt2; max: Pt2 };
   warning: string | null;
 }
@@ -290,7 +294,7 @@ function placeKey(a: Pt2, b: Pt2): string {
 }
 
 /** The centre of the figure: by the vertices, and if there are none, by all points or by the faces. */
-export function figureCenter(input: ProjectionInput): Vec {
+function figureCenter(input: ProjectionInput): Vec {
   const vertices = input.points.filter((point) => point.role === 'vertex');
   if (vertices.length > 0) return centroid(vertices.map((point) => point.xyz));
   if (input.points.length > 0) return centroid(input.points.map((point) => point.xyz));
@@ -326,10 +330,7 @@ export function drawingAxes(view: Vec, hint: Vec | null): { ex: Vec; ey: Vec } {
     return { ex: cross(view, ey), ey };
   }
 
-  const ex =
-    (hint ? unit(reject(hint, view)) : null) ??
-    unit(reject(WORLD_X, view)) ??
-    (unit(reject(WORLD_Y, view)) as Vec);
+  const ex = (hint ? unit(reject(hint, view)) : null) ?? unit(reject(WORLD_X, view)) ?? (unit(reject(WORLD_Y, view)) as Vec);
   return { ex, ey: cross(ex, view) };
 }
 
@@ -341,9 +342,7 @@ export function rightFor(view: Vec, up: Vec | null): Vec | null {
   return up ? unit(cross(view, up)) : null;
 }
 
-type Setup =
-  | { ok: true; view: Vec; origin: Vec; hint: Vec | null; baseFace: number | null }
-  | { ok: false; warning: string };
+type Setup = { ok: true; view: Vec; origin: Vec; hint: Vec | null; baseFace: number | null } | { ok: false; warning: string };
 
 /** The body's axis and its origin; a sphere has no axis, and the view onto it is chosen arbitrarily. */
 function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
@@ -357,15 +356,15 @@ function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
 function setupOf(input: ProjectionInput, base: DrawingBase, center: Vec): Setup {
   if (base.kind === 'direction') {
     const view = unit(vApprox(base.direction));
-    if (!view) return { ok: false, warning: tr("Направление взгляда не определено") };
+    if (!view) return { ok: false, warning: tr('Направление взгляда не определено') };
     const up = base.up ? unit(vApprox(base.up)) : null;
     return { ok: true, view, origin: vApprox(base.through), hint: rightFor(view, up), baseFace: null };
   }
   if (base.kind === 'body-axis' || base.kind === 'body-side') {
     const body = input.bodies.find((item) => item.id === base.id);
-    if (!body) return { ok: false, warning: tr("Тело для чертежа не найдено") };
+    if (!body) return { ok: false, warning: tr('Тело для чертежа не найдено') };
     const axis = bodyAxisOf(body.solid);
-    if (!axis) return { ok: false, warning: tr("У тела нет высоты — смотреть не на что") };
+    if (!axis) return { ok: false, warning: tr('У тела нет высоты — смотреть не на что') };
     if (base.kind === 'body-axis') {
       // Looking along the axis: the solid is seen by its base, like a "top view".
       return { ok: true, view: scale(axis.direction, -1), origin: axis.origin, hint: null, baseFace: null };
@@ -373,27 +372,27 @@ function setupOf(input: ProjectionInput, base: DrawingBase, center: Vec): Setup 
     // Across the axis: the viewing direction is any one perpendicular to it, and the drawing's
     // vertical becomes the axis itself — so a cylinder stands up as a rectangle, as in a textbook.
     const across = unit(reject(pickAside(axis.direction), axis.direction));
-    if (!across) return { ok: false, warning: tr("Направление взгляда на тело не определено") };
+    if (!across) return { ok: false, warning: tr('Направление взгляда на тело не определено') };
     return { ok: true, view: across, origin: axis.origin, hint: null, baseFace: null };
   }
 
   if (base.kind === 'vertex') {
     const vertex = input.points.find((point) => point.id === base.id);
-    if (!vertex) return { ok: false, warning: tr("Вершина для чертежа не найдена") };
+    if (!vertex) return { ok: false, warning: tr('Вершина для чертежа не найдена') };
     const view = unit(sub(center, vertex.xyz));
     if (!view) {
-      return { ok: false, warning: tr("Вершина стоит в центре фигуры — смотреть из неё некуда") };
+      return { ok: false, warning: tr('Вершина стоит в центре фигуры — смотреть из неё некуда') };
     }
     return { ok: true, view, origin: vertex.xyz, hint: null, baseFace: null };
   }
 
   const wanted = [...base.ids].sort().join('|');
   const index = input.faces.findIndex((face) => [...face.ids].sort().join('|') === wanted);
-  if (index < 0) return { ok: false, warning: tr("Грань для чертежа не найдена") };
+  if (index < 0) return { ok: false, warning: tr('Грань для чертежа не найдена') };
 
   const face = input.faces[index];
   const normal = outwardNormal(face.corners, center);
-  if (!normal) return { ok: false, warning: tr("Грань вырождена: у неё нет плоскости") };
+  if (!normal) return { ok: false, warning: tr('Грань вырождена: у неё нет плоскости') };
 
   // We look at the face from outside, so the line of sight goes against its outward normal.
   return {
@@ -426,13 +425,14 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     bodies: [],
     solids: [],
     baseFace: null,
+    radius: 1,
     bounds: { min: [0, 0], max: [0, 0] },
     warning: null,
   };
   // There may be no faces at all: a scene with one cylinder is not an empty figure, and its
   // drawing is built from the solid. It becomes empty when there are no solids either.
   if (input.faces.length === 0 && input.bodies.length === 0) {
-    return { ...blank, warning: tr("Чертёж появится, когда у фигуры будут грани") };
+    return { ...blank, warning: tr('Чертёж появится, когда у фигуры будут грани') };
   }
 
   const center = figureCenter(input);
@@ -457,7 +457,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
   // Facing the viewer is computed by the shared rule: the edges in the 3D scene are dashed
   // by it too, so the two drawings cannot diverge.
   const solids = input.bodies.map((body) => body.solid);
-  const front = frontFaces(input.faces, center, { kind: 'parallel', direction: view });
+  const visibility = sceneVisibility({ faces: input.faces, centre: center, solids }, { kind: 'parallel', direction: view });
   const faces: ProjectedFace[] = input.faces.map((face, index) => {
     const normal = outwardNormal(face.corners, center);
     return {
@@ -465,23 +465,20 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
       at: face.corners.map(flat),
       corners: face.corners,
       normal,
-      front: front[index],
+      front: visibility.front[index],
       trueShape: normal ? Math.abs(dot(normal, view)) > 1 - 1e-9 : false,
       ...(face.color === undefined ? {} : { color: face.color }),
     };
   });
 
-  const bodies = projectBodies(input, center, view, solids, flat);
-  const circles = projectCircles(input, faces, flat);
-  const sections = projectSections(input, center, view, solids, flat);
+  const bodies = projectBodies(input, visibility, flat);
+  const circles = projectCircles(input, visibility, flat);
+  const sections = projectSections(input, visibility, flat);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  const bodyPoints = bodies.flatMap((body) => [
-    ...body.segments.flatMap((segment) => segment),
-    ...body.arcs.flatMap((arc) => arc.at),
-  ]);
+  const bodyPoints = bodies.flatMap((body) => [...body.segments.flatMap((segment) => segment), ...body.arcs.flatMap((arc) => arc.at)]);
   for (const at of [...points.map((point) => point.at), ...faces.flatMap((face) => face.at), ...bodyPoints]) {
     minX = Math.min(minX, at[0]);
     minY = Math.min(minY, at[1]);
@@ -506,7 +503,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     frame,
     view,
     points,
-    edges: projectEdges(input, faces, center, view, solids, flat, span),
+    edges: projectEdges(input, visibility, flat, span),
     continuations: projectContinuations(input, flat, span),
     faces,
     circles,
@@ -514,6 +511,12 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     bodies,
     solids,
     baseFace: setup.baseFace,
+    radius: boxRadius(
+      figureBox(
+        input.points.map((point) => point.xyz),
+        solids,
+      ),
+    ),
     bounds: { min: [minX, minY], max: [maxX, maxY] },
     warning: null,
   };
@@ -521,10 +524,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
 
 /** Frontmost point where a drawing-space ray meets a round solid. */
 export function bodyHitAt(projection: Projection, spot: Pt2): { id: string; at: Vec } | null {
-  const onPlane = add(
-    projection.frame.origin,
-    add(scale(projection.frame.ex, spot[0]), scale(projection.frame.ey, spot[1])),
-  );
+  const onPlane = add(projection.frame.origin, add(scale(projection.frame.ex, spot[0]), scale(projection.frame.ey, spot[1])));
   let best: { id: string; at: Vec; depth: number } | null = null;
   for (let index = 0; index < projection.bodies.length; index += 1) {
     const span = solidSpan(projection.solids[index], onPlane, projection.view);
@@ -542,23 +542,29 @@ export function bodyHitAt(projection: Projection, spot: Pt2): { id: string; at: 
 }
 
 /**
- * Circles of faces on the drawing. A face turned toward the viewer shows its circle
- * entirely: for a convex solid everything lying in its plane is either visible or hidden.
+ * Circles of faces on the drawing. A face turned toward the viewer shows its circle, a face
+ * turned away hides it, and a round solid in front covers the pieces behind it.
  */
-function projectCircles(
-  input: ProjectionInput,
-  faces: readonly ProjectedFace[],
-  flat: (at: Vec) => Pt2,
-): ProjectedCircle[] {
-  const key = (ids: readonly string[]) => [...ids].sort().join('|');
-  const front = new Map(faces.map((face) => [key(face.ids), face.front]));
+function projectCircles(input: ProjectionInput, visibility: SceneVisibility, flat: (at: Vec) => Pt2): ProjectedCircle[] {
   const projected: ProjectedCircle[] = [];
   for (const circle of input.circles) {
     const ellipse = projectedCircle(circle.center, circle.normal, circle.radius, flat);
     if (!ellipse) continue;
-    projected.push({ id: circle.id, ellipse, hidden: front.get(key(circle.faceIds)) === false });
+    const pieces = faceCirclePieces(visibility, circle);
+    const hiddenCount = pieces.filter((piece) => piece.hidden).length;
+    projected.push({
+      id: circle.id,
+      ellipse,
+      hidden: pieces.length > 0 && hiddenCount === pieces.length,
+      arcs: hiddenCount === 0 || hiddenCount === pieces.length ? null : flatRuns(pieces, flat),
+    });
   }
   return projected;
+}
+
+/** Pieces of a circle joined into polylines on the drawing. */
+function flatRuns(pieces: readonly Span[], flat: (at: Vec) => Pt2): { at: Pt2[]; hidden: boolean }[] {
+  return runsOf(pieces).map((run) => ({ at: run.points.map(flat), hidden: run.hidden }));
 }
 
 /**
@@ -568,50 +574,25 @@ function projectCircles(
  * visibility rule — the very one that cuts a drawn segment. No second rule is introduced
  * for a section.
  */
-function projectSections(
-  input: ProjectionInput,
-  centre: Vec,
-  view: Vec,
-  solids: readonly Solid[],
-  flat: (at: Vec) => Pt2,
-): ProjectedSection[] {
-  const eye: Eye = { kind: 'parallel', direction: view };
-  const occluders = { faces: input.faces, centre, solids };
+function projectSections(input: ProjectionInput, visibility: SceneVisibility, flat: (at: Vec) => Pt2): ProjectedSection[] {
   return input.sections.map((section) => {
     if (section.circle) {
       // The circle lies exactly on the surface of its solid, so "inside the solid" is false for
-      // its points and the shared rule would leave all of it solid. We ask the same as for the
-      // outline of a base: its own surface first, then the other solids, then the faces.
+      // its points and the general rule would leave all of it solid: it is asked as a surface circle.
       const own = section.circle;
       const path = circlePath(own.center, own.normal, own.radius, CIRCLE_STEPS);
-      const arcs: { at: Pt2[]; hidden: boolean }[] = [];
-      let piece: Vec[] = [];
-      let hidden: boolean | null = null;
-      for (let index = 0; index <= path.length; index += 1) {
-        const at = path[index % path.length];
-        const next = path[(index + 1) % path.length];
-        const middle = arcMidpoint(own.center, own.radius, at, next);
-        const covered = hiddenOnOwnSurface(own.solid, eye, middle)
-          || solids.filter((other) => other !== own.solid).some((other) => occludedBySolid(other, eye, middle))
-          || occluded({ faces: input.faces, centre, solids: [] }, eye, middle);
-        if (hidden === null || covered === hidden) {
-          if (hidden === null) hidden = covered;
-          piece.push(at);
-          continue;
-        }
-        piece.push(at);
-        arcs.push({ at: piece.map(flat), hidden });
-        piece = [at];
-        hidden = covered;
-      }
-      if (hidden !== null && piece.length > 1) arcs.push({ at: piece.map(flat), hidden });
-      return { id: section.id, at: path.map(flat), sides: [], arcs };
+      return {
+        id: section.id,
+        at: path.map(flat),
+        sides: [],
+        arcs: flatRuns(surfaceCirclePieces(visibility, own.solid, own), flat),
+      };
     }
     const sides: { a: Pt2; b: Pt2; hidden: boolean }[] = [];
     // Only the sides the section draws itself: a side left to a drawn segment is drawn by
     // that segment here too, from the very same record (`RenderSection.sides`).
     for (const side of section.sides) {
-      for (const piece of splitByVisibility(occluders, eye, side.a, side.b)) {
+      for (const piece of lineSpans(visibility, side.a, side.b)) {
         sides.push({ a: flat(piece.from), b: flat(piece.to), hidden: piece.hidden });
       }
     }
@@ -626,58 +607,22 @@ function projectSections(
  * circles, however, are half hidden by the solid itself: the far half of a cylinder's base goes
  * behind it. There is nothing to divide them analytically — the boundary passes where the circle
  * touches the silhouette — so the circle goes as a polyline, and each piece of it asks the
- * shared visibility rule whether it is visible. This is the same numerical classification that
- * an arbitrary segment already uses, and no other rule is introduced here.
+ * shared visibility rule (`sceneVisibility.ts`).
  */
-function projectBodies(
-  input: ProjectionInput,
-  centre: Vec,
-  view: Vec,
-  solids: readonly Solid[],
-  flat: (at: Vec) => Pt2,
-): ProjectedBody[] {
-  const eye: Eye = { kind: 'parallel', direction: view };
-  const others = (solid: Solid) => solids.filter((other) => other !== solid);
-
+function projectBodies(input: ProjectionInput, visibility: SceneVisibility, flat: (at: Vec) => Pt2): ProjectedBody[] {
   return input.bodies.map((body) => {
-    const outline = solidSilhouette(body.solid, eye);
-    const equator = sphereEquator(body.solid, eye);
-    const ownCircles = [...solidCircles(body.solid), ...(equator ? [equator] : [])];
-    const arcs: { at: Pt2[]; hidden: boolean }[] = [];
-
-    for (const circle of [...ownCircles, ...outline.circles]) {
-      const path = circlePath(circle.center, circle.normal, circle.radius, CIRCLE_STEPS);
-      let piece: Vec[] = [];
-      let hidden: boolean | null = null;
-      for (let index = 0; index <= path.length; index += 1) {
-        const at = path[index % path.length];
-        const next = path[(index + 1) % path.length];
-        const middle = arcMidpoint(circle.center, circle.radius, at, next);
-        const covered = hiddenOnOwnSurface(body.solid, eye, middle)
-          || others(body.solid).some((other) => occludedBySolid(other, eye, middle))
-          || occluded({ faces: input.faces, centre, solids: [] }, eye, middle);
-        if (hidden === null || covered === hidden) {
-          if (hidden === null) hidden = covered;
-          piece.push(at);
-          continue;
-        }
-        piece.push(at);
-        arcs.push({ at: piece.map(flat), hidden });
-        piece = [at];
-        hidden = covered;
-      }
-      if (hidden !== null && piece.length > 1) arcs.push({ at: piece.map(flat), hidden });
-    }
+    const outline = solidOutline(visibility, body.solid);
+    const arcs = outline.rings.flatMap((ring) => flatRuns(ring, flat));
 
     const measures: ProjectedBody['measures'] = [];
-    const radiusCircle = ownCircles[0] ?? outline.circles[0];
+    const radiusCircle = outline.circles[0];
     if (radiusCircle) {
       const a = flat(radiusCircle.center);
       const edge = circlePath(radiusCircle.center, radiusCircle.normal, radiusCircle.radius, 8)
         .map((point) => ({ point, at: flat(point) }))
-        .sort((first, second) =>
-          Math.hypot(second.at[0] - a[0], second.at[1] - a[1])
-          - Math.hypot(first.at[0] - a[0], first.at[1] - a[1]))[0];
+        .sort(
+          (first, second) => Math.hypot(second.at[0] - a[0], second.at[1] - a[1]) - Math.hypot(first.at[0] - a[0], first.at[1] - a[1]),
+        )[0];
       if (edge && Math.hypot(edge.at[0] - a[0], edge.at[1] - a[1]) > EPS) {
         measures.push({ kind: 'radius', a, b: edge.at });
       }
@@ -698,9 +643,6 @@ function projectBodies(
   });
 }
 
-/** Links in a solid's circle: enough that the visibility boundary is not visible to the eye. */
-const CIRCLE_STEPS = 120;
-
 /** A projected piece of an arbitrary spatial line. */
 export interface ProjectedVisibilitySpan {
   a: Pt2;
@@ -713,14 +655,12 @@ export interface ProjectedVisibilitySpan {
  * for example, the sides of a found section. It uses exactly the same camera and the same
  * half-spaces that the detached projection itself already used.
  */
-export function projectVisibilitySpans(
-  projection: Projection,
-  from: Vec,
-  to: Vec,
-): ProjectedVisibilitySpan[] {
-  return splitByVisibility(
-    { faces: projection.faces, centre: projection.centre, solids: projection.solids },
-    { kind: 'parallel', direction: projection.view },
+export function projectVisibilitySpans(projection: Projection, from: Vec, to: Vec): ProjectedVisibilitySpan[] {
+  return lineSpans(
+    sceneVisibility(
+      { faces: projection.faces, centre: projection.centre, solids: projection.solids },
+      { kind: 'parallel', direction: projection.view },
+    ),
     from,
     to,
   ).map((span) => ({
@@ -737,42 +677,16 @@ export function projectVisibilitySpans(
  * segment, as in the 3D scene, is cut at the exact places where visibility changes, and each
  * piece of it is checked by the shared rule from `visible.ts`.
  */
-function projectEdges(
-  input: ProjectionInput,
-  faces: readonly ProjectedFace[],
-  centre: Vec,
-  view: Vec,
-  solids: readonly Solid[],
-  flat: (at: Vec) => Pt2,
-  span: number,
-): ProjectedEdge[] {
-  const visible = visibleEdgeKeys(
-    faces,
-    faces.map((face) => face.front),
-  );
-
+function projectEdges(input: ProjectionInput, visibility: SceneVisibility, flat: (at: Vec) => Pt2, span: number): ProjectedEdge[] {
   // An edge along the line of sight converges to a point: for a view onto a face of a cube these are the four lateral ones.
   const tiny = span * 1e-9;
   const drawn: ProjectedEdge[] = [];
   for (const segment of input.segments) {
     const spans =
       segment.kind === 'edge'
-        ? [{
-            from: segment.a,
-            to: segment.b,
-            hidden: !visible.has(edgeKey(segment.aId, segment.bId)),
-          }]
-        : splitByVisibility(
-            { faces: input.faces, centre, solids },
-            { kind: 'parallel', direction: view },
-            segment.a,
-            segment.b,
-          );
-    const labelAt = flat([
-      (segment.a[0] + segment.b[0]) / 2,
-      (segment.a[1] + segment.b[1]) / 2,
-      (segment.a[2] + segment.b[2]) / 2,
-    ]);
+        ? edgeSpans(visibility, segment.aId, segment.bId, segment.a, segment.b)
+        : lineSpans(visibility, segment.a, segment.b);
+    const labelAt = flat([(segment.a[0] + segment.b[0]) / 2, (segment.a[1] + segment.b[1]) / 2, (segment.a[2] + segment.b[2]) / 2]);
 
     for (const [index, piece] of spans.entries()) {
       const a = flat(piece.from);
@@ -855,11 +769,7 @@ function continuationReach(length: number, span: number, standing: number): numb
  * the same share `k` past the end in space. A line looked at end-on collapses to a point,
  * and a point has nothing to continue.
  */
-function projectContinuations(
-  input: ProjectionInput,
-  flat: (at: Vec) => Pt2,
-  span: number,
-): ProjectedContinuation[] {
+function projectContinuations(input: ProjectionInput, flat: (at: Vec) => Pt2, span: number): ProjectedContinuation[] {
   const result: ProjectedContinuation[] = [];
   for (const segment of input.segments) {
     if (!segment.extend) continue;
@@ -869,7 +779,11 @@ function projectContinuations(
     const dy = b[1] - a[1];
     const length = Math.hypot(dx, dy);
     if (length <= span * 1e-9) continue;
-    const standing = standingReach(segment.a, segment.b, input.points.map((point) => point.xyz));
+    const standing = standingReach(
+      segment.a,
+      segment.b,
+      input.points.map((point) => point.xyz),
+    );
     const share = continuationReach(length, span, standing) / length;
     const direction = sub(segment.b, segment.a);
     const tail: Pt2 = [a[0] - dx * share, a[1] - dy * share];
@@ -911,7 +825,7 @@ function insideFace(face: ProjectedFace, at: Vec): boolean {
     const leg = sub(v, face.corners[0]);
     return [dot(leg, ex), dot(leg, ey)];
   };
-  return insideFlat(face.corners.map(local), local(at));
+  return insideConvex(face.corners.map(local), local(at));
 }
 
 /**

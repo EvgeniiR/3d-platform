@@ -1,0 +1,176 @@
+# Tasks: links, statements, the task book and variants
+
+How a lesson travels (links), how a task statement is stored and compiled, the library window and the built-in and community task book, favourites and metrics, and problem variants. Code: `src/tasks/`, `src/app/share.ts`, `catalog.ts`, `favorites.ts`, `src/ui/TasksModal.tsx`, `src/ui/classVariants/`. The module map, data flow and shared invariants are in [the architecture](../architecture.md).
+
+## Scene link and the task statement
+
+### Links
+
+Both link forms give the recipient an independent copy: the author's later edits do not travel and the
+recipient breaks nothing of the author's. `#i=<shareId>` is a snapshot published to the cloud; the id is
+random and never the `documentId`, because the snapshot is readable by everyone with the link while the
+working document's own address must not be exposed. `#s=<base64>` carries the whole scene in the address,
+needs no cloud, and does not guarantee the address opens standalone. The type is chosen before creation:
+online is the default only when publication and network are both available; an embedded address over the length limit is not shown or copied, and an online snapshot or a file export is offered instead.
+Neither form carries the solution or its reveal state.
+
+Every online share is an immutable, irrevocable snapshot (D-026): publishing always creates a new random
+`shareId`, the schema forbids update and delete, deleting an account clears the owner without revoking a
+handed-out link, and only the owner can list `shareId/title/createdAt`. The listing title is a
+publication-time label; opening derives automatic names in the recipient's language and keeps authored
+names verbatim.
+
+Opening `#s` and `#i` runs one state machine (`src/app/share.ts`): embedded gives a snapshot at once, online
+passes `loading`, no cloud client, offline/temporary error, missing, invalid, `ready`. Before `ready` the
+current document does not change. A snapshot that was ready but could not be written locally is held in an
+`apply-error` and re-applied without a new fetch. After acceptance or an explicit "Keep current work" the
+hash is consumed with `history.replaceState`; an error leaves it for a retry.
+
+**Clean versus work.** Whether the board holds work is decided by the document itself and `AppState.pristineRevision`, not by whether an autosave exists. Any provenance other than `source: new` is
+work. A fresh document is clean at revision 1 and stays clean while only preparation changes; any content
+revision, undo/redo or drag makes it work for good. The marker is workspace memory, never in a document,
+file or link; across reloads only the draft-history companion vouches for it, and only for the exact
+revision it was written with. The same answer decides every replacement question, the Save accent, whether
+the Library opens on the task book, the welcome and practice completion. On a clean start an incoming copy
+with a new UUID is written straight to the draft with no recovery entry; meaningful work moves to recovery
+once a link is accepted. One dialog with three occasions (`ReplaceDocumentModal`: open a saved problem,
+accept a shared link, "New problem") shares the mechanics (one function puts the current work into the
+draft and "Recent replacements", which is what makes it undoable); only the shared link is undismissable.
+
+### The statement
+
+The statement has two modes. `plain` stores independent author text. `scene` stores text nodes and typed
+references (figure, round solid, point id, pair of line endpoints, validated face, parameter, task field). A
+new task gets an editable scene template at once; there is no separate automatic original. A reference's
+label is rebuilt from the current model every time, so renaming or resizing needs no rewrite; a deleted
+reference stays a visible error but does not block computation (D-012). A size reference is true only while
+the figure follows its template: once a vertex is moved off it, the reference resolves as unavailable
+instead of leaving a number beside a disagreeing figure, and "Restore the template" brings it back.
+Generated statements name the figure kind and define auxiliary points in dependency order, resolved from the
+current scene rather than stored as prose; coordinates the teacher entered stay coordinate givens. Typed
+authored text is verbatim; legacy prose without a generator identity stays verbatim even if its edited flag
+is false. Solvers read only `taskKind` and the task fields — never Russian text and never statement tokens
+(D-012). Hover, focus and "insert by picking" are UI state outside `DocumentState`; a reference pick is
+handled by every drawing with the same priority (point, line, round solid, face) and does not change the
+standing tool, and the transient auto-created end of an unfinished line is never offered as a reference.
+`src/app/statementFocus.ts` classifies a reference once for cues and net focus; naming order never defines
+a body surface, plane fields prefer an existing visible section, and a hidden section is not revealed by
+focus. Converting to plain text is one undo step.
+
+A reference to a task field is the field itself, not a copy: clicking it arms the field and the value goes
+in through the same actions as a click on the drawing (`src/app/slotFill.ts`), and
+`replace-statement-reference` never applies to it, so the text cannot name one object while another is
+solved for. The remove button follows the field's value, not its label. In linked mode "Problem data"
+collapses once the text names every field, never in plain text, and a field counts as named when the text
+names its chosen object. While a step is on screen a field token carries the accent of its object in the
+drawing (one colour per field, none for a field drawn in several colours; pinned to the
+solvers by `statementAccent.test.ts`; colours are the `--cue-*` tokens).
+
+Round-body statements name the selected body through its task-field token exactly once. The body overview shows
+the template's authored height only after matching the native axis references to that template, and explicit
+coordinates are copied from point definitions, not from resolved values (`roundBodyGivens.ts`). An untouched
+generated statement with a dependent axis or base-radius definition shows an actionable incomplete-condition
+notice, which distinguishes complete numerical input from incomplete teaching premises without parsing prose
+(D-012). `model/roundSectionPremises.ts` certifies from semantic definitions which planes a section can be argued
+from without coordinates (three side points at one height; three `sphere-angle` points at one latitude), and both
+the generated condition and `solve/roundSectionProof.ts` consume the certificates; anything else keeps the
+coordinate derivation (`roundSectionDerivation.ts`).
+
+**A line is named by the object, never by the click that reached it.** The hit test answers edge A,B
+through one face and B,A through the other, so a pair of ends is ordered by the face
+traversal that already names faces and `pick-segment` stores them in that order. Points chosen one at a
+time are a list and keep their order; a field is never reordered at display time. Every surface that
+writes a line down asks one vocabulary, `src/app/segmentNames.ts`: the noun follows the object (plain
+construction "segment", continued "line", with an arrow "vector"; Russian forms are data in `LineNoun`),
+and the letters follow the noun (undirected words take the undirected name, a vector's letters come from
+its arrow so "Reverse vector" renames it). The line-name and definition-sentence rules live in `src/model/sceneNames.ts` and `src/model/sceneWording.ts` because the model may not reach up a layer, and a second copy beside them is what once
+produced two names. A task-field line is always the undirected "line"; the document keeps the ends as drawn.
+A definition sentence keeps direction in words, not letter order ("ratio 1 : 2 from C"), names the point
+the row is about, and a foot is "onto line AC", not an edge. `definitionNames.test.ts` reads every kind of
+definition back letter by letter; `segmentNames.test.ts` compares all surfaces together.
+
+History covers the scene, task kind, fields, statement and scale (typing is grouped, a mode conversion or
+kind change is one step). The bounded `DraftHistory` companion keeps at most 30 past and 30 future
+snapshots in a separate scoped IndexedDB store keyed to the draft's document id and revision, validated by
+the document parser on hydration, and is in no envelope, recovery, archive, share or cloud operation.
+
+## Public task book and discussion
+
+Catalog publication (`#p=<publicationId>`) is separate from immutable sharing (D-090, D-023). The
+`CatalogBackend` interface in `src/app/catalog.ts` covers profiles, catalog metadata, listing lifecycle,
+accepted-opening statistics, votes and comments; `HttpCatalogBackend` (`src/cloud/httpCatalog.ts`) has no
+outbox, the browser test build uses `MemoryCatalogBackend`, and a build without the cloud makes no catalog calls.
+Catalog content is a validated immutable snapshot deduplicated in `share_payloads`; only explicitly listed
+rows enter anonymous discovery, withdrawing changes the listing state (the address stays readable with a
+notice, the author can relist), and author labels join the current public profile with no email or private
+ids. An incoming `#p` is an epoch-guarded preview; an independent copy is made only on explicit opening
+through the ordinary replacement boundary, a successful apply shows an attribution notice for that session
+only and sends a best-effort view event (counts are openings, not people; metrics never block opening).
+
+A discussion target is a checked built-in task id or a catalog publication id. Readers see ratings and
+paginated comments; a signed-in user with a public name keeps one vote (-1/+1, replace, remove) and writes
+comments with client-generated retry-stable ids. Profile, vote and comment writes are online-only and edit
+no lesson.
+
+**Anonymous metrics** (D-095, D-096): `src/app/telemetry.ts` reports four event codes once per page and UTC
+day, with a random browser UUID, no credentials and silence in a build without the cloud, in `navigator.webdriver`
+browsers and in the operator's dashboard browser; failures are ignored, so nothing waits for analytics. The
+server side and the operator dashboard (`src/admin/`, `#analytics`) are in [backend.md](../backend.md). What is
+collected is also stated in built-in help and `public/legal/privacy.html`, which change together.
+
+**Favourites** are one teacher's private mark on a taskbook address, the same `TaskbookTarget` that carries
+votes and comments. They are not document state (not in `DocumentState`, history, snapshots or shares) and
+join no public count. `src/app/favorites.ts` is the model (marked set, owed changes, ordering) and a hook binds it to the device or the account scope, turning the account exchange on only when the
+library opens; marks made before signing in are never adopted silently (D-077) but offered once per browser
+and account. The list fixes its order when built (a newly marked card changes its star at once, its place at
+the next opening). Marks obey search and filters. Unsent changes are kept per address as the last action, a
+reply never overwrites a change made in flight, a refusal the account would repeat drops that one change, and
+a mark without an account queues nothing. A mark on an unknown exercise is skipped, never deleted. Every
+built-in task has a `collection` code (`src/tasks/catalogMetadata.ts`, D-021); built-in exercises are
+grouped in the browser, published tasks are paged by the server, with the marked group drawn above and the
+ordinary pages dropping what it shows.
+
+## The library window and built-in tasks
+
+**Library window** (`src/ui/TasksModal.tsx`): task book, saved problems, publications. Saved problems
+separates saved problems, recovery and device originals; recovery opens an independent document with
+`source: recovery`, never marking it a named problem. The library reads one scoped snapshot at a time
+(only the current namespace's key range), refreshes are guarded by an epoch, and collections page by a
+sentinel (local collections from memory, server collections by cursor, re-armed only after the request
+finishes). Built-in and community sources are two states of one control; a preview or discussion leaves
+the board untouched, only the explicit open action goes through replacement and recovery, and expected
+fixture answers never enter previews. Search and filters are transient `TasksViewState`.
+
+A built-in task (`src/tasks/library.ts`) defines extra points with any point definition of the model by names that the loader turns into ids (circle-based definitions excepted: the task book authors no
+circles). A face-based centre must name exactly the vertices of one hull face and is recognised as the
+editor does, so a stated definition that disagrees is refused. An entry may give a polyhedron by vertex
+coordinates beside the empty template, and then no premises by definition apply (D-030).
+
+## Problem variants
+
+`src/tasks/classVariants.ts` gives one task other numbers: the same document with other values of the
+figure's lengths (a template rebuild keeping the work), so the statement, figure and answer are made again
+from the document each time. A variant is only its lengths; the search is deterministic (no randomness, no
+dependence on language) and asynchronous (abortable, progress-reporting), and writes nothing to the document.
+
+- **Eligibility** refuses with a stable code when the numbers do not belong to
+  the figure: a non-template figure, plain-text or unavailable statement references, points or solids set by
+  numbers that do not follow the template, no stated length, or an answer that cannot depend on the lengths
+  (affine-invariant kinds, or an answer that stays put when each length is scaled).
+- **Equally hard**: candidates keep the original's profile (order of lengths, every ratio within a factor of
+  two, no pair over 6 : 1 unless the original, whole numbers stay whole, "box 3 × 4 × 12 does not become
+  2 × 4 × 16") and a variant is accepted only if the answer is as heavy as the original's
+  (`answerShape.ts`) and an independent solution confirms it by every advertised method. When fewer than the
+  requested number exist the dialog says how many; the minimum is two.
+- **The stored set** `DocumentState.classVariants` (`classVariantsSet.ts`) holds numbers and codes only (no
+  answers or words), is written by the first print or edit, is an ordinary document edit, travels in files and
+  links and is left out of a publication. It opens without a search only if its `basis` equals the task's
+  now and every variant still passes the check; otherwise it is stale and offers one action. Every variant of
+  the list is printed (the count follows the list).
+- Printing (`ClassVariantSheets` in `.print-root`, a portal that exists only with a printable set) is black
+  on white in either theme through `--print-ink` / `--print-paper`, shares the card component with the
+  dialog, and ends with a teacher's answer key.
+- The dialog (`ClassVariantsModal.tsx`) only draws. Its search, the check of a stored set and its edits are hooks in
+  `src/ui/classVariants/` over one pure reducer (`dialogState.ts`) that decides which late answer still counts.
+- `classVariants.test.ts` sweeps the library: each task is refused with an expected code or gives four
+  variants (sometimes two or three) that an independent solution confirms.

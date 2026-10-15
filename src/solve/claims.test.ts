@@ -12,7 +12,6 @@ import { CLAIM_FIGURES, claimCases } from './claims.testSupport';
 import { solve } from './solvers';
 import { getTaskSpec, type Pt } from './types';
 
-
 const WRONG = 'Утверждение неверно';
 
 const FLOORS: Record<ClaimKind, { holds: number; fails: number }> = {
@@ -32,7 +31,8 @@ describe('the claim gate passes exactly the true claims, over the whole space of
       for (const { where, input, holds } of cases) {
         const refusal = claimRefusal(kind, input);
         if (holds !== (refusal === null)) failures.push(`${where}: truth ${holds}, gate said «${refusal}»`);
-        else if (refusal !== null && !refusal.startsWith(WRONG) && !refusal.includes('не удаётся записать точно')) failures.push(`${where}: unexpected sentence «${refusal}»`);
+        else if (refusal !== null && !refusal.startsWith(WRONG) && !refusal.includes('не удаётся записать точно'))
+          failures.push(`${where}: unexpected sentence «${refusal}»`);
         if (kind !== 'prove-segments-concurrent') continue;
         // The solver-facing view agrees with the gate, and its parameters lie strictly inside (0, 1).
         const found = concurrency(input);

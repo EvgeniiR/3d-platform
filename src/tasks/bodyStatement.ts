@@ -15,9 +15,9 @@ export { givenRoundBodyHeight, roundBodyGivens } from '../model/roundBodyGivens'
  */
 export function bodyGenitiveName(scene: Scene, body: SceneBody): string {
   const at = (id: string) => displayName(scene.points.find((point) => point.id === id)?.name ?? '?');
-  if (body.kind === 'cylinder') return tr("цилиндра {{0}}{{1}}", [at(body.base), at(body.top)]);
-  if (body.kind === 'cone') return tr("конуса с вершиной {{0}}", [at(body.apex)]);
-  return tr("шара с центром {{0}}", [at(body.center)]);
+  if (body.kind === 'cylinder') return tr('цилиндра {{0}}{{1}}', [at(body.base), at(body.top)]);
+  if (body.kind === 'cone') return tr('конуса с вершиной {{0}}', [at(body.apex)]);
+  return tr('шара с центром {{0}}', [at(body.center)]);
 }
 
 /**
@@ -32,28 +32,43 @@ export function bodyGenitiveName(scene: Scene, body: SceneBody): string {
 export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureScale): string {
   const at = (id: string) => displayName(scene.points.find((point) => point.id === id)?.name ?? '?');
   const verified = roundTemplateGivens(scene, body);
-  const diameter = verified?.radiusMatches && verified.params.radiusMode === 'diameter'
-    ? dimensionalPlain(verified.params.diameter, 1, scale) : null;
-  const radius = body.radius.kind === 'expr' ? dimensionalPlain(body.radius.value, 1, scale)
-    : body.radius.kind === 'to-point' ? `${at(body.radius.from)}${at(body.radius.to)}`
-      : tr("{{0}} окружности {{1}}", [body.radius.kind === 'face-incircle' ? tr("вписанной") : tr("описанной"), body.radius.refs.map(at).join('')]);
-  const text = diameter !== null
-    ? body.kind === 'cylinder' ? tr('цилиндр {{0}}{{1}} с диаметром основания {{2}}', [at(body.base), at(body.top), diameter])
-      : body.kind === 'cone' ? tr('конус с вершиной {{0}}, центром основания {{1}} и диаметром основания {{2}}', [at(body.apex), at(body.base), diameter])
-        : tr('шар с центром {{0}} и диаметром {{1}}', [at(body.center), diameter])
-    : body.kind === 'cylinder' ? tr("цилиндр {{0}}{{1}} радиуса {{2}}", [at(body.base), at(body.top), radius])
-    : body.kind === 'cone' ? tr("конус с вершиной {{0}}, центром основания {{1}} и радиусом {{2}}", [at(body.apex), at(body.base), radius])
-      : tr("шар с центром {{0}} и радиусом {{1}}", [at(body.center), radius]);
+  const diameter =
+    verified?.radiusMatches && verified.params.radiusMode === 'diameter' ? dimensionalPlain(verified.params.diameter, 1, scale) : null;
+  const radius =
+    body.radius.kind === 'expr'
+      ? dimensionalPlain(body.radius.value, 1, scale)
+      : body.radius.kind === 'to-point'
+        ? `${at(body.radius.from)}${at(body.radius.to)}`
+        : tr('{{0}} окружности {{1}}', [
+            body.radius.kind === 'face-incircle' ? tr('вписанной') : tr('описанной'),
+            body.radius.refs.map(at).join(''),
+          ]);
+  const text =
+    diameter !== null
+      ? body.kind === 'cylinder'
+        ? tr('цилиндр {{0}}{{1}} с диаметром основания {{2}}', [at(body.base), at(body.top), diameter])
+        : body.kind === 'cone'
+          ? tr('конус с вершиной {{0}}, центром основания {{1}} и диаметром основания {{2}}', [at(body.apex), at(body.base), diameter])
+          : tr('шар с центром {{0}} и диаметром {{1}}', [at(body.center), diameter])
+      : body.kind === 'cylinder'
+        ? tr('цилиндр {{0}}{{1}} радиуса {{2}}', [at(body.base), at(body.top), radius])
+        : body.kind === 'cone'
+          ? tr('конус с вершиной {{0}}, центром основания {{1}} и радиусом {{2}}', [at(body.apex), at(body.base), radius])
+          : tr('шар с центром {{0}} и радиусом {{1}}', [at(body.center), radius]);
   const height = givenRoundBodyHeight(scene, body);
-  let dimensions = height === null ? text : tr("{{0}}, высота равна {{1}}", [text, dimensionalPlain(height, 1, scale)]);
+  let dimensions = height === null ? text : tr('{{0}}, высота равна {{1}}', [text, dimensionalPlain(height, 1, scale)]);
   if (verified?.heightMatches && body.kind !== 'sphere') {
-    if (verified.params.heightMode === 'slant') dimensions = tr('{{0}}, образующая равна {{1}}', [text, dimensionalPlain(verified.params.slantHeight, 1, scale)]);
-    else if (verified.params.heightMode === 'inclination') dimensions = tr('{{0}}, угол образующей с плоскостью основания равен {{1}}°', [text, verified.params.slantInclination]);
-    else if (verified.params.heightMode === 'axial-diagonal') dimensions = tr('{{0}}, диагональ осевого сечения равна {{1}}', [text, dimensionalPlain(verified.params.axialDiagonal, 1, scale)]);
+    if (verified.params.heightMode === 'slant')
+      dimensions = tr('{{0}}, образующая равна {{1}}', [text, dimensionalPlain(verified.params.slantHeight, 1, scale)]);
+    else if (verified.params.heightMode === 'inclination')
+      dimensions = tr('{{0}}, угол образующей с плоскостью основания равен {{1}}°', [text, verified.params.slantInclination]);
+    else if (verified.params.heightMode === 'axial-diagonal')
+      dimensions = tr('{{0}}, диагональ осевого сечения равна {{1}}', [text, dimensionalPlain(verified.params.axialDiagonal, 1, scale)]);
   }
   const { coordinatePoints } = roundBodyGivens(scene, body);
   if (coordinatePoints.length === 0) return dimensions;
-  const coordinates = coordinatePoints.map((point) => point.def.kind === 'coords'
-    ? `${displayName(point.name)}(${point.def.x}; ${point.def.y}; ${point.def.z})` : '').join(', ');
-  return tr("{{0}}, в прямоугольной системе координат заданы точки {{1}}", [dimensions, coordinates]);
+  const coordinates = coordinatePoints
+    .map((point) => (point.def.kind === 'coords' ? `${displayName(point.name)}(${point.def.x}; ${point.def.y}; ${point.def.z})` : ''))
+    .join(', ');
+  return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [dimensions, coordinates]);
 }

@@ -3,7 +3,7 @@ import { tryParseExact } from '../math/parse';
 import { vApprox } from '../math/vec3';
 import { isDraggable } from '../model/drag';
 import { computeFigure } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { activeParams, getTemplate } from '../model/templates';
 import type { PointDef, Scene } from '../model/types';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
@@ -28,16 +28,26 @@ function libraryScenes(): { id: string; scene: Scene }[] {
 /** The same definition with each value it has moved somewhere else; null for no values. */
 function withValuesMoved(def: PointDef): PointDef | null {
   switch (def.kind) {
-    case 'coords': return { ...def, x: `${def.x}+1`, z: `${def.z}+1/2` };
-    case 'ratio': return { ...def, m: `${def.m}+1` };
-    case 'on-line': return { ...def, t: `${def.t}+1` };
-    case 'on-face': return { ...def, u: `${def.u}/2`, v: `${def.v}/3` };
-    case 'on-circle': return { ...def, u: `${def.u}+1`, chart: def.chart === 'positive' ? 'negative' : 'positive' };
-    case 'on-body': return { ...def, u: `${def.u}/2`, ...(def.t === undefined ? {} : { t: `${def.t}/2` }) };
-    case 'rim-angle': return { ...def, angle: `${def.angle}+15` };
-    case 'sphere-angle': return { ...def, latitude: `${def.latitude}+15`, longitude: `${def.longitude}+30` };
-    case 'side-angle': return { ...def, angle: `${def.angle}+15`, t: `${def.t}/2` };
-    default: return null;
+    case 'coords':
+      return { ...def, x: `${def.x}+1`, z: `${def.z}+1/2` };
+    case 'ratio':
+      return { ...def, m: `${def.m}+1` };
+    case 'on-line':
+      return { ...def, t: `${def.t}+1` };
+    case 'on-face':
+      return { ...def, u: `${def.u}/2`, v: `${def.v}/3` };
+    case 'on-circle':
+      return { ...def, u: `${def.u}+1`, chart: def.chart === 'positive' ? 'negative' : 'positive' };
+    case 'on-body':
+      return { ...def, u: `${def.u}/2`, ...(def.t === undefined ? {} : { t: `${def.t}/2` }) };
+    case 'rim-angle':
+      return { ...def, angle: `${def.angle}+15` };
+    case 'sphere-angle':
+      return { ...def, latitude: `${def.latitude}+15`, longitude: `${def.longitude}+30` };
+    case 'side-angle':
+      return { ...def, angle: `${def.angle}+15`, t: `${def.t}/2` };
+    default:
+      return null;
   }
 }
 
@@ -88,17 +98,45 @@ describe('questionShape keeps what a teacher can move', () => {
       const [first, second, third] = scene.points;
       const edits: [string, Scene][] = [
         ['a renamed point', { ...scene, points: scene.points.map((point, index) => (index === 0 ? { ...point, name: 'X' } : point)) }],
-        ['a point of another role', { ...scene, points: scene.points.map((point, index) => (index === 0 ? { ...point, role: point.role === 'vertex' ? 'aux' : 'vertex' } : point)) }],
+        [
+          'a point of another role',
+          {
+            ...scene,
+            points: scene.points.map((point, index) =>
+              index === 0 ? { ...point, role: point.role === 'vertex' ? 'aux' : 'vertex' } : point,
+            ),
+          },
+        ],
         ['a removed point', { ...scene, points: scene.points.slice(0, -1) }],
-        ['an added point', { ...scene, points: [...scene.points, { id: 'extra', name: 'Q', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } }] }],
-        ['another template', { ...scene, template: scene.template ? { ...scene.template, id: `${scene.template.id}-other` } : { id: 'cube', params: {} } }],
+        [
+          'an added point',
+          { ...scene, points: [...scene.points, { id: 'extra', name: 'Q', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } }] },
+        ],
+        [
+          'another template',
+          { ...scene, template: scene.template ? { ...scene.template, id: `${scene.template.id}-other` } : { id: 'cube', params: {} } },
+        ],
       ];
       if (second) {
-        edits.push(['an added segment', { ...scene, segments: [...scene.segments, { id: 'extra-segment', a: first.id, b: second.id, kind: 'drawn' }] }]);
-        edits.push(['a point of another kind', { ...scene, points: scene.points.map((point, index) => (index === 0 ? { ...point, def: { kind: 'reflect-point', point: second.id, center: second.id } } : point)) }]);
+        edits.push([
+          'an added segment',
+          { ...scene, segments: [...scene.segments, { id: 'extra-segment', a: first.id, b: second.id, kind: 'drawn' }] },
+        ]);
+        edits.push([
+          'a point of another kind',
+          {
+            ...scene,
+            points: scene.points.map((point, index) =>
+              index === 0 ? { ...point, def: { kind: 'reflect-point', point: second.id, center: second.id } } : point,
+            ),
+          },
+        ]);
       }
       if (third) {
-        edits.push(['an added circle', { ...scene, circles: [...scene.circles, { id: 'extra-circle', kind: 'face-incircle', refs: [first.id, second.id, third.id] }] }]);
+        edits.push([
+          'an added circle',
+          { ...scene, circles: [...scene.circles, { id: 'extra-circle', kind: 'face-incircle', refs: [first.id, second.id, third.id] }] },
+        ]);
       }
       // A point attached to other objects is another question, however near it stands.
       for (const point of scene.points) {
@@ -108,12 +146,21 @@ describe('questionShape keeps what a teacher can move', () => {
         edits.push([`${point.name} re-attached`, withPoint(scene, point.id, () => ({ ...def, a: other.id }))!]);
       }
       for (const body of scene.bodies) {
-        edits.push([`${body.id} with a radius of another kind`, {
-          ...scene,
-          bodies: scene.bodies.map((candidate) => (candidate.id === body.id
-            ? { ...candidate, radius: candidate.radius.kind === 'expr' ? { kind: 'to-point', from: first.id, to: first.id } : { kind: 'expr', value: '1' } }
-            : candidate)),
-        }]);
+        edits.push([
+          `${body.id} with a radius of another kind`,
+          {
+            ...scene,
+            bodies: scene.bodies.map((candidate) =>
+              candidate.id === body.id
+                ? {
+                    ...candidate,
+                    radius:
+                      candidate.radius.kind === 'expr' ? { kind: 'to-point', from: first.id, to: first.id } : { kind: 'expr', value: '1' },
+                  }
+                : candidate,
+            ),
+          },
+        ]);
       }
       for (const [edit, variant] of edits) expect(questionShape(variant), `${id}: ${edit}`).not.toBe(shape);
     }
@@ -156,22 +203,37 @@ function sweepScenes(): { id: string; state: AppState }[] {
   sphere = add(sphere, { kind: 'sphere-angle', bodyId: sphereId, latitude: '30', longitude: '45' });
   sphere = add(sphere, { kind: 'on-body', bodyId: sphereId, surface: 'sphere', chart: 'positive', u: '1/4', v: '1/4' });
 
-  return [{ id: 'cube', state: cube }, { id: 'cylinder', state: cylinder }, { id: 'cone', state: cone }, { id: 'sphere', state: sphere }];
+  return [
+    { id: 'cube', state: cube },
+    { id: 'cylinder', state: cylinder },
+    { id: 'cone', state: cone },
+    { id: 'sphere', state: sphere },
+  ];
 }
 
 /** Every value a definition carries, as the strings the document stores. */
 function definitionValues(def: PointDef): string[] {
   switch (def.kind) {
-    case 'coords': return [def.x, def.y, def.z];
-    case 'ratio': return [def.m, def.n];
-    case 'on-line': return [def.t];
-    case 'on-face': return [def.u, def.v];
-    case 'on-circle': return [def.u];
-    case 'on-body': return [def.u, def.v, ...(def.t === undefined ? [] : [def.t])];
-    case 'rim-angle': return [def.angle];
-    case 'sphere-angle': return [def.latitude, def.longitude];
-    case 'side-angle': return [def.angle, def.t];
-    default: return [];
+    case 'coords':
+      return [def.x, def.y, def.z];
+    case 'ratio':
+      return [def.m, def.n];
+    case 'on-line':
+      return [def.t];
+    case 'on-face':
+      return [def.u, def.v];
+    case 'on-circle':
+      return [def.u];
+    case 'on-body':
+      return [def.u, def.v, ...(def.t === undefined ? [] : [def.t])];
+    case 'rim-angle':
+      return [def.angle];
+    case 'sphere-angle':
+      return [def.latitude, def.longitude];
+    case 'side-angle':
+      return [def.angle, def.t];
+    default:
+      return [];
   }
 }
 

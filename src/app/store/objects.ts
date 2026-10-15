@@ -1,0 +1,602 @@
+/** Handlers for the objects drawn over the figure: segments and edges, circles, round bodies, polyhedra on points, hidden constructions. */
+import { tr } from '../../i18n/messages';
+import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
+
+import { capitalize, displayName } from '../../math/format';
+import { constructCircle, ensureCircleCenter, type CircleConstruction } from '../circleConstructions';
+import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model/polyhedra';
+import { planPolyhedron } from '../polyhedronConstructions';
+import { constructCircleIntersections } from '../circleIntersections';
+import { computeFigure } from '../../model/figure';
+import { resolveScene } from '../../model/resolveScene';
+import { pointName } from '../../model/sceneNames';
+import {
+  canonicalFaceKey,
+  extendedEdgeStyle,
+  extendedSegment,
+  updateBody,
+  updateCircle,
+  withBody,
+  withCircle,
+  withSegment,
+  withoutBody,
+  withoutCircle,
+} from '../../model/sceneObjects';
+import { bodyWord, describeCircle, describePolyhedron, describeSection } from '../../model/sceneWording';
+import type { EdgeStyleOverride, NewBody, Scene, SceneCircle, Segment } from '../../model/types';
+import type { SegmentColor } from '../../scene/palette';
+import { sameSlotValue } from '../../solve/types';
+import { hasHiddenObjects, withEverythingShown, withHidden, type HideableRef } from '../visibility';
+import { isLineSelection, liveSelections, type SceneObjectSelections } from '../selection';
+import { planLineIntersection } from '../lineIntersections';
+import { planTaskConstruction } from '../taskConstruction';
+import {
+  planParallelLine,
+  planProjection,
+  planSegmentAlong,
+  type ConstructionPlan,
+  type ProjectionSubject,
+  type ProjectionTarget,
+} from '../parallelConstructions';
+import { lineHeading, lineNoun, MISSING_LINE_NOUN } from '../segmentNames';
+import { builtConstruction, builtObject, builtSectionPair } from './built';
+import { edgesOf, hasLivePointRefs, liveNewBody, orphanedPoints, withoutPoints } from './common';
+import { note, undoable, undoableAs } from './messages';
+import type { AppState, Handlers, RepeatableConstructionKind } from './types';
+
+export type ObjectAction =
+  | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[] }
+  | { type: 'remove-circle'; id: string }
+  | { type: 'add-polyhedron'; refs: readonly string[] }
+  | { type: 'remove-polyhedron'; id: string }
+  | { type: 'set-polyhedron-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-polyhedron-bold'; id: string }
+  /**
+   * “Draw through K a line parallel to SC”: the figure's chord along that line is an
+   * ordinary segment between two points on the surface (`planParallelLine`). The ends of the
+   * line SC come in the order it is named on the drawing.
+   */
+  | { type: 'add-parallel-line'; point: string; line: readonly [string, string] }
+  /**
+   * The projection of a point, segment or section onto a face or onto a section's plane along
+   * a line. The section is named by its identifier, not by a copy of the plane: a moved plane
+   * is read from the section itself (`planProjection`).
+   */
+  | {
+      type: 'project-along';
+      subject: ProjectionSubject;
+      along: readonly [string, string];
+      onto: ProjectionTarget;
+    }
+  /** A segment between two lines, parallel to a third: the points P, Q and the segment PQ itself. */
+  | {
+      type: 'add-segment-along';
+      first: readonly [string, string];
+      second: readonly [string, string];
+      along: readonly [string, string];
+    }
+  | { type: 'add-construction-from-task' }
+  | { type: 'intersect-circle'; id: string; a: string; b: string }
+  /**
+   * The intersection point of two chosen lines. The extensions that have to be switched on for
+   * it belong to the same press: it is one construction and one undo step.
+   */
+  | { type: 'intersect-lines'; selections: SceneObjectSelections }
+  | { type: 'ensure-circle-center'; id: string }
+  | { type: 'construct-circle'; id: string; construction: CircleConstruction; pointId?: string }
+  | { type: 'add-body'; body: NewBody }
+  | { type: 'remove-body'; id: string }
+  | { type: 'set-body-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-body-bold'; id: string }
+  | { type: 'set-circle-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-circle-bold'; id: string }
+  /** Take a construction off the drawings or put it back on them (D-055). */
+  | { type: 'set-object-hidden'; object: HideableRef; hidden: boolean }
+  | { type: 'show-all-objects' }
+  | { type: 'add-segment'; a: string; b: string }
+  | { type: 'remove-segment'; id: string }
+  | { type: 'remove-drawn-segments' }
+  | { type: 'reverse-segment'; id: string }
+  | { type: 'toggle-segment-extend'; id: string }
+  | { type: 'set-segment-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-segment-arrow'; id: string }
+  | { type: 'toggle-segment-bold'; id: string }
+  | { type: 'set-edge-color'; key: string; color: SegmentColor }
+  /**
+   * A face's colour is its styling, like an edge's, not a construction on top of it (D-030).
+   * `color: null` removes the fill: the face returns to the ordinary shading.
+   */
+  | { type: 'set-face-color'; key: string; color: SegmentColor | null }
+  | { type: 'toggle-edge-bold'; key: string }
+  | { type: 'toggle-edge-extend'; key: string }
+  /**
+   * Where the edge's arrowhead sits, or `null` for no arrow.
+   *
+   * A drawn segment reverses by swapping its own ends; an edge has none of its own — the
+   * key is sorted by id — so the end is named. Turning the arrow on, turning it off and
+   * turning it round are therefore one action, and the inspector's switch and “Reverse vector” ask for the same thing rather than two rules that can drift (D-072).
+   */
+  | { type: 'set-edge-arrow'; key: string; to: string | null }
+  /** Remember an object construction for the transient context-menu accelerator. */
+  | { type: 'remember-construction'; kind: RepeatableConstructionKind };
+
+/** The name of the object being hidden — the very one the inspector, the catalogue and the menu use. */
+function describeHideable(scene: Scene, ref: HideableRef): string {
+  switch (ref.kind) {
+    case 'point':
+      return tr('Точка {{0}}', [pointName(scene, ref.id)]);
+    case 'segment': {
+      const segment = scene.segments.find((item) => item.id === ref.id);
+      // Noun and letters both from the one rule: the sentence about hiding this line says
+      // the very words the strip, the menu and the catalogue say — “Vector CA”, not
+      // “Segment AC” about the same object.
+      return segment ? lineHeading(scene, segment) : capitalize(MISSING_LINE_NOUN.one);
+    }
+    case 'circle': {
+      const circle = scene.circles.find((item) => item.id === ref.id);
+      return circle ? capitalize(describeCircle(scene, circle)) : tr('Окружность');
+    }
+    case 'polyhedron': {
+      const polyhedron = scene.polyhedra.find((item) => item.id === ref.id);
+      return polyhedron ? capitalize(describePolyhedron(scene, polyhedron)) : tr('Многогранник');
+    }
+    case 'section': {
+      const section = scene.sections.find((item) => item.id === ref.id);
+      return section ? capitalize(describeSection(scene, section)) : tr('Сечение');
+    }
+    case 'body': {
+      const body = scene.bodies.find((item) => item.id === ref.id);
+      return capitalize(body ? bodyWord(body.kind) : tr('тело'));
+    }
+  }
+}
+
+/**
+ * «Точка скрыта», but «отрезок скрыт»: the object's grammatical gender decides the ending.
+ *
+ * A line has no one gender: “segment” and “vector” are masculine while “line” is
+ * feminine, so the ending is asked of the noun the object is actually called by.
+ */
+const feminine = (scene: Scene, ref: HideableRef): boolean => {
+  if (ref.kind === 'point' || ref.kind === 'circle') return true;
+  if (ref.kind !== 'segment') return false;
+  const segment = scene.segments.find((item) => item.id === ref.id);
+  return (segment ? lineNoun(segment) : MISSING_LINE_NOUN).gender === 'feminine';
+};
+
+/** The styling of one segment. The undo snapshot is taken on its own: the scene changed. */
+function styleSegment(state: AppState, id: string, change: (segment: Segment) => Segment): AppState {
+  const index = state.scene.segments.findIndex((segment) => segment.id === id);
+  if (index < 0) return state;
+  const next = change(state.scene.segments[index]);
+  if (JSON.stringify(next) === JSON.stringify(state.scene.segments[index])) return state;
+  const segments = state.scene.segments.slice();
+  segments[index] = next;
+  return {
+    ...state,
+    scene: {
+      ...state.scene,
+      segments,
+    },
+  };
+}
+
+function styleEdge(state: AppState, key: string, change: (style: EdgeStyleOverride) => EdgeStyleOverride): AppState {
+  if (!edgesOf(state.scene).has(key)) return state;
+  const current = state.scene.edgeStyles.find((style) => style.key === key) ?? { key };
+  const next = change(current);
+  if (JSON.stringify(next) === JSON.stringify(current)) return state;
+  return {
+    ...state,
+    scene: {
+      ...state.scene,
+      edgeStyles: [...state.scene.edgeStyles.filter((style) => style.key !== key), next],
+    },
+  };
+}
+
+function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>): AppState {
+  const removed = state.scene.segments.filter((segment) => ids.has(segment.id));
+  if (removed.length === 0) return state;
+
+  const remaining = state.scene.segments.filter((segment) => !ids.has(segment.id));
+  const candidates = new Set(
+    state.scene.points.filter((point) => point.role === 'aux' && point.origin === 'segment').map((point) => point.id),
+  );
+  const deletable = orphanedPoints(state, remaining, candidates);
+  const scene = withoutPoints({ ...state.scene, segments: remaining }, deletable);
+  // The loss is named: one line by its own noun and its own name — “Vector CA deleted”,
+  // “Line AC deleted” — and several by their number, where the count is of the objects
+  // and not of any one of them. What lived only for them — the points made with them, and
+  // whatever stood on those — is named after it: its disappearance is the easy one to miss.
+  const gone =
+    removed.length === 1
+      ? `${lineHeading(state.scene, removed[0])} ${lineNoun(removed[0]).removed}`
+      : tr('Удалено отрезков: {{0}}', [removed.length]);
+  const withThem = describeRemovalOf(removalOf(state, scene, { targets: ids }));
+  const alongside = withThem
+    ? removed.length === 1
+      ? tr('; вместе с ним: {{0}}', [withThem])
+      : tr('; вместе с ними: {{0}}', [withThem])
+    : '';
+  return {
+    ...state,
+    scene,
+    slots: dropMissingFromSlots(state, scene),
+    message: undoable(`${gone}${alongside}`),
+  };
+}
+
+/**
+ * The line through a point parallel to a line, the projection along a line and the segment
+ * between two lines: one history step each, and the planners are the ones the buttons
+ * asked (D-072). A plan that builds nothing is answered with its sentence and hands over
+ * the point that already stands there.
+ */
+const planConstruction = (
+  state: AppState,
+  action: Extract<ObjectAction, { type: 'add-parallel-line' | 'project-along' | 'add-segment-along' }>,
+): AppState => {
+  const resolved = resolveScene(state.scene);
+  const faces = computeFigure(state.scene, resolved).faces;
+  const known = (ids: readonly string[]) => ids.every((id) => state.scene.points.some((point) => point.id === id));
+  let plan: ConstructionPlan;
+  if (action.type === 'add-parallel-line') {
+    if (!known([action.point, ...action.line])) return state;
+    plan = planParallelLine(state.scene, resolved, faces, action.point, action.line);
+  } else if (action.type === 'add-segment-along') {
+    if (!known([...action.first, ...action.second, ...action.along])) return state;
+    plan = planSegmentAlong(state.scene, resolved, faces, action.first, action.second, action.along);
+  } else {
+    const { subject, onto } = action;
+    const alive =
+      known(action.along) &&
+      (subject.kind === 'point'
+        ? known([subject.id])
+        : subject.kind === 'segment'
+          ? known(subject.ends)
+          : state.scene.sections.some((section) => section.id === subject.id)) &&
+      (onto.kind === 'section' ? state.scene.sections.some((section) => section.id === onto.id) : known(onto.refs));
+    if (!alive) return state;
+    plan = planProjection(state.scene, resolved, faces, subject, action.along, onto);
+  }
+  if (!plan.ok) return { ...state, message: note(plan.reason) };
+  return builtConstruction(state, plan);
+};
+
+export const objectHandlers: Handlers<ObjectAction> = {
+  'remember-construction': (state, action) => {
+    return state.lastConstruction === action.kind ? state : { ...state, lastConstruction: action.kind };
+  },
+
+  'add-face-circle': (state, action) => {
+    if (!hasLivePointRefs(state.scene, action.refs)) return state;
+    // The circle and its centre appear together in one step: the teacher needs both — the
+    // point as the foot of the height and the circle as what is visible on the drawing — and
+    // they are removed separately.
+    const withDrawn = withCircle(state.scene, action.kind, action.refs);
+    if (withDrawn === state.scene) return { ...state, message: note(tr('Эта окружность уже построена')) };
+    const circle = withDrawn.circles.find((item) => !state.scene.circles.some((previous) => previous.id === item.id))!;
+    const centered = ensureCircleCenter(withDrawn, circle.id);
+    return { ...state, scene: centered.ok ? centered.scene : withDrawn, message: centered.ok ? null : note(centered.reason) };
+  },
+
+  'ensure-circle-center': (state, action) => {
+    const centered = ensureCircleCenter(state.scene, action.id);
+    return centered.ok ? { ...state, scene: centered.scene, message: null } : { ...state, message: note(centered.reason) };
+  },
+
+  'intersect-circle': (state, action) => {
+    const outcome = constructCircleIntersections(state.scene, action.id, action.a, action.b);
+    if (!outcome.ok) return { ...state, message: note(outcome.reason) };
+    return {
+      ...state,
+      scene: outcome.scene,
+      message: note(tr('Точки пересечения: {{0}}', [outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id))).join(', ')])),
+    };
+  },
+
+  /**
+   * The intersection point of a pair of chosen lines — a construction, not a question: there
+   * is nothing to aim at, and it works the same for an edge, a segment and a combination of
+   * them. What exactly comes out and why it does not is decided by `planLineIntersection`;
+   * here there is only a check that both objects are still on the drawing, and one history step.
+   */
+  'intersect-lines': (state, action) => {
+    const resolved = resolveScene(state.scene);
+    const selections = liveSelections(action.selections, state.scene, computeFigure(state.scene, resolved).faces);
+    if (selections.length !== 2) return state;
+    const [first, second] = selections;
+    if (!isLineSelection(first) || !isLineSelection(second)) return state;
+    const plan = planLineIntersection(state.scene, resolved, [first, second]);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    // Nothing was built, but the point the two lines meet at is real and already named:
+    // handing it over is the whole answer to «где же она».
+    return plan.done
+      ? { ...state, message: note(plan.message), created: { kind: 'point', id: plan.pointId } }
+      : builtObject(state, plan.scene, { kind: 'point', id: plan.pointId }, plan.message);
+  },
+
+  'construct-circle': (state, action) => {
+    const outcome = constructCircle(state.scene, action.id, action.construction, action.pointId);
+    if (!outcome.ok) return { ...state, message: note(outcome.reason) };
+    return outcome.scene === state.scene ? state : { ...state, scene: outcome.scene, message: null };
+  },
+
+  'remove-circle': (state, action) => {
+    const circle = state.scene.circles.find((candidate) => candidate.id === action.id);
+    if (!circle) return state;
+    const scene = withoutCircle(state.scene, action.id);
+    const slots = dropMissingFromSlots(state, scene);
+    const lost = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
+    const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
+    return {
+      ...state,
+      scene,
+      slots,
+      solved: changedTask ? false : state.solved,
+      revealed: changedTask ? 0 : state.revealed,
+      activeStepId: changedTask ? null : state.activeStepId,
+      message: undoable(
+        tr('{{0}} удалена{{1}}', [capitalize(describeCircle(state.scene, circle)), lost ? tr('; вместе с ней: {{0}}', [lost]) : '']),
+      ),
+    };
+  },
+
+  /**
+   * The press of a construction task, «Построить … на чертеже»: what `planTaskConstruction`
+   * plans for the task's own fields — the panel asked the same function whether to offer it
+   * (D-072). Nothing else builds a task's construction: revealing the answer draws it only
+   * as cues.
+   */
+  'add-construction-from-task': (state) => {
+    const resolved = resolveScene(state.scene);
+    const faces = computeFigure(state.scene, resolved).faces;
+    const built = planTaskConstruction(state.scene, resolved, faces, state.taskKind, state.slots);
+    if (!built) return state;
+    const { plan } = built;
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    if ('sections' in plan) return builtSectionPair(state, plan);
+    return builtConstruction(state, plan);
+  },
+
+  'add-parallel-line': planConstruction,
+
+  'project-along': planConstruction,
+
+  'add-segment-along': planConstruction,
+
+  'add-body': (state, action) => {
+    if (!liveNewBody(state.scene, action.body)) return state;
+    const scene = withBody(state.scene, action.body);
+    if (scene === state.scene) return { ...state, message: note(tr('Такое тело уже построено')) };
+    return { ...state, scene, message: null };
+  },
+
+  'remove-body': (state, action) => {
+    const removedBody = state.scene.bodies.find((candidate) => candidate.id === action.id);
+    if (!removedBody) return state;
+    const scene = withoutBody(state.scene, action.id);
+    const slots = dropMissingFromSlots(state, scene);
+    const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
+    const withIt = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
+    return {
+      ...state,
+      scene,
+      slots,
+      solved: changedTask ? false : state.solved,
+      revealed: changedTask ? 0 : state.revealed,
+      activeStepId: changedTask ? null : state.activeStepId,
+      message: undoable(
+        tr('{{0}} удалён', [capitalize(bodyWord(removedBody.kind))]) + (withIt ? tr('; вместе с ним: {{0}}', [withIt]) : ''),
+      ),
+    };
+  },
+
+  'set-body-color': (state, action) => {
+    const body = state.scene.bodies.find((item) => item.id === action.id);
+    if (!body || body.color === action.color) return state;
+    return { ...state, scene: updateBody(state.scene, action.id, { color: action.color }) };
+  },
+
+  'toggle-body-bold': (state, action) => {
+    const body = state.scene.bodies.find((item) => item.id === action.id);
+    if (!body) return state;
+    return { ...state, scene: updateBody(state.scene, action.id, { bold: !body.bold }) };
+  },
+
+  /*
+   * A polyhedron on chosen points: one step of history, and the object is handed over.
+   *
+   * Whether the points span one is asked of `planPolyhedron`, the very function that words
+   * the button (D-072), so a dispatch that arrives any other way meets the same refusal.
+   * The same set asked twice is the same object (D-039): it is handed over again, not built
+   * twice, and the status line says so.
+   */
+  'add-polyhedron': (state, action) => {
+    const plan = planPolyhedron(state.scene, resolveScene(state.scene), action.refs);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    const selection = { kind: 'polyhedron', id: plan.id } as const;
+    if (plan.existing) {
+      return { ...state, created: selection, message: note(tr('Многогранник {{0}} уже построен', [plan.letters])) };
+    }
+    return builtObject(state, withPolyhedron(state.scene, plan.refs), selection, tr('Многогранник {{0}} построен', [plan.letters]));
+  },
+
+  /*
+   * A polyhedron on points leaves the scene with nothing after it: it owns no points or
+   * segments (its edges are derived, D-092), so the removal asks nothing beyond itself.
+   */
+  'remove-polyhedron': (state, action) => {
+    const polyhedron = state.scene.polyhedra.find((candidate) => candidate.id === action.id);
+    if (!polyhedron) return state;
+    const scene = withoutPolyhedron(state.scene, action.id);
+    // A task field that held the object is emptied, and an answer about it is no longer on screen.
+    const slots = dropMissingFromSlots(state, scene);
+    const withIt = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
+    const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
+    return {
+      ...state,
+      scene,
+      slots,
+      solved: changedTask ? false : state.solved,
+      revealed: changedTask ? 0 : state.revealed,
+      activeStepId: changedTask ? null : state.activeStepId,
+      message: undoable(
+        tr('{{0}} удалён', [capitalize(describePolyhedron(state.scene, polyhedron))]) +
+          (withIt ? tr('; вместе с ним: {{0}}', [withIt]) : ''),
+      ),
+    };
+  },
+
+  'set-polyhedron-color': (state, action) => {
+    const polyhedron = state.scene.polyhedra.find((item) => item.id === action.id);
+    if (!polyhedron || polyhedron.color === action.color) return state;
+    return { ...state, scene: updatePolyhedron(state.scene, action.id, { color: action.color }) };
+  },
+
+  'toggle-polyhedron-bold': (state, action) => {
+    const polyhedron = state.scene.polyhedra.find((item) => item.id === action.id);
+    if (!polyhedron) return state;
+    return { ...state, scene: updatePolyhedron(state.scene, action.id, { bold: !polyhedron.bold }) };
+  },
+
+  'set-circle-color': (state, action) => {
+    const circle = state.scene.circles.find((item) => item.id === action.id);
+    if (!circle || circle.color === action.color) return state;
+    return { ...state, scene: updateCircle(state.scene, action.id, { color: action.color }) };
+  },
+
+  'toggle-circle-bold': (state, action) => {
+    const circle = state.scene.circles.find((item) => item.id === action.id);
+    if (!circle) return state;
+    return { ...state, scene: updateCircle(state.scene, action.id, { bold: !circle.bold }) };
+  },
+
+  /**
+   * Take a construction off the drawings or put it back on them.
+   *
+   * The field lies on the object itself and so survives saving, a link and a file, while
+   * Ctrl+Z removes it like any scene edit. What happens meanwhile to dependent constructions
+   * and to an object from the statement is decided by `visibility.ts`, and that decision is
+   * one for all three drawings.
+   */
+  'set-object-hidden': (state, action) => {
+    const scene = withHidden(state.scene, action.object, action.hidden);
+    if (scene === state.scene) return state;
+    return {
+      ...state,
+      scene,
+      message: undoableAs(
+        tr('Чертёж'),
+        action.hidden
+          ? `${describeHideable(state.scene, action.object)} ${feminine(state.scene, action.object) ? tr('скрыта') : tr('скрыт')}`
+          : tr('{{0}} снова на чертеже', [describeHideable(state.scene, action.object)]),
+      ),
+    };
+  },
+
+  'show-all-objects': (state) => {
+    if (!hasHiddenObjects(state)) return state;
+    return {
+      ...state,
+      scene: withEverythingShown(state.scene),
+      message: undoableAs(tr('Чертёж'), tr('Скрытые построения снова на чертеже')),
+    };
+  },
+
+  'add-segment': (state, action) => {
+    if (!hasLivePointRefs(state.scene, [action.a, action.b])) return state;
+    {
+      const scene = withSegment(state.scene, edgesOf(state.scene), action.a, action.b, 'drawn');
+      return scene === state.scene ? state : { ...state, scene };
+    }
+  },
+
+  'remove-segment': (state, action) => {
+    if (state.scene.segments.find((segment) => segment.id === action.id)?.kind === 'edge') {
+      return { ...state, message: note(tr('Ребро принадлежит многограннику и не может быть удалено')) };
+    }
+    return removeSegmentsWithOwnedPoints(state, new Set([action.id]));
+  },
+
+  'remove-drawn-segments': (state) => {
+    return removeSegmentsWithOwnedPoints(
+      state,
+      new Set(state.scene.segments.filter((segment) => segment.kind === 'drawn').map((segment) => segment.id)),
+    );
+  },
+
+  'reverse-segment': (state, action) => {
+    return styleSegment(state, action.id, (segment) => ({
+      ...segment,
+      a: segment.b,
+      b: segment.a,
+    }));
+  },
+
+  'toggle-segment-extend': (state, action) => {
+    return styleSegment(state, action.id, (segment) => (segment.extend ? { ...segment, extend: false } : extendedSegment(segment)));
+  },
+
+  'set-segment-color': (state, action) => {
+    return styleSegment(state, action.id, (s) => ({ ...s, color: action.color }));
+  },
+
+  'toggle-segment-arrow': (state, action) => {
+    // A vector and a line's extension contradict each other: a vector's end is an arrow,
+    // it goes no further.
+    return styleSegment(state, action.id, (s) => (s.arrow ? { ...s, arrow: false } : { ...s, arrow: true, extend: false }));
+  },
+
+  'toggle-segment-bold': (state, action) => {
+    return styleSegment(state, action.id, (s) => ({ ...s, bold: !s.bold }));
+  },
+
+  'set-edge-color': (state, action) => {
+    return styleEdge(state, action.key, (style) => ({ ...style, color: action.color }));
+  },
+
+  /**
+   * Paint a face or give it the ordinary fill back.
+   *
+   * Nothing is refused and nothing follows along: the record hangs on the face's key, and a
+   * face that has ceased to exist simply stops being drawn — exactly like an edge with its
+   * own `edgeStyles`. So there is neither a check «is there such a face now» nor a cascade:
+   * there would be nothing to ask them of after the next change to the figure.
+   */
+  'set-face-color': (state, action) => {
+    const key = canonicalFaceKey(action.key.split('|'));
+    const rest = state.scene.faceStyles.filter((style) => style.key !== key);
+    if (action.color === null) {
+      return rest.length === state.scene.faceStyles.length ? state : { ...state, scene: { ...state.scene, faceStyles: rest } };
+    }
+    if (state.scene.faceStyles.some((style) => style.key === key && style.color === action.color)) return state;
+    return {
+      ...state,
+      scene: { ...state.scene, faceStyles: [...rest, { key, color: action.color }] },
+    };
+  },
+
+  'toggle-edge-bold': (state, action) => {
+    return styleEdge(state, action.key, (style) => ({ ...style, bold: !style.bold }));
+  },
+
+  'toggle-edge-extend': (state, action) => {
+    // A vector and a line's extension contradict each other — the same rule as for a drawn
+    // line: a vector's end is an arrow, it goes no further.
+    return styleEdge(state, action.key, (style) => {
+      const { extend, arrowTo: _arrowTo, ...rest } = style;
+      return extend ? rest : extendedEdgeStyle(style);
+    });
+  },
+
+  'set-edge-arrow': (state, action) => {
+    const { to } = action;
+    if (to !== null && !action.key.split('|').includes(to)) return state;
+    return styleEdge(state, action.key, (style) => {
+      const { extend, arrowTo: _arrowTo, ...rest } = style;
+      return to === null ? { ...rest, ...(extend ? { extend } : {}) } : { ...rest, arrowTo: to };
+    });
+  },
+};

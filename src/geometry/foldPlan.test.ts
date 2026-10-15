@@ -18,12 +18,12 @@ function distance(a: Vec, b: Vec): number {
 function vectorFrame(axis: Vec): { axis: Vec; first: Vec; second: Vec } {
   const length = Math.hypot(...axis);
   const along: Vec = [axis[0] / length, axis[1] / length, axis[2] / length];
-  const cross = (a: Vec, b: Vec): Vec => [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
+  const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const candidates: Vec[] = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
   ];
-  const candidates: Vec[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   const components = along.map(Math.abs);
   const raw = cross(along, candidates[components.indexOf(Math.min(...components))]);
   const rawLength = Math.hypot(...raw);
@@ -76,7 +76,12 @@ describe('isometric cone unfolding', () => {
   });
 
   test('the closed endpoint reproduces the model chart for several body axes', () => {
-    for (const axis of [[0, 0, 4], [4, 0, 0], [0, -4, 0], [0, 2.4, 3.2]] as Vec[]) {
+    for (const axis of [
+      [0, 0, 4],
+      [4, 0, 0],
+      [0, -4, 0],
+      [0, 2.4, 3.2],
+    ] as Vec[]) {
       const cone = component();
       cone.base = [-1, 2, 0.5];
       cone.apex = [cone.base[0] + axis[0], cone.base[1] + axis[1], cone.base[2] + axis[2]];
@@ -89,17 +94,22 @@ describe('isometric cone unfolding', () => {
         for (const along of [0, 0.35, 1]) {
           const local = coneFoldSurfacePoint(cone, side(angle, along), 0);
           if (!local) throw new Error('Cone side was not produced');
-          const expected: Vec = [0, 1, 2].map((index) => cone.base[index]
-            + axis[index] * along
-            + cone.radius * (1 - along) * (
-              frame.first[index] * Math.cos(angle) + frame.second[index] * Math.sin(angle)
-            )) as unknown as Vec;
+          const expected: Vec = [0, 1, 2].map(
+            (index) =>
+              cone.base[index] +
+              axis[index] * along +
+              cone.radius * (1 - along) * (frame.first[index] * Math.cos(angle) + frame.second[index] * Math.sin(angle)),
+          ) as unknown as Vec;
           const actual = placeConeFoldPoint(placement, local);
           actual.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 10));
         }
       }
 
-      for (const [u, v] of [[0.25, -0.5], [-1, 0], [0, 1]]) {
+      for (const [u, v] of [
+        [0.25, -0.5],
+        [-1, 0],
+        [0, 1],
+      ]) {
         const local = coneFoldSurfacePoint(cone, { surface: 'base', u, v }, 0);
         if (!local) throw new Error('Cone base was not produced');
         const expected: Vec = [
@@ -148,14 +158,15 @@ describe('isometric cone unfolding', () => {
     const before = coneFoldSurfacePoint(cone, side(1.2, 0.4), 0.999999);
     const final = coneFoldSurfacePoint(cone, side(1.2, 0.4), 1);
     if (!before || !final) throw new Error('Cone side was not produced');
-    expect(distance(
-      placeConeFoldPoint(placement, before),
-      placeConeFoldPoint(placement, final),
-    )).toBeLessThan(1e-5);
+    expect(distance(placeConeFoldPoint(placement, before), placeConeFoldPoint(placement, final))).toBeLessThan(1e-5);
   });
 
   test('the side metric is preserved over sizes, progress, angles, and slant shares', () => {
-    for (const [radius, height] of [[1, 10], [3, 4], [8, 1]]) {
+    for (const [radius, height] of [
+      [1, 10],
+      [3, 4],
+      [8, 1],
+    ]) {
       const outcome = unfoldSolid({ kind: 'cone', radius, height });
       if (!outcome.ok) throw new Error(outcome.reason);
       const cone = { radius, net: outcome.net };
@@ -169,17 +180,9 @@ describe('isometric cone unfolding', () => {
             const da = coneFoldSidePoint(cone, around + epsilon, along, progress);
             if (!p || !ds || !da) throw new Error('Cone point was not produced');
             expect(distance(p, ds) / epsilon).toBeCloseTo(slant, 5);
-            expect(distance(p, da) / epsilon).toBeCloseTo(slant * (1 - along) * radius / slant, 5);
-            const tangentS: Vec = [
-              (ds[0] - p[0]) / epsilon,
-              (ds[1] - p[1]) / epsilon,
-              (ds[2] - p[2]) / epsilon,
-            ];
-            const tangentA: Vec = [
-              (da[0] - p[0]) / epsilon,
-              (da[1] - p[1]) / epsilon,
-              (da[2] - p[2]) / epsilon,
-            ];
+            expect(distance(p, da) / epsilon).toBeCloseTo((slant * (1 - along) * radius) / slant, 5);
+            const tangentS: Vec = [(ds[0] - p[0]) / epsilon, (ds[1] - p[1]) / epsilon, (ds[2] - p[2]) / epsilon];
+            const tangentA: Vec = [(da[0] - p[0]) / epsilon, (da[1] - p[1]) / epsilon, (da[2] - p[2]) / epsilon];
             const dot = tangentS.reduce((sum, value, index) => sum + value * tangentA[index], 0);
             expect(Math.abs(dot)).toBeLessThan(2e-3);
           }
@@ -205,7 +208,7 @@ describe('isometric cone unfolding', () => {
         v: Math.sin(middle + Math.PI),
       } as const;
       const diskContact = coneFoldSurfacePoint(cone, hinge, progress);
-      const sideContact = coneFoldSidePoint(cone, 3 * Math.PI / 2 - progress * Math.PI / 2, 0, progress);
+      const sideContact = coneFoldSidePoint(cone, (3 * Math.PI) / 2 - (progress * Math.PI) / 2, 0, progress);
       if (!a || !b || !centre || !diskContact || !sideContact) throw new Error('Cone base was not produced');
       expect(distance(a, b)).toBeCloseTo(expected, 10);
       expect(distance(centre, diskContact)).toBeCloseTo(cone.radius, 10);

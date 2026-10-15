@@ -3,7 +3,8 @@ import { type Rad, radEq } from '../math/rad';
 import { getTemplate, resolveTemplateDimensions } from './templates';
 import { templateNativeSlots } from './templateNativeSlots';
 import { vEq } from '../math/vec3';
-import { resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { sceneFromTemplate } from './sceneTemplate';
 import type { Scene, SceneBody, ScenePoint } from './types';
 
 export interface RoundTemplateGivens {
@@ -18,7 +19,10 @@ const templateGivens = new WeakMap<Scene, Map<string, RoundTemplateGivens | null
 /** Verify each dimension against the template before its original givens can justify it. */
 export function roundTemplateGivens(scene: Scene, body: SceneBody): RoundTemplateGivens | null {
   let byBody = templateGivens.get(scene);
-  if (!byBody) { byBody = new Map(); templateGivens.set(scene, byBody); }
+  if (!byBody) {
+    byBody = new Map();
+    templateGivens.set(scene, byBody);
+  }
   if (byBody.has(body.id)) return byBody.get(body.id)!;
   let result: RoundTemplateGivens | null = null;
   const template = scene.template;
@@ -30,24 +34,35 @@ export function roundTemplateGivens(scene: Scene, body: SceneBody): RoundTemplat
     if (built.ok && original?.kind === body.kind && slots?.bodies[0]?.id === body.id) {
       try {
         const dimensions = resolveTemplateDimensions(template.id, template.params);
-        const radiusMatches = body.radius.kind === 'expr' && original.radius.kind === 'expr'
-          && radEq(parseExact(body.radius.value), dimensions.r);
+        const radiusMatches =
+          body.radius.kind === 'expr' && original.radius.kind === 'expr' && radEq(parseExact(body.radius.value), dimensions.r);
         let axisMatches = body.kind === 'sphere';
         if (body.kind !== 'sphere' && original.kind !== 'sphere') {
           const ends = body.kind === 'cylinder' ? [body.base, body.top] : [body.base, body.apex];
           const nativeEnds = original.kind === 'cylinder' ? [original.base, original.top] : [original.base, original.apex];
-          const actual = resolveScene(scene), native = resolveScene(built.scene);
+          const actual = resolveScene(scene),
+            native = resolveScene(built.scene);
           const nativeIds = new Map(built.scene.points.map((point, index) => [point.id, slots.points[index]?.id]));
           // Equal measured lengths are insufficient: a redefined or newly constructed
           // axis must not inherit the template's semantic height premise (D-012).
-          axisMatches = ends.every((id, index) => id === nativeIds.get(nativeEnds[index])
-            && scene.points.find(point => point.id === id)?.def.kind === 'coords'
-            && actual.byId.get(id)?.position && native.byId.get(nativeEnds[index])?.position
-            && vEq(actual.byId.get(id)!.position!, native.byId.get(nativeEnds[index])!.position!));
+          axisMatches = ends.every(
+            (id, index) =>
+              id === nativeIds.get(nativeEnds[index]) &&
+              scene.points.find((point) => point.id === id)?.def.kind === 'coords' &&
+              actual.byId.get(id)?.position &&
+              native.byId.get(nativeEnds[index])?.position &&
+              vEq(actual.byId.get(id)!.position!, native.byId.get(nativeEnds[index])!.position!),
+          );
         }
-        result = { params: built.scene.template!.params, dimensions, radiusMatches,
-          heightMatches: axisMatches && ((template.params.heightMode ?? 'height') === 'height' || radiusMatches) };
-      } catch { /* Invalid legacy metadata cannot supply a dimension premise. */ }
+        result = {
+          params: built.scene.template!.params,
+          dimensions,
+          radiusMatches,
+          heightMatches: axisMatches && ((template.params.heightMode ?? 'height') === 'height' || radiusMatches),
+        };
+      } catch {
+        /* Invalid legacy metadata cannot supply a dimension premise. */
+      }
     }
   }
   byBody.set(body.id, result);
@@ -58,9 +73,9 @@ export function roundTemplateGivens(scene: Scene, body: SceneBody): RoundTemplat
 export function givenRoundBodyHeight(scene: Scene, body: SceneBody): string | null {
   const verified = roundTemplateGivens(scene, body);
   return body.kind !== 'sphere' && verified?.heightMatches && (verified.params.heightMode ?? 'height') === 'height'
-    ? verified.params.h ?? null : null;
+    ? (verified.params.h ?? null)
+    : null;
 }
-
 
 export interface BodyGivens {
   coordinatePoints: ScenePoint[];

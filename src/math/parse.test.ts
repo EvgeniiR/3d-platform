@@ -9,10 +9,7 @@ describe('absolute values in expressions', () => {
       for (const denominator of [1, 2, 3, 7, 11]) {
         for (const radicand of [1, 2, 3, 5, 6]) {
           const expression = `${numerator}/${denominator}*sqrt(${radicand})`;
-          const expected = radMul(
-            radFromRat(rat(BigInt(Math.abs(numerator)), BigInt(denominator))),
-            radSqrtRat(rat(BigInt(radicand))),
-          );
+          const expected = radMul(radFromRat(rat(BigInt(Math.abs(numerator)), BigInt(denominator))), radSqrtRat(rat(BigInt(radicand))));
           expect(parseExact(`abs(${expression})`), expression).toEqual(expected);
         }
       }
@@ -55,7 +52,8 @@ describe('absolute values in expressions', () => {
   it('refuses to guess when the sign cannot be certified within the precision budget', () => {
     for (const sign of ['', '-']) {
       expect(tryParseExact(`abs(${sign}(sqrt(2)+sqrt(3)-sqrt(5))/10^1300)`)).toEqual({
-        ok: false, error: 'Не удалось определить знак точного числа',
+        ok: false,
+        error: 'Не удалось определить знак точного числа',
       });
     }
   });

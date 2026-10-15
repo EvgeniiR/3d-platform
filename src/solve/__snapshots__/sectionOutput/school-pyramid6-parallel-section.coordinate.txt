@@ -1,0 +1,116 @@
+question: Сечение плоскостью MNK
+answer: S = 6\sqrt{3} \approx 10,3923
+warnings: none
+
+1. Система координат  [coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   O=(0;0;0),\quad Ox\uparrow\uparrow AB
+   note: Начало координат — центр основания O; Ox сонаправлена с лучом AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины S. Основание лежит в плоскости Oxy (z = 0).
+2. Координаты вершин основания  [coordinate-base]
+   \ell=AB=4,\quad n=6,\quad\theta=\dfrac{360^\circ}{n}=60^\circ
+   \begin{aligned}\vec c&=\left(\dfrac{\ell}{2};\dfrac{\ell}{2\operatorname{tg} 30^\circ};0\right)\\&=\left(2;\ 2\sqrt{3};\ 0\right)\end{aligned}
+   A=-\vec c=\left(-2;\ -2\sqrt{3};\ 0\right)
+   \begin{aligned}B&=(\ell;0;0)-\vec c\\&=\left(2;\ -2\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}C&=\ell\left(\sum_{j=0}^{1}\cos j\theta;\ \sum_{j=0}^{1}\sin j\theta;\ 0\right)-\vec c\\&=\left(4;\ 0;\ 0\right)\end{aligned}
+   \begin{aligned}D&=\ell\left(\sum_{j=0}^{2}\cos j\theta;\ \sum_{j=0}^{2}\sin j\theta;\ 0\right)-\vec c\\&=\left(2;\ 2\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}E&=\ell\left(\sum_{j=0}^{3}\cos j\theta;\ \sum_{j=0}^{3}\sin j\theta;\ 0\right)-\vec c\\&=\left(-2;\ 2\sqrt{3};\ 0\right)\end{aligned}
+   \begin{aligned}F&=\ell\left(\sum_{j=0}^{4}\cos j\theta;\ \sum_{j=0}^{4}\sin j\theta;\ 0\right)-\vec c\\&=\left(-4;\ 0;\ 0\right)\end{aligned}
+   note: ℓ — сторона основания. Каждая следующая сторона повёрнута на внешний угол θ, поэтому вершина — сумма проекций пройденных сторон ℓ(cos jθ; sin jθ); первая сторона идёт вдоль Ox. Вектор c ведёт из первой вершины в центр O: его компоненты — половина стороны и радиус вписанной окружности основания. Начало в центре, поэтому вычитаем c.
+3. Координаты верхних вершин  [coordinate-height]
+   S=(0;0;h)=\left(0;\ 0;\ 3\right)
+   note: Вершина правильной пирамиды проектируется в центр основания, поэтому её x и y — координаты центра, а z равна высоте h.
+4. Точка M  [derive-M]
+   \begin{aligned}M&=\dfrac{S+A}2\\&=\dfrac{\left(0;\ 0;\ 3\right)+\left(-2;\ -2\sqrt{3};\ 0\right)}{2}\\&=\left(-1;\ -\sqrt{3};\ \dfrac{3}{2}\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+5. Точка N  [derive-N]
+   \begin{aligned}N&=\dfrac{S+B}2\\&=\dfrac{\left(0;\ 0;\ 3\right)+\left(2;\ -2\sqrt{3};\ 0\right)}{2}\\&=\left(1;\ -\sqrt{3};\ \dfrac{3}{2}\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+6. Точка K  [derive-K]
+   \begin{aligned}K&=\dfrac{S+C}2\\&=\dfrac{\left(0;\ 0;\ 3\right)+\left(4;\ 0;\ 0\right)}{2}\\&=\left(2;\ 0;\ \dfrac{3}{2}\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+7. Нормаль плоскости  [cutting-plane-normal]
+   \vec{w} = \overrightarrow{MN} \times \overrightarrow{MK}
+   \vec{w} = \begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\2 & 0 & 0\\3 & \sqrt{3} & 0\end{vmatrix}
+   \vec{w} = \left(0;\ 0;\ 2\sqrt{3}\right)
+   \vec{n} = \dfrac{1}{2}\cdot \vec{w}
+   \vec{n} = \left(0;\ 0;\ \sqrt{3}\right)
+   note: Два непараллельных вектора из одной точки задают плоскость. Векторное произведение перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, оно перпендикулярно и всей плоскости. Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.
+8. Секущая плоскость  [cutting-plane]
+   \vec{n}\cdot((x;y;z)-\left(-1;\ -\sqrt{3};\ \dfrac{3}{2}\right))=0
+   note: Плоскость сечения задаём уравнением — по нему проверяем, с какой стороны лежит каждая вершина.
+9. Положение вершин относительно плоскости  [section-signs]
+   \begin{aligned}f(x;y;z)&=\left(0;\ 0;\ \sqrt{3}\right)\\&{}\cdot((x;y;z)-\left(-1;\ -\sqrt{3};\ \dfrac{3}{2}\right))\end{aligned}
+   f(E)=f(D)=f(C)=-\dfrac{3\sqrt{3}}{2}
+   f(B)=f(A)=f(F)=-\dfrac{3\sqrt{3}}{2}
+   f(S)=\dfrac{3\sqrt{3}}{2}
+   note: Подставляем вершины в уравнение плоскости. Нулевое значение означает принадлежность плоскости; ребро с разными знаками на концах пересекает её внутри отрезка. При двух нулях всё ребро лежит в плоскости.
+10. Пересечение ребра с плоскостью  [section-intersection-rule]
+   \vec r(t)=\vec a+t(\vec b-\vec a),\qquad 0\le t\le1
+   f(\vec r(t))=f(\vec a)+t(f(\vec b)-f(\vec a))=0
+   note: Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.
+11. Пересечение с ребром SF  [section-edge-F-S]
+   P_{1}=S+t\,\overrightarrow{SF}
+   \dfrac{3\sqrt{3}}{2}+t\cdot\left(-3\sqrt{3}\right)=0
+   t=-\dfrac{3\sqrt{3}}{2} : \left(-3\sqrt{3}\right)=\dfrac{1}{2}
+   0<t<1
+   x_{P_{1}}=0+\dfrac{1}{2}\cdot\left(-4\right)=-2
+   z_{P_{1}}=3+\dfrac{1}{2}\cdot\left(-3\right)=\dfrac{3}{2}
+   P_{1}=\left(-2;\ 0;\ \dfrac{3}{2}\right)
+   note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
+12. Пересечение с ребром DS  [section-edge-D-S]
+   P_{3}=D+t\,\overrightarrow{DS}
+   -\dfrac{3\sqrt{3}}{2}+t\cdot3\sqrt{3}=0
+   t=\dfrac{3\sqrt{3}}{2} : \left(3\sqrt{3}\right)=\dfrac{1}{2}
+   0<t<1
+   x_{P_{3}}=2+\dfrac{1}{2}\cdot\left(-2\right)=1
+   y_{P_{3}}=2\sqrt{3}+\dfrac{1}{2}\cdot\left(-2\sqrt{3}\right)=\sqrt{3}
+   z_{P_{3}}=0+\dfrac{1}{2}\cdot3=\dfrac{3}{2}
+   P_{3}=\left(1;\ \sqrt{3};\ \dfrac{3}{2}\right)
+   note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
+13. Пересечение с ребром ES  [section-edge-E-S]
+   P_{2}=E+t\,\overrightarrow{ES}
+   -\dfrac{3\sqrt{3}}{2}+t\cdot3\sqrt{3}=0
+   t=\dfrac{3\sqrt{3}}{2} : \left(3\sqrt{3}\right)=\dfrac{1}{2}
+   0<t<1
+   x_{P_{2}}=-2+\dfrac{1}{2}\cdot2=-1
+   y_{P_{2}}=2\sqrt{3}+\dfrac{1}{2}\cdot\left(-2\sqrt{3}\right)=\sqrt{3}
+   z_{P_{2}}=0+\dfrac{1}{2}\cdot3=\dfrac{3}{2}
+   P_{2}=\left(-1;\ \sqrt{3};\ \dfrac{3}{2}\right)
+   note: Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.
+14. Заданные вершины сечения  [section-given-corners]
+   N\in BS,\qquad N\in\alpha
+   M\in SA,\qquad M\in\alpha
+   K\in CS,\qquad K\in\alpha
+   note: Координаты этих точек уже получены из их определений, а секущая плоскость проходит через них по условию. На каждом указанном ребре это единственная точка пересечения.
+15. Вершины сечения  [section-polygon]
+   N\to M\to P_{1}\to P_{2}\to P_{3}\to K
+   note: Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. Сечение — шестиугольник NMP₁P₂P₃K.
+16. Векторное произведение для треугольника NMP₁  [section-area-triangle-1]
+   \vec{u_{1}}=\overrightarrow{NM}\times\overrightarrow{NP_{1}}
+   \begin{aligned}\vec{u_{1}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & 0 & 0\\-3 & \sqrt{3} & 0\end{vmatrix}\\&=\left(0;\ 0;\ -2\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+17. Векторное произведение для треугольника NP₁P₂  [section-area-triangle-2]
+   \vec{u_{2}}=\overrightarrow{NP_{1}}\times\overrightarrow{NP_{2}}
+   \begin{aligned}\vec{u_{2}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-3 & \sqrt{3} & 0\\-2 & 2\sqrt{3} & 0\end{vmatrix}\\&=\left(0;\ 0;\ -4\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+18. Векторное произведение для треугольника NP₂P₃  [section-area-triangle-3]
+   \vec{u_{3}}=\overrightarrow{NP_{2}}\times\overrightarrow{NP_{3}}
+   \begin{aligned}\vec{u_{3}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\-2 & 2\sqrt{3} & 0\\0 & 2\sqrt{3} & 0\end{vmatrix}\\&=\left(0;\ 0;\ -4\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+19. Векторное произведение для треугольника NP₃K  [section-area-triangle-4]
+   \vec{u_{4}}=\overrightarrow{NP_{3}}\times\overrightarrow{NK}
+   \begin{aligned}\vec{u_{4}}&=\begin{vmatrix}\vec{i} & \vec{j} & \vec{k}\\0 & 2\sqrt{3} & 0\\1 & \sqrt{3} & 0\end{vmatrix}\\&=\left(0;\ 0;\ -2\sqrt{3}\right)\end{aligned}
+   note: Два вектора сторон задают треугольник. Их векторное произведение перпендикулярно плоскости и по длине равно удвоенной площади этого треугольника.
+20. Сумма векторных произведений  [section-area-sum]
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   \qquad{}+ \vec{u_{3}}+\vec{u_{4}}
+   \vec{u}=\left(0;\ 0;\ -12\sqrt{3}\right)
+   note: Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.
+21. Площадь сечения  [section-area]
+   \vec{u} = \left(0;\ 0;\ -12\sqrt{3}\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=0^2+0^2\\&{}+\left(-12\sqrt{3}\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{432}=12\sqrt{3}
+   S = \dfrac{1}{2}\cdot12\sqrt{3}
+   S = 6\sqrt{3}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

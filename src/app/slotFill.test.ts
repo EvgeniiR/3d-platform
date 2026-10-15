@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
-import { faceRefsForDisplay, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { faceRefsForDisplay } from '../model/sceneNames';
 import { TASK_SPECS, slotFilled, slotHasValue, slotTakes, targetTakes } from '../solve/types';
 import type { StatementReference } from './document';
 import { fillSlotActions, referenceRole, slotAcceptsReference } from './slotFill';
-import { createInitialState, reducer, type Action, type AppState } from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
+import { createInitialState, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 function faceOf(state: AppState): string[] {
   const face = computeFigure(state.scene, resolveScene(state.scene)).faces[0];
@@ -45,8 +43,9 @@ describe('what an object becomes for a task field', () => {
     for (const spec of TASK_SPECS) {
       for (const slot of spec.slots) {
         expect(slotAcceptsReference(slot, { kind: 'figure' })).toBe(targetTakes(slot.target, 'figure'));
-        expect(slotAcceptsReference(slot, { kind: 'polyhedron', polyhedronId: 'polyhedron-a+b+c+d' }))
-          .toBe(targetTakes(slot.target, 'polyhedron'));
+        expect(slotAcceptsReference(slot, { kind: 'polyhedron', polyhedronId: 'polyhedron-a+b+c+d' })).toBe(
+          targetTakes(slot.target, 'polyhedron'),
+        );
       }
     }
   });

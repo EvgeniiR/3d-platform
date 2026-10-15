@@ -14,15 +14,8 @@
  */
 
 import type { PointDef } from './types';
-import {
-  decimalString,
-  faceParameters,
-  insideFace,
-  niceRatio,
-  quarterString,
-  ratioParts,
-  type Vec,
-} from './onFace';
+import { cross, dot, sub } from '../geometry/vec';
+import { decimalString, faceParameters, insideFace, niceRatio, quarterString, ratioParts, type Vec } from './onFace';
 
 /** The surface along which the point travels. The scene builds a ray from it, the model a definition. */
 export type DragConstraint =
@@ -42,18 +35,6 @@ export interface DragOptions {
 
 /** The grid step for free coordinates: halves read as school-style, quarters are already finer than needed. */
 export const COORD_STEP = 1 / 2;
-
-function sub(a: Vec, b: Vec): Vec {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-
-function dot(a: Vec, b: Vec): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-function cross(a: Vec, b: Vec): Vec {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
 
 /**
  * The nearest multiple of the step — so that −0 does not get into the record.
@@ -156,9 +137,7 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     const params = faceParameters(refs, target);
     if (!params) return null;
 
-    const polygon = refs
-      .map((corner) => faceParameters(refs, corner))
-      .filter((p): p is { u: number; v: number } => p !== null);
+    const polygon = refs.map((corner) => faceParameters(refs, corner)).filter((p): p is { u: number; v: number } => p !== null);
     if (polygon.length !== refs.length) return null;
     // The point is not let past the edge of a face: it would cease to be a point of that face.
     if (!insideFace(polygon, params.u, params.v)) return null;

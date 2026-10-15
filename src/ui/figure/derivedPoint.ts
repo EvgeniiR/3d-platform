@@ -1,0 +1,206 @@
+import { tr } from '../../i18n/messages';
+/**
+ * What the add-point form knows without drawing anything: the kinds of point, the typed inputs,
+ * which of them each kind needs, whether the form is complete, and the definition it stands for.
+ */
+
+import { tryParseExact } from '../../math/parse';
+import type { V3 } from '../../math/vec3';
+import { heightShareInRange, latitudeInRange } from '../../model/bodySurface';
+import { parseAnglePart, parseRatioPart } from '../../model/definitions';
+import { recognizeFaceCenter } from '../../model/faceCenter';
+import { FACE_KINDS, type FaceKind } from '../../model/faceCircles';
+import type { FigureFace } from '../../model/figure';
+import { recognizePolyhedronCenter } from '../../model/polyhedronCenter';
+import { faceRefsForDisplay } from '../../model/sceneNames';
+import type { PointDef, ResolvedScene, Scene, SceneBody } from '../../model/types';
+import { ratioFieldsStatus } from './ratioFields';
+
+export type DerivedKind =
+  | 'coords'
+  | 'midpoint'
+  | 'ratio'
+  | 'polyhedron-center'
+  | FaceKind
+  | 'foot-plane'
+  | 'foot-line'
+  | 'reflect-point'
+  | 'reflect-plane'
+  | 'rim-angle'
+  | 'sphere-angle'
+  | 'side-angle';
+
+export function isFaceKind(kind: DerivedKind): kind is FaceKind {
+  return (FACE_KINDS as readonly string[]).includes(kind);
+}
+
+/** Everything the teacher has typed or chosen in the form, whichever kind is shown. */
+export interface DerivedPointInputs {
+  kind: DerivedKind;
+  /** The first end of a segment, or the centre of a symmetry. */
+  first: string;
+  second: string;
+  /** The point that is projected or reflected. */
+  source: string;
+  faceKey: string;
+  bodyId: string;
+  cap: 'base' | 'top';
+  angle: string;
+  latitude: string;
+  share: string;
+  m: string;
+  n: string;
+  coords: { x: string; y: string; z: string };
+}
+
+export const INITIAL_POINT_INPUTS: DerivedPointInputs = {
+  kind: 'midpoint',
+  first: '',
+  second: '',
+  source: '',
+  faceKey: '',
+  bodyId: '',
+  cap: 'base',
+  angle: '0',
+  latitude: '0',
+  share: '1/2',
+  m: '1',
+  n: '1',
+  coords: { x: '0', y: '0', z: '0' },
+};
+
+/** The inputs a way of defining a point asks for. */
+export function pointKindNeeds(kind: DerivedKind) {
+  const rim = kind === 'rim-angle';
+  const side = kind === 'side-angle';
+  const sphereAngle = kind === 'sphere-angle';
+  return {
+    coords: kind === 'coords',
+    polyhedronCenter: kind === 'polyhedron-center',
+    ends: kind === 'midpoint' || kind === 'ratio' || kind === 'foot-line',
+    ratio: kind === 'ratio',
+    source: kind === 'foot-plane' || kind === 'reflect-plane' || kind === 'foot-line' || kind === 'reflect-point',
+    center: kind === 'reflect-point',
+    plane: kind === 'foot-plane' || kind === 'reflect-plane',
+    rim,
+    side,
+    sphereAngle,
+    body: rim || side || sphereAngle,
+  };
+}
+
+export type PointKindNeeds = ReturnType<typeof pointKindNeeds>;
+
+/** Whether the body belongs to the surface the kind speaks of: only a sphere has latitude, only the others a base or a side. */
+export function bodyFitsKind(kind: DerivedKind, body: SceneBody): boolean {
+  return kind === 'sphere-angle' ? body.kind === 'sphere' : body.kind !== 'sphere';
+}
+
+/** The centre of the whole figure, as far as its vertices say it: the definition, or why there is none. */
+export function polyhedronCenterOf(
+  scene: Scene,
+  resolved: ResolvedScene,
+): { support: { supported: true; label: string } | { supported: false; reason: string }; def: PointDef | null } {
+  const refs = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+  const positions = refs.map((id) => resolved.byId.get(id)?.position ?? null);
+  const support = positions.some((position) => position === null)
+    ? { supported: false as const, reason: tr('Сначала исправьте координаты вершин.') }
+    : recognizePolyhedronCenter(positions as V3[]);
+  return {
+    support,
+    def: support.supported ? { kind: 'polyhedron-center', refs, definition: support.definition } : null,
+  };
+}
+
+/** The angle, latitude and height-share fields of a point on a round body, and what they say together. */
+export function bodyAnglesStatus(needs: PointKindNeeds, inputs: Pick<DerivedPointInputs, 'angle' | 'latitude' | 'share'>) {
+  // Angles are signed exact multiples of 15°. Height shares remain non-negative ratios.
+  const angle = needs.body ? parseAnglePart(inputs.angle) : null;
+  const latitude = needs.sphereAngle ? parseAnglePart(inputs.latitude) : null;
+  const share = needs.side ? parseRatioPart(inputs.share) : null;
+  const latitudeOutside = latitude?.ok === true && !latitudeInRange(latitude.value);
+  const shareOutside = share?.ok === true && !heightShareInRange(share.value);
+  const error =
+    angle && !angle.ok
+      ? angle.error
+      : latitude && !latitude.ok
+        ? latitude.error
+        : latitudeOutside
+          ? tr('Широта должна быть от −90° до 90°')
+          : share && !share.ok
+            ? share.error
+            : shareOutside
+              ? tr('Доля высоты должна быть от 0 до 1')
+              : null;
+  const valid =
+    (angle === null || angle.ok) && (latitude === null || latitude.ok) && (share === null || share.ok) && !latitudeOutside && !shareOutside;
+  return { angle, latitude, share, latitudeOutside, shareOutside, error, valid };
+}
+
+/** What the form is looking at besides its inputs: the scene's facts the inputs are checked against. */
+export interface DerivedPointEnvironment {
+  scene: Scene;
+  /** The solid the form's surface kind refers to, once chosen. */
+  chosenBody: SceneBody | undefined;
+  selectedFace: FigureFace | undefined;
+  /** The definition of the figure's centre, or null when there is none. */
+  centerDef: PointDef | null;
+}
+
+/** The ratio terms of a ratio point: their parses and the first thing wrong with them. */
+export function ratioInputStatus(inputs: Pick<DerivedPointInputs, 'm' | 'n'>) {
+  const status = ratioFieldsStatus(inputs.m, inputs.n);
+  const error = !status.m.ok ? status.m.error : !status.n.ok ? status.n.error : status.sharedError;
+  return { ...status, error };
+}
+
+/** Whether the form has been filled in far enough to state a definition at all. */
+export function pointFormReady(inputs: DerivedPointInputs, needs: PointKindNeeds, env: DerivedPointEnvironment): boolean {
+  const { kind, first, second, source, coords } = inputs;
+  const endpointsValid = first !== '' && second !== '' && first !== second;
+  if (needs.polyhedronCenter) return env.centerDef !== null;
+  if (needs.coords) return (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
+  if (isFaceKind(kind)) return env.selectedFace !== undefined;
+  if (needs.body) return env.chosenBody !== undefined && bodyAnglesStatus(needs, inputs).valid;
+  if (needs.center) return source !== '' && first !== '' && source !== first;
+  if (needs.plane) return source !== '' && env.selectedFace !== undefined;
+  if (kind === 'foot-line') return source !== '' && endpointsValid;
+  if (kind === 'ratio') return endpointsValid && ratioInputStatus(inputs).error === null;
+  return endpointsValid;
+}
+
+/**
+ * The definition the filled-in form stands for, or null while it stands for none.
+ *
+ * The form asks it before the click as well as at it: a construction the scene already
+ * holds is our own point, and offering to build it a second time only to answer with a
+ * refusal is worse than saying so where the button is. The centre of the figure has said
+ * it that way from the start; `sameDefinition` (`src/model/definitions.ts`) recognizes the rest.
+ */
+export function pendingPointDefinition(inputs: DerivedPointInputs, env: DerivedPointEnvironment): PointDef | null {
+  const { kind, first, second, source, bodyId, cap, angle, latitude, share, m, n, coords } = inputs;
+  const { scene, chosenBody, selectedFace, centerDef } = env;
+  if (kind === 'polyhedron-center') return centerDef;
+  if (kind === 'coords') return { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
+  if (kind === 'midpoint') return { kind: 'midpoint', a: first, b: second };
+  if (kind === 'ratio') return { kind: 'ratio', a: first, b: second, m, n };
+  if (kind === 'reflect-point') return { kind: 'reflect-point', point: source, center: first };
+  if (kind === 'foot-line') return { kind: 'foot-line', point: source, a: first, b: second };
+  if (kind === 'rim-angle') {
+    if (!chosenBody) return null;
+    // A cone has no upper base — the choice is simply not offered.
+    return { kind: 'rim-angle', bodyId, cap: chosenBody.kind === 'cylinder' ? cap : 'base', angle };
+  }
+  if (kind === 'side-angle') return chosenBody ? { kind: 'side-angle', bodyId, angle, t: share } : null;
+  if (kind === 'sphere-angle') return chosenBody ? { kind: 'sphere-angle', bodyId, latitude, longitude: angle } : null;
+  if (!selectedFace) return null;
+  if (kind === 'foot-plane' || kind === 'reflect-plane') {
+    return { kind, point: source, refs: faceRefsForDisplay(scene, selectedFace.ids) };
+  }
+  if (kind === 'face-center') {
+    const support = recognizeFaceCenter(selectedFace.positions);
+    if (!support.supported) return null;
+    return { kind: 'face-center', refs: faceRefsForDisplay(scene, selectedFace.ids), definition: support.definition };
+  }
+  return { kind, refs: faceRefsForDisplay(scene, selectedFace.ids) };
+}

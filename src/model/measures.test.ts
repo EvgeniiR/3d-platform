@@ -16,27 +16,20 @@ describe('measurements of the selected object', () => {
   });
 
   it('an integer length gets no approximation', () => {
-    expect(segmentMeasures(v3int(0, 0, 0), v3int(0, 0, 3), PLAIN_SCALE)).toEqual([
-      { label: 'Длина', value: '3' },
-    ]);
+    expect(segmentMeasures(v3int(0, 0, 0), v3int(0, 0, 3), PLAIN_SCALE)).toEqual([{ label: 'Длина', value: '3' }]);
   });
 
   it('the length unit is attached to both the exact value and the approximation', () => {
-    expect(segmentMeasures(v3int(0, 0, 0), v3int(1, 1, 0), cm)).toEqual([
-      { label: 'Длина', value: `√2${NBSP}см ≈ 1,4142${NBSP}см` },
-    ]);
+    expect(segmentMeasures(v3int(0, 0, 0), v3int(1, 1, 0), cm)).toEqual([{ label: 'Длина', value: `√2${NBSP}см ≈ 1,4142${NBSP}см` }]);
   });
 
   it('the scale a is written without a space', () => {
-    expect(segmentMeasures(v3int(0, 0, 0), v3int(0, 4, 0), SYMBOL_SCALE)).toEqual([
-      { label: 'Длина', value: '4a' },
-    ]);
+    expect(segmentMeasures(v3int(0, 0, 0), v3int(0, 4, 0), SYMBOL_SCALE)).toEqual([{ label: 'Длина', value: '4a' }]);
   });
 
   it('a zero-length segment has no measurements', () => {
     expect(segmentMeasures(v3int(1, 1, 1), v3int(1, 1, 1), PLAIN_SCALE)).toEqual([]);
   });
-
 
   it('area and perimeter of a square face', () => {
     const square = [v3int(0, 0, 0), v3int(2, 0, 0), v3int(2, 2, 0), v3int(0, 2, 0)];
@@ -62,10 +55,7 @@ describe('measurements of the selected object', () => {
   });
 
   it('cylinder: volume and total surface in units of different powers', () => {
-    const measures = bodyMeasures(
-      { kind: 'cylinder', base: v3int(0, 0, 0), top: v3int(0, 0, 3), radiusSq: radFromInt(4) },
-      cm,
-    );
+    const measures = bodyMeasures({ kind: 'cylinder', base: v3int(0, 0, 0), top: v3int(0, 0, 3), radiusSq: radFromInt(4) }, cm);
     expect(measures).toEqual([
       { label: 'Радиус', value: `2${NBSP}см` },
       { label: 'Высота', value: `3${NBSP}см` },
@@ -75,17 +65,8 @@ describe('measurements of the selected object', () => {
   });
 
   it('a cone names the slant height and divides the volume by three', () => {
-    const measures = bodyMeasures(
-      { kind: 'cone', base: v3int(0, 0, 0), apex: v3int(0, 0, 4), radiusSq: radFromInt(9) },
-      PLAIN_SCALE,
-    );
-    expect(measures.map((measure) => measure.label)).toEqual([
-      'Радиус',
-      'Высота',
-      'Образующая',
-      'Объём',
-      'Полная поверхность',
-    ]);
+    const measures = bodyMeasures({ kind: 'cone', base: v3int(0, 0, 0), apex: v3int(0, 0, 4), radiusSq: radFromInt(9) }, PLAIN_SCALE);
+    expect(measures.map((measure) => measure.label)).toEqual(['Радиус', 'Высота', 'Образующая', 'Объём', 'Полная поверхность']);
     expect(measures[2].value).toBe('5');
     expect(measures[3].value).toBe('12π ≈ 37,6991');
     // S = πr(r + l) = π·3·8.
@@ -100,12 +81,8 @@ describe('measurements of the selected object', () => {
   });
 
   it('point coordinates: the quantity is in the label', () => {
-    expect(pointMeasures(v3int(0, 2, 2), cm)).toEqual([
-      { label: 'Координаты, см', value: '(0; 2; 2)' },
-    ]);
-    expect(pointMeasures(v3int(0, 2, 2), SYMBOL_SCALE)).toEqual([
-      { label: 'Координаты в единицах a', value: '(0; 2; 2)' },
-    ]);
+    expect(pointMeasures(v3int(0, 2, 2), cm)).toEqual([{ label: 'Координаты, см', value: '(0; 2; 2)' }]);
+    expect(pointMeasures(v3int(0, 2, 2), SYMBOL_SCALE)).toEqual([{ label: 'Координаты в единицах a', value: '(0; 2; 2)' }]);
   });
 });
 

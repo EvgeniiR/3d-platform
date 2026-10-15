@@ -24,12 +24,7 @@ import {
   type CloudWriteAck,
 } from '../app/cloud';
 import type { DocumentEnvelope } from '../app/document';
-import {
-  sortPublishedShares,
-  type PublishedShare,
-  type ShareFetchOutcome,
-  type ShareRecord,
-} from '../app/share';
+import { sortPublishedShares, type PublishedShare, type ShareFetchOutcome, type ShareRecord } from '../app/share';
 
 interface SceneRow {
   seq: number;
@@ -59,14 +54,7 @@ export type MemoryCloudShares = Map<string, { owner: string; record: ShareRecord
 
 /** The call name is passed to the observer: a test simulates a network break or a delayed response. */
 export type MemoryCloudCall =
-  | 'putScene'
-  | 'deleteScene'
-  | 'listScenes'
-  | 'putDraft'
-  | 'getDraft'
-  | 'publishShare'
-  | 'fetchShare'
-  | 'listPublishedShares';
+  'putScene' | 'deleteScene' | 'listScenes' | 'putDraft' | 'getDraft' | 'publishShare' | 'fetchShare' | 'listPublishedShares';
 
 function clone<T>(value: T): T {
   return structuredClone(value);
@@ -81,17 +69,17 @@ export function emptyMemoryCloudAccount(): MemoryCloudAccount {
  * device with the old cursor must receive the full list — otherwise, for it, "nothing was
  * deleted" forever.
  */
-export function collectTombstones(account: MemoryCloudAccount): void {
+function collectTombstones(account: MemoryCloudAccount): void {
   for (const [documentId, row] of account.scenes) {
     if (row.deleted) account.scenes.delete(documentId);
   }
   account.collectedSeq = account.seq;
 }
 
-const CONFLICT_DELETED = tr("Задача удалена на другом устройстве. Ваша работа не потеряна: она останется отдельной задачей.");
-const CONFLICT_SCENE = tr("Задача изменена на другом устройстве. Обе версии сохранены: облачная ляжет рядом отдельной задачей.");
-const CONFLICT_DRAFT = tr("Черновик изменён на другом устройстве. Обе версии сохранены: чужая доступна для восстановления.");
-const CONFLICT_ABSENT = tr("Работы больше нет в облаке. Она сохранена локально и будет отправлена заново.");
+const CONFLICT_DELETED = tr('Задача удалена на другом устройстве. Ваша работа не потеряна: она останется отдельной задачей.');
+const CONFLICT_SCENE = tr('Задача изменена на другом устройстве. Обе версии сохранены: облачная ляжет рядом отдельной задачей.');
+const CONFLICT_DRAFT = tr('Черновик изменён на другом устройстве. Обе версии сохранены: чужая доступна для восстановления.');
+const CONFLICT_ABSENT = tr('Работы больше нет в облаке. Она сохранена локально и будет отправлена заново.');
 
 /**
  * Retrying the same operation after a lost response is the ordinary course of events, not a
@@ -99,10 +87,12 @@ const CONFLICT_ABSENT = tr("Работы больше нет в облаке. О
  * would give `409`, that is, a second copy of the teacher's work because of one lost packet.
  */
 function sameWrite(current: DocumentEnvelope, incoming: DocumentEnvelope): boolean {
-  return current.documentId === incoming.documentId
-    && current.revision === incoming.revision
-    && current.updatedAt === incoming.updatedAt
-    && JSON.stringify(current.payload) === JSON.stringify(incoming.payload);
+  return (
+    current.documentId === incoming.documentId &&
+    current.revision === incoming.revision &&
+    current.updatedAt === incoming.updatedAt &&
+    JSON.stringify(current.payload) === JSON.stringify(incoming.payload)
+  );
 }
 
 export class MemoryCloudBackend implements CloudBackend {
@@ -179,9 +169,7 @@ export class MemoryCloudBackend implements CloudBackend {
   async getDraft(): Promise<CloudDraftSnapshot> {
     await this.before('getDraft');
     const draft = this.account.draft;
-    return draft
-      ? { seq: draft.seq, document: clone(draft.envelope), seen: true }
-      : { seq: null, document: null, seen: false };
+    return draft ? { seq: draft.seq, document: clone(draft.envelope), seen: true } : { seq: null, document: null, seen: false };
   }
 
   async publishShare(record: ShareRecord): Promise<void> {
@@ -189,12 +177,13 @@ export class MemoryCloudBackend implements CloudBackend {
     const existing = this.shares.get(record.shareId);
     if (existing) {
       // An exact retry by the same owner is the same fact: the record is immutable.
-      const same = existing.owner === this.accountId
-        && existing.record.title === record.title
-        && existing.record.createdAt === record.createdAt
-        && JSON.stringify(existing.record.payload) === JSON.stringify(record.payload);
+      const same =
+        existing.owner === this.accountId &&
+        existing.record.title === record.title &&
+        existing.record.createdAt === record.createdAt &&
+        JSON.stringify(existing.record.payload) === JSON.stringify(record.payload);
       if (same) return;
-      throw new Error(tr("Ссылку не удалось создать: такой адрес уже занят. Опубликуйте работу ещё раз, ссылка получит новый адрес."));
+      throw new Error(tr('Ссылку не удалось создать: такой адрес уже занят. Опубликуйте работу ещё раз, ссылка получит новый адрес.'));
     }
     this.shares.set(record.shareId, { owner: this.accountId, record: clone(record) });
   }

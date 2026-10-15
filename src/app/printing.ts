@@ -27,11 +27,18 @@ export function isPrinting(): boolean {
  * is reset when the last watcher leaves, so a print interrupted by an unmount cannot stick.
  */
 export function watchPrinting(onEnd: () => void): () => void {
-  const before = () => { announced = true; };
-  const after = () => { announced = false; onEnd(); };
+  const before = () => {
+    announced = true;
+  };
+  const after = () => {
+    announced = false;
+    onEnd();
+  };
   const medium = window.matchMedia('print');
   // The medium leaving print also ends it, for engines that never send `afterprint`.
-  const mediumChanged = (event: MediaQueryListEvent) => { if (!event.matches && !announced) onEnd(); };
+  const mediumChanged = (event: MediaQueryListEvent) => {
+    if (!event.matches && !announced) onEnd();
+  };
   window.addEventListener('beforeprint', before);
   window.addEventListener('afterprint', after);
   medium.addEventListener('change', mediumChanged);

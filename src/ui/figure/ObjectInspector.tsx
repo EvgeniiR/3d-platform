@@ -1,0 +1,201 @@
+import { tr } from '../../i18n/messages';
+/** The inspector of one selected object: the shared frame, then the body of its kind. */
+
+import { type ReactNode, useMemo, useState } from 'react';
+import { axialSectionOf, transverseSectionOf } from '../../app/sectionConstructions';
+import { pointName } from '../../model/sceneNames';
+import type { Measurement } from '../../model/measures';
+import { Callout, Explanation, useExplanation } from '../atoms';
+import { ConfirmModal } from '../Modals';
+import type { SceneObjectSelection } from '../../app/selection';
+import { actionGroup, describeSelection, objectActions, runObjectAction, type ObjectAction } from '../../app/objectActions';
+import { catalogGroups, selectionKindLine } from '../../app/catalogGroups';
+import type { FigurePanelProps } from './types';
+import { ContextPanelHeader, MeasureReveal } from './panelParts';
+import { ObjectActionButtons, AppearanceDisclosure, ACTION_GROUP_ORDER } from './ActionButtons';
+import { inspectEdge, inspectSegment } from './LineInspectors';
+import { inspectSection } from './SectionInspector';
+import type { InspectorContext } from './inspectorContext';
+import { inspectPoint } from './PointInspector';
+import { inspectFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
+
+export function ObjectInspector(
+  props: FigurePanelProps & {
+    selection: SceneObjectSelection;
+    backLabel: string;
+    onBack: () => void;
+  },
+): ReactNode {
+  const { state, selection, backLabel, onBack, dispatch } = props;
+  const scene = state.scene;
+  const [confirm, setConfirm] = useState<ObjectAction | null>(null);
+  // One "?" for the whole inspector, in its header: what the object's actions do, and the
+  // sentence about the object itself, are read on request instead of under every button.
+  const help = useExplanation();
+
+  /**
+   * A deletion that takes someone else's work with it asks first and names the loss. The
+   * question travels with the action, so the same loss is described in the same words from
+   * the inspector and from the context menu.
+   */
+  const actions = objectActions(
+    { state, faces: props.faces, projectionBase: props.projectionBase, sceneShown: props.sceneShown },
+    selection,
+  );
+  const run = (action: ObjectAction): void => {
+    if (action.confirm) {
+      setConfirm(action);
+      return;
+    }
+    // The camera turns to a face: no document changes and there is nothing to undo.
+    if (action.effect.kind === 'turn') {
+      props.onTurnToFace?.(action.effect.face);
+      return;
+    }
+    // An action short of an object opens its request instead of building: from here a
+    // click on any drawing names the next object (see `startCollecting` in `App`).
+    if (action.effect.kind === 'collect') {
+      props.onCollect?.(action);
+      return;
+    }
+    // From a part of a construction to the whole it belongs to: nothing is built, the
+    // column simply changes what it is looking at.
+    if (action.effect.kind === 'select') {
+      props.onSelect(action.effect.selection);
+      return;
+    }
+    runObjectAction(action.effect, dispatch, action.repeatable);
+  };
+  // Group presentation by mathematical result; the context menu keeps the original action order.
+  const main = (
+    <ObjectActionButtons
+      grouped
+      taughtAction={props.taughtAction}
+      actions={actions.filter((action) => (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action)))}
+      armedActionId={props.collectingActionId}
+      onRun={run}
+    />
+  );
+  const appearanceActions = actions.filter((action) => actionGroup(action) === 'appearance');
+  const appearance = (style?: ReactNode): ReactNode => (
+    <AppearanceDisclosure actions={appearanceActions} armedActionId={props.collectingActionId} onRun={run}>
+      {style}
+    </AppearanceDisclosure>
+  );
+  const removalActions = actions.filter((action) => actionGroup(action) === 'remove');
+  const removals =
+    removalActions.length > 0 ? (
+      <div className="action-removals">
+        <ObjectActionButtons actions={removalActions} armedActionId={props.collectingActionId} onRun={run} />
+      </div>
+    ) : null;
+  const kindLine = useMemo(
+    () =>
+      selectionKindLine(
+        catalogGroups({
+          scene,
+          resolved: props.resolved,
+          circles: props.circles,
+          polyhedra: props.polyhedra,
+          sections: props.sections,
+          bodies: props.bodies,
+          faces: props.faces,
+          edges: props.edges,
+        }),
+        scene.points.find((point) => selection.kind === 'point' && point.id === selection.id)?.role,
+        selection,
+      ),
+    [scene, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges, selection],
+  );
+  // What is true of the object itself and says nothing about a refusal or a value: it has
+  // no place of its own on the panel, so it opens with the "?".
+  const hostBody = selection.kind === 'body' ? scene.bodies.find((candidate) => candidate.id === selection.id) : undefined;
+  const objectNote: string | null =
+    selection.kind === 'face'
+      ? tr('Выбранная грань подсвечена на всех видимых чертежах.')
+      : hostBody && hostBody.kind !== 'sphere' && !(axialSectionOf(scene, hostBody.id) && transverseSectionOf(scene, hostBody.id))
+        ? // The sentence explains the two presses of the list, so it goes when they do: once
+          // both cuts are built the list offers to remove them instead.
+          tr(
+            'Осевое и поперечное сечения становятся объектами чертежа: осевое — многоугольником, поперечное — кругом. У объекта есть площадь, цвет и своё построение: «Построить вершины и стороны» у многоугольника, «Построить центр» у круга.',
+          )
+        : null;
+  // The object's own sentence is all this "?" holds: what each button does is read under the
+  // "?" of the group the button stands in.
+  const helpShown = objectNote !== null;
+
+  const nameOf = (id: string) => pointName(scene, id);
+  const positionOf = (id: string) => props.resolved.byId.get(id)?.position ?? null;
+  const title = describeSelection(scene, props.faces, selection) ?? tr('Объект');
+
+  const shell = (heading: string, body: ReactNode, measure: readonly Measurement[] = [], reserveMeasureSlot = false): ReactNode => (
+    <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind}>
+      {confirm ? (
+        <ConfirmModal
+          title={confirm.confirm?.title ?? ''}
+          consequence={confirm.confirm?.consequence ?? ''}
+          confirmLabel={confirm.confirm?.confirmLabel ?? tr('Удалить')}
+          onConfirm={() => runObjectAction(confirm.effect, dispatch, confirm.repeatable)}
+          onClose={() => setConfirm(null)}
+        />
+      ) : null}
+      <ContextPanelHeader
+        title={heading}
+        backLabel={backLabel}
+        onBack={onBack}
+        focusTitle
+        help={helpShown ? help : undefined}
+        subtitle={selection.kind === 'section' ? undefined : kindLine}
+        extra={
+          measure.length > 0 || reserveMeasureSlot ? <MeasureReveal measurements={measure} reserveWhenEmpty={reserveMeasureSlot} /> : null
+        }
+      />
+      <div className="object-inspector__body">
+        {helpShown ? <Explanation explanation={help}>{objectNote ? <p className="hint">{objectNote}</p> : null}</Explanation> : null}
+        {body}
+      </div>
+    </div>
+  );
+
+  const ctx: InspectorContext = {
+    props,
+    scene,
+    main,
+    appearance,
+    removals,
+    title,
+    nameOf,
+    positionOf,
+    shell,
+    unavailable: <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />,
+  };
+  switch (selection.kind) {
+    case 'edge':
+      return inspectEdge(ctx, selection);
+    case 'segment':
+      return inspectSegment(ctx, selection);
+    case 'point':
+      return inspectPoint(ctx, selection);
+    case 'face':
+      return inspectFace(ctx, selection);
+    case 'circle':
+      return inspectCircle(ctx, selection);
+    case 'polyhedron':
+      return inspectPolyhedron(ctx, selection);
+    case 'section':
+      return inspectSection(ctx, selection);
+    case 'body':
+      return inspectBody(ctx, selection);
+  }
+}
+
+function UnavailableObjectInspector({ backLabel, onBack }: { backLabel: string; onBack: () => void }): ReactNode {
+  return (
+    <div className="context-panel object-inspector" data-figure-route="inspector">
+      <ContextPanelHeader title={tr('Объект недоступен')} backLabel={backLabel} onBack={onBack} />
+      <div className="object-inspector__body">
+        <Callout kind="info">{tr('Объект изменился или был удалён. Вернитесь к списку и выберите его заново.')}</Callout>
+      </div>
+    </div>
+  );
+}

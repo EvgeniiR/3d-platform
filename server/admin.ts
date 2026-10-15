@@ -27,11 +27,15 @@ async function requireAnalyticsAdministrator(app: FastifyInstance, request: Fast
 
 /** Private aggregate report. It intentionally has no user, session, or IP dimension. */
 export const adminRoutes: FastifyPluginAsync = async (app) => {
-  app.get<{ Querystring: { days?: string } }>('/telemetry', {
-    config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: ownerRateKey(app) } },
-  }, async (request, reply) => {
-    await requireAnalyticsAdministrator(app, request);
-    reply.header('cache-control', 'private, no-store');
-    return readTelemetryReport(app.db, reportDays(request.query));
-  });
+  app.get<{ Querystring: { days?: string } }>(
+    '/telemetry',
+    {
+      config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: ownerRateKey(app) } },
+    },
+    async (request, reply) => {
+      await requireAnalyticsAdministrator(app, request);
+      reply.header('cache-control', 'private, no-store');
+      return readTelemetryReport(app.db, reportDays(request.query));
+    },
+  );
 };

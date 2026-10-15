@@ -1,17 +1,16 @@
+import { sampledPerGroup } from '../test/tier';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { setAppLocale } from '../i18n/locale';
 import { radToPlain } from '../math/format';
 import { resolveBodies } from '../model/bodies';
-import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolvePolyhedra } from '../model/polyhedra';
-import { polyhedronSolveInputs } from '../model/polyhedronInputs';
-import { resolveScene } from '../model/scene';
+import { slotsToPoints } from '../model/figure';
+import { resolveScene } from '../model/resolveScene';
 import { activeParams, getTemplate } from '../model/templates';
 import type { SceneBody } from '../model/types';
 import { answerShape } from '../solve/answerShape';
-import { solve, type SolveInput } from '../solve/solvers';
-import { answerKey, getTaskSpec, slotIds, type SolutionMethod, type TaskKind } from '../solve/types';
+import { solve } from '../solve/solvers';
+import { answerKey, type SolutionMethod, type TaskKind, type SolveInput } from '../solve/types';
 import {
   checkTeacherVariant,
   classVariantCheckText,
@@ -39,7 +38,7 @@ import {
   type TeacherVariantWarning,
 } from './classVariants';
 import { LIBRARY, type LibraryTask } from './library';
-import { givenPlanes } from './libraryCorpus.testSupport';
+import { assembleSolveInput, solveParts } from './taskSolveInput';
 import { statementText } from './statement';
 
 /**
@@ -50,22 +49,20 @@ const forced = vi.hoisted(() => ({
   failBuild: null as null | ((params: Record<string, string>) => boolean),
   refuse: null as null | ((input: SolveInput) => boolean),
 }));
-vi.mock('../model/scene', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../model/scene')>();
+vi.mock('../model/sceneTemplate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../model/sceneTemplate')>();
   return {
     ...actual,
-    rebuildFromTemplate: (...args: Parameters<typeof actual.rebuildFromTemplate>) => (forced.failBuild?.(args[2])
-      ? { ok: false as const, error: 'forced' }
-      : actual.rebuildFromTemplate(...args)),
+    rebuildFromTemplate: (...args: Parameters<typeof actual.rebuildFromTemplate>) =>
+      forced.failBuild?.(args[2]) ? { ok: false as const, error: 'forced' } : actual.rebuildFromTemplate(...args),
   };
 });
 vi.mock('../solve/solvers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../solve/solvers')>();
   return {
     ...actual,
-    solve: (...args: Parameters<typeof actual.solve>) => (forced.refuse?.(args[1])
-      ? { ok: false as const, error: 'forced' }
-      : actual.solve(...args)),
+    solve: (...args: Parameters<typeof actual.solve>) =>
+      forced.refuse?.(args[1]) ? { ok: false as const, error: 'forced' } : actual.solve(...args),
   };
 });
 
@@ -85,45 +82,30 @@ function run(state: AppState, ...actions: Action[]): AppState {
 }
 
 /**
- * Solves a task with one method from its scene and fields alone, independently of `classVariants.ts`
- * and of `taskSolveInput.ts` — this test must catch a generator that only *thinks* a candidate solves.
+ * Solves a task with one method from its scene and fields alone, without `classVariants.ts` —
+ * this test must catch a generator that only *thinks* a candidate solves.
  */
-function solveAnswer(task: ClassVariantsTask, method: SolutionMethod): { ok: true; answerTex: string; answerText?: string; steps: number; stepLines: { id: string; lines: string[] }[] } | { ok: false; error: string } {
-  const resolved = resolveScene(task.scene);
-  if (resolved.errors.length > 0) return { ok: false, error: resolved.errors[0].message };
-  const geometry = computeFigure(task.scene, resolved);
-  const points = toSolvePoints(geometry);
-  const { slots, planes, missing } = slotsToPoints(task.slots, points);
+function solveAnswer(
+  task: ClassVariantsTask,
+  method: SolutionMethod,
+):
+  | { ok: true; answerTex: string; answerText?: string; steps: number; stepLines: { id: string; lines: string[] }[] }
+  | { ok: false; error: string } {
+  const parts = solveParts(task.scene);
+  if (parts.resolved.errors.length > 0) return { ok: false, error: parts.resolved.errors[0].message };
+  const input = assembleSolveInput(task, { parts });
   const objectIds = new Set([...task.scene.bodies, ...task.scene.polyhedra].map((object) => object.id));
-  const badMissing = missing.filter((id) => !objectIds.has(id));
+  const badMissing = slotsToPoints(task.slots, parts.points).missing.filter((id) => !objectIds.has(id));
   if (badMissing.length > 0) return { ok: false, error: `missing ${badMissing.join(', ')}` };
-
-  const targets: Record<string, string> = {};
-  for (const slot of getTaskSpec(task.taskKind).slots) {
-    const value = slot.target ? slotIds(task.slots[slot.key])[0] : undefined;
-    if (value) targets[task.taskKind] = value;
-  }
-  const result = solve(task.taskKind, {
-    slots,
-    planes: givenPlanes(planes),
-    scene: task.scene,
-    method,
-    faces: geometry.faces.map((face) => face.positions),
-    allPoints: points,
-    targets,
-    bodies: resolveBodies(task.scene, resolved).flatMap((body) => body.geometry
-      ? [{ id: body.id, label: body.kind, geometry: body.geometry }]
-      : []),
-    polyhedra: polyhedronSolveInputs(task.scene, resolvePolyhedra(task.scene, resolved)),
-  });
+  const result = solve(task.taskKind, { ...input, method });
   return result.ok
     ? {
-      ok: true,
-      answerTex: result.solution.answerTex,
-      ...(result.solution.answerText !== undefined ? { answerText: result.solution.answerText } : {}),
-      steps: result.solution.steps.length,
-      stepLines: result.solution.steps.map((step) => ({ id: step.id, lines: step.lines })),
-    }
+        ok: true,
+        answerTex: result.solution.answerTex,
+        ...(result.solution.answerText !== undefined ? { answerText: result.solution.answerText } : {}),
+        steps: result.solution.steps.length,
+        stepLines: result.solution.steps.map((step) => ({ id: step.id, lines: step.lines })),
+      }
     : { ok: false, error: result.error };
 }
 
@@ -145,46 +127,90 @@ const REFUSED_BY_ID: Record<string, Expected> = Object.fromEntries([
   // A cube, a regular tetrahedron and a regular octahedron each have exactly one length — their own edge. Changing it
   // only rescales the figure, and an angle or a dihedral angle is invariant to a uniform scale.
   ...refuse('scale-only', 'the only length of the figure is its edge; a uniform rescale cannot change an angle', [
-    'cube-diagonals-perpendicular', 'cube-face-diagonals', 'cube-midpoint-angle', 'cube-line-plane', 'cube-planes-angle', 'cube-dihedral-abc1',
-    'tetrahedron-dihedral', 'school-tetrahedron-opposite-edge-angle', 'school-tetrahedron-face-median', 'school-octahedron-obtuse-dihedral',
+    'cube-diagonals-perpendicular',
+    'cube-face-diagonals',
+    'cube-midpoint-angle',
+    'cube-line-plane',
+    'cube-planes-angle',
+    'cube-dihedral-abc1',
+    'tetrahedron-dihedral',
+    'school-tetrahedron-opposite-edge-angle',
+    'school-tetrahedron-face-median',
+    'school-octahedron-obtuse-dihedral',
   ]),
   // A ratio of two lengths is invariant to a uniform scale, and these figures have only one length.
   ...refuse('scale-only', 'the only length of the figure is its edge; a uniform rescale cannot change a ratio of lengths', [
-    'supplement1-tetrahedron-midline', 'supplement1-tetrahedron-centroids', 'supplement1-cube-diagonals-ratio',
-    'supplement1-tetrahedron-pq-parallel-cm', 'supplement1-tetrahedron-pq-parallel-ck', 'supplement1-tetrahedron-heights-meet',
+    'supplement1-tetrahedron-midline',
+    'supplement1-tetrahedron-centroids',
+    'supplement1-cube-diagonals-ratio',
+    'supplement1-tetrahedron-pq-parallel-cm',
+    'supplement1-tetrahedron-pq-parallel-ck',
+    'supplement1-tetrahedron-heights-meet',
   ]),
   // The name of a section or of a polyhedron on chosen points is a property of shape, and these figures have one length.
-  ...refuse('scale-only', 'the only length of the figure is its edge; a uniform rescale cannot change the kind of a section or of a polyhedron', [
-    'supplement1-cube-kind-a1bc1', 'supplement1-cube-kind-abc1', 'supplement1-cube-kind-klm', 'supplement1-cube-kind-bdm', 'supplement1-cube-kind-klc1',
-    'supplement1-cube-kind-kl-parallel-bd1', 'supplement1-cube-kind-parallel-d1cek', 'supplement1-cube-polyhedron-kind-face-centres',
-    'supplement1-tetrahedron-polyhedron-kind-edge-midpoints', 'supplement1-cube-polyhedron-kind-diagonal-tetrahedron',
-  ]),
+  ...refuse(
+    'scale-only',
+    'the only length of the figure is its edge; a uniform rescale cannot change the kind of a section or of a polyhedron',
+    [
+      'supplement1-cube-kind-a1bc1',
+      'supplement1-cube-kind-abc1',
+      'supplement1-cube-kind-klm',
+      'supplement1-cube-kind-bdm',
+      'supplement1-cube-kind-klc1',
+      'supplement1-cube-kind-kl-parallel-bd1',
+      'supplement1-cube-kind-parallel-d1cek',
+      'supplement1-cube-polyhedron-kind-face-centres',
+      'supplement1-tetrahedron-polyhedron-kind-edge-midpoints',
+      'supplement1-cube-polyhedron-kind-diagonal-tetrahedron',
+    ],
+  ),
   // Solids with more lengths whose answer is decided by symmetry, parallelism or a theorem for every one of them.
   // Two lengths that were written with the same number may part, and the pyramids and the prism below are still decided by symmetry or parallelism.
-  ...refuse('answer-independent', 'the section is symmetric about the plane through the apex and the midpoints of AB and CD for every side and height, so it stays an isosceles trapezoid', ['supplement1-pyramid-kind-abk']),
-  ...refuse('answer-independent', 'the parallel sides come from the parallelism conditions and the legs differ for every side and height, so the kind stays a trapezoid', ['supplement1-pyramid-kind-kl-parallel-sc']),
-  ...refuse('answer-independent', 'the section is similar to the face SAB, which is isosceles for every side and height', ['supplement1-pyramid-kind-parallel-sab']),
-  ...refuse('answer-independent', 'the prism on the midpoints of the sides of both bases stays a regular triangular prism for every side and height', ['supplement1-prism-polyhedron-kind-midpoints']),
-  ...refuse('answer-independent', 'both lines lie in the hexagonal base; the angle depends on neither the side nor the height', ['prism6-diagonals']),
-  ...refuse('answer-independent', 'the three-perpendiculars theorem fixes this angle at 90° for every side and height', ['school-prism6-three-perpendiculars']),
+  ...refuse(
+    'answer-independent',
+    'the section is symmetric about the plane through the apex and the midpoints of AB and CD for every side and height, so it stays an isosceles trapezoid',
+    ['supplement1-pyramid-kind-abk'],
+  ),
+  ...refuse(
+    'answer-independent',
+    'the parallel sides come from the parallelism conditions and the legs differ for every side and height, so the kind stays a trapezoid',
+    ['supplement1-pyramid-kind-kl-parallel-sc'],
+  ),
+  ...refuse('answer-independent', 'the section is similar to the face SAB, which is isosceles for every side and height', [
+    'supplement1-pyramid-kind-parallel-sab',
+  ]),
+  ...refuse(
+    'answer-independent',
+    'the prism on the midpoints of the sides of both bases stays a regular triangular prism for every side and height',
+    ['supplement1-prism-polyhedron-kind-midpoints'],
+  ),
+  ...refuse('answer-independent', 'both lines lie in the hexagonal base; the angle depends on neither the side nor the height', [
+    'prism6-diagonals',
+  ]),
+  ...refuse('answer-independent', 'the three-perpendiculars theorem fixes this angle at 90° for every side and height', [
+    'school-prism6-three-perpendiculars',
+  ]),
   ...refuse('answer-independent', 'the section stays a rectangle for every edges; only one special ratio of them makes it a square', [
-    'supplement1-box-kind-a1d1k', 'supplement1-prism-kind-parallel-bcc1',
+    'supplement1-box-kind-a1d1k',
+    'supplement1-prism-kind-parallel-bcc1',
   ]),
   ...refuse('answer-independent', 'the kind of the polyhedron on chosen points is the same for every edges of the box', [
-    'supplement1-box-polyhedron-kind-face-centres', 'supplement1-box-polyhedron-kind-pyramid-c1', 'supplement1-box-polyhedron-kind-triangular-prism',
+    'supplement1-box-polyhedron-kind-face-centres',
+    'supplement1-box-polyhedron-kind-pyramid-c1',
+    'supplement1-box-polyhedron-kind-triangular-prism',
   ]),
   // The figure is given by vertex coordinates: there is no template length to vary.
   ...refuse('no-template', 'the figure is given by vertex coordinates', ['supplement1-pentagonal-pyramid-sac']),
   // The shape of the answer: a variant must have the original's, and for these tasks the original is a special proportion
   // (a table angle, a Pythagorean slant height, a whole multiple of π, a rational cosine) that few other lengths reproduce
   // within one more digit.
-  ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arctg(…)', ['pyramid-lateral-edge-angle']),
-  ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arccos(…)', ['pyramid-dihedral-base']),
-  // The comparison of the solution steps: an integer side of the original (a Pythagorean pair) becomes a root for nearly every
-  // other length, and the few Pythagorean pairs within three times the original (5 × 12, 8 × 15) do not make two.
-  ...refuse('too-few', 'the face diagonals are whole only for a Pythagorean pair of the side and the height (6, 8 → 10); the others give a root where the original has a whole number', [
-    'school-prism3-quarter-edge',
+  ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arctg(…)', [
+    'pyramid-lateral-edge-angle',
   ]),
+  ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arccos(…)', [
+    'pyramid-dihedral-base',
+  ]),
+  // The comparison of the solution steps: a value that is rational in the original must stay rational.
   ...refuse('too-few', 'the cosine is rational (or a table angle) only for special proportions; the others give arccos of a root', [
     'school-pyramid4-base-dihedral',
   ]),
@@ -195,12 +221,30 @@ const REFUSED_BY_ID: Record<string, Expected> = Object.fromEntries([
  * equally hard ones it has (two or three), which the dialog reports as «found K of N».
  */
 const FEWER_THAN_FOUR: Record<string, string> = Object.fromEntries([
-  ...['sphere-volume'].map((id) => [id, 'a whole multiple of π only when the radius is a multiple of 3, and the cube of the radius outgrows the digit limit after 9']),
-  ...['cone-surface-area'].map((id) => [id, 'the surface is a whole multiple of π only for a Pythagorean slant height, which few radii and heights give']),
-  ...['school-octahedron-volume'].map((id) => [id, 'a bare root times a whole number only when the edge is a multiple of 3, and the cube of the edge outgrows the digit limit after 6']),
-  ...['school-prism3-skew-diagonals-angle'].map((id) => [id, 'the face diagonals are whole only for a Pythagorean pair of the side and the height']),
-  ...['school-prism6-triangle-altitude', 'school-pyramid6-centre-side-face'].map((id) => [id, 'the lateral edge and the slant height are whole only for a Pythagorean pair of the side and the height']),
-  ...['school-prism3-diagonal-base-edge', 'school-prism3-face-diagonal-inclination'].map((id) => [id, 'the cosine is rational (or a table angle) only for special proportions']),
+  ...['sphere-volume'].map((id) => [
+    id,
+    'a whole multiple of π only when the radius is a multiple of 3, and the cube of the radius outgrows the digit limit after 9',
+  ]),
+  ...['cone-surface-area'].map((id) => [
+    id,
+    'the surface is a whole multiple of π only for a Pythagorean slant height, which few radii and heights give',
+  ]),
+  ...['school-octahedron-volume'].map((id) => [
+    id,
+    'a bare root times a whole number only when the edge is a multiple of 3, and the cube of the edge outgrows the digit limit after 6',
+  ]),
+  ...['school-prism3-skew-diagonals-angle'].map((id) => [
+    id,
+    'the face diagonals are whole only for a Pythagorean pair of the side and the height',
+  ]),
+  ...['school-prism6-triangle-altitude', 'school-pyramid6-centre-side-face'].map((id) => [
+    id,
+    'the lateral edge and the slant height are whole only for a Pythagorean pair of the side and the height',
+  ]),
+  ...['school-prism3-diagonal-base-edge', 'school-prism3-face-diagonal-inclination'].map((id) => [
+    id,
+    'the cosine is rational (or a table angle) only for special proportions',
+  ]),
 ]);
 
 /**
@@ -209,17 +253,22 @@ const FEWER_THAN_FOUR: Record<string, string> = Object.fromEntries([
  * a segment are affine notions. A task of such a kind is refused before anything is solved.
  */
 const REFUSED_BY_KIND: Partial<Record<TaskKind, string>> = {
-  'segment-plane-ratio': 'the ratio in which a plane divides a segment is invariant under every affine map, and a length parameter acts on the figure as one',
+  'segment-plane-ratio':
+    'the ratio in which a plane divides a segment is invariant under every affine map, and a length parameter acts on the figure as one',
   'lines-position': 'the mutual position of two lines and their common point are affine notions; no length parameter changes them',
   'prove-lines-parallel': 'parallelism is an affine notion; no length parameter turns a true claim into another one',
   'prove-line-plane-parallel': 'parallelism of a line and a plane is an affine notion; no length parameter changes it',
   'prove-planes-parallel': 'parallelism of planes is an affine notion; no length parameter changes it',
   'prove-lines-skew': 'skewness of two lines is an affine notion; no length parameter changes it',
   'prove-segments-concurrent': 'concurrency and the ratios in which segments divide are affine notions; no length parameter changes them',
-  'construct-parallel-sections': 'the pair of sections is named by their corners, and a length parameter is an affine map of the figure: which sections exist does not change',
-  'construct-parallel-line': 'the answer names the segment cut from the figure and where its ends stand; a length parameter is an affine map, which keeps parallelism, edges and faces',
-  'construct-projection': 'the answer names the image and the face it stands in; a length parameter is an affine map, which keeps parallelism and incidence',
-  'construct-section': 'the answer names the polygon built, and a length parameter is an affine map of the figure: the number of its corners does not change',
+  'construct-parallel-sections':
+    'the pair of sections is named by their corners, and a length parameter is an affine map of the figure: which sections exist does not change',
+  'construct-parallel-line':
+    'the answer names the segment cut from the figure and where its ends stand; a length parameter is an affine map, which keeps parallelism, edges and faces',
+  'construct-projection':
+    'the answer names the image and the face it stands in; a length parameter is an affine map, which keeps parallelism and incidence',
+  'construct-section':
+    'the answer names the polygon built, and a length parameter is an affine map of the figure: the number of its corners does not change',
 };
 
 /** The number of variants most tests ask for: the bar of the strict-only rule, and a size the sweeps over the task book can afford. */
@@ -237,7 +286,9 @@ async function refusalOf(state: AppState, count = SAMPLE_COUNT): Promise<ClassVa
 
 /** Equal lengths stay equal, different ones keep their order, every ratio is within a factor of two, whole numbers stay whole. */
 function expectProfileKept(task: LibraryTask, params: Record<string, string>): void {
-  const keys = activeParams(getTemplate(task.template.id)!, task.template.params).filter((param) => param.kind === 'expr').map((param) => param.key);
+  const keys = activeParams(getTemplate(task.template.id)!, task.template.params)
+    .filter((param) => param.kind === 'expr')
+    .map((param) => param.key);
   const value = (raw: string): number => (raw.includes('/') ? Number(raw.split('/')[0]) / Number(raw.split('/')[1]) : Number(raw));
   for (const key of keys) {
     const original = task.template.params[key];
@@ -252,7 +303,7 @@ function expectProfileKept(task: LibraryTask, params: Record<string, string>): v
       if (![oa, ob, va, vb].every(Number.isFinite)) continue;
       // Two lengths that were equal are a coincidence of the numbers: only a real order is kept.
       if (oa !== ob) expect(Math.sign(oa - ob), `${keys[i]} against ${keys[j]}: order`).toBe(Math.sign(va - vb));
-      const shift = (va / vb) / (oa / ob);
+      const shift = va / vb / (oa / ob);
       expect(shift).toBeGreaterThanOrEqual(0.5 - 1e-9);
       expect(shift).toBeLessThanOrEqual(2 + 1e-9);
     }
@@ -261,7 +312,9 @@ function expectProfileKept(task: LibraryTask, params: Record<string, string>): v
 
 /** No two lengths of a variant are further apart than 6, unless that pair already was in the original. */
 function expectAspectCapped(task: LibraryTask, params: Record<string, string>): void {
-  const keys = activeParams(getTemplate(task.template.id)!, task.template.params).filter((param) => param.kind === 'expr').map((param) => param.key);
+  const keys = activeParams(getTemplate(task.template.id)!, task.template.params)
+    .filter((param) => param.kind === 'expr')
+    .map((param) => param.key);
   const value = (raw: string): number => (raw.includes('/') ? Number(raw.split('/')[0]) / Number(raw.split('/')[1]) : Number(raw));
   const spread = (a: number, b: number) => Math.max(a / b, b / a);
   for (let i = 0; i < keys.length; i += 1) {
@@ -294,7 +347,11 @@ function lineValue(line: string): string | undefined {
  * Where a line of the original solution arrives at a whole number, the same line of the variant does not arrive at a
  * root or a multiple of π: `AC₁ = 13` may become a fraction, but not `5√5`. Returns how many lines were checked.
  */
-function expectWholeValuesStayRational(original: { id: string; lines: string[] }[], variant: { id: string; lines: string[] }[], where: string): number {
+function expectWholeValuesStayRational(
+  original: { id: string; lines: string[] }[],
+  variant: { id: string; lines: string[] }[],
+  where: string,
+): number {
   let checked = 0;
   for (const step of original) {
     const other = variant.find((candidate) => candidate.id === step.id);
@@ -316,9 +373,12 @@ describe('problem variants over the task book', () => {
     for (const id of [...Object.keys(REFUSED_BY_ID), ...Object.keys(FEWER_THAN_FOUR)]) expect(ids.has(id), id).toBe(true);
   });
 
-  it.each(LIBRARY.map((task) => [task.id, task] as const))('%s', async (id, task) => {
+  // The fast tier keeps one library task of every kind.
+  it.each(sampledPerGroup(LIBRARY, (task) => task.kind, 1).map((task) => [task.id, task] as const))('%s', async (id, task) => {
     const state = boardTask(task);
-    const expected = REFUSED_BY_ID[id] ?? (REFUSED_BY_KIND[task.kind] ? { code: 'answer-independent' as const, reason: REFUSED_BY_KIND[task.kind]! } : undefined);
+    const expected =
+      REFUSED_BY_ID[id] ??
+      (REFUSED_BY_KIND[task.kind] ? { code: 'answer-independent' as const, reason: REFUSED_BY_KIND[task.kind]! } : undefined);
     const eligibility = classVariantsEligibility(state);
 
     if (expected !== undefined) {
@@ -347,13 +407,16 @@ describe('problem variants over the task book', () => {
     expect(originalShape.kind, 'the original answer is classified').not.toBe('unknown');
 
     const template = getTemplate(task.template.id)!;
-    const choiceKeys = activeParams(template, state.scene.template!.params).filter((param) => param.kind === 'choice').map((param) => param.key);
+    const choiceKeys = activeParams(template, state.scene.template!.params)
+      .filter((param) => param.kind === 'choice')
+      .map((param) => param.key);
     const originalStatement = statementText(state);
     const seen = new Set<string>([answerKey({ answerTex: original.answerTex, answerText: original.answerText })]);
 
     for (const variant of result.variants) {
       // A choice (n-gon side count, angle, coordinate origin) is not a dimension and is never touched (D-004).
-      for (const key of choiceKeys) expect(variant.params[key]).toBe(state.scene.template!.params[key] ?? template.params.find((p) => p.key === key)!.default);
+      for (const key of choiceKeys)
+        expect(variant.params[key]).toBe(state.scene.template!.params[key] ?? template.params.find((p) => p.key === key)!.default);
       expectProfileKept(task, variant.params);
       expectAspectCapped(task, variant.params);
       expect(['strict', 'loose']).toContain(variant.balance);
@@ -381,7 +444,7 @@ describe('problem variants over the task book', () => {
 
       expect(variantStatementText(variant)).not.toBe(originalStatement);
     }
-  }, 60000);
+  });
 });
 
 const WARNING_FIXTURES: TeacherVariantWarning[] = (() => {
@@ -397,7 +460,10 @@ const WARNING_FIXTURES: TeacherVariantWarning[] = (() => {
     { kind: 'outside-profile', problem: null },
     { kind: 'outside-profile', problem: { kind: 'range', length: 'AB', value: '40', original: '5', ratio: 8 } },
     { kind: 'outside-profile', problem: { kind: 'whole', length: 'AB', value: '5/2', original: '3' } },
-    { kind: 'outside-profile', problem: { kind: 'order', first: 'AB', second: 'AD', firstValue: '5', secondValue: '4', was: '<', now: '>' } },
+    {
+      kind: 'outside-profile',
+      problem: { kind: 'order', first: 'AB', second: 'AD', firstValue: '5', secondValue: '4', was: '<', now: '>' },
+    },
     { kind: 'outside-profile', problem: { kind: 'ratio', first: 'AB', second: 'AD', was: 0.75, now: 2.5 } },
     { kind: 'outside-profile', problem: { kind: 'aspect', first: 'AB', second: 'AD', firstValue: '40', secondValue: '4' } },
     { kind: 'same-answer-as-original' },
@@ -406,7 +472,18 @@ const WARNING_FIXTURES: TeacherVariantWarning[] = (() => {
 })();
 
 describe('refusal and count texts', () => {
-  const codes: ClassVariantsRefusal[] = ['no-template', 'no-length', 'plain-statement', 'literal-points', 'no-stated-lengths', 'answer-independent', 'scale-only', 'not-solved', 'unrecognised-answer', 'too-few'];
+  const codes: ClassVariantsRefusal[] = [
+    'no-template',
+    'no-length',
+    'plain-statement',
+    'literal-points',
+    'no-stated-lengths',
+    'answer-independent',
+    'scale-only',
+    'not-solved',
+    'unrecognised-answer',
+    'too-few',
+  ];
 
   it('has a sentence for every code, and another one in English', () => {
     for (const code of codes) {
@@ -437,7 +514,9 @@ describe('refusal and count texts', () => {
   it('never speaks of a class, students or desks', () => {
     const sentences = (): string[] => [
       ...codes.map(classVariantsRefusalText),
-      ...(['invalid-number', 'does-not-build', 'not-solved', 'duplicate', 'no-variants'] as const).map((code) => classVariantCheckText(code)),
+      ...(['invalid-number', 'does-not-build', 'not-solved', 'duplicate', 'no-variants'] as const).map((code) =>
+        classVariantCheckText(code),
+      ),
       ...WARNING_FIXTURES.map(teacherVariantWarningText),
       variantsCountText(3, 3),
       variantsCountText(2, 3),
@@ -453,9 +532,18 @@ describe('refusal and count texts', () => {
 
 /** A sample across the figures and kinds: the search is deterministic and does not depend on the language. */
 const SAMPLE = [
-  'cube-distance-point-plane', 'cube-tetra-volume', 'school-box-diagonal-edge', 'school-prism6-long-diagonal-section',
-  'school-pyramid4-opposite-lateral-lines', 'school-cylinder-axial-section', 'school-cone-volume', 'school-sphere-great-section',
-  'supplement1-box-polyhedron-volume-face-centres', 'supplement1-parallelepiped-a1d1-midpoint', 'supplement1-prism-klm', 'cube-plane-equation',
+  'cube-distance-point-plane',
+  'cube-tetra-volume',
+  'school-box-diagonal-edge',
+  'school-prism6-long-diagonal-section',
+  'school-pyramid4-opposite-lateral-lines',
+  'school-cylinder-axial-section',
+  'school-cone-volume',
+  'school-sphere-great-section',
+  'supplement1-box-polyhedron-volume-face-centres',
+  'supplement1-parallelepiped-a1d1-midpoint',
+  'supplement1-prism-klm',
+  'cube-plane-equation',
 ];
 
 function paramsOf(result: Awaited<ReturnType<typeof generateClassVariants>>): Record<string, string>[] {
@@ -466,13 +554,17 @@ function paramsOf(result: Awaited<ReturnType<typeof generateClassVariants>>): Re
 describe('determinism', () => {
   it('a freshly loaded module finds the same variants', async () => {
     const before = new Map<string, Record<string, string>[]>();
-    for (const id of SAMPLE) before.set(id, paramsOf(await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === id)!), { count: 8 })));
+    for (const id of SAMPLE)
+      before.set(id, paramsOf(await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === id)!), { count: 8 })));
     vi.resetModules();
     const fresh = await import('./classVariants');
     const freshLibrary = (await import('./library')).LIBRARY;
     const freshStore = await import('../app/store');
     for (const id of SAMPLE) {
-      const state = freshStore.reducer(freshStore.createInitialState(), { type: 'load-library-task', task: freshLibrary.find((t) => t.id === id)! });
+      const state = freshStore.reducer(freshStore.createInitialState(), {
+        type: 'load-library-task',
+        task: freshLibrary.find((t) => t.id === id)!,
+      });
       expect(paramsOf(await fresh.generateClassVariants(state, { count: 8 })), id).toEqual(before.get(id));
     }
   }, 120000);
@@ -535,16 +627,20 @@ describe('a search in progress', () => {
     const stopped = await generateClassVariants(task(), {
       count: 30,
       signal: controller.signal,
-      onProgress: (progress) => { if (progress.accepted >= SAMPLE_COUNT) controller.abort(); },
+      onProgress: (progress) => {
+        if (progress.accepted >= SAMPLE_COUNT) controller.abort();
+      },
     });
     const full = await generateClassVariants(task(), { count: 30 });
     expect(stopped.ok).toBe(false);
     if (stopped.ok || !full.ok) throw new Error('unexpected outcome');
     expect(stopped.variants).toHaveLength(stopped.found);
     expect(stopped.found).toBeGreaterThanOrEqual(SAMPLE_COUNT);
-    expect(stopped.variants!.map((variant) => variant.params)).toEqual(full.variants.slice(0, stopped.found).map((variant) => variant.params));
+    expect(stopped.variants!.map((variant) => variant.params)).toEqual(
+      full.variants.slice(0, stopped.found).map((variant) => variant.params),
+    );
     // Two searches of thirty variants: about five seconds alone, which is the default limit, so a loaded machine needs room.
-  }, 60000);
+  });
 
   it('does not start when it is aborted already', async () => {
     const controller = new AbortController();
@@ -557,7 +653,8 @@ describe('a search in progress', () => {
 
 /** A box 3 × 4 × `c` (6 unless told) and the length of its space diagonal, built from the board's own actions. */
 function ownTask(c = '6'): AppState {
-  let state = run(createInitialState(),
+  let state = run(
+    createInitialState(),
     { type: 'set-template', id: 'box' },
     { type: 'set-template-param', key: 'a', value: '3' },
     { type: 'set-template-param', key: 'b', value: '4' },
@@ -565,7 +662,8 @@ function ownTask(c = '6'): AppState {
     { type: 'set-task-kind', kind: 'segment-length' },
   );
   const named = (name: string) => state.scene.points.find((point) => point.name === name)!.id;
-  state = run(state,
+  state = run(
+    state,
     { type: 'slot-add-point', key: 'segment', id: named('A') },
     { type: 'slot-add-point', key: 'segment', id: named('C1') },
   );
@@ -627,9 +725,14 @@ describe("a teacher's own task", () => {
       ...state,
       scene: {
         ...state.scene,
-        points: state.scene.points.map((point) => point.def.kind === 'coords'
-          ? { ...point, def: { ...point.def, x: point.def.x.replace('−', '-'), y: point.def.y.replace('−', '-'), z: point.def.z.replace('−', '-') } }
-          : point),
+        points: state.scene.points.map((point) =>
+          point.def.kind === 'coords'
+            ? {
+                ...point,
+                def: { ...point.def, x: point.def.x.replace('−', '-'), y: point.def.y.replace('−', '-'), z: point.def.z.replace('−', '-') },
+              }
+            : point,
+        ),
       },
     };
     expect(plain.scene.points.some((point) => point.def.kind === 'coords' && point.def.x.includes('-'))).toBe(true);
@@ -645,7 +748,7 @@ describe("a teacher's own task", () => {
     expect(await refusalOf(state)).toBe('literal-points');
   });
 
-  it('refuses a figure with no length, and a figure that is no template\'s', async () => {
+  it("refuses a figure with no length, and a figure that is no template's", async () => {
     expect(await refusalOf(run(ownTask(), { type: 'set-template', id: 'empty' }))).toBe('no-length');
     const base = ownTask();
     expect(await refusalOf(run(base, { type: 'load-scene', scene: { ...base.scene, template: null } }))).toBe('no-template');
@@ -656,7 +759,10 @@ describe("a teacher's own task", () => {
     const plain = classVariantsEligibility(state);
     expect(plain.ok && plain.manualNumbers).toBe(false);
     if (state.statement.mode !== 'scene') throw new Error('scene statement expected');
-    const typed: AppState = { ...state, statement: { ...state.statement, nodes: [...state.statement.nodes, { id: 'typed', kind: 'text', text: ' Угол равен 30°.' }] } };
+    const typed: AppState = {
+      ...state,
+      statement: { ...state.statement, nodes: [...state.statement.nodes, { id: 'typed', kind: 'text', text: ' Угол равен 30°.' }] },
+    };
     const warned = classVariantsEligibility(typed);
     expect(warned.ok && warned.manualNumbers).toBe(true);
   });
@@ -687,7 +793,7 @@ describe('balance of the answers', () => {
     expect(new Set(result.variants.map(fineOf))).toEqual(new Set(['fraction']));
   });
 
-  it('falls back to the mixed set when fewer than four answers are of the original\'s own class', async () => {
+  it("falls back to the mixed set when fewer than four answers are of the original's own class", async () => {
     const task = boardTask(LIBRARY.find((t) => t.id === 'school-pyramid4-apothem-distance')!);
     const original = solveAnswer(task, task.solutionMethod);
     if (!original.ok) throw new Error(original.error);
@@ -732,7 +838,8 @@ describe('balance of the answers', () => {
       if (!result.ok) throw new Error('no variants');
       const strict = result.variants.filter((variant) => variant.balance === 'strict').length;
       // Either the set is all strict (the bar was reached) or it holds loose ones because fewer strict than the bar exist.
-      if (strict < Math.min(count, STRICT_ONLY_FROM)) expect(result.variants.some((variant) => variant.balance === 'loose') || result.variants.length < count).toBe(true);
+      if (strict < Math.min(count, STRICT_ONLY_FROM))
+        expect(result.variants.some((variant) => variant.balance === 'loose') || result.variants.length < count).toBe(true);
       else expect(result.variants.every((variant) => variant.balance === 'strict')).toBe(true);
     }
   });
@@ -744,7 +851,9 @@ describe('balance of the answers', () => {
 
   it('numbers the variants from 1 in the order of acceptance, whichever are dropped', async () => {
     const result = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'cube-tetra-volume')!), { count: 30 });
-    expect(result.ok && result.variants.map((variant) => variant.number)).toEqual(result.ok ? result.variants.map((_, index) => index + 1) : []);
+    expect(result.ok && result.variants.map((variant) => variant.number)).toEqual(
+      result.ok ? result.variants.map((_, index) => index + 1) : [],
+    );
   });
 });
 
@@ -770,9 +879,16 @@ describe('the range of the lengths', () => {
 
 /** The tasks of the audit whose original sides are a Pythagorean set, so that nearly every other length turns a whole side into a root. */
 const PYTHAGOREAN = [
-  'school-box-altitude-space-triangle', 'school-prism3-skew-diagonals-angle', 'school-prism3-oblique-plane-distance', 'school-prism3-triangle-two-top-vertices',
-  'school-prism3-quarter-edge', 'school-prism6-triangle-altitude', 'school-pyramid6-centre-side-face', 'school-box-triangular-section',
-  'school-box-distance-intercepts', 'school-prism3-point-face-diagonal',
+  'school-box-altitude-space-triangle',
+  'school-prism3-skew-diagonals-angle',
+  'school-prism3-oblique-plane-distance',
+  'school-prism3-triangle-two-top-vertices',
+  'school-prism3-quarter-edge',
+  'school-prism6-triangle-altitude',
+  'school-pyramid6-centre-side-face',
+  'school-box-triangular-section',
+  'school-box-distance-intercepts',
+  'school-prism3-point-face-diagonal',
 ];
 
 describe('the difficulty of the solution, not only of the answer', () => {
@@ -791,7 +907,7 @@ describe('the difficulty of the solution, not only of the answer', () => {
     }
     // There is something to compare: the original has whole values on its lines.
     if (variants.length > 0) expect(checked).toBeGreaterThan(0);
-  }, 60000);
+  });
 
   it('gives a 3 × 4 × 12 box a whole space diagonal in every variant', async () => {
     const state = boardTask(LIBRARY.find((t) => t.id === 'school-box-altitude-space-triangle')!);
@@ -815,7 +931,7 @@ describe('the difficulty of the solution, not only of the answer', () => {
     expect(cone.stats.secondSweepTried).toBe(0);
     // The sequence is one: a smaller count takes the front of it.
     const few = await generateClassVariants(state, { count: 6 });
-    const params = (r: typeof few) => (r.ok ? r.variants : r.variants ?? []).map((variant) => variant.params);
+    const params = (r: typeof few) => (r.ok ? r.variants : (r.variants ?? [])).map((variant) => variant.params);
     expect(params(result).slice(0, params(few).length)).toEqual(params(few));
   });
 
@@ -835,7 +951,9 @@ describe('the difficulty of the solution, not only of the answer', () => {
     expect(compared).toBeGreaterThan(0);
     // Lines it cannot align or read are counted, never judged: they stay a small part of what is looked at.
     expect(skipped / (compared + skipped)).toBeLessThan(0.3);
-    const altitude = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'school-box-altitude-space-triangle')!), { count: 30 });
+    const altitude = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'school-box-altitude-space-triangle')!), {
+      count: 30,
+    });
     expect(altitude.stats.rejectedByStepGate).toBeGreaterThan(0);
   });
 });
@@ -852,7 +970,11 @@ describe('the lengths of the figure keep their aspect', () => {
   });
 
   it('keeps the original ratio of a pair when it is above 6 already', async () => {
-    const state = run(ownTask(), { type: 'set-template-param', key: 'a', value: '2' }, { type: 'set-template-param', key: 'c', value: '14' });
+    const state = run(
+      ownTask(),
+      { type: 'set-template-param', key: 'a', value: '2' },
+      { type: 'set-template-param', key: 'c', value: '14' },
+    );
     const result = await generateClassVariants(state, { count: 8 });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -866,7 +988,7 @@ describe('the lengths of the figure keep their aspect', () => {
 
 describe('too few variants', () => {
   it('carries the variants that were found when there is one, with their numbers and answers', async () => {
-    const result = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'school-prism3-quarter-edge')!), { count: 30 });
+    const result = await generateClassVariants(boardTask(LIBRARY.find((t) => t.id === 'school-pyramid4-base-dihedral')!), { count: 30 });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe('too-few');
@@ -963,7 +1085,11 @@ describe('editing a set', () => {
   });
 
   it('refuses a task that cannot have variants, with the code of the checks', async () => {
-    const result = await nextClassVariants(boardTask(LIBRARY.find((t) => t.id === 'cube-diagonals-perpendicular')!), { count: 1, setSize: 4, exclude: [] });
+    const result = await nextClassVariants(boardTask(LIBRARY.find((t) => t.id === 'cube-diagonals-perpendicular')!), {
+      count: 1,
+      setSize: 4,
+      exclude: [],
+    });
     expect(!result.ok && result.code).toBe('scale-only');
   });
 
@@ -976,25 +1102,27 @@ describe('editing a set', () => {
 });
 
 describe("a teacher's own numbers", () => {
-  const check = (params: Record<string, string>, existing: Record<string, string>[] = [], state: AppState = ownTask()) => checkTeacherVariant(state, params, existing);
+  const check = (params: Record<string, string>, existing: Record<string, string>[] = [], state: AppState = ownTask()) =>
+    checkTeacherVariant(state, params, existing);
   const rawWarnings = (params: Record<string, string>, state: AppState = ownTask()) => {
     const result = check(params, [], state);
     if (!result.ok) throw new Error(`refused by ${result.code}`);
     return result.warnings;
   };
   const warningsOf = (params: Record<string, string>) => rawWarnings(params).map((warning) => warning.kind);
-  const textsOf = (params: Record<string, string>, state: AppState = ownTask()) => rawWarnings(params, state).map(teacherVariantWarningText);
+  const textsOf = (params: Record<string, string>, state: AppState = ownTask()) =>
+    rawWarnings(params, state).map(teacherVariantWarningText);
 
   it('names renamed native vertices consistently in input labels, warnings and printed givens', () => {
     const original = ownTask();
     const state = reducer(original, { type: 'rename-point', id: original.scene.points[0].id, name: 'X' });
-    expect(classVariantsLengths(state).map(length => length.label)).toEqual(['XB', 'XD', 'XA₁']);
-    const warning = rawWarnings({ a: '3', b: '4', c: '100' }, state).find(item => item.kind === 'outside-profile');
+    expect(classVariantsLengths(state).map((length) => length.label)).toEqual(['XB', 'XD', 'XA₁']);
+    const warning = rawWarnings({ a: '3', b: '4', c: '100' }, state).find((item) => item.kind === 'outside-profile');
     expect(warning).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'range', length: 'XA₁' }) });
     const result = classVariantFromParams(state, { a: '4', b: '5', c: '7' });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(variantGivens(result.variant).map(given => given.label)).toEqual(['XB', 'XD', 'XA₁']);
+    expect(variantGivens(result.variant).map((given) => given.label)).toEqual(['XB', 'XD', 'XA₁']);
     expect(variantStatementText(result.variant)).toContain('XB = 4');
     expect(variantStatementText(result.variant)).not.toContain('AB =');
   });
@@ -1002,17 +1130,14 @@ describe("a teacher's own numbers", () => {
   it.each(['ru', 'en'] as const)('preserves mixed-case names in input, warnings and printed givens (%s)', (locale) => {
     setAppLocale(locale);
     const original = ownTask();
-    const state = run(original,
-      { type: 'rename-point', id: 'A', name: 'Alpha' },
-      { type: 'rename-point', id: 'B', name: 'Beta' },
-    );
-    expect(classVariantsLengths(state).map(length => length.label)).toEqual(['AlphaBeta', 'AlphaD', 'AlphaA₁']);
-    const warning = rawWarnings({ a: '3', b: '4', c: '100' }, state).find(item => item.kind === 'outside-profile');
+    const state = run(original, { type: 'rename-point', id: 'A', name: 'Alpha' }, { type: 'rename-point', id: 'B', name: 'Beta' });
+    expect(classVariantsLengths(state).map((length) => length.label)).toEqual(['AlphaBeta', 'AlphaD', 'AlphaA₁']);
+    const warning = rawWarnings({ a: '3', b: '4', c: '100' }, state).find((item) => item.kind === 'outside-profile');
     expect(warning).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'range', length: 'AlphaA₁' }) });
     const result = classVariantFromParams(state, { a: '4', b: '5', c: '7' });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(variantGivens(result.variant).map(given => given.label)).toEqual(['AlphaBeta', 'AlphaD', 'AlphaA₁']);
+    expect(variantGivens(result.variant).map((given) => given.label)).toEqual(['AlphaBeta', 'AlphaD', 'AlphaA₁']);
     expect(variantStatementText(result.variant)).toContain('AlphaBeta = 4');
     expect(variantStatementText(result.variant)).not.toContain('alphaBeta');
   });
@@ -1064,14 +1189,19 @@ describe("a teacher's own numbers", () => {
     const texts = textsOf({ a: '3', b: '4', c: '12' });
     expect(texts).toContain('Ответ AC₁ = 13 — целое число, в исходной задаче AC₁ = √61 ≈ 7,8102 — число с корнем.');
     setAppLocale('en');
-    expect(textsOf({ a: '3', b: '4', c: '12' })).toContain('Answer AC₁ = 13 is a whole number, in the original problem AC₁ = √61 ≈ 7.8102 is a number with a root.');
+    expect(textsOf({ a: '3', b: '4', c: '12' })).toContain(
+      'Answer AC₁ = 13 is a whole number, in the original problem AC₁ = √61 ≈ 7.8102 is a number with a root.',
+    );
   });
 
   it('hands the answers over as formulas, with the words of an answer in words before them', () => {
     const warning = rawWarnings({ a: '3', b: '4', c: '12' }).find((candidate) => candidate.kind === 'other-answer-kind');
     if (!warning) throw new Error('a warning about the kind');
     const parts = teacherVariantWarningParts(warning);
-    expect(parts.filter((part) => typeof part !== 'string')).toEqual([{ tex: expect.stringContaining('13') }, { tex: expect.stringContaining('\\sqrt') }]);
+    expect(parts.filter((part) => typeof part !== 'string')).toEqual([
+      { tex: expect.stringContaining('13') },
+      { tex: expect.stringContaining('\\sqrt') },
+    ]);
     expect(parts.filter((part) => typeof part === 'string').join('')).not.toMatch(/\u0001/);
   });
 
@@ -1091,19 +1221,28 @@ describe("a teacher's own numbers", () => {
 
   it('says which length leaves the range, and by how much', () => {
     const [range] = rawWarnings({ a: '3', b: '4', c: '100' }).filter((warning) => warning.kind === 'outside-profile');
-    expect(range).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'range', length: 'AA₁', value: '100', original: '6' }) });
+    expect(range).toEqual({
+      kind: 'outside-profile',
+      problem: expect.objectContaining({ kind: 'range', length: 'AA₁', value: '100', original: '6' }),
+    });
     expect(teacherVariantWarningText(range)).toBe('AA₁ = 100: это ×17 к значению 6 в исходной задаче.');
   });
 
   it('says that two lengths changed places', () => {
     const [order] = rawWarnings({ a: '5', b: '4', c: '6' }).filter((warning) => warning.kind === 'outside-profile');
-    expect(order).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'order', first: 'AB', second: 'AD', was: '<', now: '>' }) });
+    expect(order).toEqual({
+      kind: 'outside-profile',
+      problem: expect.objectContaining({ kind: 'order', first: 'AB', second: 'AD', was: '<', now: '>' }),
+    });
     expect(teacherVariantWarningText(order)).toBe('Теперь AB = 5 > AD = 4, а в исходной задаче AB < AD.');
   });
 
   it('says that a whole length became a fraction, and that a ratio moved more than twice', () => {
     const whole = rawWarnings({ a: '5/2', b: '4', c: '6' }).find((warning) => warning.kind === 'outside-profile');
-    expect(whole).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'whole', length: 'AB', value: '5/2', original: '3' }) });
+    expect(whole).toEqual({
+      kind: 'outside-profile',
+      problem: expect.objectContaining({ kind: 'whole', length: 'AB', value: '5/2', original: '3' }),
+    });
     const ratio = rawWarnings({ a: '3', b: '4', c: '18' }).find((warning) => warning.kind === 'outside-profile');
     expect(ratio).toEqual({ kind: 'outside-profile', problem: expect.objectContaining({ kind: 'ratio', first: 'AB', second: 'AA₁' }) });
     expect(teacherVariantWarningText(ratio!)).toMatch(/изменилось больше чем вдвое/);
@@ -1178,7 +1317,13 @@ describe("a teacher's own numbers", () => {
 });
 
 describe('a stored variant', () => {
-  const ids = ['cube-distance-point-plane', 'school-cone-volume', 'school-box-altitude-space-triangle', 'school-prism6-long-diagonal-section', 'cylinder-volume'];
+  const ids = [
+    'cube-distance-point-plane',
+    'school-cone-volume',
+    'school-box-altitude-space-triangle',
+    'school-prism6-long-diagonal-section',
+    'cylinder-volume',
+  ];
 
   it.each(ids)('%s: the numbers of every generated variant give it back', async (id) => {
     const state = boardTask(LIBRARY.find((t) => t.id === id)!);
@@ -1216,14 +1361,20 @@ describe('a stored variant', () => {
 
   it('refuses a task that has changed so that it has no variants', () => {
     const plain = run(ownTask(), { type: 'set-statement-mode', mode: 'plain' });
-    expect(classVariantFromParams(plain, { a: '4', b: '5', c: '7' })).toMatchObject({ ok: false, code: 'no-variants', reason: 'plain-statement' });
+    expect(classVariantFromParams(plain, { a: '4', b: '5', c: '7' })).toMatchObject({
+      ok: false,
+      code: 'no-variants',
+      reason: 'plain-statement',
+    });
   });
 });
 
 describe('native round bodies and imported body order', () => {
   const cylinder = () => boardTask(LIBRARY.find((task) => task.id === 'cylinder-volume')!);
   const extraSphere = (state: AppState): SceneBody => ({
-    id: 'extra-sphere', kind: 'sphere', center: state.scene.points[0].id,
+    id: 'extra-sphere',
+    kind: 'sphere',
+    center: state.scene.points[0].id,
     radius: { kind: 'to-point', from: state.scene.points[0].id, to: state.scene.points[1].id },
   });
 
@@ -1255,7 +1406,10 @@ describe('native round bodies and imported body order', () => {
     const extra = extraSphere(state);
     const imported = { ...state, scene: { ...state.scene, bodies: [extra, native] } };
     const literal = { ...extra, radius: { kind: 'expr' as const, value: '2' } };
-    for (const bodies of [[literal, native], [native, literal]]) {
+    for (const bodies of [
+      [literal, native],
+      [native, literal],
+    ]) {
       const task = { ...state, scene: { ...state.scene, bodies } };
       expect(classVariantsEligibility(task)).toEqual({ ok: false, code: 'literal-points' });
       expect(classVariantsBasis(task)).not.toBe(classVariantsBasis(imported));
@@ -1300,11 +1454,17 @@ describe('the basis of a set', () => {
     // The kind of task.
     expect(classVariantsBasis(run(own, { type: 'set-task-kind', kind: 'distance-point-line' }))).not.toBe(basis);
     // A field, by the names of its points.
-    expect(classVariantsBasis(run(own, { type: 'slot-remove-point', key: 'segment', index: 1 }, { type: 'slot-add-point', key: 'segment', id: named('B1') }))).not.toBe(basis);
+    expect(
+      classVariantsBasis(
+        run(own, { type: 'slot-remove-point', key: 'segment', index: 1 }, { type: 'slot-add-point', key: 'segment', id: named('B1') }),
+      ),
+    ).not.toBe(basis);
     // The template.
     expect(classVariantsBasis(run(own, { type: 'set-template', id: 'cube' }))).not.toBe(basis);
     // A point built on the figure.
-    expect(classVariantsBasis(run(own, { type: 'add-derived-point', def: { kind: 'midpoint', a: 'A', b: 'B' }, name: 'P' }))).not.toBe(basis);
+    expect(classVariantsBasis(run(own, { type: 'add-derived-point', def: { kind: 'midpoint', a: 'A', b: 'B' }, name: 'P' }))).not.toBe(
+      basis,
+    );
     // The method of the solution.
     expect(classVariantsBasis({ ...own, solutionMethod: 'synthetic' })).not.toBe(basis);
   });
@@ -1321,7 +1481,14 @@ describe('the basis of a set', () => {
   it('differs when the statement is edited, and not with the interface language under an edited one', () => {
     const own = ownTask();
     if (own.statement.mode !== 'scene') throw new Error('scene statement expected');
-    const edited: AppState = { ...own, statement: { ...own.statement, edited: true, nodes: [...own.statement.nodes, { id: 'typed', kind: 'text', text: ' Ответ округлите.' }] } };
+    const edited: AppState = {
+      ...own,
+      statement: {
+        ...own.statement,
+        edited: true,
+        nodes: [...own.statement.nodes, { id: 'typed', kind: 'text', text: ' Ответ округлите.' }],
+      },
+    };
     const basis = classVariantsBasis(edited);
     expect(basis).not.toBe(classVariantsBasis(own));
     setAppLocale('en');

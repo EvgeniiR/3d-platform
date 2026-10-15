@@ -30,35 +30,37 @@ import en13 from './assets/en/task.webp';
 
 /** Real interface crops are bundled in both languages for offline help. */
 export function helpImages() {
-  return appLocale() === 'en' ? {
-    figureImage: en0,
-    midpointImage: en1,
-    taskImage: en2,
-    solutionImage: en3,
-    walkthroughImage: en4,
-    saveImage: en5,
-    resultImage: en6,
-    midpointResultImage: en7,
-    figureView: en8,
-    netView: en9,
-    projectionView: en10,
-    sketchView: en11,
-    transferImage: en12,
-    completedTaskImage: en13,
-  } : {
-    figureImage: ru0,
-    midpointImage: ru1,
-    taskImage: ru2,
-    solutionImage: ru3,
-    walkthroughImage: ru4,
-    saveImage: ru5,
-    resultImage: ru6,
-    midpointResultImage: ru7,
-    figureView: ru8,
-    netView: ru9,
-    projectionView: ru10,
-    sketchView: ru11,
-    transferImage: ru12,
-    completedTaskImage: ru13,
-  };
+  return appLocale() === 'en'
+    ? {
+        figureImage: en0,
+        midpointImage: en1,
+        taskImage: en2,
+        solutionImage: en3,
+        walkthroughImage: en4,
+        saveImage: en5,
+        resultImage: en6,
+        midpointResultImage: en7,
+        figureView: en8,
+        netView: en9,
+        projectionView: en10,
+        sketchView: en11,
+        transferImage: en12,
+        completedTaskImage: en13,
+      }
+    : {
+        figureImage: ru0,
+        midpointImage: ru1,
+        taskImage: ru2,
+        solutionImage: ru3,
+        walkthroughImage: ru4,
+        saveImage: ru5,
+        resultImage: ru6,
+        midpointResultImage: ru7,
+        figureView: ru8,
+        netView: ru9,
+        projectionView: ru10,
+        sketchView: ru11,
+        transferImage: ru12,
+        completedTaskImage: ru13,
+      };
 }

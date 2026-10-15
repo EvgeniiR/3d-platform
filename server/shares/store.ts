@@ -28,24 +28,20 @@ export interface StoredShare {
  */
 export type PublishOutcome = 'created' | 'taken';
 
-export async function publishShare(
-  db: Database,
-  ownerId: string,
-  share: ShareSubmission,
-): Promise<PublishOutcome> {
+export async function publishShare(db: Database, ownerId: string, share: ShareSubmission): Promise<PublishOutcome> {
   return db.transaction(async (tx) => {
     // The comparison is before the write, not after: otherwise on the path "the address is
     // taken by someone else's" a body that nobody refers to would be left in `share_payloads`.
     const existing = await sameShare(tx, ownerId, share);
     if (existing !== null) return existing ? 'created' : 'taken';
 
-    await tx.query(
-      'insert into share_payloads (payload_hash, payload) values ($1, $2) on conflict do nothing',
-      [share.payloadHash, share.payload],
-    );
+    await tx.query('insert into share_payloads (payload_hash, payload) values ($1, $2) on conflict do nothing', [
+      share.payloadHash,
+      share.payload,
+    ]);
     const inserted = await tx.query(
-      'insert into shares (share_id, owner_id, title, payload_hash, created_at)'
-      + ' values ($1, $2, $3, $4, $5) on conflict do nothing returning share_id',
+      'insert into shares (share_id, owner_id, title, payload_hash, created_at)' +
+        ' values ($1, $2, $3, $4, $5) on conflict do nothing returning share_id',
       [share.shareId, ownerId, share.title, share.payloadHash, share.createdAt],
     );
     if (inserted.rows.length === 1) return 'created';
@@ -61,18 +57,14 @@ export async function publishShare(
  * different one (someone else's included); `null` — there is no row. The comparison is
  * entirely in SQL: someone else's snapshot is not lifted into the server's memory, let alone sent outward.
  */
-async function sameShare(
-  tx: Queryable,
-  ownerId: string,
-  share: ShareSubmission,
-): Promise<boolean | null> {
+async function sameShare(tx: Queryable, ownerId: string, share: ShareSubmission): Promise<boolean | null> {
   // `is not distinct from` instead of `=` for the owner: after an account is deleted the
   // snapshot has `owner_id is null` (migration `0003`), and comparing with `null` by `=` would
   // give not `false` but `null`, and "the address is taken by an anonymized snapshot" would
   // stop differing from "there is no row".
   const found = await tx.query<{ same: boolean }>(
-    'select (owner_id is not distinct from $2 and title = $3 and created_at = $4 and payload_hash = $5) as same'
-    + ' from shares where share_id = $1',
+    'select (owner_id is not distinct from $2 and title = $3 and created_at = $4 and payload_hash = $5) as same' +
+      ' from shares where share_id = $1',
     [share.shareId, ownerId, share.title, share.createdAt, share.payloadHash],
   );
   return found.rows.length === 0 ? null : found.rows[0].same;
@@ -81,8 +73,8 @@ async function sameShare(
 /** Reading by a known address. The owner is not asked: the endpoint is public. */
 export async function readShareSnapshot(db: Queryable, shareId: string): Promise<StoredShare | null> {
   const found = await db.query<{ share_id: string; title: string; created_at: string; payload: string }>(
-    'select s.share_id, s.title, s.created_at, p.payload from shares s'
-    + ' join share_payloads p on p.payload_hash = s.payload_hash where s.share_id = $1',
+    'select s.share_id, s.title, s.created_at, p.payload from shares s' +
+      ' join share_payloads p on p.payload_hash = s.payload_hash where s.share_id = $1',
     [shareId],
   );
   const row = found.rows[0];

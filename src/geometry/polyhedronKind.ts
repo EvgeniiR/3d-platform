@@ -9,11 +9,21 @@ import { classifyPolygon } from './polygonKind';
  * product. No tolerance ever decides a name. The most specific name wins.
  */
 export type PolyhedronKindCode =
-  | 'regular-tetrahedron' | 'regular-triangular-pyramid' | 'tetrahedron'
-  | 'regular-pyramid' | 'pyramid'
-  | 'cube' | 'regular-prism' | 'rectangular-parallelepiped' | 'right-parallelepiped' | 'parallelepiped'
-  | 'right-prism' | 'prism'
-  | 'regular-octahedron' | 'octahedron' | 'polyhedron';
+  | 'regular-tetrahedron'
+  | 'regular-triangular-pyramid'
+  | 'tetrahedron'
+  | 'regular-pyramid'
+  | 'pyramid'
+  | 'cube'
+  | 'regular-prism'
+  | 'rectangular-parallelepiped'
+  | 'right-parallelepiped'
+  | 'parallelepiped'
+  | 'right-prism'
+  | 'prism'
+  | 'regular-octahedron'
+  | 'octahedron'
+  | 'polyhedron';
 
 export interface PolyhedronKind {
   code: PolyhedronKindCode;
@@ -28,34 +38,60 @@ export interface PolyhedronKind {
 }
 
 const ADJECTIVES: Record<number, string> = {
-  3: tr("треугольная"), 4: tr("четырёхугольная"), 5: tr("пятиугольная"), 6: tr("шестиугольная"), 7: tr("семиугольная"), 8: tr("восьмиугольная"),
+  3: tr('треугольная'),
+  4: tr('четырёхугольная'),
+  5: tr('пятиугольная'),
+  6: tr('шестиугольная'),
+  7: tr('семиугольная'),
+  8: tr('восьмиугольная'),
 };
-const adjective = (n: number): string => ADJECTIVES[n] ?? tr("{{0}}-угольная", [n]);
+const adjective = (n: number): string => ADJECTIVES[n] ?? tr('{{0}}-угольная', [n]);
 
 /** Nominative Russian name of the kind, e.g. «правильная четырёхугольная пирамида». */
 export function polyhedronKindLabel(kind: PolyhedronKind): string {
   switch (kind.code) {
-    case 'regular-tetrahedron': return tr("правильный тетраэдр");
-    case 'regular-triangular-pyramid': return tr("правильная треугольная пирамида");
-    case 'tetrahedron': return tr("тетраэдр");
-    case 'regular-pyramid': return tr("правильная {{0}} пирамида", [adjective(kind.n)]);
-    case 'pyramid': return tr("{{0}} пирамида", [adjective(kind.n)]);
-    case 'cube': return tr("куб");
-    case 'regular-prism': return tr("правильная {{0}} призма", [adjective(kind.n)]);
-    case 'rectangular-parallelepiped': return tr("прямоугольный параллелепипед");
-    case 'right-parallelepiped': return tr("прямой параллелепипед");
-    case 'parallelepiped': return tr("параллелепипед");
-    case 'right-prism': return tr("прямая {{0}} призма", [adjective(kind.n)]);
-    case 'prism': return tr("{{0}} призма", [adjective(kind.n)]);
-    case 'regular-octahedron': return tr("правильный октаэдр");
-    case 'octahedron': return tr("октаэдр");
-    case 'polyhedron': return tr("многогранник с {{0}} вершинами и {{1}} гранями", [kind.vertices, kind.faces]);
+    case 'regular-tetrahedron':
+      return tr('правильный тетраэдр');
+    case 'regular-triangular-pyramid':
+      return tr('правильная треугольная пирамида');
+    case 'tetrahedron':
+      return tr('тетраэдр');
+    case 'regular-pyramid':
+      return tr('правильная {{0}} пирамида', [adjective(kind.n)]);
+    case 'pyramid':
+      return tr('{{0}} пирамида', [adjective(kind.n)]);
+    case 'cube':
+      return tr('куб');
+    case 'regular-prism':
+      return tr('правильная {{0}} призма', [adjective(kind.n)]);
+    case 'rectangular-parallelepiped':
+      return tr('прямоугольный параллелепипед');
+    case 'right-parallelepiped':
+      return tr('прямой параллелепипед');
+    case 'parallelepiped':
+      return tr('параллелепипед');
+    case 'right-prism':
+      return tr('прямая {{0}} призма', [adjective(kind.n)]);
+    case 'prism':
+      return tr('{{0}} призма', [adjective(kind.n)]);
+    case 'regular-octahedron':
+      return tr('правильный октаэдр');
+    case 'octahedron':
+      return tr('октаэдр');
+    case 'polyhedron':
+      return tr('многогранник с {{0}} вершинами и {{1}} гранями', [kind.vertices, kind.faces]);
   }
 }
 
 /** Prism kinds from the most to the least specific; the best reading over all base pairs wins. */
 const PRISM_RANK: PolyhedronKindCode[] = [
-  'cube', 'regular-prism', 'rectangular-parallelepiped', 'right-parallelepiped', 'parallelepiped', 'right-prism', 'prism',
+  'cube',
+  'regular-prism',
+  'rectangular-parallelepiped',
+  'right-parallelepiped',
+  'parallelepiped',
+  'right-prism',
+  'prism',
 ];
 
 /**
@@ -64,8 +100,16 @@ const PRISM_RANK: PolyhedronKindCode[] = [
  */
 export function classifyPolyhedron(vertices: readonly V3[], faces: readonly number[][]): PolyhedronKind {
   const count = vertices.length;
-  const make = (code: PolyhedronKindCode, extra: Partial<Pick<PolyhedronKind, 'n' | 'base' | 'top' | 'apex'>> = {}): PolyhedronKind =>
-    ({ code, vertices: count, faces: faces.length, n: 0, base: [], top: [], apex: null, ...extra });
+  const make = (code: PolyhedronKindCode, extra: Partial<Pick<PolyhedronKind, 'n' | 'base' | 'top' | 'apex'>> = {}): PolyhedronKind => ({
+    code,
+    vertices: count,
+    faces: faces.length,
+    n: 0,
+    base: [],
+    top: [],
+    apex: null,
+    ...extra,
+  });
   const lenSq = (a: number, b: number) => vLenSq(vSub(vertices[a], vertices[b]));
   const polygon = (face: readonly number[]): V3[] => face.map((i) => vertices[i]);
   const edges: [number, number][] = [];
@@ -74,7 +118,10 @@ export function classifyPolyhedron(vertices: readonly V3[], faces: readonly numb
     face.forEach((a, i) => {
       const b = face[(i + 1) % face.length];
       const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-      if (!edgeSeen.has(key)) { edgeSeen.add(key); edges.push([a, b]); }
+      if (!edgeSeen.has(key)) {
+        edgeSeen.add(key);
+        edges.push([a, b]);
+      }
     });
   }
   const allEdgesEqual = edges.every(([a, b]) => radEq(lenSq(a, b), lenSq(edges[0][0], edges[0][1])));
@@ -110,7 +157,10 @@ export function classifyPolyhedron(vertices: readonly V3[], faces: readonly numb
 
   if (count === 6 && faces.length === 8 && faces.every((f) => f.length === 3)) {
     const degree = new Array<number>(count).fill(0);
-    for (const [a, b] of edges) { degree[a] += 1; degree[b] += 1; }
+    for (const [a, b] of edges) {
+      degree[a] += 1;
+      degree[b] += 1;
+    }
     if (degree.every((d) => d === 4)) return make(allEdgesEqual ? 'regular-octahedron' : 'octahedron');
   }
   return make('polyhedron');
@@ -136,19 +186,22 @@ function classifyPrism(
       if (lower === upper || lower.some((i) => upper.includes(i))) continue;
       // The top ring: the image of each base corner under one translation. The base
       // corner A is carried to some corner of the other face; try each.
-      const found = upper.map((target) => {
-        const shift = vSub(vertices[target], vertices[lower[0]]);
-        const top = lower.map((i) => upper.find((j) => vEq(vertices[j], vAdd(vertices[i], shift))));
-        return top.some((j) => j === undefined) ? null : { shift, ring: top as number[] };
-      }).find((candidate) => candidate !== null);
+      const found = upper
+        .map((target) => {
+          const shift = vSub(vertices[target], vertices[lower[0]]);
+          const top = lower.map((i) => upper.find((j) => vEq(vertices[j], vAdd(vertices[i], shift))));
+          return top.some((j) => j === undefined) ? null : { shift, ring: top as number[] };
+        })
+        .find((candidate) => candidate !== null);
       if (!found) continue;
       const { shift, ring } = found;
       const sides = faces.filter((f) => f !== lower && f !== upper);
       if (!sides.every(isParallelogram)) continue;
 
       const baseCode = codeOf(lower);
-      const right = radIsZero(vDot(shift, vSub(vertices[lower[1]], vertices[lower[0]])))
-        && radIsZero(vDot(shift, vSub(vertices[lower[2]], vertices[lower[1]])));
+      const right =
+        radIsZero(vDot(shift, vSub(vertices[lower[1]], vertices[lower[0]]))) &&
+        radIsZero(vDot(shift, vSub(vertices[lower[2]], vertices[lower[1]])));
       const regularBase = n === 3 ? baseCode === 'equilateral-triangle' : n === 4 ? baseCode === 'square' : baseCode === 'regular-polygon';
       let code: PolyhedronKindCode;
       if (n === 4 && isParallelogram(lower) && faces.every((f) => codeOf(f) === 'square')) code = 'cube';

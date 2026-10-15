@@ -1,12 +1,6 @@
 import { tr } from '../i18n/messages';
-import {
-  describeBody,
-  describeCircle,
-  describePolyhedron,
-  describeSection,
-  faceName,
-  pointName,
-} from '../model/scene';
+import { faceName, pointName } from '../model/sceneNames';
+import { describeBody, describeCircle, describePolyhedron, describeSection } from '../model/sceneWording';
 import type { Scene, ScenePoint } from '../model/types';
 import { storedStatement } from './document';
 import type { DraftSnapshot } from './history';
@@ -50,18 +44,18 @@ function sceneBody(scene: Scene): Omit<Scene, 'title'> {
  */
 export function sameLessonDocument(a: DraftSnapshot, b: DraftSnapshot): boolean {
   if (a === b) return true;
-  return a.taskKind === b.taskKind
-    && a.figureEdited === b.figureEdited
-    && same(a.scale, b.scale)
-    && same(a.slots, b.slots)
-    && same(statementOf(a), statementOf(b))
-    && (a.scene === b.scene || same(sceneBody(a.scene), sceneBody(b.scene)));
+  return (
+    a.taskKind === b.taskKind &&
+    a.figureEdited === b.figureEdited &&
+    same(a.scale, b.scale) &&
+    same(a.slots, b.slots) &&
+    same(statementOf(a), statementOf(b)) &&
+    (a.scene === b.scene || same(sceneBody(a.scene), sceneBody(b.scene)))
+  );
 }
 
 const pointNoun = (scene: Scene, point: ScenePoint): string =>
-  point.role === 'vertex'
-    ? tr("вершина {{0}}", [pointName(scene, point.id)])
-    : tr("точка {{0}}", [pointName(scene, point.id)]);
+  point.role === 'vertex' ? tr('вершина {{0}}', [pointName(scene, point.id)]) : tr('точка {{0}}', [pointName(scene, point.id)]);
 
 /** Objects of one kind, by id and in scene order: what appeared, what is gone, what stayed. */
 function compare<T extends { id: string }>(
@@ -104,8 +98,8 @@ export function describeLessonChanges(start: DraftSnapshot, now: DraftSnapshot):
   // vertex at once; naming each of them would bury the one fact.
   const figureChanged = was.template?.id !== is.template?.id;
   const sized = !figureChanged && (!same(was.template?.params, is.template?.params) || start.figureEdited !== now.figureEdited);
-  if (figureChanged) result.changed.push(tr("фигура"));
-  else if (sized) result.changed.push(tr("размеры фигуры"));
+  if (figureChanged) result.changed.push(tr('фигура'));
+  else if (sized) result.changed.push(tr('размеры фигуры'));
   const figureWhole = figureChanged || sized;
 
   compare(was.points, is.points, {
@@ -165,14 +159,23 @@ export function describeLessonChanges(start: DraftSnapshot, now: DraftSnapshot):
     kept: (before, after) => {
       const { color, bold, hidden, ...definition } = before as unknown as Record<string, unknown>;
       const { color: c2, bold: b2, hidden: h2, ...definition2 } = after as unknown as Record<string, unknown>;
-      void color; void bold; void hidden; void c2; void b2; void h2;
+      void color;
+      void bold;
+      void hidden;
+      void c2;
+      void b2;
+      void h2;
       if (!same(definition, definition2)) result.changed.push(describeBody(is, after));
       if (styleOf(before) !== styleOf(after)) result.restyled.push(describeBody(is, after));
     },
   });
 
   // Edges and faces of the figure are dressed by key; the key names the corners.
-  const styled = <T extends { key: string }>(before: readonly T[], after: readonly T[], name: (scene: Scene, key: string) => string): void => {
+  const styled = <T extends { key: string }>(
+    before: readonly T[],
+    after: readonly T[],
+    name: (scene: Scene, key: string) => string,
+  ): void => {
     const keys = new Set([...before, ...after].map((style) => style.key));
     for (const key of keys) {
       const one = before.find((style) => style.key === key);
@@ -184,16 +187,16 @@ export function describeLessonChanges(start: DraftSnapshot, now: DraftSnapshot):
     const [a, b] = key.split('|');
     return lineLabel(scene, { a, b, edge: true });
   });
-  styled(was.faceStyles, is.faceStyles, (scene, key) => tr("грань {{0}}", [faceName(scene, key.split('|'))]));
+  styled(was.faceStyles, is.faceStyles, (scene, key) => tr('грань {{0}}', [faceName(scene, key.split('|'))]));
 
-  if (!same(was.sketch, is.sketch)) result.changed.push(tr("набросок"));
+  if (!same(was.sketch, is.sketch)) result.changed.push(tr('набросок'));
 
-  if (start.taskKind !== now.taskKind || !same(start.slots, now.slots)) result.problem.push(tr("данные задачи"));
-  if (!same(statementOf(start), statementOf(now))) result.problem.push(tr("условие"));
-  if (!same(start.scale, now.scale)) result.problem.push(tr("единица длины"));
+  if (start.taskKind !== now.taskKind || !same(start.slots, now.slots)) result.problem.push(tr('данные задачи'));
+  if (!same(statementOf(start), statementOf(now))) result.problem.push(tr('условие'));
+  if (!same(start.scale, now.scale)) result.problem.push(tr('единица длины'));
 
   const named = Object.values(result).some((names) => names.length > 0);
-  if (!named) result.changed.push(tr("чертёж"));
+  if (!named) result.changed.push(tr('чертёж'));
   return result;
 }
 
@@ -203,7 +206,7 @@ const NAMES_SHOWN = 4;
 function listed(names: readonly string[]): string {
   const shown = names.slice(0, NAMES_SHOWN).join(', ');
   const rest = names.length - NAMES_SHOWN;
-  return rest > 0 ? `${shown} ${tr("и ещё {{0}}", [rest])}` : shown;
+  return rest > 0 ? `${shown} ${tr('и ещё {{0}}', [rest])}` : shown;
 }
 
 /**
@@ -212,12 +215,12 @@ function listed(names: readonly string[]): string {
  */
 export function lessonChangesText(changes: LessonChanges): string {
   const parts: string[] = [];
-  if (changes.added.length > 0) parts.push(tr("Добавлено: {{0}}", [listed(changes.added)]));
-  if (changes.moved.length > 0) parts.push(tr("Сдвинуто: {{0}}", [listed(changes.moved)]));
-  if (changes.changed.length > 0) parts.push(tr("Изменено: {{0}}", [listed(changes.changed)]));
-  if (changes.restyled.length > 0) parts.push(tr("Изменено оформление: {{0}}", [listed(changes.restyled)]));
-  if (changes.removed.length > 0) parts.push(tr("Удалено: {{0}}", [listed(changes.removed)]));
-  if (changes.problem.length > 0) parts.push(tr("Изменены: {{0}}", [listed(changes.problem)]));
+  if (changes.added.length > 0) parts.push(tr('Добавлено: {{0}}', [listed(changes.added)]));
+  if (changes.moved.length > 0) parts.push(tr('Сдвинуто: {{0}}', [listed(changes.moved)]));
+  if (changes.changed.length > 0) parts.push(tr('Изменено: {{0}}', [listed(changes.changed)]));
+  if (changes.restyled.length > 0) parts.push(tr('Изменено оформление: {{0}}', [listed(changes.restyled)]));
+  if (changes.removed.length > 0) parts.push(tr('Удалено: {{0}}', [listed(changes.removed)]));
+  if (changes.problem.length > 0) parts.push(tr('Изменены: {{0}}', [listed(changes.problem)]));
   return parts.join('. ');
 }
 
@@ -228,15 +231,20 @@ export function lessonChangesText(changes: LessonChanges): string {
  * which keeps every phrase neutral in gender, as in the card's row.
  */
 export function lessonChangesInline(changes: LessonChanges): string {
-  const onlyAdded = changes.added.length > 0 && changes.moved.length === 0 && changes.changed.length === 0
-    && changes.restyled.length === 0 && changes.removed.length === 0 && changes.problem.length === 0;
+  const onlyAdded =
+    changes.added.length > 0 &&
+    changes.moved.length === 0 &&
+    changes.changed.length === 0 &&
+    changes.restyled.length === 0 &&
+    changes.removed.length === 0 &&
+    changes.problem.length === 0;
   if (onlyAdded) return listed(changes.added);
   const parts: string[] = [];
-  if (changes.added.length > 0) parts.push(`${tr("добавлено")} — ${listed(changes.added)}`);
-  if (changes.moved.length > 0) parts.push(`${tr("сдвинуто")} — ${listed(changes.moved)}`);
-  if (changes.changed.length > 0) parts.push(`${tr("изменено")} — ${listed(changes.changed)}`);
-  if (changes.restyled.length > 0) parts.push(`${tr("изменено оформление")} — ${listed(changes.restyled)}`);
-  if (changes.removed.length > 0) parts.push(`${tr("убрано")} — ${listed(changes.removed)}`);
-  if (changes.problem.length > 0) parts.push(`${tr("изменены")} — ${listed(changes.problem)}`);
+  if (changes.added.length > 0) parts.push(`${tr('добавлено')} — ${listed(changes.added)}`);
+  if (changes.moved.length > 0) parts.push(`${tr('сдвинуто')} — ${listed(changes.moved)}`);
+  if (changes.changed.length > 0) parts.push(`${tr('изменено')} — ${listed(changes.changed)}`);
+  if (changes.restyled.length > 0) parts.push(`${tr('изменено оформление')} — ${listed(changes.restyled)}`);
+  if (changes.removed.length > 0) parts.push(`${tr('убрано')} — ${listed(changes.removed)}`);
+  if (changes.problem.length > 0) parts.push(`${tr('изменены')} — ${listed(changes.problem)}`);
   return parts.join('; ');
 }

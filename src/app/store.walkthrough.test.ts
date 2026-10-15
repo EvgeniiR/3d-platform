@@ -143,7 +143,7 @@ describe('returning the drawing to the start', () => {
     expect(back.scene.title).toBe('Моя задача');
     expect(back.scene.points).toBe(state.scene.points);
     expect(back.classVariants).toBe(drawn.classVariants);
-    expect(back.flags).toBe(drawn.flags);
+    expect(back.presentation.flags).toBe(drawn.presentation.flags);
     expect(back.history.past).toHaveLength(pasts + 1);
     expect(back.message).toMatchObject({ undo: true });
     expect(back.revision).toBe(drawn.revision + 1);
@@ -202,8 +202,8 @@ describe('leaving', () => {
     expect(left.lessonCheckpoint).not.toBeNull();
     for (const action of [
       { type: 'set-flag', key: 'grid', value: true },
-      { type: 'set-center-view', view: 'net' },
-      { type: 'set-label-scale', scale: 'large' },
+      { type: 'set-presentation', key: 'centerView', value: 'net' },
+      { type: 'set-presentation', key: 'labelScale', value: 'large' },
       { type: 'set-solution-method', method: 'synthetic' },
       { type: 'set-scene-title', title: 'x' },
       { type: 'set-message', message: null },
@@ -232,7 +232,7 @@ describe('leaving', () => {
     const returned = run(walking, { type: 'return-to-walkthrough-start' });
     expect(returned.message).toMatchObject({ undo: true, lasting: true });
     // Preparation and views are not the lesson: the notice stays.
-    expect(run(returned, { type: 'set-center-view', view: 'net' }).message).toBe(returned.message);
+    expect(run(returned, { type: 'set-presentation', key: 'centerView', value: 'net' }).message).toBe(returned.message);
     expect(run(returned, { type: 'set-flag', key: 'grid', value: true }).message).toBe(returned.message);
     // A change of the lesson ends it, and so does leaving the walkthrough.
     expect(run(returned, freePoint).message).toBeNull();

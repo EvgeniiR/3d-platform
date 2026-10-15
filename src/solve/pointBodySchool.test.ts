@@ -12,13 +12,14 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
-import { aux, subsetsOf, template } from '../model/polyhedra.testSupport';
+import { aux, subsetsOf } from '../model/polyhedra.testSupport';
+import { templateScene } from '../test/scenes';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { defaultParams, getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
-import { solve, type SolveInput } from './solvers';
-import { NOTE_BUDGET, answerKey, type TaskKind } from './types';
+import { solve } from './solvers';
+import { NOTE_BUDGET, answerKey, type TaskKind, type SolveInput } from './types';
 
 const KINDS = ['polyhedron-kind', 'solid-volume', 'solid-surface-area'] as const;
 
@@ -46,14 +47,19 @@ interface Figure {
 
 /** A figure with the centre of every face that has an even number of sides, and the midpoint of every edge. */
 function figure(id: string, params: Record<string, string>): Figure {
-  let scene = template(id, params);
+  let scene = templateScene(id, params);
   const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
   const { faces } = computeFigure(scene, resolveScene(scene));
-  const centres = new Map<string, string>(), midpoints = new Map<string, string>();
+  const centres = new Map<string, string>(),
+    midpoints = new Map<string, string>();
   faces.forEach((face, index) => {
     if (face.ids.length % 2 !== 0) return;
     const name = `O${index + 1}`;
-    scene = aux(scene, name, { kind: 'face-center', refs: [...face.ids], definition: face.ids.length === 4 ? 'parallelogram-diagonals' : 'regular-polygon-symmetry' });
+    scene = aux(scene, name, {
+      kind: 'face-center',
+      refs: [...face.ids],
+      definition: face.ids.length === 4 ? 'parallelogram-diagonals' : 'regular-polygon-symmetry',
+    });
     centres.set([...face.ids].sort().join('|'), name);
   });
   let serial = 0;
@@ -71,7 +77,10 @@ function figure(id: string, params: Record<string, string>): Figure {
   return { scene, vertices, centres, midpoints };
 }
 
-interface Outcome { answered: number; refused: number }
+interface Outcome {
+  answered: number;
+  refused: number;
+}
 
 /** Asks the body all three questions by the geometric method and checks each answer against the coordinate one. */
 function check(base: Scene, refs: readonly string[], outcome: Outcome, where: string): Set<TaskKind> {
@@ -95,7 +104,9 @@ function check(base: Scene, refs: readonly string[], outcome: Outcome, where: st
     answered.add(kind);
     expect(answerKey(school.solution), `${where} ${kind}`).toBe(answerKey(exact.solution));
     for (const step of school.solution.steps) {
-      expect(step.note && step.note.length > 0 && step.note.length <= NOTE_BUDGET, `${where} ${kind}: ${step.title} — ${step.note}`).toBe(true);
+      expect(step.note && step.note.length > 0 && step.note.length <= NOTE_BUDGET, `${where} ${kind}: ${step.title} — ${step.note}`).toBe(
+        true,
+      );
     }
   }
   return answered;
@@ -136,7 +147,8 @@ describe('the prism of the side midpoints of a regular prism', () => {
   for (const n of [3, 4, 6]) {
     it(`n = ${n}: the kind, and the volume on a triangle`, () => {
       const f = figure('prism', { n: String(n), a: '6', h: '4', origin: 'vertex' });
-      const ring = (offset: number) => Array.from({ length: n }, (_, i) => [f.vertices[offset + i], f.vertices[offset + ((i + 1) % n)]].sort().join('|'));
+      const ring = (offset: number) =>
+        Array.from({ length: n }, (_, i) => [f.vertices[offset + i], f.vertices[offset + ((i + 1) % n)]].sort().join('|'));
       const refs = [...ring(0), ...ring(n)].map((key) => f.midpoints.get(key)!);
       const outcome = { answered: 0, refused: 0 };
       const answered = check(f.scene, refs, outcome, `prism ${n}`);
@@ -164,7 +176,7 @@ describe('random bodies on the points of a figure', () => {
       for (const refs of subsetsOf(f.vertices, [4, 5, 6], 20, 5)) check(f.scene, refs, outcome, `${id} ${refs.join(',')}`);
       expect(outcome.answered, id).toBeGreaterThan(0);
       expect(outcome.refused, id).toBeGreaterThan(0);
-    }, 20000);
+    });
   }
 });
 
@@ -206,7 +218,8 @@ describe('the volume of a pyramid on a face of the figure', () => {
       expect(exact.ok, `${id} ${refs}`).toBe(true);
       if (!school.ok || !exact.ok) continue;
       expect(answerKey(school.solution), `${id} ${refs}`).toBe(answerKey(exact.solution));
-      for (const step of school.solution.steps) expect(step.note && step.note.length <= NOTE_BUDGET, `${id} ${refs}: ${step.title}`).toBe(true);
+      for (const step of school.solution.steps)
+        expect(step.note && step.note.length <= NOTE_BUDGET, `${id} ${refs}: ${step.title}`).toBe(true);
       if (school.solution.steps.some((step) => step.title === 'Объём пирамиды')) pyramids += 1;
     }
     return pyramids;
@@ -214,7 +227,7 @@ describe('the volume of a pyramid on a face of the figure', () => {
   for (const [id, params] of right) {
     it(`${id} ${JSON.stringify(params)}: answered where the edge is perpendicular to the base`, () => {
       expect(pyramidVolumes(id, params, [4, 5, 6], 120), id).toBeGreaterThan(0);
-    }, 60000);
+    });
   }
   for (const n of [3, 4, 6]) {
     it(`prism n = ${n}: the whole base and the vertex above one of its corners`, () => {
@@ -229,7 +242,7 @@ describe('the volume of a pyramid on a face of the figure', () => {
   for (const [id, params] of slanted) {
     it(`${id} ${JSON.stringify(params)}: no edge of the figure is perpendicular to a face, nothing is answered`, () => {
       expect(pyramidVolumes(id, params, [4, 5], 120), id).toBe(0);
-    }, 60000);
+    });
   }
 });
 
@@ -239,15 +252,27 @@ describe('what the geometric method keeps refusing', () => {
     const resolved = resolveScene(f.scene);
     const geometry = computeFigure(f.scene, resolved);
     const outcome = solve('polyhedron-kind', {
-      slots: {}, scene: f.scene, faces: geometry.faces.map((face) => face.positions), allPoints: toSolvePoints(geometry), method: 'synthetic',
+      slots: {},
+      scene: f.scene,
+      faces: geometry.faces.map((face) => face.positions),
+      allPoints: toSolvePoints(geometry),
+      method: 'synthetic',
     });
     expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.error).toMatch(/задан её построением\. Выберите координатно-векторный метод\.$/);
+    if (!outcome.ok)
+      expect(outcome.error).toMatch(
+        /задан её построением, он назван в её определении, и доказывать его нечего\. Выберите координатно-векторный метод\.$/,
+      );
   });
 
   it('refuses a body on free points: there is no figure to argue on', () => {
-    let scene = template('empty', {});
-    for (const [name, x, y, z] of [['A', 0, 0, 0], ['B', 4, 0, 0], ['C', 0, 4, 0], ['D', 0, 0, 4]] as const) {
+    let scene = templateScene('empty', {});
+    for (const [name, x, y, z] of [
+      ['A', 0, 0, 0],
+      ['B', 4, 0, 0],
+      ['C', 0, 4, 0],
+      ['D', 0, 0, 4],
+    ] as const) {
       scene = aux(scene, name, { kind: 'coords', x: String(x), y: String(y), z: String(z) });
     }
     const outcome = { answered: 0, refused: 0 };
@@ -256,14 +281,19 @@ describe('what the geometric method keeps refusing', () => {
   });
 });
 
-
 it('presents rectangular face-centre edge lengths by homogeneous geometric classes', () => {
-  for (const params of [{ a: '2', b: '3', c: '4' }, { a: '1/3', b: '2', c: '5' }, { a: '4', b: '4', c: '6' }]) {
-    const built = figure('box', params), body = withPolyhedron(built.scene, [...built.centres.values()]);
+  for (const params of [
+    { a: '2', b: '3', c: '4' },
+    { a: '1/3', b: '2', c: '5' },
+    { a: '4', b: '4', c: '6' },
+  ]) {
+    const built = figure('box', params),
+      body = withPolyhedron(built.scene, [...built.centres.values()]);
     for (const kind of ['polyhedron-kind'] as const) {
       const result = solve(kind, { ...inputFor(body, kind, body.polyhedra[0].id), method: 'synthetic' });
-      expect(result.ok, result.ok ? '' : result.error).toBe(true); if (!result.ok) continue;
-      const lengths = result.solution.steps.filter(step => step.title.startsWith('Длины рёбер многогранника'));
+      expect(result.ok, result.ok ? '' : result.error).toBe(true);
+      if (!result.ok) continue;
+      const lengths = result.solution.steps.filter((step) => step.title.startsWith('Длины рёбер многогранника'));
       expect(lengths.length).toBeGreaterThan(1);
       for (const step of lengths) {
         expect(step.lines.length).toBeLessThanOrEqual(6);

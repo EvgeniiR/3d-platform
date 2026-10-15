@@ -1,10 +1,8 @@
 # No trailing slash: a worktree links node_modules as a symlink, which `node_modules/` misses.
 node_modules
 dist/
-dist-cloud-e2e/
-# Parallel e2e runs in one working tree: each one builds and reports into its own
-# directory (E2E_BUILD_DIR / E2E_OUTPUT_DIR), and none of them belongs in git.
-dist-e2e-*/
+# Browser runs, one folder per E2E_RUN name: build, results, walkthrough screenshots.
+.runs/
 .DS_Store
 *.local
 src/vendor/katex-inlined.css
@@ -15,12 +13,9 @@ src/vendor/katex-inlined.css
 
 # Browser test reports: written only on failure
 playwright-report/
-test-results/
-test-results-*/
 
 # Throwaway files of a manual check: a screenshot taken to look at something once,
 # a one-off script run from the repo root. They are deleted after the check — this
 # line is what keeps the ones that are not from being committed by accident.
 *.tmp.*
 tmp-*
-walkthrough/

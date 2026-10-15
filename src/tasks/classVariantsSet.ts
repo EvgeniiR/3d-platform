@@ -216,14 +216,22 @@ export function storedSetStatus(set: ClassVariantsSet, basis: string, cache: Var
   return missing.length > 0 ? { kind: 'checking', missing } : { kind: 'ready', entries };
 }
 
-const macrotask = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+const macrotask = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
 
 /**
  * Checks the variants of a stored set that the cache does not know yet, one at a time with a turn for the event
  * loop between them (a method of a school solution costs a tenth of a second), and records the outcome in the cache.
  * Stops at the first failure — one failing variant makes the whole set stale — and when `signal` aborts.
  */
-export async function checkMissing(task: ClassVariantsTask, missing: readonly StoredClassVariant[], cache: VariantCache, signal?: AbortSignal): Promise<void> {
+export async function checkMissing(
+  task: ClassVariantsTask,
+  missing: readonly StoredClassVariant[],
+  cache: VariantCache,
+  signal?: AbortSignal,
+): Promise<void> {
   for (const stored of missing) {
     if (signal?.aborted) return;
     const key = paramsKey(stored.params);

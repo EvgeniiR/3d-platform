@@ -6,7 +6,6 @@ import {
   chooseShareKind,
   consumeShareHash,
   defaultShareKind,
-  hasShareLink,
   initialIncomingShareState,
   isMeaningfulDocument,
   isShareId,
@@ -68,10 +67,17 @@ describe('scene link', () => {
     atLocation();
     const start = createInitialState();
     const id = (name: string) => start.scene.points.find((point) => point.name === name)?.id ?? '';
-    const withMids = [['A', 'B'], ['B', 'C']].reduce((state, [a, b]) => reducer(state, {
-      type: 'add-derived-point',
-      def: { kind: 'midpoint', a: id(a), b: id(b) },
-    }), start);
+    const withMids = [
+      ['A', 'B'],
+      ['B', 'C'],
+    ].reduce(
+      (state, [a, b]) =>
+        reducer(state, {
+          type: 'add-derived-point',
+          def: { kind: 'midpoint', a: id(a), b: id(b) },
+        }),
+      start,
+    );
     const [k, l] = withMids.scene.points.slice(-2).map((point) => point.id);
     const plane = { refs: [k, l, id('B'), id('B1')], form: 'parallel-line' as const };
     const cut = reducer(withMids, { type: 'add-section', plane });
@@ -123,9 +129,6 @@ describe('scene link', () => {
     expect(readShare('#i=abc')).toEqual({ kind: 'broken', errors: [expect.objectContaining({ path: 'shareId' })] });
     expect(readShare('#i=AbCdEfGhIjKlMnOp!')).toEqual({ kind: 'broken', errors: [expect.objectContaining({ path: 'shareId' })] });
     expect(readShare('#nothing')).toBeNull();
-    expect(hasShareLink('#s=abc')).toBe(true);
-    expect(hasShareLink('#i=abc')).toBe(true);
-    expect(hasShareLink('#help')).toBe(false);
   });
 
   it('meaningful work is decided by the document and its pristine revision, not by the autosave envelope', () => {
@@ -134,7 +137,7 @@ describe('scene link', () => {
     expect(isMeaningfulDocument(clean, fresh.pristineRevision)).toBe(false);
     // The first revision is the document as created, with or without the marker.
     expect(isMeaningfulDocument(clean, null)).toBe(false);
-    const looked = reducer(fresh, { type: 'set-center-view', view: 'projection' });
+    const looked = reducer(fresh, { type: 'set-presentation', key: 'centerView', value: 'projection' });
     expect(isMeaningfulDocument(toDocumentState(looked), looked.pristineRevision)).toBe(false);
     // Past the first revision, no word about it means work: the question guards replacements.
     expect(isMeaningfulDocument(toDocumentState(looked), null)).toBe(true);
@@ -148,8 +151,11 @@ describe('scene link', () => {
     expect(initialIncomingShareState({ kind: 'broken', errors: [] })).toEqual({ kind: 'invalid', errors: [] });
     expect(stateFromShareFetch('one', { kind: 'not-found' })).toEqual({ kind: 'not-found', shareId: 'one' });
     expect(stateFromShareFetch('one', { kind: 'invalid' })).toEqual({ kind: 'invalid', shareId: 'one' });
-    expect(stateFromShareFetch('one', { kind: 'ready', record: shareRecord(document, 'Из облака', 'one') }))
-      .toMatchObject({ kind: 'ready', title: 'Из облака', document });
+    expect(stateFromShareFetch('one', { kind: 'ready', record: shareRecord(document, 'Из облака', 'one') })).toMatchObject({
+      kind: 'ready',
+      title: 'Из облака',
+      document,
+    });
     expect(stateFromShareApplyFailure(document, 'Из ссылки')).toEqual({
       kind: 'apply-error',
       document,
@@ -159,10 +165,7 @@ describe('scene link', () => {
 
   it('consuming the share hash keeps pathname and search', () => {
     const replaceState = vi.fn();
-    consumeShareHash(
-      { pathname: '/geometry/', search: '?class=11' } as Location,
-      { replaceState } as unknown as History,
-    );
+    consumeShareHash({ pathname: '/geometry/', search: '?class=11' } as Location, { replaceState } as unknown as History);
     expect(replaceState).toHaveBeenCalledWith(null, '', '/geometry/?class=11');
   });
 

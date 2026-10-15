@@ -13,11 +13,14 @@ import { vCross, vDot, vEq, vIsZero, vParallel, vSub, type V3 } from '../math/ve
 import { radIsZero, radSqrt } from '../math/rad';
 import { parseExact } from '../math/parse';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
-import { SCHOOL_PROOF_TEMPLATES, SchoolProof } from './schoolProof';
+import { SchoolProof } from './schoolProof';
+import { SCHOOL_PROOF_TEMPLATES } from './schoolProofState';
 import { edgesOf, parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
+import { templateScene } from '../test/scenes';
 
 const IDS = ['parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron'] as const;
 const SIDES = { a: '4', b: '3', h: '5' };
@@ -28,36 +31,33 @@ function choices(id: string, key: string): string[] {
   return param.options.map((o) => o.value);
 }
 
-function build(id: string, params: Record<string, string>): Scene {
-  const built = sceneFromTemplate(id, params);
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
-
 const hullFaces = (scene: Scene): V3[][] => computeFigure(scene, resolveScene(scene)).faces.map((face) => face.positions);
 
 describe('the definitional parallels of the general bodies', () => {
   it('uses the trapezoid and prism premises without calling the base a square', () => {
-    for (const a of ['3', '6', '1+sqrt(2)']) for (const k of ['1/3', '2', 'sqrt(3)']) {
-      const scene = build('trapezoid-prism', { a, b: '1', k, h: '5' });
-      const reading = readFigure(scene, hullFaces(scene))!;
-      expect(reading.n).toBe(4);
-      const at = reading.vertices;
-      const edges = edgesOf(reading);
-      for (let i = 0; i < edges.length; i++) for (let j = i + 1; j < edges.length; j++) {
-        const first = edges[i], second = edges[j];
-        const parallel = vParallel(vSub(at[first[1]], at[first[0]]), vSub(at[second[1]], at[second[0]]));
-        const reason = parallelSegmentsReason(reading, first, second, index => scene.points[index].name);
-        expect(reason !== null, `${a}, ${k}: ${first}, ${second}`).toBe(parallel);
-        expect(reason ?? '').not.toMatch(/квадрат|правильн/);
+    for (const a of ['3', '6', '1+sqrt(2)'])
+      for (const k of ['1/3', '2', 'sqrt(3)']) {
+        const scene = templateScene('trapezoid-prism', { a, b: '1', k, h: '5' });
+        const reading = readFigure(scene, hullFaces(scene))!;
+        expect(reading.n).toBe(4);
+        const at = reading.vertices;
+        const edges = edgesOf(reading);
+        for (let i = 0; i < edges.length; i++)
+          for (let j = i + 1; j < edges.length; j++) {
+            const first = edges[i],
+              second = edges[j];
+            const parallel = vParallel(vSub(at[first[1]], at[first[0]]), vSub(at[second[1]], at[second[0]]));
+            const reason = parallelSegmentsReason(reading, first, second, (index) => scene.points[index].name);
+            expect(reason !== null, `${a}, ${k}: ${first}, ${second}`).toBe(parallel);
+            expect(reason ?? '').not.toMatch(/квадрат|правильн/);
+          }
+        expect(parallelFaceIndices('trapezoid-prism', 8, false)).toHaveLength(1);
+        for (const [first, second] of parallelFaceIndices('trapezoid-prism', 8, true)) {
+          const normal = (indices: number[]) => vCross(vSub(at[indices[1]], at[indices[0]]), vSub(at[indices[2]], at[indices[0]]));
+          expect(vParallel(normal(first), normal(second))).toBe(true);
+          expect(parallelFacesReason(reading, first)).not.toContain('правильной');
+        }
       }
-      expect(parallelFaceIndices('trapezoid-prism', 8, false)).toHaveLength(1);
-      for (const [first, second] of parallelFaceIndices('trapezoid-prism', 8, true)) {
-        const normal = (indices: number[]) => vCross(vSub(at[indices[1]], at[indices[0]]), vSub(at[indices[2]], at[indices[0]]));
-        expect(vParallel(normal(first), normal(second))).toBe(true);
-        expect(parallelFacesReason(reading, first)).not.toContain('правильной');
-      }
-    }
   });
 
   for (const id of IDS) {
@@ -74,7 +74,7 @@ describe('the definitional parallels of the general bodies', () => {
             if (!refused.ok) expect(refused.error, cell).toContain('этот корень не выражается');
             continue;
           }
-          const scene = build(id, { ...SIDES, angle, foot });
+          const scene = templateScene(id, { ...SIDES, angle, foot });
           const faces = hullFaces(scene);
           const figure = readFigure(scene, faces);
           expect(figure, cell).not.toBeNull();
@@ -95,22 +95,30 @@ describe('the definitional parallels of the general bodies', () => {
           for (const first of edges) {
             for (const second of edges) {
               if (first === second) continue;
-              const parallel = vParallel(vSub(figure.vertices[first[1]], figure.vertices[first[0]]), vSub(figure.vertices[second[1]], figure.vertices[second[0]]));
+              const parallel = vParallel(
+                vSub(figure.vertices[first[1]], figure.vertices[first[0]]),
+                vSub(figure.vertices[second[1]], figure.vertices[second[0]]),
+              );
               const reason = parallelSegmentsReason(figure, first, second, name);
               expect(reason !== null, `${cell}: ${first} ${second} reason ${reason}`).toBe(parallel);
             }
           }
           for (const [one, other] of parallelFaceIndices(id, count, false)) {
-            const plane = (face: number[]) => vCross(vSub(figure.vertices[face[1]], figure.vertices[face[0]]), vSub(figure.vertices[face[2]], figure.vertices[face[0]]));
+            const plane = (face: number[]) =>
+              vCross(vSub(figure.vertices[face[1]], figure.vertices[face[0]]), vSub(figure.vertices[face[2]], figure.vertices[face[0]]));
             expect(vIsZero(vCross(plane(one), plane(other))), `${cell}: faces ${one} ${other}`).toBe(true);
             // Parallel and distinct: a point of one face is off the other's plane.
-            expect(radIsZero(vDot(plane(other), vSub(figure.vertices[one[0]], figure.vertices[other[0]]))), `${cell}: same plane`).toBe(false);
+            expect(radIsZero(vDot(plane(other), vSub(figure.vertices[one[0]], figure.vertices[other[0]]))), `${cell}: same plane`).toBe(
+              false,
+            );
             expect(parallelFacesReason(figure, one), cell).toMatch(/параллелепипеда|основания призмы/);
           }
           // A moved vertex ends the reading: the figure is no longer its template.
           const moved: Scene = {
             ...scene,
-            points: scene.points.map((p, i) => (i === 0 && p.role === 'vertex' ? { ...p, def: { kind: 'coords' as const, x: '-1', y: '-1', z: '0' } } : p)),
+            points: scene.points.map((p, i) =>
+              i === 0 && p.role === 'vertex' ? { ...p, def: { kind: 'coords' as const, x: '-1', y: '-1', z: '0' } } : p,
+            ),
           };
           expect(readFigure(moved, hullFaces(moved)), cell).toBeNull();
         }
@@ -120,25 +128,29 @@ describe('the definitional parallels of the general bodies', () => {
   }
 
   it('words the reasons for a parallelepiped and a pyramid over a parallelogram', () => {
-    const scene = build('parallelepiped', { ...SIDES, angle: '60', foot: 'mid-AB' });
+    const scene = templateScene('parallelepiped', { ...SIDES, angle: '60', foot: 'mid-AB' });
     const figure = readFigure(scene, hullFaces(scene))!;
     const name = (i: number) => ['A', 'B', 'C', 'D', 'A₁', 'B₁', 'C₁', 'D₁'][i];
     expect(parallelSegmentsReason(figure, [0, 4], [1, 5], name)).toBe('боковые рёбра параллелепипеда');
     expect(parallelSegmentsReason(figure, [0, 1], [4, 5], name)).toBe('соответственные отрезки оснований параллелепипеда');
     expect(parallelSegmentsReason(figure, [0, 1], [3, 2], name)).toBe('ABCD — параллелограмм');
-    expect(parallelSegmentsReason(figure, [0, 1], [7, 6], name)).toBe('A₁B₁C₁D₁ — параллелограмм, а соответственные отрезки оснований параллелепипеда параллельны');
+    expect(parallelSegmentsReason(figure, [0, 1], [7, 6], name)).toBe(
+      'A₁B₁C₁D₁ — параллелограмм, а соответственные отрезки оснований параллелепипеда параллельны',
+    );
     expect(parallelFacesReason(figure, [0, 1, 2, 3])).toBe('противоположные грани параллелепипеда');
-    const pyramid = build('parallelogram-pyramid', { ...SIDES, angle: '60', foot: 'center' });
+    const pyramid = templateScene('parallelogram-pyramid', { ...SIDES, angle: '60', foot: 'center' });
     const reading = readFigure(pyramid, hullFaces(pyramid))!;
     expect(parallelSegmentsReason(reading, [0, 1], [3, 2], (i) => 'ABCDS'[i])).toBe('ABCD — параллелограмм');
     expect(parallelSegmentsReason(reading, [0, 4], [1, 4], (i) => 'ABCDS'[i])).toBeNull();
   });
 
   it('keeps the reasons of the regular bodies as they were', () => {
-    const box = build('box', { a: '3', b: '4', c: '6' });
+    const box = templateScene('box', { a: '3', b: '4', c: '6' });
     const boxFigure = readFigure(box, hullFaces(box))!;
-    expect(parallelSegmentsReason(boxFigure, [0, 1], [3, 2], (i) => 'ABCDEFGH'[i])).toBe('параллельные рёбра прямоугольного параллелепипеда');
-    const prism = build('prism', { n: '6', a: '2', h: '5' });
+    expect(parallelSegmentsReason(boxFigure, [0, 1], [3, 2], (i) => 'ABCDEFGH'[i])).toBe(
+      'параллельные рёбра прямоугольного параллелепипеда',
+    );
+    const prism = templateScene('prism', { n: '6', a: '2', h: '5' });
     const prismFigure = readFigure(prism, hullFaces(prism))!;
     expect(parallelSegmentsReason(prismFigure, [0, 1], [3, 4], (i) => 'ABCDEF'[i])).toBe('ABCDEF — правильный шестиугольник');
   });
@@ -146,8 +158,8 @@ describe('the definitional parallels of the general bodies', () => {
   it('is not admitted by the geometric argument, which keeps its six templates', () => {
     for (const id of IDS) {
       expect(SCHOOL_PROOF_TEMPLATES as readonly string[]).not.toContain(id);
-      const scene = build(id, { ...SIDES, angle: '60', foot: 'A' });
-      expect(() => new SchoolProof(scene), id).toThrow('Для этой фигуры выберите координатно-векторный метод');
+      const scene = templateScene(id, { ...SIDES, angle: '60', foot: 'A' });
+      expect(() => new SchoolProof(scene), id).toThrow('таких готовых свойств нет');
     }
   });
 });

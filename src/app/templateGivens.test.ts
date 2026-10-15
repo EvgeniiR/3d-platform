@@ -5,12 +5,20 @@ import { applyDocumentState, createInitialState, reducer, toDocumentState } from
 import { resolveStatementReference, statementText } from '../tasks/statement';
 import { LIBRARY } from '../tasks/library';
 import { activeParams, getTemplate } from '../model/templates';
-import { figureFollowsTemplate, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { figureFollowsTemplate, sceneFromTemplate } from '../model/sceneTemplate';
 import { vEq } from '../math/vec3';
 import { planTemplateParamChange } from '../model/templateTransitions';
 
 function authored(id: string, params: Record<string, string>) {
-  return { format: DOCUMENT_FORMAT, version: DOCUMENT_VERSION, scene: { template: { id, params } }, taskKind: 'solid-volume', slots: {}, statement: 'Find the volume of {figure}.' };
+  return {
+    format: DOCUMENT_FORMAT,
+    version: DOCUMENT_VERSION,
+    scene: { template: { id, params } },
+    taskKind: 'solid-volume',
+    slots: {},
+    statement: 'Find the volume of {figure}.',
+  };
 }
 
 describe('figure givens at the document boundary', () => {
@@ -46,19 +54,34 @@ describe('figure givens at the document boundary', () => {
   });
 
   it('reports discarded inactive data without letting its invalid draft reject an active branch', () => {
-    const parsed = parseDocument(authored('general-tetrahedron', {
-      baseMode: 'six-edges', a: '3', b: '4', c: '5', d: '4', e: '5', f: 'sqrt(32)',
-      verticalMode: 'invalid', h: 'invalid', foot: 'invalid', angle: 'invalid',
-    }));
+    const parsed = parseDocument(
+      authored('general-tetrahedron', {
+        baseMode: 'six-edges',
+        a: '3',
+        b: '4',
+        c: '5',
+        d: '4',
+        e: '5',
+        f: 'sqrt(32)',
+        verticalMode: 'invalid',
+        h: 'invalid',
+        foot: 'invalid',
+        angle: 'invalid',
+      }),
+    );
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.document.scene.template?.params).not.toHaveProperty('verticalMode');
     expect(parsed.document.scene.template?.params).not.toHaveProperty('h');
-    for (const key of ['verticalMode', 'h', 'foot', 'angle']) expect(parsed.warnings.some((issue) => issue.path === `scene.template.params.${key}`)).toBe(true);
+    for (const key of ['verticalMode', 'h', 'foot', 'angle'])
+      expect(parsed.warnings.some((issue) => issue.path === `scene.template.params.${key}`)).toBe(true);
   });
 
   it('refuses malformed active selectors and quantities at their own paths', () => {
-    for (const [key, value] of [['definition', 'unsupported'], ['faceDiagonal', 'invalid']]) {
+    for (const [key, value] of [
+      ['definition', 'unsupported'],
+      ['faceDiagonal', 'invalid'],
+    ]) {
       const parsed = parseDocument(authored('cube', { definition: 'face-diagonal', faceDiagonal: '4', [key]: value }));
       expect(parsed.ok).toBe(false);
       if (parsed.ok) continue;
@@ -83,7 +106,9 @@ describe('editing the mathematical givens', () => {
       vi.advanceTimersByTime(50);
       const nextDigit = reducer(firstDigit, { type: 'set-template-param', key: 'a', value: '12' });
       expect(reducer(nextDigit, { type: 'undo' }).scene).toBe(initial.scene);
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('clears refused drafts when opening a document or importing a scene', () => {
@@ -169,10 +194,25 @@ describe('editing the mathematical givens', () => {
     let generated = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
     generated = reducer(generated, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' });
     expect(statementText(generated)).toContain('диагональ грани');
-    expect(generated.statement.mode === 'scene' && generated.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'parameter' && node.reference.key === 'faceDiagonal')).toBe(true);
+    expect(
+      generated.statement.mode === 'scene' &&
+        generated.statement.nodes.some(
+          (node) => node.kind === 'reference' && node.reference.kind === 'parameter' && node.reference.key === 'faceDiagonal',
+        ),
+    ).toBe(true);
 
     let authoredState = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
-    authoredState = { ...authoredState, statement: { mode: 'scene', edited: true, nodes: [{ id: 'words', kind: 'text', text: 'Teacher wording: ' }, { id: 'given', kind: 'reference', reference: { kind: 'parameter', key: 'a' } }] } };
+    authoredState = {
+      ...authoredState,
+      statement: {
+        mode: 'scene',
+        edited: true,
+        nodes: [
+          { id: 'words', kind: 'text', text: 'Teacher wording: ' },
+          { id: 'given', kind: 'reference', reference: { kind: 'parameter', key: 'a' } },
+        ],
+      },
+    };
     const teacherStatement = authoredState.statement;
     authoredState = reducer(authoredState, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' });
     expect(authoredState.statement).toBe(teacherStatement);
@@ -184,10 +224,14 @@ describe('editing the mathematical givens', () => {
     let state = reducer(createInitialState(), { type: 'load-library-task', task });
     state = reducer(state, { type: 'set-template-param', key: 'definition', value: 'space-diagonal' });
     expect(state.statement.mode === 'scene' && state.statement.generator).toEqual({ kind: 'scene' });
-    expect(state.statement.mode === 'scene' && state.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'parameter' && node.reference.key === 'spaceDiagonal')).toBe(true);
+    expect(
+      state.statement.mode === 'scene' &&
+        state.statement.nodes.some(
+          (node) => node.kind === 'reference' && node.reference.kind === 'parameter' && node.reference.key === 'spaceDiagonal',
+        ),
+    ).toBe(true);
   });
 });
-
 
 describe('first activation of alternative givens', () => {
   it('does not derive givens from stale round-template metadata after an imported radius edit', () => {
@@ -209,10 +253,16 @@ describe('first activation of alternative givens', () => {
       const radius = originalBody.radius;
       expect(radius.kind).toBe('expr');
       if (radius.kind !== 'expr') continue;
-      expect(figureFollowsTemplate({ ...initial.scene, bodies: [
-        { ...originalBody, radius: { kind: 'expr', value: `(${radius.value})*2/2` } },
-        { ...originalBody, id: 'extra-body', radius: { kind: 'expr', value: '9' } },
-      ] }), id).toBe(true);
+      expect(
+        figureFollowsTemplate({
+          ...initial.scene,
+          bodies: [
+            { ...originalBody, radius: { kind: 'expr', value: `(${radius.value})*2/2` } },
+            { ...originalBody, id: 'extra-body', radius: { kind: 'expr', value: '9' } },
+          ],
+        }),
+        id,
+      ).toBe(true);
       expect(figureFollowsTemplate({ ...initial.scene, bodies: [] }), id).toBe(false);
     }
   });
@@ -239,7 +289,10 @@ describe('first activation of alternative givens', () => {
       expect(state.templateParams[input], id).not.toBe('');
       expect(state.templateError, id).toBeNull();
       const after = resolveScene(state.scene);
-      expect(after.valid.map((point) => point.id), id).toEqual(before.valid.map((point) => point.id));
+      expect(
+        after.valid.map((point) => point.id),
+        id,
+      ).toEqual(before.valid.map((point) => point.id));
       for (const point of before.valid) expect(vEq(after.byId.get(point.id)!.position!, point.position), `${id}: ${point.name}`).toBe(true);
     }
   });
@@ -258,7 +311,6 @@ describe('first activation of alternative givens', () => {
   });
 });
 
-
 describe('first activation of named and angular givens', () => {
   function imported(id: string, params: Record<string, string>) {
     const source = authored(id, params);
@@ -274,7 +326,14 @@ describe('first activation of named and angular givens', () => {
       ['pyramid', { n: '4', a: '2', h: '1' }, 'heightMode', 'face-inclination', 'faceInclination', '45'],
       ['cone', { r: '2', h: '2' }, 'heightMode', 'inclination', 'slantInclination', '45'],
       ['general-prism', { baseMode: 'sss', a: '3', b: '4', c: '5', h: '2', foot: 'A' }, 'baseMode', 'sas', 'angle', '90'],
-      ['general-tetrahedron', { baseMode: 'six-edges', a: '3', b: '4', c: '5', d: '2', e: 'sqrt(13)', f: '2*sqrt(5)' }, 'baseMode', 'sss', 'foot', 'A'],
+      [
+        'general-tetrahedron',
+        { baseMode: 'six-edges', a: '3', b: '4', c: '5', d: '2', e: 'sqrt(13)', f: '2*sqrt(5)' },
+        'baseMode',
+        'sss',
+        'foot',
+        'A',
+      ],
     ];
     for (const [id, source, key, value, given, expected] of transitions) {
       let state = imported(id, source);
@@ -323,14 +382,20 @@ describe('first activation of named and angular givens', () => {
   });
 });
 
-
 describe('legacy authored statement ownership', () => {
   it('preserves generator-free scene prose even when an older document marked it unedited', () => {
     let state = reducer(createInitialState(), { type: 'set-template', id: 'cube' });
-    state = { ...state, statement: { mode: 'scene', edited: false, nodes: [
-      { id: 'legacy-text', kind: 'text', text: 'Teacher prose retained from an earlier document: ' },
-      { id: 'legacy-given', kind: 'reference', reference: { kind: 'parameter', key: 'a' } },
-    ] } };
+    state = {
+      ...state,
+      statement: {
+        mode: 'scene',
+        edited: false,
+        nodes: [
+          { id: 'legacy-text', kind: 'text', text: 'Teacher prose retained from an earlier document: ' },
+          { id: 'legacy-given', kind: 'reference', reference: { kind: 'parameter', key: 'a' } },
+        ],
+      },
+    };
     const statement = state.statement;
     state = reducer(state, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' });
     expect(state.statement).toBe(statement);

@@ -113,7 +113,8 @@ import { tryParseExact } from '../math/parse';
 import { radEq, radToNumber } from '../math/rad';
 import { mapBodyRefs } from '../model/bodies';
 import { computeFigure } from '../model/figure';
-import { rebuildFromTemplate, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { rebuildFromTemplate, sceneFromTemplate } from '../model/sceneTemplate';
 import { activeParams, getTemplate, parameterSentenceLabel } from '../model/templates';
 import { presentTemplate } from '../model/templatePresentation';
 import { templateNativeSlots } from '../model/templateNativeSlots';
@@ -121,8 +122,8 @@ import type { PointDef, Scene, SceneBody } from '../model/types';
 import { answerShape, type AnswerShape } from '../solve/answerShape';
 import { answerFollowsScale } from '../solve/dimensions';
 import { getMethodOptions } from '../solve/methods';
-import type { SolveInput } from '../solve/solvers';
-import { answerKey, slotIds, targetObjectOf, type SolutionMethod, type TaskKind } from '../solve/types';
+
+import { answerKey, slotIds, targetObjectOf, type SolutionMethod, type TaskKind, type SolveInput } from '../solve/types';
 import { compareSolutionSteps, type StepLines } from './classVariantSteps';
 import { statementParts, statementText, type StatementPart } from './statement';
 import { solveTaskWith, taskSolveInput } from './taskSolveInput';
@@ -258,9 +259,11 @@ interface Plan {
 }
 
 function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_, inner: unknown) => inner && typeof inner === 'object' && !Array.isArray(inner)
-    ? Object.fromEntries(Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-    : inner);
+  return JSON.stringify(value, (_, inner: unknown) =>
+    inner && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  );
 }
 
 /**
@@ -317,7 +320,8 @@ const statementFaceCache = new WeakMap<Scene, readonly (readonly string[])[]>();
 
 /** Only a face reference needs the hull to decide whether its named face still exists. */
 function statementFaces(task: ClassVariantsTask): readonly (readonly string[])[] | undefined {
-  if (task.statement.mode !== 'scene' || !task.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'face')) return undefined;
+  if (task.statement.mode !== 'scene' || !task.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'face'))
+    return undefined;
   const cached = statementFaceCache.get(task.scene);
   if (cached) return cached;
   const faces = computeFigure(task.scene, resolveScene(task.scene)).faces.map((face) => face.ids);
@@ -330,7 +334,12 @@ function statementFaces(task: ClassVariantsTask): readonly (readonly string[])[]
  * is not told is not a number of the task: it is held as written. Direct parameter references state the length;
  * indirect givens ask the resolved statement, because a round body states its radius through its body reference.
  */
-function statedLengths(task: ClassVariantsTask, templateId: string, lengthKeys: readonly string[], base: Record<string, string>): { varied: { key: string; value: Frac }[]; profile: Plan['profile'] } {
+function statedLengths(
+  task: ClassVariantsTask,
+  templateId: string,
+  lengthKeys: readonly string[],
+  base: Record<string, string>,
+): { varied: { key: string; value: Frac }[]; profile: Plan['profile'] } {
   const before = statementText(task);
   const varied: { key: string; value: Frac }[] = [];
   const profile: Plan['profile'] = [];
@@ -339,8 +348,10 @@ function statedLengths(task: ClassVariantsTask, templateId: string, lengthKeys: 
     // A direct reference states the length even when doubling it would violate a triangle
     // inequality. Indirect givens (a round body's own description) still ask the rendered
     // statement, trying both directions rather than assuming the larger value builds.
-    let stated = value !== null && task.statement.mode === 'scene' && task.statement.nodes.some((node) =>
-      node.kind === 'reference' && node.reference.kind === 'parameter' && node.reference.key === key);
+    let stated =
+      value !== null &&
+      task.statement.mode === 'scene' &&
+      task.statement.nodes.some((node) => node.kind === 'reference' && node.reference.kind === 'parameter' && node.reference.key === key);
     if (value && !stated) {
       for (const changed of [frac(value.n * 2, value.d), frac(value.n, value.d * 2)]) {
         const rebuilt = rebuildFromTemplate(task.scene, templateId, { ...base, [key]: fracText(changed) }, { keepWork: true });
@@ -351,7 +362,7 @@ function statedLengths(task: ClassVariantsTask, templateId: string, lengthKeys: 
       }
     }
     if (value && stated) varied.push({ key, value });
-    profile.push({ key, group: -1, original: value ? fracValue(value) : numberOf(base[key]) ?? 1 });
+    profile.push({ key, group: -1, original: value ? fracValue(value) : (numberOf(base[key]) ?? 1) });
   }
   return { varied, profile };
 }
@@ -366,10 +377,16 @@ function planOf(task: ClassVariantsTask): PlanOutcome {
   if (lengths.length === 0) return { ok: false, code: 'no-length' };
   if (task.statement.mode === 'plain') return { ok: false, code: 'plain-statement' };
   if (!followsTemplate(task.scene)) return { ok: false, code: 'literal-points' };
-  if (statementParts(task, statementFaces(task)).some((part) => part.kind === 'reference' && part.broken)) return { ok: false, code: 'statement-incomplete' };
+  if (statementParts(task, statementFaces(task)).some((part) => part.kind === 'reference' && part.broken))
+    return { ok: false, code: 'statement-incomplete' };
 
   const base = Object.fromEntries(parameters.map((param) => [param.key, state.params[param.key] ?? param.default]));
-  const { varied, profile } = statedLengths(task, state.id, lengths.map((length) => length.key), base);
+  const { varied, profile } = statedLengths(
+    task,
+    state.id,
+    lengths.map((length) => length.key),
+    base,
+  );
   if (varied.length === 0) return { ok: false, code: 'no-stated-lengths' };
 
   // Two parameters that happen to hold the same number are a coincidence of the numbers, not a property of the figure.
@@ -378,8 +395,8 @@ function planOf(task: ClassVariantsTask): PlanOutcome {
 
   const manualNumbers = task.statement.nodes.some((node) => node.kind === 'text' && /[0-9]/.test(node.text));
   const presented = presentTemplate(template, task.scene).params;
-  const labels = Object.fromEntries(presented.map(param => [param.key, param.label]));
-  const sentenceLabels = Object.fromEntries(presented.map(param => [param.key, parameterSentenceLabel(param)]));
+  const labels = Object.fromEntries(presented.map((param) => [param.key, param.label]));
+  const sentenceLabels = Object.fromEntries(presented.map((param) => [param.key, parameterSentenceLabel(param)]));
   return { ok: true, plan: { templateId: state.id, labels, sentenceLabels, base, groups, profile, manualNumbers } };
 }
 
@@ -398,15 +415,15 @@ function structuralRefusal(task: ClassVariantsTask, plan: Plan): ClassVariantsRe
 
 export type ClassVariantsEligibility =
   | {
-    ok: true;
-    /** The template's lengths that the generator changes. */
-    lengths: string[];
-    /**
-     * The statement carries digits typed by hand. They are text, and no variant changes them: say so
-     * above the preview.
-     */
-    manualNumbers: boolean;
-  }
+      ok: true;
+      /** The template's lengths that the generator changes. */
+      lengths: string[];
+      /**
+       * The statement carries digits typed by hand. They are text, and no variant changes them: say so
+       * above the preview.
+       */
+      manualNumbers: boolean;
+    }
   | { ok: false; code: ClassVariantsRefusal };
 
 /**
@@ -436,11 +453,13 @@ export function classVariantsLengths(task: ClassVariantsTask): ClassVariantsLeng
   const planned = planOf(task);
   const template = getTemplate(task.scene.template?.id ?? '');
   if (!planned.ok || !template) return [];
-  return planned.plan.groups.flatMap((group) => group.keys).map((key) => ({
-    key,
-    label: planned.plan.labels[key] ?? key,
-    original: planned.plan.base[key],
-  }));
+  return planned.plan.groups
+    .flatMap((group) => group.keys)
+    .map((key) => ({
+      key,
+      label: planned.plan.labels[key] ?? key,
+      original: planned.plan.base[key],
+    }));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -497,9 +516,10 @@ interface Candidate {
 function rangeOf(original: Frac, single: boolean, sweep: Sweep): { low: number; high: number; unrestricted: boolean } {
   if (single && original.d === 1 && original.n <= SINGLE_LENGTH_RANGE.high) return { ...SINGLE_LENGTH_RANGE, unrestricted: true };
   const low = Math.max(1, Math.ceil(original.n / SPREAD));
-  const high = original.d === 1
-    ? Math.min(Math.floor(original.n * sweep.growth), Math.max(sweep.integerCeiling, original.n))
-    : Math.floor(original.n * sweep.growth);
+  const high =
+    original.d === 1
+      ? Math.min(Math.floor(original.n * sweep.growth), Math.max(sweep.integerCeiling, original.n))
+      : Math.floor(original.n * sweep.growth);
   return { low, high, unrestricted: false };
 }
 
@@ -508,7 +528,9 @@ function valuesOf(original: Frac, single: boolean, sweep: Sweep): Frac[] {
   const values: Frac[] = [];
   for (let numerator = low; numerator <= high; numerator += 1) values.push(frac(numerator, original.d));
   const near = (f: Frac) => Math.abs(Math.log(fracValue(f) / fracValue(original)));
-  return values.sort((a, b) => near(a) - near(b) || fracValue(a) - fracValue(b)).slice(0, unrestricted ? values.length : sweep.valuesPerGroup);
+  return values
+    .sort((a, b) => near(a) - near(b) || fracValue(a) - fracValue(b))
+    .slice(0, unrestricted ? values.length : sweep.valuesPerGroup);
 }
 
 function compareValues(a: readonly Frac[], b: readonly Frac[]): number {
@@ -529,7 +551,7 @@ type ProfileEntry = Plan['profile'][number];
 function pairAllowed(a: ProfileEntry, va: number, b: ProfileEntry, vb: number): boolean {
   const order = Math.sign(a.original - b.original);
   if (order !== 0 && order !== (Math.abs(va - vb) < EPSILON ? 0 : Math.sign(va - vb))) return false;
-  const shift = (va / vb) / (a.original / b.original);
+  const shift = va / vb / (a.original / b.original);
   if (shift > SPREAD + EPSILON || shift < 1 / SPREAD - EPSILON) return false;
   const spread = (x: number, y: number) => Math.max(x / y, y / x);
   return spread(va, vb) <= Math.max(ASPECT_CAP, spread(a.original, b.original)) + EPSILON;
@@ -554,10 +576,13 @@ function profileHolds(plan: Plan, valueOf: (entry: ProfileEntry) => number | nul
 
 /** The lengths of a candidate or of a variant as one string, in the order of the groups: its identity within a task. */
 function lengthsKey(plan: Plan, params: Record<string, string>): string {
-  return plan.groups.flatMap((group) => group.keys).map((key) => {
-    const value = positiveRational(params[key] ?? '');
-    return value ? fracText(value) : `?${params[key]}`;
-  }).join('|');
+  return plan.groups
+    .flatMap((group) => group.keys)
+    .map((key) => {
+      const value = positiveRational(params[key] ?? '');
+      return value ? fracText(value) : `?${params[key]}`;
+    })
+    .join('|');
 }
 
 /**
@@ -578,7 +603,10 @@ function enumerateCandidates(plan: Plan, sweep: Sweep, skip: ReadonlySet<string>
       const same = chosen.every((value, index) => value.n === plan.groups[index].original.n && value.d === plan.groups[index].original.d);
       const key = chosen.map(fracText).join('|');
       if (!same && !skip.has(key)) {
-        const distance = chosen.reduce((sum, value, index) => sum + Math.abs(Math.log(fracValue(value) / fracValue(plan.groups[index].original))), 0);
+        const distance = chosen.reduce(
+          (sum, value, index) => sum + Math.abs(Math.log(fracValue(value) / fracValue(plan.groups[index].original))),
+          0,
+        );
         result.push({ values: [...chosen], distance, key });
       }
       return;
@@ -617,9 +645,16 @@ function profileProblem(plan: Plan, values: readonly Frac[]): ProfileProblem | n
     const scaled = fracValue(values[index]) * group.original.d;
     const length = lengthName(plan, group.keys[0]);
     if (scaled < low - EPSILON || scaled > high + EPSILON) {
-      return { kind: 'range', length, value: fracText(values[index]), original: fracText(group.original), ratio: fracValue(values[index]) / fracValue(group.original) };
+      return {
+        kind: 'range',
+        length,
+        value: fracText(values[index]),
+        original: fracText(group.original),
+        ratio: fracValue(values[index]) / fracValue(group.original),
+      };
     }
-    if (group.original.d === 1 && values[index].d !== 1) return { kind: 'whole', length, value: fracText(values[index]), original: fracText(group.original) };
+    if (group.original.d === 1 && values[index].d !== 1)
+      return { kind: 'whole', length, value: fracText(values[index]), original: fracText(group.original) };
   }
   const valueOf = (entry: ProfileEntry): number => (entry.group < 0 ? entry.original : fracValue(values[entry.group]));
   const shown = (entry: ProfileEntry): string => (entry.group < 0 ? `${entry.original}` : fracText(values[entry.group]));
@@ -635,10 +670,19 @@ function profileProblem(plan: Plan, values: readonly Frac[]): ProfileProblem | n
       const order = Math.sign(a.original - b.original);
       const now = Math.abs(va - vb) < EPSILON ? 0 : Math.sign(va - vb);
       if (order !== 0 && order !== now) {
-        return { kind: 'order', first, second, firstValue: shown(a), secondValue: shown(b), was: order > 0 ? '>' : '<', now: now > 0 ? '>' : now < 0 ? '<' : '=' };
+        return {
+          kind: 'order',
+          first,
+          second,
+          firstValue: shown(a),
+          secondValue: shown(b),
+          was: order > 0 ? '>' : '<',
+          now: now > 0 ? '>' : now < 0 ? '<' : '=',
+        };
       }
-      const shift = (va / vb) / (a.original / b.original);
-      if (shift > SPREAD + EPSILON || shift < 1 / SPREAD - EPSILON) return { kind: 'ratio', first, second, was: a.original / b.original, now: va / vb };
+      const shift = va / vb / (a.original / b.original);
+      if (shift > SPREAD + EPSILON || shift < 1 / SPREAD - EPSILON)
+        return { kind: 'ratio', first, second, was: a.original / b.original, now: va / vb };
       const spread = (x: number, y: number) => Math.max(x / y, y / x);
       if (spread(va, vb) > Math.max(ASPECT_CAP, spread(a.original, b.original)) + EPSILON) {
         return { kind: 'aspect', first, second, firstValue: shown(a), secondValue: shown(b) };
@@ -684,7 +728,10 @@ interface Evaluation {
 
 function evaluate(task: ClassVariantsTask, input: SolveInput, method: SolutionMethod): Evaluation | null {
   try {
-    const outcome = solveTaskWith(task, input, method, { scale: PLAIN_SCALE, route: method === task.solutionMethod ? task.solutionRoute : undefined });
+    const outcome = solveTaskWith(task, input, method, {
+      scale: PLAIN_SCALE,
+      route: method === task.solutionMethod ? task.solutionRoute : undefined,
+    });
     if (!outcome.ok) return null;
     const { solution } = outcome;
     return {
@@ -783,7 +830,9 @@ function prepare(task: ClassVariantsTask, probe: boolean): Prepared {
 
   const originalInput = taskSolveInput(task);
   if (!originalInput) return { ok: false, code: 'not-solved' };
-  const available = getMethodOptions(task.taskKind, originalInput).filter((option) => option.available).map((option) => option.method);
+  const available = getMethodOptions(task.taskKind, originalInput)
+    .filter((option) => option.available)
+    .map((option) => option.method);
   const primary = task.solutionMethod;
   if (!available.includes(primary)) return { ok: false, code: 'not-solved' };
   // The cheap method decides most candidates alone; the primary one fixes the answer and the length of the solution.
@@ -794,7 +843,8 @@ function prepare(task: ClassVariantsTask, probe: boolean): Prepared {
   const originalPrimary = cheap === primary ? originalCheap : evaluate(task, originalInput, primary);
   if (!originalCheap || !originalPrimary) return { ok: false, code: 'not-solved' };
   if (originalCheap.shape.kind === 'unknown' || originalPrimary.shape.kind === 'unknown') return { ok: false, code: 'unrecognised-answer' };
-  if (probe && answerNeverMoves(task, plan, cheap, originalCheap)) return { ok: false, code: singleScale(plan) ? 'scale-only' : 'answer-independent' };
+  if (probe && answerNeverMoves(task, plan, cheap, originalCheap))
+    return { ok: false, code: singleScale(plan) ? 'scale-only' : 'answer-independent' };
   return { ok: true, context: { task, plan, cheap, primary, others, originalCheap, originalPrimary } };
 }
 
@@ -807,7 +857,7 @@ function prepare(task: ClassVariantsTask, probe: boolean): Prepared {
  * fraction, a bare root a bare root. `loose`: only the merged class matched («rational», «a multiple of a root»);
  * the set holds such variants only when too few strict ones exist.
  */
-export type ClassVariantBalance = 'strict' | 'loose';
+type ClassVariantBalance = 'strict' | 'loose';
 
 export interface ClassVariant {
   /** 1, 2, 3 … in the order found: the nearer to the original numbers, the lower. */
@@ -841,13 +891,18 @@ function buildCandidate(context: Context, params: Record<string, string>): Built
 }
 
 function balanceOf(context: Context, quick: Evaluation, main: Evaluation): ClassVariantBalance {
-  return sameFineClass(context.originalCheap.shape, quick.shape) && sameFineClass(context.originalPrimary.shape, main.shape) ? 'strict' : 'loose';
+  return sameFineClass(context.originalCheap.shape, quick.shape) && sameFineClass(context.originalPrimary.shape, main.shape)
+    ? 'strict'
+    : 'loose';
 }
 
 /** The answer of a task as a card prints it: in the document's quantity, while the checks ran on bare coefficients. */
 function writtenAnswer(context: Context, built: Built, main: Evaluation): { tex: string; text?: string } {
   const { task } = context;
-  const written = task.scale.kind === 'plain' ? null : solveTaskWith(built.task, built.input, context.primary, { scale: task.scale, route: task.solutionRoute });
+  const written =
+    task.scale.kind === 'plain'
+      ? null
+      : solveTaskWith(built.task, built.input, context.primary, { scale: task.scale, route: task.solutionRoute });
   const solution = written && written.ok ? written.solution : null;
   const text = solution ? solution.answerText : main.text;
   return { tex: solution ? solution.answerTex : main.tex, ...(text !== undefined ? { text } : {}) };
@@ -860,9 +915,10 @@ function makeVariant(context: Context, built: Built, params: Record<string, stri
   const answerText = answer.text;
   // Where the finer classes differ, that is what the teacher is told: the method of the document first.
   const primaryDiffers = !sameFineClass(context.originalPrimary.shape, main.shape);
-  const answerFine = primaryDiffers || sameFineClass(context.originalCheap.shape, quick.shape)
-    ? { variant: main.shape.fine, original: context.originalPrimary.shape.fine }
-    : { variant: quick.shape.fine, original: context.originalCheap.shape.fine };
+  const answerFine =
+    primaryDiffers || sameFineClass(context.originalCheap.shape, quick.shape)
+      ? { variant: main.shape.fine, original: context.originalPrimary.shape.fine }
+      : { variant: quick.shape.fine, original: context.originalCheap.shape.fine };
   const lengths: Record<string, string> = {};
   for (const group of plan.groups) for (const key of group.keys) lengths[key] = params[key];
   return {
@@ -882,7 +938,7 @@ function makeVariant(context: Context, built: Built, params: Record<string, stri
 // ---------------------------------------------------------------------------------------------
 
 /** What the search looked at and what it dropped, for diagnostics and for the tests. */
-export interface ClassVariantsStats {
+interface ClassVariantsStats {
   /** Candidates that cleared every check before the comparison of the solution's steps and were dropped by it. */
   rejectedByStepGate: number;
   /** Values of the steps read on both sides and compared, over all candidates that reached the gate. */
@@ -897,28 +953,28 @@ const noStats = (): ClassVariantsStats => ({ rejectedByStepGate: 0, stepValuesCo
 
 export type ClassVariantsResult =
   | {
-    ok: true;
-    variants: ClassVariant[];
-    /** How many variants were asked for; `variants` is shorter when equally hard ones ran out. */
-    requested: number;
-    /** Candidates examined. */
-    tried: number;
-    stats: ClassVariantsStats;
-  }
+      ok: true;
+      variants: ClassVariant[];
+      /** How many variants were asked for; `variants` is shorter when equally hard ones ran out. */
+      requested: number;
+      /** Candidates examined. */
+      tried: number;
+      stats: ClassVariantsStats;
+    }
   | {
-    ok: false;
-    code: ClassVariantsRefusal | 'aborted';
-    found: number;
-    tried: number;
-    stats: ClassVariantsStats;
-    /**
-     * What the search had when it stopped. An aborted search keeps what it had accepted. The order of acceptance
-     * does not depend on when the search stops, so these are the first `found` variants of the very sequence a full
-     * search gives: stopping early is taking a prefix. `too-few` carries what was found too, fewer than
-     * `MIN_VARIANTS`, so that the teacher can complete the set with numbers of their own.
-     */
-    variants?: ClassVariant[];
-  };
+      ok: false;
+      code: ClassVariantsRefusal | 'aborted';
+      found: number;
+      tried: number;
+      stats: ClassVariantsStats;
+      /**
+       * What the search had when it stopped. An aborted search keeps what it had accepted. The order of acceptance
+       * does not depend on when the search stops, so these are the first `found` variants of the very sequence a full
+       * search gives: stopping early is taking a prefix. `too-few` carries what was found too, fewer than
+       * `MIN_VARIANTS`, so that the teacher can complete the set with numbers of their own.
+       */
+      variants?: ClassVariant[];
+    };
 
 export interface ClassVariantsProgress {
   accepted: number;
@@ -956,7 +1012,10 @@ export interface NextClassVariantsOptions extends ClassVariantsOptions {
 const SLICE_MS = 12;
 
 const now = (): number => (typeof performance === 'undefined' ? Date.now() : performance.now());
-const macrotask = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+const macrotask = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
 
 /** A candidate that cleared every check; `excluded`: the caller holds it already, it still takes part in the sequence. */
 interface Accepted {
@@ -1048,7 +1107,10 @@ async function search(
   // A single stated length is already searched in its widest range; a figure of several lengths gets a second look.
   const sweeps: { candidates: () => Candidate[]; second: boolean }[] = [
     { candidates: () => first, second: false },
-    { candidates: () => (plan.groups.length > 1 ? enumerateCandidates(plan, SECOND_SWEEP, firstKeys).slice(0, SECOND_SWEEP_LIMIT) : []), second: true },
+    {
+      candidates: () => (plan.groups.length > 1 ? enumerateCandidates(plan, SECOND_SWEEP, firstKeys).slice(0, SECOND_SWEEP_LIMIT) : []),
+      second: true,
+    },
   ];
 
   for (const sweep of sweeps) {
@@ -1121,16 +1183,23 @@ export async function generateClassVariants(task: ClassVariantsTask, options: Cl
 
 export type NextClassVariantsResult =
   | {
-    ok: true;
-    /** Up to `requested` variants, in the order of the sequence, numbered from 1. Fewer when the candidates ran out. */
-    variants: ClassVariant[];
-    requested: number;
-    /** The candidates ran out before `requested` were found. */
-    exhausted: boolean;
-    tried: number;
-    stats: ClassVariantsStats;
-  }
-  | { ok: false; code: ClassVariantsRefusal | 'aborted'; found: number; tried: number; stats: ClassVariantsStats; variants?: ClassVariant[] };
+      ok: true;
+      /** Up to `requested` variants, in the order of the sequence, numbered from 1. Fewer when the candidates ran out. */
+      variants: ClassVariant[];
+      requested: number;
+      /** The candidates ran out before `requested` were found. */
+      exhausted: boolean;
+      tried: number;
+      stats: ClassVariantsStats;
+    }
+  | {
+      ok: false;
+      code: ClassVariantsRefusal | 'aborted';
+      found: number;
+      tried: number;
+      stats: ClassVariantsStats;
+      variants?: ClassVariant[];
+    };
 
 /**
  * The next variants of the very sequence `generateClassVariants` walks, leaving out those in `exclude`: a set the
@@ -1171,7 +1240,7 @@ export type ClassVariantCheckCode =
 export type ClassVariantCheckFailure = { ok: false; code: ClassVariantCheckCode; reason?: ClassVariantsRefusal };
 
 /** An answer as a warning quotes it: TeX, and the words that go before it when the answer is a statement of facts. */
-export interface WarningValue {
+interface WarningValue {
   tex: string;
   text?: string;
 }
@@ -1180,7 +1249,7 @@ export interface WarningValue {
  * Which part of a variant's lengths the generator would not try, and how: `value` and `original` are numbers as
  * written (`5/2`), `length` the template's name of the length, in the middle of a sentence («высота», «AB»).
  */
-export type ProfileProblem =
+type ProfileProblem =
   /** The value is `ratio` times the original, outside what the sweeps try (from one half up to three times, or 2 to 30 for a lone length). */
   | { kind: 'range'; length: string; value: string; original: string; ratio: number }
   /** The original is a whole number and the value is not. */
@@ -1213,9 +1282,7 @@ export type TeacherVariantWarning =
   /** Another variant of the set has this answer. */
   | { kind: 'same-answer-as-other' };
 
-export type TeacherVariantCheck =
-  | { ok: true; variant: ClassVariant; warnings: TeacherVariantWarning[] }
-  | ClassVariantCheckFailure;
+export type TeacherVariantCheck = { ok: true; variant: ClassVariant; warnings: TeacherVariantWarning[] } | ClassVariantCheckFailure;
 
 type Solved =
   | { ok: true; context: Context; params: Record<string, string>; values: Frac[]; built: Built; quick: Evaluation; main: Evaluation }
@@ -1233,7 +1300,8 @@ function solveParams(task: ClassVariantsTask, params: Record<string, string>, pr
   if (!built) return { ok: false, code: 'does-not-build' };
   const quick = evaluate(built.task, built.input, context.cheap);
   const main = context.cheap === context.primary ? quick : evaluate(built.task, built.input, context.primary);
-  if (!quick || !main || context.others.some((method) => evaluate(built.task, built.input, method) === null)) return { ok: false, code: 'not-solved' };
+  if (!quick || !main || context.others.some((method) => evaluate(built.task, built.input, method) === null))
+    return { ok: false, code: 'not-solved' };
   return { ok: true, context, params: full, values, built, quick, main };
 }
 
@@ -1242,7 +1310,10 @@ function solveParams(task: ClassVariantsTask, params: Record<string, string>, pr
  * board offers solves it. None of the generator's balance rules is applied, so it accepts what the generator or the
  * teacher put in the set. `params` needs the stated lengths only (`ClassVariant.params`).
  */
-export function classVariantFromParams(task: ClassVariantsTask, params: Record<string, string>): { ok: true; variant: ClassVariant } | ClassVariantCheckFailure {
+export function classVariantFromParams(
+  task: ClassVariantsTask,
+  params: Record<string, string>,
+): { ok: true; variant: ClassVariant } | ClassVariantCheckFailure {
   const solved = solveParams(task, params, false);
   if (!solved.ok) return solved;
   const { context, built, quick, main } = solved;
@@ -1277,9 +1348,13 @@ export function checkTeacherVariant(
 
   const warnings: TeacherVariantWarning[] = [];
   const variant = makeVariant(context, built, solved.params, quick, main);
-  const pairs = [[originalCheap.shape, quick.shape], [originalPrimary.shape, main.shape]] as const;
+  const pairs = [
+    [originalCheap.shape, quick.shape],
+    [originalPrimary.shape, main.shape],
+  ] as const;
   const answer: WarningValue = { tex: variant.answerTex, ...(variant.answerText !== undefined ? { text: variant.answerText } : {}) };
-  const original = (): WarningValue => writtenAnswer(context, { task: context.task, input: taskSolveInput(context.task)! }, originalPrimary);
+  const original = (): WarningValue =>
+    writtenAnswer(context, { task: context.task, input: taskSolveInput(context.task)! }, originalPrimary);
   if (pairs.some(([before, after]) => after.kind !== before.kind || after.kind === 'unknown')) {
     warnings.push({ kind: 'other-answer-kind', answer, original: original(), fine: variant.answerFine });
   } else if (pairs.some(([before, after]) => heightExceeds(before, after))) {
@@ -1298,11 +1373,11 @@ export function checkTeacherVariant(
   const sameAsOther = known
     ? known.some((other) => answerKey(other) === answerKey(variant))
     : existing.some((other) => {
-      const otherValues = readLengths(plan, other);
-      const otherBuilt = otherValues && buildCandidate(context, paramsFor(plan, otherValues));
-      const otherAnswer = otherBuilt && evaluate(otherBuilt.task, otherBuilt.input, context.primary);
-      return otherAnswer !== null && otherAnswer.key === main.key;
-    });
+        const otherValues = readLengths(plan, other);
+        const otherBuilt = otherValues && buildCandidate(context, paramsFor(plan, otherValues));
+        const otherAnswer = otherBuilt && evaluate(otherBuilt.task, otherBuilt.input, context.primary);
+        return otherAnswer !== null && otherAnswer.key === main.key;
+      });
   if (sameAsOther) warnings.push({ kind: 'same-answer-as-other' });
   return { ok: true, variant, warnings };
 }
@@ -1330,9 +1405,11 @@ function byName(value: unknown, names: ReadonlyMap<string, string>): unknown {
   if (typeof value === 'string') return names.get(value) ?? value;
   if (Array.isArray(value)) return value.map((item) => byName(item, names));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
-      .filter(([, inner]) => inner !== undefined)
-      .map(([key, inner]) => [key, byName(inner, names)]));
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([, inner]) => inner !== undefined)
+        .map(([key, inner]) => [key, byName(inner, names)]),
+    );
   }
   return value;
 }
@@ -1343,7 +1420,11 @@ const LOOKS = new Set(['id', 'color', 'bold', 'hidden']);
 function withoutLooks(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutLooks);
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => !LOOKS.has(key)).map(([key, inner]) => [key, withoutLooks(inner)]));
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => !LOOKS.has(key))
+        .map(([key, inner]) => [key, withoutLooks(inner)]),
+    );
   }
   return value;
 }
@@ -1371,13 +1452,17 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
     // Default given modes describe the same question as documents written before mode selectors
     // existed. Keep their stored variant bases valid, whether those defaults are explicit or omitted.
     // Other choices and every nondefault mode still distinguish mathematically different givens.
-    const defaultModes = new Set(parameters
-      .filter((param) => param.kind === 'choice' && param.role === 'givens' && base[param.key] === param.default)
-      .map((param) => param.key));
-    fixed = Object.entries(base).filter(([key]) => !varied.has(key) && !defaultModes.has(key)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const defaultModes = new Set(
+      parameters
+        .filter((param) => param.kind === 'choice' && param.role === 'givens' && base[param.key] === param.default)
+        .map((param) => param.key),
+    );
+    fixed = Object.entries(base)
+      .filter(([key]) => !varied.has(key) && !defaultModes.has(key))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     const slots = templateNativeSlots(template, task.scene);
-    nativePointIds = new Set(slots?.points.flatMap((point) => point ? [point.id] : []) ?? []);
-    nativeBodyIds = new Set(slots?.bodies.flatMap((body) => body ? [body.id] : []) ?? []);
+    nativePointIds = new Set(slots?.points.flatMap((point) => (point ? [point.id] : [])) ?? []);
+    nativeBodyIds = new Set(slots?.bodies.flatMap((body) => (body ? [body.id] : [])) ?? []);
   }
   const { scene } = task;
   const statement = storedStatement(task.statement);
@@ -1388,19 +1473,29 @@ export function classVariantsBasis(task: ClassVariantsTask): string {
     route: task.solutionRoute ?? null,
     slots: byName(task.slots, names),
     // The template's own vertices are what its parameters make of them; the points added later are the work.
-    points: scene.points.filter((point) => !nativePointIds.has(point.id)).map((point) => byName({ name: point.name, role: point.role, def: point.def }, names)),
-    bodies: scene.bodies.filter((body) => !nativeBodyIds.has(body.id)).map((body) => byName(withoutLooks(mapBodyRefs(body, (ref) => names.get(ref) ?? ref)), names)),
+    points: scene.points
+      .filter((point) => !nativePointIds.has(point.id))
+      .map((point) => byName({ name: point.name, role: point.role, def: point.def }, names)),
+    bodies: scene.bodies
+      .filter((body) => !nativeBodyIds.has(body.id))
+      .map((body) => byName(withoutLooks(mapBodyRefs(body, (ref) => names.get(ref) ?? ref)), names)),
     polyhedra: scene.polyhedra.map((polyhedron) => byName(withoutLooks(polyhedron), names)),
     sections: scene.sections.map((section) => byName(withoutLooks(section), names)),
     circles: scene.circles.map((circle) => byName(withoutLooks(circle), names)),
-    statement: statement.mode === 'scene'
-      ? {
-        mode: 'scene',
-        nodes: statement.nodes.map((node) => (node.kind === 'text'
-          ? { text: node.text }
-          : { reference: node.reference.kind === 'parameter' ? { kind: 'parameter', key: node.reference.key } : byName(node.reference, names) })),
-      }
-      : statement,
+    statement:
+      statement.mode === 'scene'
+        ? {
+            mode: 'scene',
+            nodes: statement.nodes.map((node) =>
+              node.kind === 'text'
+                ? { text: node.text }
+                : {
+                    reference:
+                      node.reference.kind === 'parameter' ? { kind: 'parameter', key: node.reference.key } : byName(node.reference, names),
+                  },
+            ),
+          }
+        : statement,
   };
   return `cv1:${fingerprint(stableJson(source))}`;
 }
@@ -1415,7 +1510,9 @@ export function variantStatementParts(variant: ClassVariant, validFaces?: readon
 }
 
 export function variantStatementText(variant: ClassVariant): string {
-  return variantStatementParts(variant).map((part) => part.text).join('');
+  return variantStatementParts(variant)
+    .map((part) => part.text)
+    .join('');
 }
 
 /** The lengths the variant changes, labelled as the template names them and written in the document's quantity: «AB = 3». */
@@ -1432,7 +1529,10 @@ export function variantGivens(variant: ClassVariant): { label: string; text: str
 export function solveVariant(variant: ClassVariant): { answerTex: string; answerText?: string } | null {
   const input = taskSolveInput(variant.task);
   if (!input) return null;
-  const outcome = solveTaskWith(variant.task, input, variant.task.solutionMethod, { scale: variant.task.scale, route: variant.task.solutionRoute });
+  const outcome = solveTaskWith(variant.task, input, variant.task.solutionMethod, {
+    scale: variant.task.scale,
+    route: variant.task.solutionRoute,
+  });
   if (!outcome.ok) return null;
   const { answerTex, answerText } = outcome.solution;
   return { answerTex, ...(answerText !== undefined ? { answerText } : {}) };
@@ -1445,29 +1545,37 @@ export function solveVariant(variant: ClassVariant): { answerTex: string; answer
 export function classVariantsRefusalText(code: ClassVariantsRefusal | 'aborted'): string {
   switch (code) {
     case 'no-template':
-      return tr("Вершины фигуры заданы координатами, а не размерами (длиной ребра, высотой, радиусом), поэтому менять в ней нечего.");
+      return tr('Вершины фигуры заданы координатами, а не размерами (длиной ребра, высотой, радиусом), поэтому менять в ней нечего.');
     case 'no-length':
-      return tr("У этой фигуры нет размеров, которые можно изменить.");
+      return tr('У этой фигуры нет размеров, которые можно изменить.');
     case 'plain-statement':
-      return tr("Условие набрано текстом: числа в нём не связаны с чертежом, и заменить их на другие нельзя.");
+      return tr('Условие набрано текстом: числа в нём не связаны с чертежом, и заменить их на другие нельзя.');
     case 'statement-incomplete':
-      return tr('В условии есть недоступные объекты или размеры. Замените или удалите их в условии, прежде чем подбирать и печатать варианты.');
+      return tr(
+        'В условии есть недоступные объекты или размеры. Замените или удалите их в условии, прежде чем подбирать и печатать варианты.',
+      );
     case 'literal-points':
-      return tr("На чертеже есть точки или тела, заданные числами, а не через размеры фигуры. При других размерах они остались бы на месте, и это была бы другая задача.");
+      return tr(
+        'На чертеже есть точки или тела, заданные числами, а не через размеры фигуры. При других размерах они остались бы на месте, и это была бы другая задача.',
+      );
     case 'no-stated-lengths':
-      return tr("В условии не названо ни одного размера фигуры, поэтому заменять нечего.");
+      return tr('В условии не названо ни одного размера фигуры, поэтому заменять нечего.');
     case 'answer-independent':
-      return tr("Ответ не зависит от размеров фигуры (отношение частей отрезка, параллельность, вид сечения…): другие числа дали бы тот же ответ.");
+      return tr(
+        'Ответ не зависит от размеров фигуры (отношение частей отрезка, параллельность, вид сечения…): другие числа дали бы тот же ответ.',
+      );
     case 'scale-only':
-      return tr("У фигуры один размер, а искомая величина при изменении размера не меняется (угол, отношение): другие числа дали бы тот же ответ.");
+      return tr(
+        'У фигуры один размер, а искомая величина при изменении размера не меняется (угол, отношение): другие числа дали бы тот же ответ.',
+      );
     case 'not-solved':
-      return tr("Исходную задачу платформа не решает выбранным способом, поэтому проверить варианты нечем.");
+      return tr('Исходную задачу платформа не решает выбранным способом, поэтому проверить варианты нечем.');
     case 'unrecognised-answer':
-      return tr("Платформа не умеет сравнивать ответы этой задачи по сложности, а неравноценные варианты раздавать нельзя.");
+      return tr('Платформа не умеет сравнивать ответы этой задачи по сложности, а неравноценные варианты раздавать нельзя.');
     case 'too-few':
-      return `${tr("Равноценных вариантов меньше двух.")} ${variantsFewReasonText()}`;
+      return `${tr('Равноценных вариантов меньше двух.')} ${variantsFewReasonText()}`;
     case 'aborted':
-      return tr("Подбор прерван.");
+      return tr('Подбор прерван.');
   }
 }
 
@@ -1478,15 +1586,15 @@ export function classVariantsRefusalText(code: ClassVariantsRefusal | 'aborted')
 export function classVariantCheckText(code: ClassVariantCheckCode, reason?: ClassVariantsRefusal): string {
   switch (code) {
     case 'invalid-number':
-      return tr("Размеры задаются положительными числами: целым, обыкновенной или десятичной дробью.");
+      return tr('Размеры задаются положительными числами: целым, обыкновенной или десятичной дробью.');
     case 'does-not-build':
-      return tr("С такими размерами чертёж не строится или построенные на фигуре точки и отрезки не сохраняются.");
+      return tr('С такими размерами чертёж не строится или построенные на фигуре точки и отрезки не сохраняются.');
     case 'not-solved':
-      return tr("С такими размерами платформа не решает задачу одним из предлагаемых способов, поэтому выдавать такой вариант нельзя.");
+      return tr('С такими размерами платформа не решает задачу одним из предлагаемых способов, поэтому выдавать такой вариант нельзя.');
     case 'duplicate':
-      return tr("Вариант с такими размерами уже есть в наборе, либо это размеры исходной задачи.");
+      return tr('Вариант с такими размерами уже есть в наборе, либо это размеры исходной задачи.');
     case 'no-variants':
-      return reason ? classVariantsRefusalText(reason) : tr("Для этой задачи нельзя подобрать варианты.");
+      return reason ? classVariantsRefusalText(reason) : tr('Для этой задачи нельзя подобрать варианты.');
   }
 }
 
@@ -1516,10 +1624,10 @@ function roughly(value: number): string {
 /** The finer class of an answer in the teacher's words, or `null` when the classes are not told apart in words. */
 function answerKindText(fine: string): string | null {
   const bare = fine.replace(/^neg:/, '');
-  if (bare === 'integer') return tr("целое число");
-  if (bare === 'fraction') return tr("дробь");
-  if (bare === 'pi') return tr("число с π");
-  if (bare.includes('radical')) return bare.includes('fraction') ? tr("дробь с корнем") : tr("число с корнем");
+  if (bare === 'integer') return tr('целое число');
+  if (bare === 'fraction') return tr('дробь');
+  if (bare === 'pi') return tr('число с π');
+  if (bare.includes('radical')) return bare.includes('fraction') ? tr('дробь с корнем') : tr('число с корнем');
   return null;
 }
 
@@ -1530,51 +1638,94 @@ function answerKindText(fine: string): string | null {
 export function looseAnswerText(variant: Pick<ClassVariant, 'answerFine'>): string {
   const own = answerKindText(variant.answerFine.variant);
   const original = answerKindText(variant.answerFine.original);
-  return own && original && own !== original ? tr("ответ — {{0}}, в исходной задаче — {{1}}", [own, original]) : tr("другой вид ответа");
+  return own && original && own !== original ? tr('ответ — {{0}}, в исходной задаче — {{1}}', [own, original]) : tr('другой вид ответа');
 }
 
 /** The caution about a teacher's own numbers as parts, in the interface language at the moment of the call. */
 export function teacherVariantWarningParts(warning: TeacherVariantWarning): WarningPart[] {
   switch (warning.kind) {
     case 'heavier-answer':
-      return composed(([a, b]) => tr("Числа в ответе {{0}} длиннее, чем в ответе исходной задачи {{1}}.", [a, b]), [warning.answer, warning.original]);
+      return composed(
+        ([a, b]) => tr('Числа в ответе {{0}} длиннее, чем в ответе исходной задачи {{1}}.', [a, b]),
+        [warning.answer, warning.original],
+      );
     case 'other-answer-kind': {
       const own = answerKindText(warning.fine.variant);
       const original = answerKindText(warning.fine.original);
       return own && original && own !== original
-        ? composed(([a, b]) => tr("Ответ {{0}} — {{1}}, в исходной задаче {{2}} — {{3}}.", [a, own, b, original]), [warning.answer, warning.original])
-        : composed(([a, b]) => tr("Ответ {{0}} другого вида, чем в исходной задаче: {{1}}.", [a, b]), [warning.answer, warning.original]);
+        ? composed(
+            ([a, b]) => tr('Ответ {{0}} — {{1}}, в исходной задаче {{2}} — {{3}}.', [a, own, b, original]),
+            [warning.answer, warning.original],
+          )
+        : composed(([a, b]) => tr('Ответ {{0}} другого вида, чем в исходной задаче: {{1}}.', [a, b]), [warning.answer, warning.original]);
     }
     case 'more-steps':
-      return [tr("Шагов в решении: {{0}}, в исходной задаче: {{1}}.", [warning.steps, warning.original])];
+      return [tr('Шагов в решении: {{0}}, в исходной задаче: {{1}}.', [warning.steps, warning.original])];
     case 'heavier-value': {
       const fact = { tex: warning.fact };
       const original = { tex: warning.original };
       return warning.reason === 'rational-became-irrational'
-        ? composed(([a, b]) => tr("На шаге {{0}} появляется корень или π, а в исходной задаче там {{1}}.", [a, b]), [fact, original])
-        : composed(([a, b]) => tr("На шаге {{0}} числа длиннее, чем в исходной задаче: там {{1}}.", [a, b]), [fact, original]);
+        ? composed(([a, b]) => tr('На шаге {{0}} появляется корень или π, а в исходной задаче там {{1}}.', [a, b]), [fact, original])
+        : composed(([a, b]) => tr('На шаге {{0}} числа длиннее, чем в исходной задаче: там {{1}}.', [a, b]), [fact, original]);
     }
     case 'outside-profile': {
       const problem = warning.problem;
-      if (!problem) return [tr("Размеры выходят за пределы, в которых платформа подбирает варианты: их порядок, соотношения или диапазон отличаются от исходных.")];
+      if (!problem)
+        return [
+          tr(
+            'Размеры выходят за пределы, в которых платформа подбирает варианты: их порядок, соотношения или диапазон отличаются от исходных.',
+          ),
+        ];
       switch (problem.kind) {
         case 'range':
-          return [tr("{{0}} = {{1}}: это ×{{2}} к значению {{3}} в исходной задаче.", [problem.length, problem.value, roughly(problem.ratio), problem.original])];
+          return [
+            tr('{{0}} = {{1}}: это ×{{2}} к значению {{3}} в исходной задаче.', [
+              problem.length,
+              problem.value,
+              roughly(problem.ratio),
+              problem.original,
+            ]),
+          ];
         case 'whole':
-          return [tr("{{0}} = {{1}} — не целое число, а в исходной задаче {{2}} — целое.", [problem.length, problem.value, problem.original])];
+          return [
+            tr('{{0}} = {{1}} — не целое число, а в исходной задаче {{2}} — целое.', [problem.length, problem.value, problem.original]),
+          ];
         case 'order':
-          return [tr("Теперь {{0}} = {{1}} {{2}} {{3}} = {{4}}, а в исходной задаче {{0}} {{5}} {{3}}.", [problem.first, problem.firstValue, problem.now, problem.second, problem.secondValue, problem.was])];
+          return [
+            tr('Теперь {{0}} = {{1}} {{2}} {{3}} = {{4}}, а в исходной задаче {{0}} {{5}} {{3}}.', [
+              problem.first,
+              problem.firstValue,
+              problem.now,
+              problem.second,
+              problem.secondValue,
+              problem.was,
+            ]),
+          ];
         case 'ratio':
-          return [tr("Отношение «{{0}} : {{1}}» было {{2}}, стало {{3}}: оно изменилось больше чем вдвое.", [problem.first, problem.second, roughly(problem.was), roughly(problem.now)])];
+          return [
+            tr('Отношение «{{0}} : {{1}}» было {{2}}, стало {{3}}: оно изменилось больше чем вдвое.', [
+              problem.first,
+              problem.second,
+              roughly(problem.was),
+              roughly(problem.now),
+            ]),
+          ];
         case 'aspect':
-          return [tr("{{0}} = {{1}} и {{2}} = {{3}} различаются больше чем в 6 раз, а в исходной задаче — нет.", [problem.first, problem.firstValue, problem.second, problem.secondValue])];
+          return [
+            tr('{{0}} = {{1}} и {{2}} = {{3}} различаются больше чем в 6 раз, а в исходной задаче — нет.', [
+              problem.first,
+              problem.firstValue,
+              problem.second,
+              problem.secondValue,
+            ]),
+          ];
       }
       return [];
     }
     case 'same-answer-as-original':
-      return [tr("Ответ совпадает с ответом исходной задачи.")];
+      return [tr('Ответ совпадает с ответом исходной задачи.')];
     case 'same-answer-as-other':
-      return [tr("Ответ совпадает с ответом другого варианта набора: у двух вариантов был бы один и тот же ответ.")];
+      return [tr('Ответ совпадает с ответом другого варианта набора: у двух вариантов был бы один и тот же ответ.')];
   }
 }
 
@@ -1601,11 +1752,11 @@ export function teacherVariantWarningText(warning: TeacherVariantWarning): strin
 /** The sentence over the variants: all that was asked for were found, or how many equally hard ones there are. */
 export function variantsCountText(found: number, requested: number): string {
   return found >= requested
-    ? tr("Подобрано вариантов: {{0}}.", [found])
-    : tr("Равноценных вариантов нашлось {{0}} из {{1}}.", [found, requested]);
+    ? tr('Подобрано вариантов: {{0}}.', [found])
+    : tr('Равноценных вариантов нашлось {{0}} из {{1}}.', [found, requested]);
 }
 
 /** Why a search can come up short; follows `variantsCountText` when fewer variants were found than asked for. */
 export function variantsFewReasonText(): string {
-  return tr("Берутся только размеры, при которых ответ записывается так же, как в исходной задаче, а решение не длиннее и не сложнее.");
+  return tr('Берутся только размеры, при которых ответ записывается так же, как в исходной задаче, а решение не длиннее и не сложнее.');
 }

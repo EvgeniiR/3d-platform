@@ -4,42 +4,53 @@ import { describe, expect, it } from 'vitest';
 import { CATALOG_DESCRIPTION_MAX_LENGTH, CATALOG_TITLE_MAX_LENGTH, normalizePublicName } from '../../src/app/catalog';
 import { createInitialState, toDocumentState } from '../../src/app/store';
 import { collectViewReceipts, recordPublicationView } from '../catalog/store';
-import { TEST_CONFIG, createTestApp, useTestDatabase } from '../testing/harness';
+import { TEST_CONFIG, createSignedInUser, createTestApp, useTestDatabase } from '../testing/harness';
 
 const database = useTestDatabase();
 const ID = 'abcdefghijklmnop';
 const OTHER_ID = 'zyxwvutsrqponmlk';
 const document = () => toDocumentState(createInitialState());
-const submission = (overrides: Record<string, unknown> = {}) => ({ publicationId: ID, title: 'Сечение куба', description: 'Материал для урока', payload: document(), ...overrides });
+const submission = (overrides: Record<string, unknown> = {}) => ({
+  publicationId: ID,
+  title: 'Сечение куба',
+  description: 'Материал для урока',
+  payload: document(),
+  ...overrides,
+});
 
-async function user(name: string | null = 'Учитель') {
-  const result = await database.db.query<{ id: string }>("insert into users (email, email_verified, public_name) values (gen_random_uuid()::text || '@example.test', true, $1) returning id", [name]);
-  const id = result.rows[0].id;
-  const token = `token-${id}`;
-  await database.db.query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')", [createHash('sha256').update(token).digest(), id]);
-  return { id, token };
-}
 function request(app: FastifyInstance, method: 'GET' | 'POST' | 'PUT', url: string, token?: string, payload?: unknown) {
-  return app.inject({ method, url, cookies: token ? { session: token } : {}, headers: { origin: TEST_CONFIG.publicOrigin }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload), headers: { origin: TEST_CONFIG.publicOrigin, 'content-type': 'application/json' } }) });
+  return app.inject({
+    method,
+    url,
+    cookies: token ? { session: token } : {},
+    headers: { origin: TEST_CONFIG.publicOrigin },
+    ...(payload === undefined
+      ? {}
+      : { payload: JSON.stringify(payload), headers: { origin: TEST_CONFIG.publicOrigin, 'content-type': 'application/json' } }),
+  });
 }
 
 it('requires an explicit public name and never derives it from email', async () => {
-  const owner = await user(null);
+  const owner = await createSignedInUser(database.db, null);
   const app = await createTestApp(database.db);
   expect((await request(app, 'GET', '/api/profile')).statusCode).toBe(401);
   expect((await request(app, 'GET', '/api/profile', owner.token)).json()).toEqual({ publicName: null });
   expect((await request(app, 'POST', '/api/catalog', owner.token, submission())).json().error.code).toBe('profile-required');
-  expect((await request(app, 'PUT', '/api/profile', owner.token, { publicName: '  Анна   Иванова  ', email: 'wrong' })).json()).toEqual({ publicName: 'Анна Иванова' });
+  expect((await request(app, 'PUT', '/api/profile', owner.token, { publicName: '  Анна   Иванова  ', email: 'wrong' })).json()).toEqual({
+    publicName: 'Анна Иванова',
+  });
   const published = await request(app, 'POST', '/api/catalog', owner.token, submission());
   expect(published.statusCode).toBe(201);
   expect(published.json().authorName).toBe('Анна Иванова');
   expect(published.json()).not.toHaveProperty('email');
   expect(published.json()).not.toHaveProperty('ownerId');
-  expect((await database.db.query<{ email: string }>('select email from users where id = $1', [owner.id])).rows[0].email).toContain('@example.test');
+  expect((await database.db.query<{ email: string }>('select email from users where id = $1', [owner.id])).rows[0].email).toContain(
+    '@example.test',
+  );
 });
 
 it('normalizes names and sweeps invalid lengths, types, whitespace and controls', async () => {
-  const owner = await user();
+  const owner = await createSignedInUser(database.db);
   const app = await createTestApp(database.db);
   for (const value of [null, 1, {}, [], '', ' ', 'A', 'A'.repeat(81), 'Анна\nИванова', 'Анна\u200bИванова']) {
     expect(normalizePublicName(value)).toBeNull();
@@ -49,9 +60,16 @@ it('normalizes names and sweeps invalid lengths, types, whitespace and controls'
 });
 
 it('keeps shares private to their owner list and never migrates them into discovery', async () => {
-  const owner = await user();
+  const owner = await createSignedInUser(database.db);
   const app = await createTestApp(database.db);
-  const share = { format: 'stereometry-share', version: 1, shareId: ID, createdAt: new Date().toISOString(), title: 'Ссылка', payload: document() };
+  const share = {
+    format: 'stereometry-share',
+    version: 1,
+    shareId: ID,
+    createdAt: new Date().toISOString(),
+    title: 'Ссылка',
+    payload: document(),
+  };
   expect((await request(app, 'POST', '/api/shares', owner.token, share)).statusCode).toBe(201);
   expect((await request(app, 'GET', '/api/catalog')).json()).toEqual({ publications: [], nextCursor: null });
   expect((await request(app, 'GET', `/api/catalog/${ID}`)).statusCode).toBe(404);
@@ -61,15 +79,23 @@ it('keeps shares private to their owner list and never migrates them into discov
 });
 
 it('makes canonical create retries idempotent and rejects changed or foreign records without orphan payloads', async () => {
-  const owner = await user();
-  const other = await user();
+  const owner = await createSignedInUser(database.db);
+  const other = await createSignedInUser(database.db);
   const app = await createTestApp(database.db);
   const body = submission();
   const first = (await request(app, 'POST', '/api/catalog', owner.token, body)).json();
-  const retry = await request(app, 'POST', '/api/catalog', owner.token, { ...body, title: ` ${body.title} `, ownerId: other.id, publishedAt: '2000-01-01' });
+  const retry = await request(app, 'POST', '/api/catalog', owner.token, {
+    ...body,
+    title: ` ${body.title} `,
+    ownerId: other.id,
+    publishedAt: '2000-01-01',
+  });
   expect(retry.statusCode).toBe(201);
   expect(retry.json()).toEqual(first);
-  for (const changed of [{ ...body, description: 'Другое' }, { ...body, payload: document() }]) {
+  for (const changed of [
+    { ...body, description: 'Другое' },
+    { ...body, payload: document() },
+  ]) {
     expect((await request(app, 'POST', '/api/catalog', owner.token, changed)).statusCode).toBe(409);
   }
   expect((await request(app, 'POST', '/api/catalog', other.token, body)).statusCode).toBe(409);
@@ -77,9 +103,16 @@ it('makes canonical create retries idempotent and rejects changed or foreign rec
 });
 
 it('validates publication fields and derives filters exclusively from the validated document', async () => {
-  const owner = await user();
+  const owner = await createSignedInUser(database.db);
   const app = await createTestApp(database.db);
-  for (const overrides of [{ title: '' }, { title: 'a'.repeat(CATALOG_TITLE_MAX_LENGTH + 1) }, { description: 'a'.repeat(CATALOG_DESCRIPTION_MAX_LENGTH + 1) }, { publicationId: 'bad' }, { payload: {} }, { description: null }]) {
+  for (const overrides of [
+    { title: '' },
+    { title: 'a'.repeat(CATALOG_TITLE_MAX_LENGTH + 1) },
+    { description: 'a'.repeat(CATALOG_DESCRIPTION_MAX_LENGTH + 1) },
+    { publicationId: 'bad' },
+    { payload: {} },
+    { description: null },
+  ]) {
     expect((await request(app, 'POST', '/api/catalog', owner.token, submission(overrides))).statusCode).toBe(400);
   }
   const body = submission({ taskKind: 'forged', templateId: 'forged' });
@@ -89,8 +122,8 @@ it('validates publication fields and derives filters exclusively from the valida
 });
 
 it('unlists and relists idempotently while keeping snapshot, date and views and joining the live profile name', async () => {
-  const owner = await user();
-  const other = await user();
+  const owner = await createSignedInUser(database.db);
+  const other = await createSignedInUser(database.db);
   const app = await createTestApp(database.db);
   const original = (await request(app, 'POST', '/api/catalog', owner.token, submission())).json();
   expect((await request(app, 'PUT', `/api/catalog/${ID}/listing`, other.token, { listed: false })).statusCode).toBe(404);
@@ -109,7 +142,7 @@ it('unlists and relists idempotently while keeping snapshot, date and views and 
 });
 
 it('paginates metadata in a stable order, binds cursors to filters and treats wildcard characters literally', async () => {
-  const owner = await user('Автор');
+  const owner = await createSignedInUser(database.db, 'Автор');
   const app = await createTestApp(database.db);
   await request(app, 'POST', '/api/catalog', owner.token, submission({ title: '100% куб' }));
   await request(app, 'POST', '/api/catalog', owner.token, submission({ publicationId: OTHER_ID, title: 'Пирамида' }));
@@ -120,10 +153,20 @@ it('paginates metadata in a stable order, binds cursors to filters and treats wi
   expect(second.publications).toHaveLength(1);
   expect(second.nextCursor).toBeNull();
   expect(new Set([...first.publications, ...second.publications].map((p) => p.publicationId)).size).toBe(2);
-  expect((await request(app, 'GET', '/api/catalog?q=%25')).json().publications.map((p: { title: string }) => p.title)).toEqual(['100% куб']);
+  expect((await request(app, 'GET', '/api/catalog?q=%25')).json().publications.map((p: { title: string }) => p.title)).toEqual([
+    '100% куб',
+  ]);
   expect((await request(app, 'GET', '/api/catalog?q=Автор')).json().publications).toHaveLength(2);
   expect((await request(app, 'GET', '/api/catalog?q=неизвестно')).json().publications).toHaveLength(0);
-  for (const query of ['limit=0', 'limit=49', 'limit=-1', 'limit=foo', 'taskKind=no', 'cursor=no', `q=changed&cursor=${first.nextCursor}`]) {
+  for (const query of [
+    'limit=0',
+    'limit=49',
+    'limit=-1',
+    'limit=foo',
+    'taskKind=no',
+    'cursor=no',
+    `q=changed&cursor=${first.nextCursor}`,
+  ]) {
     expect((await request(app, 'GET', `/api/catalog?${query}`)).statusCode).toBe(400);
   }
   expect((await request(app, 'GET', `/api/catalog/mine?cursor=${first.nextCursor}`, owner.token)).statusCode).toBe(400);
@@ -131,42 +174,63 @@ it('paginates metadata in a stable order, binds cursors to filters and treats wi
 
 describe('view receipts', () => {
   it('counts only explicit openings, deduplicates concurrent receipts, excludes owners and accepts expired cookies', async () => {
-    const owner = await user();
+    const owner = await createSignedInUser(database.db);
     const app = await createTestApp(database.db);
     await request(app, 'POST', '/api/catalog', owner.token, submission());
     await request(app, 'GET', '/api/catalog');
     expect((await request(app, 'GET', `/api/catalog/${ID}`)).json().views).toBe(0);
-    expect((await request(app, 'POST', `/api/catalog/${ID}/views`, owner.token, { token: ID })).json()).toEqual({ counted: false, views: 0 });
+    expect((await request(app, 'POST', `/api/catalog/${ID}/views`, owner.token, { token: ID })).json()).toEqual({
+      counted: false,
+      views: 0,
+    });
     const results = await Promise.all(Array.from({ length: 8 }, () => recordPublicationView(database.db, ID, null, ID)));
     expect(results.filter((result) => result.counted)).toHaveLength(1);
-    expect((await request(app, 'POST', `/api/catalog/${ID}/views`, 'expired', { token: OTHER_ID })).json()).toEqual({ counted: true, views: 2 });
+    expect((await request(app, 'POST', `/api/catalog/${ID}/views`, 'expired', { token: OTHER_ID })).json()).toEqual({
+      counted: true,
+      views: 2,
+    });
     expect((await request(app, 'POST', `/api/catalog/${ID}/views`, undefined, { token: 'bad' })).statusCode).toBe(400);
     expect((await request(app, 'POST', `/api/catalog/${OTHER_ID}/views`, undefined, { token: ID })).statusCode).toBe(404);
     await request(app, 'PUT', `/api/catalog/${ID}/listing`, owner.token, { listed: false });
-    expect((await request(app, 'POST', `/api/catalog/${ID}/views`, undefined, { token: '1234567890123456' })).json()).toEqual({ counted: true, views: 3 });
+    expect((await request(app, 'POST', `/api/catalog/${ID}/views`, undefined, { token: '1234567890123456' })).json()).toEqual({
+      counted: true,
+      views: 3,
+    });
   });
 
   it('collects only obsolete UTC receipts without changing totals and caps totals at safe integers', async () => {
-    const owner = await user();
+    const owner = await createSignedInUser(database.db);
     const app = await createTestApp(database.db);
     await request(app, 'POST', '/api/catalog', owner.token, submission());
     await recordPublicationView(database.db, ID, null, ID);
-    await database.db.query("insert into catalog_view_receipts (publication_id, view_day, token_hash) values ($1, (now() at time zone 'UTC')::date - 1, $2), ($1, (now() at time zone 'UTC')::date - 2, $2)", [ID, createHash('sha256').update('old').digest()]);
+    await database.db.query(
+      "insert into catalog_view_receipts (publication_id, view_day, token_hash) values ($1, (now() at time zone 'UTC')::date - 1, $2), ($1, (now() at time zone 'UTC')::date - 2, $2)",
+      [ID, createHash('sha256').update('old').digest()],
+    );
     expect(await collectViewReceipts(database.db)).toBe(1);
     expect((await database.db.query<{ count: number }>('select count(*)::int as count from catalog_view_receipts')).rows[0].count).toBe(2);
     expect((await request(app, 'GET', `/api/catalog/${ID}`)).json().views).toBe(1);
     await database.db.query('update catalog_publications set views = $2 where publication_id = $1', [ID, Number.MAX_SAFE_INTEGER - 1]);
     expect(await recordPublicationView(database.db, ID, null, OTHER_ID)).toEqual({ counted: true, views: Number.MAX_SAFE_INTEGER });
-    expect(await recordPublicationView(database.db, ID, null, '1234567890123456')).toEqual({ counted: false, views: Number.MAX_SAFE_INTEGER });
+    expect(await recordPublicationView(database.db, ID, null, '1234567890123456')).toEqual({
+      counted: false,
+      views: Number.MAX_SAFE_INTEGER,
+    });
     await expect(database.db.query('update catalog_publications set views = views + 1 where publication_id = $1', [ID])).rejects.toThrow();
   });
 });
 
 it('enforces immutable snapshots in SQL and keeps an unlisted anonymous snapshot after account deletion', async () => {
-  const owner = await user();
+  const owner = await createSignedInUser(database.db);
   const app = await createTestApp(database.db);
   const original = (await request(app, 'POST', '/api/catalog', owner.token, submission())).json();
-  for (const assignment of ["title = 'changed'", "description = 'changed'", "task_kind = 'changed'", "published_at = now() - interval '1 day'", 'owner_id = gen_random_uuid()']) {
+  for (const assignment of [
+    "title = 'changed'",
+    "description = 'changed'",
+    "task_kind = 'changed'",
+    "published_at = now() - interval '1 day'",
+    'owner_id = gen_random_uuid()',
+  ]) {
     await expect(database.db.query(`update catalog_publications set ${assignment} where publication_id = $1`, [ID])).rejects.toThrow();
   }
   await database.db.query('delete from users where id = $1', [owner.id]);
@@ -176,9 +240,15 @@ it('enforces immutable snapshots in SQL and keeps an unlisted anonymous snapshot
 });
 
 it('requires same-origin writes and bounds repeated publication attempts by account', async () => {
-  const owner = await user();
+  const owner = await createSignedInUser(database.db);
   const app = await createTestApp(database.db);
-  const badOrigin = await app.inject({ method: 'POST', url: '/api/catalog', cookies: { session: owner.token }, headers: { origin: 'https://foreign.example' }, payload: submission() });
+  const badOrigin = await app.inject({
+    method: 'POST',
+    url: '/api/catalog',
+    cookies: { session: owner.token },
+    headers: { origin: 'https://foreign.example' },
+    payload: submission(),
+  });
   expect(badOrigin.statusCode).toBe(403);
   const body = submission();
   for (let i = 0; i < 10; i += 1) expect((await request(app, 'POST', '/api/catalog', owner.token, body)).statusCode).toBe(201);

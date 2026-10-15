@@ -6,7 +6,7 @@ import { RAT_ONE, rat, ratAdd, ratDiv, ratMul, ratSub } from '../math/rational';
 import { type V3, vAdd, vApprox, vCross, vLen, vScale, vScaleRat, vSub } from '../math/vec3';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { decimalString, quarterString, type Vec } from './onFace';
-import { parseRationalPart } from './scene';
+import { parseRationalPart } from './definitions';
 import type { PointDef, SceneCircle } from './types';
 
 export type CirclePointDef = Extract<PointDef, { kind: 'on-circle' }>;
@@ -26,10 +26,10 @@ export function circlePointFrame(circle: SceneCircle, corners: readonly V3[]): C
   const normal = vCross(vSub(corners[1], corners[0]), vSub(corners[2], corners[0]));
   const length = vLen(normal);
   const inverse = length && !radIsZero(length) ? radDiv(RAD_ONE, length) : null;
-  if (!inverse) return tr("Направление плоскости окружности не выражается точно");
+  if (!inverse) return tr('Направление плоскости окружности не выражается точно');
   // A circumcircle already has an exact point. The incircle supplies one by tangency.
   const seed = circle.kind === 'face-circumcircle' ? corners[0] : footOnLine(center, corners[0], corners[1]);
-  if (!seed) return tr("Точка касания окружности не выражается точно");
+  if (!seed) return tr('Точка касания окружности не выражается точно');
   const first = vSub(seed, center);
   return { center, first, second: vCross(vScale(normal, inverse), first), normal, radiusSq };
 }
@@ -64,7 +64,9 @@ export function circleClickToPointDef(
   const negative = x < 0;
   const u = y / (length + Math.abs(x));
   return {
-    kind: 'on-circle', circleId, chart: negative ? 'negative' : 'positive',
+    kind: 'on-circle',
+    circleId,
+    chart: negative ? 'negative' : 'positive',
     u: options.snap === false ? decimalString(u) : quarterString(Math.round(u * 4) / 4),
   };
 }

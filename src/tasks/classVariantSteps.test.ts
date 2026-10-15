@@ -38,7 +38,10 @@ describe('comparing the steps of two solutions', () => {
 
   it('reads both facts of a line cut by \\qquad, and every piece between equals signs', () => {
     const original = [step('s', 'B_{1}K^{2}=108,\\qquad B_{1}K=6\\sqrt{3}')];
-    expect(compareSolutionSteps(original, [step('s', 'B_{1}K^{2}=147,\\qquad B_{1}K=7\\sqrt{3}')])).toMatchObject({ heavier: false, compared: 2 });
+    expect(compareSolutionSteps(original, [step('s', 'B_{1}K^{2}=147,\\qquad B_{1}K=7\\sqrt{3}')])).toMatchObject({
+      heavier: false,
+      compared: 2,
+    });
     expect(compareSolutionSteps(original, [step('s', 'B_{1}K^{2}=\\sqrt{3},\\qquad B_{1}K=7\\sqrt{3}')]).heavier).toBe(true);
   });
 
@@ -51,21 +54,38 @@ describe('comparing the steps of two solutions', () => {
 
   it('counts what it cannot align or read instead of judging it', () => {
     // Another number of lines, another number of facts or equals signs, rows of a system, a value that only one side reads.
-    expect(compareSolutionSteps([step('a', 'x=3', 'y=4')], [step('a', 'x=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 2 });
+    expect(compareSolutionSteps([step('a', 'x=3', 'y=4')], [step('a', 'x=\\sqrt{3}')])).toEqual({
+      heavier: false,
+      compared: 0,
+      skipped: 2,
+    });
     expect(compareSolutionSteps([step('a', 'x=3')], [step('b', 'x=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
-    expect(compareSolutionSteps([step('a', 'x=3,\\qquad y=4')], [step('a', 'x=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
+    expect(compareSolutionSteps([step('a', 'x=3,\\qquad y=4')], [step('a', 'x=\\sqrt{3}')])).toEqual({
+      heavier: false,
+      compared: 0,
+      skipped: 1,
+    });
     expect(compareSolutionSteps([step('a', 'x=y=3')], [step('a', 'x=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
-    expect(compareSolutionSteps(
-      [step('a', '\\begin{aligned}x&=3\\\\y&=4\\end{aligned}')],
-      [step('a', '\\begin{aligned}x&=\\sqrt{3}\\\\y&=4\\end{aligned}')],
-    )).toEqual({ heavier: false, compared: 0, skipped: 1 });
-    expect(compareSolutionSteps([step('a', 'x=3\\cdot 4')], [step('a', 'x=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
+    expect(
+      compareSolutionSteps(
+        [step('a', '\\begin{aligned}x&=3\\\\y&=4\\end{aligned}')],
+        [step('a', '\\begin{aligned}x&=\\sqrt{3}\\\\y&=4\\end{aligned}')],
+      ),
+    ).toEqual({ heavier: false, compared: 0, skipped: 1 });
+    expect(compareSolutionSteps([step('a', 'x=3\\cdot 4')], [step('a', 'x=\\sqrt{3}')])).toEqual({
+      heavier: false,
+      compared: 0,
+      skipped: 1,
+    });
     // Letters on both sides are not a value, and are not a gap either.
     expect(compareSolutionSteps([step('a', 'AB=BC')], [step('a', 'AB=BC')])).toEqual({ heavier: false, compared: 0, skipped: 0 });
   });
 
   it('finds nothing heavier in a solution compared with itself', () => {
-    const solution = [step('a', 'AB=3', 'AC_{1}^{2}=\\left(3\\right)^2+\\left(4\\right)^2=25', 'AC_{1}=5'), step('b', 'd=\\dfrac{12\\sqrt{10}}{13}')];
+    const solution = [
+      step('a', 'AB=3', 'AC_{1}^{2}=\\left(3\\right)^2+\\left(4\\right)^2=25', 'AC_{1}=5'),
+      step('b', 'd=\\dfrac{12\\sqrt{10}}{13}'),
+    ];
     expect(compareSolutionSteps(solution, solution)).toMatchObject({ heavier: false, skipped: 0 });
     expect(compareSolutionSteps(solution, solution).compared).toBeGreaterThan(0);
   });

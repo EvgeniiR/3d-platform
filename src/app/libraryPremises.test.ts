@@ -6,16 +6,18 @@ import { libraryPremisesChanged } from './libraryPremises';
 import { applyDocumentState, createInitialState, reducer, toDocumentState, type AppState } from './store';
 
 function open(id: string): AppState {
-  const task = LIBRARY.find(candidate => candidate.id === id);
+  const task = LIBRARY.find((candidate) => candidate.id === id);
   if (!task) throw new Error(id);
   return reducer(createInitialState(), { type: 'load-library-task', task });
 }
-function generator(state: AppState): unknown { return state.statement.mode === 'scene' ? state.statement.generator : null; }
+function generator(state: AppState): unknown {
+  return state.statement.mode === 'scene' ? state.statement.generator : null;
+}
 
 describe('the mathematical premises of product library wording', () => {
   it('refreshes an edited point ratio, restores the recipe on undo and retains the new premise through reload', () => {
     const original = open('school-prism3-quarter-edge');
-    const m = original.scene.points.find(point => point.name === 'M')!.id;
+    const m = original.scene.points.find((point) => point.name === 'M')!.id;
     expect(statementText(original)).toContain('1 : 3');
     const changed = reducer(original, { type: 'set-point-param', id: m, key: 'm', value: '2' });
     expect(generator(changed)).toEqual({ kind: 'scene' });
@@ -32,12 +34,12 @@ describe('the mathematical premises of product library wording', () => {
 
   it('withdraws an original midpoint claim when a cone generator fraction changes', () => {
     const original = open('school-cone-half-height-section');
-    const m = original.scene.points.find(point => point.name === 'M')!.id;
+    const m = original.scene.points.find((point) => point.name === 'M')!.id;
     const changed = reducer(original, { type: 'set-point-param', id: m, key: 't', value: '3/4' });
     expect(generator(changed)).toEqual({ kind: 'scene' });
     expect(statementText(changed)).not.toContain('середины трёх различных образующих');
     expect(generatedStatementWarning(changed)).toContain('полным математическим определением');
-    expect(statementParts(changed).some(part => part.kind === 'reference' && part.broken)).toBe(true);
+    expect(statementParts(changed).some((part) => part.kind === 'reference' && part.broken)).toBe(true);
     expect(statementText(reducer(changed, { type: 'undo' }))).toBe(statementText(original));
   });
 
@@ -85,7 +87,7 @@ describe('the mathematical premises of product library wording', () => {
 
   it('keeps library sources through names, visibility, native length and unrelated construction edits', () => {
     let state = open('school-prism3-quarter-edge');
-    const m = state.scene.points.find(point => point.name === 'M')!.id;
+    const m = state.scene.points.find((point) => point.name === 'M')!.id;
     state = reducer(state, { type: 'rename-point', id: m, name: 'Q' });
     state = reducer(state, { type: 'set-object-hidden', object: { kind: 'point', id: m }, hidden: true });
     state = reducer(state, { type: 'set-template-param', key: 'a', value: '8' });
@@ -99,15 +101,19 @@ describe('the mathematical premises of product library wording', () => {
 
   it('keeps authored and generator-free legacy text and keeps deleted source references visibly broken', () => {
     const original = open('school-prism3-quarter-edge');
-    const m = original.scene.points.find(point => point.name === 'M')!.id;
-    const authored = reducer(reducer(original, { type: 'set-statement-mode', mode: 'plain' }), { type: 'set-plain-statement', text: 'A teacher keeps the exact wording 1 : 3.' });
-    expect(statementText(reducer(authored, { type: 'set-point-param', id: m, key: 'm', value: '2' })))
-      .toBe('A teacher keeps the exact wording 1 : 3.');
+    const m = original.scene.points.find((point) => point.name === 'M')!.id;
+    const authored = reducer(reducer(original, { type: 'set-statement-mode', mode: 'plain' }), {
+      type: 'set-plain-statement',
+      text: 'A teacher keeps the exact wording 1 : 3.',
+    });
+    expect(statementText(reducer(authored, { type: 'set-point-param', id: m, key: 'm', value: '2' }))).toBe(
+      'A teacher keeps the exact wording 1 : 3.',
+    );
     if (original.statement.mode !== 'scene') throw new Error('expected source nodes');
     const legacy: AppState = { ...original, statement: { mode: 'scene', edited: false, nodes: original.statement.nodes } };
     expect(reducer(legacy, { type: 'set-point-param', id: m, key: 'm', value: '2' }).statement).toBe(legacy.statement);
     const removed = reducer(original, { type: 'remove-point', id: m });
     expect(generator(removed)).toEqual(generator(original));
-    expect(statementParts(removed).some(part => part.kind === 'reference' && part.broken)).toBe(true);
+    expect(statementParts(removed).some((part) => part.kind === 'reference' && part.broken)).toBe(true);
   });
 });

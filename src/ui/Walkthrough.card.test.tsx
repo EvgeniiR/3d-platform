@@ -9,16 +9,13 @@ import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIBRARY } from '../tasks/library';
 import type { LessonChanges } from '../app/lessonChanges';
-import { createInitialState, reducer, type Action, type AppState } from '../app/store';
+import { createInitialState, type Action, type AppState } from '../app/store';
 import { cleanup, renderCard, solutionOf } from './walkthroughRender.testSupport';
+import { run } from '../test/storeHarness';
 
 afterEach(cleanup);
 
 const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 function solvedPrism(): AppState {
   return run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
@@ -35,7 +32,8 @@ function opened(count: number, ...more: Action[]): AppState {
 const text = (host: HTMLElement): string => host.textContent ?? '';
 const buttonNamed = (host: HTMLElement, name: string | RegExp): HTMLButtonElement | undefined =>
   [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
-    typeof name === 'string' ? button.textContent?.trim() === name : name.test(button.textContent?.trim() ?? ''));
+    typeof name === 'string' ? button.textContent?.trim() === name : name.test(button.textContent?.trim() ?? ''),
+  );
 
 describe('the steps on the card', () => {
   it('lists one row for every revealed step and writes out the one in focus', async () => {
@@ -149,7 +147,9 @@ describe('when there is no solution to read', () => {
     expect(text(host)).toContain('Данные задачи заполнены не полностью.');
     expect(host.querySelectorAll('.steps')).toHaveLength(0);
     expect(host.querySelector('.walkthrough__nav')).toBeNull();
-    const back = [...host.querySelectorAll<HTMLButtonElement>('.callout button')].find((button) => button.textContent === 'Вернуться к задаче')!;
+    const back = [...host.querySelectorAll<HTMLButtonElement>('.callout button')].find(
+      (button) => button.textContent === 'Вернуться к задаче',
+    )!;
     await act(async () => back.click());
     expect(calls).toEqual(['exit']);
   });

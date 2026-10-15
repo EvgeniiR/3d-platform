@@ -1,0 +1,74 @@
+question: Сечение плоскостью KB₁C₁
+answer: S = \dfrac{35\sqrt{3}}{2} \approx 30,3109
+warnings: none
+
+1. След на грани AA₁B₁B  [traces-face-AA1B1B]
+   \alpha=(KB_{1}C_{1})
+   K\in AB\subset(AA_{1}B_{1}B)
+   B_{1}\in(AA_{1}B_{1}B)
+   \alpha\cap(AA_{1}B_{1}B)=KB_{1}
+   note: K лежит на ребре AB, B₁ — вершина грани AA₁B₁B: обе точки лежат в секущей плоскости и в плоскости грани AA₁B₁B, поэтому прямая KB₁ — след α на этой грани. Внутри грани след — сторона сечения KB₁.
+2. След на грани BB₁C₁C  [traces-face-BB1C1C]
+   B_{1},C_{1}\in B_{1}C_{1}
+   B_{1}C_{1}\subset\alpha
+   \alpha\cap(BB_{1}C_{1}C)=B_{1}C_{1}
+   note: B₁ и C₁ лежат на ребре B₁C₁ и в секущей плоскости, поэтому всё ребро B₁C₁ лежит в α и есть след α на грани BB₁C₁C. Сторона сечения — B₁C₁.
+3. След на грани ABC параллелен BC  [traces-face-ABC]
+   K\in AB\subset(ABC)
+   B_{1}C_{1}\subset\alpha
+   B_{1}C_{1}\parallel BC
+   \alpha\cap(ABC)=KP_{1}\parallel BC
+   P_{1}\in AC
+   note: Плоскость сечения проходит через прямую B₁C₁, параллельную BC (соответственные отрезки оснований призмы), поэтому она пересекает плоскость грани ABC по прямой, параллельной BC, — проводим её через K. Сторона сечения — KP₁; P₁ на ребре AC.
+4. След на грани AA₁C₁C  [traces-face-AA1C1C]
+   C_{1}\in(AA_{1}C_{1}C)
+   P_{1}\in AC\subset(AA_{1}C_{1}C)
+   \alpha\cap(AA_{1}C_{1}C)=C_{1}P_{1}
+   note: C₁ — вершина грани AA₁C₁C, P₁ лежит на ребре AC: обе точки лежат в секущей плоскости и в плоскости грани AA₁C₁C, поэтому прямая C₁P₁ — след α на этой грани. Внутри грани след — сторона сечения C₁P₁.
+5. Замыкаем многоугольник сечения  [traces-close]
+   \alpha\cap ABCA_{1}B_{1}C_{1}=KP_{1}C_{1}B_{1}
+   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — четырёхугольник KP₁C₁B₁.
+6. Подобие треугольников AKP₁ и ABC  [trace-similarity-P1]
+   KP_{1}\parallel BC
+   \triangle AKP_{1}\sim\triangle ABC
+   \dfrac{AP_{1}}{AC}=\dfrac{AK}{AB}=\dfrac{2}{5}
+   \dfrac{AP_{1}}{P_{1}C}=\dfrac{2}{3}
+   note: KP₁ ∥ BC — так проведён след, поэтому прямая KP₁ отсекает от сторон угла A пропорциональные отрезки: AP₁ : AC = AK : AB.
+7. Система координат  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0),\quad Ox\uparrow\uparrow AB
+   note: Начало координат — вершина A; Ox — вдоль AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины A₁. Основание лежит в плоскости Oxy (z = 0).
+8. Координаты основания  [traces-coordinate-base]
+   \ell=AB=5,\quad b=10,\quad\varphi=60^\circ
+   B=(\ell;0;0)=\left(5;\ 0;\ 0\right)
+   u=b\cos\varphi=5,\quad v=b\sin\varphi=5\sqrt{3}
+   C=(u;v;0)=\left(5;\ 5\sqrt{3};\ 0\right)
+   note: Проекции второй заданной стороны на Ox и Oy равны b cos φ и b sin φ.
+9. Координаты верхних вершин  [traces-coordinate-height]
+   \vec f=A=\left(0;\ 0;\ 0\right)
+   A_{1}=\vec f+(0;0;4)=\left(0;\ 0;\ 4\right)
+   B_{1}=B+\overrightarrow{AA_{1}}=\left(5;\ 0;\ 4\right)
+   C_{1}=C+\overrightarrow{AA_{1}}=\left(5;\ 5\sqrt{3};\ 4\right)
+   note: Сначала вычисляем координаты заданного основания высоты в плоскости основания. Прибавляем высоту по Oz. Остальные верхние вершины получаем тем же переносом.
+10. Точка K  [traces-derive-K]
+   t=\dfrac{2}{2+3}=\dfrac{2}{5}
+   \begin{aligned}K&=A+\dfrac{2}{5}\,\overrightarrow{AB}\\&=\left(0;\ 0;\ 0\right)+\dfrac{2}{5}\,\left(5;\ 0;\ 0\right)\\&=\left(2;\ 0;\ 0\right)\end{aligned}
+   note: Точка K отрезка AB имеет вид A + t(B − A). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+11. Вершина сечения из построения  [traces-ratio-corners]
+   P_{1}=A+\dfrac{2}{5}\,\overrightarrow{AC}=\left(2;\ 2\sqrt{3};\ 0\right)
+   note: Вершину сечения на ребре берём из построения: отношение, в котором она делит ребро, найдено выше.
+12. Векторное произведение для сечения  [section-area-vector]
+   \vec{u_{1}} = \overrightarrow{KP_{1}} \times \overrightarrow{KC_{1}}
+   \vec{u_{1}} = \left(8\sqrt{3};\ 0;\ -6\sqrt{3}\right)
+   \vec{u_{2}} = \overrightarrow{KC_{1}} \times \overrightarrow{KB_{1}}
+   \vec{u_{2}} = \left(20\sqrt{3};\ 0;\ -15\sqrt{3}\right)
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   note: Сечение разбиваем на треугольники с общей вершиной K. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.
+13. Площадь сечения  [section-area]
+   \vec{u} = \left(28\sqrt{3};\ 0;\ -21\sqrt{3}\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(28\sqrt{3}\right)^2+0^2\\&{}+\left(-21\sqrt{3}\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{3675}=35\sqrt{3}
+   S = \dfrac{1}{2}\cdot35\sqrt{3}
+   S = \dfrac{35\sqrt{3}}{2}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

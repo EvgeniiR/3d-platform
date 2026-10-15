@@ -8,8 +8,21 @@ import { tr } from '../i18n/messages';
  * 360°/n is a multiple of 15° and the coordinates can be written exactly.
  */
 
-import { RAD_ZERO, type Rad, radAdd, radDiv, radEq, radFromRat, radIsZero, radMul, radMulRat, radSign, radSqrt, radSqrtRat } from '../math/rad';
-import { cosDeg, sinDeg } from '../math/parse';
+import {
+  RAD_ZERO,
+  type Rad,
+  radAdd,
+  radDiv,
+  radEq,
+  radFromRat,
+  radIsZero,
+  radMul,
+  radMulRat,
+  radSign,
+  radSqrt,
+  radSqrtRat,
+} from '../math/rad';
+import { cosDeg, sinDeg, tryParseExact } from '../math/parse';
 import { rat, ratDiv } from '../math/rational';
 import { type V3, v3, vAdd, vCentroid, vSub } from '../math/vec3';
 import type { NewBody } from './types';
@@ -33,19 +46,19 @@ export const SUPPORTED_NGONS = [3, 4, 6, 8, 12];
 export const ORIGIN_PARAM: ParamDef = {
   key: 'origin',
   role: 'coordinates',
-  label: tr("Начало координат"),
+  label: tr('Начало координат'),
   kind: 'choice',
   default: 'vertex',
   options: [
-    { value: 'vertex', label: tr("в вершине A"), labelFor: name => tr('в вершине {{0}}', [name('A')]) },
-    { value: 'center', label: tr("в центре основания") },
+    { value: 'vertex', label: tr('в вершине A'), labelFor: (name) => tr('в вершине {{0}}', [name('A')]) },
+    { value: 'center', label: tr('в центре основания') },
   ],
 };
 
 export function ngonParam(): ParamDef {
   return {
     key: 'n',
-    label: tr("Сторон в основании"),
+    label: tr('Сторон в основании'),
     kind: 'choice',
     default: '4',
     summary: 'labelled',
@@ -54,15 +67,28 @@ export function ngonParam(): ParamDef {
 }
 
 export function requirePositive(x: Rad, label: string): Rad {
-  if (radSign(x) <= 0) throw new Error(tr("{{0}}: нужно положительное число", [label]));
+  if (radSign(x) <= 0) throw new Error(tr('{{0}}: нужно положительное число', [label]));
   return x;
+}
+
+/** Why typed text is not a positive exact length, or `null`: the form-side check of `requirePositive`. */
+export function positiveLengthError(text: string, label: string): string | null {
+  const parsed = tryParseExact(text);
+  if (!parsed.ok) return parsed.error;
+  try {
+    requirePositive(parsed.value, label);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : tr('ошибка');
+  }
 }
 
 /** Invalid dimensions and an unsupported exact root require different recovery actions. */
 export function sqrtPositive(value: Rad, label: string): Rad {
-  if (radSign(value) <= 0) throw new Error(tr("{{0}}: заданные размеры не образуют невырожденную фигуру", [label]));
+  if (radSign(value) <= 0) throw new Error(tr('{{0}}: заданные размеры не образуют невырожденную фигуру', [label]));
   const root = radSqrt(value);
-  if (root === null) throw new Error(tr("{{0}}: этот корень не выражается в поддерживаемых точных числах. Измените заданные размеры.", [label]));
+  if (root === null)
+    throw new Error(tr('{{0}}: этот корень не выражается в поддерживаемых точных числах. Измените заданные размеры.', [label]));
   return root;
 }
 
@@ -77,7 +103,7 @@ export function divideOrRefuse(numerator: Rad, denominator: Rad, label: string):
     }
   }
   const quotient = radDiv(numerator, denominator);
-  if (quotient === null) throw new Error(tr("{{0}}: точное частное слишком сложно. Упростите заданные размеры.", [label]));
+  if (quotient === null) throw new Error(tr('{{0}}: точное частное слишком сложно. Упростите заданные размеры.', [label]));
   return quotient;
 }
 
@@ -91,7 +117,7 @@ export function zero(): Rad {
  */
 export function regularPolygon(n: number, side: Rad): V3[] {
   if (!SUPPORTED_NGONS.includes(n)) {
-    throw new Error(tr("Правильный {{0}}-угольник нельзя задать точными координатами", [n]));
+    throw new Error(tr('Правильный {{0}}-угольник нельзя задать точными координатами', [n]));
   }
   const exterior = 360 / n;
   const points: V3[] = [v3(zero(), zero(), zero())];
@@ -133,4 +159,3 @@ export function roundFigure(names: readonly string[], positions: readonly V3[], 
     bodies: [body],
   };
 }
-

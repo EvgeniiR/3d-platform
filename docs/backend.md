@@ -1,8 +1,7 @@
 # Custom backend: sign-in, cloud saves, sharing, and the taskbook
 
-The cloud is an **optional online layer** on top of an app that is offline by default, not
-its foundation. The built `dist/app.html` opens with a double click over `file://`, with no
-server and no internet: it has no sign-in interface, “Online” in sharing is
+The cloud is an **optional online layer** on top of an app that is local-first, not
+its foundation. A build without the flag has no sign-in interface, “Online” in sharing is
 disabled, and no request to `/api` is ever made. The cloud is turned on by one explicit
 build flag, `VITE_CLOUD_ENABLED=true` (`src/cloud/config.ts`), not by the presence of a key
 in the environment.
@@ -34,24 +33,26 @@ for TypeScript on the server — one document validator for both ends, not two c
 drift apart. Workspaces are deliberately not introduced: pulling the core out into a
 separate library is a task of its own, with its own questions about a public API.
 
-**The page is revalidated, never assumed fresh.** The application is one self-contained
-`index.html`, so the whole build is exactly as stale as that one file. Caddy answers it with
-`Cache-Control: no-cache` (`infra/Caddyfile`): store the page, but ask before reusing it.
-With the file server's ETag an unchanged page costs a conditional request and a `304`, and
-the megabytes travel only after a deploy. Without that header a browser is free to invent a
-lifetime from the file's age, and a teacher keeps the build they first opened until a hard
-reload — the service worker does not rescue them, because its own network-first `fetch`
-reads through the same HTTP cache. Opening without a network is unaffected: that copy lives
-in Cache Storage (`public/sw.js`), which no cache header governs. The worker gives the
-network three seconds and then serves that copy, if there is one, while the request keeps
-running to refresh it (D-089).
+**The page is revalidated, never assumed fresh.** The three start documents name hashed
+files under `assets/`, so the build is exactly as stale as those documents. Caddy answers
+them with `Cache-Control: no-cache` (`infra/Caddyfile`): store the page, but ask before
+reusing it. With the file server's ETag an unchanged page costs a conditional request and a
+`304`. Without that header a browser is free to invent a lifetime from the file's age, and a
+teacher keeps the build they first opened until a hard reload — the service worker does not
+rescue them, because its own network-first `fetch` reads through the same HTTP cache. The
+hashed files are the opposite case: a year-long `immutable` lifetime, and an unknown name
+under `assets/` is a `404`, never the page, so that a stale page cannot receive HTML as a
+script. Opening without a network is unaffected: the page and the files listed in
+`precache.json` live in Cache Storage (`public/sw.js`), which no cache header governs. The
+worker gives the network three seconds and then serves the stored page, if there is one,
+while the request keeps running to refresh it (D-089).
 
 Already-open pages check the build's adjacent `version.json` with `cache: no-store` and
 offer an explicit reload when its build ID differs from the embedded one. Vite generates
 both together; deploy the entire build directory, including this manifest. This is a
 static-file request, independent of cloud configuration and the API. The service worker
-handles only navigations and does not cache the manifest. See the hosted-update flow in
-`architecture.md` for polling, postponement and draft-preservation behavior.
+never caches the manifest. See the hosted-update flow in
+`architecture/state.md` for polling, postponement and draft-preservation behavior.
 
 **Server environment variables.** `DATABASE_URL` and `PUBLIC_ORIGIN` are required; `HOST`
 (default `127.0.0.1` — Caddy faces outward, not Node), `PORT`, `LOG_LEVEL`, `NODE_ENV`,
@@ -86,15 +87,11 @@ provider's address, and the code-for-token exchange happens only on the server
 here: the return from the provider is a top-level navigation, and the cookie would not
 arrive under `Strict`.
 
-**Registering the provider applications** happens in each provider's own console (Google
-Cloud Console, `oauth.yandex.ru`), outside this repository, and produces the
-`OAUTH_<PROVIDER>_CLIENT_ID`/`_CLIENT_SECRET` pair for the server's environment. Both
-consoles require a privacy policy and terms-of-service link before a provider's app can be
-used by everyone rather than a hand-picked test list; the pages live at `/privacy` and
-`/terms` on the production domain (English: `/privacy/en` and `/terms/en`), built from static files in `public/legal/` and routed by
-`infra/Caddyfile` — plain HTML, outside the offline single-file app build, because they are
-documents about the platform as a whole rather than about the geometry tool. The sign-in
-form links to both (`src/ui/Account.tsx`).
+**Registering the provider applications** happens in each provider's own console, outside this repository, and
+yields the `OAUTH_<PROVIDER>_CLIENT_ID`/`_CLIENT_SECRET` pair. Both consoles require a privacy policy and terms
+link before the app is open to everyone; they are static pages in `public/legal/` routed by `infra/Caddyfile`
+(`/privacy`, `/terms`, English `/privacy/en`, `/terms/en`), outside the application build, and the
+sign-in form links to both.
 
 **Three ways to sign in, one account.** Email address with a password, Google, and Yandex
 ID. Their common point is the address: it is the account's identity (D-065). Signing in
@@ -118,32 +115,20 @@ that does not verify the address is only possible this way — it is forbidden f
 outside; the last remaining method cannot be removed, or the account and its library would
 become unreachable.
 
-**A typed password does not take effect until the mailbox is proven.** The sign-in window
-has two tabs. *Register* sends the address and the chosen password (`POST /api/auth/register`;
-at least 6 characters, a length rule and not character classes, shared with the form hint in
-`src/auth/passwordRule.ts`). The password does not reach the account: its hash waits in the
-`email_tokens` row of the letter, together with the hash of a random secret that the same
-response sets as an `HttpOnly` cookie (`register_binding`, scoped to `/api/auth`, living as
-long as the token). `POST /api/auth/confirm` applies the pending password only when the link
-is opened with that cookie, so it takes both the mailbox and the browser that submitted the
-form. Opened elsewhere — another device, or by the real owner of an address someone else
-registered — it answers `409 confirm-elsewhere` without spending the token, and the client
-asks for a password and sends it to `POST /api/auth/reset` with the same token, which
-discards the pending one. Registering with an address that already has a verified account
-stores nothing: that owner gets a letter saying so, with an ordinary recovery link, and the
-response, including the cookie, is the same as for a new address. *Sign in* has a “Forgot
-password?” view that asks for the address and uses `POST /api/auth/send-link`, which accepts
-no password. Sign-in never checks password length, so a rule change cannot lock anyone out.
+**A typed password does not take effect until the mailbox is proven.** *Register* sends the address and password, but
+the password's hash waits in the one-time `email_tokens` row of the letter, together with the hash of a random secret
+that the same response sets as an `HttpOnly` cookie (`register_binding`). `POST /api/auth/confirm` applies the
+password only when the link is opened with that cookie, so it takes both the mailbox and the browser that submitted
+the form; opened elsewhere it answers `409 confirm-elsewhere` without spending the token and the client sets a new
+password through `reset`. Registering with an address that already has a verified account stores nothing and the
+response is identical to the new-address case. The password length rule (at least 6; a length, not character
+classes) is shared with the form (`src/auth/passwordRule.ts`) and never checked on sign-in, so a rule change cannot
+lock anyone out. Exact shapes: [the contract](backend-api.md#authentication).
 
-**There are three emails**: “Set your password” (recovery, and the `send-link` of an address
-the platform has not seen), “Confirm your email address” (registration) and “You already
-have an account” (registration with a verified address). The sender name is the shared
-`MathPlatform` brand; the subject uses `MathPlatform · Solid geometry:` or
-`MathPlatform · Стереометрия:` in the request language, so the message is recognizable in an
-inbox (`server/mail/mailer.ts`, `server/mail/letters.ts`). One-time links live in
-`email_tokens`, which stores only the token's `sha256`: the email with the working link
-sits in the mailbox, and a database dump must not yield a second one just like it. The link
-is valid for an hour, and an account has at most one valid token.
+**There are three emails** ("Set your password", "Confirm your email address", "You already have an account";
+`server/mail/`), with the sender name `MathPlatform` and a subject in the request language. One-time links live in
+`email_tokens`, which stores only the token's `sha256` (a database dump must not yield a working link); a link is
+valid for an hour and an account has at most one valid token.
 
 **Signing in through a provider is a redirect, not a popup.** Popups get blocked and work
 poorly in mobile browsers, and there is nothing to lose on navigation: the draft is
@@ -161,29 +146,13 @@ cross-site `POST`/`PUT`/`DELETE`; `Origin` and `Sec-Fetch-Site` are checked in a
 token. The check runs before everything else — a request from a third-party site must not
 count against the rate limit, nor reach body parsing.
 
-The client side of sign-in is `src/auth/authService.ts` (the only place that knows how
-sign-in works on the outside) and the `useAuth()` hook (`src/auth/useAuth.ts`), which
-returns `{ user, status }` with statuses `unavailable | loading | signed-in | signed-out`.
-There is no subscription to an external sign-in event, because a provider sign-in is a redirect.
-A form sign-in — a password, the password set by the emailed link, or a registration link confirmed in this browser — has no page load to carry
-its result, so those functions re-read `GET /api/auth/me` themselves after the server accepts
-the form and announce the answer to the hook (`refreshAuthUser`); a failed re-read is reported
-as an error, not left as a quiet "signed out".
-
-The server's answer is the only authority on the session, and it is asked for at once:
-`src/main.tsx` starts `GET /api/auth/me` at module start (`src/auth/authRequest.ts`, the
-single implementation of the request, free of `messages.ts` so that it does not wait for the
-interface language), and the hook takes that answer when React mounts. The initial state
-does not wait for it, though (D-098). After every authoritative answer, and on sign-out and
-on a lost session, the device records the outcome — the `AuthUser` fields, or "signed out" —
-in `localStorage` (`src/auth/rememberedAuth.ts`). A start with a record opens with it, with
-no loading status; the answer then reconciles it: the same uid refreshes the user object, a
-`401` becomes `signed-out`, another or a newly signed-in uid switches the workspace by its
-scope key (D-077), and a failure keeps the record. `loading` therefore remains only for a
-first visit on the device and for the return from a sign-in redirect (the address carries
-`?auth=`, or a mark kept in `sessionStorage` before the redirect says a provider round trip is
-under way), where the record is deliberately not trusted. With no record a failure means
-`signed-out`.
+The client side of sign-in is `src/auth/authService.ts` (the only place that knows how sign-in works on the
+outside) and `useAuth()`, which returns `{ user, status }` (`unavailable | loading | signed-in | signed-out`). The
+server's answer is the only authority on the session: `src/main.tsx` starts `GET /api/auth/me` at module start
+(`src/auth/authRequest.ts`, free of `messages.ts` so it does not wait for the interface language), and the device
+remembers the last authoritative outcome (`src/auth/rememberedAuth.ts`) so the application opens with it and the
+answer then reconciles it (D-098, D-077). A form sign-in has no page load to carry its result, so those functions
+re-read `/api/auth/me` themselves; a failed re-read is an error, not a quiet "signed out".
 
 Opening an account library never waits for the cloud longer than three seconds
 (`CloudSync.runAtStart`): offline the exchange fails at once and leaves the outbox whole; on a
@@ -348,129 +317,71 @@ name is a public byline, not an account identifier. All bylines join the current
 renaming the profile changes all publications and comments without rewriting snapshots.
 Neither public catalog metadata nor discussion responses expose email or account ids.
 
-Migration `0005_catalog.sql` adds `catalog_publications` with owner, title, description,
-server publication time, derived task/template codes, listing status, and view total. Its
-snapshot references the existing content-addressed `share_payloads`, so catalog publication
-and ordinary sharing can reuse one canonical document body. No migration enumerates or
-publishes existing shares. The server validates each new snapshot with `parseDocument` and
-the same 1 MiB payload limit; catalog titles and descriptions have their own shorter limits
-in `src/app/catalog.ts`.
+Catalog tables hold owner, title, description, server publication time, derived task/template codes, listing status
+and view total; the snapshot references the existing content-addressed `share_payloads`, so catalog publication and
+ordinary sharing reuse one canonical body. No migration enumerates or publishes existing shares. Each new snapshot
+is validated with `parseDocument` and the same 1 MiB limit. The snapshot, title, description, original date and
+derived filters are immutable in SQL; creating the same id with the same owner and content is idempotent, and a
+collision with different content rolls back the write and any orphaned payload. Updating a prepared scene requires a
+new explicit publication.
 
-The snapshot, title, description, original date, and derived filters are immutable in SQL.
-Creating the same id with the same owner and canonical content is idempotent. A collision
-with different content or owner rolls back the write and any otherwise orphaned payload.
-Updating a prepared scene requires a new explicit catalog publication. The original
-publication is not a live view of the owner's working document.
-
-Listing is independent from the snapshot. The owner can remove an entry from discovery and
-relist it, while the known `#p` address continues to open. The owner list includes withdrawn
-entries; the public list includes only listed entries. Neither action resets the date,
-views, votes, or comments. Account deletion at the database level nulls the owner and
-unlists the entry; the snapshot stays readable with a neutral byline and cannot be relisted
-without an owner. There is still no account-deletion endpoint or interface.
-
-Public discovery fetches bounded metadata pages rather than scene payloads: search matches
-literal substrings of title, description, or current author name, with optional task and
-figure-template filters. Order is original server date and id, both descending. The cursor
-binds that position to the query and owner scope. Removing the last visible row does not
-restart pagination, and new rows ahead of the cursor do not repeat on the next page.
-Opening a card fetches one document; reading either endpoint does not count a view.
+Listing is independent from the snapshot: the owner can unlist and relist while the `#p` address keeps opening, and
+neither action resets date, views, votes or comments. The owner list includes withdrawn entries, the public list
+only listed ones. Account deletion at the database level nulls the owner and unlists the entry (no deletion
+endpoint exists). Discovery fetches bounded metadata pages: literal-substring search over title, description or
+current author name, optional task and template filters, order by original date and id descending, and a cursor
+bound to the query and owner scope, so removing the last visible row does not restart pagination.
 
 ### Accepted openings
 
-The browser reports a view separately after a publication has successfully opened on the
-board. Looking at a list or detail, dismissing the preview, or failing to replace the
-current scene does not count. The browser uses a random token scoped to the publication
-and UTC day. The server defines the receipt day independently and excludes a valid signed-in
-owner; anonymous and expired-session viewers can still record an opening. The count is
-accepted openings with daily browser deduplication, not a claim about unique people.
-
-A transaction locks the publication, inserts a receipt with unique key `(publication_id,
-UTC day, token hash)`, and increments the total only for a new receipt. The hash is scoped
-to the publication and day. Receipts store neither account identity nor IP; route rate
-limits bound request volume. `catalog_view_receipts` keeps the current and previous UTC day,
-with expired rows removed by the existing six-hour maintenance schedule. The total survives
-receipt cleanup and unlisting and saturates at the largest safe JavaScript integer.
+The browser reports a view separately after a publication has opened on the board (previewing or declining does not
+count), with a random token scoped to the publication and UTC day. The server defines the receipt day itself and
+excludes a valid signed-in owner. One transaction locks the publication, inserts a receipt keyed by
+`(publication_id, UTC day, token hash)` and increments the total only for a new receipt; receipts store neither
+account nor IP, only the current and previous day are kept (removed by the six-hour maintenance), and the total
+survives cleanup and unlisting. The count is accepted openings with daily browser deduplication, not unique people.
 
 ### Votes and comments
 
-Migration `0006_taskbook_discussion.sql` creates `taskbook_targets`, `taskbook_votes`, and
-`taskbook_comments`. A target is an existing built-in `LIBRARY` task or a catalog
-publication; private scenes and arbitrary source/id combinations are refused. A catalog
-target has a foreign key to its publication. Withdrawn publications keep their discussions.
-
-Readers need no account. A valid optional session personalizes `myVote` and `canDelete`, so
-discussion responses are always `private, no-store`. Contributions require a session and a
-chosen public name. A unique `(source, target_id, user_id)` vote is replaced with like or
-dislike, or removed; retrying never adds a second vote. Counts are computed from current
-votes and non-deleted comments.
-
-Comments have a client-generated id, canonical plain text, server time, and owner. Repeated
-creation with the same id/owner/target/text returns the same comment; conflicting content is
-refused. The author can delete their comment explicitly. Its text is erased while a
-receipt remains, preventing a delayed create retry from resurrecting the comment. Comments
-are not editable. Pages use descending date/id and a target-bound cursor; deletion of a
-boundary comment does not break continuation. Account deletion removes votes and leaves
-existing comments with an anonymous byline. Changing a name changes all comment bylines.
-
-Catalog and discussion rate limits are independent from document synchronization and
-ordinary share links. They protect snapshot growth, comment volume, and public reads while
-leaving the teacher's local work available. The precise shapes, limits, and failure actions
-are in [the contract](backend-api.md#public-profile).
+A discussion target is an existing built-in `LIBRARY` task or a catalog publication (`taskbook_targets`); private
+scenes and arbitrary source/id pairs are refused, and withdrawn publications keep their discussions. Readers need no
+account; a valid optional session personalizes `myVote` and `canDelete`, so discussion responses are
+`private, no-store`. Contributions require a session and a public name. A vote is unique per
+`(source, target_id, user_id)` and is replaced or removed, never duplicated by a retry. Comments have a
+client-generated id and canonical plain text; repeating a creation returns the same comment, conflicting content is
+refused, deletion erases the text but keeps a receipt so a delayed retry cannot resurrect it, and comments are not
+editable. Pages use descending date/id and a target-bound cursor. Account deletion removes votes and leaves comments
+with an anonymous byline. Rate limits are independent from document sync and ordinary share links, so they protect
+snapshot growth and comment volume while the teacher's local work stays available
+([the contract](backend-api.md#public-profile)).
 
 ### Private favourites
 
-Migration `0007_taskbook_favorites.sql` adds `taskbook_favorites`, keyed by account and
-taskbook address with a foreign key to `taskbook_targets`: the same registry decides what
-may be marked, so a private scene id is refused here exactly as it is for a vote. The row
-carries only the moment of the mark.
-
-The list is private. It requires a session but no public name — nothing in it is signed in
-front of another teacher — and every favourite response is `private, no-store`. No public
-count, ordering, or metric exposes how many people marked a task.
-
-`GET /api/favorites` returns the whole set in one answer rather than a page: the browser
-needs every address at once to tell a marked card from an unmarked one anywhere in the
-taskbook, and a few hundred short identifiers are smaller than one page of the metadata
-they decorate. `PUT` and `DELETE` on one address are idempotent; repeating a mark neither
-moves it nor counts against the limit. Removal accepts an address this release no longer
-knows, so a mark left by a renamed exercise can always be cleared. The bound is
-`FAVORITES_LIMIT` from `src/app/favorites.ts`, enforced inside the transaction that locks
-the account row, and exceeding it gives `409 favorites-limit`.
-
-`GET /api/catalog/favorites` is an ordinary catalog listing joined to the marks: the same
-search, task and template filters, the same cursor shape bound to the query, ordered by the
-mark instead of the publication date. A withdrawn publication the teacher marked stays in
-that list, with its listing status, because a mark is a known address and known addresses
-keep working.
+`taskbook_favorites` is keyed by account and taskbook address with a foreign key to `taskbook_targets`: the same
+registry decides what may be marked. The list is private (a session, no public name; every response
+`private, no-store`; no public count or ordering exposes how many people marked a task). `GET /api/favorites` returns
+the whole set in one answer because the browser needs every address at once to tell a marked card from an unmarked
+one. `PUT` and `DELETE` on one address are idempotent, removal accepts an address this release no longer knows, and
+the bound `FAVORITES_LIMIT` (`src/app/favorites.ts`) is enforced inside the transaction that locks the account row
+(`409 favorites-limit`). `GET /api/catalog/favorites` is an ordinary catalog listing joined to the marks and ordered
+by the mark; a withdrawn publication stays in it with its listing status.
 
 ## Limits, quotas, and rate
 
-Byte limits live in one module, `src/app/cloudLimits.ts`, imported from there by the client,
-the server, and the migration test; the same numbers are repeated in the database as `CHECK`
-constraints. The SQL numbers are not duplicated blindly: `server/db/migrationLimits.test.ts`
-reads the migration file and checks them against the constants, and identifier regular
-expressions are checked not by text comparison but by matching decisions over a shared set
-of examples.
+The numbers are in [the contract](backend-api.md) ("Limits and quotas"). Byte limits live in one
+module, `src/app/cloudLimits.ts`, imported from there by the client, the server, and the migration
+test; the same numbers are repeated in the database as `CHECK` constraints. The SQL numbers are
+not duplicated blindly: `server/db/migrationLimits.test.ts` reads the migration file and checks
+them against the constants, and identifier regular expressions are checked not by text comparison
+but by matching decisions over a shared set of examples.
 
-| Value | Limit |
-|---|---|
-| `payload`, bytes UTF-8 | 1,048,576 (1 MiB) |
-| `title`, bytes UTF-8 | 2,048 |
-| `createdAt`/`updatedAt`, bytes UTF-8 | 64 |
-| `revision` | integer `1…2,147,483,647` |
-| `documentId` | `^[A-Za-z0-9_-]{1,128}$` |
-| `shareId` | `^[A-Za-z0-9_-]{16}$` |
-| request body | 2 MiB (Caddy and Fastify) |
-
-The `payload` limit covers the product boundary with a wide margin: the measurement
-benchmark — a closed convex 20-face prism with 40 vertices, all 780 pairs of constructions
-and presentation, and a dense statement — takes up 147,313 bytes, i.e. it fits inside the
-limit seven times over (`src/app/cloudLimits.test.ts`). This is a heavy, realistic document
-within the product scope, not a formal maximum of the open format: the validator
-deliberately does not cap the length of every text and array. An oversized document keeps
-saving locally and exporting as a file; only the cloud write is rejected, before it ever
-reaches the network, with an explanation.
+The `payload` limit covers the product boundary with a wide margin: the measurement benchmark — a
+closed convex 20-face prism with 40 vertices, all 780 pairs of constructions and presentation,
+and a dense statement — takes up 147,313 bytes, i.e. it fits inside the limit seven times over
+(`src/app/cloudLimits.test.ts`). This is a heavy, realistic document within the product scope,
+not a formal maximum of the open format: the validator deliberately does not cap the length of
+every text and array. An oversized document keeps saving locally and exporting as a file; only
+the cloud write is rejected, before it ever reaches the network, with an explanation.
 
 Client-side validation is a courtesy; `413` is authoritative: the values can differ by a few
 bytes if the validator has dropped an unknown field.
@@ -478,12 +389,6 @@ bytes if the validator has dropped an unknown field.
 **Per-user quotas** (`server/documents/quota.ts`) are checked in the same transaction as the
 write — otherwise two simultaneous writes would slip past them together. The rule guiding
 their choice: **a quota is acceptable only where the teacher has a way to work through it.**
-
-| Quota | Value |
-|---|---|
-| scenes | 500 |
-| total `payload` bytes across live `documents` rows | 128 MiB |
-
 Share-link and catalog snapshot bytes do not count toward the quota: unlisting does not
 reclaim an immutable snapshot. Including those bytes in the limit would eventually block
 scene saving without giving the teacher a way to free that space.
@@ -497,51 +402,21 @@ devices. Exceeding it returns `429` with `Retry-After`.
 
 ## Anonymous service metrics
 
-`POST /api/telemetry` accepts four fixed event codes and increments one daily aggregate row
-in `telemetry_daily`. It receives no cookie (`credentials: omit`) and never reads a session.
-With each event the client also sends a random browser token from local storage. The server
-hashes it immediately and stores only `(day, browser_hash, country, region)` in
-`telemetry_visitors`; no raw token, IP, account, task, scene, or timestamp reaches the
-database. Every event from the same browser on one day leaves one row, which keeps the first
-place known that day. Rows expire after 90 days through the ordinary in-process maintenance
-run.
-
-The place is resolved in memory from `request.ip` — the address Caddy forwards — by
-`server/geo.ts`, which reads a city database in MMDB format named by `GEOIP_DATABASE`. The
-image downloads DB-IP Lite (CC BY 4.0) for the month given by the `GEOIP_MONTH` build
-argument and keeps it at that path; the file holds about 130 MB in the server's memory. The
-server records only the country code and the source's English name of the first-level
-region; the dashboard maps Russian region spellings to one Russian name. Without the
-setting, or when the file is missing or unreadable, the server starts, logs a warning, and
-stores visitors with an unknown place. No request ever leaves the machine for geolocation.
-The anonymous `GET /api/locale` route shares this in-memory locator to choose the initial
-interface language. It returns only the country code, bypasses account/session creation,
-sets no cookie, and does not write telemetry. Its contract and fallback behavior are in
-[backend-api.md](backend-api.md#anonymous-language-bootstrap).
-
-Every application load of the cloud build calls `GET /api/auth/me`. A non-Russian browser
-without an explicit language choice also calls `GET /api/locale` — before the start on the
-first visit, after the page has loaded on later ones. So the API journal (see "Logs")
-separates a day on which nobody came from one on which only the telemetry write failed.
-
-The endpoint is best effort: the client sends each event once per loaded page and UTC day
-and ignores a network failure. The offline build makes no request, and neither does an
-automated browser or the operator's browser once it has shown the dashboard. The server
-drops, with the same `204`, a request whose user agent is missing or belongs to a crawler,
-link preview, or headless browser: each of those starts with empty storage and would add a
-visitor per visit. The route allows 600 requests a minute per address, since a school's
-classes share one, and a refused report is lost rather than retried.
-
-A private dashboard at `/stereometry/#analytics` reads, through `GET /api/admin/telemetry`,
-daily event totals and visitors for 7, 30, or 90 days, distinct visitors over all three
-windows, visitors by place, and the period's last whole days against the same number of
-days before them. The earlier half counts only when the table's recording migration in
-`schema_migrations` ran before it began; visitors are compared for 7 and 30 days only,
-because both halves of 90 days exceed the hashes' retention. The dashboard requires the ordinary
-session of the one normalized address in `ADMIN_EMAIL`; leave that setting empty to disable
-the route. The server returns `404` to every other account, and the client immediately
-returns such a visitor to the ordinary application without rendering a dashboard page. The
-service never exposes a public analytics endpoint. See D-095 and D-096.
+`POST /api/telemetry` accepts four fixed event codes and increments one daily aggregate in `telemetry_daily`, with no
+cookie and no session. With each event the client also sends a random browser token; the server hashes it at once and
+stores only `(day, browser_hash, country, region)` in `telemetry_visitors` (one row per browser per day, expiring after
+90 days through the in-process maintenance). The place comes in memory from `request.ip` through `server/geo.ts`, which
+reads the MMDB city database named by `GEOIP_DATABASE` (DB-IP Lite, CC BY 4.0, downloaded by the image build; about
+130 MB in memory); only the country code and the first-level region are kept, without the setting or the file the
+server starts, warns and stores an unknown place, and no geolocation request ever leaves the machine. The anonymous
+`GET /api/locale` shares that locator and returns only the country code (see
+[backend-api.md](backend-api.md#anonymous-language-bootstrap)). The endpoint is best effort: the server answers `204`
+and records nothing for a missing or crawler/preview/headless user agent, and allows 600 requests a minute per address
+because a school shares one. A private dashboard at `#analytics` reads `GET /api/admin/telemetry` (daily totals,
+visitors for 7, 30 or 90 days, visitors by place, the last whole days against the days before); the earlier half
+counts only when the recording migration ran before it began, and visitors are compared for 7 and 30 days only,
+because the hashes' retention is shorter than both halves of 90 days. It requires the ordinary session of the one
+normalized address in `ADMIN_EMAIL` (empty disables the route); every other account gets `404`. D-095, D-096.
 
 ## Logs
 
@@ -584,132 +459,38 @@ to wait for all of it.
 
 ## File map
 
-| File | Role |
-|---|---|
-| `.env.example` | the only client build variable: `VITE_CLOUD_ENABLED` |
-| `src/cloud/config.ts` | the offline-build safeguard and the API address |
-| `src/cloud/httpBackend.ts` | `CloudBackend` over `fetch`: conditional headers and code parsing |
-| `src/auth/authService.ts` | sign-in with three providers, registration and its confirmation, sign-out, change notifications |
-| `src/auth/passwordRule.ts` | the password length rule shared by the forms and the server |
-| `src/auth/authRequest.ts` | `AuthUser`, `GET /api/auth/me`, and the early request started at module start |
-| `src/auth/rememberedAuth.ts` | the remembered outcome on the device and the pure decisions on it (D-098) |
-| `src/auth/useAuth.ts` | the `useAuth()` hook → `{ user, status }` |
-| `src/app/cloud.ts` | the `CloudBackend` interface, the `CloudSync` exchange, `409` resolution |
-| `src/app/cloudLimits.ts` | cloud write limits, shared by the client, the server, and `CHECK` |
-| `src/app/cloudLimits.test.ts` | the measured heavy valid document and the payload budget margin |
-| `src/app/repository.ts` | the scoped `SceneRepository`: IndexedDB cache, recovery, `outbox`, `rejected`, cursor |
-| `src/app/useCloud.ts` | composing the exchange with the sign-in session; occasions that trigger an exchange |
-| `src/app/saveState.ts` | what to show the user about the safety of their work |
-| `src/app/share.ts` | creating and opening links: the state machine, the length limit, `shareId` |
-| `src/ui/Account.tsx` | sign-in, public profile access, shared-link history, sync state and unsent items |
-| `src/ui/TasksModal.tsx` | taskbook, saved problems, recovery, and catalog publication management |
-| `src/testing/memoryCloud.ts` | an in-memory backend model: conditional writes, tombstones, the `409` matrix |
-| `src/testing/cloudE2e.ts` | sign-in and cloud exchange fixture for the `cloud-e2e` build |
-| `src/testing/memoryCatalog.ts` | direct catalog/profile/discussion fixture with validation and ownership |
-| `server/index.ts` | the production entry point: configuration → database → migrations → port |
-| `server/app.ts` | the Fastify factory: error shape, origin check, rate limit, routes |
-| `server/config.ts` | server environment, checked once at startup |
-| `server/requestOrigin.ts` | `403 forbidden-origin` for mutating requests |
-| `server/rateLimit.ts` | counter keys and group limits |
-| `server/errors.ts` | one error body shape for every code ≥ 400, localized per request |
-| `server/requestLocale.ts` | supported `Accept-Language` selection for errors and password emails |
-| `server/auth/oauthProviders.ts` | two providers behind a narrow interface; addresses and profiles |
-| `server/auth/providerEnv.ts` | application secrets; an unconfigured provider does not fail startup |
-| `server/auth/loginState.ts` | the `state`/PKCE/`next` cookie and a safe return path |
-| `server/auth/session.ts` | issuing, reading, rotating, and cleaning up sessions |
-| `server/auth/emailTokens.ts` | one-time letter tokens, with the pending password and browser binding of a registration |
-| `server/auth/registrationBinding.ts` | the cookie that ties a registration letter to the browser that submitted the form |
-| `server/auth/password.ts` | `scrypt` hashing and the password length check |
-| `server/mail/letters.ts` | the three letters: set a password, confirm the address, account already exists |
-| `server/auth/accounts.ts` | finding and creating an account by the `(provider, provider_user_id)` pair |
-| `server/routes/auth.ts` | sign-in, callback, sign-out, `GET /api/auth/me` |
-| `server/routes/scenes.ts` | the incremental list, writing and deleting scenes |
-| `server/routes/draft.ts` | reading and writing the account draft |
-| `server/routes/shares.ts` | share-link creation, public reading, the owner's private list |
-| `server/routes/catalog.ts` | public profile, catalog discovery, publication, listing status, views |
-| `server/routes/discussion.ts` | public taskbook discussions and authenticated contributions |
-| `server/routes/favorites.ts` | the account's private marks: the whole set, one address at a time |
-| `server/telemetry.ts` | fixed anonymous event validation, daily aggregate and visitor writes, the report, and the public best-effort route |
-| `server/geo.ts` | country and region of a request address from the local city database |
-| `server/catalog/record.ts` | catalog metadata/payload validation and query-bound cursors |
-| `server/catalog/store.ts` | profiles, immutable catalog snapshots, listing state, transactional view receipts and collection |
-| `server/catalog/discussion.ts` | allowed targets, votes, comment pages, idempotent creation and deletion |
-| `server/catalog/favorites.ts` | the private marked set, its bound, and idempotent marking |
-| `src/app/favorites.ts` | the mark model shared by both sides: set, pending changes, ordering, bound |
-| `src/app/useFavorites.ts` | the scope's list, its account exchange, and the device transfer offer |
-| `src/app/catalog.ts` | shared catalog/profile/discussion contract and limits |
-| `src/cloud/httpCatalog.ts` | direct catalog HTTP client, response validation and failures |
-| `server/documents/record.ts` | parsing a document write and cross-checking the envelope against the content |
-| `server/documents/preconditions.ts` | `If-Match` / `If-None-Match` |
-| `server/documents/store.ts` | conditional writes by `seq`, tombstones, cursor-based selection |
-| `server/documents/quota.ts` | per-user quotas and refusal texts |
-| `server/shares/shareRecord.ts` | parsing a `ShareRecord` and its limits |
-| `server/shares/store.ts` | writing a snapshot with `sha256` deduplication, reading, listing |
-| `server/maintenance/maintenance.ts` | the maintenance schedule inside the server process |
-| `server/maintenance/tombstones.ts` | tombstone collection and marking the horizon |
-| `server/db/migrate.ts` | numbered `.sql` files and a minimal idempotent runner |
-| `server/db/migrations/*.sql` | the account/document/share schema, catalog publications and receipts, taskbook targets/votes/comments, private favourites |
-| `server/db/pgDatabase.ts` | the production `Database` implementation over `pg` |
-| `server/testing/pgliteDatabase.ts` | the same `Database` over PGlite for tests |
-| `server/testing/harness.ts` | a database with migrations and an app instance for integration tests |
+`server/` is one Fastify process: `index.ts` takes the configuration through the database and
+migrations to the port, and `app.ts` is the app factory (error shape, origin check, rate limit,
+routes). `routes/` holds one file per contract area; `auth/`, `documents/`, `shares/`,
+`catalog/`, `mail/` and `maintenance/` hold the logic behind them; `db/` has the numbered `.sql`
+migrations with a minimal idempotent runner and the production `Database` over `pg`; `testing/`
+has the same `Database` over PGlite and the harness that tests use.
+
+The client side of the cloud is `src/cloud/` (HTTP backends), `src/auth/` and `src/app/cloud.ts`
+(`CloudBackend`, `CloudSync`); what the client and the server share is `src/app/persist.ts`
+(`parseDocument`), `src/app/cloudLimits.ts`, `src/app/catalog.ts` and `src/app/favorites.ts`; the
+test doubles are in `src/testing/`.
 
 ## Tests
 
-**Server tests are integration tests against real PostgreSQL.** The database is brought up
-through PGlite — the same PostgreSQL, compiled to WASM — so `CHECK` constraints, partial
-unique indexes, triggers, and transactions all work for real, and a test checks exactly the
-schema that ships to production. The app is created by the factory and queried through
-`app.inject()`, with no free port and no waiting on a socket. One database instance is
-brought up per file; isolation between tests is table cleanup — a transaction with a rollback
-does not fit this role, because the server code opens its own transactions.
+**Server tests are integration tests against real PostgreSQL**, brought up through PGlite (the same database
+compiled to WASM), so `CHECK` constraints, partial unique indexes, triggers and transactions work for real. The app
+is created by the factory and queried through `app.inject()`; one database per file, isolation by table cleanup (a
+rollback does not fit, since server code opens its own transactions). They cover access without a session and to
+someone else's library, write shape and limits, quotas, rate limiting, session rotation, `state` forgery, snapshot
+immutability, public versus owner reading, maintenance and the whole `409` matrix.
 
-Covered: access with no session and to someone else's library, the shape and limits of a
-write, an invalid document, exceeding a quota, the rate limit triggering, session rotation
-and pinning, `state` forgery, snapshot immutability, public and owner reading of
-publications, database maintenance, and the entire `409` matrix — including that very race
-between two devices. A comparison of how complete this set is against the protection that
-existed before the custom server is a table at the end of [the contract](backend-api.md).
+**Client doubles must be able to refuse.** `MemoryCloudBackend` reproduces conditional writes by `seq`, tombstones,
+the incremental list, idempotent retry and the `409` matrix with the server's own refusal texts; a backend that
+accepted any write would stop being an honest model exactly where the server was built to refuse.
+`MemoryCatalogBackend` does the same for the direct catalog API, and its test compares normalization and refusals
+with the server validators. The cloud interface is also driven in a real browser by
+`npm exec -- playwright test -c playwright.cloud.config.ts` (a separate `cloud-e2e` build, see «What each layer checks» in
+[automation.md](testing/automation.md)); the ordinary browser run builds without the cloud and checks the cloud-less
+safeguard (no sign-in interface, "Online" in sharing disabled). General rules:
+[automated testing](testing/automation.md).
 
-**Client exchange tests** use `MemoryCloudBackend` (`src/testing/memoryCloud.ts`) — a model
-of the contract that is able to **refuse**: conditional writes by `seq`, tombstones, the
-incremental list, an idempotent retry, and the `409` matrix. A backend that accepted any
-write would stop being an honest model at exactly the point the server was built for.
-Refusal messages deliberately match the server's: a test reads the same text a person will
-see.
+## Deployment
 
-**Catalog fixture tests** use `MemoryCatalogBackend` (`src/testing/memoryCatalog.ts`).
-It preserves the direct API's ownership, explicit-name requirement, normalized validation,
-idempotency, listing lifecycle, stable query-bound pages, daily view deduplication, and
-comment deletion receipts. `src/testing/memoryCatalog.test.ts` compares normalization and
-refusals with the server validators and exercises continuation after a cursor row disappears.
-Rate-limit scheduling and receipt cleanup are covered by the server integration tests.
-`server/db/catalogMigration.test.ts` also upgrades populated share data and verifies that
-existing shares remain undiscoverable and existing profiles remain unnamed.
-
-**The browser run of the cloud interface** —
-`npm exec playwright test --config playwright.cloud.config.ts` — builds a separate
-`cloud-e2e` mode into `dist-cloud-e2e`, without overwriting the production `dist`. The UI,
-the scoped IndexedDB, and `CloudSync` remain real; the external boundaries are
-replaced — sign-in and the online data backends (`CloudBackend` and `CatalogBackend`). Two independent compile-time conditions (the
-`cloud-e2e` mode and `VITE_CLOUD_E2E=true`) keep the seam from activating in an ordinary
-build.
-
-**The ordinary browser run** (`npm exec playwright test`) builds the page without the cloud
-and checks, among other things, the offline safeguard: `dist/app.html` opens over `file://`,
-there is no sign-in interface, and “Online” in sharing is disabled.
-
-The general testing rules are in `AGENTS.md` and the
-[automated testing rules](testing/automation.md).
-
-## Not done
-
-The deployment infrastructure is written and works ([`infra/README.md`](../infra/README.md)):
-a compose setup with Caddy, PostgreSQL, and one image with the client and server built
-together, daily encrypted backups to Yandex Object Storage with read verification and a
-restore drill. Automatic rollout requires the `DEPLOY_*` secrets, `YC_CI_KEY`,
-`YC_REGISTRY_ID`, and `DEPLOY_ENABLED=true` in GitHub; until then the image is built on the
-machine. An external uptime monitor still needs to be configured for both the public page
-and `/api/health`. CI today runs the type check, unit and integration tests (on PGlite), the
-build, and the browser suite; there is no separate job yet against the server in a container
-with real PostgreSQL. There is no account deletion, neither in the interface nor in the
-contract — only the schema's behavior for when it appears.
+Deployment, the daily encrypted backups with their restore drill and the secrets that switch on the
+automatic rollout are described in [`infra/README.md`](../infra/README.md).

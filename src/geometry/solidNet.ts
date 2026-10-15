@@ -31,11 +31,23 @@ export type NetSolid =
   | { kind: 'cone'; radius: number; height: number }
   | { kind: 'sphere'; radius: number };
 
-export interface NetCircle { center: Pt2; radius: number }
+export interface NetCircle {
+  center: Pt2;
+  radius: number;
+}
 /** `at` is the corner with the smallest coordinates; the rectangle grows right and up. */
-export interface NetRect { at: Pt2; width: number; height: number }
+export interface NetRect {
+  at: Pt2;
+  width: number;
+  height: number;
+}
 /** Angles in radians, counter-clockwise, `from` < `to`. */
-export interface NetSector { center: Pt2; radius: number; from: number; to: number }
+export interface NetSector {
+  center: Pt2;
+  radius: number;
+  from: number;
+  to: number;
+}
 
 /** A measurement the drawing labels; the words are chosen by the panel, not here. */
 export interface NetMeasure {
@@ -65,11 +77,9 @@ export type SolidNetOutcome = { ok: true; net: SolidNet } | { ok: false; reason:
 
 const TAU = 2 * Math.PI;
 
-const SPHERE_REASON =
-  tr("Сферу нельзя развернуть на плоскость без искажений: её кривизна не равна нулю (теорема Гаусса)");
+const SPHERE_REASON = tr('Сферу нельзя развернуть на плоскость без искажений: её кривизна не равна нулю (теорема Гаусса)');
 
-const DEGENERATE_REASON =
-  tr("Развернуть нечего: радиус и высота должны быть положительными числами");
+const DEGENERATE_REASON = tr('Развернуть нечего: радиус и высота должны быть положительными числами');
 
 // ───────────────────────────── bounds ─────────────────────────────
 
@@ -94,8 +104,7 @@ function addPoint(box: Box, at: Pt2): void {
  * the span is probed as well.
  */
 function addArc(box: Box, center: Pt2, radius: number, from: number, to: number): void {
-  const probe = (angle: number) =>
-    addPoint(box, [center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
+  const probe = (angle: number) => addPoint(box, [center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)]);
   probe(from);
   probe(to);
   const quarter = Math.PI / 2;
@@ -106,11 +115,7 @@ function addArc(box: Box, center: Pt2, radius: number, from: number, to: number)
  * The box around everything drawn. It is computed from the shapes themselves rather than
  * assembled alongside them, so a layout change cannot leave the bounds behind.
  */
-function boundsOf(
-  rects: readonly NetRect[],
-  sectors: readonly NetSector[],
-  circles: readonly NetCircle[],
-): { min: Pt2; max: Pt2 } {
+function boundsOf(rects: readonly NetRect[], sectors: readonly NetSector[], circles: readonly NetCircle[]): { min: Pt2; max: Pt2 } {
   const box: Box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (const rect of rects) {
     addPoint(box, rect.at);
@@ -178,10 +183,7 @@ function coneNet(radius: number, height: number): SolidNet {
   // to l + r, so the circle lies wholly beyond distance l from the apex — outside the
   // sector's disk — and touches the arc at that one point.
   const base: NetCircle = {
-    center: [
-      apex[0] + (slant + radius) * Math.cos(middle),
-      apex[1] + (slant + radius) * Math.sin(middle),
-    ],
+    center: [apex[0] + (slant + radius) * Math.cos(middle), apex[1] + (slant + radius) * Math.sin(middle)],
     radius,
   };
 
@@ -225,10 +227,7 @@ export function unfoldSolid(solid: NetSolid): SolidNetOutcome {
   if (!usable(solid.radius, solid.height)) return { ok: false, reason: DEGENERATE_REASON };
   return {
     ok: true,
-    net:
-      solid.kind === 'cylinder'
-        ? cylinderNet(solid.radius, solid.height)
-        : coneNet(solid.radius, solid.height),
+    net: solid.kind === 'cylinder' ? cylinderNet(solid.radius, solid.height) : coneNet(solid.radius, solid.height),
   };
 }
 
@@ -264,7 +263,8 @@ export function solidNetHit(net: SolidNet, solid: NetSolid, at: Pt2): NetSurface
   }
   if (solid.kind === 'cylinder') {
     const rect = net.rects[0];
-    if (!rect || at[0] < rect.at[0] || at[0] > rect.at[0] + rect.width || at[1] < rect.at[1] || at[1] > rect.at[1] + rect.height) return null;
+    if (!rect || at[0] < rect.at[0] || at[0] > rect.at[0] + rect.width || at[1] < rect.at[1] || at[1] > rect.at[1] + rect.height)
+      return null;
     const angle = ((at[0] - rect.at[0]) / rect.width) * TAU;
     return { surface: 'side', ...circleChart(angle), t: (at[1] - rect.at[1]) / rect.height };
   }
@@ -292,12 +292,7 @@ export function solidNetHit(net: SolidNet, solid: NetSolid, at: Pt2): NetSurface
  * A cap is convex, a cylinder needs one generatrix, and a cone needs one ray from
  * the apex. The rule belongs here rather than in the UI that happens to draw it.
  */
-export function solidNetSegment(
-  net: SolidNet,
-  solid: NetSolid,
-  first: NetSurfacePosition,
-  second: NetSurfacePosition,
-): [Pt2, Pt2] | null {
+export function solidNetSegment(net: SolidNet, solid: NetSolid, first: NetSurfacePosition, second: NetSurfacePosition): [Pt2, Pt2] | null {
   if (first.surface !== second.surface) return null;
   const a = solidNetPoint(net, solid, first);
   const b = solidNetPoint(net, solid, second);
@@ -368,14 +363,12 @@ export function solidNetPoint(net: SolidNet, solid: NetSolid, point: NetSurfaceP
   const angle = solidNetAngle(point);
   if (solid.kind === 'cylinder') {
     const rect = net.rects[0];
-    return rect && point.t !== undefined
-      ? [rect.at[0] + rect.width * angle / TAU, rect.at[1] + rect.height * point.t]
-      : null;
+    return rect && point.t !== undefined ? [rect.at[0] + (rect.width * angle) / TAU, rect.at[1] + rect.height * point.t] : null;
   }
   if (solid.kind === 'cone') {
     const sector = net.sectors[0];
     if (!sector || point.t === undefined) return null;
-    const direction = sector.from + (sector.to - sector.from) * angle / TAU;
+    const direction = sector.from + ((sector.to - sector.from) * angle) / TAU;
     const distance = sector.radius * (1 - point.t);
     return [sector.center[0] + distance * Math.cos(direction), sector.center[1] + distance * Math.sin(direction)];
   }

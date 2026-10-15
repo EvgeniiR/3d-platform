@@ -27,7 +27,10 @@ function expectReadable(solution: Solution): void {
     expect(step.note && step.note.length > 0 && step.note.length <= NOTE_BUDGET, step.note).toBe(true);
     // A planar step is drawn face-on in the plane it argues in (D-060); the set-up, an image of a point on an edge and
     // the image of PQ leave the face, and are seen in the figure.
-    const spatial = step.title.startsWith('Проектируем') || step.title.startsWith('Проекция отрезка') || (step.title.startsWith('Проекция точки') && !step.view);
+    const spatial =
+      step.title.startsWith('Проектируем') ||
+      step.title.startsWith('Проекция отрезка') ||
+      (step.title.startsWith('Проекция точки') && !step.view);
     if (!spatial) expect(step.view?.trueShape, step.title).toBe(true);
   }
 }
@@ -65,7 +68,20 @@ describe('§8, example 5: PQ ∥ CM, P on the median AK, Q on the median BL', ()
     expect(option.label).toBe('параллельным проектированием на грань ABC вдоль BL');
     // Set-up; D → E: trace, Thales, beyond the face; K → F: trace, beyond the face; PQ → GB: trace and
     // parallelogram; T beyond the face; “pyramid”; midline; the equation.
-    expect(option.shape).toEqual(['projection', 'trace', 'lemma', 'outside-point', 'trace', 'outside-point', 'trace', 'lemma', 'outside-point', 'lemma', 'lemma', 'linear-equation']);
+    expect(option.shape).toEqual([
+      'projection',
+      'trace',
+      'lemma',
+      'outside-point',
+      'trace',
+      'outside-point',
+      'trace',
+      'lemma',
+      'outside-point',
+      'lemma',
+      'lemma',
+      'linear-equation',
+    ]);
     expect(option.cost).toBe(routeCost(option.shape));
     expect(option.cost).toBe(15);
   });
@@ -80,7 +96,7 @@ describe('exercise 8.2: PQ ∥ CK, P on the median BM, Q on CN', () => {
       'Проекция точки M — точка F',
       'Проекция отрезка PQ — отрезок GC',
       'Средняя линия CF треугольника EBA',
-      'Песочные часы: треугольники CGF и KGB',
+      'Подобные треугольники CGF и KGB',
       'Отношение PQ : CK',
     ]);
     expect(solution.steps.at(-1)!.lines.at(-1)).toBe('\\dfrac{PQ}{CK}=\\dfrac{CG}{CG+GK}=\\dfrac{2}{2+3}=\\dfrac{2}{5}');
@@ -101,15 +117,21 @@ describe('the sweep over figures and shares', () => {
   const pyramid = TEMPLATES.find((template) => template.id === 'pyramid')!;
   const figures: { label: string; apex: string; template: LibraryTask['template'] }[] = [
     { label: 'regular tetrahedron', apex: 'D', template: { id: 'tetrahedron', params: { a: '6' } } },
-    { label: 'regular pyramid SABC', apex: 'S', template: { id: 'pyramid', params: { ...Object.fromEntries(pyramid.params.map((param) => [param.key, param.default])), n: '3', a: '6', h: '5' } } },
+    {
+      label: 'regular pyramid SABC',
+      apex: 'S',
+      template: {
+        id: 'pyramid',
+        params: { ...Object.fromEntries(pyramid.params.map((param) => [param.key, param.default])), n: '3', a: '6', h: '5' },
+      },
+    },
   ];
   const share = (value: string): { m: string; n: string } => {
     const [m, d] = value.split('/');
     return { m, n: String(Number(d) - Number(m)) };
   };
-  const point = (name: string, a: string, b: string, value: string) => (value === '1/2'
-    ? { name, def: { kind: 'midpoint' as const, a, b } }
-    : { name, def: { kind: 'ratio' as const, a, b, ...share(value) } });
+  const point = (name: string, a: string, b: string, value: string) =>
+    value === '1/2' ? { name, def: { kind: 'midpoint' as const, a, b } } : { name, def: { kind: 'ratio' as const, a, b, ...share(value) } };
 
   function check(base: LibraryTask, apex: string, template: LibraryTask['template'], extras: NonNullable<LibraryTask['extras']>): void {
     const entry: LibraryTask = { ...base, statement: base.statement.replaceAll(',D}', `,${apex}}`), template, extras };
@@ -126,16 +148,30 @@ describe('the sweep over figures and shares', () => {
   for (const figure of figures) {
     it(`PQ ∥ CM (§8, example 5), ${figure.label}: M on AB, L on CD, K on BD`, () => {
       const base = task('supplement1-tetrahedron-pq-parallel-cm');
-      for (const m of ['1/3', '1/2', '2/3']) for (const l of ['1/2', '1/3']) for (const k of ['1/2', '2/3']) {
-        check(base, figure.apex, figure.template, [point('K', 'B', figure.apex, k), point('L', 'C', figure.apex, l), point('M', 'A', 'B', m), ...base.extras!.slice(3)]);
-      }
-    }, 20000);
+      for (const m of ['1/3', '1/2', '2/3'])
+        for (const l of ['1/2', '1/3'])
+          for (const k of ['1/2', '2/3']) {
+            check(base, figure.apex, figure.template, [
+              point('K', 'B', figure.apex, k),
+              point('L', 'C', figure.apex, l),
+              point('M', 'A', 'B', m),
+              ...base.extras!.slice(3),
+            ]);
+          }
+    });
 
     it(`PQ ∥ CK (exercise 8.2), ${figure.label}: K on AB, M on AD, N on BD`, () => {
       const base = task('supplement1-tetrahedron-pq-parallel-ck');
-      for (const k of ['1/4', '1/3', '1/2', '2/3']) for (const m of ['1/2', '1/3']) for (const n of ['1/2', '2/3']) {
-        check(base, figure.apex, figure.template, [point('M', 'A', figure.apex, m), point('N', 'B', figure.apex, n), point('K', 'A', 'B', k), ...base.extras!.slice(3)]);
-      }
-    }, 20000);
+      for (const k of ['1/4', '1/3', '1/2', '2/3'])
+        for (const m of ['1/2', '1/3'])
+          for (const n of ['1/2', '2/3']) {
+            check(base, figure.apex, figure.template, [
+              point('M', 'A', figure.apex, m),
+              point('N', 'B', figure.apex, n),
+              point('K', 'A', 'B', k),
+              ...base.extras!.slice(3),
+            ]);
+          }
+    });
   }
 });

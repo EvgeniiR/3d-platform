@@ -28,7 +28,11 @@ describe('dashboard geography', () => {
       { country: 'RU', region: 'Sverdlovsk Oblast', visitors: 2 },
     ]);
 
-    expect(groups.map((group) => [group.label, group.visitors])).toEqual([['Россия', 10], ['Нидерланды', 2], [UNKNOWN_PLACE, 9]]);
+    expect(groups.map((group) => [group.label, group.visitors])).toEqual([
+      ['Россия', 10],
+      ['Нидерланды', 2],
+      [UNKNOWN_PLACE, 9],
+    ]);
     expect(groups[0]?.regions).toEqual([
       { label: 'Москва', visitors: 3 },
       { label: 'Свердловская область', visitors: 3 },

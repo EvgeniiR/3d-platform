@@ -154,8 +154,6 @@ export function setPaletteTheme(theme: ThemeName): void {
   Object.assign(PALETTE, THEMED[theme]);
 }
 
-export type CueColorKey = keyof typeof PALETTE.cue;
-
 /**
  * The colours a teacher uses to mark segments and vectors. The set is deliberately short and
  * taken from the same palette as the rest of the platform: these colours have already been checked
@@ -166,16 +164,16 @@ export type CueColorKey = keyof typeof PALETTE.cue;
  * retuned in one place while a saved task stays readable.
  */
 export const SEGMENT_COLORS = [
-  { key: 'default', label: tr("обычный") },
-  { key: 'blue', label: tr("синий") },
-  { key: 'violet', label: tr("фиолетовый") },
-  { key: 'red', label: tr("красный") },
+  { key: 'default', label: tr('обычный') },
+  { key: 'blue', label: tr('синий') },
+  { key: 'violet', label: tr('фиолетовый') },
+  { key: 'red', label: tr('красный') },
   // Own values, not PALETTE.axisY / PALETTE.edge: a segment along an axis or next to a figure
   // edge must not merge with them into one and the same colour.
-  { key: 'green', label: tr("зелёный") },
+  { key: 'green', label: tr('зелёный') },
   // Stored as `dark`, the code it has always had; the label names what it is on both
   // themes — near-black ink on the light canvas, light grey on the dark one.
-  { key: 'dark', label: tr("серый") },
+  { key: 'dark', label: tr('серый') },
 ] as const;
 
 export type SegmentColor = (typeof SEGMENT_COLORS)[number]['key'];
@@ -191,14 +189,20 @@ export function isSegmentColor(value: unknown): value is SegmentColor {
 export function segmentColor(kind: 'edge' | 'drawn', color?: SegmentColor): number {
   switch (color) {
     case undefined:
-    case 'default': return kind === 'edge' ? PALETTE.edge : PALETTE.drawn;
+    case 'default':
+      return kind === 'edge' ? PALETTE.edge : PALETTE.drawn;
     // The value is read from the palette at the call, not captured at import: the cue
     // colours and the neutral ink change with the theme.
-    case 'blue': return PALETTE.cue.a;
-    case 'violet': return PALETTE.cue.b;
-    case 'red': return PALETTE.cue.result;
-    case 'green': return PALETTE.segment.green;
-    case 'dark': return PALETTE.segment.neutral;
+    case 'blue':
+      return PALETTE.cue.a;
+    case 'violet':
+      return PALETTE.cue.b;
+    case 'red':
+      return PALETTE.cue.result;
+    case 'green':
+      return PALETTE.segment.green;
+    case 'dark':
+      return PALETTE.segment.neutral;
   }
 }
 

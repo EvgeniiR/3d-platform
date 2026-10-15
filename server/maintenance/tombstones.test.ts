@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Database, Queryable, QueryResult } from '../db/database';
 import type { DocumentRecord } from '../documents/record';
 import { deleteScene, listScenes, writeDocument } from '../documents/store';
-import { useTestDatabase } from '../testing/harness';
+import { createUser, useTestDatabase } from '../testing/harness';
 import { collectTombstones, TOMBSTONE_HORIZON_DAYS } from './tombstones';
 
 /**
@@ -18,14 +18,6 @@ import { collectTombstones, TOMBSTONE_HORIZON_DAYS } from './tombstones';
  */
 
 const database = useTestDatabase();
-
-async function createUser(): Promise<string> {
-  const inserted = await database.db.query<{ id: string }>(
-    'insert into users (email, email_verified)'
-    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
-  );
-  return inserted.rows[0]!.id;
-}
 
 function record(documentId: string, revision = 1): DocumentRecord {
   return {
@@ -63,18 +55,16 @@ async function backdate(userId: string, documentId: string, days: number): Promi
 }
 
 async function horizonOf(userId: string): Promise<number> {
-  const found = await database.db.query<{ tombstones_collected_seq: number }>(
-    'select tombstones_collected_seq from users where id = $1',
-    [userId],
-  );
+  const found = await database.db.query<{ tombstones_collected_seq: number }>('select tombstones_collected_seq from users where id = $1', [
+    userId,
+  ]);
   return found.rows[0]!.tombstones_collected_seq;
 }
 
 async function documentIds(userId: string): Promise<string[]> {
-  const rows = await database.db.query<{ document_id: string }>(
-    'select document_id from documents where user_id = $1 order by seq',
-    [userId],
-  );
+  const rows = await database.db.query<{ document_id: string }>('select document_id from documents where user_id = $1 order by seq', [
+    userId,
+  ]);
   return rows.rows.map((row) => row.document_id);
 }
 
@@ -83,7 +73,7 @@ async function documentIds(userId: string): Promise<string[]> {
  * The deletion's `seq` is 3, so a cursor of 3 and older already knows about the deletion, while a cursor of 2 does not.
  */
 async function libraryWithDeletion(): Promise<{ userId: string; deletionSeq: number }> {
-  const userId = await createUser();
+  const userId = await createUser(database.db);
   await writeScene(userId, 'scene_1', 'create');
   await writeScene(userId, 'scene_2', 'create');
   const deletion = await removeScene(userId, 'scene_1', 1);
@@ -120,7 +110,7 @@ describe('tombstone collector', () => {
   });
 
   it('does not collect a live draft, which is never deleted', async () => {
-    const userId = await createUser();
+    const userId = await createUser(database.db);
     await writeDocument(database.db, {
       userId,
       kind: 'draft',
@@ -133,7 +123,7 @@ describe('tombstone collector', () => {
   });
 
   it('goes in batches, not in one command, and stops by itself at the batch limit', async () => {
-    const userId = await createUser();
+    const userId = await createUser(database.db);
     for (let index = 1; index <= 5; index += 1) {
       const written = await writeScene(userId, `scene_${index}`, 'create');
       await removeScene(userId, `scene_${index}`, written.seq);
@@ -154,7 +144,7 @@ describe('tombstone collector', () => {
     await backdate(first.userId, 'scene_1', TOMBSTONE_HORIZON_DAYS + 1);
 
     // For the second teacher the deletion is fresh: their cursors must stay usable.
-    const second = await createUser();
+    const second = await createUser(database.db);
     await writeScene(second, 'scene_a', 'create');
     await writeScene(second, 'scene_b', 'create');
     const deletion = await removeScene(second, 'scene_a', 1);

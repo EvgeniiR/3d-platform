@@ -37,21 +37,21 @@ import { collectTombstones, type TombstoneCollection, type TombstoneOptions } fr
  * four runs a day mean a tombstone lives six extra hours in the worst case. Less often — work
  * accumulates for one run, more often — the database is woken up for nothing.
  */
-export const MAINTENANCE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const MAINTENANCE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /**
  * The delay of the first run. Not zero, so that the server starts answering requests before
  * it begins deleting rows; and not "only by the interval", otherwise a server that is
  * restarted more often than the period would never collect a single tombstone.
  */
-export const MAINTENANCE_START_DELAY_MS = 60 * 1000;
+const MAINTENANCE_START_DELAY_MS = 60 * 1000;
 
 /**
  * How long an account stub lives that was never followed through. The link is valid for an
  * hour, so a day is a large margin: a letter found in spam the next day will still find its
  * row, rather than create a second.
  */
-export const ABANDONED_ACCOUNT_TTL_MS = 24 * 60 * 60 * 1000;
+const ABANDONED_ACCOUNT_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Exactly what the maintenance needs from a logger: pino fits as is. */
 export interface MaintenanceLogger {

@@ -67,10 +67,14 @@ describe('useFullscreen', () => {
   it('swallows a refused request', async () => {
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
-    stubApi(true, () => Promise.reject(new Error('denied')), () => Promise.resolve());
+    stubApi(
+      true,
+      () => Promise.reject(new Error('denied')),
+      () => Promise.resolve(),
+    );
     await act(async () => root.render(<Probe />));
     await act(async () => current.toggle());
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     process.off('unhandledRejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
     expect(current.active).toBe(false);

@@ -3,7 +3,7 @@
  *
  * These types belong to the saved document, while `viewport.ts` drags three.js along with it:
  * keeping them there would pull WebGL into the save tests. Here they are read by the document,
- * by the state and by the viewport itself, which re-exports them.
+ * by the state and by the viewport itself.
  */
 
 /** Drawing switches: what exactly is drawn in the scene. */

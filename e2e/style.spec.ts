@@ -1,6 +1,20 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { clickScene, closeDisplayMenu, copyShareLink, displaySwitch, openObjectCatalog, openFigureEditor, pointDefs, SPOT, waitForScene, openTaskFields, openViewMenu, openAppearance, openWalkthrough } from './helpers';
+import {
+  clickScene,
+  closeDisplayMenu,
+  copyShareLink,
+  displaySwitch,
+  openObjectCatalog,
+  openFigureEditor,
+  pointDefs,
+  SPOT,
+  waitForScene,
+  openTaskFields,
+  openViewMenu,
+  openAppearance,
+  openWalkthrough,
+} from './helpers';
 
 /**
  * Line styling. Checked on the net: in SVG the colour and weight are visible right
@@ -115,7 +129,9 @@ test('the unified inspector manages geometry, the vector and deletion', async ({
    * the toggle, the reversal and the header, and not what the cube happened to be named this time.
    */
   const [from, to] = ((await arrow.textContent()) ?? '')
-    .replace('Вектор ', '').split('→').map((end) => end.trim());
+    .replace('Вектор ', '')
+    .split('→')
+    .map((end) => end.trim());
   expect(from).not.toBe('');
   await expect(name).toHaveText(`Вектор ${from}${to}`);
   await reverse.click();
@@ -334,16 +350,14 @@ test('secondary text remains readable at classroom distance', async ({ page }) =
   await expect(page.locator('.center-status .status__mode')).toHaveCount(0);
   await openWalkthrough(page);
 
-  const measured = await page
-    .locator('.save-status, .slot__count, .hint, .status')
-    .evaluateAll((nodes) =>
-      nodes
-        .filter((node) => (node as HTMLElement).offsetParent !== null)
-        .map((node) => {
-          const style = getComputedStyle(node);
-          return { color: style.color, size: Number.parseFloat(style.fontSize), text: node.textContent ?? '' };
-        }),
-    );
+  const measured = await page.locator('.save-status, .slot__count, .hint, .status').evaluateAll((nodes) =>
+    nodes
+      .filter((node) => (node as HTMLElement).offsetParent !== null)
+      .map((node) => {
+        const style = getComputedStyle(node);
+        return { color: style.color, size: Number.parseFloat(style.fontSize), text: node.textContent ?? '' };
+      }),
+  );
 
   expect(measured.length).toBeGreaterThan(0);
   for (const item of measured) {

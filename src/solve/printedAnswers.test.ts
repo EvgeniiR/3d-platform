@@ -21,22 +21,40 @@
 import { describe, expect, it } from 'vitest';
 import { solve } from './solvers';
 import type { Pt, SolutionMethod, TaskKind } from './types';
+import { boundFor } from '../test/tier';
 import { CAP, at, combos, cross, degrees, dot, len, spread, sub, world, type Vec, type World } from './worlds.testSupport';
 
 const METHODS: SolutionMethod[] = ['coordinate', 'synthetic', 'volume'];
 /** The trace method answers the two plane-and-segment questions where the segment is on an edge, and refuses elsewhere. */
-const methodsOf = (kind: TaskKind): SolutionMethod[] => (kind === 'segment-plane-ratio' || kind === 'segment-plane-length' ? [...METHODS, 'traces'] : METHODS);
+const methodsOf = (kind: TaskKind): SolutionMethod[] =>
+  kind === 'segment-plane-ratio' || kind === 'segment-plane-length' ? [...METHODS, 'traces'] : METHODS;
 
 /** Every template the school arguments support, at proportions that are not all alike. */
 const WORLDS = (): World[] => [
-  world('cube', { a: '4' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'N', a: 'C', b: 'C1' }, { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' }]),
-  world('box', { a: '3', b: '4', c: '12' }, [{ name: 'M', a: 'B', b: 'B1' }, { name: 'N', a: 'A', b: 'D' }]),
-  world('prism', { n: '3', a: '6', h: '8', origin: 'vertex' }, [{ name: 'M', a: 'A', b: 'C' }, { name: 'T', a: 'C', b: 'C1', m: '1', n: '3' }]),
+  world('cube', { a: '4' }, [
+    { name: 'M', a: 'A', b: 'B' },
+    { name: 'N', a: 'C', b: 'C1' },
+    { name: 'T', a: 'A', b: 'C1', m: '1', n: '2' },
+  ]),
+  world('box', { a: '3', b: '4', c: '12' }, [
+    { name: 'M', a: 'B', b: 'B1' },
+    { name: 'N', a: 'A', b: 'D' },
+  ]),
+  world('prism', { n: '3', a: '6', h: '8', origin: 'vertex' }, [
+    { name: 'M', a: 'A', b: 'C' },
+    { name: 'T', a: 'C', b: 'C1', m: '1', n: '3' },
+  ]),
   world('prism', { n: '6', a: '2', h: '3', origin: 'vertex' }, [{ name: 'M', a: 'A', b: 'B' }]),
-  world('pyramid', { n: '4', a: '6', h: '4', origin: 'center' }, [{ name: 'M', a: 'S', b: 'C' }, { name: 'O', a: 'A', b: 'C' }]),
+  world('pyramid', { n: '4', a: '6', h: '4', origin: 'center' }, [
+    { name: 'M', a: 'S', b: 'C' },
+    { name: 'O', a: 'A', b: 'C' },
+  ]),
   world('pyramid', { n: '3', a: '6', h: '6', origin: 'center' }, [{ name: 'M', a: 'A', b: 'B' }]),
   world('pyramid', { n: '6', a: '4', h: '3', origin: 'center' }, [{ name: 'O', a: 'A', b: 'D' }]),
-  world('tetrahedron', { a: '6' }, [{ name: 'M', a: 'A', b: 'B' }, { name: 'N', a: 'C', b: 'D' }]),
+  world('tetrahedron', { a: '6' }, [
+    { name: 'M', a: 'A', b: 'B' },
+    { name: 'N', a: 'C', b: 'D' },
+  ]),
   world('octahedron', { a: '4' }, [{ name: 'M', a: 'A', b: 'B' }]),
 ];
 
@@ -52,8 +70,18 @@ function spaces(world: World): [TaskKind, Record<string, string[]>[]][] {
     ['segment-length', pairs.map((segment) => ({ segment }))],
     ['segment-ratio', lines.map(([s1, s2]) => ({ s1, s2 }))],
     // Every plane of three points against every ordered pair of ends.
-    ['segment-plane-ratio', triples.flatMap((plane) => names.flatMap((from) => names.filter((to) => to !== from).map((to) => ({ plane, from: [from], to: [to] }))))],
-    ['segment-plane-length', triples.flatMap((plane) => names.flatMap((from) => names.filter((to) => to !== from).map((to) => ({ plane, from: [from], to: [to] }))))],
+    [
+      'segment-plane-ratio',
+      triples.flatMap((plane) =>
+        names.flatMap((from) => names.filter((to) => to !== from).map((to) => ({ plane, from: [from], to: [to] }))),
+      ),
+    ],
+    [
+      'segment-plane-length',
+      triples.flatMap((plane) =>
+        names.flatMap((from) => names.filter((to) => to !== from).map((to) => ({ plane, from: [from], to: [to] }))),
+      ),
+    ],
     ['angle-line-plane', pairs.flatMap((line) => triples.map((plane) => ({ line, plane })))],
     ['angle-planes', combos(triples, 2).map(([plane1, plane2]) => ({ plane1, plane2 }))],
     ['dihedral-edge', pairs.flatMap((edge) => names.flatMap((x) => names.filter((y) => y !== x).map((y) => ({ edge, p1: [x], p2: [y] }))))],
@@ -76,7 +104,8 @@ function spaces(world: World): [TaskKind, Record<string, string[]>[]][] {
 function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit: 'deg' | 'num' } | null {
   switch (kind) {
     case 'angle-lines': {
-      const u = sub(p.l1[1], p.l1[0]), v = sub(p.l2[1], p.l2[0]);
+      const u = sub(p.l1[1], p.l1[0]),
+        v = sub(p.l2[1], p.l2[0]);
       return { value: degrees(Math.acos(Math.min(1, Math.abs(dot(u, v)) / (len(u) * len(v))))), unit: 'deg' };
     }
     case 'angle-line-plane': {
@@ -97,7 +126,8 @@ function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit:
         const along = dot(w, unit);
         return sub(w, unit.map((c) => c * along) as Vec);
       };
-      const a = arm(p.p1[0]), b = arm(p.p2[0]);
+      const a = arm(p.p1[0]),
+        b = arm(p.p2[0]);
       return { value: degrees(Math.acos(Math.max(-1, Math.min(1, dot(a, b) / (len(a) * len(b)))))), unit: 'deg' };
     }
     case 'distance-point-plane': {
@@ -109,7 +139,9 @@ function truth(kind: TaskKind, p: Record<string, Vec[]>): { value: number; unit:
       return { value: len(cross(sub(p.point[0], p.line[0]), u)) / len(u), unit: 'num' };
     }
     case 'distance-skew-lines': {
-      const u = sub(p.l1[1], p.l1[0]), v = sub(p.l2[1], p.l2[0]), w = sub(p.l2[0], p.l1[0]);
+      const u = sub(p.l1[1], p.l1[0]),
+        v = sub(p.l2[1], p.l2[0]),
+        w = sub(p.l2[0], p.l1[0]);
       const n = cross(u, v);
       return { value: len(n) < 1e-12 ? len(cross(w, u)) / len(u) : Math.abs(dot(w, n)) / len(n), unit: 'num' };
     }
@@ -215,11 +247,17 @@ describe('the answers the platform prints, swept outside the task book', () => {
           }
         }
 
-        const expected = truth(kind, Object.fromEntries(Object.entries(slots).map(([key, list]) => [key, list.map((name) => positions[name])])));
+        const expected = truth(
+          kind,
+          Object.fromEntries(Object.entries(slots).map(([key, list]) => [key, list.map((name) => positions[name])])),
+        );
         if (!expected || !Number.isFinite(expected.value)) continue;
         for (const [method, tex] of answers) {
           const printed = readAnswer(tex);
-          if (!printed) { unread.push(`${where} [${method}] ${tex}`); continue; }
+          if (!printed) {
+            unread.push(`${where} [${method}] ${tex}`);
+            continue;
+          }
           checked += 1;
           // The kind of quantity is part of the answer: a distance printed in degrees is
           // wrong even where the number happens to coincide with the right one.
@@ -253,9 +291,9 @@ describe('the answers the platform prints, swept outside the task book', () => {
     // so ordinary drift — a method certified for fewer configurations, a figure that
     // refuses one more — moves them without breaking the build, and a collapse does not.
     expect(unread.slice(0, 10)).toEqual([]);
-    expect(solved).toBeGreaterThan(13700);
-    expect(compared).toBeGreaterThan(5700);
-    expect(checked).toBeGreaterThan(13000);
+    expect(solved).toBeGreaterThan(boundFor(13700, 10));
+    expect(compared).toBeGreaterThan(boundFor(5700, 10));
+    expect(checked).toBeGreaterThan(boundFor(13000, 10));
     // The trace method really answers the plane-and-segment questions on edges, and is compared there.
     expect(tracedSegments).toBeGreaterThan(0);
   });

@@ -130,7 +130,9 @@ const ROWS: Record<string, Row> = {
 
 describe('supplement tasks answered by a school method', () => {
   it('has a row for every supplement task that opens with a school method, and only those', () => {
-    const opening = LIBRARY.filter((task) => task.collection === 'supplement-1' && task.method !== 'coordinate').map((task) => task.id).sort();
+    const opening = LIBRARY.filter((task) => task.collection === 'supplement-1' && task.method !== 'coordinate')
+      .map((task) => task.id)
+      .sort();
     expect(Object.keys(ROWS).sort()).toEqual(opening);
   });
 
@@ -148,8 +150,9 @@ describe('supplement tasks answered by a school method', () => {
       expect(exact.ok, exact.ok ? '' : exact.error).toBe(true);
       if (!school.ok || !exact.ok) return;
       // A proof's formula is the certificate of the argument that printed it, so the two methods agree
-      // on the claim in words and differ in the certificate.
-      if (isClaimKind(task.kind)) expect(school.solution.answerText).toBe(exact.solution.answerText);
+      // on the claim in words and differ in the certificate; so do the two arguments about skew lines (a criterion against a mixed product).
+      if (isClaimKind(task.kind) || (task.kind === 'lines-position' && /скрещиваются/.test(school.solution.answerText ?? '')))
+        expect(school.solution.answerText).toBe(exact.solution.answerText);
       else expect(answerKey(school.solution)).toBe(answerKey(exact.solution));
       if (row.firstTitle) expect(school.solution.steps[0].title).toBe(row.firstTitle);
     });

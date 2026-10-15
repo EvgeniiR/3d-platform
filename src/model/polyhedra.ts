@@ -13,13 +13,12 @@ import { tr } from '../i18n/messages';
 import { convexHullFaces } from '../geometry/hull';
 import { vCross, vIsZero, vSub, type V3 } from '../math/vec3';
 import { faceBoundaryEdges, type FigureFace } from './figure';
-import { canonicalEdgeKey, pointName } from './scene';
+import { pointName } from './sceneNames';
+import { canonicalEdgeKey } from './sceneObjects';
 import { POLYHEDRON_ID_PREFIX } from '../solve/types';
 import type { ResolvedScene, Scene, ScenePolyhedron } from './types';
 
 // The id test lives with the task types, which cannot import this module (model/figure imports them).
-export { isPolyhedronId, POLYHEDRON_ID_PREFIX } from '../solve/types';
-
 /**
  * Derived from the definition, like a circle's or a section's (D-039): the same set of
  * points chosen in another order is the same polyhedron. The order is still stored — it is
@@ -48,7 +47,7 @@ export function polyhedronOfEdgeId(segmentId: string): string | null {
   return cut < 0 ? null : rest.slice(0, cut);
 }
 
-export function polyhedronOfId(scene: Scene, id: string): ScenePolyhedron | null {
+function polyhedronOfId(scene: Scene, id: string): ScenePolyhedron | null {
   return scene.polyhedra.find((polyhedron) => polyhedron.id === id) ?? null;
 }
 
@@ -137,30 +136,32 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     const positions = new Map<string, V3>();
     for (const ref of polyhedron.refs) {
       const point = resolved.byId.get(ref);
-      if (!point) return failure(tr("Точка {{0}} не найдена в сцене", [name(ref)]));
-      if (!point.position) return failure(tr("У точки {{0}} нет координат{{1}}", [name(ref), point.error ? `: ${point.error}` : '']));
+      if (!point) return failure(tr('Точка {{0}} не найдена в сцене', [name(ref)]));
+      if (!point.position) return failure(tr('У точки {{0}} нет координат{{1}}', [name(ref), point.error ? `: ${point.error}` : '']));
       positions.set(ref, point.position);
     }
-    if (polyhedron.refs.length < LEAST_POINTS) return failure(tr("Для многогранника нужно не меньше четырёх точек"));
+    if (polyhedron.refs.length < LEAST_POINTS) return failure(tr('Для многогранника нужно не меньше четырёх точек'));
 
     const hull = convexHullFaces(polyhedron.refs.map((id) => ({ id, position: positions.get(id) as V3 })));
     if (hull.coincident.length > 0) {
       const { id, with: twin } = hull.coincident[0];
-      return failure(tr("Точки {{0}} и {{1}} совпадают", [name(twin), name(id)]));
+      return failure(tr('Точки {{0}} и {{1}} совпадают', [name(twin), name(id)]));
     }
     if (hull.warning) {
-      return failure(hull.warning.includes(tr("одной плоскости"))
-        ? tr("Точки лежат в одной плоскости: многогранника нет")
-        : hull.warning.includes(tr("одной прямой"))
-          ? tr("Точки лежат на одной прямой: многогранника нет")
-          : hull.warning);
+      return failure(
+        hull.warning.includes(tr('одной плоскости'))
+          ? tr('Точки лежат в одной плоскости: многогранника нет')
+          : hull.warning.includes(tr('одной прямой'))
+            ? tr('Точки лежат на одной прямой: многогранника нет')
+            : hull.warning,
+      );
     }
 
     const faces: FigureFace[] = hull.faces.map((ids) => ({ ids, positions: ids.map((id) => positions.get(id) as V3) }));
     const corners = properCorners(faces);
     const inner = polyhedron.refs.find((ref) => !corners.has(ref));
     if (inner !== undefined) {
-      return failure(tr("Точка {{0}} лежит внутри многогранника (на его грани): вершиной она не будет", [name(inner)]));
+      return failure(tr('Точка {{0}} лежит внутри многогранника (на его грани): вершиной она не будет', [name(inner)]));
     }
     return { id: polyhedron.id, faces, error: null };
   });

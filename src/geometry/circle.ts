@@ -39,10 +39,7 @@ export function circlePath(center: Vec, normal: Vec, radius: number, segments = 
   const points: Vec[] = [];
   for (let index = 0; index < segments; index += 1) {
     const angle = (2 * Math.PI * index) / segments;
-    points.push(add(
-      center,
-      add(scale(frame.u, radius * Math.cos(angle)), scale(frame.w, radius * Math.sin(angle))),
-    ));
+    points.push(add(center, add(scale(frame.u, radius * Math.cos(angle)), scale(frame.w, radius * Math.sin(angle)))));
   }
   return points;
 }
@@ -87,12 +84,9 @@ export interface Ellipse {
  * and the second semi-axis gets t₀ + 90°.
  */
 export function ellipseFromConjugate(center: Pt2, f1: Pt2, f2: Pt2): Ellipse | null {
-  const at = (t: number): Pt2 => [
-    f1[0] * Math.cos(t) + f2[0] * Math.sin(t),
-    f1[1] * Math.cos(t) + f2[1] * Math.sin(t),
-  ];
+  const at = (t: number): Pt2 => [f1[0] * Math.cos(t) + f2[0] * Math.sin(t), f1[1] * Math.cos(t) + f2[1] * Math.sin(t)];
   const dotted = f1[0] * f2[0] + f1[1] * f2[1];
-  const difference = (f1[0] * f1[0] + f1[1] * f1[1]) - (f2[0] * f2[0] + f2[1] * f2[1]);
+  const difference = f1[0] * f1[0] + f1[1] * f1[1] - (f2[0] * f2[0] + f2[1] * f2[1]);
   if (Math.abs(dotted) < EPS && Math.abs(difference) < EPS) {
     // The projection remained a circle: any pair of perpendicular radii is a pair of axes.
     const radius = Math.hypot(f1[0], f1[1]);
@@ -120,20 +114,11 @@ export function ellipseFromConjugate(center: Pt2, f1: Pt2, f2: Pt2): Ellipse | n
  * own coordinates; it is only required to be affine, and both the parallel projection and
  * the net layout are.
  */
-export function projectedCircle(
-  center: Vec,
-  normal: Vec,
-  radius: number,
-  flatten: (at: Vec) => Pt2,
-): Ellipse | null {
+export function projectedCircle(center: Vec, normal: Vec, radius: number, flatten: (at: Vec) => Pt2): Ellipse | null {
   const frame = circleFrame(normal);
   if (!frame || radius <= 0) return null;
   const middle = flatten(center);
   const along = flatten(add(center, scale(frame.u, radius)));
   const across = flatten(add(center, scale(frame.w, radius)));
-  return ellipseFromConjugate(
-    middle,
-    [along[0] - middle[0], along[1] - middle[1]],
-    [across[0] - middle[0], across[1] - middle[1]],
-  );
+  return ellipseFromConjugate(middle, [along[0] - middle[0], along[1] - middle[1]], [across[0] - middle[0], across[1] - middle[1]]);
 }

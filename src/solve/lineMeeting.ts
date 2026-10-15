@@ -22,7 +22,7 @@ export type LineRelation =
   | { kind: 'inexpressible' };
 
 /** Where the common point lies against the segment `AB` that the first line's two points bound. */
-export type MeetingPlace = 'on-segment' | 'beyond-a' | 'beyond-b';
+type MeetingPlace = 'on-segment' | 'beyond-a' | 'beyond-b';
 
 /**
  * Lines `A + t·u` and `C + s·v`, with `u`, `v` non-zero.
@@ -43,7 +43,7 @@ export function relateLines(a: V3, u: V3, c: V3, v: V3): LineRelation {
 }
 
 /** The parameter `t` of `A + t·(B − A)` against the ends of the segment: 0 at `A`, 1 at `B`. */
-export function meetingPlace(t: Rad): MeetingPlace {
+function meetingPlace(t: Rad): MeetingPlace {
   if (radSign(t) < 0) return 'beyond-a';
   return radCmp(t, RAD_ONE) > 0 ? 'beyond-b' : 'on-segment';
 }
@@ -108,12 +108,15 @@ export function positionAnswer(
   const secondTex = `${escapeName(c1.name)}${escapeName(c2.name)}`;
   switch (relation.kind) {
     case 'coincident':
-      return { text: tr("Прямые {{0}} и {{1}} совпадают", [first, second]), tex: `${escapeName(c1.name)},${escapeName(c2.name)}\\in ${firstTex}` };
+      return {
+        text: tr('Прямые {{0}} и {{1}} совпадают', [first, second]),
+        tex: `${escapeName(c1.name)},${escapeName(c2.name)}\\in ${firstTex}`,
+      };
     case 'parallel':
-      return { text: tr("Прямые {{0}} и {{1}} параллельны", [first, second]), tex: `${firstTex}\\parallel ${secondTex}` };
+      return { text: tr('Прямые {{0}} и {{1}} параллельны', [first, second]), tex: `${firstTex}\\parallel ${secondTex}` };
     case 'skew':
       return {
-        text: tr("Прямые {{0}} и {{1}} скрещиваются", [first, second]),
+        text: tr('Прямые {{0}} и {{1}} скрещиваются', [first, second]),
         tex: `\\left(${vectorTex(a1, c1)},${vectorTex(a1, a2)},${vectorTex(c1, c2)}\\right)\\ne 0`,
       };
     case 'intersect': {
@@ -122,13 +125,18 @@ export function positionAnswer(
       const place = meetingPlace(relation.t);
       const meeting = { name, sceneName, place };
       if (sceneName !== null) {
-        return { text: tr("Прямые {{0}} и {{1}} пересекаются в точке {{2}}", [first, second, displayName(name)]), tex: `${firstTex}\\cap ${secondTex}=${escapeName(name)}`, meeting };
+        return {
+          text: tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}}', [first, second, displayName(name)]),
+          tex: `${firstTex}\\cap ${secondTex}=${escapeName(name)}`,
+          meeting,
+        };
       }
-      const where = place === 'on-segment'
-        ? tr("на отрезке {{0}}", [first])
-        : tr("на продолжении отрезка {{0}} за точкой {{1}}", [first, displayName(place === 'beyond-b' ? a2.name : a1.name)]);
+      const where =
+        place === 'on-segment'
+          ? tr('на отрезке {{0}}', [first])
+          : tr('на продолжении отрезка {{0}} за точкой {{1}}', [first, displayName(place === 'beyond-b' ? a2.name : a1.name)]);
       return {
-        text: tr("Прямые {{0}} и {{1}} пересекаются в точке {{2}} — {{3}}", [first, second, displayName(name), where]),
+        text: tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}} — {{3}}', [first, second, displayName(name), where]),
         tex: `${firstTex}\\cap ${secondTex}=${escapeName(name)},\\quad ${vectorTex(a1, { ...a1, name })}=${radToTex(relation.t)}\\,${vectorTex(a1, a2)}`,
         meeting,
       };

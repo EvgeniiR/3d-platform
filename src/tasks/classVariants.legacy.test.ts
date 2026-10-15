@@ -45,7 +45,12 @@ describe('legacy class variant bases', () => {
     expect(classVariantsBasis(task)).toBe(V21_CUBE_SECTION_BASIS);
     expect(set).toEqual({
       basis: V21_CUBE_SECTION_BASIS,
-      count: 2, perPage: 4, drawing: false, nameLine: true, repeat: false, print: 'both',
+      count: 2,
+      perPage: 4,
+      drawing: false,
+      nameLine: true,
+      repeat: false,
+      print: 'both',
       variants: [
         { params: { a: '5' }, source: 'teacher' },
         { params: { a: '6' }, source: 'teacher' },
@@ -77,7 +82,8 @@ describe('legacy class variant bases', () => {
         explicit[mode.key] = mode.default;
       }
       const withParams = (params: Record<string, string>) => ({
-        ...task, scene: { ...task.scene, template: { ...task.scene.template!, params } },
+        ...task,
+        scene: { ...task.scene, template: { ...task.scene.template!, params } },
       });
       expect(classVariantsBasis(withParams(explicit)), template.id).toBe(classVariantsBasis(withParams(omitted)));
     }
@@ -85,14 +91,16 @@ describe('legacy class variant bases', () => {
 
   it('makes the saved set stale for alternative givens and distinguishes two nondefault modes', () => {
     const task = legacySet();
-    const faceMode = reducer(
-      reducer(task, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' }),
-      { type: 'set-template-param', key: 'faceDiagonal', value: '6' },
-    );
-    const spaceMode = reducer(
-      reducer(task, { type: 'set-template-param', key: 'definition', value: 'space-diagonal' }),
-      { type: 'set-template-param', key: 'spaceDiagonal', value: '6' },
-    );
+    const faceMode = reducer(reducer(task, { type: 'set-template-param', key: 'definition', value: 'face-diagonal' }), {
+      type: 'set-template-param',
+      key: 'faceDiagonal',
+      value: '6',
+    });
+    const spaceMode = reducer(reducer(task, { type: 'set-template-param', key: 'definition', value: 'space-diagonal' }), {
+      type: 'set-template-param',
+      key: 'spaceDiagonal',
+      value: '6',
+    });
     const faceBasis = classVariantsBasis(faceMode);
     const spaceBasis = classVariantsBasis(spaceMode);
     expect(faceBasis).not.toBe(V21_CUBE_SECTION_BASIS);

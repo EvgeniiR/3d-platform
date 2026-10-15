@@ -24,32 +24,6 @@ export interface AxisFrame {
   unit: number;
 }
 
-/** A numeric box independent of three.js: minimum and maximum along the three axes. */
-export interface Box3Like {
-  min: [number, number, number];
-  max: [number, number, number];
-}
-
-/**
- * The figure's box, ready for both the camera and the axes: it always includes the origin and is
- * never empty.
- *
- * A figure without points and bodies — the ordinary state of «Sketch» and the result of
- * «Empty scene» in the templates, not a rare edge case — has no box of its own. Previously the
- * camera and the axes had two different fallbacks for this case: an asymmetric box with its
- * centre shifted away from the origin for the camera (so the orbit did not rotate about zero) and
- * a box collapsed to a point for the axes (so their length degenerated to one cell). Here there
- * is one variant for both places — a box symmetric about the origin: then the centre coincides
- * with the origin, and the axes get their length the same way as for any other figure.
- */
-export function resolveFigureBox(gathered: Box3Like | null): Box3Like {
-  const base = gathered ?? { min: [-2, -2, -2], max: [2, 2, 2] };
-  return {
-    min: [Math.min(base.min[0], 0), Math.min(base.min[1], 0), Math.min(base.min[2], 0)],
-    max: [Math.max(base.max[0], 0), Math.max(base.max[1], 0), Math.max(base.max[2], 0)],
-  };
-}
-
 /** The axis length is rounded to a quarter of a unit: otherwise the axes would be rebuilt every frame. */
 export function quantizeAxis(value: number, outward = false): number {
   return Math.max((outward ? Math.ceil(value * 4) : Math.round(value * 4)) / 4, 0.25);
@@ -62,7 +36,7 @@ export function quantizeAxis(value: number, outward = false): number {
  * The «fit to view» frame is a sphere of radius `radius · 1.25` around the middle of the scene.
  * We intersect it with the axis ray and leave room for the letter itself.
  */
-export function axisReach(frame: AxisFrame, dir: readonly [number, number, number], labelGap: number): number {
+function axisReach(frame: AxisFrame, dir: readonly [number, number, number], labelGap: number): number {
   const limit = Math.max(frame.radius, 1) * 1.25 - labelGap;
   const along = frame.centre[0] * dir[0] + frame.centre[1] * dir[1] + frame.centre[2] * dir[2];
   const centreLengthSq = frame.centre[0] ** 2 + frame.centre[1] ** 2 + frame.centre[2] ** 2;

@@ -28,11 +28,12 @@ import {
   ratMul,
   ratNeg,
   ratSign,
+  ratSub,
   ratToNumber,
   simplifySqrtInt,
 } from './rational';
 
-export interface RadTerm {
+interface RadTerm {
   /** The radicand: an integer, positive, free of square factors. r = 1 is the rational term. */
   readonly r: bigint;
   /** The coefficient, never zero in normalised form. */
@@ -45,21 +46,76 @@ export interface Rad {
 
 export const RAD_ZERO: Rad = { terms: [] };
 
+/**
+ * The canonical form of an arbitrary list of terms: sorted by radicand, equal radicands
+ * merged, zero coefficients dropped. The result does not depend on the order of the input,
+ * because rational addition is exact.
+ *
+ * This is the hottest function of the solver (every vector operation ends here), so it
+ * sorts and merges neighbours instead of keying a `Map` by `bigint.toString()`. It sorts
+ * the array it is given in place, so callers pass a fresh one.
+ */
 function normalize(terms: RadTerm[]): Rad {
-  const byRadical = new Map<string, { r: bigint; c: Rat }>();
-  for (const t of terms) {
-    if (ratIsZero(t.c)) continue;
-    const key = t.r.toString();
-    const found = byRadical.get(key);
-    if (found) found.c = ratAdd(found.c, t.c);
-    else byRadical.set(key, { r: t.r, c: t.c });
+  if (terms.length === 0) return RAD_ZERO;
+  if (terms.length === 1) return ratIsZero(terms[0].c) ? RAD_ZERO : { terms };
+  // The lists are a handful of terms long, where insertion sort beats `Array.sort`.
+  for (let i = 1; i < terms.length; i += 1) {
+    const t = terms[i];
+    let j = i - 1;
+    while (j >= 0 && terms[j].r > t.r) {
+      terms[j + 1] = terms[j];
+      j -= 1;
+    }
+    terms[j + 1] = t;
   }
   const out: RadTerm[] = [];
-  for (const t of byRadical.values()) {
-    if (!ratIsZero(t.c)) out.push({ r: t.r, c: t.c });
+  let i = 0;
+  while (i < terms.length) {
+    const r = terms[i].r;
+    let c = terms[i].c;
+    i += 1;
+    while (i < terms.length && terms[i].r === r) {
+      c = ratAdd(c, terms[i].c);
+      i += 1;
+    }
+    if (!ratIsZero(c)) out.push({ r, c });
   }
-  out.sort((a, b) => (a.r < b.r ? -1 : a.r > b.r ? 1 : 0));
-  return { terms: out };
+  return out.length === 0 ? RAD_ZERO : { terms: out };
+}
+
+/** `a + b`, or `a - b` with `negateB`, for two canonical sums: a merge of two sorted lists. */
+function mergeTerms(a: Rad, b: Rad, negateB: boolean): Rad {
+  const x = a.terms;
+  const y = b.terms;
+  if (y.length === 0) return a;
+  if (x.length === 0) return negateB ? radNeg(b) : b;
+  if (x.length === 1 && y.length === 1 && x[0].r === y[0].r) {
+    // Two multiples of the same radical (two rationals, mostly): one coefficient to add.
+    const c = negateB ? ratSub(x[0].c, y[0].c) : ratAdd(x[0].c, y[0].c);
+    return ratIsZero(c) ? RAD_ZERO : { terms: [{ r: x[0].r, c }] };
+  }
+  const out: RadTerm[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < x.length && j < y.length) {
+    const tx = x[i];
+    const ty = y[j];
+    if (tx.r < ty.r) {
+      out.push(tx);
+      i += 1;
+    } else if (tx.r > ty.r) {
+      out.push(negateB ? { r: ty.r, c: ratNeg(ty.c) } : ty);
+      j += 1;
+    } else {
+      const c = negateB ? ratSub(tx.c, ty.c) : ratAdd(tx.c, ty.c);
+      if (!ratIsZero(c)) out.push({ r: tx.r, c });
+      i += 1;
+      j += 1;
+    }
+  }
+  for (; i < x.length; i += 1) out.push(x[i]);
+  for (; j < y.length; j += 1) out.push(negateB ? { r: y[j].r, c: ratNeg(y[j].c) } : y[j]);
+  return out.length === 0 ? RAD_ZERO : { terms: out };
 }
 
 export function radFromRat(q: Rat): Rad {
@@ -74,7 +130,7 @@ export const RAD_ONE: Rad = radFromInt(1);
 
 /** The exact √q for a rational q ≥ 0: √(n/d) = √(n·d)/d. */
 export function radSqrtRat(q: Rat): Rad {
-  if (ratSign(q) < 0) throw new Error(tr("Квадратный корень из отрицательного числа"));
+  if (ratSign(q) < 0) throw new Error(tr('Квадратный корень из отрицательного числа'));
   if (ratIsZero(q)) return RAD_ZERO;
   const { out, in: inner } = simplifySqrtInt(q.n * q.d);
   return normalize([{ r: inner, c: rat(out, q.d) }]);
@@ -91,16 +147,14 @@ export function radAsRat(a: Rad): Rat | null {
   return null;
 }
 
-export function radIsRational(a: Rad): boolean {
-  return radAsRat(a) !== null;
-}
-
 export function radAdd(a: Rad, b: Rad): Rad {
-  return normalize([...a.terms, ...b.terms]);
+  return mergeTerms(a, b, false);
 }
 
 export function radSum(...xs: Rad[]): Rad {
-  return normalize(xs.flatMap((x) => [...x.terms]));
+  let total = RAD_ZERO;
+  for (const x of xs) total = mergeTerms(total, x, false);
+  return total;
 }
 
 export function radNeg(a: Rad): Rad {
@@ -108,10 +162,14 @@ export function radNeg(a: Rad): Rad {
 }
 
 export function radSub(a: Rad, b: Rad): Rad {
-  return radAdd(a, radNeg(b));
+  return mergeTerms(a, b, true);
 }
 
 export function radMul(a: Rad, b: Rad): Rad {
+  if (a.terms.length === 0 || b.terms.length === 0) return RAD_ZERO;
+  if (a.terms.length === 1 && b.terms.length === 1 && a.terms[0].r === 1n) {
+    return { terms: [{ r: b.terms[0].r, c: ratMul(a.terms[0].c, b.terms[0].c) }] };
+  }
   const terms: RadTerm[] = [];
   for (const x of a.terms) {
     for (const y of b.terms) {
@@ -132,11 +190,12 @@ export function radMul(a: Rad, b: Rad): Rad {
 
 export function radMulRat(a: Rad, q: Rat): Rad {
   if (ratIsZero(q)) return RAD_ZERO;
-  return normalize(a.terms.map((t) => ({ r: t.r, c: ratMul(t.c, q) })));
+  // Radicands keep their order and a nonzero factor keeps every coefficient nonzero.
+  return { terms: a.terms.map((t) => ({ r: t.r, c: ratMul(t.c, q) })) };
 }
 
 export function radPow(a: Rad, k: number): Rad {
-  if (!Number.isInteger(k) || k < 0) throw new Error(tr("Поддерживается только целая неотрицательная степень"));
+  if (!Number.isInteger(k) || k < 0) throw new Error(tr('Поддерживается только целая неотрицательная степень'));
   let result = RAD_ONE;
   for (let i = 0; i < k; i += 1) result = radMul(result, a);
   return result;
@@ -164,7 +223,7 @@ export function radSquare(a: Rad): Rad {
  * of dozens of terms nobody reads, and no school figure produces one.
  */
 export function radDiv(a: Rad, b: Rad): Rad | null {
-  if (radIsZero(b)) throw new Error(tr("Деление на нуль"));
+  if (radIsZero(b)) throw new Error(tr('Деление на нуль'));
   if (radIsZero(a)) return RAD_ZERO;
 
   if (b.terms.length === 1) {
@@ -343,7 +402,7 @@ export function radSign(a: Rad): -1 | 0 | 1 {
     }
     if (bigAbs(sum) > tolerance) return sum > 0n ? 1 : -1;
   }
-  throw new Error(tr("Не удалось определить знак точного числа"));
+  throw new Error(tr('Не удалось определить знак точного числа'));
 }
 
 export function radCmp(a: Rad, b: Rad): -1 | 0 | 1 {
@@ -351,15 +410,18 @@ export function radCmp(a: Rad, b: Rad): -1 | 0 | 1 {
 }
 
 export function radEq(a: Rad, b: Rad): boolean {
-  return radIsZero(radSub(a, b));
+  // Canonical forms are equal exactly when the sums are: compare term by term.
+  if (a.terms.length !== b.terms.length) return false;
+  for (let i = 0; i < a.terms.length; i += 1) {
+    const x = a.terms[i];
+    const y = b.terms[i];
+    if (x.r !== y.r || x.c.n !== y.c.n || x.c.d !== y.c.d) return false;
+  }
+  return true;
 }
 
 export function radAbs(a: Rad): Rad {
   return radSign(a) < 0 ? radNeg(a) : a;
-}
-
-export function radIsNegative(a: Rad): boolean {
-  return radSign(a) < 0;
 }
 
 /**
@@ -403,11 +465,6 @@ export function radSqrt(a: Rad): Rad | null {
   }
 
   return null;
-}
-
-/** The largest radicand in the expression — used when choosing the form of an answer. */
-export function radMaxRadicand(a: Rad): bigint {
-  return a.terms.reduce((max, t) => (t.r > max ? t.r : max), 1n);
 }
 
 export function radIsOne(a: Rad): boolean {

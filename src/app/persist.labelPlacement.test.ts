@@ -13,18 +13,42 @@ function placedSketch(): Sketch {
       { id: 'b', name: 'B', x: 2, y: 0 },
       { id: 'c', name: 'C', x: 0, y: 2 },
     ],
-    lines: [{
-      id: 'line', a: 'a', b: 'b', dashed: false, equalMarks: 0, parallelMarks: 0,
-      caption: 'a', labelPlacement: { offset: [-1, 0.5], hidden: true },
-    }],
-    blobs: [{
-      id: 'blob', label: 'α', path: [[-1, -1], [1, -1], [1, 1]],
-      labelPlacement: { hidden: true },
-    }],
-    angles: [{
-      id: 'angle', vertex: 'a', a: 'b', b: 'c', label: 'β', square: false, arcs: 1,
-      labelPlacement: { offset: [3, -4] },
-    }],
+    lines: [
+      {
+        id: 'line',
+        a: 'a',
+        b: 'b',
+        dashed: false,
+        equalMarks: 0,
+        parallelMarks: 0,
+        caption: 'a',
+        labelPlacement: { offset: [-1, 0.5], hidden: true },
+      },
+    ],
+    blobs: [
+      {
+        id: 'blob',
+        label: 'α',
+        path: [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+        ],
+        labelPlacement: { hidden: true },
+      },
+    ],
+    angles: [
+      {
+        id: 'angle',
+        vertex: 'a',
+        a: 'b',
+        b: 'c',
+        label: 'β',
+        square: false,
+        arcs: 1,
+        labelPlacement: { offset: [3, -4] },
+      },
+    ],
   };
 }
 
@@ -80,20 +104,19 @@ describe('document v15 anchored label placement', () => {
     if (!future.ok) expect(future.errors[0]).toMatchObject({ path: 'version' });
   });
 
-  it.each([
-    { offset: [0, Number.POSITIVE_INFINITY] },
-    { offset: [1] },
-    { hidden: false },
-  ])('clears a malformed sketch instead of accepting non-canonical placement %#', (labelPlacement) => {
-    const sketch = placedSketch();
-    const malformed = {
-      ...sketch,
-      points: [{ ...sketch.points[0], labelPlacement }, ...sketch.points.slice(1)],
-    };
-    const parsed = parseDocument(documentWith(malformed as Sketch));
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.document.scene.sketch).toEqual(emptySketch());
-    expect(parsed.warnings.some((warning) => warning.message.includes('labelPlacement'))).toBe(true);
-  });
+  it.each([{ offset: [0, Number.POSITIVE_INFINITY] }, { offset: [1] }, { hidden: false }])(
+    'clears a malformed sketch instead of accepting non-canonical placement %#',
+    (labelPlacement) => {
+      const sketch = placedSketch();
+      const malformed = {
+        ...sketch,
+        points: [{ ...sketch.points[0], labelPlacement }, ...sketch.points.slice(1)],
+      };
+      const parsed = parseDocument(documentWith(malformed as Sketch));
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(parsed.document.scene.sketch).toEqual(emptySketch());
+      expect(parsed.warnings.some((warning) => warning.message.includes('labelPlacement'))).toBe(true);
+    },
+  );
 });

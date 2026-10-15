@@ -17,29 +17,37 @@ function areaOf(solid: NetSolid): { drawn: number; expected: number } {
   const { rects, sectors, circles } = outcome.net;
 
   const drawn =
-    rects.reduce((sum, rect) => sum + rect.width * rect.height, 0)
-    + sectors.reduce((sum, sector) => sum + ((sector.to - sector.from) / 2) * sector.radius ** 2, 0)
-    + circles.reduce((sum, circle) => sum + Math.PI * circle.radius ** 2, 0);
+    rects.reduce((sum, rect) => sum + rect.width * rect.height, 0) +
+    sectors.reduce((sum, sector) => sum + ((sector.to - sector.from) / 2) * sector.radius ** 2, 0) +
+    circles.reduce((sum, circle) => sum + Math.PI * circle.radius ** 2, 0);
 
   if (solid.kind === 'sphere') throw new Error('a sphere has no net');
   const { radius, height } = solid;
-  const lateral = solid.kind === 'cylinder'
-    ? 2 * Math.PI * radius * height
-    : Math.PI * radius * Math.hypot(radius, height);
+  const lateral = solid.kind === 'cylinder' ? 2 * Math.PI * radius * height : Math.PI * radius * Math.hypot(radius, height);
   const bases = (solid.kind === 'cylinder' ? 2 : 1) * Math.PI * radius ** 2;
   return { drawn, expected: lateral + bases };
 }
 
 describe('the net of a round solid keeps its area', () => {
   it('a cylinder net measures 2πrh plus two bases', () => {
-    for (const [radius, height] of [[2, 5], [1, 1], [0.5, 12], [7, 0.25]]) {
+    for (const [radius, height] of [
+      [2, 5],
+      [1, 1],
+      [0.5, 12],
+      [7, 0.25],
+    ]) {
       const { drawn, expected } = areaOf({ kind: 'cylinder', radius, height });
       expect(drawn, `r=${radius} h=${height}`).toBeCloseTo(expected, 9);
     }
   });
 
   it('a cone net measures πrl plus one base', () => {
-    for (const [radius, height] of [[2, 5], [3, 1], [1, 10], [4, 4]]) {
+    for (const [radius, height] of [
+      [2, 5],
+      [3, 1],
+      [1, 10],
+      [4, 4],
+    ]) {
       const { drawn, expected } = areaOf({ kind: 'cone', radius, height });
       expect(drawn, `r=${radius} h=${height}`).toBeCloseTo(expected, 9);
     }
@@ -68,25 +76,24 @@ describe('the net of a round solid keeps its area', () => {
       const { min, max } = outcome.net.bounds;
 
       const inside = (at: [number, number]) =>
-        at[0] >= min[0] - 1e-9 && at[0] <= max[0] + 1e-9
-        && at[1] >= min[1] - 1e-9 && at[1] <= max[1] + 1e-9;
+        at[0] >= min[0] - 1e-9 && at[0] <= max[0] + 1e-9 && at[1] >= min[1] - 1e-9 && at[1] <= max[1] + 1e-9;
 
       for (const circle of outcome.net.circles) {
         for (let step = 0; step < 64; step += 1) {
           const angle = (2 * Math.PI * step) / 64;
-          expect(inside([
-            circle.center[0] + circle.radius * Math.cos(angle),
-            circle.center[1] + circle.radius * Math.sin(angle),
-          ]), solid.kind).toBe(true);
+          expect(
+            inside([circle.center[0] + circle.radius * Math.cos(angle), circle.center[1] + circle.radius * Math.sin(angle)]),
+            solid.kind,
+          ).toBe(true);
         }
       }
       for (const sector of outcome.net.sectors) {
         for (let step = 0; step <= 64; step += 1) {
           const angle = sector.from + ((sector.to - sector.from) * step) / 64;
-          expect(inside([
-            sector.center[0] + sector.radius * Math.cos(angle),
-            sector.center[1] + sector.radius * Math.sin(angle),
-          ]), solid.kind).toBe(true);
+          expect(
+            inside([sector.center[0] + sector.radius * Math.cos(angle), sector.center[1] + sector.radius * Math.sin(angle)]),
+            solid.kind,
+          ).toBe(true);
         }
       }
       for (const rect of outcome.net.rects) {

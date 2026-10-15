@@ -17,9 +17,10 @@ import { tr } from '../i18n/messages';
  * The module deliberately knows nothing about three.js or React — only numbers.
  */
 
+import { cross2, insideConvex } from './polygon2';
 import { add, cross, dot, EPS, scale, sub, unit, type Frame, type Pt2, type Vec } from './vec';
 
-export type { Frame, Pt2, Vec };
+export type { Pt2, Vec };
 
 /** A face as the net sees it: vertices around and their coordinates. */
 export interface UnfoldInput {
@@ -128,10 +129,6 @@ function motionByPair(from: [Pt2, Pt2], to: [Pt2, Pt2], flip: boolean): Motion |
   return { a, b: cSub(to[0], cMul(a, anchor)), flip };
 }
 
-function cross2(from: Pt2, to: Pt2, at: Pt2): number {
-  return (to[0] - from[0]) * (at[1] - from[1]) - (to[1] - from[1]) * (at[0] - from[0]);
-}
-
 function centroid2(points: readonly Pt2[]): Pt2 {
   let x = 0;
   let y = 0;
@@ -178,9 +175,7 @@ function edgeMap(faces: readonly UnfoldInput[]): Map<string, number[]> {
 /** A polygon contracted toward its centre — touching along a common edge does not count as an overlap. */
 function shrink(points: readonly Pt2[], factor: number): Pt2[] {
   const center = centroid2(points);
-  return points.map(
-    (p) => [center[0] + (p[0] - center[0]) * factor, center[1] + (p[1] - center[1]) * factor] as Pt2,
-  );
+  return points.map((p) => [center[0] + (p[0] - center[0]) * factor, center[1] + (p[1] - center[1]) * factor] as Pt2);
 }
 
 /** Whether convex polygons intersect — by the separating axis theorem. */
@@ -219,17 +214,14 @@ function overlap(a: readonly Pt2[], b: readonly Pt2[]): boolean {
  * overlaps and the most compact one is taken. Faces that cannot be reached along common edges
  * do not enter the net — `warning` says so.
  */
-export function unfoldFigure(
-  faces: readonly UnfoldInput[],
-  options: { root?: number } = {},
-): Unfolding {
+export function unfoldFigure(faces: readonly UnfoldInput[], options: { root?: number } = {}): Unfolding {
   const empty: Unfolding = {
     faces: [],
     bounds: { min: [0, 0], max: [0, 0] },
     overlaps: [],
     warning: null,
   };
-  if (faces.length === 0) return { ...empty, warning: tr("Развёртывать нечего: у фигуры нет граней") };
+  if (faces.length === 0) return { ...empty, warning: tr('Развёртывать нечего: у фигуры нет граней') };
 
   const frames = faces.map((face) => (face.corners.length >= 3 ? faceFrame(face.corners) : null));
   const local = faces.map((face, index) => {
@@ -237,7 +229,7 @@ export function unfoldFigure(
     return frame ? face.corners.map((corner) => toLocal(frame, corner)) : null;
   });
   if (local.every((polygon) => polygon === null)) {
-    return { ...empty, warning: tr("Ни одну грань не удалось разложить: вершины вырождены") };
+    return { ...empty, warning: tr('Ни одну грань не удалось разложить: вершины вырождены') };
   }
 
   const edges = edgeMap(faces);
@@ -389,9 +381,9 @@ function layout(
   const lost = faces.length - result.length;
   const warning =
     lost > 0
-      ? tr("Не удалось разложить {{0}} {{1}}: они не связаны с остальными общим ребром", [lost, lost === 1 ? tr("грань") : tr("граней")])
+      ? tr('Не удалось разложить {{0}} {{1}}: они не связаны с остальными общим ребром', [lost, lost === 1 ? tr('грань') : tr('граней')])
       : overlaps.length > 0
-        ? tr("Грани развёртки накладываются — попробуйте развернуть от другой грани")
+        ? tr('Грани развёртки накладываются — попробуйте развернуть от другой грани')
         : null;
 
   return {
@@ -456,10 +448,7 @@ function rotateAround(at: Vec, axis: Vec, angle: number, v: Vec): Vec {
   const leg = sub(v, at);
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  return add(
-    at,
-    add(add(scale(leg, c), scale(cross(axis, leg), s)), scale(axis, dot(axis, leg) * (1 - c))),
-  );
+  return add(at, add(add(scale(leg, c), scale(cross(axis, leg), s)), scale(axis, dot(axis, leg) * (1 - c))));
 }
 
 /**
@@ -562,11 +551,11 @@ export function spaceToFlat(face: UnfoldFace, at: Vec, tolerance = 1e-7): Pt2 | 
  * Where a point of the figure ends up on the net. There may be several: a cube vertex
  * appears on the net three times, and this is not an error but the essence of a net.
  */
-export function placesOf(unfolding: Unfolding, at: Vec): { face: number; flat: Pt2 }[] {
+function placesOf(unfolding: Unfolding, at: Vec): { face: number; flat: Pt2 }[] {
   const places: { face: number; flat: Pt2 }[] = [];
   for (const [face, unfolded] of unfolding.faces.entries()) {
     const flat = spaceToFlat(unfolded, at);
-    if (flat && insideFlat(unfolded.flat, flat)) places.push({ face, flat });
+    if (flat && insideConvex(unfolded.flat, flat)) places.push({ face, flat });
   }
   return places;
 }
@@ -603,8 +592,9 @@ export function surfaceMarks(
   const marks: SurfaceMark[] = [];
   for (const point of points) {
     const places = placesOf(unfolding, point.at);
-    const attached = point.faceIds ? unfolding.faces.findIndex((face) =>
-      [...face.ids].sort().join('|') === [...point.faceIds!].sort().join('|')) : -1;
+    const attached = point.faceIds
+      ? unfolding.faces.findIndex((face) => [...face.ids].sort().join('|') === [...point.faceIds!].sort().join('|'))
+      : -1;
     if (attached >= 0 && !places.some((place) => place.face === attached)) {
       const flat = spaceToFlat(unfolding.faces[attached], point.at);
       if (flat) places.push({ face: attached, flat });
@@ -629,8 +619,9 @@ export function surfaceSegments(
   for (const segment of segments) {
     const from = placesOf(unfolding, segment.a);
     const to = placesOf(unfolding, segment.b);
-    const attached = segment.faceIds ? unfolding.faces.findIndex((face) =>
-      [...face.ids].sort().join('|') === [...segment.faceIds!].sort().join('|')) : -1;
+    const attached = segment.faceIds
+      ? unfolding.faces.findIndex((face) => [...face.ids].sort().join('|') === [...segment.faceIds!].sort().join('|'))
+      : -1;
     if (attached >= 0) {
       const face = unfolding.faces[attached];
       const a = spaceToFlat(face, segment.a);
@@ -642,13 +633,14 @@ export function surfaceSegments(
     }
     for (const start of from) {
       const end = to.find((place) => place.face === start.face);
-      if (end) result.push({
-        id: `${segment.id}@${start.face}`,
-        sourceId: segment.id,
-        face: start.face,
-        a: start.flat,
-        b: end.flat,
-      });
+      if (end)
+        result.push({
+          id: `${segment.id}@${start.face}`,
+          sourceId: segment.id,
+          face: start.face,
+          a: start.flat,
+          b: end.flat,
+        });
     }
   }
   return result;
@@ -662,9 +654,7 @@ export function surfaceSegments(
  * must therefore be written only once. Segments absent from the supplied sheet cannot
  * enter the result.
  */
-export function oneSurfaceSegmentPerSource(
-  segments: readonly SurfaceSegment[],
-): SurfaceSegment[] {
+export function oneSurfaceSegmentPerSource(segments: readonly SurfaceSegment[]): SurfaceSegment[] {
   const seen = new Set<string>();
   return segments.filter((segment) => {
     if (seen.has(segment.sourceId)) return false;
@@ -710,35 +700,15 @@ export function surfaceCircleRing(circle: SurfaceCircle, segments = 96): Pt2[] {
   const ring: Pt2[] = [];
   for (let step = 0; step < segments; step += 1) {
     const angle = (2 * Math.PI * step) / segments;
-    ring.push([
-      circle.at[0] + circle.radius * Math.cos(angle),
-      circle.at[1] + circle.radius * Math.sin(angle),
-    ]);
+    ring.push([circle.at[0] + circle.radius * Math.cos(angle), circle.at[1] + circle.radius * Math.sin(angle)]);
   }
   return ring;
-}
-
-/** Whether a point lies inside a convex net polygon (the boundary counts as its own). */
-export function insideFlat(polygon: readonly Pt2[], at: Pt2): boolean {
-  if (polygon.length < 3) return false;
-  let scaleOf = 0;
-  for (const p of polygon) scaleOf = Math.max(scaleOf, Math.abs(p[0]), Math.abs(p[1]));
-  const eps = 1e-9 * Math.max(1, scaleOf) ** 2;
-
-  let positive = 0;
-  let negative = 0;
-  for (let i = 0; i < polygon.length; i += 1) {
-    const value = cross2(polygon[i], polygon[(i + 1) % polygon.length], at);
-    if (value > eps) positive += 1;
-    else if (value < -eps) negative += 1;
-  }
-  return positive === 0 || negative === 0;
 }
 
 /** Which net face covers the point. If they overlap — we take the first, they are highlighted anyway. */
 export function faceAt(unfolding: Unfolding, at: Pt2): number | null {
   for (const [index, face] of unfolding.faces.entries()) {
-    if (insideFlat(face.flat, at)) return index;
+    if (insideConvex(face.flat, at)) return index;
   }
   return null;
 }

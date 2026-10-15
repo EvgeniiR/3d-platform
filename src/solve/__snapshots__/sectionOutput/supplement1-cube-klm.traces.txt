@@ -1,0 +1,80 @@
+question: Сечение плоскостью KLM
+answer: S = \dfrac{7\sqrt{181}}{4} \approx 23,5438
+warnings: none
+
+1. След на грани A₁B₁C₁D₁  [traces-face-A1B1C1D1]
+   \alpha=(KLM)
+   K\in A_{1}D_{1}\subset(A_{1}B_{1}C_{1}D_{1})
+   L\in C_{1}D_{1}\subset(A_{1}B_{1}C_{1}D_{1})
+   \alpha\cap(A_{1}B_{1}C_{1}D_{1})=KL
+   note: K лежит на ребре A₁D₁, L лежит на ребре C₁D₁: обе точки лежат в секущей плоскости и в плоскости грани A₁B₁C₁D₁, поэтому прямая KL — след α на этой грани. Внутри грани след — сторона сечения KL.
+2. След на грани CC₁D₁D  [traces-face-CC1D1D]
+   L\in C_{1}D_{1}\subset(CC_{1}D_{1}D)
+   M\in CD\subset(CC_{1}D_{1}D)
+   \alpha\cap(CC_{1}D_{1}D)=LM
+   note: L лежит на ребре C₁D₁, M лежит на ребре CD: обе точки лежат в секущей плоскости и в плоскости грани CC₁D₁D, поэтому прямая LM — след α на этой грани. Внутри грани след — сторона сечения LM.
+3. След на грани ABCD параллелен KL  [traces-face-ABCD]
+   M\in CD\subset(ABCD)
+   (A_{1}B_{1}C_{1}D_{1})\parallel(ABCD)
+   \alpha\cap(A_{1}B_{1}C_{1}D_{1})=KL
+   \alpha\cap(ABCD)=MP_{1}\parallel KL
+   P_{1}\in AD
+   note: Грани A₁B₁C₁D₁ и ABCD параллельны (противоположные грани куба), а две параллельные плоскости третья пересекает по параллельным прямым: проводим след через M параллельно KL. Сторона сечения — MP₁; P₁ на ребре AD.
+4. След на грани AA₁D₁D  [traces-face-AA1D1D]
+   K\in A_{1}D_{1}\subset(AA_{1}D_{1}D)
+   P_{1}\in AD\subset(AA_{1}D_{1}D)
+   \alpha\cap(AA_{1}D_{1}D)=KP_{1}
+   note: K лежит на ребре A₁D₁, P₁ лежит на ребре AD: обе точки лежат в секущей плоскости и в плоскости грани AA₁D₁D, поэтому прямая KP₁ — след α на этой грани. Внутри грани след — сторона сечения KP₁.
+5. Замыкаем многоугольник сечения  [traces-close]
+   \alpha\cap ABCDA_{1}B_{1}C_{1}D_{1}=MP_{1}KL
+   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — четырёхугольник MP₁KL.
+6. Подобие треугольников DMP₁ и D₁LK  [trace-similarity-P1]
+   DM\parallel D_{1}L,\ DP_{1}\parallel D_{1}K
+   MP_{1}\parallel KL
+   \triangle DMP_{1}\sim\triangle D_{1}LK
+   DM=\dfrac{1}{2}\,CD=\dfrac{3}{4}\,D_{1}L
+   DP_{1}=\dfrac{3}{4}\,D_{1}K=\dfrac{1}{4}\,AD
+   \dfrac{AP_{1}}{P_{1}D}=3
+   note: DM ∥ D₁L и DP₁ ∥ D₁K — параллельные рёбра куба; MP₁ ∥ KL — так проведён след. Углы с сонаправленными сторонами равны, поэтому треугольники DMP₁ и D₁LK подобны по двум углам: DP₁ : D₁K = DM : D₁L.
+7. Система координат  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0)
+   Ox\uparrow\uparrow AB,\quad Oy\uparrow\uparrow AD,\quad Oz\uparrow\uparrow AA_{1}
+   note: Начало координат — вершина A; оси Ox, Oy, Oz направлены вдоль рёбер AB, AD, AA₁. Основание лежит в плоскости Oxy (z = 0).
+8. Координаты вершин  [traces-coordinate-box]
+   C\left(6;\ 6;\ 0\right)
+   D\left(0;\ 6;\ 0\right)
+   A_{1}\left(0;\ 0;\ 6\right)
+   D_{1}\left(0;\ 6;\ 6\right)
+   C_{1}\left(6;\ 6;\ 6\right)
+   A\left(0;\ 0;\ 0\right)
+   note: У куба с ребром 6 каждая координата вершины равна нулю или длине ребра.
+9. Точка M  [traces-derive-M]
+   \begin{aligned}M&=\dfrac{C+D}2\\&=\dfrac{\left(6;\ 6;\ 0\right)+\left(0;\ 6;\ 0\right)}{2}\\&=\left(3;\ 6;\ 0\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+10. Точка K  [traces-derive-K]
+   t=\dfrac{2}{2+1}=\dfrac{2}{3}
+   \begin{aligned}K&=A_{1}+\dfrac{2}{3}\,\overrightarrow{A_{1}D_{1}}\\&=\left(0;\ 0;\ 6\right)+\dfrac{2}{3}\,\left(0;\ 6;\ 0\right)\\&=\left(0;\ 4;\ 6\right)\end{aligned}
+   note: Точка K отрезка A₁D₁ имеет вид A₁ + t(D₁ − A₁). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+11. Точка L  [traces-derive-L]
+   t=\dfrac{2}{2+1}=\dfrac{2}{3}
+   \begin{aligned}L&=D_{1}+\dfrac{2}{3}\,\overrightarrow{D_{1}C_{1}}\\&=\left(0;\ 6;\ 6\right)+\dfrac{2}{3}\,\left(6;\ 0;\ 0\right)\\&=\left(4;\ 6;\ 6\right)\end{aligned}
+   note: Точка L отрезка D₁C₁ имеет вид D₁ + t(C₁ − D₁). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+12. Вершина сечения из построения  [traces-ratio-corners]
+   P_{1}=A+\dfrac{3}{4}\,\overrightarrow{AD}=\left(0;\ \dfrac{9}{2};\ 0\right)
+   note: Вершину сечения на ребре берём из построения: отношение, в котором она делит ребро, найдено выше.
+13. Векторное произведение для сечения  [section-area-vector]
+   \vec{u_{1}} = \overrightarrow{MP_{1}} \times \overrightarrow{MK}
+   \vec{u_{1}} = \left(-9;\ 18;\ \dfrac{3}{2}\right)
+   \vec{u_{2}} = \overrightarrow{MK} \times \overrightarrow{ML}
+   \vec{u_{2}} = \left(-12;\ 24;\ 2\right)
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   note: Сечение разбиваем на треугольники с общей вершиной M. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.
+14. Площадь сечения  [section-area]
+   \vec{u} = \left(-21;\ 42;\ \dfrac{7}{2}\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(-21\right)^2+42^2\\&{}+\left(\dfrac{7}{2}\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{\dfrac{8869}{4}}=\dfrac{7\sqrt{181}}{2}
+   S = \dfrac{1}{2}\cdot\dfrac{7\sqrt{181}}{2}
+   S = \dfrac{7\sqrt{181}}{4}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

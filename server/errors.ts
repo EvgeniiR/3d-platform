@@ -135,8 +135,7 @@ export class ApiError extends Error {
  * Text of the `500` response. Neutral and identical for any internal failure: neither the
  * cause, nor a table name, nor a stack goes out — only into the log.
  */
-export const INTERNAL_ERROR_MESSAGE =
-  'Не удалось связаться с облаком. Работа сохранена локально, попробуйте повторить позже.';
+export const INTERNAL_ERROR_MESSAGE = 'Не удалось связаться с облаком. Работа сохранена локально, попробуйте повторить позже.';
 
 export function unauthenticated(): ApiError {
   return new ApiError(401, 'unauthenticated', 'Чтобы работать с облаком, войдите в аккаунт.');
@@ -157,20 +156,14 @@ export function shareNotFound(): ApiError {
   return new ApiError(404, 'not-found', 'Такой ссылки не существует.');
 }
 
-/** A route stub: declared in the factory but not yet written. */
-export function notImplemented(): ApiError {
-  return new ApiError(501, 'not-implemented', 'Эта часть облака ещё не включена.');
-}
-
 interface ErrorBody {
   error: { code: ApiErrorCode; message: string; details?: readonly ApiErrorDetail[] };
   current?: unknown;
 }
 
-export function errorBody(error: ApiError, locale: AppLocale = 'ru'): ErrorBody {
+function errorBody(error: ApiError, locale: AppLocale = 'ru'): ErrorBody {
   const translated = tr(error.message, [], locale);
-  const message = locale === 'en' && translated === error.message
-    ? ENGLISH_ERROR_FALLBACKS[error.code] : translated;
+  const message = locale === 'en' && translated === error.message ? ENGLISH_ERROR_FALLBACKS[error.code] : translated;
   const body: ErrorBody = { error: { code: error.code, message } };
   if (error.details) body.error.details = error.details;
   if (error.current !== undefined) body.current = error.current;
@@ -222,7 +215,10 @@ export function registerErrorHandling(app: FastifyInstance): void {
     );
     if (allowed.length > 0) {
       const error = new ApiError(405, 'method-not-allowed', 'К этому адресу так не обращаются.');
-      return reply.status(error.status).header('allow', allowed.join(', ')).send(errorBody(error, requestLocale(request)));
+      return reply
+        .status(error.status)
+        .header('allow', allowed.join(', '))
+        .send(errorBody(error, requestLocale(request)));
     }
     const error = notFound();
     return reply.status(error.status).send(errorBody(error, requestLocale(request)));

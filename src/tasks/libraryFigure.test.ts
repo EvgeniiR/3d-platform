@@ -11,7 +11,7 @@ import { libraryProjectionInput } from './libraryFigure';
 
 const DIRECTION = v3(radFromInt(-4), radFromInt(-5), radFromInt(-2));
 
-describe('a taskbook entry\'s drawing input', () => {
+describe("a taskbook entry's drawing input", () => {
   it('draws something, with no warning and no section, for every catalogue task', () => {
     for (const task of LIBRARY) {
       const loaded = loadLibraryTask(task);

@@ -29,8 +29,7 @@ import {
   type MemoryCloudShares,
 } from './memoryCloud';
 
-export const cloudE2eEnabled = import.meta.env.MODE === 'cloud-e2e'
-  && import.meta.env.VITE_CLOUD_E2E === 'true';
+export const cloudE2eEnabled = import.meta.env.MODE === 'cloud-e2e' && import.meta.env.VITE_CLOUD_E2E === 'true';
 
 type AuthListener = (user: AuthUser | null) => void;
 
@@ -38,7 +37,7 @@ let currentUser: AuthUser | null = null;
 const authListeners = new Set<AuthListener>();
 
 function assertEnabled(): void {
-  if (!cloudE2eEnabled) throw new Error(tr("Cloud E2E seam недоступен в этой сборке"));
+  if (!cloudE2eEnabled) throw new Error(tr('Cloud E2E seam недоступен в этой сборке'));
 }
 
 function emitAuth(): void {
@@ -54,9 +53,7 @@ function emitAuth(): void {
 const DEFAULT_IDENTITY = 'teacher@example.test';
 
 function chosenIdentity(): string {
-  const requested = typeof window === 'undefined'
-    ? null
-    : (window as typeof window & { __cloudE2eIdentity?: unknown }).__cloudE2eIdentity;
+  const requested = typeof window === 'undefined' ? null : (window as typeof window & { __cloudE2eIdentity?: unknown }).__cloudE2eIdentity;
   return typeof requested === 'string' && requested.trim() ? requested.trim().toLowerCase() : DEFAULT_IDENTITY;
 }
 
@@ -108,7 +105,7 @@ function account(uid: string): MemoryCloudAccount {
 
 function requireOnline(): void {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new Error(tr("Нет сети"));
+    throw new Error(tr('Нет сети'));
   }
 }
 
@@ -118,7 +115,7 @@ export function createCloudE2eBackend(uid: string): CloudBackend {
 }
 
 /** Narrow read-only diagnostics for the browser suite; in production mode this module is disabled. */
-export function inspectCloudE2eAccount(uid: string): { scenes: Map<string, unknown>; draft: unknown } {
+function inspectCloudE2eAccount(uid: string): { scenes: Map<string, unknown>; draft: unknown } {
   assertEnabled();
   const data = account(uid);
   return {
@@ -131,7 +128,7 @@ export function inspectCloudE2eAccount(uid: string): { scenes: Map<string, unkno
  * Another device saves its own version of the account draft: the cloud's current draft with a
  * new title, one revision on. Nothing tells the open board — it learns at its next exchange.
  */
-export function writeCloudE2eDraftFromAnotherDevice(uid: string, title: string): void {
+function writeCloudE2eDraftFromAnotherDevice(uid: string, title: string): void {
   assertEnabled();
   const data = account(uid);
   const current = cloudDraft(data);

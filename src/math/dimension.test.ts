@@ -7,9 +7,7 @@ beforeEach(() => setAppLocale('ru'));
 
 describe('dimension layer of the scale a', () => {
   it('appends the scale to the exact and approximate terms of an answer', () => {
-    expect(dimensionalEquationTex('d = \\sqrt{2} \\approx 1,4142', 1, SYMBOL_SCALE)).toBe(
-      'd = \\sqrt{2}\\,a \\approx 1,4142\\,a',
-    );
+    expect(dimensionalEquationTex('d = \\sqrt{2} \\approx 1,4142', 1, SYMBOL_SCALE)).toBe('d = \\sqrt{2}\\,a \\approx 1,4142\\,a');
     expect(dimensionalEquationTex('S = 8', 2, SYMBOL_SCALE)).toBe('S = 8\\,a^{2}');
     expect(dimensionalEquationTex('V = 0', 3, SYMBOL_SCALE)).toBe('V = 0');
   });
@@ -24,9 +22,7 @@ describe('dimension layer of the scale a', () => {
 describe('units of measurement', () => {
   it('label an answer to the required power and in upright type', () => {
     const cm = unitScale('cm');
-    expect(dimensionalEquationTex('d = \\sqrt{2} \\approx 1,4142', 1, cm)).toBe(
-      'd = \\sqrt{2}\\,\\text{см} \\approx 1,4142\\,\\text{см}',
-    );
+    expect(dimensionalEquationTex('d = \\sqrt{2} \\approx 1,4142', 1, cm)).toBe('d = \\sqrt{2}\\,\\text{см} \\approx 1,4142\\,\\text{см}');
     expect(dimensionalEquationTex('S = 8', 2, cm)).toBe('S = 8\\,\\text{см}^{2}');
   });
 

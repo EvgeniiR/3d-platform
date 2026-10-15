@@ -1,12 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto';
-import type { FastifyInstance, InjectOptions } from 'fastify';
-import type { Response as InjectResponse } from 'light-my-request';
+import type { FastifyInstance, InjectOptions, LightMyRequestResponse as InjectResponse } from 'fastify';
 import { describe, expect, it } from 'vitest';
 
 import { CLOUD_PAYLOAD_MAX_BYTES, CLOUD_TITLE_MAX_BYTES, utf8ByteSize } from '../../src/app/cloudLimits';
 import { DOCUMENT_FORMAT, DOCUMENT_VERSION, type DocumentSource } from '../../src/app/document';
 import { parseDocument } from '../../src/app/persist';
-import { createTestApp, TEST_CONFIG, useTestDatabase } from '../testing/harness';
+import { TEST_CONFIG, createSession, createTestApp, createUser, useTestDatabase } from '../testing/harness';
 import { QUOTA_BYTES, QUOTA_SCENES } from './quota';
 
 /**
@@ -27,18 +25,10 @@ interface Account {
 }
 
 async function createAccount(): Promise<Account> {
-  const inserted = await database.db.query<{ id: string }>(
-    'insert into users (email, email_verified)'
-    + " values (gen_random_uuid()::text || '@example.test', true) returning id",
-  );
-  const userId = inserted.rows[0].id;
-  // The session is created directly in the database: sign-in through a provider has no bearing
-  // on the documents area, and `requireSession` knows only about the token hash.
-  const token = randomBytes(32).toString('base64url');
-  await database.db.query(
-    'insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)',
-    [createHash('sha256').update(token, 'utf8').digest(), userId, new Date(Date.now() + 3_600_000)],
-  );
+  const userId = await createUser(database.db);
+  // Sign-in through a provider has no bearing on the documents area, and `requireSession`
+  // knows only about the token hash.
+  const token = await createSession(database.db, userId, { expiresAt: new Date(Date.now() + 3_600_000) });
   return { userId, cookies: { session: token } };
 }
 
@@ -196,7 +186,7 @@ describe('documents: scenes', () => {
     expect(parseDocument(body.changes[0].payload).ok).toBe(true);
   });
 
-  it('updates a scene by If-Match and advances the row\'s seq', async () => {
+  it("updates a scene by If-Match and advances the row's seq", async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -215,7 +205,7 @@ describe('documents: scenes', () => {
     expect(list.json().changes[0]).toMatchObject({ seq: 2, revision: 2, title: 'Сечение призмы' });
   });
 
-  it('does not allow writing without a session or reading someone else\'s library', async () => {
+  it("does not allow writing without a session or reading someone else's library", async () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putScene(app, account, documentRecord(), '*');
@@ -238,7 +228,7 @@ describe('documents: scenes', () => {
     expect((await get(app, stranger, '/api/scenes')).json()).toMatchObject({ seq: 0, full: true, changes: [] });
   });
 
-  it('a write to the same documentId by another person does not touch someone else\'s row', async () => {
+  it("a write to the same documentId by another person does not touch someone else's row", async () => {
     const app = await createTestApp(database.db);
     const owner = await createAccount();
     const stranger = await createAccount();
@@ -375,12 +365,7 @@ describe('documents: incremental list', () => {
     await putScene(app, account, documentRecord({ documentId: 'scene_2' }), '*');
     const cursor = (await get(app, account, '/api/scenes')).json().seq;
 
-    await putScene(
-      app,
-      account,
-      documentRecord({ documentId: 'scene_2', revision: 2, updatedAt: '2026-08-10T14:00:00.000Z' }),
-      2,
-    );
+    await putScene(app, account, documentRecord({ documentId: 'scene_2', revision: 2, updatedAt: '2026-08-10T14:00:00.000Z' }), 2);
     await deleteScene(app, account, 'scene_1', 1);
 
     const changes = await get(app, account, `/api/scenes?since=${cursor}`);
@@ -512,7 +497,10 @@ describe('documents: server validation and limits', () => {
 
     // The format and version of the content are also part of the check: they used to be
     // duplicated by the envelope (`payloadFormat`/`payloadVersion` in the rules), now they are read in the document itself.
-    for (const [field, value] of [['format', 'что-то своё'], ['version', 5]] as const) {
+    for (const [field, value] of [
+      ['format', 'что-то своё'],
+      ['version', 5],
+    ] as const) {
       const alien = { ...record, payload: { ...(record.payload as object), [field]: value } };
       const rejected = await putScene(app, account, alien as typeof record, '*');
       expect([field, rejected.statusCode]).toEqual([field, 400]);
@@ -628,16 +616,13 @@ describe('documents: server validation and limits', () => {
 
     const stored = await get(app, account, '/api/scenes');
     const change = stored.json().changes[0];
-    expect(Object.keys(change).sort()).toEqual(
-      ['createdAt', 'documentId', 'payload', 'revision', 'seq', 'source', 'title', 'updatedAt'],
-    );
+    expect(Object.keys(change).sort()).toEqual(['createdAt', 'documentId', 'payload', 'revision', 'seq', 'source', 'title', 'updatedAt']);
     expect(change.seq).toBe(1);
     expect(JSON.stringify(change.payload)).not.toContain('придумано');
 
-    const row = await database.db.query<{ synced_at: Date }>(
-      "select synced_at from documents where user_id = $1 and kind = 'scene'",
-      [account.userId],
-    );
+    const row = await database.db.query<{ synced_at: Date }>("select synced_at from documents where user_id = $1 and kind = 'scene'", [
+      account.userId,
+    ]);
     // The sync mark is set by the server: one sent by the client does not reach the row.
     expect(row.rows[0].synced_at.getUTCFullYear()).toBeGreaterThan(2000);
   });
@@ -657,12 +642,7 @@ describe('documents: server validation and limits', () => {
     expect(accepted.statusCode).toBe(200);
 
     // One character more — already two bytes over the limit.
-    const over = await putScene(
-      app,
-      account,
-      documentRecord({ documentId: 'scene_2', text: `${exact}я` }),
-      '*',
-    );
+    const over = await putScene(app, account, documentRecord({ documentId: 'scene_2', text: `${exact}я` }), '*');
     expect(over.statusCode).toBe(413);
     expect(over.json().error.code).toBe('payload-too-large');
     expect((await get(app, account, '/api/scenes')).json().changes).toHaveLength(1);
@@ -762,12 +742,7 @@ describe('documents: account draft', () => {
     const app = await createTestApp(database.db);
     const account = await createAccount();
     await putDraft(app, account, documentRecord({ documentId: 'draft_1' }), '*');
-    await putDraft(
-      app,
-      account,
-      documentRecord({ documentId: 'draft_1', revision: 2, updatedAt: '2026-08-10T16:00:00.000Z' }),
-      1,
-    );
+    await putDraft(app, account, documentRecord({ documentId: 'draft_1', revision: 2, updatedAt: '2026-08-10T16:00:00.000Z' }), 1);
 
     const conflict = await putDraft(
       app,

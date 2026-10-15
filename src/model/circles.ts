@@ -42,7 +42,7 @@ export function resolveCircles(scene: Scene, resolved: ResolvedScene): ResolvedC
     for (const ref of circle.refs) {
       const point = resolved.byId.get(ref);
       if (!point?.position) {
-        return { ...base, geometry: null, error: tr("Вершина {{0}} не вычислена", [displayName(point?.name ?? ref)]) };
+        return { ...base, geometry: null, error: tr('Вершина {{0}} не вычислена', [displayName(point?.name ?? ref)]) };
       }
       positions.push(point.position);
     }
@@ -57,7 +57,7 @@ export function circleGeometry(circle: SceneCircle, positions: readonly V3[]): N
   const outcome = circle.kind === 'face-incircle' ? faceIncircle(positions) : faceCircumcircle(positions);
   if (!outcome.ok) return capitalized(outcome.reason);
   const normal = vCross(vSub(positions[1], positions[0]), vSub(positions[2], positions[0]));
-  if (vIsZero(normal)) return tr("Грань вырождена");
+  if (vIsZero(normal)) return tr('Грань вырождена');
   return { center: outcome.circle.center, normal, radiusSq: outcome.circle.radiusSq };
 }
 

@@ -3,7 +3,9 @@ import { planeFromPoints } from '../geometry/section';
 import { radIsZero } from '../math/rad';
 import { vDot, vSub } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { readFigure } from './figureParallels';
 import { nameLabel } from './helpers';
 import { standardSections } from './standardSections';
@@ -49,7 +51,9 @@ function sweep(template: string, params: Record<string, string>) {
       const isFace = faces.some((face) => face.every(holds));
       // Justified by the definitions: the point's two ends and the line's two ends are corners of one catalogue section.
       const ids = vertices.map((point) => point.id);
-      const justified = sections.some((section) => [a, b, c, d].every((id) => section.indices.some((index) => ids[index] === id)) && section.vertices.every(holds));
+      const justified = sections.some(
+        (section) => [a, b, c, d].every((id) => section.indices.some((index) => ids[index] === id)) && section.vertices.every(holds),
+      );
       const input = { slots: { point: [k], line: [pick(nameOf(c)), pick(nameOf(d))] }, scene, allPoints: points, faces };
       const outcome = solve('construct-parallel-line', { ...input, method: 'traces' });
       if (!outcome.ok) continue;
@@ -99,7 +103,11 @@ describe('the centre of an even regular prism in a diagonal section', () => {
       const built = sceneFromTemplate('prism', { n: String(n), a: '2', h: '5' });
       if (!built.ok) throw new Error(built.error);
       const vertices = built.scene.points.filter((point) => point.role === 'vertex');
-      const scene = addPoint(built.scene, { name: 'O', role: 'aux', def: { kind: 'polyhedron-center', refs: vertices.map((point) => point.id), definition: 'center-of-symmetry' } }).scene;
+      const scene = addPoint(built.scene, {
+        name: 'O',
+        role: 'aux',
+        def: { kind: 'polyhedron-center', refs: vertices.map((point) => point.id), definition: 'center-of-symmetry' },
+      }).scene;
       const geometry = computeFigure(scene, resolveScene(scene));
       const points = toSolvePoints(geometry);
       const faces = geometry.faces.map((face) => face.positions);
@@ -121,7 +129,8 @@ describe('the centre of an even regular prism in a diagonal section', () => {
         const [first] = outcome.solution.steps;
         expect(first.title, `${a}${b}`).toMatch(/^Диагональное сечение /);
         expect(first.note, `${a}${b}`).toContain('центр симметрии');
-        for (const step of outcome.solution.steps) expect((step.note ?? '').length, `${a}${b}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
+        for (const step of outcome.solution.steps)
+          expect((step.note ?? '').length, `${a}${b}: ${step.title}`).toBeLessThanOrEqual(NOTE_BUDGET);
         justified += 1;
       }
       expect(justified).toBe(lines.length);

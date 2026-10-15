@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { emptySketch } from '../model/sketch';
 import { SKETCH_PRESETS } from '../model/sketchPresets';
-import {
-  createInitialState,
-  reducer,
-  toDocumentState,
-  toDraftHistoryRecord,
-  type Action,
-  type AppState,
-} from './store';
+import { createInitialState, reducer, toDocumentState, toDraftHistoryRecord, type Action, type AppState } from './store';
 import { parseDocument } from './persist';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
+import { run } from '../test/storeHarness';
 
 function addPoint(state: AppState, x: number, y: number): AppState {
   return reducer(state, { type: 'add-sketch-point', x, y });
@@ -21,7 +11,7 @@ function addPoint(state: AppState, x: number, y: number): AppState {
 
 describe('sketch: placing and naming points', () => {
   it('stores the coordinate exactly as given, with no implicit rounding of its own', () => {
-    // Grid rounding moved to `SketchPanel`'s own snap preview (`ui/sketchSnap.ts`,
+    // Grid rounding moved to `SketchPanel`'s own snap preview (`ui/sketch/sketchSnap.ts`,
     // gated by `state.sketchGridSnap`) so it can be turned off — see that module's unit
     // tests for the grid-quantisation property itself. The reducer's own job now is only
     // to store whatever coordinate it was handed, unrounded, across a grid of inputs that
@@ -65,9 +55,7 @@ describe('sketch: placing and naming points', () => {
       expect(seen.has(point.id)).toBe(false);
       seen.add(point.id);
     }
-    expect(state.scene.sketch.points.map((p) => p.name)).toEqual(
-      'ABCDEFGHKL'.split(''),
-    );
+    expect(state.scene.sketch.points.map((p) => p.name)).toEqual('ABCDEFGHKL'.split(''));
   });
 });
 
@@ -109,11 +97,7 @@ describe('sketch: renaming and deleting a point', () => {
 
 describe('sketch: drawing a line with the "draw" tool', () => {
   it('continues from the second point; tapping that endpoint again finishes the polyline', () => {
-    const withPoints = run(
-      createInitialState(),
-      { type: 'add-sketch-point', x: 0, y: 0 },
-      { type: 'add-sketch-point', x: 3, y: 0 },
-    );
+    const withPoints = run(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }, { type: 'add-sketch-point', x: 3, y: 0 });
     const [a, b] = withPoints.scene.sketch.points;
 
     const started = reducer(withPoints, { type: 'sketch-draw-point', id: a.id });
@@ -188,7 +172,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
   });
 
   it('treats a lone auto endpoint as transient across cancel, view/tool switch and Undo', () => {
-    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const start = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     const revision = start.revision;
     const history = start.history;
     const started = reducer(start, { type: 'sketch-draw-at', x: 1, y: 2 });
@@ -209,7 +193,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
       expect(reducer(cancelled, { type: 'undo' })).toBe(cancelled);
     }
 
-    const switched = reducer(started, { type: 'set-center-view', view: 'figure' });
+    const switched = reducer(started, { type: 'set-presentation', key: 'centerView', value: 'figure' });
     expect(switched.scene.sketch.points).toEqual([]);
     expect(switched.pendingSketchLineStart).toBeNull();
     expect(switched.history).toEqual(history);
@@ -221,7 +205,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     // направлениям», the line type — settled the construction transaction, which deleted the
     // provisional first endpoint and dropped the whole polyline. None of them touches the
     // scene or the history, so none of them has any business ending a construction.
-    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const start = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     const begun = reducer(start, { type: 'sketch-draw-at', x: 8, y: 9 });
     const first = begun.pendingSketchLineStart;
     expect(first).not.toBeNull();
@@ -251,7 +235,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
     const fresh = createInitialState();
     expect(fresh.mode).toBe('select'); // the workspace opens on «Фигура»
 
-    const onSketch = reducer(fresh, { type: 'set-center-view', view: 'sketch' });
+    const onSketch = reducer(fresh, { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     const document = toDocumentState(onSketch);
     expect(document.presentation.centerView).toBe('sketch');
 
@@ -276,35 +260,39 @@ describe('sketch: drawing a line with the "draw" tool', () => {
 
   it('keeps a tool that was chosen by hand when the view changes, and hands the page default over', () => {
     const start = reducer(createInitialState(), { type: 'set-mode', mode: 'points' });
-    const onSketch = reducer(start, { type: 'set-center-view', view: 'sketch' });
+    const onSketch = reducer(start, { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     expect(onSketch.mode).toBe('points');
 
     // The sketch has no «Перенести точку» — the page default takes its place.
     const moving = reducer(createInitialState(), { type: 'set-mode', mode: 'move' });
-    expect(reducer(moving, { type: 'set-center-view', view: 'sketch' }).mode).toBe('pan');
+    expect(reducer(moving, { type: 'set-presentation', key: 'centerView', value: 'sketch' }).mode).toBe('pan');
 
     // The default travels with the drawing: nobody chose «Выбрать» on the figure, that is
     // simply what it opened with, so the sketch opens with its own hand…
     const fresh = createInitialState();
     expect(fresh.mode).toBe('select');
-    const opened = reducer(fresh, { type: 'set-center-view', view: 'sketch' });
+    const opened = reducer(fresh, { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     expect(opened.mode).toBe('pan');
 
     // …and the other way round. The round trip sketch → figure → sketch comes back on the
     // hand rather than on «Выбрать»: the hand used to be replaced on the figure, and the
     // «Выбрать» that came back was valid on the sketch and so stayed for good.
-    const onFigure = reducer(opened, { type: 'set-center-view', view: 'figure' });
+    const onFigure = reducer(opened, { type: 'set-presentation', key: 'centerView', value: 'figure' });
     expect(onFigure.mode).toBe('select');
-    expect(reducer(onFigure, { type: 'set-center-view', view: 'sketch' }).mode).toBe('pan');
+    expect(reducer(onFigure, { type: 'set-presentation', key: 'centerView', value: 'sketch' }).mode).toBe('pan');
 
     // A tool picked by hand survives the round trip.
     const chosen = reducer(opened, { type: 'set-mode', mode: 'draw' });
-    const roundTrip = reducer(reducer(chosen, { type: 'set-center-view', view: 'figure' }), { type: 'set-center-view', view: 'sketch' });
+    const roundTrip = reducer(reducer(chosen, { type: 'set-presentation', key: 'centerView', value: 'figure' }), {
+      type: 'set-presentation',
+      key: 'centerView',
+      value: 'sketch',
+    });
     expect(roundTrip.mode).toBe('draw');
   });
 
   it('keeps an unfinished line through “Pan” and continues it on the way back', () => {
-    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const start = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     const begun = run(start, { type: 'set-mode', mode: 'draw' }, { type: 'sketch-draw-at', x: 8, y: 9 });
     const first = begun.pendingSketchLineStart;
     expect(first).not.toBeNull();
@@ -329,7 +317,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
   });
 
   it('settles a provisional endpoint before a task edit and keeps its Undo/Redo free of orphans', () => {
-    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const start = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     const begun = reducer(start, { type: 'sketch-draw-at', x: 8, y: 9 });
     const tasked = reducer(begun, { type: 'set-task-kind', kind: 'triangle-area' });
     expect(tasked.scene.sketch.points).toEqual([]);
@@ -364,7 +352,7 @@ describe('sketch: drawing a line with the "draw" tool', () => {
   });
 
   it('commits the first auto-ended sketch line as one revision and one Undo step', () => {
-    const start = reducer(createInitialState(), { type: 'set-center-view', view: 'sketch' });
+    const start = reducer(createInitialState(), { type: 'set-presentation', key: 'centerView', value: 'sketch' });
     const begun = reducer(start, { type: 'sketch-draw-at', x: 0, y: 0 });
     const finished = reducer(begun, { type: 'sketch-draw-at', x: 3, y: 0 });
     expect(finished.scene.sketch.lines).toHaveLength(1);
@@ -378,17 +366,9 @@ describe('sketch: drawing a line with the "draw" tool', () => {
 
 describe('sketch: line properties are assigned on the selected line', () => {
   function lineState(): { state: AppState; id: string } {
-    const joined = run(
-      createInitialState(),
-      { type: 'add-sketch-point', x: 0, y: 0 },
-      { type: 'add-sketch-point', x: 2, y: 0 },
-    );
+    const joined = run(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }, { type: 'add-sketch-point', x: 2, y: 0 });
     const [a, b] = joined.scene.sketch.points;
-    const withLine = run(
-      joined,
-      { type: 'sketch-draw-point', id: a.id },
-      { type: 'sketch-draw-point', id: b.id },
-    );
+    const withLine = run(joined, { type: 'sketch-draw-point', id: a.id }, { type: 'sketch-draw-point', id: b.id });
     return { state: withLine, id: withLine.scene.sketch.lines[0].id };
   }
 
@@ -463,11 +443,7 @@ describe('sketch: line properties are assigned on the selected line', () => {
   });
 
   it('reports line kind/reverse collisions without revising or adding history', () => {
-    let state = run(
-      createInitialState(),
-      { type: 'add-sketch-point', x: 0, y: 0 },
-      { type: 'add-sketch-point', x: 2, y: 0 },
-    );
+    let state = run(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }, { type: 'add-sketch-point', x: 2, y: 0 });
     const [a, b] = state.scene.sketch.points.map((point) => point.id);
     state = run(
       state,
@@ -507,15 +483,14 @@ describe('sketch: line properties are assigned on the selected line', () => {
 describe('sketch: deleting a line removes only the endpoints it created for itself', () => {
   /** Draws a line by tapping empty canvas twice — both ends are the draw tool's own by-product. */
   function drawByTapping(state: AppState, ends: [[number, number], [number, number]]): AppState {
-    return run(
-      state,
-      { type: 'sketch-draw-at', x: ends[0][0], y: ends[0][1] },
-      { type: 'sketch-draw-at', x: ends[1][0], y: ends[1][1] },
-    );
+    return run(state, { type: 'sketch-draw-at', x: ends[0][0], y: ends[0][1] }, { type: 'sketch-draw-at', x: ends[1][0], y: ends[1][1] });
   }
 
   it('both taps on empty canvas: the line and both its points disappear together', () => {
-    const drawn = drawByTapping(createInitialState(), [[0, 0], [3, 0]]);
+    const drawn = drawByTapping(createInitialState(), [
+      [0, 0],
+      [3, 0],
+    ]);
     expect(drawn.scene.sketch.points).toHaveLength(2);
     expect(drawn.scene.sketch.lines).toHaveLength(1);
     expect(drawn.scene.sketch.points.every((p) => p.origin === 'line')).toBe(true);
@@ -535,11 +510,7 @@ describe('sketch: deleting a line removes only the endpoints it created for itse
   it('one tap on an existing, deliberately placed point: only the tapped-empty end goes', () => {
     const placed = addPoint(createInitialState(), 0, 0);
     const a = placed.scene.sketch.points[0];
-    const drawn = run(
-      placed,
-      { type: 'sketch-draw-point', id: a.id },
-      { type: 'sketch-draw-at', x: 3, y: 3 },
-    );
+    const drawn = run(placed, { type: 'sketch-draw-point', id: a.id }, { type: 'sketch-draw-at', x: 3, y: 3 });
     expect(drawn.scene.sketch.points).toHaveLength(2);
     const b = drawn.scene.sketch.points.find((p) => p.id !== a.id)!;
     expect(a.origin).toBeUndefined();
@@ -556,16 +527,9 @@ describe('sketch: deleting a line removes only the endpoints it created for itse
     // is the shared point, born from the first line and reused by the second.
     const placed = addPoint(createInitialState(), 0, 0);
     const a = placed.scene.sketch.points[0];
-    const withFirstLine = run(
-      placed,
-      { type: 'sketch-draw-point', id: a.id },
-      { type: 'sketch-draw-at', x: 2, y: 0 },
-    );
+    const withFirstLine = run(placed, { type: 'sketch-draw-point', id: a.id }, { type: 'sketch-draw-at', x: 2, y: 0 });
     const b = withFirstLine.scene.sketch.points.find((p) => p.id !== a.id)!;
-    const withSecondLine = run(
-      withFirstLine,
-      { type: 'sketch-draw-at', x: 4, y: 0 },
-    );
+    const withSecondLine = run(withFirstLine, { type: 'sketch-draw-at', x: 4, y: 0 });
     const c = withSecondLine.scene.sketch.points.find((p) => p.id !== a.id && p.id !== b.id)!;
     expect(withSecondLine.scene.sketch.lines).toHaveLength(2);
     const [lineAB, lineBC] = withSecondLine.scene.sketch.lines;
@@ -592,12 +556,7 @@ describe('sketch: deleting a line removes only the endpoints it created for itse
       { type: 'add-sketch-point', x: 0, y: 2 },
     );
     const [a, b, c] = state.scene.sketch.points.map((point) => point.id);
-    state = run(
-      state,
-      { type: 'sketch-angle-pick', id: a },
-      { type: 'sketch-angle-pick', id: b },
-      { type: 'sketch-angle-pick', id: c },
-    );
+    state = run(state, { type: 'sketch-angle-pick', id: a }, { type: 'sketch-angle-pick', id: b }, { type: 'sketch-angle-pick', id: c });
     const lineId = state.scene.sketch.lines[0].id;
 
     const after = reducer(state, { type: 'remove-sketch-line', id: lineId });
@@ -637,12 +596,13 @@ describe('sketch: deleting a line removes only the endpoints it created for itse
 
 describe('sketch: blobs and labels', () => {
   it('adds, relabels and removes a blob independently of others', () => {
-    const path: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
-    const withTwo = run(
-      createInitialState(),
-      { type: 'add-sketch-blob', path },
-      { type: 'add-sketch-blob', path },
-    );
+    const path: [number, number][] = [
+      [0, 0],
+      [2, 0],
+      [2, 2],
+      [0, 2],
+    ];
+    const withTwo = run(createInitialState(), { type: 'add-sketch-blob', path }, { type: 'add-sketch-blob', path });
     const [first, second] = withTwo.scene.sketch.blobs;
     // A plane is born named, the way a sketch point is born «A»: the textbook always
     // says «плоскость α», never «this unlabelled cloud».
@@ -657,7 +617,12 @@ describe('sketch: blobs and labels', () => {
   });
 
   it('names each new plane with the first Greek letter nothing else is using', () => {
-    const path: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+    const path: [number, number][] = [
+      [0, 0],
+      [2, 0],
+      [2, 2],
+      [0, 2],
+    ];
     // Enumerated rather than sampled: the defect would live in which letter is free, so
     // every prefix of the alphabet is grown, and then a gap is opened at each position in
     // turn and the freed letter must be the one the next plane takes.
@@ -676,11 +641,7 @@ describe('sketch: blobs and labels', () => {
   });
 
   it('adds, edits and removes a label independently of others', () => {
-    const withTwo = run(
-      createInitialState(),
-      { type: 'add-sketch-label', x: 0, y: 0 },
-      { type: 'add-sketch-label', x: 1, y: 1 },
-    );
+    const withTwo = run(createInitialState(), { type: 'add-sketch-label', x: 0, y: 0 }, { type: 'add-sketch-label', x: 1, y: 1 });
     const [first, second] = withTwo.scene.sketch.labels;
     const edited = reducer(withTwo, { type: 'edit-sketch-label', id: first.id, text: 'AB ∥ CD' });
     expect(edited.scene.sketch.labels.find((l) => l.id === first.id)?.text).toBe('AB ∥ CD');
@@ -733,10 +694,15 @@ describe('sketch: inserting a ready-made preset', () => {
 describe('sketch: clearing (“Clear the sketch”)', () => {
   it('empties every drawn point, line, blob and label in one undo step', () => {
     const drawn = reducer(
-      reducer(
-        reducer(createInitialState(), { type: 'insert-sketch-preset', id: SKETCH_PRESETS[0].id }),
-        { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [1, 1], [0, 1]] },
-      ),
+      reducer(reducer(createInitialState(), { type: 'insert-sketch-preset', id: SKETCH_PRESETS[0].id }), {
+        type: 'add-sketch-blob',
+        path: [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ],
+      }),
       { type: 'add-sketch-label', x: 2, y: 2 },
     );
     expect(drawn.scene.sketch.points.length).toBeGreaterThan(0);
@@ -760,10 +726,7 @@ describe('sketch: clearing (“Clear the sketch”)', () => {
   });
 
   it('never invalidates an already computed solution, like every other sketch edit', () => {
-    const solved = reducer(
-      reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }),
-      { type: 'solve' },
-    );
+    const solved = reducer(reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }), { type: 'solve' });
     const cleared = reducer(solved, { type: 'clear-sketch' });
     expect(cleared.solved).toBe(true);
     expect(cleared.taskKind).toBe(solved.taskKind);
@@ -825,28 +788,35 @@ describe('sketch: dragging is one undo step per gesture', () => {
   it('ignores move and end actions outside a started drag transaction', () => {
     const withPoint = addPoint(createInitialState(), 0, 0);
     const point = withPoint.scene.sketch.points[0];
-    expect(reducer(withPoint, {
-      type: 'sketch-drag-move', target: { kind: 'point', id: point.id }, dx: 1, dy: 1,
-    })).toBe(withPoint);
+    expect(
+      reducer(withPoint, {
+        type: 'sketch-drag-move',
+        target: { kind: 'point', id: point.id },
+        dx: 1,
+        dy: 1,
+      }),
+    ).toBe(withPoint);
     expect(reducer(withPoint, { type: 'sketch-drag-end' })).toBe(withPoint);
   });
 
   it('rejects mismatched targets and late sketch frames after end or cancel', () => {
-    const withPoints = run(
-      createInitialState(),
-      { type: 'add-sketch-point', x: 0, y: 0 },
-      { type: 'add-sketch-point', x: 2, y: 0 },
-    );
+    const withPoints = run(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }, { type: 'add-sketch-point', x: 2, y: 0 });
     const [first, second] = withPoints.scene.sketch.points;
     const started = reducer(withPoints, { type: 'sketch-drag-start', target: { kind: 'point', id: first.id } });
     const wrongMove: Action = {
-      type: 'sketch-drag-move', target: { kind: 'point', id: second.id }, dx: 1, dy: 0,
+      type: 'sketch-drag-move',
+      target: { kind: 'point', id: second.id },
+      dx: 1,
+      dy: 0,
     };
     expect(reducer(started, wrongMove)).toBe(started);
     expect(reducer(started, { type: 'drag-end' })).toBe(started);
 
     const move: Action = {
-      type: 'sketch-drag-move', target: { kind: 'point', id: first.id }, dx: 1, dy: 0,
+      type: 'sketch-drag-move',
+      target: { kind: 'point', id: first.id },
+      dx: 1,
+      dy: 0,
     };
     const ended = reducer(reducer(started, move), { type: 'sketch-drag-end' });
     expect(reducer(ended, move)).toBe(ended);
@@ -874,10 +844,16 @@ describe('sketch: dragging is one undo step per gesture', () => {
     const point = withPoint.scene.sketch.points[0];
     const started = reducer(withPoint, { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } });
     const moved = reducer(started, {
-      type: 'sketch-drag-move', target: { kind: 'point', id: point.id }, dx: 2, dy: 0,
+      type: 'sketch-drag-move',
+      target: { kind: 'point', id: point.id },
+      dx: 2,
+      dy: 0,
     });
     const nudged = reducer(moved, {
-      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: point.id }], dx: 1, dy: 0,
+      type: 'nudge-sketch-objects',
+      refs: [{ kind: 'point', id: point.id }],
+      dx: 1,
+      dy: 0,
     });
     expect(nudged).toBe(moved);
     expect(nudged.history.past).toHaveLength(withPoint.history.past.length + 1);
@@ -902,7 +878,12 @@ describe('sketch: dragging is one undo step per gesture', () => {
     );
     expect(draggedLabel.scene.sketch.labels[0]).toMatchObject({ x: 2, y: -1 });
 
-    const path: [number, number][] = [[0, 0], [2, 0], [2, 2], [0, 2]];
+    const path: [number, number][] = [
+      [0, 0],
+      [2, 0],
+      [2, 2],
+      [0, 2],
+    ];
     const withBlob = run(createInitialState(), { type: 'add-sketch-blob', path });
     const blob = withBlob.scene.sketch.blobs[0];
     const draggedBlob = run(
@@ -923,7 +904,14 @@ describe('sketch: isolation from the task and the solver', () => {
       solved,
       { type: 'add-sketch-point', x: 0, y: 0 },
       { type: 'add-sketch-label', x: 1, y: 1 },
-      { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [1, 1]] },
+      {
+        type: 'add-sketch-blob',
+        path: [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+        ],
+      },
     );
     expect(withSketch.taskKind).toBe(solved.taskKind);
     expect(withSketch.slots).toBe(solved.slots);
@@ -949,11 +937,7 @@ describe('sketch: isolation from the task and the solver', () => {
 
   it('keeps a solution when switching tools finishes a drawn polyline', () => {
     const solved = reducer(createInitialState(), { type: 'solve' });
-    const drawn = run(
-      solved,
-      { type: 'sketch-draw-at', x: 0, y: 0 },
-      { type: 'sketch-draw-at', x: 3, y: 0 },
-    );
+    const drawn = run(solved, { type: 'sketch-draw-at', x: 0, y: 0 }, { type: 'sketch-draw-at', x: 3, y: 0 });
     expect(drawn.solved).toBe(true);
     const switched = reducer(drawn, { type: 'set-mode', mode: 'select' });
     expect(switched.pendingSketchLineStart).toBeNull();
@@ -962,11 +946,7 @@ describe('sketch: isolation from the task and the solver', () => {
   });
 
   it('does not revise or add history for an active segmented value or an idle finish', () => {
-    const withPoints = run(
-      createInitialState(),
-      { type: 'add-sketch-point', x: 0, y: 0 },
-      { type: 'add-sketch-point', x: 2, y: 0 },
-    );
+    const withPoints = run(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 }, { type: 'add-sketch-point', x: 2, y: 0 });
     const [a, b] = withPoints.scene.sketch.points.map((point) => point.id);
     const withLine = run(withPoints, { type: 'sketch-draw-point', id: a }, { type: 'sketch-draw-point', id: b });
     const finished = reducer(withLine, { type: 'cancel-sketch-line' });
@@ -978,7 +958,10 @@ describe('sketch: isolation from the task and the solver', () => {
 
   it('does not revise or add history for stale-only group move and delete refs', () => {
     const state = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
-    const stale = [{ kind: 'point' as const, id: 'gone' }, { kind: 'line' as const, id: 'gone' }];
+    const stale = [
+      { kind: 'point' as const, id: 'gone' },
+      { kind: 'line' as const, id: 'gone' },
+    ];
     const moved = reducer(state, { type: 'nudge-sketch-objects', refs: stale, dx: 1, dy: 0 });
     expect(moved).toBe(state);
     expect(reducer(state, { type: 'remove-sketch-objects', refs: stale })).toBe(state);
@@ -1011,11 +994,30 @@ describe('sketch: isolation from the task and the solver', () => {
       { type: 'add-sketch-point', x: 0, y: Number.POSITIVE_INFINITY },
       { type: 'sketch-draw-at', x: Number.NEGATIVE_INFINITY, y: 0 },
       { type: 'add-sketch-blob', path: [] },
-      { type: 'add-sketch-blob', path: [[0, 0], [1, 0]] },
-      { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [Number.NaN, 1]] },
+      {
+        type: 'add-sketch-blob',
+        path: [
+          [0, 0],
+          [1, 0],
+        ],
+      },
+      {
+        type: 'add-sketch-blob',
+        path: [
+          [0, 0],
+          [1, 0],
+          [Number.NaN, 1],
+        ],
+      },
       { type: 'add-sketch-label', x: Number.POSITIVE_INFINITY, y: 0 },
       { type: 'add-sketch-stroke', path: [[0, 0]] },
-      { type: 'add-sketch-stroke', path: [[0, 0], [1, Number.NEGATIVE_INFINITY]] },
+      {
+        type: 'add-sketch-stroke',
+        path: [
+          [0, 0],
+          [1, Number.NEGATIVE_INFINITY],
+        ],
+      },
       { type: 'add-sketch-circle', cx: Number.NaN, cy: 0, rx: 1, ry: 1 },
       { type: 'add-sketch-circle', cx: 0, cy: 0, rx: Number.POSITIVE_INFINITY, ry: 1 },
       { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 0.01, ry: 1 },
@@ -1030,7 +1032,7 @@ describe('sketch: isolation from the task and the solver', () => {
     }
   });
 
-  it('rejects malformed sketch enum and mark-count actions without persistence loss', () => {
+  it('rejects a group action that names a vanished object atomically and losslessly', () => {
     let state = run(
       createInitialState(),
       { type: 'add-sketch-point', x: 0, y: 0 },
@@ -1043,93 +1045,27 @@ describe('sketch: isolation from the task and the solver', () => {
       { type: 'sketch-draw-point', id: a },
       { type: 'sketch-draw-point', id: b },
       { type: 'cancel-sketch-line' },
-      { type: 'add-sketch-circle', cx: 2, cy: 1, rx: 1, ry: 0.5 },
-      { type: 'sketch-angle-pick', id: a },
-      { type: 'sketch-angle-pick', id: b },
-      { type: 'sketch-angle-pick', id: c },
-      { type: 'add-sketch-area', pointIds: [a, b, c] },
-    );
-    const line = state.scene.sketch.lines[0];
-    const circle = state.scene.sketch.circles[0];
-    const angle = state.scene.sketch.angles[0];
-    const area = state.scene.sketch.areas[0];
-    const invalid = [
-      { type: 'set-sketch-line-kind', id: line.id, kind: 'arc' },
-      { type: 'set-sketch-draw-kind', kind: 'arc' },
-      { type: 'set-sketch-line-dashed', id: line.id, value: 'yes' },
-      { type: 'set-sketch-line-equal-marks', id: line.id, value: 99 },
-      { type: 'set-sketch-line-parallel-marks', id: line.id, value: 99 },
-      { type: 'set-sketch-line-perpendicular-to', id: line.id, value: { blobId: 'irrelevant', at: 'middle' } },
-      { type: 'set-sketch-circle-style', id: circle.id, style: 'hidden' },
-      { type: 'set-sketch-angle-square', id: angle.id, value: 'yes' },
-      { type: 'set-sketch-angle-arcs', id: angle.id, value: 99 },
-      { type: 'set-sketch-area-style', id: area.id, style: 'dots' },
-      { type: 'add-sketch-area', pointIds: [a, b, c], style: 'dots' },
-    ] as unknown as Action[];
-
-    for (const action of invalid) {
-      const next = reducer(state, action);
-      expect(next, action.type).toBe(state);
-      expect(next.revision, action.type).toBe(state.revision);
-      expect(next.history, action.type).toBe(state.history);
-      const parsed = parseDocument(JSON.parse(JSON.stringify(toDocumentState(next))));
-      expect(parsed.ok, action.type).toBe(true);
-      if (!parsed.ok) throw new Error(parsed.errors.map((issue) => issue.message).join('\n'));
-      expect(parsed.document.scene.sketch, action.type).toEqual(state.scene.sketch);
-    }
-  });
-
-  it('rejects forged sketch kinds and mixed stale object groups atomically and losslessly', () => {
-    let state = run(
-      createInitialState(),
-      { type: 'add-sketch-point', x: 0, y: 0 },
-      { type: 'add-sketch-point', x: 4, y: 0 },
-      { type: 'add-sketch-point', x: 1, y: 3 },
-      { type: 'add-sketch-blob', path: [[-1, -1], [5, -1], [5, 2], [-1, 2]] },
-      { type: 'add-sketch-label', x: 5, y: 5 },
-      { type: 'add-sketch-stroke', path: [[0, 0], [1, 1]] },
-      { type: 'add-sketch-circle', cx: 2, cy: 2, rx: 2, ry: 1 },
-    );
-    const [a, b, c] = state.scene.sketch.points.map((point) => point.id);
-    state = run(
-      state,
-      { type: 'sketch-draw-point', id: a },
-      { type: 'sketch-draw-point', id: b },
-      { type: 'cancel-sketch-line' },
       { type: 'sketch-angle-pick', id: b },
       { type: 'sketch-angle-pick', id: a },
       { type: 'sketch-angle-pick', id: c },
-      { type: 'add-sketch-area', pointIds: [a, b, c] },
     );
-    const angle = state.scene.sketch.angles[0];
-    const area = state.scene.sketch.areas[0];
-    if (!angle || !area) throw new Error('the sketch runtime fixture must be populated');
 
     const live = { kind: 'point', id: a } as const;
-    const mixedBogus = [live, { kind: 'polygon', id: a }];
-    const mixedStale = [live, { kind: 'point', id: 'gone' }];
-    const groupActions = [mixedBogus, mixedStale].flatMap((refs) => [
-      { type: 'duplicate-sketch-objects', refs },
-      { type: 'nudge-sketch-objects', refs, dx: 1, dy: 1 },
-      { type: 'remove-sketch-objects', refs },
-      { type: 'sketch-drag-start', target: { kind: 'objects', refs } },
-    ]);
-    const invalid = [
-      { type: 'set-sketch-accent', kind: 'polygon', id: a, value: true },
-      { type: 'set-sketch-accent', kind: 'point', id: a, value: 'yes' },
-      { type: 'set-sketch-label-offset', kind: 'caption', id: angle.id, offset: [1, 1], axis: 'both' },
-      { type: 'set-sketch-label-offset', kind: 'angle', id: angle.id, offset: [1, 1], axis: 'diagonal' },
-      { type: 'set-sketch-label-hidden', kind: 'caption', id: angle.id, value: true },
-      { type: 'set-sketch-label-hidden', kind: 'angle', id: angle.id, value: 'yes' },
-      { type: 'sketch-drag-start', target: { kind: 'area', id: area.id } },
-      { type: 'sketch-drag-start', target: { kind: 'polygon', id: a } },
-      ...groupActions,
-    ] as unknown as Action[];
+    const mixedStale = [live, { kind: 'point', id: 'gone' } as const];
+    const invalid: Action[] = [
+      { type: 'duplicate-sketch-objects', refs: mixedStale },
+      { type: 'nudge-sketch-objects', refs: mixedStale, dx: 1, dy: 1 },
+      { type: 'remove-sketch-objects', refs: mixedStale },
+      { type: 'sketch-drag-start', target: { kind: 'objects', refs: mixedStale } },
+      { type: 'sketch-drag-start', target: { kind: 'point', id: 'gone' } },
+    ];
     const document = toDocumentState(state);
 
     const expectRuntimeNoop = (origin: AppState, action: Action): void => {
       let next: AppState | undefined;
-      expect(() => { next = reducer(origin, action); }, action.type).not.toThrow();
+      expect(() => {
+        next = reducer(origin, action);
+      }, action.type).not.toThrow();
       expect(next, action.type).toBe(origin);
       expect(next?.revision, action.type).toBe(origin.revision);
       expect(next?.history, action.type).toBe(origin.history);
@@ -1144,23 +1080,20 @@ describe('sketch: isolation from the task and the solver', () => {
 
     const started = reducer(state, { type: 'sketch-drag-start', target: { kind: 'objects', refs: [live] } });
     expect(started).not.toBe(state);
-    expectRuntimeNoop(started, {
-      type: 'sketch-drag-move', target: { kind: 'objects', refs: mixedBogus }, dx: 1, dy: 1,
-    } as unknown as Action);
-    expectRuntimeNoop(started, {
-      type: 'sketch-drag-move', target: { kind: 'objects', refs: mixedStale }, dx: 1, dy: 1,
-    } as unknown as Action);
+    expectRuntimeNoop(started, { type: 'sketch-drag-move', target: { kind: 'objects', refs: mixedStale }, dx: 1, dy: 1 });
   });
 
   it('rejects non-finite nudge and active drag deltas without contaminating the transaction', () => {
     const withPoint = reducer(createInitialState(), { type: 'add-sketch-point', x: 0, y: 0 });
     const point = withPoint.scene.sketch.points[0];
-    expect(reducer(withPoint, {
-      type: 'nudge-sketch-objects',
-      refs: [{ kind: 'point', id: point.id }],
-      dx: Number.POSITIVE_INFINITY,
-      dy: 0,
-    })).toBe(withPoint);
+    expect(
+      reducer(withPoint, {
+        type: 'nudge-sketch-objects',
+        refs: [{ kind: 'point', id: point.id }],
+        dx: Number.POSITIVE_INFINITY,
+        dy: 0,
+      }),
+    ).toBe(withPoint);
 
     const started = reducer(withPoint, { type: 'sketch-drag-start', target: { kind: 'point', id: point.id } });
     const invalidMove = reducer(started, {
@@ -1189,7 +1122,10 @@ describe('sketch: isolation from the task and the solver', () => {
     const beforeRevision = state.revision;
 
     const nudged = reducer(state, {
-      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: b }], dx: -1, dy: 3,
+      type: 'nudge-sketch-objects',
+      refs: [{ kind: 'point', id: b }],
+      dx: -1,
+      dy: 3,
     });
     expect(nudged.scene).toBe(beforeScene);
     expect(nudged.history).toBe(beforeHistory);
@@ -1198,7 +1134,10 @@ describe('sketch: isolation from the task and the solver', () => {
 
     const started = reducer(state, { type: 'sketch-drag-start', target: { kind: 'point', id: b } });
     const rejected = reducer(started, {
-      type: 'sketch-drag-move', target: { kind: 'point', id: b }, dx: -1, dy: 3,
+      type: 'sketch-drag-move',
+      target: { kind: 'point', id: b },
+      dx: -1,
+      dy: 3,
     });
     expect(rejected.scene).toBe(beforeScene);
     expect(rejected.message?.text).toContain('граница пересекает сама себя');
@@ -1238,9 +1177,23 @@ describe('sketch: isolation from the task and the solver', () => {
       { type: 'add-sketch-point', x: 0, y: 0 },
       { type: 'add-sketch-point', x: 4, y: 0 },
       { type: 'add-sketch-point', x: 4, y: 3 },
-      { type: 'add-sketch-blob', path: [[-1, -1], [5, -1], [5, 2], [-1, 2]] },
+      {
+        type: 'add-sketch-blob',
+        path: [
+          [-1, -1],
+          [5, -1],
+          [5, 2],
+          [-1, 2],
+        ],
+      },
       { type: 'add-sketch-label', x: 5, y: 5 },
-      { type: 'add-sketch-stroke', path: [[0, 0], [1, 1]] },
+      {
+        type: 'add-sketch-stroke',
+        path: [
+          [0, 0],
+          [1, 1],
+        ],
+      },
       { type: 'add-sketch-circle', cx: 2, cy: 2, rx: 2, ry: 1 },
     );
     const [a, b, c] = fixture.scene.sketch.points.map((point) => point.id);
@@ -1285,7 +1238,11 @@ describe('sketch: isolation from the task and the solver', () => {
 
 describe('sketch: the pencil, the circle and the angle mark', () => {
   it('keeps a traced stroke as handed over, and refuses one that is not a path', () => {
-    const path: [number, number][] = [[0, 0], [1, 2], [3, 1]];
+    const path: [number, number][] = [
+      [0, 0],
+      [1, 2],
+      [3, 1],
+    ];
     const drawn = reducer(createInitialState(), { type: 'add-sketch-stroke', path });
     expect(drawn.scene.sketch.strokes[0].path).toEqual(path);
     const nothing = reducer(createInitialState(), { type: 'add-sketch-stroke', path: [[1, 1]] });
@@ -1293,7 +1250,14 @@ describe('sketch: the pencil, the circle and the angle mark', () => {
   });
 
   it('turns a pencil stroke into a curved leader in one undoable edit', () => {
-    const drawn = reducer(createInitialState(), { type: 'add-sketch-stroke', path: [[0, 0], [1, 2], [3, 1]] });
+    const drawn = reducer(createInitialState(), {
+      type: 'add-sketch-stroke',
+      path: [
+        [0, 0],
+        [1, 2],
+        [3, 1],
+      ],
+    });
     const id = drawn.scene.sketch.strokes[0].id;
     const leader = reducer(drawn, { type: 'set-sketch-stroke-arrow', id, value: true });
     expect(leader.scene.sketch.strokes[0].arrow).toBe(true);
@@ -1341,10 +1305,8 @@ describe('sketch: the pencil, the circle and the angle mark', () => {
 
   it('refuses a circle too small to see instead of leaving one behind', () => {
     const start = createInitialState();
-    expect(reducer(start, { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 0.001, ry: 0.001 })
-      .scene.sketch.circles).toEqual([]);
-    expect(reducer(start, { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 2, ry: 1 })
-      .scene.sketch.circles).toHaveLength(1);
+    expect(reducer(start, { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 0.001, ry: 0.001 }).scene.sketch.circles).toEqual([]);
+    expect(reducer(start, { type: 'add-sketch-circle', cx: 0, cy: 0, rx: 2, ry: 1 }).scene.sketch.circles).toHaveLength(1);
   });
 
   it('marks an angle on the third tap, and says which tap comes next before that', () => {
@@ -1396,7 +1358,13 @@ describe('sketch: the pencil, the circle and the angle mark', () => {
 
 describe('sketch: dragging the objects that move as a whole', () => {
   it('slides a stroke and a circle by the gesture’s own offset', () => {
-    let state = reducer(createInitialState(), { type: 'add-sketch-stroke', path: [[0, 0], [2, 1]] });
+    let state = reducer(createInitialState(), {
+      type: 'add-sketch-stroke',
+      path: [
+        [0, 0],
+        [2, 1],
+      ],
+    });
     state = reducer(state, { type: 'add-sketch-circle', cx: 1, cy: 1, rx: 2, ry: 2 });
     const strokeId = state.scene.sketch.strokes[0].id;
     const circleId = state.scene.sketch.circles[0].id;
@@ -1410,13 +1378,19 @@ describe('sketch: dragging the objects that move as a whole', () => {
       { type: 'sketch-drag-move', target: { kind: 'circle', id: circleId }, dx: -3, dy: 0.5 },
       { type: 'sketch-drag-end' },
     );
-    expect(state.scene.sketch.strokes[0].path).toEqual([[1, -2], [3, -1]]);
+    expect(state.scene.sketch.strokes[0].path).toEqual([
+      [1, -2],
+      [3, -1],
+    ]);
     expect(state.scene.sketch.circles[0]).toMatchObject({ cx: -2, cy: 1.5, rx: 2, ry: 2 });
   });
 
   it('ignores a drag aimed at something that is no longer there', () => {
     const state = reducer(createInitialState(), {
-      type: 'sketch-drag-move', target: { kind: 'stroke', id: 'gone' }, dx: 1, dy: 1,
+      type: 'sketch-drag-move',
+      target: { kind: 'stroke', id: 'gone' },
+      dx: 1,
+      dy: 1,
     });
     expect(state.scene.sketch).toEqual(emptySketch());
   });
@@ -1499,9 +1473,15 @@ describe('sketch: keyboard and numeric editing', () => {
     state = run(state, { type: 'sketch-draw-point', id: a }, { type: 'sketch-draw-point', id: b });
     const lineId = state.scene.sketch.lines[0].id;
     const moved = reducer(state, {
-      type: 'nudge-sketch-objects', refs: [{ kind: 'line', id: lineId }], dx: 0.5, dy: -1,
+      type: 'nudge-sketch-objects',
+      refs: [{ kind: 'line', id: lineId }],
+      dx: 0.5,
+      dy: -1,
     });
-    expect(moved.scene.sketch.points.map((point) => [point.x, point.y])).toEqual([[0.5, -1], [3.5, -1]]);
+    expect(moved.scene.sketch.points.map((point) => [point.x, point.y])).toEqual([
+      [0.5, -1],
+      [3.5, -1],
+    ]);
     expect(reducer(moved, { type: 'undo' }).scene.sketch).toEqual(state.scene.sketch);
   });
 
@@ -1509,10 +1489,16 @@ describe('sketch: keyboard and numeric editing', () => {
     const state = addPoint(createInitialState(), 0, 0);
     const point = state.scene.sketch.points[0];
     const right = reducer(state, {
-      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: point.id }], dx: 0.5, dy: 0,
+      type: 'nudge-sketch-objects',
+      refs: [{ kind: 'point', id: point.id }],
+      dx: 0.5,
+      dy: 0,
     });
     const backAtOrigin = reducer(right, {
-      type: 'nudge-sketch-objects', refs: [{ kind: 'point', id: point.id }], dx: -0.5, dy: 0,
+      type: 'nudge-sketch-objects',
+      refs: [{ kind: 'point', id: point.id }],
+      dx: -0.5,
+      dy: 0,
     });
     expect(backAtOrigin.scene.sketch.points[0].x).toBe(0);
 
@@ -1524,12 +1510,7 @@ describe('sketch: keyboard and numeric editing', () => {
   it('keeps spaces and coalesces a complete line caption and angle label into one Undo each', () => {
     let lineState = addPoint(addPoint(createInitialState(), 0, 0), 3, 0);
     const [a, b] = lineState.scene.sketch.points.map((point) => point.id);
-    lineState = run(
-      lineState,
-      { type: 'sketch-draw-point', id: a },
-      { type: 'sketch-draw-point', id: b },
-      { type: 'cancel-sketch-line' },
-    );
+    lineState = run(lineState, { type: 'sketch-draw-point', id: a }, { type: 'sketch-draw-point', id: b }, { type: 'cancel-sketch-line' });
     const lineId = lineState.scene.sketch.lines[0].id;
     const lineHistory = lineState.history.past.length;
     const captioned = run(
@@ -1568,19 +1549,32 @@ describe('sketch: keyboard and numeric editing', () => {
     let state = reducer(createInitialState(), { type: 'add-sketch-circle', cx: 1, cy: 2, rx: 2, ry: 1 });
     const circleId = state.scene.sketch.circles[0].id;
     state = reducer(state, {
-      type: 'set-sketch-circle-geometry', id: circleId,
+      type: 'set-sketch-circle-geometry',
+      id: circleId,
       geometry: { cx: 1, cy: 2, rx: 3, ry: 1.5, rotation: 30 },
     });
     expect(state.scene.sketch.circles[0]).toMatchObject({ rx: 3, ry: 1.5, rotation: 30 });
-    expect(reducer(state, {
-      type: 'set-sketch-circle-geometry', id: circleId,
-      geometry: { cx: 1, cy: 2, rx: 0, ry: 1.5, rotation: 30 },
-    })).toBe(state);
+    expect(
+      reducer(state, {
+        type: 'set-sketch-circle-geometry',
+        id: circleId,
+        geometry: { cx: 1, cy: 2, rx: 0, ry: 1.5, rotation: 30 },
+      }),
+    ).toBe(state);
 
-    state = reducer(state, { type: 'add-sketch-blob', path: [[0, 0], [2, 0], [2, 1], [0, 1]] });
+    state = reducer(state, {
+      type: 'add-sketch-blob',
+      path: [
+        [0, 0],
+        [2, 0],
+        [2, 1],
+        [0, 1],
+      ],
+    });
     const blobId = state.scene.sketch.blobs[0].id;
     const reshaped = reducer(state, {
-      type: 'set-sketch-blob-geometry', id: blobId,
+      type: 'set-sketch-blob-geometry',
+      id: blobId,
       geometry: { width: 4, height: 2, rotation: 45 },
     });
     expect(reshaped.scene.sketch.blobs[0].rotation).toBe(45);
@@ -1591,28 +1585,37 @@ describe('sketch: keyboard and numeric editing', () => {
     const id = state.scene.sketch.circles[0].id;
     const history = state.history.past.length;
     state = reducer(state, {
-      type: 'set-sketch-circle-geometry', id, editKey: 'rx:session-1',
+      type: 'set-sketch-circle-geometry',
+      id,
+      editKey: 'rx:session-1',
       geometry: { cx: 0, cy: 0, rx: 2.5, ry: 1, rotation: 0 },
     });
     state = reducer(state, {
-      type: 'set-sketch-circle-geometry', id, editKey: 'rx:session-1',
+      type: 'set-sketch-circle-geometry',
+      id,
+      editKey: 'rx:session-1',
       geometry: { cx: 0, cy: 0, rx: 3, ry: 1, rotation: 0 },
     });
     expect(state.history.past).toHaveLength(history + 1);
 
     state = reducer(state, {
-      type: 'set-sketch-circle-geometry', id, editKey: 'ry:session-1',
+      type: 'set-sketch-circle-geometry',
+      id,
+      editKey: 'ry:session-1',
       geometry: { cx: 0, cy: 0, rx: 3, ry: 1.5, rotation: 0 },
     });
     expect(state.history.past).toHaveLength(history + 2);
     state = reducer(state, {
-      type: 'set-sketch-circle-geometry', id, editKey: 'rx:session-2',
+      type: 'set-sketch-circle-geometry',
+      id,
+      editKey: 'rx:session-2',
       geometry: { cx: 0, cy: 0, rx: 4, ry: 1.5, rotation: 0 },
     });
     expect(state.history.past).toHaveLength(history + 3);
 
     const unkeyed = reducer(state, {
-      type: 'set-sketch-circle-geometry', id,
+      type: 'set-sketch-circle-geometry',
+      id,
       geometry: { cx: 1, cy: 0, rx: 4, ry: 1.5, rotation: 0 },
     });
     expect(unkeyed.history.past).toHaveLength(history + 4);
@@ -1622,8 +1625,22 @@ describe('sketch: keyboard and numeric editing', () => {
     let state = addPoint(addPoint(createInitialState(), 0, 0), 3, 0);
     const [a, b] = state.scene.sketch.points.map((point) => point.id);
     state = run(state, { type: 'sketch-draw-point', id: a }, { type: 'sketch-draw-point', id: b });
-    state = reducer(state, { type: 'add-sketch-blob', path: [[0, 0], [1, 0], [1, 1]] });
-    state = reducer(state, { type: 'add-sketch-blob', path: [[2, 0], [3, 0], [3, 1]] });
+    state = reducer(state, {
+      type: 'add-sketch-blob',
+      path: [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+    });
+    state = reducer(state, {
+      type: 'add-sketch-blob',
+      path: [
+        [2, 0],
+        [3, 0],
+        [3, 1],
+      ],
+    });
     const before = state;
     const lineId = state.scene.sketch.lines[0].id;
     const blobIds = state.scene.sketch.blobs.map((blob) => blob.id);

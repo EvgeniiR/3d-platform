@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { MemorySceneRepository } from './repository';
+import { MemorySceneRepository } from './memoryRepository';
 import { createInitialState, reducer, toDocumentState } from './store';
 
 function lesson(index: number) {
-  return toDocumentState(reducer(createInitialState(), {
-    type: 'set-scene-title', title: `Lesson ${String(index).padStart(3, '0')}`,
-  }));
+  return toDocumentState(
+    reducer(createInitialState(), {
+      type: 'set-scene-title',
+      title: `Lesson ${String(index).padStart(3, '0')}`,
+    }),
+  );
 }
 
 describe('complete scene collection', () => {

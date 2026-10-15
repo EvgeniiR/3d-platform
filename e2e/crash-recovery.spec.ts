@@ -1,7 +1,7 @@
 import { type Download, type Locator, type Page } from '@playwright/test';
 import { parseDocument } from '../src/app/persist';
 import { expect, test } from './fixtures';
-import { readDraft, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
+import { libraryDialog, readDraft, waitForSavedDraft, waitForScene, waitForStoredWork } from './helpers';
 
 /**
  * A render that throws must leave the teacher a way back, not a blank page.
@@ -38,30 +38,37 @@ const FAILURE = 'Проверочный сбой отрисовки';
 type CrashMode = 'edit' | 'open';
 
 async function installRenderCrash(page: Page): Promise<void> {
-  await page.addInitScript(({ marker, failure }) => {
-    let mode: string | null = null;
-    try { mode = sessionStorage.getItem('e2e:render-crash'); } catch { /* stays disarmed */ }
-    Object.defineProperty(window, '__armRenderCrash', {
-      value: (next: string) => {
-        mode = next;
-        sessionStorage.setItem('e2e:render-crash', next);
-      },
-    });
-    const trim = String.prototype.trim;
-    String.prototype.trim = function patchedTrim(this: string): string {
-      const text = trim.call(this);
-      if (mode === 'edit' && text.includes(marker)) throw new Error(failure);
-      return text;
-    };
-    const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
-    Object.defineProperty(HTMLInputElement.prototype, 'value', {
-      ...value,
-      set(this: HTMLInputElement, next: string) {
-        if (mode === 'open' && String(next).includes(marker)) throw new Error(failure);
-        value.set!.call(this, next);
-      },
-    });
-  }, { marker: MARKER, failure: FAILURE });
+  await page.addInitScript(
+    ({ marker, failure }) => {
+      let mode: string | null = null;
+      try {
+        mode = sessionStorage.getItem('e2e:render-crash');
+      } catch {
+        /* stays disarmed */
+      }
+      Object.defineProperty(window, '__armRenderCrash', {
+        value: (next: string) => {
+          mode = next;
+          sessionStorage.setItem('e2e:render-crash', next);
+        },
+      });
+      const trim = String.prototype.trim;
+      String.prototype.trim = function patchedTrim(this: string): string {
+        const text = trim.call(this);
+        if (mode === 'edit' && text.includes(marker)) throw new Error(failure);
+        return text;
+      };
+      const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
+      Object.defineProperty(HTMLInputElement.prototype, 'value', {
+        ...value,
+        set(this: HTMLInputElement, next: string) {
+          if (mode === 'open' && String(next).includes(marker)) throw new Error(failure);
+          value.set!.call(this, next);
+        },
+      });
+    },
+    { marker: MARKER, failure: FAILURE },
+  );
 }
 
 async function armRenderCrash(page: Page, mode: CrashMode = 'edit'): Promise<void> {
@@ -84,16 +91,23 @@ async function downloadedJson(download: Download): Promise<unknown> {
 
 /** The recovery shelf as stored, read from the database rather than from the page. */
 async function readRecovery(page: Page): Promise<string> {
-  return await page.evaluate(() => new Promise<string>((resolve) => {
-    const opening = indexedDB.open('stereometry-documents-scoped');
-    opening.onerror = () => resolve('');
-    opening.onsuccess = () => {
-      const db = opening.result;
-      const rows = db.transaction('recovery', 'readonly').objectStore('recovery').getAll();
-      rows.onerror = () => resolve('');
-      rows.onsuccess = () => { const value = JSON.stringify(rows.result); db.close(); resolve(value); };
-    };
-  }));
+  return await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const opening = indexedDB.open('stereometry-documents-scoped');
+        opening.onerror = () => resolve('');
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const rows = db.transaction('recovery', 'readonly').objectStore('recovery').getAll();
+          rows.onerror = () => resolve('');
+          rows.onsuccess = () => {
+            const value = JSON.stringify(rows.result);
+            db.close();
+            resolve(value);
+          };
+        };
+      }),
+  );
 }
 
 /** Open the board, give the work a title and wait until the draft holds exactly it. */
@@ -120,7 +134,10 @@ test('a failed render shows the crash screen, and a reload brings back the last 
   await expect(page.locator('main.workspace')).toHaveCount(0);
 
   await expect(screen.locator('.crash__button')).toHaveText([
-    'Перезагрузить страницу', 'Скачать работу файлом', 'Начать с чистой доски', 'Написать разработчику',
+    'Перезагрузить страницу',
+    'Скачать работу файлом',
+    'Начать с чистой доски',
+    'Написать разработчику',
   ]);
   await expect(screen.locator('.btn--primary')).toHaveText('Перезагрузить страницу');
   await expect(screen.getByRole('button', { name: 'Перезагрузить страницу' })).toBeFocused();
@@ -176,7 +193,10 @@ test('work the draft has not caught up with is handed over as a file first', asy
   await expect(screen.locator('.crash__lead')).toHaveText('Страница перестала отвечать.');
   await expect(screen).toContainText('Последние изменения могли не сохраниться. Сначала скачайте работу файлом.');
   await expect(screen.locator('.crash__button')).toHaveText([
-    'Скачать работу файлом', 'Перезагрузить страницу', 'Начать с чистой доски', 'Написать разработчику',
+    'Скачать работу файлом',
+    'Перезагрузить страницу',
+    'Начать с чистой доски',
+    'Написать разработчику',
   ]);
   await expect(screen.locator('.btn--primary')).toHaveText('Скачать работу файлом');
 
@@ -212,7 +232,7 @@ test('a clean board moves the work into “Recovery” and says so once', async 
   expect(await readDraft(page)).not.toContain('Урок о пирамиде');
 
   await notice.getByRole('button', { name: 'Открыть «Восстановление»' }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека' });
+  const library = libraryDialog(page);
   await expect(library.getByRole('tab', { name: /Восстановление/ })).toHaveAttribute('aria-selected', 'true');
   const cards = library.getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card');
   await expect(cards.filter({ hasText: 'Урок о пирамиде' })).toHaveCount(1);
@@ -244,9 +264,7 @@ test('a failure that returns after the reload points to a clean board, which bre
   await expect(screen).toContainText('Ошибка повторилась после перезагрузки.');
   // Neither failed load touched the work: it is still the draft, waiting for a decision.
   expect(await readDraft(page)).toContain(`Урок о шаре ${MARKER}`);
-  await expect(screen.locator('.crash__button')).toHaveText([
-    'Начать с чистой доски', 'Перезагрузить страницу', 'Написать разработчику',
-  ]);
+  await expect(screen.locator('.crash__button')).toHaveText(['Начать с чистой доски', 'Перезагрузить страницу', 'Написать разработчику']);
   await expect(screen.locator('.btn--primary')).toHaveText('Начать с чистой доски');
 
   await screen.getByRole('button', { name: 'Начать с чистой доски' }).click();
@@ -257,9 +275,13 @@ test('a failure that returns after the reload points to a clean board, which bre
   expect(await readRecovery(page)).toContain(`Урок о шаре ${MARKER}`);
   // The failure is still armed and the card shows the title as text, not in a field.
   await notice.getByRole('button', { name: 'Открыть «Восстановление»' }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека' });
-  await expect(library.getByRole('tabpanel', { name: /Восстановление/ }).locator('.scene-card')
-    .filter({ hasText: `Урок о шаре ${MARKER}` })).toHaveCount(1);
+  const library = libraryDialog(page);
+  await expect(
+    library
+      .getByRole('tabpanel', { name: /Восстановление/ })
+      .locator('.scene-card')
+      .filter({ hasText: `Урок о шаре ${MARKER}` }),
+  ).toHaveCount(1);
 });
 
 test('the crash screen fits a phone and keeps its actions large', async ({ page }) => {
@@ -269,24 +291,30 @@ test('the crash screen fits a phone and keeps its actions large', async ({ page 
   const screen = crashScreen(page);
   await expect(screen).toBeVisible();
 
-  for (const [width, height] of [[1680, 1000], [390, 844]] as const) {
+  for (const [width, height] of [
+    [1680, 1000],
+    [390, 844],
+  ] as const) {
     await page.setViewportSize({ width, height });
-    await expect.poll(() => page.evaluate(() => {
-      const crash = document.querySelector('.crash')!;
-      return Math.max(
-        document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        crash.scrollWidth - crash.clientWidth,
-      );
-    }), { message: 'no horizontal scroll' }).toBeLessThanOrEqual(0);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const crash = document.querySelector('.crash')!;
+            return Math.max(
+              document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              crash.scrollWidth - crash.clientWidth,
+            );
+          }),
+        { message: 'no horizontal scroll' },
+      )
+      .toBeLessThanOrEqual(0);
     // The address is one unbroken line inside the card.
     const address = (await screen.locator('.crash__address').boundingBox())!;
     const card = (await screen.locator('.crash__card').boundingBox())!;
     expect(address.height).toBeLessThan(30);
     expect(address.x + address.width).toBeLessThanOrEqual(card.x + card.width);
-    const targets = [
-      ...await screen.locator('.crash__button').all(),
-      screen.locator('.crash__details summary'),
-    ];
+    const targets = [...(await screen.locator('.crash__button').all()), screen.locator('.crash__details summary')];
     for (const target of targets) {
       await target.scrollIntoViewIfNeeded();
       const box = (await target.boundingBox())!;

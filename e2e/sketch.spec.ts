@@ -11,8 +11,8 @@ import {
   waitForStoredWork,
   waitForScene,
 } from './helpers';
-import { SKETCH_TEXT_EM_PER_CODE_POINT } from '../src/ui/sketchGeometry';
-import { MIN_GRID_STEP } from '../src/ui/sketchGrid';
+import { SKETCH_TEXT_EM_PER_CODE_POINT } from '../src/ui/sketch/sketchGeometry';
+import { MIN_GRID_STEP } from '../src/ui/sketch/sketchGrid';
 
 /**
  * “Sketch”: a schematic drawing in the textbook manner. This checks what a screenshot does not
@@ -65,30 +65,31 @@ test('conservative sketch text bounds cover the browser system font for wide Uni
       { owner: 'point', className: 'sketch-name', weight: '600' },
       { owner: 'blob', className: 'sketch-blob-label', weight: '700' },
     ];
-    return owners.flatMap(({ owner, className, weight }) => strings.map((text) => {
-      const node = document.createElementNS(namespace, 'text');
-      node.setAttribute('font-size', '100');
-      node.setAttribute('class', className);
-      node.textContent = text;
-      svg.append(node);
-      const painted = node.getBBox();
-      const style = getComputedStyle(node);
-      return {
-        owner,
-        text,
-        expectedWeight: weight,
-        actualWeight: style.fontWeight,
-        actualStyle: style.fontStyle,
-        paintedWidth: painted.width,
-        conservativeWidth: Array.from(text).length * 100 * emPerCodePoint,
-      };
-    }));
+    return owners.flatMap(({ owner, className, weight }) =>
+      strings.map((text) => {
+        const node = document.createElementNS(namespace, 'text');
+        node.setAttribute('font-size', '100');
+        node.setAttribute('class', className);
+        node.textContent = text;
+        svg.append(node);
+        const painted = node.getBBox();
+        const style = getComputedStyle(node);
+        return {
+          owner,
+          text,
+          expectedWeight: weight,
+          actualWeight: style.fontWeight,
+          actualStyle: style.fontStyle,
+          paintedWidth: painted.width,
+          conservativeWidth: Array.from(text).length * 100 * emPerCodePoint,
+        };
+      }),
+    );
   }, SKETCH_TEXT_EM_PER_CODE_POINT);
   for (const measurement of measurements) {
     expect(measurement.actualWeight, measurement.owner).toBe(measurement.expectedWeight);
     expect(measurement.actualStyle, measurement.owner).toBe('italic');
-    expect(measurement.paintedWidth, `${measurement.owner}: ${measurement.text}`)
-      .toBeLessThanOrEqual(measurement.conservativeWidth);
+    expect(measurement.paintedWidth, `${measurement.owner}: ${measurement.text}`).toBeLessThanOrEqual(measurement.conservativeWidth);
   }
 });
 
@@ -117,10 +118,7 @@ test('wide owner labels stay fitted and selectable at their painted far edge', a
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
   };
-  const selectFarEdge = async (
-    owner: import('@playwright/test').Locator,
-    route: 'point' | 'blob',
-  ) => {
+  const selectFarEdge = async (owner: import('@playwright/test').Locator, route: 'point' | 'blob') => {
     const bounds = await owner.boundingBox();
     if (!bounds) throw new Error(`The ${route} label is not drawn`);
     expectInsideStage(bounds);
@@ -203,13 +201,13 @@ test('“figure alongside” puts the sketch beside the figure and does not hind
     const matrix = svg.getScreenCTM();
     const rect = svg.getBoundingClientRect();
     const vertical = svg.querySelector<SVGLineElement>('.sketch-grid-line[x1][x2]');
-    const horizontal = Array.from(svg.querySelectorAll<SVGLineElement>('.sketch-grid-line'))
-      .find((line) => line.getAttribute('y1') === line.getAttribute('y2'));
+    const horizontal = Array.from(svg.querySelectorAll<SVGLineElement>('.sketch-grid-line')).find(
+      (line) => line.getAttribute('y1') === line.getAttribute('y2'),
+    );
     if (!matrix || !vertical || !horizontal) return null;
-    const corners = [
-      new DOMPoint(rect.left, rect.top),
-      new DOMPoint(rect.right, rect.bottom),
-    ].map((point) => point.matrixTransform(matrix.inverse()));
+    const corners = [new DOMPoint(rect.left, rect.top), new DOMPoint(rect.right, rect.bottom)].map((point) =>
+      point.matrixTransform(matrix.inverse()),
+    );
     return {
       visible: {
         left: Math.min(corners[0].x, corners[1].x),
@@ -369,11 +367,16 @@ test.describe('by touch', () => {
     await expect(sketchPointNames(page)).toHaveCount(1);
     const dot = page.locator('[data-testid="sketch-point"] .sketch-dot');
     const cx = Number(await dot.getAttribute('cx'));
-    const startCx = Number(await sketch.evaluate((svg, midX) => {
-      const box = (svg as SVGSVGElement).getBoundingClientRect();
-      const viewBox = (svg as SVGSVGElement).viewBox.baseVal;
-      return viewBox.x + ((midX - box.x) / box.width) * viewBox.width;
-    }, box.x + box.width * 0.5));
+    const startCx = Number(
+      await sketch.evaluate(
+        (svg, midX) => {
+          const box = (svg as SVGSVGElement).getBoundingClientRect();
+          const viewBox = (svg as SVGSVGElement).viewBox.baseVal;
+          return viewBox.x + ((midX - box.x) / box.width) * viewBox.width;
+        },
+        box.x + box.width * 0.5,
+      ),
+    );
     expect(cx).toBeGreaterThan(startCx + 1);
   });
 });
@@ -491,11 +494,13 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   const parallelGroup = inspector.getByRole('group', { name: 'Количество стрелок параллельности' });
   await equalGroup.getByRole('button', { name: '1', exact: true }).click();
   await parallelGroup.getByRole('button', { name: '1', exact: true }).click();
-  const realSegmentTargets = await equalGroup.getByRole('button').evaluateAll((buttons) => buttons.map((button) => ({
-    height: button.getBoundingClientRect().height,
-    width: button.getBoundingClientRect().width,
-    after: getComputedStyle(button, '::after').content,
-  })));
+  const realSegmentTargets = await equalGroup.getByRole('button').evaluateAll((buttons) =>
+    buttons.map((button) => ({
+      height: button.getBoundingClientRect().height,
+      width: button.getBoundingClientRect().width,
+      after: getComputedStyle(button, '::after').content,
+    })),
+  );
   expect(realSegmentTargets.every((target) => target.height >= 40)).toBe(true);
   expect(realSegmentTargets.every((target) => target.width >= 40)).toBe(true);
   expect(realSegmentTargets.every((target) => target.after === 'none')).toBe(true);
@@ -516,14 +521,22 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   await expect(firstRepeatedPlane).toBeVisible();
   await expect(firstRepeatedPlane.locator('xpath=following-sibling::span')).toHaveText('Плоскость α · 1/2');
   await expect(relationPicker.getByRole('checkbox', { name: 'Плоскость α · 2/2' })).toBeVisible();
-  await expect.poll(async () => {
-    const pickerBox = await relationPicker.boundingBox();
-    const drawerBox = await page.locator('.column--left').boundingBox();
-    if (!pickerBox || !drawerBox) return -1;
-    const overlapWidth = Math.max(0, Math.min(pickerBox.x + pickerBox.width, drawerBox.x + drawerBox.width) - Math.max(pickerBox.x, drawerBox.x));
-    const overlapHeight = Math.max(0, Math.min(pickerBox.y + pickerBox.height, drawerBox.y + drawerBox.height) - Math.max(pickerBox.y, drawerBox.y));
-    return overlapWidth * overlapHeight;
-  }).toBe(0);
+  await expect
+    .poll(async () => {
+      const pickerBox = await relationPicker.boundingBox();
+      const drawerBox = await page.locator('.column--left').boundingBox();
+      if (!pickerBox || !drawerBox) return -1;
+      const overlapWidth = Math.max(
+        0,
+        Math.min(pickerBox.x + pickerBox.width, drawerBox.x + drawerBox.width) - Math.max(pickerBox.x, drawerBox.x),
+      );
+      const overlapHeight = Math.max(
+        0,
+        Math.min(pickerBox.y + pickerBox.height, drawerBox.y + drawerBox.height) - Math.max(pickerBox.y, drawerBox.y),
+      );
+      return overlapWidth * overlapHeight;
+    })
+    .toBe(0);
   await page.keyboard.press('Space');
   await expect(planeCheckbox).toBeChecked();
   await expect(relationPicker.getByRole('status')).toHaveText('Выбрано: 1');
@@ -587,7 +600,9 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   for (const testId of ['sketch-equal-mark-hidden', 'sketch-parallel-mark-hidden']) {
     const mark = hiddenMarks.getByTestId(testId);
     await expect(mark).toHaveClass(/sketch-mark--dashed/);
-    expect(await mark.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask'))).toMatch(/inside/);
+    expect(await mark.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask'))).toMatch(
+      /inside/,
+    );
   }
 
   // The completed checklist is one document transaction: one Undo removes all choices.
@@ -610,7 +625,9 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   await expect(lineGroup.getByTestId('sketch-perpendicular-mark')).toHaveCount(1);
   const hiddenPerpendicular = hiddenMarks.getByTestId('sketch-perpendicular-mark-hidden');
   await expect(hiddenPerpendicular).toHaveClass(/sketch-mark--dashed/);
-  expect(await hiddenPerpendicular.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask'))).toMatch(/inside/);
+  expect(
+    await hiddenPerpendicular.evaluate((element) => element.closest('[data-testid="sketch-line-hidden-marks"]')?.getAttribute('mask')),
+  ).toMatch(/inside/);
 
   // A wholly hidden line carries the same dashed language on every semantic mark.
   const visibility = inspector.getByRole('group', { name: 'Видимость всей линии' });
@@ -643,7 +660,10 @@ test('relation picker follows planes removed through Undo', async ({ page }) => 
   await page.keyboard.press('Escape');
 
   await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
-  for (const [fromX, toX] of [[0.15, 0.35], [0.65, 0.85]] as const) {
+  for (const [fromX, toX] of [
+    [0.15, 0.35],
+    [0.65, 0.85],
+  ] as const) {
     await page.mouse.move(box.x + box.width * fromX, box.y + box.height * 0.62);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * toX, box.y + box.height * 0.8, { steps: 5 });
@@ -653,8 +673,7 @@ test('relation picker follows planes removed through Undo', async ({ page }) => 
 
   await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
   await clickRendered(page, sketch.getByTestId('sketch-line').locator('line.sketch-line'));
-  const trigger = page.locator('[data-sketch-route="line"]')
-    .getByRole('button', { name: 'Выбрать плоскости на чертеже' });
+  const trigger = page.locator('[data-sketch-route="line"]').getByRole('button', { name: 'Выбрать плоскости на чертеже' });
   await trigger.click();
   let picker = page.getByTestId('sketch-relation-picker');
   const choices = picker.getByRole('checkbox');
@@ -708,26 +727,30 @@ test('a polyline continues, and the frame selects, moves, duplicates and deletes
   await page.mouse.up();
   await expect(page.locator('[data-sketch-route="group"]')).toBeVisible();
 
-  const beforeNudge = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
-    dots.map((dot) => Number(dot.getAttribute('cx'))));
+  const beforeNudge = await page
+    .locator('[data-testid="sketch-point"] .sketch-dot')
+    .evaluateAll((dots) => dots.map((dot) => Number(dot.getAttribute('cx'))));
   await sketch.focus();
   await page.keyboard.press('ArrowRight');
-  const afterNudge = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
-    dots.map((dot) => Number(dot.getAttribute('cx'))));
+  const afterNudge = await page
+    .locator('[data-testid="sketch-point"] .sketch-dot')
+    .evaluateAll((dots) => dots.map((dot) => Number(dot.getAttribute('cx'))));
   for (let index = 0; index < afterNudge.length; index += 1) {
     expect(afterNudge[index]).toBeGreaterThan(beforeNudge[index]);
   }
   await page.keyboard.press('Control+z');
 
-  const before = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
-    dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
+  const before = await page
+    .locator('[data-testid="sketch-point"] .sketch-dot')
+    .evaluateAll((dots) => dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
   const dragStart = await renderedSpot(sketch.getByTestId('sketch-point').first().locator('.sketch-dot'));
   await page.mouse.move(dragStart.x, dragStart.y);
   await page.mouse.down();
   await page.mouse.move(dragStart.x + 45, dragStart.y + 30, { steps: 6 });
   await page.mouse.up();
-  const after = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) =>
-    dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
+  const after = await page
+    .locator('[data-testid="sketch-point"] .sketch-dot')
+    .evaluateAll((dots) => dots.map((dot) => [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy'))]));
   expect(after).toHaveLength(before.length);
   expect(Math.hypot(after[0][0] - before[0][0], after[0][1] - before[0][1])).toBeGreaterThan(0);
   await expect(sketch.locator('[data-testid="sketch-point"][data-selected="true"]')).toHaveCount(3);
@@ -878,7 +901,7 @@ test('handles change the size and rotation of a circle and a plane right on the 
   const circleInspector = page.locator('[data-sketch-route="circle"]');
   const validationStatus = circleInspector.getByRole('status').filter({ hasText: 'Минимальное значение' });
   await expect(validationStatus).toBeVisible();
-  await expect(widthField).toHaveAttribute('aria-describedby', await validationStatus.getAttribute('id') ?? 'missing');
+  await expect(widthField).toHaveAttribute('aria-describedby', (await validationStatus.getAttribute('id')) ?? 'missing');
   // Enter is allowed to move focus away, but the persistent polite status still announces
   // the rejection and the visible invalid style follows aria-invalid.
   await expect(widthField).toHaveClass(/is-invalid/);
@@ -890,10 +913,12 @@ test('handles change the size and rotation of a circle and a plane right on the 
   await widthField.fill(String(preciseWidth));
   await widthField.press('Enter');
   await expect(widthField).toHaveValue(normalizedWidth);
-  expect(await widthField.evaluate((input: HTMLInputElement) => ({
-    valid: input.checkValidity(),
-    stepMismatch: input.validity.stepMismatch,
-  }))).toEqual({ valid: true, stepMismatch: false });
+  expect(
+    await widthField.evaluate((input: HTMLInputElement) => ({
+      valid: input.checkValidity(),
+      stepMismatch: input.validity.stepMismatch,
+    })),
+  ).toEqual({ valid: true, stepMismatch: false });
   await widthField.focus();
   await widthField.blur();
   await expect(widthField).toHaveValue(normalizedWidth);
@@ -966,7 +991,10 @@ test('the object list lets a group selection be assembled from the keyboard', as
   // Duplicate visible names are legitimate in a schematic. Stable compact ordinals are
   // shown to sighted users and exposed under the exact same accessible name.
   await page.locator('.toolrail').getByRole('button', { name: 'Облако плоскости' }).click();
-  for (const [fromX, toX] of [[0.15, 0.3], [0.65, 0.8]] as const) {
+  for (const [fromX, toX] of [
+    [0.15, 0.3],
+    [0.65, 0.8],
+  ] as const) {
     await page.mouse.move(box.x + box.width * fromX, box.y + box.height * 0.65);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * toX, box.y + box.height * 0.78, { steps: 5 });
@@ -1016,13 +1044,13 @@ test('the object list lets a group selection be assembled from the keyboard', as
   await expect(sketch).toBeFocused();
 
   // Focus was explicitly handed to the SVG, so its Arrow interaction works immediately.
-  const before = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) => (
-    dots.map((dot) => Number(dot.getAttribute('cx')))
-  ));
+  const before = await page
+    .locator('[data-testid="sketch-point"] .sketch-dot')
+    .evaluateAll((dots) => dots.map((dot) => Number(dot.getAttribute('cx'))));
   await page.keyboard.press('ArrowRight');
-  const after = await page.locator('[data-testid="sketch-point"] .sketch-dot').evaluateAll((dots) => (
-    dots.map((dot) => Number(dot.getAttribute('cx')))
-  ));
+  const after = await page
+    .locator('[data-testid="sketch-point"] .sketch-dot')
+    .evaluateAll((dots) => dots.map((dot) => Number(dot.getAttribute('cx'))));
   expect(after[0]).toBeGreaterThan(before[0]);
   expect(after[1]).toBeGreaterThan(before[1]);
 
@@ -1114,7 +1142,9 @@ test('an open dialog keeps Delete and Escape to itself, leaving the sketch behin
   await expect(sketchPointNames(page)).toHaveCount(1);
 });
 
-test('deleting a line drawn by tapping empty canvas twice removes both endpoints it created for itself, in one undo step', async ({ page }) => {
+test('deleting a line drawn by tapping empty canvas twice removes both endpoints it created for itself, in one undo step', async ({
+  page,
+}) => {
   await openEmptySketch(page);
   const sketch = page.getByTestId('sketch');
   const box = await sketch.boundingBox();
@@ -1143,6 +1173,38 @@ test('deleting a line drawn by tapping empty canvas twice removes both endpoints
   await page.locator('.center-status').getByRole('button', { name: 'Отменить', exact: true }).click();
   await expect(sketchPointNames(page)).toHaveCount(2);
   await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+});
+
+test('the middle of a short line selects the line, not the name of one of its ends', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('The sketch is not drawn');
+  const from = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.4 };
+  await page.locator('.toolrail').getByRole('button', { name: 'Линия / ломаная' }).click();
+  await page.mouse.click(from.x, from.y);
+  await page.mouse.click(from.x + 120, from.y);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+  await page.locator('.toolrail').getByRole('button', { name: 'Выбрать' }).click();
+
+  // The names stand up and to the right of their points, over the line; a name wins only where the
+  // pointer is on the letter itself, so every spot of the line clear of both ends and both letters is the line's.
+  const names = await sketchPointNames(page).evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { x, width } = node.getBoundingClientRect();
+      return { left: x, right: x + width };
+    }),
+  );
+  // Clear of the dot of either end by more than the widest pick radius (a finger's 20 px).
+  for (let along = 25; along <= 95; along += 5) {
+    const x = from.x + along;
+    if (names.some(({ left, right }) => x >= left - 8 && x <= right + 8)) continue;
+    await page.mouse.click(x, from.y + 1);
+    await expect(page.locator('[data-sketch-route="line"]'), `${along}px along the line`).toBeVisible();
+    // Empty paper away from the quick bar a selection opens under the drawing.
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.2);
+    await expect(page.locator('[data-sketch-route="line"]')).toHaveCount(0);
+  }
 });
 
 test('deleting a line joining two deliberately placed points leaves both points behind', async ({ page }) => {
@@ -1340,10 +1402,7 @@ test('a nested smaller cloud stays pickable under a larger one', async ({ page }
   const smallLabelBox = await smallLabel.boundingBox();
   if (!smallLabelBox) throw new Error('The detached label of a small plane is not drawn');
   await page.locator('[data-sketch-route="blob"]').getByRole('button', { name: 'К обзору' }).click();
-  await page.mouse.click(
-    smallLabelBox.x + smallLabelBox.width / 2,
-    smallLabelBox.y + smallLabelBox.height / 2,
-  );
+  await page.mouse.click(smallLabelBox.x + smallLabelBox.width / 2, smallLabelBox.y + smallLabelBox.height / 2);
   await expect(label).toHaveValue('α');
   await page.locator('[data-sketch-route="blob"]').getByRole('button', { name: 'К обзору' }).click();
   // The label lies over the big cloud, so an ordinary drag would correctly move that
@@ -1389,8 +1448,7 @@ test.describe('ready-made diagrams', () => {
   function canvasPointNames(page: import('@playwright/test').Page) {
     return page.getByTestId('sketch').locator('[data-testid="sketch-point"] .sketch-name');
   }
-  const undoButton = (page: import('@playwright/test').Page) =>
-    page.locator('.topbar__history').getByRole('button', { name: 'Отменить' });
+  const undoButton = (page: import('@playwright/test').Page) => page.locator('.topbar__history').getByRole('button', { name: 'Отменить' });
 
   test.beforeEach(async ({ page }) => {
     await openEmptySketch(page);
@@ -1453,8 +1511,7 @@ test.describe('ready-made diagrams', () => {
 // already uses (`sketchClearConfirmation`, sharing its guard with
 // `sketchPresetReplacementConfirmation` in `app/sketchPresetChange.ts`).
 test.describe('“Clear the sketch”', () => {
-  const clearButton = (page: import('@playwright/test').Page) =>
-    page.getByRole('button', { name: 'Очистить набросок', exact: true });
+  const clearButton = (page: import('@playwright/test').Page) => page.getByRole('button', { name: 'Очистить набросок', exact: true });
 
   test.beforeEach(async ({ page }) => {
     await openEmptySketch(page);
@@ -1813,7 +1870,9 @@ test.describe('reference directions and the grid while drawing', () => {
    * through screen pixels and adds no confidence a browser test of the ordinary case does
    * not already give.
    */
-  test('direction and alignment combine: the second line comes out strictly horizontal and matches the end of the first in x', async ({ page }) => {
+  test('direction and alignment combine: the second line comes out strictly horizontal and matches the end of the first in x', async ({
+    page,
+  }) => {
     const sketch = page.getByTestId('sketch');
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
@@ -1840,7 +1899,9 @@ test.describe('reference directions and the grid while drawing', () => {
     expect(second.x2).toBeCloseTo(firstRightX, 6);
   });
 
-  test('while the gesture is not yet finished, both guides and both sources are visible — the source line and the source point', async ({ page }) => {
+  test('while the gesture is not yet finished, both guides and both sources are visible — the source line and the source point', async ({
+    page,
+  }) => {
     const sketch = page.getByTestId('sketch');
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
@@ -1870,7 +1931,9 @@ test.describe('reference directions and the grid while drawing', () => {
     await expect(page.getByTestId('sketch-line')).toHaveCount(2);
   });
 
-  test('a point nearby but not on the alignment gives no guide and is not highlighted — this looks different from a real snap', async ({ page }) => {
+  test('a point nearby but not on the alignment gives no guide and is not highlighted — this looks different from a real snap', async ({
+    page,
+  }) => {
     const sketch = page.getByTestId('sketch');
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
@@ -1977,7 +2040,9 @@ test.describe('reference directions and the grid while drawing', () => {
       expect(second.x2).toBeCloseTo(firstRightX, 6);
     });
 
-    test('the preview is visible while the finger still holds the screen, and a point can be caught by a finger near it', async ({ page }) => {
+    test('the preview is visible while the finger still holds the screen, and a point can be caught by a finger near it', async ({
+      page,
+    }) => {
       const sketch = page.getByTestId('sketch');
       const box = await sketch.boundingBox();
       if (!box) throw new Error('The sketch is not drawn');
@@ -2030,8 +2095,7 @@ test.describe('lines, the grid and the new tools', () => {
 
   /** The on-screen position of a point by its label — one must click where the point landed, not where one aimed. */
   async function dotAt(page: import('@playwright/test').Page, name: string): Promise<{ x: number; y: number }> {
-    const dot = page.getByTestId('sketch').locator('[data-testid="sketch-point"]')
-      .filter({ hasText: name }).first().locator('circle');
+    const dot = page.getByTestId('sketch').locator('[data-testid="sketch-point"]').filter({ hasText: name }).first().locator('circle');
     const box = await dot.boundingBox();
     if (!box) throw new Error(`Point ${name} is not drawn`);
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -2086,9 +2150,7 @@ test.describe('lines, the grid and the new tools', () => {
     // cross to the next one, and the check would silently verify nothing.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     for (let step = 0; step < 17; step += 1) await page.mouse.wheel(0, -120);
-    await expect
-      .poll(async () => Number(await grid.getAttribute('data-step')))
-      .toBeLessThan(before);
+    await expect.poll(async () => Number(await grid.getAttribute('data-step'))).toBeLessThan(before);
     const after = Number(await grid.getAttribute('data-step'));
     await expect(label).toHaveText(`шаг ${String(after).replace('.', ',')}`);
     // The binary ladder: everything that stood on a coarse step also lies on a fine one.
@@ -2120,7 +2182,9 @@ test.describe('lines, the grid and the new tools', () => {
     await expect(page.getByTestId('sketch-stroke')).toHaveCount(1);
   });
 
-  test('a circle is drawn from the centre: a nearly round one is straightened, and on the grid it lands in whole steps', async ({ page }) => {
+  test('a circle is drawn from the centre: a nearly round one is straightened, and on the grid it lands in whole steps', async ({
+    page,
+  }) => {
     const sketch = page.getByTestId('sketch');
     const box = await sketch.boundingBox();
     if (!box) throw new Error('The sketch is not drawn');
@@ -2140,8 +2204,7 @@ test.describe('lines, the grid and the new tools', () => {
     await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();
     await drawFrom({ x: box.x + box.width * 0.3, y: box.y + box.height * 0.35 }, 90, 88);
     await expect(outlines).toHaveCount(1);
-    expect(Number(await outlines.nth(0).getAttribute('rx')))
-      .toBeCloseTo(Number(await outlines.nth(0).getAttribute('ry')), 9);
+    expect(Number(await outlines.nth(0).getAttribute('rx'))).toBeCloseTo(Number(await outlines.nth(0).getAttribute('ry')), 9);
 
     // With snapping both semi-axes are whole steps of the visible grid: the outline passes through its nodes.
     await page.locator('label.switch').filter({ hasText: 'Привязка к сетке' }).click();

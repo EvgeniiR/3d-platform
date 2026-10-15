@@ -18,9 +18,22 @@ export function bigAbs(a: bigint): bigint {
   return a < 0n ? -a : a;
 }
 
+const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
 export function bigGcd(a: bigint, b: bigint): bigint {
   let x = bigAbs(a);
   let y = bigAbs(b);
+  if (x <= SAFE && y <= SAFE) {
+    // Machine integers: the same Euclid, without BigInt's allocation per step.
+    let u = Number(x);
+    let v = Number(y);
+    while (v) {
+      const t = u % v;
+      u = v;
+      v = t;
+    }
+    return BigInt(u);
+  }
   while (y) {
     const t = x % y;
     x = y;
@@ -31,7 +44,7 @@ export function bigGcd(a: bigint, b: bigint): bigint {
 
 export function bigLcm(a: bigint, b: bigint): bigint {
   if (a === 0n || b === 0n) return 0n;
-  return bigAbs(a / bigGcd(a, b) * b);
+  return bigAbs((a / bigGcd(a, b)) * b);
 }
 
 /**
@@ -42,7 +55,7 @@ export function bigLcm(a: bigint, b: bigint): bigint {
  * jumping between two neighbouring values.
  */
 export function bigISqrt(n: bigint): bigint {
-  if (n < 0n) throw new Error(tr("Квадратный корень из отрицательного числа"));
+  if (n < 0n) throw new Error(tr('Квадратный корень из отрицательного числа'));
   if (n < 2n) return n;
   let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
   for (;;) {
@@ -55,26 +68,25 @@ export function bigISqrt(n: bigint): bigint {
   return x;
 }
 
-export function isPerfectSquare(n: bigint): boolean {
-  if (n < 0n) return false;
-  const r = bigISqrt(n);
-  return r * r === n;
-}
-
 export const RAT_ZERO: Rat = { n: 0n, d: 1n };
 export const RAT_ONE: Rat = { n: 1n, d: 1n };
 
 export function rat(n: bigint | number, d: bigint | number = 1n): Rat {
   let nn = typeof n === 'bigint' ? n : BigInt(Math.trunc(n));
   let dd = typeof d === 'bigint' ? d : BigInt(Math.trunc(d));
-  if (dd === 0n) throw new Error(tr("Деление на нуль"));
+  if (dd === 0n) throw new Error(tr('Деление на нуль'));
   if (dd < 0n) {
     nn = -nn;
     dd = -dd;
   }
   if (nn === 0n) return RAT_ZERO;
+  if (dd === 1n) return { n: nn, d: 1n };
   const g = bigGcd(nn, dd);
   return { n: nn / g, d: dd / g };
+}
+
+function fromInt(n: bigint): Rat {
+  return n === 0n ? RAT_ZERO : { n, d: 1n };
 }
 
 export function ratIsZero(a: Rat): boolean {
@@ -85,20 +97,24 @@ export function ratSign(a: Rat): -1 | 0 | 1 {
   return a.n === 0n ? 0 : a.n > 0n ? 1 : -1;
 }
 
+// Integers (denominator 1) are by far the commonest operands, and they need no gcd.
 export function ratAdd(a: Rat, b: Rat): Rat {
+  if (a.d === 1n && b.d === 1n) return fromInt(a.n + b.n);
   return rat(a.n * b.d + b.n * a.d, a.d * b.d);
 }
 
 export function ratSub(a: Rat, b: Rat): Rat {
+  if (a.d === 1n && b.d === 1n) return fromInt(a.n - b.n);
   return rat(a.n * b.d - b.n * a.d, a.d * b.d);
 }
 
 export function ratMul(a: Rat, b: Rat): Rat {
+  if (a.d === 1n && b.d === 1n) return fromInt(a.n * b.n);
   return rat(a.n * b.n, a.d * b.d);
 }
 
 export function ratDiv(a: Rat, b: Rat): Rat {
-  if (ratIsZero(b)) throw new Error(tr("Деление на нуль"));
+  if (ratIsZero(b)) throw new Error(tr('Деление на нуль'));
   return rat(a.n * b.d, a.d * b.n);
 }
 
@@ -120,14 +136,6 @@ export function ratEq(a: Rat, b: Rat): boolean {
   return a.n === b.n && a.d === b.d;
 }
 
-export function ratPow(a: Rat, k: number): Rat {
-  if (!Number.isInteger(k)) throw new Error(tr("Поддерживается только целая степень"));
-  if (k < 0) return ratDiv(RAT_ONE, ratPow(a, -k));
-  let result = RAT_ONE;
-  for (let i = 0; i < k; i += 1) result = ratMul(result, a);
-  return result;
-}
-
 export function ratIsInt(a: Rat): boolean {
   return a.d === 1n;
 }
@@ -146,7 +154,7 @@ export function ratFromDecimalString(s: string): Rat {
   const t = s.trim().replace(',', '.');
   const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(t);
   if (!m || (m[2] === '' && (m[3] ?? '') === '')) {
-    throw new Error(tr("Не удалось прочитать число «{{0}}»", [s]));
+    throw new Error(tr('Не удалось прочитать число «{{0}}»', [s]));
   }
   const sign = m[1] === '-' ? -1n : 1n;
   const whole = m[2] === '' ? '0' : m[2];
@@ -162,7 +170,7 @@ export function ratFromDecimalString(s: string): Rat {
  * perfect square is additionally caught by extracting the integer root.
  */
 export function simplifySqrtInt(n: bigint): { out: bigint; in: bigint } {
-  if (n < 0n) throw new Error(tr("Квадратный корень из отрицательного числа"));
+  if (n < 0n) throw new Error(tr('Квадратный корень из отрицательного числа'));
   if (n === 0n) return { out: 0n, in: 1n };
   let out = 1n;
   let rem = n;

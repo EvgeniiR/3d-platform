@@ -10,18 +10,15 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIBRARY } from '../tasks/library';
-import { createInitialState, reducer, type Action, type AppState } from '../app/store';
+import { createInitialState, type AppState } from '../app/store';
 import { StepCaption, StepRemote } from './Walkthrough';
 import { stepStatusText } from './stepProgress';
 import { cleanup, renderCard, solutionOf } from './walkthroughRender.testSupport';
+import { run } from '../test/storeHarness';
 
 afterEach(cleanup);
 
 const TASK = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
 
 async function text(element: React.ReactElement): Promise<string> {
   const host = document.createElement('div');
@@ -36,7 +33,12 @@ async function text(element: React.ReactElement): Promise<string> {
 
 describe('the step in focus across the card, the strip, the remote and the caption', () => {
   it('is one number for every count of open steps and every step in focus', async () => {
-    const solved = run(createInitialState(), { type: 'load-library-task', task: TASK }, { type: 'solve' }, { type: 'enter-walkthrough', solve: true });
+    const solved = run(
+      createInitialState(),
+      { type: 'load-library-task', task: TASK },
+      { type: 'solve' },
+      { type: 'enter-walkthrough', solve: true },
+    );
     const solution = solutionOf(solved);
     const ids = solution.steps.map((step) => step.id);
     const total = ids.length;
@@ -51,7 +53,9 @@ describe('the step in focus across the card, the strip, the remote and the capti
 
         const card = (await renderCard(state)).host.querySelector('.walkthrough__counter')!.textContent!;
         const strip = stepStatusText(state, ids);
-        const remote = await text(<StepRemote state={state} solution={solution} dispatch={() => undefined} onExpand={() => undefined} onExit={() => undefined} />);
+        const remote = await text(
+          <StepRemote state={state} solution={solution} dispatch={() => undefined} onExpand={() => undefined} onExit={() => undefined} />,
+        );
         const caption = await text(<StepCaption state={state} solution={solution} />);
 
         const number = (value: string, pattern: RegExp): number => Number(pattern.exec(value)?.[1]);

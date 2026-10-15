@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import type { FastifyInstance, FastifyServerOptions } from 'fastify';
 
@@ -150,4 +151,33 @@ async function truncateAll(db: Database): Promise<void> {
   // `cascade` is needed because of the foreign keys on `users`; `restart identity` returns
   // the sequences to their initial state so that the test order does not affect the values.
   await db.exec(`truncate ${names} restart identity cascade`);
+}
+
+/** A verified account, written straight to the database: sign-in is another area. Returns its id. */
+export async function createUser(db: Database, publicName: string | null = null): Promise<string> {
+  const inserted = await db.query<{ id: string }>(
+    "insert into users (email, email_verified, public_name) values (gen_random_uuid()::text || '@example.test', true, $1) returning id",
+    [publicName],
+  );
+  return inserted.rows[0].id;
+}
+
+/**
+ * A session of the user, written straight to the database: the routes under test need from it
+ * exactly the fact "this cookie belongs to this user". Returns the cookie value.
+ */
+export async function createSession(db: Database, userId: string, options: { token?: string; expiresAt?: Date } = {}): Promise<string> {
+  const token = options.token ?? randomBytes(32).toString('base64url');
+  await db.query('insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)', [
+    createHash('sha256').update(token, 'utf8').digest(),
+    userId,
+    options.expiresAt ?? new Date(Date.now() + 24 * 3_600_000),
+  ]);
+  return token;
+}
+
+/** A teacher who is signed in: the account and the value of its session cookie. */
+export async function createSignedInUser(db: Database, publicName: string | null = 'Учитель'): Promise<{ id: string; token: string }> {
+  const id = await createUser(db, publicName);
+  return { id, token: await createSession(db, id) };
 }

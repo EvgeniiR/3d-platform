@@ -30,10 +30,7 @@ export class PgliteDatabase implements Database {
     return new PgliteDatabase(await PGlite.create({ parsers: PARSERS }));
   }
 
-  query<Row extends object = Record<string, unknown>>(
-    sql: string,
-    params?: readonly unknown[],
-  ): Promise<QueryResult<Row>> {
+  query<Row extends object = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<QueryResult<Row>> {
     return runQuery(this.#db, sql, params);
   }
 

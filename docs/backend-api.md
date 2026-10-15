@@ -1,8 +1,6 @@
 # HTTP contract of the custom backend
 
-The server for this contract is written and covered by tests, and the client has been
-switched over to it. The former Firebase cloud layer has been removed from the project
-entirely.
+The server for this contract is written and covered by tests, and the client uses it.
 
 This document covers `CloudBackend` (`src/app/cloud.ts`), `CatalogBackend`
 (`src/app/catalog.ts`), and sign-in, and is written so that the server and the client can be written against it
@@ -284,10 +282,8 @@ receives a link that lets them set a password; no password is accepted. An unfam
 still creates an account (with no password and unverified) and receives the same kind of
 letter, a familiar one receives a recovery link.
 
-**A password is not accepted at `send-link`.** If whoever filled in the form could set it,
-then the real owner following the link would **legitimize** someone else's password: the
-server cannot tell the address's owner apart from whoever entered someone else's address
-(D-065). `register` takes a password only because of the browser binding above.
+A password is not accepted at `send-link`: whoever filled in the form could otherwise get the real owner to
+legitimize someone else's password (D-065); `register` takes one only because of the browser binding above.
 
 **The response of `send-link` and `register` is always `204`** — whatever the address's
 state. Otherwise the form turns into a way to find out whether a given person has an account
@@ -622,7 +618,7 @@ and means "that's enough for today," not a malfunction. `POST /api/shares` never
 
 The key rule: **no network, no session, and a temporary server failure never turn into
 `not-found`.** `ShareFetchOutcome` describes the snapshot's state, not the connection's
-state. The client tells them apart from the outside: `openSharedById` in `src/app/App.tsx`
+state. The client tells them apart from the outside: `openSharedById` in `src/app/useDocumentSession.ts`
 checks `cloud.available` (`unavailable-client`) and `cloud.online` (`offline`) before the
 call, and turns a thrown exception into `offline` or `temporary-error` — states that have a
 “Try again” button in the interface. `not-found` has no retry button and tells the
@@ -920,27 +916,16 @@ never touch the queue in any case.
 | Catalog creation, votes, comment creation | `profile-required`: no chosen public name | Open profile editing, retain the pending form, and allow retry after saving the name. |
 | `PUT /api/favorites/:source/:id` | `favorites-limit`: the account already holds the largest list it may | Show the server's text beside the list and keep the mark on the device; the teacher unmarks something and the next mark goes through. Retrying the same request unchanged is pointless. |
 
-Both deletion rows follow one rule: **an explicit confirmed deletion is the teacher's
-decision, an edit is not.** So deletion wins in both directions: whether it arrives from the
-cloud against a local edit, or it goes out from here against someone else's edit. But the
-work that the deletion caught never disappears silently — in one direction it is placed as a
-separate scene with a free title, in the other it goes to recovery. D-078's rule, "do not
-choose for the teacher which work to lose," is upheld: neither piece is lost.
-
-The "one retry per exchange" rule applies to `PUT /api/draft` and `DELETE
-/api/scenes/:id` and is counted **for the whole exchange**, not per operation: the counter
-lives in `CloudSync.exchange` and resets along with it. It does not apply to `PUT
-/api/scenes/:id`: there are no retries there at all — any of the three outcomes except
-`current === null` is resolved in one step.
-
-The resolution branch in `pull` (`movedHere && movedThere → acceptAsCopy`) remains, but it
-is an optimization: it saves uploading hundreds of kilobytes that the server would reject
-anyway. `409` is authoritative.
+Both deletion rows follow one rule: an explicit confirmed deletion is the teacher's decision, an edit is not, so
+deletion wins in both directions and the work it caught is never lost silently (D-078). The "one retry per
+exchange" rule applies to `PUT /api/draft` and `DELETE /api/scenes/:id`, is counted for the whole exchange (the
+counter lives in `CloudSync.exchange`), and does not apply to `PUT /api/scenes/:id`, which is resolved in one step.
+The client-side both-moved branch in `pull` only saves an upload the server would reject; `409` is authoritative.
 
 ## Limits and quotas
 
 The values live in one module, `src/app/cloudLimits.ts`, imported from there by the client,
-the server, and the migration generator; the same numbers are repeated in the database as
+the server, and the migration test; the same numbers are repeated in the database as
 `CHECK` constraints.
 
 | Value | Limit | Source |
@@ -965,34 +950,18 @@ is surmountable, and hitting it is a temporary nuisance, not a dead end.
 | Quota | Value | Rationale |
 |---|---|---|
 | scenes | 500 (**number not confirmed**) | an annual course is about 200 lessons; 500 leaves margin while still bounding a full pull |
-| total `payload` bytes across documents (scenes + draft) | 128 MiB (**number not confirmed**) | 500 scenes at the current limit come to ~94 MiB, so the quota does not get in the way of normal work, but once the limit is raised to 1 MiB it becomes a binding constraint — as intended |
+| total `payload` bytes across documents (scenes + draft) | 128 MiB (**number not confirmed**) | 500 scenes of the benchmark size (~147 KB) come to ~70 MiB, so ordinary work stays under it, while scenes near the 1 MiB limit exhaust it after 128 of them — as intended |
 
 Exceeding it gives `403` with `quota-scenes` / `quota-bytes` and a message naming exactly
 what has run out and what to delete. The existence of these two quotas is a settled
 decision; their numbers are a proposal and can change without editing the contract: the
 shape of requests and codes does not depend on them.
 
-Share-link and catalog snapshot bytes **do not** count toward the quota — this is a settled decision, not
-something left for later. A teacher cannot reclaim an immutable snapshot by unlisting it, so they have no way to free
-up bytes that landed in `shares`; include them in `quota-bytes`, and sufficiently active
-link sharing would one day lock a person out of saving scenes forever — exactly the dead end
-that led to dropping the quota on the number of publications. The quota is counted only over
-live `documents` rows; publications are held back by the daily rate limit and by watching
-disk usage. There is not a single impassable limit in the contract: every quota counts
-something the teacher can delete.
-
-**There is no quota on the number of publications.** It would be a wall the teacher could
-never take apart: there is no revoking a publication, so anyone who hit the limit would
-never publish again — with starting a second account as their only way out. A rate limit
-does not have this property: it is bounded in time and releases on its own, with no action
-from the person and no need to contact the platform's owner. So the growth of publications
-is bounded only by speed, not by volume.
-
-The cost of this decision is stated plainly: **the total volume of `shares` grows
-monotonically and never shrinks.** Neither deleting a scene nor deleting an account should
-take away links already open to others, so space for publications only accumulates. This
-makes free disk space a value that has to be watched, not one that can be forgotten by
-relying on a quota.
+Share-link and catalog snapshot bytes do not count toward the quota: the teacher cannot reclaim an immutable
+snapshot, so counting it would one day lock a person out of saving scenes with no way to free space. There is no
+quota on the number of publications for the same reason (no revocation, so a count would be a permanent wall); the
+daily rate limit on `POST /api/shares` bounds growth instead and releases on its own. The total volume of `shares`
+therefore only grows, and free disk space has to be watched (rationale: [backend.md](backend.md)).
 
 **The rate limit** is `@fastify/rate-limit`, per group; the key is given in parentheses.
 All the numbers below are **a proposal, not confirmed**; they are tuned by observing
@@ -1066,80 +1035,6 @@ second table for the same result.
 
 ## Coverage of protection rules
 
-The table links every access, write-shape, and publication rule to a current server test.
-It records not a historical migration between stores but the contract's present
-completeness: a new protection branch is added here together with its check, and a retired
-one stays as a row with a reason.
-
-Test names are given as they appear in the files; the path for `documents.test.ts` is
-`server/documents/`, for `shares.test.ts` it is `server/routes/`, for `schema.test.ts` it is
-`server/db/`.
-
-### Access and ownership
-
-| Rule scenario | Where it's covered |
-|---|---|
-| Anonymous scene read — refused | `app.test.ts` “does not give out account data without a session”; `documents.test.ts` “does not allow writing without a session or reading someone else\'s library” |
-| Anonymous scene write — refused | `documents.test.ts` “does not allow writing without a session or reading someone else\'s library” |
-| Anonymous scene delete — refused | **added**: same file, the `DELETE`-with-no-session branch |
-| Owner writes their own scene | `documents.test.ts` “creates a scene by If-None-Match and returns it in the full list” |
-| Writing into another user's space — refused | `documents.test.ts` “a write to the same documentId by another person does not touch someone else\'s row”: there is no address for someone else's uid, the owner is taken from the session |
-| Reading someone else's library — refused | `documents.test.ts` “does not allow writing without a session or reading someone else\'s library” (an outsider's list is empty) |
-| Owner lists their own scenes | `documents.test.ts` “creates a scene by If-None-Match and returns it in the full list” |
-| Owner writes and reads the account draft | `documents.test.ts` “writes and returns the draft together with its own seq” |
-| Unknown account path — refused | `app.test.ts` “returns an unknown path under /api as JSON, not as markup” |
-| Exactly one draft, no other draft ids | `schema.test.ts` “keeps a single live draft per user”; `documents.test.ts` “replaces a draft with a new documentId in one transaction and one seq step” |
-| Owner reads with an unverified email allowed | **retired**: an unverified account cannot obtain a session (D-065) |
-| Write with an unverified email forbidden | **retired**: with no session this case coincides with an anonymous write (D-065) |
-
-### Document write shape (`validEnvelope`)
-
-| Rule scenario | Where it's covered |
-|---|---|
-| An extra envelope field does not reach storage | **added**: `documents.test.ts` “does not let into the storage fields that are not in the contract” |
-| Wrong type for an envelope field — refused | **added**: `documents.test.ts` “rejects an envelope with a wrong type or a value out of range” |
-| `revision` is an integer 1…2,147,483,647 | **added**: same test; in storage — `schema.test.ts` “rejects a revision out of range” |
-| `createdAt`/`updatedAt` no longer than 64 bytes UTF-8 | **added**: same test; in storage — `schema.test.ts` “measures the limits in UTF-8 bytes, not in characters” |
-| `title` no longer than 2,048 bytes UTF-8 | `documents.test.ts` “rejects a work that does not fit the cloud limit”; `schema.test.ts` “measures the limits in UTF-8 bytes, not in characters” |
-| `payload` no longer than 1 MiB, counted in bytes UTF-8 | `documents.test.ts` “measures the payload limit in UTF-8 bytes, not in characters” (the exact boundary and one byte over it) |
-| `documentId` in the format `^[A-Za-z0-9_-]{1,128}$` | `schema.test.ts` “decides about documentId the same way as the client check”; `documents.test.ts` “rejects an envelope that diverged from the content” (`invalid-document-id`) |
-| The record's `documentId` matches the address | `documents.test.ts` “rejects an envelope that diverged from the content” |
-| `source` from a closed set | **added**: `documents.test.ts` “rejects a provenance outside the known set” |
-| Content format and version are the expected ones | **added**: `documents.test.ts` “rejects an invalid document before the write”, the `format` and `version` branches |
-| Envelope markers `format`/`version` | **retired**: the address and the API version make them redundant, the record travels outward without markers (section "Documents") |
-| `syncedAt` equals the request's server time | **retired**: the server sets `synced_at` and never sends it back out; a field sent by the client does not reach the row (“does not let into the storage fields that are not in the contract”) |
-| `payload` content is opaque and unchecked | **retired and reversed**: the server parses the content with the same `parseDocument` as the client — `documents.test.ts` “rejects an invalid document before the write” |
-
-### Share links
-
-| Rule scenario | Where it's covered |
-|---|---|
-| Public `get` of a snapshot without sign-in | `shares.test.ts` “gives a snapshot to anyone without sign-in” |
-| `get` by a malformed identifier — refused | `shares.test.ts` “rejects a corrupted link address” |
-| Anonymous publication list — refused | `shares.test.ts` “does not list snapshots to an anonymous request” |
-| Unrestricted list — refused | `shares.test.ts` “lists only one\'s own snapshots and does not give out their content”: the filter is not chosen by the client |
-| A list filtered by another owner — refused | **added**: `shares.test.ts` “does not let someone else\'s list be requested by an address parameter” |
-| One's own list allowed | `shares.test.ts` “lists only one\'s own snapshots and does not give out their content”; “returns an empty list, not a refusal, when there are no publications” |
-| The publication's owner is the request's author | **added**: `shares.test.ts` “assigns the owner by the session and does not take it from the request body” |
-| A snapshot cannot be changed | `shares.test.ts` “does not allow changing an already published snapshot even bypassing the route”; `schema.test.ts` “does not allow an UPDATE of a published snapshot” |
-| `shareId` in the format `^[A-Za-z0-9_-]{16}$` | `schema.test.ts` “decides about shareId the same way as the client check”; `shares.test.ts` “rejects a link identifier of the wrong format” |
-| Composition, types, and limits of snapshot fields | `shares.test.ts` “rejects a publication record of an unknown format”, “rejects an unintelligible work and names the places of the errors”, “rejects a title above the cloud limit”, “rejects a work above the cloud limit” |
-| Deleting a snapshot by a non-owner — refused | **retired**: there is no revoking a publication (D-026), there is nothing to delete and no one to delete it |
-| Deleting a snapshot by its owner allowed | **retired**: by the same decision; the opposite claim is checked instead — `shares.test.ts` “knows no revocation: a snapshot survives any attempt to remove it” |
-| `publishedAt` equals server time | **retired**: there is no server-side publication timestamp in `shares`, the date comes from the device and is not interpreted by the server |
-| `owner` is a non-empty string | **retired**: the owner became a foreign key into `users` and is nulled out when the account is deleted — `shares.test.ts` “leaves the link working and does not give it to anyone\'s list” |
-
-
-### Catalog and discussion protection
-
-| Rule scenario | Coverage |
-|---|---|
-| Existing shares stay undiscoverable after migration; names are never derived from email | `server/db/catalogMigration.test.ts`, `server/routes/catalog.test.ts` |
-| Canonical idempotent creation, owner isolation, immutable snapshot, unlist/relist and anonymous fallback | `server/routes/catalog.test.ts` |
-| Stable query-bound pagination and literal search; GET never increments views | `server/routes/catalog.test.ts` |
-| Concurrent view deduplication, owner exclusion, expiry and safe aggregate ceiling | `server/routes/catalog.test.ts` |
-| Real task targets, one replaceable vote, concurrent retries and account deletion | `server/routes/discussion.test.ts` |
-| Comment idempotency, own deletion, no resurrection, live byline and target-bound pages | `server/routes/discussion.test.ts` |
-| Private marks: no public name required, account isolation, idempotent marking and clearing | `server/routes/favorites.test.ts` |
-| The bound on one list, room freed by unmarking, and mark-ordered publication pages | `server/routes/favorites.test.ts` |
-| Browser fixture parity, including removed cursor boundaries and Unicode normalization | `src/testing/memoryCatalog.test.ts` |
+Every access, write-shape, quota, rate-limit, idempotency and publication rule above is pinned by a server test in
+`server/**/*.test.ts` (integration tests over PGlite, see «Tests» in [backend.md](backend.md)); a new protection
+branch is added together with its test, and the tests, not this document, list the cases.

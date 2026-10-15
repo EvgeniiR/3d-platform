@@ -19,9 +19,11 @@ const LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*
 
 describe('theme tokens', () => {
   it('no component rule names a colour of its own', () => {
-    const literal = RULES.filter((rule) => !isThemeBlock(rule)).flatMap((rule) => rule.declarations
-      .filter(({ value }) => LITERAL.test(value))
-      .map(({ property, value }) => `${rule.file}: ${rule.selector} { ${property}: ${value} }`));
+    const literal = RULES.filter((rule) => !isThemeBlock(rule)).flatMap((rule) =>
+      rule.declarations
+        .filter(({ value }) => LITERAL.test(value))
+        .map(({ property, value }) => `${rule.file}: ${rule.selector} { ${property}: ${value} }`),
+    );
     expect(literal).toEqual([]);
   });
 
@@ -37,11 +39,12 @@ describe('theme tokens', () => {
     // defined in a stylesheet, or set from a component (`style={{ '--flat-line': … }}`).
     const declared = new Set(RULES.flatMap((rule) => rule.declarations.map(({ property }) => property)));
     const src = fileURLToPath(new URL('..', import.meta.url));
-    const scripts = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) return scripts(path);
-      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [readFileSync(path, 'utf-8')] : [];
-    });
+    const scripts = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) return scripts(path);
+        return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [readFileSync(path, 'utf-8')] : [];
+      });
     for (const script of scripts(src)) for (const [, name] of script.matchAll(/['"`](--[\w-]+)['"`]/g)) declared.add(name);
     const read = new Set([...STYLESHEETS.values()].flatMap((text) => [...text.matchAll(/var\((--[\w-]+)/g)].map((match) => match[1])));
     expect([...read].filter((name) => !declared.has(name))).toEqual([]);

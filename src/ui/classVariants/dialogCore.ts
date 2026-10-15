@@ -1,0 +1,75 @@
+/**
+ * What the pieces of the «Варианты задачи» dialog share: the task it works on, the cache of what has been checked
+ * for that task, the dialog state (`dialogState.ts`) and the choices in force.
+ */
+
+import { useCallback, useMemo, useReducer, useRef, type RefObject } from 'react';
+import type { ClassVariantsSet } from '../../app/document';
+import { classVariantsBasis, type ClassVariantsTask } from '../../tasks/classVariants';
+import { createVariantCache, settingsOf, type ClassVariantsSettings, type VariantCache } from '../../tasks/classVariantsSet';
+import { dialogReducer, initialDialogState, type DialogAction, type DialogState } from './dialogState';
+
+/**
+ * What makes the task a different task for the dialog: the question's basis, and the values of the lengths and the
+ * quantity — the basis leaves the varied lengths out, but a search made for another original is another search.
+ * A change of the document object that leaves all of this alone (a title saved, a revision acknowledged) is none.
+ */
+function taskKey(task: ClassVariantsTask): string {
+  // Names outside the task fields still appear in the figure token and on the printed drawing.
+  // They change presentation, not the stored mathematical basis or the generator's sequence.
+  return `${classVariantsBasis(task)}|${JSON.stringify([
+    task.scene.template?.params ?? null,
+    task.scale,
+    task.scene.points.map((point) => point.name),
+  ])}`;
+}
+
+/**
+ * The one place that holds the dialog's current values for code that runs after an await or a timer. Rendering gives
+ * such code a closure over an older render; this is what is true now. `state` is advanced by `send` at the moment of
+ * the dispatch (the reducer is pure, so React arrives at the same state at the next render); `stored` and `settings`
+ * are the props as of the latest render.
+ */
+interface Latest {
+  state: DialogState;
+  stored: ClassVariantsSet | null;
+  settings: ClassVariantsSettings;
+}
+
+export interface DialogCore {
+  state: DialogState;
+  /** Dispatches into the reducer and returns the state after it. */
+  send: (action: DialogAction) => DialogState;
+  latest: RefObject<Latest>;
+  /** The task the dialog works on, held steady while it means the same (`taskKey`). */
+  task: ClassVariantsTask;
+  basis: string;
+  cache: VariantCache;
+  stored: ClassVariantsSet | null;
+  /** The set's choices when there is a stored set, else the ones made before. */
+  settings: ClassVariantsSettings;
+}
+
+export function useDialogCore(liveTask: ClassVariantsTask, stored: ClassVariantsSet | null): DialogCore {
+  // The task is the board's, held steady while it means the same: a search restarts, and the checked variants are
+  // forgotten, only when the task really changed — an undo on the board included.
+  const key = useMemo(() => taskKey(liveTask), [liveTask]);
+  const held = useRef({ key, task: liveTask });
+  if (held.current.key !== key) held.current = { key, task: liveTask };
+  const task = held.current.task;
+  const cache = useMemo(() => createVariantCache(), [task]);
+  const basis = useMemo(() => classVariantsBasis(task), [task]);
+
+  const [state, dispatch] = useReducer(dialogReducer, stored, initialDialogState);
+  const settings = stored ? settingsOf(stored) : state.local;
+  const latest = useRef<Latest>({ state, stored, settings });
+  latest.current.stored = stored;
+  latest.current.settings = settings;
+  const send = useCallback((action: DialogAction): DialogState => {
+    latest.current.state = dialogReducer(latest.current.state, action);
+    dispatch(action);
+    return latest.current.state;
+  }, []);
+
+  return { state, send, latest, task, basis, cache, stored, settings };
+}

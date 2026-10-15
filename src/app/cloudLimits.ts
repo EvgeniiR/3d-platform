@@ -34,9 +34,10 @@ export function checkedCloudPayload(value: unknown): string {
   const bytes = utf8ByteSize(payload);
   if (bytes > CLOUD_PAYLOAD_MAX_BYTES) {
     throw new Error(
-      tr("Документ занимает {{0}} байт; облачный предел — ", [bytes.toLocaleString(appLocale())])
-      + tr("{{0}} байт. Работа сохранена локально: ", [CLOUD_PAYLOAD_MAX_BYTES.toLocaleString(appLocale())])
-      + tr("уменьшите условие или число построений и повторите отправку."),
+      tr(
+        'Документ занимает {{0}} байт; облачный предел — {{1}} байт. Работа сохранена локально: уменьшите условие или число построений и повторите отправку.',
+        [bytes.toLocaleString(appLocale()), CLOUD_PAYLOAD_MAX_BYTES.toLocaleString(appLocale())],
+      ),
     );
   }
   return payload;
@@ -44,7 +45,7 @@ export function checkedCloudPayload(value: unknown): string {
 
 export function checkedCloudTitle(title: string): string {
   if (utf8ByteSize(title) > CLOUD_TITLE_MAX_BYTES) {
-    throw new Error(tr("Название слишком длинное для облака: предел — {{0}} байт UTF-8.", [CLOUD_TITLE_MAX_BYTES]));
+    throw new Error(tr('Название слишком длинное для облака: предел — {{0}} байт UTF-8.', [CLOUD_TITLE_MAX_BYTES]));
   }
   return title;
 }
@@ -55,15 +56,12 @@ export function checkedCloudTitle(title: string): string {
  * `revision` column repeat the same condition.
  */
 export function isCloudRevision(value: unknown): value is number {
-  return typeof value === 'number'
-    && Number.isInteger(value)
-    && value >= 1
-    && value <= CLOUD_REVISION_MAX;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= CLOUD_REVISION_MAX;
 }
 
 export function checkedCloudRevision(revision: unknown): number {
   if (!isCloudRevision(revision)) {
-    throw new Error(tr("Ревизия документа должна быть целым числом от 1 до {{0}}.", [CLOUD_REVISION_MAX]));
+    throw new Error(tr('Ревизия документа должна быть целым числом от 1 до {{0}}.', [CLOUD_REVISION_MAX]));
   }
   return revision;
 }
@@ -79,7 +77,7 @@ export function isCloudTimestamp(value: unknown): value is string {
 
 export function checkedCloudTimestamp(value: unknown, field: 'createdAt' | 'updatedAt'): string {
   if (!isCloudTimestamp(value)) {
-    throw new Error(tr("{{0}} должен быть строкой не длиннее {{1}} байт UTF-8.", [field, CLOUD_TIMESTAMP_MAX_BYTES]));
+    throw new Error(tr('{{0}} должен быть строкой не длиннее {{1}} байт UTF-8.', [field, CLOUD_TIMESTAMP_MAX_BYTES]));
   }
   return value;
 }
@@ -87,12 +85,12 @@ export function checkedCloudTimestamp(value: unknown, field: 'createdAt' | 'upda
 /** A document id ends up in the record's address, so its format is restricted. */
 export function checkedCloudDocumentId(documentId: string): string {
   if (!DOCUMENT_ID.test(documentId)) {
-    throw new Error(tr("Идентификатор документа нельзя использовать в облачном пути. Сохраните работу копией."));
+    throw new Error(tr('Идентификатор документа нельзя использовать в облачном пути. Сохраните работу копией.'));
   }
   return documentId;
 }
 
 export function checkedCloudShareId(shareId: string): string {
-  if (!isShareId(shareId)) throw new Error(tr("Идентификатор онлайн-ссылки имеет неверный формат."));
+  if (!isShareId(shareId)) throw new Error(tr('Идентификатор онлайн-ссылки имеет неверный формат.'));
   return shareId;
 }

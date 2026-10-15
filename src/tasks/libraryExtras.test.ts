@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { radToPlain } from '../math/format';
 import { computeFigure } from '../model/figure';
-import { faceRefsForDisplay, resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { faceRefsForDisplay } from '../model/sceneNames';
 import { libraryStatementText, loadLibraryTask, type LibraryExtraPoint, type LibraryPointDef, type LibraryTask } from './library';
 
 function task(template: LibraryTask['template'], extras: LibraryExtraPoint[]): LibraryTask {
@@ -80,14 +81,18 @@ describe('a task-book entry defines extra points by names', () => {
     expect(bare.def('O')).toMatchObject({ definition: 'center-of-symmetry' });
     const given = load(task(CUBE, [{ name: 'O', def: { kind: 'polyhedron-center', refs: all, definition: 'center-of-symmetry' } }]));
     expect(given.at('O')).toBe('2; 2; 2');
-    expect(refusal(task(CUBE, [{ name: 'O', def: { kind: 'polyhedron-center', refs: all, definition: 'regular-tetrahedron-center' } }]))).toContain('center-of-symmetry');
+    expect(
+      refusal(task(CUBE, [{ name: 'O', def: { kind: 'polyhedron-center', refs: all, definition: 'regular-tetrahedron-center' } }])),
+    ).toContain('center-of-symmetry');
   });
 
   it('recognises face centres on a square and a triangle face, storing the refs the editor stores', () => {
-    const { at, def, scene } = load(task(PYRAMID, [
-      { name: 'O', def: { kind: 'face-center', refs: ['D', 'C', 'B', 'A'] } },
-      { name: 'G', def: { kind: 'face-center', refs: ['B', 'S', 'A'], definition: 'triangle-medians' } },
-    ]));
+    const { at, def, scene } = load(
+      task(PYRAMID, [
+        { name: 'O', def: { kind: 'face-center', refs: ['D', 'C', 'B', 'A'] } },
+        { name: 'G', def: { kind: 'face-center', refs: ['B', 'S', 'A'], definition: 'triangle-medians' } },
+      ]),
+    );
     expect(at('O')).toBe('0; 0; 0');
     expect(def('O')).toMatchObject({ definition: 'parallelogram-diagonals' });
     expect(at('G')).toBe('0; −2/3; 4/3');
@@ -97,12 +102,14 @@ describe('a task-book entry defines extra points by names', () => {
   });
 
   it('places the circle centres and a point of a face on a cube face', () => {
-    const { at, def, scene } = load(task(CUBE, [
-      { name: 'I', def: { kind: 'face-incenter', refs: ['C', 'B', 'A', 'D'] } },
-      { name: 'R', def: { kind: 'face-circumcenter', refs: ['A', 'B', 'C', 'D'] } },
-      { name: 'Q', def: { kind: 'face-common-circle-center', refs: ['A', 'B', 'C', 'D'] } },
-      { name: 'F', def: { kind: 'on-face', refs: ['D', 'C', 'B', 'A'], u: '1/2', v: '1/4' } },
-    ]));
+    const { at, def, scene } = load(
+      task(CUBE, [
+        { name: 'I', def: { kind: 'face-incenter', refs: ['C', 'B', 'A', 'D'] } },
+        { name: 'R', def: { kind: 'face-circumcenter', refs: ['A', 'B', 'C', 'D'] } },
+        { name: 'Q', def: { kind: 'face-common-circle-center', refs: ['A', 'B', 'C', 'D'] } },
+        { name: 'F', def: { kind: 'on-face', refs: ['D', 'C', 'B', 'A'], u: '1/2', v: '1/4' } },
+      ]),
+    );
     for (const name of ['I', 'R', 'Q']) expect(at(name)).toBe('2; 2; 0');
     const ids = (names: string[]) => names.map((name) => scene.points.find((point) => point.name === name)!.id);
     expect(def('I')).toMatchObject({ refs: faceRefsForDisplay(scene, ids(['A', 'B', 'C', 'D'])) });
@@ -112,17 +119,21 @@ describe('a task-book entry defines extra points by names', () => {
   });
 
   it('loads the surface kinds by body id on a cylinder and a sphere', () => {
-    const cylinder = load(task({ id: 'cylinder', params: { r: '2', h: '5' } }, [
-      { name: 'P', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' } },
-      { name: 'Q', def: { kind: 'rim-angle', bodyId: 'body-1', cap: 'base', angle: '90' } },
-      { name: 'R', def: { kind: 'side-angle', bodyId: 'body-1', angle: '0', t: '1/2' } },
-    ]));
+    const cylinder = load(
+      task({ id: 'cylinder', params: { r: '2', h: '5' } }, [
+        { name: 'P', def: { kind: 'on-body', bodyId: 'body-1', surface: 'side', chart: 'positive', u: '0', v: '0', t: '1/2' } },
+        { name: 'Q', def: { kind: 'rim-angle', bodyId: 'body-1', cap: 'base', angle: '90' } },
+        { name: 'R', def: { kind: 'side-angle', bodyId: 'body-1', angle: '0', t: '1/2' } },
+      ]),
+    );
     expect(cylinder.at('P').endsWith('; 5/2')).toBe(true);
     expect(cylinder.at('Q').endsWith('; 0')).toBe(true);
     expect(cylinder.at('R').endsWith('; 5/2')).toBe(true);
-    const sphere = load(task({ id: 'sphere', params: { r: '3' } }, [
-      { name: 'P', def: { kind: 'sphere-angle', bodyId: 'body-1', latitude: '90', longitude: '0' } },
-    ]));
+    const sphere = load(
+      task({ id: 'sphere', params: { r: '3' } }, [
+        { name: 'P', def: { kind: 'sphere-angle', bodyId: 'body-1', latitude: '90', longitude: '0' } },
+      ]),
+    );
     expect(sphere.at('P')).toBe('0; 0; 3');
   });
 
@@ -137,11 +148,15 @@ describe('a task-book entry defines extra points by names', () => {
   });
 
   it('refuses an on-face order that does not go round the face', () => {
-    expect(refusal(task(CUBE, [{ name: 'P', def: { kind: 'on-face', refs: ['A', 'C', 'B', 'D'], u: '1/2', v: '1/2' } }]))).toContain('не грань');
+    expect(refusal(task(CUBE, [{ name: 'P', def: { kind: 'on-face', refs: ['A', 'C', 'B', 'D'], u: '1/2', v: '1/2' } }]))).toContain(
+      'не грань',
+    );
   });
 
   it('refuses a face centre whose stated definition is not the recognised one', () => {
-    const message = refusal(task(CUBE, [{ name: 'P', def: { kind: 'face-center', refs: ['A', 'B', 'C', 'D'], definition: 'triangle-medians' } }]));
+    const message = refusal(
+      task(CUBE, [{ name: 'P', def: { kind: 'face-center', refs: ['A', 'B', 'C', 'D'], definition: 'triangle-medians' } }]),
+    );
     expect(message).toContain('parallelogram-diagonals');
   });
 
@@ -210,7 +225,12 @@ describe('a task-book entry given by vertex coordinates', () => {
 describe('a task-book entry names polyhedra on chosen points', () => {
   /** The centre of every face of the cube, named O1…O6. */
   const CENTRES: LibraryExtraPoint[] = [
-    ['A', 'B', 'C', 'D'], ['A1', 'B1', 'C1', 'D1'], ['A', 'B', 'B1', 'A1'], ['B', 'C', 'C1', 'B1'], ['C', 'D', 'D1', 'C1'], ['D', 'A', 'A1', 'D1'],
+    ['A', 'B', 'C', 'D'],
+    ['A1', 'B1', 'C1', 'D1'],
+    ['A', 'B', 'B1', 'A1'],
+    ['B', 'C', 'C1', 'B1'],
+    ['C', 'D', 'D1', 'C1'],
+    ['D', 'A', 'A1', 'D1'],
   ].map((refs, index) => ({ name: `O${index + 1}`, def: { kind: 'face-center', refs } }));
   const OCTAHEDRON = ['O1', 'O2', 'O3', 'O4', 'O5', 'O6'];
 

@@ -1,0 +1,589 @@
+/* The “Sketch” page: the pencil palette, the paper and grid, the clouds, lines, marks and tools of the schematic drawing (`SketchPanel`, `SketchArtwork`, the inspector). */
+
+.sketch-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--panel);
+}
+
+.sketch-svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  /*
+   * Just the paper. The squares used to be painted here as a CSS background sized in
+   * percentages of the element — a texture that neither panned nor zoomed with the
+   * drawing, and had nothing to do with the coordinates “Snap to grid” rounds to. The
+   * grid is now drawn inside the SVG, in the drawing's own coordinates (`ui/sketch/sketchGrid.ts`).
+   */
+  background: var(--sketch-paper);
+}
+
+/*
+ * The coordinate grid under the drawing. Faint enough that the drawing reads over it
+ * without competition — it is squared paper, not part of the schematic — with every
+ * fourth line a shade stronger so the eye can count cells without following each one.
+ */
+.sketch-grid-line {
+  stroke: color-mix(in srgb, var(--sketch-sepia) 16%, transparent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.sketch-grid-line--major {
+  stroke: color-mix(in srgb, var(--sketch-sepia) 32%, transparent);
+}
+
+.sketch-svg--placing,
+.sketch-svg--blob {
+  cursor: crosshair;
+}
+
+/* “Pan” is a hand: open while the sheet is still, closed while it is being dragged. */
+.sketch-svg--panning {
+  cursor: grab;
+}
+
+.sketch-svg--panning:active {
+  cursor: grabbing;
+}
+
+.sketch-marquee {
+  fill: color-mix(in srgb, var(--accent) 13%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3;
+  pointer-events: none;
+}
+
+.sketch-transform {
+  pointer-events: none;
+}
+
+.sketch-transform__box,
+.sketch-transform__stem {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 3;
+}
+
+.sketch-transform__handle {
+  fill: var(--sketch-paper);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.sketch-transform__handle--rotate {
+  fill: var(--accent-soft);
+}
+
+.sketch-geometry-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* The reset sits immediately below two real-height numeric fields. Making its own box the
+   complete target prevents the generic centred pseudo-target from stealing their clicks. */
+.sketch-label-placement > .btn {
+  min-height: var(--target);
+}
+
+.sketch-object-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sketch-object-list .btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.sketch-dot {
+  fill: var(--sketch-dot);
+  stroke: none;
+}
+
+.sketch-dot.is-selected {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-name {
+  font-family: var(--sans);
+  font-style: italic;
+  font-weight: 600;
+  fill: var(--sketch-ink);
+  paint-order: stroke;
+  stroke: var(--sketch-paper);
+  stroke-linejoin: round;
+}
+
+.sketch-line {
+  stroke: var(--sketch-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-line--dashed {
+  stroke-dasharray: 7 5;
+}
+
+.sketch-line.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3.5;
+}
+
+.sketch-mark {
+  stroke: var(--sketch-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+/* A relation mark belongs to the same authored line as the stroke beneath it. When the
+   midpoint or perpendicular foot sits behind a plane, its inside-mask copy must keep the
+   hidden-geometry language instead of vanishing altogether. */
+.sketch-mark--dashed {
+  stroke-dasharray: 4 3;
+  stroke-linecap: butt;
+  opacity: 0.78;
+}
+
+.sketch-perpendicular-mark.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.sketch-blob {
+  fill: var(--sketch-blob);
+  fill-opacity: 0.4;
+  stroke: var(--sketch-sepia);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-blob.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.sketch-blob.is-relation-target {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: 10 5;
+}
+
+.sketch-relation-picker {
+  z-index: 4;
+}
+
+.sketch-relation-picker__panel {
+  align-items: flex-end;
+}
+
+.sketch-relation-picker__choices {
+  min-width: min(360px, calc(100vw - 32px));
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sketch-relation-picker__choices legend {
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.sketch-relation-picker__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.sketch-relation-picker__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.sketch-relation-picker__choice input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.sketch-relation-picker__choice:has(input:focus-visible) {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sketch-blob--preview {
+  fill-opacity: 0.24;
+  stroke-dasharray: 5 4;
+}
+
+.sketch-blob-label {
+  font-family: var(--sans);
+  font-style: italic;
+  font-weight: 700;
+  fill: var(--sketch-blob-label);
+  paint-order: stroke;
+  stroke: var(--sketch-paper);
+  stroke-linejoin: round;
+}
+
+.sketch-area {
+  fill: color-mix(in srgb, var(--sketch-area) 18%, transparent);
+  stroke: var(--sketch-area-edge);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-area__hatch-line {
+  stroke: var(--sketch-area-edge);
+  stroke-width: 1;
+}
+
+.sketch-area__hatch-line.is-accent {
+  stroke: var(--sketch-accent);
+}
+
+.sketch-area.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.sketch-area.is-accent {
+  stroke: var(--sketch-accent);
+  fill: color-mix(in srgb, var(--sketch-accent) 16%, transparent);
+}
+
+.sketch-area.is-selected.is-accent {
+  stroke: var(--accent);
+}
+
+.sketch-label-text {
+  font-family: var(--sans);
+  font-style: italic;
+  fill: var(--sketch-ink);
+  paint-order: stroke;
+  stroke: var(--sketch-paper);
+  stroke-linejoin: round;
+}
+
+.sketch-label-empty {
+  fill: color-mix(in srgb, var(--sketch-sepia) 12%, transparent);
+  stroke: var(--sketch-sepia);
+  stroke-dasharray: 3 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-label-placeholder {
+  font-family: var(--sans);
+  font-style: italic;
+  fill: var(--sketch-sepia);
+  opacity: 0.85;
+  paint-order: stroke;
+  stroke: var(--sketch-paper);
+  stroke-linejoin: round;
+}
+
+/*
+ * A free pencil stroke: the same "pencil" palette, but a little thinner than a construction
+ * line — it is a hand-drawn mark, not part of the diagram.
+ */
+.sketch-stroke {
+  stroke: var(--sketch-ink);
+  stroke-width: 1.8;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-stroke--dashed {
+  stroke-dasharray: 7 5;
+}
+
+.sketch-stroke.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3.2;
+}
+
+.sketch-stroke--preview {
+  opacity: 0.75;
+}
+
+.sketch-circle {
+  stroke: var(--sketch-ink);
+  stroke-width: 2;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-circle--dashed {
+  stroke-dasharray: 7 5;
+}
+
+.sketch-circle.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3.5;
+}
+
+.sketch-circle--preview {
+  stroke-dasharray: 5 4;
+  opacity: 0.8;
+}
+
+/* The angle arc and the right-angle square are thinner than the lines themselves: a mark over the drawing. */
+.sketch-angle-mark {
+  stroke: var(--sketch-ink);
+  stroke-width: 1.8;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-angle-mark.is-selected {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.sketch-angle-label,
+.sketch-line-caption {
+  font-family: var(--sans);
+  font-style: italic;
+  fill: var(--sketch-ink);
+  paint-order: stroke;
+  stroke: var(--sketch-paper);
+  stroke-linejoin: round;
+}
+
+.sketch-angle-label.is-selected {
+  fill: var(--accent);
+  stroke: var(--sketch-paper);
+}
+
+/*
+ * “Highlight with color” is the one second colouring for the whole sketch (`SketchAccent` in
+ * `model/types.ts`). The textbook's red, not the interface accent: an underlined segment
+ * must read as part of the drawing, not as an object selected in the app — that one is already
+ * taken by `var(--accent)`, and two different "selected" on one picture cannot be told apart.
+ */
+.sketch-dot.is-accent {
+  fill: var(--sketch-accent);
+}
+
+.sketch-line.is-accent,
+.sketch-stroke.is-accent,
+.sketch-circle.is-accent,
+.sketch-angle-mark.is-accent {
+  stroke: var(--sketch-accent);
+}
+
+.sketch-blob.is-accent {
+  stroke: var(--sketch-accent);
+  fill: var(--sketch-accent-fill);
+}
+
+.sketch-label-text.is-accent,
+.sketch-angle-label.is-accent {
+  fill: var(--sketch-accent);
+}
+
+/* A selection in the app overrides the colour highlight: these are different questions, and "what is currently
+   open in the properties" matters more while the panel is open. */
+.sketch-dot.is-accent.is-selected {
+  fill: var(--accent);
+}
+
+.sketch-line.is-accent.is-selected,
+.sketch-stroke.is-accent.is-selected,
+.sketch-circle.is-accent.is-selected,
+.sketch-angle-mark.is-accent.is-selected,
+.sketch-blob.is-accent.is-selected {
+  stroke: var(--accent);
+}
+
+.sketch-label-text.is-accent.is-selected,
+.sketch-angle-label.is-accent.is-selected {
+  fill: var(--accent);
+}
+
+/**
+ * Preview markers for the construction aids on “Sketch” (`ui/sketch/sketchSnap.ts`'s own doc
+ * comment covers what each snap kind means). Deliberately three visually distinct tiers,
+ * not shades of the same mark: `--none`/`--grid` (nothing worth announcing beyond where
+ * the coordinate itself will land) stay faint and dashed, so a teacher can tell at a
+ * glance that no lock is engaged; `--angle`/`--parallel`/`--extension`/`--align`/`--point`
+ * (a real lock) turn solid and full-strength — the same colour the guide and highlighted
+ * source line/point use — so a *snapped* result reads as unmistakably different from a
+ * merely *close* one, which is the whole point of showing this before the tap commits it.
+ */
+.sketch-snap-marker {
+  pointer-events: none;
+}
+
+.sketch-snap-marker--none {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cue-focus) 55%, transparent);
+  stroke-dasharray: 2 2;
+}
+
+.sketch-snap-marker--grid {
+  fill: none;
+  stroke: var(--cue-focus);
+  stroke-dasharray: 3 2;
+}
+
+.sketch-snap-marker--angle,
+.sketch-snap-marker--parallel,
+.sketch-snap-marker--extension,
+.sketch-snap-marker--align,
+.sketch-snap-marker--on-line {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.sketch-snap-marker--point {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+/** The direction/alignment ray a lock draws — through the line's own start point for a direction lock, or through the other point it is level with for an alignment. Never the final segment itself. */
+.sketch-guide {
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-dasharray: 6 4;
+  opacity: 0.75;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+/** The already-drawn line a new one is about to become parallel to or a continuation of, picked out from the rest. */
+.sketch-guide-source {
+  stroke: var(--accent);
+  stroke-width: 4;
+  opacity: 0.35;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+/** The existing point an alignment guide is level with — a halo behind it, the point-shaped counterpart to `.sketch-guide-source`'s highlighted line. */
+.sketch-align-source {
+  fill: var(--accent);
+  opacity: 0.3;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+/*
+ * The points already gathered by “Angle mark”. The vertex is outlined more densely than the rest: at the third
+ * click it matters to see not only "these two are already chosen" but also which of them is the angle.
+ */
+.sketch-angle-pick {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+  opacity: 0.8;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-angle-pick--vertex {
+  stroke-width: 2.4;
+  stroke-dasharray: none;
+}
+
+/** The segment being drawn right now, following the pointer — not yet a committed line. */
+.sketch-draw-preview {
+  stroke: var(--sketch-ink);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+  opacity: 0.8;
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sketch-preset-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sketch-preset-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 10px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .sketch-preset-item:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+}
+
+.sketch-preset-item__preview {
+  width: 100%;
+  height: 128px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  /* Same warm canvas as the real sketch, so a preview never reads as a different tool. */
+  background: var(--sketch-paper);
+}
+
+.sketch-preset-item__title {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.sketch-preset-item__note {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+/* The overview's tally of the sketch's objects: one pill per kind. */
+.object-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.object-counts span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+}

@@ -18,15 +18,11 @@ import { tr } from '../i18n/messages';
  * badly in mobile browsers. Before navigation the committed ordinary draft and its local
  * undo history must finish saving; a failed write leaves the account form open.
  *
- * When the cloud is not enabled in the build (offline variant, `file://`), any sign-in attempt
+ * When the cloud is not enabled in the build (a build served without the platform's server), any sign-in attempt
  * fails meaningfully with a clear error rather than with "cannot read of null".
  */
 import { CLOUD_API_BASE, cloudConfigured } from '../cloud/config';
-import {
-  cloudE2eEnabled,
-  cloudE2eSignIn,
-  cloudE2eSignOut,
-} from '../testing/cloudE2e';
+import { cloudE2eEnabled, cloudE2eSignIn, cloudE2eSignOut } from '../testing/cloudE2e';
 import { requestAuthUser, type AuthProvider, type AuthUser } from './authRequest';
 import { markSignInAttempt, writeRemembered } from './rememberedAuth';
 
@@ -37,12 +33,12 @@ export type { AuthProvider, AuthUser };
 /** Sign-in providers. Yandex ID is the working path for networks where Google is unavailable. */
 export const AUTH_PROVIDER_TITLES: Record<AuthProvider, string> = {
   google: 'Google',
-  yandex: tr("Яндекс ID"),
+  yandex: tr('Яндекс ID'),
 };
 
-export class AuthUnavailableError extends Error {
+class AuthUnavailableError extends Error {
   constructor() {
-    super(tr("Вход недоступен: приложение открыто в офлайн-режиме, без облака."));
+    super(tr('Вход недоступен: приложение открыто в офлайн-режиме, без облака.'));
     this.name = 'AuthUnavailableError';
   }
 }
@@ -88,7 +84,7 @@ export function reportSignedOut(): void {
  * exactly one place: an unconfirmed address calls for "check your mail" rather than "try
  * again".
  */
-export class AuthFormError extends Error {
+class AuthFormError extends Error {
   readonly code: string;
 
   constructor(message: string, code: string) {
@@ -114,15 +110,12 @@ async function postAuthForm(path: string, body: Record<string, string>): Promise
       body: JSON.stringify(body),
     });
   } catch {
-    throw new AuthFormError(tr("Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз."), 'offline');
+    throw new AuthFormError(tr('Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз.'), 'offline');
   }
   if (response.ok) return;
 
-  const payload = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
-  throw new AuthFormError(
-    payload?.error?.message ?? tr("Не получилось. Попробуйте ещё раз."),
-    payload?.error?.code ?? 'unknown',
-  );
+  const payload = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  throw new AuthFormError(payload?.error?.message ?? tr('Не получилось. Попробуйте ещё раз.'), payload?.error?.code ?? 'unknown');
 }
 
 /**
@@ -175,13 +168,13 @@ export async function confirmRegistration(token: string): Promise<RegistrationCo
  * quiet "still signed out": the form has just succeeded, and the teacher must be told that the
  * state could not be confirmed rather than left looking at a signed-out board.
  */
-export async function refreshAuthUser(): Promise<void> {
+async function refreshAuthUser(): Promise<void> {
   if (!authAvailable) throw new AuthUnavailableError();
   let user: AuthUser | null;
   try {
     user = await requestAuthUser();
   } catch {
-    throw new AuthFormError(tr("Не удалось проверить вход в аккаунт. Попробуйте позже."), 'check-failed');
+    throw new AuthFormError(tr('Не удалось проверить вход в аккаунт. Попробуйте позже.'), 'check-failed');
   }
   emit(user);
 }
@@ -217,11 +210,11 @@ export async function unlinkProvider(provider: AuthProvider): Promise<void> {
       headers: { accept: 'application/json', 'accept-language': appLocale() },
     });
   } catch {
-    throw new AuthFormError(tr("Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз."), 'offline');
+    throw new AuthFormError(tr('Нет связи с площадкой. Проверьте сеть и попробуйте ещё раз.'), 'offline');
   }
   if (response.ok) return;
-  const payload = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
-  throw new AuthFormError(payload?.error?.message ?? tr("Не получилось. Попробуйте ещё раз."), payload?.error?.code ?? 'unknown');
+  const payload = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  throw new AuthFormError(payload?.error?.message ?? tr('Не получилось. Попробуйте ещё раз.'), payload?.error?.code ?? 'unknown');
 }
 
 /** Change the password inside a session. An empty `current` means the account had no password. */

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectionBase } from '../geometry/project';
 import { computeFigure } from './figure';
 import { projectionLabels, projectionPlaneOf } from './projection';
-import { resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { sceneFromTemplate } from './sceneTemplate';
 import { defaultParams, getTemplate } from './templates';
 import type { FigureGeometry } from './figure';
 
@@ -21,7 +22,10 @@ function idOf(geometry: FigureGeometry, name: string): string {
 }
 
 function faceBase(geometry: FigureGeometry, names: string[]): ProjectionBase {
-  const wanted = names.map((name) => idOf(geometry, name)).sort().join('|');
+  const wanted = names
+    .map((name) => idOf(geometry, name))
+    .sort()
+    .join('|');
   const face = geometry.faces.find((candidate) => [...candidate.ids].sort().join('|') === wanted);
   if (!face) throw new Error(`No face ${names.join('')}`);
   return { kind: 'face', ids: [...face.ids] };

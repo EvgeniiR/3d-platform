@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { getTaskSpec, slotFilled, threePointPlaneOnly } from '../solve/types';
 import { planSectionFromTask, sectionOfTaskField, taskFieldOfSection } from './sectionConstructions';
 import { computeFigure } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { createInitialState, reducer, SHIFTED_SECTION_TASK, type Action, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 /**
  * The plane field of the “Plane section” task holding a plane given by parallelism
@@ -12,12 +13,7 @@ import { createInitialState, reducer, SHIFTED_SECTION_TASK, type Action, type Ap
  * meaning: points and faces make a plane through points afresh.
  */
 
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
-const idOf = (state: AppState, name: string): string =>
-  state.scene.points.find((point) => point.name === name)?.id ?? '';
+const idOf = (state: AppState, name: string): string => state.scene.points.find((point) => point.name === name)?.id ?? '';
 
 /**
  * A cube with K the midpoint of AB, L the midpoint of BC, and two sections: the vertical cut
@@ -92,10 +88,13 @@ describe('the plane field takes a plane given by parallelism from a section', ()
     expect(refused.message?.text).toContain('Здесь нужно указывать точки');
   });
 
-  it('a moved section is refused on both roads, in the button\'s words', () => {
+  it("a moved section is refused on both roads, in the button's words", () => {
     const { state, parallel } = waiting();
     const moved = run(state, { type: 'set-section-shift', id: parallel, shift: '1/6' });
-    for (const action of [{ type: 'pick-section', id: parallel }, { type: 'set-task-from-section', id: parallel }] as Action[]) {
+    for (const action of [
+      { type: 'pick-section', id: parallel },
+      { type: 'set-task-from-section', id: parallel },
+    ] as Action[]) {
       const refused = run(moved, action);
       expect(refused.slots.plane).toEqual([]);
       expect(refused.message?.text).toBe(SHIFTED_SECTION_TASK);
@@ -122,7 +121,7 @@ describe('the other roads into a field that holds a parallel plane', () => {
     expect(next.slots.plane).toEqual(ids.slice(0, 3));
   });
 
-  it('the cross on its one chip and the field\'s own cross both clear it', () => {
+  it("the cross on its one chip and the field's own cross both clear it", () => {
     const { state } = filled();
     expect(run(state, { type: 'slot-remove-point', key: 'plane', index: 0 }).slots.plane).toEqual([]);
     expect(run(state, { type: 'restart-slot', key: 'plane' }).slots.plane).toEqual([]);

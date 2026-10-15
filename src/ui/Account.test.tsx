@@ -23,7 +23,8 @@ describe('the password hint', () => {
   it('names the shared minimum in both languages', () => {
     expect(tr('Не короче {{0}} символов', [PASSWORD_MIN_LENGTH], 'ru')).toBe('Не короче 6 символов');
     expect(tr('Не короче {{0}} символов', [PASSWORD_MIN_LENGTH], 'en')).toBe('At least 6 characters');
-    expect(tr('Пароль должен быть не короче {{0}} символов.', [PASSWORD_MIN_LENGTH], 'ru'))
-      .toBe('Пароль должен быть не короче 6 символов.');
+    expect(tr('Пароль должен быть не короче {{0}} символов.', [PASSWORD_MIN_LENGTH], 'ru')).toBe(
+      'Пароль должен быть не короче 6 символов.',
+    );
   });
 });

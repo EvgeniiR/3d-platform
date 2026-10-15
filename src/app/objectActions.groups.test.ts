@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
-import { canonicalEdgeKey } from '../model/scene';
-import { resolveScene } from '../model/scene';
+import { canonicalEdgeKey } from '../model/sceneObjects';
+import { resolveScene } from '../model/resolveScene';
 import { LIBRARY } from '../tasks/library';
 import { actionGroup, objectActions, type ActionGroup, type ObjectAction } from './objectActions';
 import type { SceneObjectSelection } from './selection';
@@ -68,14 +68,16 @@ describe('the inspector groups every action of every object', () => {
           expect(group === 'remove', `${where}: remove ⇔ danger`).toBe(Boolean(action.danger));
           if (action.several) expect(['points', 'lines', 'sections', 'bodies', 'find'], where).toContain(group);
           // «Find» is every action that replaces the task with a question about this object.
-          const asksTask = dispatchedKinds(action).some((type) => type.startsWith('set-task-')) || ['task-angle-lines', 'task-distance-point-plane'].includes(action.id);
+          const asksTask =
+            dispatchedKinds(action).some((type) => type.startsWith('set-task-')) ||
+            ['task-angle-lines', 'task-distance-point-plane'].includes(action.id);
           expect(group === 'find', `${where}: find ⇔ asks a task`).toBe(asksTask && !action.danger);
         }
       }
     }
     // The sweep proves something only if the scenes reach every section of the inspector.
     expect([...seen].sort()).toEqual([...GROUPS].sort());
-  }, 60_000);
+  });
 
   it('leaves the list itself, which the context menu reads, in one order with unique ids', () => {
     for (const { name, state } of states) {
@@ -85,7 +87,11 @@ describe('the inspector groups every action of every object', () => {
         // Removals stay last, as before the grouping existed.
         const actions = objectActions({ state, faces, sceneShown: true }, selection);
         const firstRemoval = actions.findIndex((action) => action.danger);
-        if (firstRemoval >= 0) expect(actions.slice(firstRemoval).every((action) => action.danger), `${name}: ${selection.kind} removals last`).toBe(true);
+        if (firstRemoval >= 0)
+          expect(
+            actions.slice(firstRemoval).every((action) => action.danger),
+            `${name}: ${selection.kind} removals last`,
+          ).toBe(true);
       }
     }
   });

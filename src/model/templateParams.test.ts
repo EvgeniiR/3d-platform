@@ -4,13 +4,34 @@ import { templateBuildContext } from './templates';
 import { radToPlain } from '../math/format';
 
 const template: TemplateDef = {
-  id: 'conditional-fixture', title: 'Fixture', group: 'Fixture', note: '',
+  id: 'conditional-fixture',
+  title: 'Fixture',
+  group: 'Fixture',
+  note: '',
   params: [
-    { key: 'mode', label: 'Given quantities', kind: 'choice', role: 'givens', default: 'height', options: [{ value: 'height', label: 'Height' }, { value: 'edge', label: 'Edge' }] },
+    {
+      key: 'mode',
+      label: 'Given quantities',
+      kind: 'choice',
+      role: 'givens',
+      default: 'height',
+      options: [
+        { value: 'height', label: 'Height' },
+        { value: 'edge', label: 'Edge' },
+      ],
+    },
     { key: 'a', label: 'Base side', kind: 'expr', default: '4' },
     { key: 'h', label: 'Height', kind: 'expr', default: '3', when: { mode: ['height'] } },
     { key: 'l', label: 'Lateral edge', kind: 'expr', default: '5', when: { mode: ['edge'] } },
-    { key: 'foot', label: 'Projection', kind: 'choice', default: 'vertex', given: 'phrase', options: [{ value: 'vertex', label: 'Vertex' }], when: { mode: ['edge'] } },
+    {
+      key: 'foot',
+      label: 'Projection',
+      kind: 'choice',
+      default: 'vertex',
+      given: 'phrase',
+      options: [{ value: 'vertex', label: 'Vertex' }],
+      when: { mode: ['edge'] },
+    },
     { key: 'ratio', label: 'Ratio', kind: 'expr', default: '2', when: { mode: ['edge'], foot: ['midpoint'] } },
   ],
   build: () => ({ points: [] }),
@@ -36,7 +57,12 @@ describe('conditional figure givens', () => {
 
   it('commits the active branch while preserving omitted legacy selectors', () => {
     expect(storedTemplateParams(template, { a: '6', h: '8', l: 'invalid' })).toEqual({ a: '6', h: '8' });
-    expect(storedTemplateParams(template, { mode: 'edge', a: '6', h: 'invalid', l: '10' })).toEqual({ mode: 'edge', a: '6', l: '10', foot: 'vertex' });
+    expect(storedTemplateParams(template, { mode: 'edge', a: '6', h: 'invalid', l: '10' })).toEqual({
+      mode: 'edge',
+      a: '6',
+      l: '10',
+      foot: 'vertex',
+    });
     expect(defaultParams(template, { mode: 'edge' })).toEqual({ mode: 'edge', a: '4', l: '5', foot: 'vertex' });
   });
 

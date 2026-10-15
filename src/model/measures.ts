@@ -65,12 +65,7 @@ export type MeasureForm = 'full' | 'exact';
  * irrational. A sum of radicals is put in parentheses: “2+2√2 cm” would read as if the
  * centimetres belonged only to the second term.
  */
-function measureText(
-  value: DisplayValue,
-  power: DimensionPower,
-  scale: MeasureScale,
-  form: MeasureForm = 'full',
-): string {
+function measureText(value: DisplayValue, power: DimensionPower, scale: MeasureScale, form: MeasureForm = 'full'): string {
   // An exact value that cannot be read is not worth showing at all: the length from a point
   // placed by a click on a round body comes out as a fraction of a dozen digits.
   const approximation = dimensionalPlain(formatNumber(value.approx), power, scale);
@@ -94,11 +89,12 @@ function piText(value: PiValue, power: DimensionPower, scale: MeasureScale): str
  * the headers of the vertex table, and «(0; 2 см; 2 см)» does not sprawl across the line.
  */
 export function pointMeasures(position: V3, scale: MeasureScale): Measurement[] {
-  const label = scale.kind === 'unit'
-    ? tr("Координаты, {{0}}", [unitLabel(scale.unit)])
-    : scale.kind === 'symbol'
-      ? tr("Координаты в единицах {{0}}", [scale.symbol])
-      : tr("Координаты");
+  const label =
+    scale.kind === 'unit'
+      ? tr('Координаты, {{0}}', [unitLabel(scale.unit)])
+      : scale.kind === 'symbol'
+        ? tr('Координаты в единицах {{0}}', [scale.symbol])
+        : tr('Координаты');
   return [{ label, value: vecToLabel(position) }];
 }
 
@@ -110,12 +106,7 @@ export function pointMeasures(position: V3, scale: MeasureScale): Measurement[] 
  *
  * `null` when there is nothing to measure: a segment that has shrunk to a point.
  */
-export function segmentLength(
-  from: V3,
-  to: V3,
-  scale: MeasureScale,
-  form: MeasureForm = 'full',
-): string | null {
+export function segmentLength(from: V3, to: V3, scale: MeasureScale, form: MeasureForm = 'full'): string | null {
   return lengthText(vLenSq(vSub(to, from)), scale, form);
 }
 
@@ -145,7 +136,7 @@ export function approximateLengthText(value: number, scale: MeasureScale): strin
 export function segmentMeasures(from: V3, to: V3, scale: MeasureScale): Measurement[] {
   // The inspector and the scene label one chosen object: the full form, approximation included.
   const value = segmentLength(from, to, scale, 'full');
-  return value === null ? [] : [{ label: tr("Длина"), value }];
+  return value === null ? [] : [{ label: tr('Длина'), value }];
 }
 
 /** The area and perimeter of a face. The area is asked for more often, so it comes first. */
@@ -156,8 +147,8 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
     radicand: vLenSq(vSub(positions[(index + 1) % positions.length], position)),
   }));
   return [
-    { label: tr("Площадь"), value: measureText(polygonArea(positions), 2, scale) },
-    { label: tr("Периметр"), value: measureText(rootSumValue(sides), 1, scale) },
+    { label: tr('Площадь'), value: measureText(polygonArea(positions), 2, scale) },
+    { label: tr('Периметр'), value: measureText(rootSumValue(sides), 1, scale) },
   ];
 }
 
@@ -173,19 +164,17 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
  * would gain nothing.
  */
 export function sectionMeasures(
-  geometry:
-    | { kind: 'polygon'; polygon: readonly V3[] }
-    | { kind: 'circle'; radiusSq: Rad },
+  geometry: { kind: 'polygon'; polygon: readonly V3[] } | { kind: 'circle'; radiusSq: Rad },
   scale: MeasureScale,
 ): Measurement[] {
   if (geometry.kind === 'polygon') return faceMeasures(geometry.polygon, scale);
   return [
-    { label: tr("Площадь"), value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },
+    { label: tr('Площадь'), value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },
     {
-      label: tr("Длина окружности"),
+      label: tr('Длина окружности'),
       value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: geometry.radiusSq }])), 1, scale),
     },
-    { label: tr("Радиус"), value: measureText(rootValue(geometry.radiusSq), 1, scale) },
+    { label: tr('Радиус'), value: measureText(rootValue(geometry.radiusSq), 1, scale) },
   ];
 }
 
@@ -197,12 +186,12 @@ export function sectionMeasures(
  */
 export function circleMeasures(radiusSq: Rad, scale: MeasureScale): Measurement[] {
   return [
-    { label: tr("Радиус"), value: measureText(rootValue(radiusSq), 1, scale) },
+    { label: tr('Радиус'), value: measureText(rootValue(radiusSq), 1, scale) },
     {
-      label: tr("Длина окружности"),
+      label: tr('Длина окружности'),
       value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: radiusSq }])), 1, scale),
     },
-    { label: tr("Площадь круга"), value: piText(piValue(exactValue(radiusSq)), 2, scale) },
+    { label: tr('Площадь круга'), value: piText(piValue(exactValue(radiusSq)), 2, scale) },
   ];
 }
 
@@ -217,26 +206,24 @@ export function figureMeasures(faces: readonly (readonly V3[])[], scale: Measure
   const measures = measuresOfPolyhedron(faces);
   if (!measures) return [];
   return [
-    { label: tr("Объём"), value: measureText(exactValue(measures.volume), 3, scale) },
-    { label: tr("Полная поверхность"), value: measureText(measures.surface, 2, scale) },
+    { label: tr('Объём'), value: measureText(exactValue(measures.volume), 3, scale) },
+    { label: tr('Полная поверхность'), value: measureText(measures.surface, 2, scale) },
   ];
 }
 
 /** The dimensions of a round body, its volume and total surface area — by the same formulas as the solver's. */
 export function bodyMeasures(geometry: BodyGeometry, scale: MeasureScale): Measurement[] {
   const measures = measuresOfSolid(geometry);
-  const list: Measurement[] = [
-    { label: tr("Радиус"), value: measureText(rootValue(measures.radiusSq), 1, scale) },
-  ];
+  const list: Measurement[] = [{ label: tr('Радиус'), value: measureText(rootValue(measures.radiusSq), 1, scale) }];
   if (measures.heightSq) {
-    list.push({ label: tr("Высота"), value: measureText(rootValue(measures.heightSq), 1, scale) });
+    list.push({ label: tr('Высота'), value: measureText(rootValue(measures.heightSq), 1, scale) });
   }
   if (measures.slantSq) {
-    list.push({ label: tr("Образующая"), value: measureText(rootValue(measures.slantSq), 1, scale) });
+    list.push({ label: tr('Образующая'), value: measureText(rootValue(measures.slantSq), 1, scale) });
   }
-  list.push({ label: tr("Объём"), value: piText(piValue(rootSumValue(measures.volumeFactor)), 3, scale) });
+  list.push({ label: tr('Объём'), value: piText(piValue(rootSumValue(measures.volumeFactor)), 3, scale) });
   list.push({
-    label: tr("Полная поверхность"),
+    label: tr('Полная поверхность'),
     value: piText(piValue(rootSumValue(measures.surfaceFactor)), 2, scale),
   });
   return list;

@@ -18,14 +18,13 @@ export function hasMeaningfulTaskWork(state: AppState): boolean {
  * Keep the task selector and contextual pair action on the same safety path. A faster
  * route into a task must not silently discard work that the ordinary selector protects.
  */
-export function taskReplacementConfirmation(
-  state: AppState,
-  kind: TaskKind,
-): TaskReplacementConfirmation | null {
+export function taskReplacementConfirmation(state: AppState, kind: TaskKind): TaskReplacementConfirmation | null {
   if (!hasMeaningfulTaskWork(state)) return null;
   return {
-    title: tr("Изменить тип задачи?"),
-    consequence: tr("Условие и заполненные данные будут заменены шаблоном «{{0}}». Фигура и построения останутся без изменений.", [getTaskSpec(kind).title]),
-    confirmLabel: tr("Заменить условие и данные"),
+    title: tr('Изменить тип задачи?'),
+    consequence: tr('Условие и заполненные данные будут заменены шаблоном «{{0}}». Фигура и построения останутся без изменений.', [
+      getTaskSpec(kind).title,
+    ]),
+    confirmLabel: tr('Заменить условие и данные'),
   };
 }

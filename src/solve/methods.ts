@@ -1,8 +1,9 @@
 import { tr } from '../i18n/messages';
 /** One registry serves authoring, presentation, and the task book. */
-import { KIND_METHODS, withOfferedMethods } from './methodSupport';
-import { solve, type SolveInput } from './solvers';
-import { FIGURE_TARGET, usesBodyFormulas } from './types';
+import { KIND_METHODS } from './methodSupport';
+import { solve, solveAmong } from './solvers';
+import { canonicalFaces } from './solveInputFaces';
+import { FIGURE_TARGET, usesBodyFormulas, type SolveInput } from './types';
 import type { SolutionMethod, TaskKind } from './types';
 
 export interface SolutionMethodSpec {
@@ -12,10 +13,26 @@ export interface SolutionMethodSpec {
 }
 
 const METHODS: SolutionMethodSpec[] = [
-  { method: 'synthetic', label: tr("Геометрический"), description: tr("Планиметрия: теоремы Пифагора, косинусов и Герона, подобие, перпендикуляры и параллельное проектирование.") },
-  { method: 'traces', label: tr("Метод следов"), description: tr("Строим сечение по следам — прямым пересечения секущей плоскости с плоскостями граней.") },
-  { method: 'volume', label: tr("Метод объёмов"), description: tr("Вычисляем объём с помощью известного основания и высоты, затем меняем основание.") },
-  { method: 'coordinate', label: tr("Координатно-векторный"), description: tr("Координаты точек, направляющие векторы и нормали плоскостей.") },
+  {
+    method: 'synthetic',
+    label: tr('Геометрический'),
+    description: tr('Планиметрия: теоремы Пифагора, косинусов и Герона, подобие, перпендикуляры и параллельное проектирование.'),
+  },
+  {
+    method: 'traces',
+    label: tr('Метод следов'),
+    description: tr('Строим сечение по следам — прямым пересечения секущей плоскости с плоскостями граней.'),
+  },
+  {
+    method: 'volume',
+    label: tr('Метод объёмов'),
+    description: tr('Вычисляем объём с помощью известного основания и высоты, затем меняем основание.'),
+  },
+  {
+    method: 'coordinate',
+    label: tr('Координатно-векторный'),
+    description: tr('Координаты точек, направляющие векторы и нормали плоскостей.'),
+  },
 ];
 
 /**
@@ -30,14 +47,28 @@ export function getSolutionMethodSpec(method: SolutionMethod, kind?: TaskKind, b
   // The legacy coordinate code also owns exact round-solid formula solvers. Its stored
   // identity stays compatible, while a teacher sees the argument that is actually used.
   if (method === 'coordinate' && kind !== undefined && bodyFormulas) {
-    return { method, label: tr("По формулам тела"), description: tr("Используем размеры тела и школьные формулы объёма, площади поверхности или сечения.") };
+    return {
+      method,
+      label: tr('По формулам тела'),
+      description: tr('Используем размеры тела и школьные формулы объёма, площади поверхности или сечения.'),
+    };
   }
   const spec = METHODS.find((candidate) => candidate.method === method) ?? METHODS.find((candidate) => candidate.method === 'coordinate')!;
   if (method === 'traces' && kind === 'section') {
-    return { ...spec, description: tr("Площадь сечения вычисляем по координатам с помощью векторного произведения. Сечение строим по следам — прямым пересечения секущей плоскости с плоскостями граней. Для решения только средствами планиметрии выберите «Геометрический», если он доступен.") };
+    return {
+      ...spec,
+      description: tr(
+        'Сечение строим по следам — прямым пересечения секущей плоскости с плоскостями граней. Положение вершин на рёбрах находим подобием, площадь — по формулам планиметрии или, если их нет, по координатам найденных вершин.',
+      ),
+    };
   }
   if (method === 'traces' && kind === 'section-kind') {
-    return { ...spec, description: tr("Сечение строим по следам, затем определяем его вид по координатам вершин: проверяем длины, параллельность и перпендикулярность сторон. Для доказательства средствами планиметрии выберите «Геометрический», если он доступен.") };
+    return {
+      ...spec,
+      description: tr(
+        'Сечение строим по следам и находим подобием положение его вершин на рёбрах. Вид сечения доказываем или, если доказательства нет, определяем по координатам найденных вершин: длины, параллельность и перпендикулярность сторон.',
+      ),
+    };
   }
   return spec;
 }
@@ -47,7 +78,8 @@ export interface SolutionMethodOption extends SolutionMethodSpec {
   reason?: string;
 }
 
-export function getMethodOptions(kind: TaskKind, input: SolveInput): SolutionMethodOption[] {
+export function getMethodOptions(kind: TaskKind, rawInput: SolveInput): SolutionMethodOption[] {
+  const input = canonicalFaces(rawInput);
   const bodyFormulas = usesBodyFormulas(kind, input.targets?.[kind] ?? FIGURE_TARGET);
   const results = METHODS.map(({ method }) => ({ method, result: solve(kind, { ...input, method, scale: null }) }));
   // A refusal ends by sending the teacher to another method; it may only send them to one that
@@ -58,9 +90,7 @@ export function getMethodOptions(kind: TaskKind, input: SolveInput): SolutionMet
     const spec = getSolutionMethodSpec(method, kind, bodyFormulas);
     if (result.ok) return { ...spec, available: true };
     const named = KIND_METHODS[kind].some((other) => other !== method && !answering.includes(other));
-    const refusal = named
-      ? withOfferedMethods(answering, () => solve(kind, { ...input, method, scale: null }))
-      : result;
+    const refusal = named ? solveAmong(kind, { ...input, method, scale: null }, answering) : result;
     return { ...spec, available: false, reason: refusal.ok ? result.error : refusal.error };
   });
 }

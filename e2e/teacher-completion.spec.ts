@@ -3,9 +3,22 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 import { LIBRARY } from '../src/tasks/library';
-import { canvas, findPointSpot, nextFrames, openFigureEditor, openObjectCatalog, touchDrag, useCoarsePointer, waitForScene, waitForStoredWork, openWalkthrough } from './helpers';
+import {
+  canvas,
+  findPointSpot,
+  libraryButton,
+  libraryDialog,
+  nextFrames,
+  openFigureEditor,
+  openObjectCatalog,
+  openWalkthrough,
+  touchDrag,
+  useCoarsePointer,
+  waitForScene,
+  waitForStoredWork,
+} from './helpers';
 
-const evidence = 'walkthrough/2026-09-13-school-methods-ui/iteration-four';
+const evidence = '.runs/walkthrough/2026-09-13-school-methods-ui/iteration-four';
 async function capture(page: Page, name: string) {
   mkdirSync(evidence, { recursive: true });
   await page.waitForSelector('.viewport canvas', { state: 'attached' });
@@ -14,11 +27,13 @@ async function capture(page: Page, name: string) {
   await page.screenshot({ path: `${evidence}/${name}.png` });
 }
 async function importLesson(page: Page, state: AppState) {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const modal = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+  await libraryButton(page).click();
+  const modal = libraryDialog(page);
   const chooser = page.waitForEvent('filechooser');
   await modal.getByRole('button', { name: 'Открыть файл', exact: true }).click();
-  await (await chooser).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
+  await (
+    await chooser
+  ).setFiles({ name: 'lesson.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
   await expect(modal).toBeHidden();
   await page.waitForSelector('.viewport canvas', { state: 'attached' });
   await page.locator('.viewport canvas:visible, .net-svg:visible').first().waitFor({ state: 'visible' });
@@ -27,25 +42,36 @@ async function importLesson(page: Page, state: AppState) {
 test.use({ hasTouch: true, viewport: { width: 1920, height: 1080 } });
 for (const template of ['cylinder', 'cone'] as const) {
   test(`a teacher's edited ${template} axis has complete coordinate givens after reload and in the walkthrough`, async ({ page }) => {
-    await page.goto('/'); await waitForScene(page);
+    await page.goto('/');
+    await waitForScene(page);
     await openFigureEditor(page);
     await page.getByLabel('Заготовка фигуры').selectOption(template);
     await page.getByLabel('Что найти', { exact: true }).selectOption('solid-volume');
     await openObjectCatalog(page);
     const name = template === 'cylinder' ? 'O₁' : 'S';
-    await page.locator('.object-row').filter({ has: page.getByText(name, { exact: true }) }).click();
+    await page
+      .locator('.object-row')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .click();
     await page.getByLabel(`x точки ${name}`, { exact: true }).fill('3');
     await page.getByLabel(`z точки ${name}`, { exact: true }).fill('4');
     const card = await openWalkthrough(page, { tap: true });
     await expect(card.locator('.statement--linked-view')).toContainText(`${name}(3; 0; 4)`);
     await expect(card.locator('.statement--linked-view')).toContainText('O(0; 0; 0)');
     await expect(card.locator('.statement--linked-view')).not.toContainText('высота равна');
-    await waitForStoredWork(page); await page.reload(); await page.waitForSelector('.viewport canvas');
+    await waitForStoredWork(page);
+    await page.reload();
+    await page.waitForSelector('.viewport canvas');
     const reopened = await openWalkthrough(page, { tap: true });
     await expect(reopened.locator('.statement--linked-view')).toContainText(`${name}(3; 0; 4)`);
     await expect(page.getByText('Условие нужно дополнить', { exact: true })).toHaveCount(0);
     await expect(page.locator('.answer__value')).toHaveCount(0);
-    await expect.poll(async () => { const box = (await reopened.boundingBox())!; return box.x + box.width; }).toBeLessThanOrEqual(1921);
+    await expect
+      .poll(async () => {
+        const box = (await reopened.boundingBox())!;
+        return box.x + box.width;
+      })
+      .toBeLessThanOrEqual(1921);
     await capture(page, `${template}-coordinate-givens`);
     await page.locator('.column-stub--left').tap();
     await expect(page.locator('.figure-overview')).not.toContainText('без вершин');
@@ -56,12 +82,20 @@ for (const template of ['cylinder', 'cone'] as const) {
 test('an incomplete generated body condition has a direct editing route', async ({ page }) => {
   let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
   state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
-  state = { ...state, scene: { ...state.scene, points: [
-    ...state.scene.points.filter((point) => point.id !== 'O1'),
-    { id: 'T', name: 'T', role: 'aux', def: { kind: 'coords', x: '6', y: '0', z: '8' } },
-    { id: 'O1', name: 'O1', role: 'aux', def: { kind: 'midpoint', a: 'O', b: 'T' } },
-  ] } };
-  await page.goto('/'); await waitForScene(page); await importLesson(page, state);
+  state = {
+    ...state,
+    scene: {
+      ...state.scene,
+      points: [
+        ...state.scene.points.filter((point) => point.id !== 'O1'),
+        { id: 'T', name: 'T', role: 'aux', def: { kind: 'coords', x: '6', y: '0', z: '8' } },
+        { id: 'O1', name: 'O1', role: 'aux', def: { kind: 'midpoint', a: 'O', b: 'T' } },
+      ],
+    },
+  };
+  await page.goto('/');
+  await waitForScene(page);
+  await importLesson(page, state);
   await expect(page.getByText('Условие нужно дополнить', { exact: true })).toBeVisible();
   await capture(page, 'dependent-axis-warning');
   await page.getByRole('button', { name: 'Дополнить условие', exact: true }).tap();
@@ -69,14 +103,19 @@ test('an incomplete generated body condition has a direct editing route', async 
   await expect(editor).toBeFocused();
   await expect(editor.locator('.statement-token')).not.toHaveCount(0);
   await expect(page.getByText('Условие нужно дополнить', { exact: true })).toBeVisible();
-  await editor.press('Control+End'); await editor.pressSequentially(' OT = 10, O1 — середина OT.');
+  await editor.press('Control+End');
+  await editor.pressSequentially(' OT = 10, O1 — середина OT.');
   await expect(page.getByText('Условие нужно дополнить', { exact: true })).toHaveCount(0);
   await capture(page, 'dependent-axis-editing');
 });
 
 test('contextual segment cancellation returns to selection while the toolbar stays persistent', async ({ page }) => {
-  await page.goto('/'); await waitForScene(page);
-  await page.locator('.toolrail').getByRole('button', { name: /^Перенести точку/ }).click();
+  await page.goto('/');
+  await waitForScene(page);
+  await page
+    .locator('.toolrail')
+    .getByRole('button', { name: /^Перенести точку/ })
+    .click();
   const spot = await findPointSpot(page, 'A');
   const select = page.locator('.toolrail').getByRole('button', { name: /^Выбрать —/ });
   await select.click();
@@ -112,10 +151,11 @@ for (const width of [1280, 900, 390]) {
   test(`compact lesson guidance and net controls remain readable and separate at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     if (width <= 900) await useCoarsePointer(page);
-    await page.goto('/'); await waitForScene(page);
+    await page.goto('/');
+    await waitForScene(page);
     const task = LIBRARY.find((item) => item.id === 'cube-angle') ?? LIBRARY[0];
     let state = reducer(createInitialState(), { type: 'load-library-task', task });
-    state = reducer(state, { type: 'set-center-view', view: 'net' });
+    state = reducer(state, { type: 'set-presentation', key: 'centerView', value: 'net' });
     await importLesson(page, state);
     await expect(page.locator('.center-status')).toContainText('«Задача» → «Разбор решения»');
     await expect(page.locator('.center-status')).not.toContainText('правой колонке');
@@ -132,12 +172,19 @@ for (const width of [1280, 900, 390]) {
     }
     const buttons = await controls.locator('button, label').all();
     const boxes = [];
-    for (const button of buttons) { if (await button.isVisible()) boxes.push((await button.boundingBox())!); }
-    for (const box of boxes) { expect(box.width).toBeGreaterThanOrEqual(40); expect(box.height).toBeGreaterThanOrEqual(40); }
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i], b = boxes[j];
-      expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
+    for (const button of buttons) {
+      if (await button.isVisible()) boxes.push((await button.boundingBox())!);
     }
+    for (const box of boxes) {
+      expect(box.width).toBeGreaterThanOrEqual(40);
+      expect(box.height).toBeGreaterThanOrEqual(40);
+    }
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i],
+          b = boxes[j];
+        expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
+      }
     const controlBox = (await controls.boundingBox())!;
     const footerBox = (await page.locator('.center-status').boundingBox())!;
     expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(footerBox.y);
@@ -153,8 +200,10 @@ for (const width of [1280, 900, 390]) {
 }
 
 test('a long narrow-screen geometry notice can be read by touch without moving the drawing', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 }); await useCoarsePointer(page);
-  await page.goto('/'); await waitForScene(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await useCoarsePointer(page);
+  await page.goto('/');
+  await waitForScene(page);
   let state = createInitialState();
   for (const axis of ['x', 'y', 'z'] as const) state = reducer(state, { type: 'set-point-coord', id: 'A', axis, value: '2' });
   await importLesson(page, state);

@@ -12,15 +12,15 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-export const STATE_COOKIE = 'oauth_state';
-export const VERIFIER_COOKIE = 'oauth_verifier';
-export const NEXT_COOKIE = 'oauth_next';
+const STATE_COOKIE = 'oauth_state';
+const VERIFIER_COOKIE = 'oauth_verifier';
+const NEXT_COOKIE = 'oauth_next';
 
 /** The common path of the three sign-in cookies. */
-export const LOGIN_COOKIE_PATH = '/api/auth';
+const LOGIN_COOKIE_PATH = '/api/auth';
 
 /** Ten minutes: that is how long the provider's consent page is given. */
-export const LOGIN_COOKIE_MAX_AGE_SECONDS = 600;
+const LOGIN_COOKIE_MAX_AGE_SECONDS = 600;
 
 const STATE_BYTES = 32;
 

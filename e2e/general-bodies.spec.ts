@@ -1,6 +1,17 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseMethod, expectMethodAvailable, canvas, openFigureEditor, openFigureRoute, waitForScene, waitForStoredWork, expectOpenedTask, openWalkthrough, stepRows } from './helpers';
+import {
+  canvas,
+  chooseMethod,
+  expectMethodAvailable,
+  openFigureEditor,
+  openFigureRoute,
+  openTaskbookTask,
+  openWalkthrough,
+  stepRows,
+  waitForScene,
+  waitForStoredWork,
+} from './helpers';
 
 /** The three coordinate boxes of a vertex row, as the teacher reads them. */
 async function coordinatesOf(page: Page, name: string): Promise<string[]> {
@@ -38,7 +49,9 @@ test('a general parallelepiped is chosen, its angle and projection rebuild the f
 
   await openFigureRoute(page, 'overview');
   await expect(page.getByRole('region', { name: 'Параллелепипед' })).toContainText('∠BAD 90°');
-  await expect(page.getByRole('region', { name: 'Параллелепипед' })).toContainText('вершина A₁ проектируется в точку пересечения диагоналей ABCD');
+  await expect(page.getByRole('region', { name: 'Параллелепипед' })).toContainText(
+    'вершина A₁ проектируется в точку пересечения диагоналей ABCD',
+  );
 
   await waitForStoredWork(page);
   await page.reload();
@@ -50,23 +63,9 @@ test('a general parallelepiped is chosen, its angle and projection rebuild the f
 });
 
 /** Opens the given task-book entry through the figure filter, the way a teacher browses to it. */
-async function openTaskFromFilter(page: Page, figure: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Фигура в задачнике', { exact: true }).selectOption(figure);
-  await library.locator('.library-item').filter({ has: page.getByText(title, { exact: true }) }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
-  if (await replace.isVisible()) await replace.getByRole('button', { name: 'Открыть', exact: true }).click();
-  await expectOpenedTask(page, title);
-  await page.waitForSelector('.viewport canvas');
-}
-
 test('a pyramid over a parallelogram is sectioned by traces with the parallel its definition states', async ({ page }) => {
   const title = 'Пирамида над параллелограммом: сечение через A, B и K';
-  await openTaskFromFilter(page, 'parallelogram-pyramid', title);
+  await openTaskbookTask(page, title, { figure: 'parallelogram-pyramid', exact: true });
   await expectMethodAvailable(page, 'traces', true);
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
@@ -81,7 +80,7 @@ test('a pyramid over a parallelogram is sectioned by traces with the parallel it
 });
 
 test('a pentagonal pyramid given by coordinates opens as a hand-made polyhedron without a warning', async ({ page }) => {
-  await openTaskFromFilter(page, 'coordinates', 'Пятиугольная пирамида: сечение через S, A и C');
+  await openTaskbookTask(page, 'Пятиугольная пирамида: сечение через S, A и C', { figure: 'coordinates', exact: true });
   await openFigureRoute(page, 'overview');
   await expect(page.getByRole('region', { name: 'Ручной многогранник' })).toBeVisible();
   await expect(page.getByText('Вершины изменены вручную')).toHaveCount(0);

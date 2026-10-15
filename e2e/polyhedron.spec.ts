@@ -1,7 +1,21 @@
 import { inspectorAction } from './helpers';
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { addPointByCoords, canvas, clickScene, displaySwitch, nextFrames, openFigureEditor, openObjectCatalog, pointCentres, openTaskFields, waitForScene, waitForStoredWork, openAppearance, openWalkthrough } from './helpers';
+import {
+  addPointByCoords,
+  canvas,
+  clickScene,
+  displaySwitch,
+  nextFrames,
+  openFigureEditor,
+  openObjectCatalog,
+  pointCentres,
+  openTaskFields,
+  waitForScene,
+  waitForStoredWork,
+  openAppearance,
+  openWalkthrough,
+} from './helpers';
 
 /**
  * A polyhedron on chosen points, from the first press to a reload — through the browser.
@@ -25,7 +39,14 @@ async function cubeWithFaceCentres(page: Page): Promise<string[]> {
   await page.getByRole('textbox', { name: 'Длина ребра', exact: true }).fill('6');
   // Points given by coordinates, at the centres of the six faces: the drawing hands a free
   // point to a pointer probe, while a constructed centre is not something it can be found by.
-  for (const [x, y, z] of [['3', '3', '0'], ['3', '3', '6'], ['3', '0', '3'], ['3', '6', '3'], ['0', '3', '3'], ['6', '3', '3']]) {
+  for (const [x, y, z] of [
+    ['3', '3', '0'],
+    ['3', '3', '6'],
+    ['3', '0', '3'],
+    ['3', '6', '3'],
+    ['0', '3', '3'],
+    ['6', '3', '3'],
+  ]) {
     await addPointByCoords(page, x, y, z);
   }
   await openObjectCatalog(page);
@@ -83,7 +104,10 @@ test('the polyhedron on the six face centres of a cube is named on the drawing a
   expect(after.equals(before), 'the sides of the polyhedron are drawn').toBe(false);
 
   // It stands in the catalogue among the constructions.
-  await inspector(page).getByRole('button', { name: /^К обзору$|^Назад/ }).first().click();
+  await inspector(page)
+    .getByRole('button', { name: /^К обзору$|^Назад/ })
+    .first()
+    .click();
   await openObjectCatalog(page);
   const row = page.locator('[data-testid="polyhedron-row"]');
   await expect(row).toHaveCount(1);

@@ -45,7 +45,11 @@ async function variants(count: number): Promise<ClassVariant[]> {
 }
 
 async function aSet(count = 6): Promise<ClassVariantsSet> {
-  return newSet(task, { ...DEFAULT_CLASS_VARIANTS_SETTINGS, count }, (await variants(count)).map((variant) => ({ variant, source: 'generated' as const })));
+  return newSet(
+    task,
+    { ...DEFAULT_CLASS_VARIANTS_SETTINGS, count },
+    (await variants(count)).map((variant) => ({ variant, source: 'generated' as const })),
+  );
 }
 
 describe('editing a stored set', () => {
@@ -75,7 +79,11 @@ describe('editing a stored set', () => {
     const [first, second, , , , , spare] = await variants(8);
     const set = await aSet();
     const replaced = withReplacedVariant(set, 1, storedVariant(spare, 'generated'));
-    expect(replaced.variants.map((variant) => variant.params)).toEqual([set.variants[0].params, spare.params, ...set.variants.slice(2).map((variant) => variant.params)]);
+    expect(replaced.variants.map((variant) => variant.params)).toEqual([
+      set.variants[0].params,
+      spare.params,
+      ...set.variants.slice(2).map((variant) => variant.params),
+    ]);
     expect(replaced.excluded).toEqual([second.params]);
     expect(first.params).toEqual(set.variants[0].params);
     expect(set.variants).toHaveLength(6);
@@ -84,7 +92,11 @@ describe('editing a stored set', () => {
   it('keeps the list of removed numbers within the limit the document accepts, newest last', async () => {
     let set = await aSet(4);
     for (let n = 0; n < CLASS_VARIANTS_LIMITS.excluded + 5; n += 1) {
-      set = { ...set, excluded: withoutVariant({ ...set, variants: [{ params: { a: String(n + 1) }, source: 'generated' }], excluded: set.excluded }, 0).excluded };
+      set = {
+        ...set,
+        excluded: withoutVariant({ ...set, variants: [{ params: { a: String(n + 1) }, source: 'generated' }], excluded: set.excluded }, 0)
+          .excluded,
+      };
     }
     expect(set.excluded).toHaveLength(CLASS_VARIANTS_LIMITS.excluded);
     expect(set.excluded.at(-1)).toEqual({ a: String(CLASS_VARIANTS_LIMITS.excluded + 5) });
@@ -178,8 +190,12 @@ describe('editing a stored set', () => {
     expect(warningKey('x', ['a'])).not.toBe(warningKey('y', ['a']));
   });
 
-  it('asks a teacher for the lengths the generator varies, in the template\'s own words', () => {
-    expect(classVariantsLengths(task).map((length) => [length.key, length.original])).toEqual([['a', '3'], ['b', '4'], ['c', '6']]);
+  it("asks a teacher for the lengths the generator varies, in the template's own words", () => {
+    expect(classVariantsLengths(task).map((length) => [length.key, length.original])).toEqual([
+      ['a', '3'],
+      ['b', '4'],
+      ['c', '6'],
+    ]);
     expect(classVariantsLengths({ ...task, statement: { mode: 'plain', text: 'Найдите диагональ.', edited: true } })).toEqual([]);
   });
 });
@@ -187,7 +203,11 @@ describe('editing a stored set', () => {
 describe('opening a stored set', () => {
   it('is ready at once when the cache knows every variant, and stale when the question is another', async () => {
     const found = await variants(6);
-    const set = newSet(task, DEFAULT_CLASS_VARIANTS_SETTINGS, found.map((variant) => ({ variant, source: 'generated' as const })));
+    const set = newSet(
+      task,
+      DEFAULT_CLASS_VARIANTS_SETTINGS,
+      found.map((variant) => ({ variant, source: 'generated' as const })),
+    );
     const cache = createVariantCache();
     expect(storedSetStatus(set, set.basis, cache).kind).toBe('checking');
     for (const variant of found) cache.checked.set(paramsKey(variant.params), variant);

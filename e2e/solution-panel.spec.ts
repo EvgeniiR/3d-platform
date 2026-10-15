@@ -1,6 +1,20 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { chooseCameraView, chooseMethod, drawerSettled, dragScene, exitWalkthrough, nextFrames, pointLabelAnchors, steadyReading, useCoarsePointer, waitForScene, openLibraryTaskWithMethod, openWalkthrough } from './helpers';
+import {
+  chooseCameraView,
+  chooseMethod,
+  dragScene,
+  drawerSettled,
+  exitWalkthrough,
+  nextFrames,
+  openLibraryTaskWithMethod,
+  openTaskbookTask,
+  openWalkthrough,
+  pointLabelAnchors,
+  steadyReading,
+  useCoarsePointer,
+  waitForScene,
+} from './helpers';
 
 /**
  * The problem drawer on a notebook screen: what it leaves of the drawing, how tall its chrome
@@ -9,19 +23,6 @@ import { chooseCameraView, chooseMethod, drawerSettled, dragScene, exitWalkthrou
 
 const CUBE = 'Куб: сечение через середины рёбер';
 const PRISM = 'Призма: прямая A₁L и плоскость ABC';
-
-async function openTask(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
-  await library.getByRole('tab', { name: 'Задачник', exact: true }).click();
-  await library.getByRole('button', { name: 'Все задачи' }).click();
-  await library.getByLabel('Поиск по задачнику', { exact: true }).fill(title);
-  await library.locator('.library-item').filter({ hasText: title }).click();
-  await library.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
-  await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', title);
-  await page.waitForSelector('.viewport canvas');
-  await nextFrames(page);
-}
 
 async function start(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
@@ -43,7 +44,7 @@ const change = (page: Page) => page.getByRole('button', { name: /^Сменить
 
 test('the method is one line before and after solving, and “Change” opens the choice in place', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   // The section opens with the trace method; this check reads the one-line choice of the coordinate one.
   await chooseMethod(page, 'coordinate');
@@ -109,7 +110,7 @@ test('a refusal of the volume method names the trace method where it answers', a
 
 test('the drawer has no title row of its own: the tab names it, and the keyboard still closes it', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   const aside = (await page.locator('.column--right').boundingBox())!;
   const scroll = (await page.locator('.column--right .column__scroll').boundingBox())!;
@@ -133,7 +134,7 @@ test('the drawer has no title row of its own: the tab names it, and the keyboard
 
 test('the status strip sends the teacher to the walkthrough, and speaks of the step once it is open', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   await expect(page.locator('.center-status')).toContainText('«Разбор решения» в панели «Задача»');
   await openWalkthrough(page);
@@ -148,11 +149,15 @@ test('the status strip sends the teacher to the walkthrough, and speaks of the s
  * sizes and over figures of different shape: every vertex label anchor lies left of the
  * drawer. The geometry of the fit over viewing directions is swept in `frame.test.ts`.
  */
-for (const [w, h] of [[1366, 768], [1280, 720], [1100, 700]] as const) {
+for (const [w, h] of [
+  [1366, 768],
+  [1280, 720],
+  [1100, 700],
+] as const) {
   for (const title of [CUBE, PRISM]) {
     test(`“fit” stands the figure left of the open drawer at ${w}×${h}: ${title}`, async ({ page }) => {
       await start(page, w, h);
-      await openTask(page, title);
+      await openTaskbookTask(page, title);
       await openDrawer(page);
       await chooseCameraView(page, 'вписать');
       await nextFrames(page, 4);
@@ -182,9 +187,11 @@ function expectNear(actual: { id: string; x: number; y: number }[], expected: { 
 
 const tab = (page: Page) => page.locator('.workspace__tabs').getByRole('button', { name: 'Задача', exact: true });
 
-test('an untouched frame follows the drawer: opening it stands the figure left of it, closing it frames the whole canvas', async ({ page }) => {
+test('an untouched frame follows the drawer: opening it stands the figure left of it, closing it frames the whole canvas', async ({
+  page,
+}) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   const whole = await pointLabelAnchors(page);
   await openDrawer(page);
   await nextFrames(page, 4);
@@ -201,7 +208,7 @@ test('an untouched frame follows the drawer: opening it stands the figure left o
 
 test('once the teacher has turned the camera, opening and closing a drawer never moves it', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await dragScene(page, [0.15, 0.3], [0.3, 0.4]);
   // The turn glides to a stop; the reading is taken once it has.
   const turned = await steadyReading(page, () => pointLabelAnchors(page), 'the camera after the turn');
@@ -219,7 +226,7 @@ test('once the teacher has turned the camera, opening and closing a drawer never
 test('the construction drawer clears the drawing header at the stacked walkthrough boundary', async ({ page }) => {
   await useCoarsePointer(page);
   await start(page, 760, 900);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   await openWalkthrough(page);
   const before = await page.locator('.viewport canvas').boundingBox();
@@ -234,12 +241,16 @@ test('the construction drawer clears the drawing header at the stacked walkthrou
 
 test('the step in focus is written larger on the card than in a row, and never below the floor of the scale', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   const card = await openWalkthrough(page);
   await card.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
   await card.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
-  const size = async (selector: string) => card.locator(selector).first().evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  const size = async (selector: string) =>
+    card
+      .locator(selector)
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
   const row = await size('.steps > li:not(.is-current) .step__title');
   const focused = await size('.step.is-current .step__title');
   const note = await size('.step__note');
@@ -253,12 +264,19 @@ test('the step in focus is written larger on the card than in a row, and never b
   expect((await card.getByRole('button', { name: /^Сменить/ }).boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 
-for (const title of [CUBE, 'Куб: плоскость через C₁M параллельно BD₁', PRISM, 'Пирамида: прямая через K параллельно SC', 'Куб: вид многогранника с вершинами в центрах граней',
+for (const title of [
+  CUBE,
+  'Куб: плоскость через C₁M параллельно BD₁',
+  PRISM,
+  'Пирамида: прямая через K параллельно SC',
+  'Куб: вид многогранника с вершинами в центрах граней',
   // A long trace solution, and a proof.
-  'Куб: сечение через точки на AB, AA₁ и C₁D₁', 'Параллелепипед: ребро AA₁ и плоскость DD₁C₁']) {
+  'Куб: сечение через точки на AB, AA₁ и C₁D₁',
+  'Параллелепипед: ребро AA₁ и плоскость DD₁C₁',
+]) {
   test(`at 1366 the answer is on the first screen of the walkthrough: ${title}`, async ({ page }) => {
     await start(page, 1366, 768);
-    await openTask(page, title);
+    await openTaskbookTask(page, title);
     await openDrawer(page);
     const card = await openWalkthrough(page);
     await expect(card.locator('.answer')).toBeVisible();
@@ -273,7 +291,7 @@ for (const title of [CUBE, 'Куб: плоскость через C₁M пара
 
 test('on the card a fine pointer sets the statement objects at the height of the text', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   const token = page.locator('.statement-token__value').first();
   const editing = (await token.boundingBox())!.height;
@@ -291,15 +309,17 @@ test('on the card a fine pointer sets the statement objects at the height of the
 
 test('the notes button remains reachable above the open drawer', async ({ page }) => {
   await start(page, 1366, 768);
-  await openTask(page, CUBE);
+  await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   await drawerSettled(page.locator('.column--right'));
   const button = page.getByRole('button', { name: 'Пометки', exact: true });
   const notes = (await button.boundingBox())!;
   const drawer = (await page.locator('.column--right').boundingBox())!;
   expect(notes.y + notes.height).toBeLessThanOrEqual(drawer.y);
-  expect(await button.evaluate(element => {
-    const box = element.getBoundingClientRect();
-    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === element;
-  })).toBe(true);
+  expect(
+    await button.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === element;
+    }),
+  ).toBe(true);
 });

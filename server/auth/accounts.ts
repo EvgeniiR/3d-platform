@@ -51,19 +51,15 @@ function toRecord(row: AccountRow): AccountRecord {
 }
 
 export async function findByEmail(db: Queryable, email: string): Promise<AccountRecord | null> {
-  const found = await db.query<AccountRow>(
-    'select id, email, email_verified, password_hash from users where lower(email) = lower($1)',
-    [normalizeEmail(email)],
-  );
+  const found = await db.query<AccountRow>('select id, email, email_verified, password_hash from users where lower(email) = lower($1)', [
+    normalizeEmail(email),
+  ]);
   const row = found.rows[0];
   return row ? toRecord(row) : null;
 }
 
 export async function findById(db: Queryable, userId: string): Promise<AccountRecord | null> {
-  const found = await db.query<AccountRow>(
-    'select id, email, email_verified, password_hash from users where id = $1',
-    [userId],
-  );
+  const found = await db.query<AccountRow>('select id, email, email_verified, password_hash from users where id = $1', [userId]);
   const row = found.rows[0];
   return row ? toRecord(row) : null;
 }
@@ -84,8 +80,7 @@ export async function createPasswordAccount(db: Queryable, email: string): Promi
   // ("could not reach the cloud"). The uniqueness condition is given by an expression
   // (`users_email` on `lower(email)`), so the conflict is named by the same expression.
   const created = await db.query<{ id: string }>(
-    'insert into users (email, email_verified) values ($1, false)'
-    + ' on conflict (lower(email)) do nothing returning id',
+    'insert into users (email, email_verified) values ($1, false)' + ' on conflict (lower(email)) do nothing returning id',
     [normalizeEmail(email)],
   );
   return created.rows[0]?.id ?? null;
@@ -118,10 +113,10 @@ export async function findOrCreateOAuthUser(
   sessionUserId: string | null = null,
 ): Promise<string> {
   return db.transaction(async (tx) => {
-    const linked = await tx.query<{ user_id: string }>(
-      'select user_id from identities where provider = $1 and provider_user_id = $2',
-      [provider, profile.providerUserId],
-    );
+    const linked = await tx.query<{ user_id: string }>('select user_id from identities where provider = $1 and provider_user_id = $2', [
+      provider,
+      profile.providerUserId,
+    ]);
     const existingIdentity = linked.rows[0];
     if (existingIdentity) return existingIdentity.user_id;
 
@@ -131,10 +126,11 @@ export async function findOrCreateOAuthUser(
     // that does not confirm the address — without it such a teacher would lose the “With Google”
     // button forever.
     if (sessionUserId !== null) {
-      await tx.query(
-        'insert into identities (provider, provider_user_id, user_id) values ($1, $2, $3)',
-        [provider, profile.providerUserId, sessionUserId],
-      );
+      await tx.query('insert into identities (provider, provider_user_id, user_id) values ($1, $2, $3)', [
+        provider,
+        profile.providerUserId,
+        sessionUserId,
+      ]);
       return sessionUserId;
     }
 
@@ -145,22 +141,24 @@ export async function findOrCreateOAuthUser(
       // The address is taken by whoever proved ownership: everything the previous holder could
       // sign in with ceases to exist. The own record is added after the cleanup.
       await claimUnverifiedAccount(tx, sameAddress.id);
-      await tx.query(
-        'insert into identities (provider, provider_user_id, user_id) values ($1, $2, $3)',
-        [provider, profile.providerUserId, sameAddress.id],
-      );
+      await tx.query('insert into identities (provider, provider_user_id, user_id) values ($1, $2, $3)', [
+        provider,
+        profile.providerUserId,
+        sameAddress.id,
+      ]);
       return sameAddress.id;
     }
 
-    const created = await tx.query<{ id: string }>(
-      'insert into users (email, email_verified) values ($1, $2) returning id',
-      [email, profile.emailVerified],
-    );
+    const created = await tx.query<{ id: string }>('insert into users (email, email_verified) values ($1, $2) returning id', [
+      email,
+      profile.emailVerified,
+    ]);
     const userId = created.rows[0].id;
-    await tx.query(
-      'insert into identities (provider, provider_user_id, user_id) values ($1, $2, $3)',
-      [provider, profile.providerUserId, userId],
-    );
+    await tx.query('insert into identities (provider, provider_user_id, user_id) values ($1, $2, $3)', [
+      provider,
+      profile.providerUserId,
+      userId,
+    ]);
     return userId;
   });
 }
@@ -224,12 +222,12 @@ export async function setPassword(db: Queryable, userId: string, passwordHash: s
  */
 export async function deleteAbandonedAccounts(db: Queryable, olderThanMs: number): Promise<number> {
   const deleted = await db.query<{ id: string }>(
-    'delete from users where email_verified = false and password_hash is null'
-    + ' and created_at < $1'
-    + ' and not exists (select 1 from identities where identities.user_id = users.id)'
-    + ' and not exists (select 1 from email_tokens where email_tokens.user_id = users.id)'
-    + ' and not exists (select 1 from documents where documents.user_id = users.id)'
-    + ' returning id',
+    'delete from users where email_verified = false and password_hash is null' +
+      ' and created_at < $1' +
+      ' and not exists (select 1 from identities where identities.user_id = users.id)' +
+      ' and not exists (select 1 from email_tokens where email_tokens.user_id = users.id)' +
+      ' and not exists (select 1 from documents where documents.user_id = users.id)' +
+      ' returning id',
     [new Date(Date.now() - olderThanMs)],
   );
   return deleted.rows.length;
@@ -254,18 +252,14 @@ export async function unlinkProvider(
     await tx.query('select id from users where id = $1 for update', [userId]);
 
     const account = await findById(tx, userId);
-    const linked = await tx.query<{ provider: ProviderName }>(
-      'select provider from identities where user_id = $1',
-      [userId],
-    );
+    const linked = await tx.query<{ provider: ProviderName }>('select provider from identities where user_id = $1', [userId]);
     if (!linked.rows.some((identity) => identity.provider === provider)) return 'not-linked';
 
     // What **will remain** is counted, not how many rows there were. One account may have two
     // records of one provider — one can link both a work and a personal one — and the
     // deletion removes them at once. Counting by the number of rows would see two ways to sign
     // in here and would allow removing the last one.
-    const remaining = linked.rows.filter((identity) => identity.provider !== provider).length
-      + (account?.passwordHash != null ? 1 : 0);
+    const remaining = linked.rows.filter((identity) => identity.provider !== provider).length + (account?.passwordHash != null ? 1 : 0);
     if (remaining === 0) return 'last-way-in';
 
     await tx.query('delete from identities where user_id = $1 and provider = $2', [userId, provider]);
@@ -278,17 +272,13 @@ export async function unlinkProvider(
  * `null` — the session refers to a deleted user; for the caller it is a `401`.
  */
 export async function readAccountUser(db: Queryable, userId: string): Promise<AccountUser | null> {
-  const found = await db.query<AccountRow>(
-    'select id, email, email_verified, password_hash from users where id = $1',
-    [userId],
-  );
+  const found = await db.query<AccountRow>('select id, email, email_verified, password_hash from users where id = $1', [userId]);
   const row = found.rows[0];
   if (!row) return null;
 
-  const linked = await db.query<{ provider: ProviderName }>(
-    'select provider from identities where user_id = $1 order by created_at',
-    [userId],
-  );
+  const linked = await db.query<{ provider: ProviderName }>('select provider from identities where user_id = $1 order by created_at', [
+    userId,
+  ]);
   return {
     uid: row.id,
     email: row.email,

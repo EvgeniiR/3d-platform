@@ -34,10 +34,7 @@ export class PgDatabase implements Database {
     return new PgDatabase(new pg.Pool({ connectionString }));
   }
 
-  query<Row extends object = Record<string, unknown>>(
-    sql: string,
-    params?: readonly unknown[],
-  ): Promise<QueryResult<Row>> {
+  query<Row extends object = Record<string, unknown>>(sql: string, params?: readonly unknown[]): Promise<QueryResult<Row>> {
     return runQuery(this.#pool, sql, params);
   }
 

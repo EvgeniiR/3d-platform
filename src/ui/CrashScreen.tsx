@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { trRich } from './trRich';
 import { Component, type ReactNode, useState } from 'react';
 import {
   crashRepeats,
@@ -135,57 +136,90 @@ function CrashScreen({ crash, board }: { crash: Crash; board: () => boolean }): 
   );
 
   const actions: Record<Action, ReactNode> = {
-    reload: <div key="reload" className="crash__action">
-      {button('reload', tr("Перезагрузить страницу"), reload)}
-    </div>,
-    download: work ? <div key="download" className="crash__action">
-      {button('download', tr("Скачать работу файлом"), download)}
-      {downloadFailed
-        ? <p className="crash__hint crash__hint--problem" role="alert">{tr("Файл собрать не удалось.")}</p>
-        : null}
-    </div> : null,
-    clean: canClean ? <div key="clean" className="crash__action">
-      {button('clean', tr("Начать с чистой доски"), startClean)}
-      {cleanFailed
-        ? <p className="crash__hint crash__hint--problem" role="alert">{tr("Браузер не дал подготовить чистую доску: запись для этой страницы запрещена.")}</p>
-        : <p className="crash__hint">{tr("Текущая работа переместится в «Библиотека» → «Сохранённые задачи» → «Восстановление», оттуда её можно открыть.")}</p>}
-    </div> : null,
-    write: mail ? <div key="write" className="crash__action">
-      <a className="btn crash__button" href={mail}>{tr("Написать разработчику")}</a>
-      {/* Many school computers have no mail program, and there the link does nothing. */}
-      <p className="crash__hint">{tr("Откроется письмо только с текстом ошибки и номером версии площадки. Если почтовая программа не настроена, напишите на ")}<span className="crash__address">{DEVELOPER_ADDRESS}</span>{tr(" и приложите текст из «Подробностей».")}</p>
-    </div> : null,
+    reload: (
+      <div key="reload" className="crash__action">
+        {button('reload', tr('Перезагрузить страницу'), reload)}
+      </div>
+    ),
+    download: work ? (
+      <div key="download" className="crash__action">
+        {button('download', tr('Скачать работу файлом'), download)}
+        {downloadFailed ? (
+          <p className="crash__hint crash__hint--problem" role="alert">
+            {tr('Файл собрать не удалось.')}
+          </p>
+        ) : null}
+      </div>
+    ) : null,
+    clean: canClean ? (
+      <div key="clean" className="crash__action">
+        {button('clean', tr('Начать с чистой доски'), startClean)}
+        {cleanFailed ? (
+          <p className="crash__hint crash__hint--problem" role="alert">
+            {tr('Браузер не дал подготовить чистую доску: запись для этой страницы запрещена.')}
+          </p>
+        ) : (
+          <p className="crash__hint">
+            {tr('Текущая работа переместится в «Библиотека» → «Сохранённые задачи» → «Восстановление», оттуда её можно открыть.')}
+          </p>
+        )}
+      </div>
+    ) : null,
+    write: mail ? (
+      <div key="write" className="crash__action">
+        <a className="btn crash__button" href={mail}>
+          {tr('Написать разработчику')}
+        </a>
+        {/* Many school computers have no mail program, and there the link does nothing. */}
+        <p className="crash__hint">
+          {trRich(
+            'Откроется письмо только с текстом ошибки и номером версии площадки. Если почтовая программа не настроена, напишите на {{0}} и приложите текст из «Подробностей».',
+            [<span className="crash__address">{DEVELOPER_ADDRESS}</span>],
+          )}
+        </p>
+      </div>
+    ) : null,
   };
   const order: Action[] = [primary, ...(['reload', 'download', 'clean', 'write'] as const).filter((action) => action !== primary)];
 
-  return <main className="crash" aria-labelledby="crash-title">
-    <div className="crash__card">
-      <h1 id="crash-title" className="crash__title">{tr("Площадка столкнулась с ошибкой")}</h1>
-      <p className="crash__lead">
-        {!crash.repeated
-          ? primary === 'reload'
-            ? tr("Страница перестала отвечать. Перезагрузите её, чтобы продолжить.")
-            // The work line below asks for the file first; the lead must not say otherwise.
-            : tr("Страница перестала отвечать.")
-          : canClean
-            ? tr("Ошибка повторилась после перезагрузки. Похоже, её вызывает сама работа на доске — начните с чистой доски.")
-            : tr("Ошибка повторилась после перезагрузки.")}
-      </p>
-      {work ? (
-        work.stored
-          ? <p className="crash__work crash__work--stored">{tr("Работа, которая была на экране, сохранена на этом устройстве.")}</p>
-          : <p className="crash__work crash__work--unsaved">{tr("Последние изменения могли не сохраниться. Сначала скачайте работу файлом.")}</p>
-      ) : <p className="crash__work">{tr("Работу, сохранённую на этом устройстве раньше, эта ошибка не изменила.")}</p>}
-      <div className="crash__actions">{order.map((action) => actions[action])}</div>
-      <details className="crash__details">
-        <summary>{tr("Подробности")}</summary>
-        <dl>
-          <dt>{tr("Ошибка")}</dt>
-          <dd>{crash.error}</dd>
-          <dt>{tr("Версия площадки")}</dt>
-          <dd>{import.meta.env.VITE_BUILD_ID}</dd>
-        </dl>
-      </details>
-    </div>
-  </main>;
+  return (
+    <main className="crash" aria-labelledby="crash-title">
+      <div className="crash__card">
+        <h1 id="crash-title" className="crash__title">
+          {tr('Площадка столкнулась с ошибкой')}
+        </h1>
+        <p className="crash__lead">
+          {!crash.repeated
+            ? primary === 'reload'
+              ? tr('Страница перестала отвечать. Перезагрузите её, чтобы продолжить.')
+              : // The work line below asks for the file first; the lead must not say otherwise.
+                tr('Страница перестала отвечать.')
+            : canClean
+              ? tr('Ошибка повторилась после перезагрузки. Похоже, её вызывает сама работа на доске — начните с чистой доски.')
+              : tr('Ошибка повторилась после перезагрузки.')}
+        </p>
+        {work ? (
+          work.stored ? (
+            <p className="crash__work crash__work--stored">{tr('Работа, которая была на экране, сохранена на этом устройстве.')}</p>
+          ) : (
+            <p className="crash__work crash__work--unsaved">
+              {tr('Последние изменения могли не сохраниться. Сначала скачайте работу файлом.')}
+            </p>
+          )
+        ) : (
+          <p className="crash__work">{tr('Работу, сохранённую на этом устройстве раньше, эта ошибка не изменила.')}</p>
+        )}
+        <div className="crash__actions">{order.map((action) => actions[action])}</div>
+        <details className="crash__details">
+          <summary>{tr('Подробности')}</summary>
+          <dl>
+            <dt>{tr('Ошибка')}</dt>
+            <dd>{crash.error}</dd>
+            <dt>{tr('Версия площадки')}</dt>
+            <dd>{import.meta.env.VITE_BUILD_ID}</dd>
+          </dl>
+        </details>
+      </div>
+    </main>
+  );
 }

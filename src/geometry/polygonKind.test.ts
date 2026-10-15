@@ -4,7 +4,8 @@ import { radAdd, radMulRat } from '../math/rad';
 import { type Rat, rat } from '../math/rational';
 import { type V3, v3, v3int, vAdd, vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { classifyPolygon, polygonKindLabel, polygonName, type PolygonKind, type PolygonKindCode } from './polygonKind';
 import { crossSection, planeFromPoints } from './section';
 
@@ -40,21 +41,66 @@ const apply = (m: Matrix, p: V3): V3 => {
 function placements(): { name: string; matrix: Matrix; shift: V3 }[] {
   const zero = v3int(0, 0, 0);
   const list: { name: string; matrix: Matrix; shift: V3 }[] = [];
-  const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  const perms = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ];
   for (const perm of perms) {
     for (let mask = 0; mask < 8; mask += 1) {
-      const matrix: Matrix = [0, 1, 2].map((row) => [0, 1, 2].map((col) =>
-        perm[row] === col ? r(mask & (1 << row) ? -1 : 1) : r(0)));
+      const matrix: Matrix = [0, 1, 2].map((row) => [0, 1, 2].map((col) => (perm[row] === col ? r(mask & (1 << row) ? -1 : 1) : r(0))));
       list.push({ name: `perm ${perm.join('')} signs ${mask}`, matrix, shift: zero });
     }
   }
-  const c = r(3, 5), s = r(4, 5), o = r(0), one = r(1);
-  list.push({ name: 'rotate x', matrix: [[one, o, o], [o, c, rat(-4, 5)], [o, s, c]], shift: zero });
-  list.push({ name: 'rotate y', matrix: [[c, o, s], [o, one, o], [rat(-4, 5), o, c]], shift: zero });
-  list.push({ name: 'rotate z', matrix: [[c, rat(-4, 5), o], [s, c, o], [o, o, one]], shift: zero });
-  const identity: Matrix = [[one, o, o], [o, one, o], [o, o, one]];
+  const c = r(3, 5),
+    s = r(4, 5),
+    o = r(0),
+    one = r(1);
+  list.push({
+    name: 'rotate x',
+    matrix: [
+      [one, o, o],
+      [o, c, rat(-4, 5)],
+      [o, s, c],
+    ],
+    shift: zero,
+  });
+  list.push({
+    name: 'rotate y',
+    matrix: [
+      [c, o, s],
+      [o, one, o],
+      [rat(-4, 5), o, c],
+    ],
+    shift: zero,
+  });
+  list.push({
+    name: 'rotate z',
+    matrix: [
+      [c, rat(-4, 5), o],
+      [s, c, o],
+      [o, o, one],
+    ],
+    shift: zero,
+  });
+  const identity: Matrix = [
+    [one, o, o],
+    [o, one, o],
+    [o, o, one],
+  ];
   list.push({ name: 'translate', matrix: identity, shift: v3int(7, -3, 11) });
-  list.push({ name: 'rotate z and translate', matrix: [[c, rat(-4, 5), o], [s, c, o], [o, o, one]], shift: v3(parseExact('1/3'), parseExact('-5/2'), parseExact('4')) });
+  list.push({
+    name: 'rotate z and translate',
+    matrix: [
+      [c, rat(-4, 5), o],
+      [s, c, o],
+      [o, o, one],
+    ],
+    shift: v3(parseExact('1/3'), parseExact('-5/2'), parseExact('4')),
+  });
   return list;
 }
 
@@ -66,7 +112,8 @@ function remap(kind: PolygonKind, perm: number[]): Pick<PolygonKind, 'parallelSi
   const corner = (j: number): number => perm.indexOf(j);
   const side = (j: number): number => {
     for (let i = 0; i < n; i += 1) {
-      const a = perm[i], b = perm[(i + 1) % n];
+      const a = perm[i],
+        b = perm[(i + 1) % n];
       if ((a === j && b === (j + 1) % n) || (b === j && a === (j + 1) % n)) return i;
     }
     throw new Error('no side');
@@ -80,38 +127,67 @@ function remap(kind: PolygonKind, perm: number[]): Pick<PolygonKind, 'parallelSi
 
 describe('classifyPolygon on constructed shapes', () => {
   const places = placements();
-  it.each(shapes.map((shape, index) => [index, shape[0]] as const))('shape %i (%s) keeps its code and evidence under every placement, start corner and orientation', (index) => {
-    const [code, corners] = shapes[index];
-    const base = classifyPolygon(corners);
-    expect(base.code).toBe(code);
-    expect(base.corners).toBe(corners.length);
-    const n = corners.length;
-    for (const place of places) {
-      const moved = corners.map((p) => vAdd(apply(place.matrix, p), place.shift));
-      for (const reverse of [false, true]) {
-        for (let start = 0; start < n; start += 1) {
-          const perm = Array.from({ length: n }, (_, i) => (reverse ? (start - i + n * 2) % n : (start + i) % n));
-          const kind = classifyPolygon(perm.map((k) => moved[k]));
-          const context = `${place.name} reverse=${reverse} start=${start}`;
-          expect(kind.code, context).toBe(code);
-          const expected = remap(base, perm);
-          expect(sorted(kind.parallelSides), context).toEqual(expected.parallelSides);
-          expect(sorted(kind.equalSides), context).toEqual(expected.equalSides);
-          expect([...kind.rightAngles].sort((a, b) => a - b), context).toEqual(expected.rightAngles);
+  it.each(shapes.map((shape, index) => [index, shape[0]] as const))(
+    'shape %i (%s) keeps its code and evidence under every placement, start corner and orientation',
+    (index) => {
+      const [code, corners] = shapes[index];
+      const base = classifyPolygon(corners);
+      expect(base.code).toBe(code);
+      expect(base.corners).toBe(corners.length);
+      const n = corners.length;
+      for (const place of places) {
+        const moved = corners.map((p) => vAdd(apply(place.matrix, p), place.shift));
+        for (const reverse of [false, true]) {
+          for (let start = 0; start < n; start += 1) {
+            const perm = Array.from({ length: n }, (_, i) => (reverse ? (start - i + n * 2) % n : (start + i) % n));
+            const kind = classifyPolygon(perm.map((k) => moved[k]));
+            const context = `${place.name} reverse=${reverse} start=${start}`;
+            expect(kind.code, context).toBe(code);
+            const expected = remap(base, perm);
+            expect(sorted(kind.parallelSides), context).toEqual(expected.parallelSides);
+            expect(sorted(kind.equalSides), context).toEqual(expected.equalSides);
+            expect(
+              [...kind.rightAngles].sort((a, b) => a - b),
+              context,
+            ).toEqual(expected.rightAngles);
+          }
         }
       }
-    }
-  });
+    },
+  );
 
   it('every code of the type is built by some shape', () => {
     const built = new Set(shapes.map(([code]) => code));
-    for (const code of ['equilateral-triangle', 'isosceles-right-triangle', 'isosceles-triangle', 'right-triangle', 'scalene-triangle', 'square', 'rectangle', 'rhombus', 'parallelogram', 'isosceles-trapezoid', 'right-trapezoid', 'trapezoid', 'quadrilateral', 'regular-polygon', 'polygon']) {
+    for (const code of [
+      'equilateral-triangle',
+      'isosceles-right-triangle',
+      'isosceles-triangle',
+      'right-triangle',
+      'scalene-triangle',
+      'square',
+      'rectangle',
+      'rhombus',
+      'parallelogram',
+      'isosceles-trapezoid',
+      'right-trapezoid',
+      'trapezoid',
+      'quadrilateral',
+      'regular-polygon',
+      'polygon',
+    ]) {
       expect(built.has(code as PolygonKindCode), code).toBe(true);
     }
   });
 
   it('records the deciding facts', () => {
-    expect(classifyPolygon(shapes[5][1])).toMatchObject({ parallelSides: [[0, 2], [1, 3]], equalSides: [[0, 1, 2, 3]], rightAngles: [0, 1, 2, 3] });
+    expect(classifyPolygon(shapes[5][1])).toMatchObject({
+      parallelSides: [
+        [0, 2],
+        [1, 3],
+      ],
+      equalSides: [[0, 1, 2, 3]],
+      rightAngles: [0, 1, 2, 3],
+    });
     expect(classifyPolygon(shapes[9][1])).toMatchObject({ parallelSides: [[0, 2]], equalSides: [[1, 3]], rightAngles: [] });
   });
 
@@ -128,10 +204,23 @@ describe('labels', () => {
   it('names every kind in Russian', () => {
     const labels = shapes.map(([, corners]) => polygonKindLabel(classifyPolygon(corners)));
     expect(labels).toEqual([
-      'равносторонний треугольник', 'равнобедренный прямоугольный треугольник', 'равнобедренный треугольник',
-      'прямоугольный треугольник', 'разносторонний треугольник', 'квадрат', 'прямоугольник', 'ромб', 'параллелограмм',
-      'равнобедренная трапеция', 'прямоугольная трапеция', 'трапеция', 'четырёхугольник', 'четырёхугольник',
-      'правильный шестиугольник', 'пятиугольник', 'шестиугольник',
+      'равносторонний треугольник',
+      'равнобедренный прямоугольный треугольник',
+      'равнобедренный треугольник',
+      'прямоугольный треугольник',
+      'разносторонний треугольник',
+      'квадрат',
+      'прямоугольник',
+      'ромб',
+      'параллелограмм',
+      'равнобедренная трапеция',
+      'прямоугольная трапеция',
+      'трапеция',
+      'четырёхугольник',
+      'четырёхугольник',
+      'правильный шестиугольник',
+      'пятиугольник',
+      'шестиугольник',
     ]);
     expect(polygonName(9)).toBe('9-угольник');
   });
@@ -151,7 +240,10 @@ function floatCode(polygon: P[]): PolygonKindCode {
   const scale = Math.max(...side.map((s) => Math.sqrt(dot(s, s))));
   const eps = 1e-9;
   const eqLen = (i: number, j: number) => Math.abs(dot(side[i], side[i]) - dot(side[j], side[j])) < eps * scale * scale;
-  const par = (i: number, j: number) => { const c = cross(side[i], side[j]); return Math.sqrt(dot(c, c)) < eps * scale * scale; };
+  const par = (i: number, j: number) => {
+    const c = cross(side[i], side[j]);
+    return Math.sqrt(dot(c, c)) < eps * scale * scale;
+  };
   const perp = (a: P, b: P) => Math.abs(dot(a, b)) < eps * scale * scale;
   const right = side.some((s, i) => perp(side[(i + n - 1) % n], s));
   if (n === 3) {
@@ -162,7 +254,8 @@ function floatCode(polygon: P[]): PolygonKindCode {
     return right ? 'right-triangle' : 'scalene-triangle';
   }
   if (n === 4) {
-    const a = par(0, 2), b = par(1, 3);
+    const a = par(0, 2),
+      b = par(1, 3);
     if (a && b) return right && eqLen(0, 1) ? 'square' : right ? 'rectangle' : eqLen(0, 1) ? 'rhombus' : 'parallelogram';
     if (a || b) {
       const [l0, l1, base] = a ? [1, 3, 0] : [0, 2, 1];
@@ -171,7 +264,10 @@ function floatCode(polygon: P[]): PolygonKindCode {
     }
     return 'quadrilateral';
   }
-  const diag = polygon.map((p, i) => { const d = sub(polygon[(i + 2) % n], p); return dot(d, d); });
+  const diag = polygon.map((p, i) => {
+    const d = sub(polygon[(i + 2) % n], p);
+    return dot(d, d);
+  });
   const regular = side.every((_, i) => eqLen(0, i)) && diag.every((d) => Math.abs(d - diag[0]) < eps * scale * scale);
   return regular ? 'regular-polygon' : 'polygon';
 }
@@ -180,12 +276,18 @@ function spread<T>(list: readonly T[], cap: number): T[] {
   if (list.length <= cap) return [...list];
   const index = list.map((_, i) => i);
   let state = 20260930;
-  const next = (): number => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
+  const next = (): number => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
   for (let i = index.length - 1; i > 0; i -= 1) {
     const j = Math.floor(next() * (i + 1));
     [index[i], index[j]] = [index[j], index[i]];
   }
-  return index.slice(0, cap).sort((a, b) => a - b).map((i) => list[i]);
+  return index
+    .slice(0, cap)
+    .sort((a, b) => a - b)
+    .map((i) => list[i]);
 }
 
 const bodies: [string, string, Record<string, string>][] = [
@@ -211,13 +313,19 @@ describe('every section polygon agrees with the float classification', () => {
     for (const face of faces) {
       face.forEach((p, i) => {
         const q = face[(i + 1) % face.length];
-        const mid = v3(radMulRat(radAdd(p.x, q.x), rat(1, 2)), radMulRat(radAdd(p.y, q.y), rat(1, 2)), radMulRat(radAdd(p.z, q.z), rat(1, 2)));
+        const mid = v3(
+          radMulRat(radAdd(p.x, q.x), rat(1, 2)),
+          radMulRat(radAdd(p.y, q.y), rat(1, 2)),
+          radMulRat(radAdd(p.z, q.z), rat(1, 2)),
+        );
         if (!known(mid) && !mids.some((m) => vApprox(m).every((c, k) => Math.abs(c - vApprox(mid)[k]) < 1e-9))) mids.push(mid);
       });
     }
     const points = [...vertices, ...mids];
     const triples: [V3, V3, V3][] = [];
-    for (let i = 0; i < points.length; i += 1) for (let j = i + 1; j < points.length; j += 1) for (let k = j + 1; k < points.length; k += 1) triples.push([points[i], points[j], points[k]]);
+    for (let i = 0; i < points.length; i += 1)
+      for (let j = i + 1; j < points.length; j += 1)
+        for (let k = j + 1; k < points.length; k += 1) triples.push([points[i], points[j], points[k]]);
     const seen = new Map<PolygonKindCode, number>();
     let checked = 0;
     for (const [a, b, c] of spread(triples, 500)) {

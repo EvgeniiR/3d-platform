@@ -6,16 +6,10 @@
 
 import type { NetSurfacePosition, SolidNet } from './solidNet';
 import { solidNetAngle, solidNetPoint } from './solidNet';
-import type {
-  SurfaceCircle,
-  SurfaceMark,
-  SurfaceSegment,
-  Unfolding,
-  Vec,
-} from './unfold';
+import type { SurfaceCircle, SurfaceMark, SurfaceSegment, Unfolding, Vec } from './unfold';
 import { add, cross, scale, sub, unit } from './vec';
 
-export interface FoldPolyhedronSurface {
+interface FoldPolyhedronSurface {
   marks: readonly SurfaceMark[];
   segments: readonly SurfaceSegment[];
   circles: readonly SurfaceCircle[];
@@ -28,17 +22,14 @@ export interface ConeFoldMark {
   position: NetSurfacePosition;
 }
 
-export interface ConeFoldSegment {
+interface ConeFoldSegment {
   id: string;
   first: NetSurfacePosition;
   second: NetSurfacePosition;
 }
 
 /** Preserve semantic identity even when two constructed points occupy one location. */
-export function mergeConeFoldMarks(
-  anchors: readonly ConeFoldMark[],
-  surfaceMarks: readonly ConeFoldMark[],
-): ConeFoldMark[] {
+export function mergeConeFoldMarks(anchors: readonly ConeFoldMark[], surfaceMarks: readonly ConeFoldMark[]): ConeFoldMark[] {
   const merged: ConeFoldMark[] = [];
   const ids = new Set<string>();
   for (const mark of [...anchors, ...surfaceMarks]) {
@@ -76,16 +67,18 @@ export interface ConeFoldPlacement {
 }
 
 /** The deterministic rigid frame that maps the canonical closed cone to its source body. */
-export function coneFoldSourcePlacement(
-  component: Pick<ConeFoldComponent, 'apex' | 'base' | 'net'>,
-): ConeFoldPlacement | null {
+export function coneFoldSourcePlacement(component: Pick<ConeFoldComponent, 'apex' | 'base' | 'net'>): ConeFoldPlacement | null {
   const sector = component.net.sectors[0];
   // This is the model chart's axis (base → apex). The canonical closed cone uses
   // negative z towards its base, preserving the chart's increasing angular direction.
   const axis = unit(sub(component.apex, component.base));
   if (!sector || !axis) return null;
   const components = axis.map((value) => Math.abs(value));
-  const candidates: Vec[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const candidates: Vec[] = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
   const first = unit(cross(axis, candidates[components.indexOf(Math.min(...components))]));
   if (!first) return null;
   const second = cross(axis, first);
@@ -100,10 +93,7 @@ export function coneFoldSourcePlacement(
 }
 
 export function placeConeFoldPoint(placement: ConeFoldPlacement, point: Vec): Vec {
-  return add(
-    placement.origin,
-    add(scale(placement.ex, point[0]), add(scale(placement.ey, point[1]), scale(placement.ez, point[2]))),
-  );
+  return add(placement.origin, add(scale(placement.ex, point[0]), add(scale(placement.ey, point[1]), scale(placement.ez, point[2]))));
 }
 
 function clampProgress(progress: number): number {
@@ -126,7 +116,7 @@ export function coneFoldSidePoint(
   const opened = beta + clampProgress(progress) * (Math.PI / 2 - beta);
   const openedSine = Math.sin(opened);
   const theta = Math.max(0, Math.min(2 * Math.PI, around));
-  const phi = sector.from + theta * sine / openedSine;
+  const phi = sector.from + (theta * sine) / openedSine;
   const distance = sector.radius * (1 - Math.max(0, Math.min(1, along)));
   return [
     sector.center[0] + distance * openedSine * Math.cos(phi),
@@ -160,7 +150,7 @@ export function coneFoldSurfacePoint(
   // chart angle moves from the same resolved source point to the sector's middle while
   // the disk frame turns into the net chart. Thus the very same disk point, rather than
   // merely some point of its outline, remains on the moving sector rim.
-  const contactAround = 3 * Math.PI / 2 - amount * Math.PI / 2;
+  const contactAround = (3 * Math.PI) / 2 - (amount * Math.PI) / 2;
   const contact = coneFoldSidePoint(component, contactAround, 0, amount);
   if (!contact) return null;
   const angle = sector.from * (1 - amount);
@@ -168,25 +158,14 @@ export function coneFoldSurfacePoint(
   const contactV = Math.sin(middle + Math.PI);
   const contactX = component.radius * (contactU * Math.cos(angle) - contactV * Math.sin(angle));
   const contactY = component.radius * (contactU * Math.sin(angle) + contactV * Math.cos(angle));
-  const centre: Vec = [
-    contact[0] - contactX,
-    contact[1] - contactY,
-    contact[2],
-  ];
+  const centre: Vec = [contact[0] - contactX, contact[1] - contactY, contact[2]];
   const x = component.radius * (position.u * Math.cos(angle) - position.v * Math.sin(angle));
   const y = component.radius * (position.u * Math.sin(angle) + position.v * Math.cos(angle));
   return [centre[0] + x, centre[1] + y, centre[2]];
 }
 
 /** The endpoint is deliberately delegated to `solidNet`, the source of truth for the sheet. */
-export function coneFoldEndpoint(
-  component: Pick<ConeFoldComponent, 'radius' | 'net'>,
-  position: NetSurfacePosition,
-): Vec | null {
-  const at = solidNetPoint(
-    component.net,
-    { kind: 'cone', radius: component.radius, height: 1 },
-    position,
-  );
+export function coneFoldEndpoint(component: Pick<ConeFoldComponent, 'radius' | 'net'>, position: NetSurfacePosition): Vec | null {
+  const at = solidNetPoint(component.net, { kind: 'cone', radius: component.radius, height: 1 }, position);
   return at ? [at[0], at[1], 0] : null;
 }

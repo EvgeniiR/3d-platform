@@ -1,5 +1,16 @@
 import { expect, test } from './fixtures';
-import { clickScene, inspectorAction, openFigureEditor, openFigureRoute, openObjectCatalog, pointCentres, SPOT, useCoarsePointer, waitForScene, waitForSavedDraft } from './helpers';
+import {
+  clickScene,
+  inspectorAction,
+  openFigureEditor,
+  openFigureRoute,
+  openObjectCatalog,
+  pointCentres,
+  SPOT,
+  useCoarsePointer,
+  waitForScene,
+  waitForSavedDraft,
+} from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 async function inPanelViewport(page: Page, button: Locator, minimum: number): Promise<void> {
@@ -8,53 +19,60 @@ async function inPanelViewport(page: Page, button: Locator, minimum: number): Pr
   expect(box.height).toBeGreaterThanOrEqual(minimum);
   expect(box.y).toBeGreaterThanOrEqual(bounds.y);
   expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height + 1);
-  expect(await button.evaluate(element => {
-    const box = element.getBoundingClientRect();
-    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === element;
-  })).toBe(true);
+  expect(
+    await button.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === element;
+    }),
+  ).toBe(true);
 }
 
-for (const width of [1366, 1920]) for (const touch of [false, true]) test.describe(`${width}px ${touch ? 'touch' : 'mouse'}`, () => {
-  test.use({ viewport: { width, height: width === 1366 ? 768 : 1080 }, hasTouch: touch });
+for (const width of [1366, 1920])
+  for (const touch of [false, true])
+    test.describe(`${width}px ${touch ? 'touch' : 'mouse'}`, () => {
+      test.use({ viewport: { width, height: width === 1366 ? 768 : 1080 }, hasTouch: touch });
 
-  test('each add form keeps its own submit visible, and a point is created exactly once', async ({ page }) => {
-    if (touch) await useCoarsePointer(page);
-    await page.goto('/');
-    await waitForScene(page);
-    await openFigureRoute(page, 'add');
-    const panel = page.locator('.add-object-panel');
-    const press = async (button: Locator) => touch ? button.tap() : button.click();
-    for (const [tab, submit] of [
-      ['Точка', 'Добавить точку'], ['Окружность', 'Построить окружность'],
-      ['Сечение', 'Построить сечение'], ['Тело', 'Построить тело'], ['Точка', 'Добавить точку'],
-    ]) {
-      await press(panel.getByRole('button', { name: tab, exact: true }));
-      const button = panel.getByRole('button', { name: submit, exact: true });
-      await expect(panel.locator('.btn--primary')).toHaveCount(1);
-      await expect(button).toBeDisabled();
-      await inPanelViewport(page, button, touch ? 48 : 40);
-    }
-    await press(panel.getByRole('button', { name: 'Отрезок', exact: true }));
-    const endpoints = panel.getByRole('button', { name: 'Выбрать концы на чертеже', exact: true });
-    await expect(endpoints).toBeEnabled();
-    await inPanelViewport(page, endpoints, touch ? 48 : 40);
-    await press(panel.getByRole('button', { name: 'Точка', exact: true }));
-    await page.getByLabel('Первая точка', { exact: true }).selectOption({ label: 'A' });
-    await page.getByLabel('Вторая точка', { exact: true }).selectOption({ label: 'B' });
-    const submit = panel.getByRole('button', { name: 'Добавить точку', exact: true });
-    await expect(submit).toBeEnabled();
-    await inPanelViewport(page, submit, touch ? 48 : 40);
-    await press(submit);
-    await expect(submit).toBeDisabled();
-    await press(page.locator('.column--left').getByRole('button', { name: 'К обзору', exact: true }));
-    await expect(page.locator('[data-catalog-group="aux"] .object-row')).toHaveCount(1);
-    await waitForSavedDraft(page, 'midpoint');
-    await page.reload();
-    await waitForScene(page);
-    await openObjectCatalog(page);
-    await expect(page.locator('[data-catalog-group="aux"] .object-row')).toHaveCount(1);
-  });
-});
+      test('each add form keeps its own submit visible, and a point is created exactly once', async ({ page }) => {
+        if (touch) await useCoarsePointer(page);
+        await page.goto('/');
+        await waitForScene(page);
+        await openFigureRoute(page, 'add');
+        const panel = page.locator('.add-object-panel');
+        const press = async (button: Locator) => (touch ? button.tap() : button.click());
+        for (const [tab, submit] of [
+          ['Точка', 'Добавить точку'],
+          ['Окружность', 'Построить окружность'],
+          ['Сечение', 'Построить сечение'],
+          ['Тело', 'Построить тело'],
+          ['Точка', 'Добавить точку'],
+        ]) {
+          await press(panel.getByRole('button', { name: tab, exact: true }));
+          const button = panel.getByRole('button', { name: submit, exact: true });
+          await expect(panel.locator('.btn--primary')).toHaveCount(1);
+          await expect(button).toBeDisabled();
+          await inPanelViewport(page, button, touch ? 48 : 40);
+        }
+        await press(panel.getByRole('button', { name: 'Отрезок', exact: true }));
+        const endpoints = panel.getByRole('button', { name: 'Выбрать концы на чертеже', exact: true });
+        await expect(endpoints).toBeEnabled();
+        await inPanelViewport(page, endpoints, touch ? 48 : 40);
+        await press(panel.getByRole('button', { name: 'Точка', exact: true }));
+        await page.getByLabel('Первая точка', { exact: true }).selectOption({ label: 'A' });
+        await page.getByLabel('Вторая точка', { exact: true }).selectOption({ label: 'B' });
+        const submit = panel.getByRole('button', { name: 'Добавить точку', exact: true });
+        await expect(submit).toBeEnabled();
+        await inPanelViewport(page, submit, touch ? 48 : 40);
+        await press(submit);
+        await expect(submit).toBeDisabled();
+        await press(page.locator('.column--left').getByRole('button', { name: 'К обзору', exact: true }));
+        await expect(page.locator('[data-catalog-group="aux"] .object-row')).toHaveCount(1);
+        await waitForSavedDraft(page, 'midpoint');
+        await page.reload();
+        await waitForScene(page);
+        await openObjectCatalog(page);
+        await expect(page.locator('[data-catalog-group="aux"] .object-row')).toHaveCount(1);
+      });
+    });
 
 test('adding a segment and a surface point hands off to the drawing tools', async ({ page }) => {
   await page.goto('/');
@@ -92,7 +110,11 @@ test('an edge offers a compact set of mathematical groups, and a request remains
   await page.locator('[data-catalog-group="edges"] .catalog-group__toggle').click();
   await page.locator('[data-catalog-group="edges"] .object-row').first().click();
   const inspector = page.locator('.object-inspector');
-  await expect(inspector.locator('.action-list .panel-disclosure > button')).toHaveText(['Точки и проекции', 'Прямые и отрезки', 'Сечения']);
+  await expect(inspector.locator('.action-list .panel-disclosure > button')).toHaveText([
+    'Точки и проекции',
+    'Прямые и отрезки',
+    'Сечения',
+  ]);
   await expect(inspector.getByRole('button', { name: 'Добавить середину', exact: true })).toBeVisible();
   await expect(inspector.locator('[data-action-group="find"]')).toContainText('Найти угол с другой прямой…');
   await expect(inspector.getByRole('button', { name: 'Построить точку пересечения с другой прямой…', exact: true })).toBeHidden();

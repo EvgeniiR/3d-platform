@@ -3,12 +3,13 @@ import { getSolutionMethodSpec } from './methods';
 import { TASK_SPECS } from './types';
 
 describe('solution method explanations', () => {
-  it('describes the coordinate measurement that follows each trace construction', () => {
+  it('describes the measurement that follows each trace construction', () => {
     for (const task of TASK_SPECS) {
       const description = getSolutionMethodSpec('traces', task.kind).description;
-      expect(description.includes('векторного произведения')).toBe(task.kind === 'section');
-      expect(description.includes('«Геометрический»')).toBe(task.kind === 'section' || task.kind === 'section-kind');
-      expect(description.includes('определяем его вид по координатам')).toBe(task.kind === 'section-kind');
+      // Both sections say that the vertices on the edges are found by similarity and what measures them.
+      expect(description.includes('находим подобием')).toBe(task.kind === 'section' || task.kind === 'section-kind');
+      expect(description.includes('по формулам планиметрии')).toBe(task.kind === 'section');
+      expect(description.includes('определяем по координатам найденных вершин')).toBe(task.kind === 'section-kind');
     }
   });
 });

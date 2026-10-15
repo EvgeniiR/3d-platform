@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { resolveBodies } from '../model/bodies';
 import { bodyClickToPointDef, bodySurfacePoint } from '../model/bodySurface';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { bodySurfacePlacement } from './bodySurfacePlacement';
 
 describe('round-surface pointer placement', () => {
@@ -14,7 +16,12 @@ describe('round-surface pointer placement', () => {
       name: 'M',
       role: 'aux',
       def: {
-        kind: 'on-body', bodyId, surface: 'sphere', chart: 'positive', u: '1/4', v: '1/4',
+        kind: 'on-body',
+        bodyId,
+        surface: 'sphere',
+        chart: 'positive',
+        u: '1/4',
+        v: '1/4',
       },
     });
     const resolved = resolveScene(added.scene);

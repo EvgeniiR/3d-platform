@@ -3,8 +3,14 @@ import { v3int, type V3 } from '../math/vec3';
 import { planeFieldCues } from './planeFieldCues';
 
 const positions = new Map<string, V3>([
-  ['K', v3int(0, 0, 0)], ['L', v3int(1, 0, 0)], ['S', v3int(0, 0, 2)], ['C', v3int(1, 1, 0)], ['M', v3int(0, 1, 0)],
-  ['A', v3int(0, 0, 1)], ['B', v3int(1, 0, 1)], ['D', v3int(1, 1, 1)],
+  ['K', v3int(0, 0, 0)],
+  ['L', v3int(1, 0, 0)],
+  ['S', v3int(0, 0, 2)],
+  ['C', v3int(1, 1, 0)],
+  ['M', v3int(0, 1, 0)],
+  ['A', v3int(0, 0, 1)],
+  ['B', v3int(1, 0, 1)],
+  ['D', v3int(1, 1, 1)],
 ]);
 const at = (id: string) => positions.get(id);
 const kinds = (cues: ReturnType<typeof planeFieldCues>) => cues.map((cue) => cue.kind);

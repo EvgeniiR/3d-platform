@@ -38,9 +38,24 @@ type Anchors = Record<string, { x: number; y: number }>;
 
 /** The three classes of parallel cube edges, four edges each, as pairs of vertex names. */
 const EDGE_CLASSES: readonly (readonly [string, string][])[] = [
-  [['A', 'B'], ['D', 'C'], ['A1', 'B1'], ['D1', 'C1']],
-  [['A', 'D'], ['B', 'C'], ['A1', 'D1'], ['B1', 'C1']],
-  [['A', 'A1'], ['B', 'B1'], ['C', 'C1'], ['D', 'D1']],
+  [
+    ['A', 'B'],
+    ['D', 'C'],
+    ['A1', 'B1'],
+    ['D1', 'C1'],
+  ],
+  [
+    ['A', 'D'],
+    ['B', 'C'],
+    ['A1', 'D1'],
+    ['B1', 'C1'],
+  ],
+  [
+    ['A', 'A1'],
+    ['B', 'B1'],
+    ['C', 'C1'],
+    ['D', 'D1'],
+  ],
 ];
 
 async function anchors(page: Page): Promise<Anchors> {
@@ -82,9 +97,18 @@ async function expectFitted(page: Page, where: string): Promise<void> {
 }
 
 const ORBITS: readonly [[number, number], [number, number]][] = [
-  [[0.1, 0.9], [0.2, 0.8]],
-  [[0.9, 0.9], [0.55, 0.7]],
-  [[0.1, 0.15], [0.35, 0.3]],
+  [
+    [0.1, 0.9],
+    [0.2, 0.8],
+  ],
+  [
+    [0.9, 0.9],
+    [0.55, 0.7],
+  ],
+  [
+    [0.1, 0.15],
+    [0.35, 0.3],
+  ],
 ];
 
 test.beforeEach(async ({ page }) => {
@@ -153,10 +177,15 @@ test('a fitted figure stays fitted through fit, a flat drawing beside it and bot
   // the canvas gives up some of its area either way.
   const area = box.width * box.height;
   await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
-  await expect.poll(async () => {
-    const now = await canvas(page).boundingBox();
-    return now ? now.width * now.height : area;
-  }, { message: 'the figure gives room to the net' }).toBeLessThan(area * 0.9);
+  await expect
+    .poll(
+      async () => {
+        const now = await canvas(page).boundingBox();
+        return now ? now.width * now.height : area;
+      },
+      { message: 'the figure gives room to the net' },
+    )
+    .toBeLessThan(area * 0.9);
   await expectFitted(page, 'parallel, beside the net');
 
   await setParallelProjection(page, false);
@@ -196,8 +225,7 @@ test('parallel projection picks vertices, faces, points and round solids as pers
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not visible');
   await page.mouse.click(box.x + box.width * spot[0], box.y + box.height * spot[1], { button: 'right' });
-  await expect(page.getByRole('menu', { name: 'Действия с объектом' }).locator('.scene-context-menu__title'))
-    .toHaveText(/^Грань /);
+  await expect(page.getByRole('menu', { name: 'Действия с объектом' }).locator('.scene-context-menu__title')).toHaveText(/^Грань /);
   await page.keyboard.press('Escape');
 });
 

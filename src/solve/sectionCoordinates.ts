@@ -1,19 +1,32 @@
-/** An explicit coordinate transition shared by coordinate and trace section proofs. */
+/**
+ * The coordinate argument of a section: the plane, the signs of the vertices, the crossings of the
+ * edges (the coordinate method), and the shorter transition the trace method makes after its own
+ * construction (`traceCoordinateSteps`).
+ */
 import { tr } from '../i18n/messages';
 import type { Plane } from '../geometry/section';
 import { displayName, escapeName, radToTex, vecToTex, valueInContextTex, simplifyDirection } from '../math/format';
-import { radEq, radIsZero, radSign, radSub, radNeg } from '../math/rad';
-import { vDot, vEq, vSub } from '../math/vec3';
+import { RAD_ONE, radCmp, radDiv, radEq, radIsZero, radSign, radSub, radNeg, type Rad } from '../math/rad';
+import { vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
 import { coordinateSymbols } from './dimensions';
 import { planeOfSlot } from './givenPlane';
 import { cuttingPlaneStep } from './planeSteps';
 import { coordinateSteps } from './constructedPoints';
-import { approximateWidth, CHAIN_GLYPHS, sectionLabels, quotientSubstitutionTex, type PolygonLabel } from './helpers';
+import {
+  approximateWidth,
+  areaFromVectorLines,
+  CHAIN_GLYPHS,
+  polygonAreaLines,
+  polygonAreaVectorLines,
+  sectionAreaNote,
+  sectionLabels,
+  quotientSubstitutionTex,
+  type PolygonLabel,
+} from './helpers';
 import { segmentMeetsPlane } from './segmentPlane';
-import type { SolveInput } from './solvers';
-import type { Cue, Pt, SolutionStep } from './types';
-import type { V3 } from '../math/vec3';
 
+import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput } from './types';
+import type { V3 } from '../math/vec3';
 
 /**
  * The plane function `f(X)=n\cdot(X-P)`, with the dot product hung under the normal when
@@ -25,90 +38,428 @@ function planeFunctionTex(name: string, normal: string, product: string): string
 }
 
 export function sectionCoordinatePoints(input: SolveInput): Pt[] {
-  const vertices = (input.faces ?? []).flat().filter((point, index, all) => all.findIndex(other => vEq(point, other)) === index);
+  const vertices = (input.faces ?? []).flat().filter((point, index, all) => all.findIndex((other) => vEq(point, other)) === index);
   const labels = sectionLabels(vertices, input.allPoints);
-  return vertices.map((position, index) => input.allPoints?.find(point => vEq(point.position, position)) ?? { id: `section-vertex-${index}`, name: labels[index].display, position });
+  return vertices.map(
+    (position, index) =>
+      input.allPoints?.find((point) => vEq(point.position, position)) ?? {
+        id: `section-vertex-${index}`,
+        name: labels[index].display,
+        position,
+      },
+  );
 }
 
-export function sectionCoordinateSteps(input: SolveInput, plane: Plane, polygon: readonly V3[], labels: readonly PolygonLabel[], options: { coordinates?: boolean; idPrefix?: string; planeSymbol?: string } = {}): SolutionStep[] {
+export function sectionCoordinateSteps(
+  input: SolveInput,
+  plane: Plane,
+  polygon: readonly V3[],
+  labels: readonly PolygonLabel[],
+  options: { idPrefix?: string; planeSymbol?: string; faceSection?: boolean } = {},
+): SolutionStep[] {
   const vertices = sectionCoordinatePoints(input);
-  const at = (position: V3) => vertices.find(point => vEq(point.position, position))!;
+  const at = (position: V3) => vertices.find((point) => vEq(point.position, position))!;
   const prefix = options.idPrefix ?? '';
   const planeSymbol = options.planeSymbol ?? '\\alpha';
   const scalar = planeSymbol === '\\alpha' ? 'f' : 'g';
   const normal = simplifyDirection(plane.normal).vector;
   const sign = (point: Pt) => vDot(normal, vSub(point.position, plane.point));
-  const pointCues: Cue[] = vertices.map(point => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
+  const pointCues: Cue[] = vertices.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
   const given = planeOfSlot(input, 'plane');
-  const cutting = options.coordinates && typeof given !== 'string' ? cuttingPlaneStep(given, input.scale, [...polygon]) : null;
-  const steps: SolutionStep[] = options.coordinates ? coordinateSteps(input, [...vertices, ...(cutting?.points ?? [])]).map(step => ({ ...step, id: `${prefix}${step.id}` })) : [];
-  if (cutting) steps.push(...cutting.steps.map(step => ({ ...step, id: `${prefix}${step.id}` })));
+  const steps: SolutionStep[] = [];
   const symbols = coordinateSymbols(input.scale);
   const scalarGroups: { value: ReturnType<typeof sign>; points: Pt[] }[] = [];
   for (const point of vertices) {
     const value = sign(point);
-    const group = scalarGroups.find(group => radEq(group.value, value));
-    if (group) group.points.push(point); else scalarGroups.push({ value, points: [point] });
+    const group = scalarGroups.find((group) => radEq(group.value, value));
+    if (group) group.points.push(point);
+    else scalarGroups.push({ value, points: [point] });
   }
   const signRows: string[] = [];
-  for (const group of scalarGroups) for (let index = 0; index < group.points.length; index += 3) {
-    signRows.push(`${group.points.slice(index, index + 3).map(point => `${scalar}(${escapeName(point.name)})`).join('=')}=${radToTex(group.value)}`);
-  }
+  for (const group of scalarGroups)
+    for (let index = 0; index < group.points.length; index += 3) {
+      signRows.push(
+        `${group.points
+          .slice(index, index + 3)
+          .map((point) => `${scalar}(${escapeName(point.name)})`)
+          .join('=')}=${radToTex(group.value)}`,
+      );
+    }
   steps.push({
-    id: `${prefix}section-signs`, title: tr('Положение вершин относительно плоскости'),
-    lines: [planeFunctionTex(`${scalar}(${symbols.join(';')})`, vecToTex(normal), `\\cdot((${symbols.join(';')})-${vecToTex(plane.point)})`), ...signRows],
-    note: tr('Подставляем вершины в уравнение плоскости. Нулевое значение означает принадлежность плоскости; ребро с разными знаками на концах пересекает её внутри отрезка. При двух нулях всё ребро лежит в плоскости.'), cues: pointCues,
-  });
-  const edges: [Pt, Pt][] = [];
-  for (const face of input.faces ?? []) for (let index = 0; index < face.length; index += 1) {
-    const a = at(face[index]), b = at(face[(index + 1) % face.length]);
-    if (!edges.some(([c, d]) => c.id === a.id && d.id === b.id || c.id === b.id && d.id === a.id)) edges.push([a, b]);
-  }
-  const onPlane = vertices.filter(point => radIsZero(sign(point)));
-  if (onPlane.length) {
-    const contained = edges.filter(([a, b]) => radIsZero(sign(a)) && radIsZero(sign(b)));
-    steps.push({ id: `${prefix}section-on-plane`, title: tr('Вершины и рёбра в плоскости'),
-      lines: [...Array.from({ length: Math.ceil(onPlane.length / 3) }, (_, index) => `${onPlane.slice(index * 3, index * 3 + 3).map(point => escapeName(point.name)).join(',\\;')}\\in${planeSymbol}`), ...Array.from({ length: Math.ceil(contained.length / 3) }, (_, index) => `${contained.slice(index * 3, index * 3 + 3).map(([a, b]) => `${escapeName(a.name)}${escapeName(b.name)}`).join(',\\;')}\\subset${planeSymbol}`)],
-      note: tr('Вершины с нулевой подстановкой уже принадлежат сечению. Если оба конца ребра лежат в плоскости, всё ребро входит в пересечение; его концы учитываем по одному разу.'),
-      cues: [...onPlane.map(point => ({ kind: 'point' as const, at: point.position, label: displayName(point.name), color: 'result' as const })), ...contained.map(([a, b]) => ({ kind: 'segment' as const, from: a.position, to: b.position, color: 'result' as const }))],
-    });
-  }
-  if (edges.some(([a, b]) => radSign(sign(a)) * radSign(sign(b)) < 0)) steps.push({
-    id: `${prefix}section-intersection-rule`, title: tr('Пересечение ребра с плоскостью'),
-    lines: ['\\vec r(t)=\\vec a+t(\\vec b-\\vec a),\\qquad 0\\le t\\le1',
-      `${scalar}(\\vec r(t))=${scalar}(\\vec a)+t(${scalar}(\\vec b)-${scalar}(\\vec a))=0`],
-    note: tr('Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.'),
+    id: `${prefix}section-signs`,
+    title: tr('Положение вершин относительно плоскости'),
+    lines: [
+      planeFunctionTex(`${scalar}(${symbols.join(';')})`, vecToTex(normal), `\\cdot((${symbols.join(';')})-${vecToTex(plane.point)})`),
+      ...signRows,
+    ],
+    note: tr(
+      'Подставляем вершины в уравнение плоскости. Нулевое значение означает принадлежность плоскости; ребро с разными знаками на концах пересекает её внутри отрезка. При двух нулях всё ребро лежит в плоскости.',
+    ),
     cues: pointCues,
   });
-  const settled = [...onPlane.map(point => point.position)];
+  const edges: [Pt, Pt][] = [];
+  for (const face of input.faces ?? [])
+    for (let index = 0; index < face.length; index += 1) {
+      const a = at(face[index]),
+        b = at(face[(index + 1) % face.length]);
+      if (!edges.some(([c, d]) => (c.id === a.id && d.id === b.id) || (c.id === b.id && d.id === a.id))) edges.push([a, b]);
+    }
+  const onPlane = vertices.filter((point) => radIsZero(sign(point)));
+  // A section that is a face needs no list of what lies in the plane: the zeros above are its corners, and the next step names the face.
+  if (onPlane.length && !options.faceSection) {
+    const contained = edges.filter(([a, b]) => radIsZero(sign(a)) && radIsZero(sign(b)));
+    steps.push({
+      id: `${prefix}section-on-plane`,
+      title: tr('Вершины и рёбра в плоскости'),
+      lines: [
+        ...Array.from(
+          { length: Math.ceil(onPlane.length / 3) },
+          (_, index) =>
+            `${onPlane
+              .slice(index * 3, index * 3 + 3)
+              .map((point) => escapeName(point.name))
+              .join(',\\;')}\\in${planeSymbol}`,
+        ),
+        ...Array.from(
+          { length: Math.ceil(contained.length / 3) },
+          (_, index) =>
+            `${contained
+              .slice(index * 3, index * 3 + 3)
+              .map(([a, b]) => `${escapeName(a.name)}${escapeName(b.name)}`)
+              .join(',\\;')}\\subset${planeSymbol}`,
+        ),
+      ],
+      note: tr(
+        'Вершины с нулевой подстановкой уже принадлежат сечению. Если оба конца ребра лежат в плоскости, всё ребро входит в пересечение; его концы учитываем по одному разу.',
+      ),
+      cues: [
+        ...onPlane.map((point) => ({
+          kind: 'point' as const,
+          at: point.position,
+          label: displayName(point.name),
+          color: 'result' as const,
+        })),
+        ...contained.map(([a, b]) => ({ kind: 'segment' as const, from: a.position, to: b.position, color: 'result' as const })),
+      ],
+    });
+  }
+  if (edges.some(([a, b]) => radSign(sign(a)) * radSign(sign(b)) < 0))
+    steps.push({
+      id: `${prefix}section-intersection-rule`,
+      title: tr('Пересечение ребра с плоскостью'),
+      lines: [
+        '\\vec r(t)=\\vec a+t(\\vec b-\\vec a),\\qquad 0\\le t\\le1',
+        `${scalar}(\\vec r(t))=${scalar}(\\vec a)+t(${scalar}(\\vec b)-${scalar}(\\vec a))=0`,
+      ],
+      note: tr(
+        'Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные компоненты сохраняются, а меняющиеся вычисляем по найденному параметру.',
+      ),
+      cues: pointCues,
+    });
+  const settled = [...onPlane.map((point) => point.position)];
   const provided: { index: number; edge: [Pt, Pt] }[] = [];
   for (const [a, b] of edges) {
-    const sa = sign(a), sb = sign(b);
+    const sa = sign(a),
+      sb = sign(b);
     if (radSign(sa) * radSign(sb) >= 0) continue;
     const meeting = segmentMeetsPlane(a.position, b.position, plane);
-    if (!meeting.ok || meeting.where !== 'inside' || settled.some(point => vEq(point, meeting.point))) continue;
-    const index = polygon.findIndex(point => vEq(point, meeting.point));
+    if (!meeting.ok || meeting.where !== 'inside' || settled.some((point) => vEq(point, meeting.point))) continue;
+    const index = polygon.findIndex((point) => vEq(point, meeting.point));
     if (index < 0) continue;
     settled.push(meeting.point);
     const name = labels[index];
-    if (typeof given !== 'string' && given.through.some(point => vEq(point.position, meeting.point) && displayName(point.name) === name.display)) { provided.push({ index, edge: [a, b] }); continue; }
+    if (
+      typeof given !== 'string' &&
+      given.through.some((point) => vEq(point.position, meeting.point) && displayName(point.name) === name.display)
+    ) {
+      provided.push({ index, edge: [a, b] });
+      continue;
+    }
     const pair = `${escapeName(a.name)}${escapeName(b.name)}`;
     const slope = radSub(sb, sa);
     const ids = [a.id, b.id].sort().join('-');
-    steps.push({ id: `${prefix}section-edge-${ids}`, title: tr('Пересечение с ребром {{0}}', [`${displayName(a.name)}${displayName(b.name)}`]),
-      lines: [`${name.tex}=${escapeName(a.name)}+t\\,\\overrightarrow{${pair}}`,
+    steps.push({
+      id: `${prefix}section-edge-${ids}`,
+      title: tr('Пересечение с ребром {{0}}', [`${displayName(a.name)}${displayName(b.name)}`]),
+      lines: [
+        `${name.tex}=${escapeName(a.name)}+t\\,\\overrightarrow{${pair}}`,
         `${radToTex(sa)}+t\\cdot${valueInContextTex(slope, 'factor')}=0`,
-        `t=${quotientSubstitutionTex([{ tex: radToTex(radNeg(sa)) }], [radToTex(slope)])}=${radToTex(meeting.t)}`, '0<t<1',
-        ...(['x', 'y', 'z'] as const).flatMap((axis, index) => radEq(a.position[axis], b.position[axis]) ? [] : [ `${symbols[index]}_{${name.tex}}=${radToTex(a.position[axis])}+${valueInContextTex(meeting.t, 'factor')}\\cdot${valueInContextTex(vSub(b.position, a.position)[axis], 'factor')}=${radToTex(meeting.point[axis])}`]),
-        `${name.tex}=${vecToTex(meeting.point)}`],
-      note: tr('Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.'),
-      cues: [{ kind: 'segment', from: a.position, to: b.position, color: 'aux' }, { kind: 'point', at: meeting.point, label: name.display, color: 'result' }],
+        `t=${quotientSubstitutionTex([{ tex: radToTex(radNeg(sa)) }], [radToTex(slope)])}=${radToTex(meeting.t)}`,
+        '0<t<1',
+        ...(['x', 'y', 'z'] as const).flatMap((axis, index) =>
+          radEq(a.position[axis], b.position[axis])
+            ? []
+            : [
+                `${symbols[index]}_{${name.tex}}=${radToTex(a.position[axis])}+${valueInContextTex(meeting.t, 'factor')}\\cdot${valueInContextTex(vSub(b.position, a.position)[axis], 'factor')}=${radToTex(meeting.point[axis])}`,
+              ],
+        ),
+        `${name.tex}=${vecToTex(meeting.point)}`,
+      ],
+      note: tr(
+        'Подстановка даёт параметр между 0 и 1: точка лежит на самом ребре. Вычисляем меняющиеся координаты; остальные совпадают с координатами обоих концов.',
+      ),
+      cues: [
+        { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
+        { kind: 'point', at: meeting.point, label: name.display, color: 'result' },
+      ],
     });
   }
-  if (provided.length) steps.push({ id: `${prefix}section-given-corners`, title: tr('Заданные вершины сечения'),
-    lines: provided.map(({ index, edge: [a, b] }) => `${labels[index].tex}\\in ${escapeName(a.name)}${escapeName(b.name)},\\qquad ${labels[index].tex}\\in${planeSymbol}`),
-    note: tr('Координаты этих точек уже получены из их определений, а секущая плоскость проходит через них по условию. На каждом указанном ребре это единственная точка пересечения.'),
-    cues: provided.flatMap(({ index, edge: [a, b] }): Cue[] => [{ kind: 'point', at: polygon[index], label: labels[index].display, color: 'result' }, { kind: 'segment', from: a.position, to: b.position, color: 'aux' }]),
+  if (provided.length)
+    steps.push({
+      id: `${prefix}section-given-corners`,
+      title: tr('Заданные вершины сечения'),
+      lines: provided.map(
+        ({ index, edge: [a, b] }) =>
+          `${labels[index].tex}\\in ${escapeName(a.name)}${escapeName(b.name)},\\qquad ${labels[index].tex}\\in${planeSymbol}`,
+      ),
+      note: tr(
+        'Координаты этих точек уже получены из их определений, а секущая плоскость проходит через них по условию. На каждом указанном ребре это единственная точка пересечения.',
+      ),
+      cues: provided.flatMap(({ index, edge: [a, b] }): Cue[] => [
+        { kind: 'point', at: polygon[index], label: labels[index].display, color: 'result' },
+        { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
+      ]),
+    });
+  return steps;
+}
+
+/** Where on the boundary of the figure a corner of the section stands: a point already named, or inside an edge. */
+interface Corner {
+  known: Pt | undefined;
+  edge?: [Pt, Pt];
+}
+
+/** The point of the scene or the figure at a position, for the coordinates a step writes. */
+function pointAtPosition(input: SolveInput): (position: V3) => Pt | undefined {
+  const vertices = sectionCoordinatePoints(input);
+  return (position) =>
+    (input.allPoints ?? []).find((point) => vEq(point.position, position)) ?? vertices.find((point) => vEq(point.position, position));
+}
+
+/** The corners of the polygon as the figure and the scene know them; null when a corner lies on no edge (never for a true section). */
+function cornersOf(input: SolveInput, polygon: readonly V3[]): Corner[] | null {
+  const pointAt = pointAtPosition(input);
+  const edges = (input.faces ?? []).flatMap((face) => face.map((from, index) => ({ from, to: face[(index + 1) % face.length] })));
+  const corners: Corner[] = [];
+  for (const position of polygon) {
+    const known = pointAt(position);
+    if (known) {
+      corners.push({ known });
+      continue;
+    }
+    const edge = edges.find(
+      ({ from, to }) =>
+        !vEq(from, to) &&
+        vIsZero(vCross(vSub(position, from), vSub(to, from))) &&
+        radSign(vDot(vSub(position, from), vSub(to, from))) > 0 &&
+        radSign(vDot(vSub(position, to), vSub(from, to))) > 0,
+    );
+    const ends = edge && [pointAt(edge.from), pointAt(edge.to)];
+    if (!ends || !ends[0] || !ends[1]) return null;
+    corners.push({ known: undefined, edge: [ends[0], ends[1]] });
+  }
+  return corners;
+}
+
+/** A corner the construction placed on its edge by similarity: its index in the polygon, the edge's ends and the share `edge[0]corner / edge[0]edge[1]`. */
+export interface DerivedCorner {
+  index: number;
+  edge: [Pt, Pt];
+  t: Rad;
+}
+
+/**
+ * The coordinates a trace construction needs once it has found the section, and no more.
+ *
+ * The construction has already said which corners are given points or vertices of the figure
+ * and which lie inside an edge, and its similarity has said where on its edge each of those lies
+ * (`derived`). The metric part (an area, the sides of a kind) needs their coordinates and nothing
+ * else of the coordinate argument: the frame and the points the polygon is built from, then one
+ * step that writes each derived corner as `X = U + t·UV` from its share. The signs of the other
+ * vertices, the edges lying in the plane and the crossings that miss the polygon are not repeated:
+ * the traces have settled which points are corners, and presenting that arithmetic again would be
+ * a second construction under the first one's name (D-091).
+ *
+ * The cutting plane is written, and a corner read off it, only for a corner inside an edge that
+ * no similarity reached (it is not in `derived`): that vertex alone is found by substituting the
+ * edge into the plane equation (owner's decision, Oct 2026). A plane that is a face needs no plane
+ * equation at all, since its corners are vertices.
+ *
+ * Null when a corner lies on no edge or its position on the edge is not what the construction
+ * found: the caller refuses (D-069).
+ */
+export function traceCoordinateSteps(
+  input: SolveInput,
+  given: GivenPlane,
+  polygon: readonly V3[],
+  labels: readonly PolygonLabel[],
+  options: { idPrefix?: string; derived?: readonly DerivedCorner[] } = {},
+): SolutionStep[] | null {
+  const prefix = options.idPrefix ?? 'traces-';
+  const derived = options.derived ?? [];
+  const corners = cornersOf(input, polygon);
+  if (!corners) return null;
+  const found = corners.flatMap((corner, index) =>
+    corner.edge && !derived.some((entry) => entry.index === index) ? [{ index, edge: corner.edge }] : [],
+  );
+  const cutting =
+    found.length > 0
+      ? cuttingPlaneStep(given, input.scale, [...polygon], {
+          id: 'cutting-plane',
+          title: tr('Секущая плоскость'),
+          pointsNote: tr('Плоскость сечения задаём уравнением — по нему находим вершины сечения на рёбрах.'),
+        })
+      : null;
+  if (found.length > 0 && !cutting) return null;
+  const needed: Pt[] = [];
+  for (const point of [
+    ...corners.flatMap((corner) => (corner.known ? [corner.known] : [])),
+    ...derived.flatMap(({ edge }) => edge),
+    ...found.flatMap(({ edge }) => edge),
+    ...(cutting?.points ?? []),
+  ]) {
+    if (!needed.some((other) => other.id === point.id)) needed.push(point);
+  }
+  const steps: SolutionStep[] = coordinateSteps(input, needed).map((step) => ({ ...step, id: `${prefix}${step.id}` }));
+  if (derived.length > 0) {
+    const placed = ratioCornerStep(input, polygon, labels, derived, prefix);
+    if (!placed) return null;
+    steps.push(placed);
+  }
+  if (!cutting) return steps;
+  steps.push(...cutting.steps.map((step) => ({ ...step, id: `${prefix}${step.id}` })));
+
+  const normal = cutting.normal;
+  const origin = given.plane.point;
+  const f = (point: Pt) => vDot(normal, vSub(point.position, origin));
+  const symbols = coordinateSymbols(input.scale);
+  const lines = [planeFunctionTex(`f(${symbols.join(';')})`, vecToTex(normal), `\\cdot((${symbols.join(';')})-${vecToTex(origin)})`)];
+  const cues: Cue[] = [];
+  for (const {
+    index,
+    edge: [a, b],
+  } of found) {
+    const fa = f(a),
+      fb = f(b);
+    const slope = radSub(fb, fa);
+    const t = radDiv(radNeg(fa), slope);
+    if (t === null || radSign(t) <= 0 || radCmp(t, RAD_ONE) >= 0) return null;
+    const at = vAdd(a.position, vScale(vSub(b.position, a.position), t));
+    if (!vEq(at, polygon[index])) return null;
+    const pair = `${escapeName(a.name)}${escapeName(b.name)}`;
+    lines.push(
+      `${labels[index].tex}=${escapeName(a.name)}+t\\,\\overrightarrow{${pair}}`,
+      `f(${escapeName(a.name)})=${radToTex(fa)},\\quad f(${escapeName(b.name)})=${radToTex(fb)}`,
+      `${radToTex(fa)}+t\\cdot${valueInContextTex(slope, 'factor')}=0`,
+      `t=${quotientSubstitutionTex([{ tex: radToTex(radNeg(fa)) }], [radToTex(slope)])}=${radToTex(t)},\\quad 0<t<1`,
+      `${labels[index].tex}=${vecToTex(at)}`,
+    );
+    cues.push(
+      { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
+      { kind: 'point', at, label: labels[index].display, color: 'result' },
+    );
+  }
+  const edgeNames = found.map(({ edge: [a, b] }) => `${displayName(a.name)}${displayName(b.name)}`);
+  steps.push({
+    id: `${prefix}section-corners`,
+    title: found.length === 1 ? tr('Пересечение с ребром {{0}}', [edgeNames[0]]) : tr('Вершины сечения на рёбрах'),
+    lines,
+    note:
+      found.length === 1
+        ? tr(
+            'Найденная вершина лежит на ребре и в плоскости α. Подставляем {{0}} = {{1}} + t·({{2}} − {{1}}) в f({{0}}) = 0 и получаем линейное уравнение для t; значение 0 < t < 1 подтверждает, что точка на самом ребре, а по t находим её координаты.',
+            [labels[found[0].index].display, displayName(found[0].edge[0].name), displayName(found[0].edge[1].name)],
+          )
+        : tr(
+            'Каждая найденная вершина лежит на ребре и в плоскости α. Подставляем, например, {{0}} = {{1}} + t·({{2}} − {{1}}) в f({{0}}) = 0 и получаем линейное уравнение для t; значение 0 < t < 1 подтверждает, что точка на самом ребре, а по t находим её координаты. Остальные вершины находим так же.',
+            [labels[found[0].index].display, displayName(found[0].edge[0].name), displayName(found[0].edge[1].name)],
+          ),
+    cues,
   });
   return steps;
+}
+
+/**
+ * The vertices of the section that the construction placed on edges by similarity, written as
+ * points of the edge: `P = B + t·BB₁` with the share the ratio steps found. Null when a point so
+ * written is not the corner the construction drew (D-069).
+ */
+function ratioCornerStep(
+  input: SolveInput,
+  polygon: readonly V3[],
+  labels: readonly PolygonLabel[],
+  derived: readonly DerivedCorner[],
+  prefix: string,
+): SolutionStep | null {
+  const pointAt = pointAtPosition(input);
+  const lines: string[] = [];
+  const cues: Cue[] = [];
+  for (const {
+    index,
+    edge: [a, b],
+    t,
+  } of derived) {
+    const from = pointAt(a.position) ?? a,
+      to = pointAt(b.position) ?? b;
+    const at = vAdd(from.position, vScale(vSub(to.position, from.position), t));
+    if (!vEq(at, polygon[index])) return null;
+    lines.push(
+      `${labels[index].tex}=${escapeName(from.name)}+${valueInContextTex(t, 'factor')}\\,\\overrightarrow{${escapeName(from.name)}${escapeName(to.name)}}=${vecToTex(at)}`,
+    );
+    cues.push(
+      { kind: 'segment', from: from.position, to: to.position, color: 'aux' },
+      { kind: 'point', at, label: labels[index].display, color: 'result' },
+    );
+  }
+  const single = derived.length === 1;
+  return {
+    id: `${prefix}ratio-corners`,
+    title: single ? tr('Вершина сечения из построения') : tr('Вершины сечения из построения'),
+    lines,
+    note: single
+      ? tr('Вершину сечения на ребре берём из построения: отношение, в котором она делит ребро, найдено выше.')
+      : tr('Вершины сечения на рёбрах берём из построения: отношения, в которых они делят рёбра, найдены выше.'),
+    cues,
+  };
+}
+
+/**
+ * The area of a section polygon from the coordinates the steps before it printed, in the fewest
+ * steps that keep each mathematical action apart: the vector whose length is twice the area,
+ * and its length. A triangle is one step, since its vector is a single cross product.
+ */
+export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[]): SolutionStep[] {
+  const cue: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
+  const names = labels.map((label) => label.tex);
+  if (polygon.length === 3) {
+    return [
+      {
+        id: 'section-area',
+        title: tr('Площадь сечения'),
+        lines: polygonAreaLines(names, polygon).lines,
+        note: sectionAreaNote(labels[0].display, 3),
+        cues: [cue],
+      },
+    ];
+  }
+  const vector = polygonAreaVectorLines(names, polygon);
+  return [
+    {
+      id: 'section-area-vector',
+      title: tr('Векторное произведение для сечения'),
+      lines: vector.lines,
+      note: tr(
+        'Сечение разбиваем на треугольники с общей вершиной {{0}}. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.',
+        [labels[0].display],
+      ),
+      cues: [cue],
+    },
+    {
+      id: 'section-area',
+      title: tr('Площадь сечения'),
+      lines: areaFromVectorLines('u', 'S', vector.sum).lines,
+      note: tr('Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.'),
+      cues: [cue],
+    },
+  ];
 }

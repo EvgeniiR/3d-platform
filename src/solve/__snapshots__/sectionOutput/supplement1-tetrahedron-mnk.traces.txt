@@ -1,0 +1,111 @@
+question: Сечение плоскостью MNK
+answer: S = \dfrac{3\sqrt{41}}{2} \approx 9,6047
+warnings: none
+
+1. След на грани ABC  [traces-face-ABC]
+   \alpha=(MNK)
+   M\in AB\subset(ABC)
+   N\in BC\subset(ABC)
+   \alpha\cap(ABC)=MN
+   MN\cap AC=X
+   note: M лежит на ребре AB, N лежит на ребре BC: обе точки лежат в секущей плоскости и в плоскости грани ABC, поэтому прямая MN — след α на этой грани. Внутри грани след — сторона сечения MN. Продолжим AC до пересечения со следом — точка X.
+2. След на грани BCD  [traces-face-BCD]
+   N\in BC\subset(BCD)
+   K\in CD\subset(BCD)
+   \alpha\cap(BCD)=NK
+   note: N лежит на ребре BC, K лежит на ребре CD: обе точки лежат в секущей плоскости и в плоскости грани BCD, поэтому прямая NK — след α на этой грани. Внутри грани след — сторона сечения NK.
+3. След на грани ACD  [traces-face-ACD]
+   K\in CD\subset(ACD)
+   A\in CX\subset(ACD)
+   \alpha\cap(ACD)=KX
+   KX\cap AD=P_{1}
+   note: K лежит на ребре CD, X лежит на прямой AC: обе точки лежат в секущей плоскости и в плоскости грани ACD, поэтому прямая KX — след α на этой грани. Внутри грани след — сторона сечения KP₁. Её концы — вершины сечения: P₁ на ребре AD.
+4. След на грани ABD  [traces-face-ABD]
+   M\in AB\subset(ABD)
+   P_{1}\in AD\subset(ABD)
+   \alpha\cap(ABD)=MP_{1}
+   note: M лежит на ребре AB, P₁ лежит на ребре AD: обе точки лежат в секущей плоскости и в плоскости грани ABD, поэтому прямая MP₁ — след α на этой грани. Внутри грани след — сторона сечения MP₁.
+5. Замыкаем многоугольник сечения  [traces-close]
+   \alpha\cap ABCD=NMP_{1}K
+   note: На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — четырёхугольник NMP₁K.
+6. Вспомогательная прямая KT ∥ AD  [planar-aux-K-A-D]
+   KT\parallel AD,\ T\in AC
+   note: Через K проводим прямую, параллельную AD: она пересекается с прямой AC — в точке T. Параллельные прямые дают пары подобных треугольников.
+7. Средняя линия TK треугольника CAD  [planar-similar-C-D-A-K-planar-aux-5-0]
+   TK\parallel AD
+   \triangle CTK\sim\triangle CAD
+   \dfrac{CT}{CA}=\dfrac{CK}{CD}=\dfrac{TK}{AD}=\dfrac{1}{2}
+   note: Прямая TK параллельна стороне AD (по построению), поэтому отсекает от сторон угла C пропорциональные отрезки — вдвое меньшие: это средняя линия.
+8. Средняя линия MT треугольника ABC  [planar-similar-A-B-C-M-planar-aux-5-0]
+   AT=AC-TC=\dfrac{1}{2}\,AC
+   \dfrac{AB}{AM}=\dfrac{AC}{AT}=2
+   \triangle ABC\sim\triangle AMT
+   BC\parallel MT
+   \dfrac{BC}{MT}=2
+   note: AB : AM = AC : AT, а угол A общий, поэтому треугольники ABC и AMT подобны по двум сторонам и углу между ними; отсюда BC ∥ MT.
+9. Подобие треугольников XTM и XCN  [planar-similar-trace-X-C-N-planar-aux-5-0-M]
+   CN=\dfrac{2}{3}\,CB=\dfrac{4}{3}\,MT
+   TM\parallel CN
+   \triangle XTM\sim\triangle XCN
+   \dfrac{XT}{XC}=\dfrac{TM}{CN}=\dfrac{3}{4}
+   note: Прямая TM параллельна стороне CN (доказано выше), поэтому отсекает от сторон угла X пропорциональные отрезки.
+10. Отрезки для подобия треугольников XAP₁ и XTK  [planar-lengths-similar-trace-X-A-trace-P1-planar-aux-5-0-K]
+   AT=AC-TC=\dfrac{1}{2}\,AC
+   CT=CX-TX=\dfrac{1}{4}\,CX
+   AT=\dfrac{1}{2}\,AC=CT
+   AT=CT=\dfrac{1}{4}\,CX=\dfrac{1}{3}\,XT
+   XA=XT-AT=\dfrac{2}{3}\,XT
+   note: Выражаем длины нужных отрезков через уже известные равные отрезки и их части. На одной прямой складываем соседние отрезки или вычитаем часть из целого.
+11. Подобие треугольников XAP₁ и XTK  [planar-similar-trace-X-A-trace-P1-planar-aux-5-0-K]
+   AP_{1}\parallel TK
+   \triangle XAP_{1}\sim\triangle XTK
+   \dfrac{XA}{XT}=\dfrac{AP_{1}}{TK}=\dfrac{2}{3}
+   note: Прямая AP₁ параллельна стороне TK (по построению), поэтому отсекает от сторон угла X пропорциональные отрезки.
+12. Отношение на ребре AD  [section-ratio-P1]
+   AP_{1}=\dfrac{2}{3}\,TK=\dfrac{1}{3}\,DA
+   P_{1}D=AD-AP_{1}=\dfrac{2}{3}\,AD
+   AP_{1}=\dfrac{2}{3}\,TK=\dfrac{1}{3}\,DA=\dfrac{1}{2}\,P_{1}D
+   \dfrac{AP_{1}}{P_{1}D}=\dfrac{1}{2}
+   note: Из подобия и доказанных параллельностей находим, в каком отношении вершина P₁ делит ребро AD.
+13. Система координат  [traces-coordinate-frame]
+   \vec e_x\perp\vec e_y,\quad\vec e_z\perp Oxy
+   |\vec e_x|=|\vec e_y|=|\vec e_z|=1
+   A=(0;0;0),\quad Ox\uparrow\uparrow AB
+   note: Начало координат — вершина A; Ox — вдоль AB, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины D. Основание лежит в плоскости Oxy (z = 0).
+14. Координаты основания  [traces-coordinate-base]
+   \ell=AB=6,\quad b=4,\quad\varphi=90^\circ
+   B=(\ell;0;0)=\left(6;\ 0;\ 0\right)
+   u=b\cos\varphi=0,\quad v=b\sin\varphi=4
+   C=(u;v;0)=\left(0;\ 4;\ 0\right)
+   note: Проекции второй заданной стороны на Ox и Oy равны b cos φ и b sin φ.
+15. Координаты вершины тетраэдра  [traces-coordinate-height]
+   \vec f=A=\left(0;\ 0;\ 0\right)
+   D=\vec f+(0;0;9)=\left(0;\ 0;\ 9\right)
+   note: Сначала вычисляем координаты заданного основания высоты в плоскости основания. Прибавляем высоту по Oz.
+16. Точка N  [traces-derive-N]
+   t=\dfrac{1}{1+2}=\dfrac{1}{3}
+   \begin{aligned}N&=B+\dfrac{1}{3}\,\overrightarrow{BC}\\&=\left(6;\ 0;\ 0\right)+\dfrac{1}{3}\,\left(-6;\ 4;\ 0\right)\\&=\left(4;\ \dfrac{4}{3};\ 0\right)\end{aligned}
+   note: Точка N отрезка BC имеет вид B + t(C − B). При делении отрезка в отношении m:n параметр t равен m/(m+n), считая от первого конца.
+17. Точка M  [traces-derive-M]
+   \begin{aligned}M&=\dfrac{A+B}2\\&=\dfrac{\left(0;\ 0;\ 0\right)+\left(6;\ 0;\ 0\right)}{2}\\&=\left(3;\ 0;\ 0\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+18. Точка K  [traces-derive-K]
+   \begin{aligned}K&=\dfrac{C+D}2\\&=\dfrac{\left(0;\ 4;\ 0\right)+\left(0;\ 0;\ 9\right)}{2}\\&=\left(0;\ 2;\ \dfrac{9}{2}\right)\end{aligned}
+   note: Координаты середины — полусуммы соответствующих координат концов отрезка.
+19. Вершина сечения из построения  [traces-ratio-corners]
+   P_{1}=A+\dfrac{1}{3}\,\overrightarrow{AD}=\left(0;\ 0;\ 3\right)
+   note: Вершину сечения на ребре берём из построения: отношение, в котором она делит ребро, найдено выше.
+20. Векторное произведение для сечения  [section-area-vector]
+   \vec{u_{1}} = \overrightarrow{NM} \times \overrightarrow{NP_{1}}
+   \vec{u_{1}} = \left(-4;\ 3;\ -4\right)
+   \vec{u_{2}} = \overrightarrow{NP_{1}} \times \overrightarrow{NK}
+   \vec{u_{2}} = \left(-8;\ 6;\ -8\right)
+   \vec{u} = \vec{u_{1}}+\vec{u_{2}}
+   note: Сечение разбиваем на треугольники с общей вершиной N. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.
+21. Площадь сечения  [section-area]
+   \vec{u} = \left(-12;\ 9;\ -12\right)
+   \begin{aligned}\left|\vec{u}\right|^{2}&=\left(-12\right)^2+9^2\\&{}+\left(-12\right)^2\end{aligned}
+   \left|\vec{u}\right|=\sqrt{369}=3\sqrt{41}
+   S = \dfrac{1}{2}\cdot3\sqrt{41}
+   S = \dfrac{3\sqrt{41}}{2}
+   note: Вектор u имеет длину, равную удвоенной площади. Вычисляем его длину и делим на два.

@@ -34,11 +34,7 @@ export interface Reconciled extends StepProgress {
   dropped: boolean;
 }
 
-export function reconcileProgress(
-  previousIds: readonly string[],
-  nextIds: readonly string[],
-  progress: StepProgress,
-): Reconciled {
+export function reconcileProgress(previousIds: readonly string[], nextIds: readonly string[], progress: StepProgress): Reconciled {
   const shown = previousIds.slice(0, Math.max(0, progress.revealed));
   const positions = shown.map((id) => nextIds.indexOf(id)).filter((index) => index >= 0);
 
@@ -46,11 +42,9 @@ export function reconcileProgress(
   // seen. A normalisation step inserted at the start merely shifts the count.
   const revealed = positions.length > 0 ? Math.max(...positions) + 1 : 0;
 
-  const activeStepId =
-    progress.activeStepId !== null && nextIds.includes(progress.activeStepId) ? progress.activeStepId : null;
+  const activeStepId = progress.activeStepId !== null && nextIds.includes(progress.activeStepId) ? progress.activeStepId : null;
 
-  const dropped =
-    (progress.activeStepId !== null && activeStepId === null) || (shown.length > 0 && positions.length === 0);
+  const dropped = (progress.activeStepId !== null && activeStepId === null) || (shown.length > 0 && positions.length === 0);
 
   // Only the step that was waiting at its question keeps waiting. When the new list ends
   // the revealed range on another step, that step had been opened in full before.

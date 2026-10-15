@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { vDot, vEq, vIsZero, vSub, v3int } from '../math/vec3';
 import { radIsZero } from '../math/rad';
-import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolveScene } from '../model/scene';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { getMethodOptions } from './methods';
 import { solutionQuestion } from './question';
-import { planeOfSlot, solve, type SolveInput } from './solvers';
-import { threePointPlaneOnly, type Pt, type SlotValue } from './types';
+import { solveSchool } from './school';
+import { planeOfSlot, solve } from './solvers';
+import { threePointPlaneOnly, type Pt, type SlotValue, type SolveInput } from './types';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
 
 /**
  * The solver's side of a plane field (D-097): a plane given by parallelism reaches every
@@ -20,8 +20,7 @@ function run(state: AppState, ...actions: Action[]): AppState {
   return actions.reduce(reducer, state);
 }
 
-const idOf = (state: AppState, name: string): string =>
-  state.scene.points.find((point) => point.name === name)?.id ?? '';
+const idOf = (state: AppState, name: string): string => state.scene.points.find((point) => point.name === name)?.id ?? '';
 
 /** A cube with K the midpoint of AB and L the midpoint of BC. */
 function cube() {
@@ -37,18 +36,7 @@ function cube() {
 
 /** The input the workspace builds for this state, through the same pipeline. */
 function inputOf(state: AppState, slots: Record<string, SlotValue> = state.slots): SolveInput {
-  const resolved = resolveScene(state.scene);
-  const figure = computeFigure(state.scene, resolved);
-  const points = toSolvePoints(figure);
-  const read = slotsToPoints(slots, points, resolved);
-  return {
-    scene: state.scene,
-    slots: read.slots,
-    planes: read.planes,
-    unresolved: read.unresolved,
-    allPoints: points,
-    faces: figure.faces.map((face) => face.positions),
-  };
+  return assembleSolveInput({ ...state, slots });
 }
 
 describe('planeOfSlot', () => {
@@ -100,7 +88,7 @@ describe('solve() for a plane given by parallelism', () => {
     }
   });
 
-  it('refuses a construction that fixes no plane by the resolution\'s own sentence, whatever the method', () => {
+  it("refuses a construction that fixes no plane by the resolution's own sentence, whatever the method", () => {
     const { state, k, l, id } = cube();
     // KL ∥ AC: through K and L pass many planes parallel to AC.
     const parallel = inputOf(state, { plane: { refs: [k, l, id('A'), id('C')], form: 'parallel-line' } });
@@ -116,19 +104,28 @@ describe('solve() for a plane given by parallelism', () => {
     }
   });
 
-  it('each method answers for itself: coordinates and traces solve the form, the geometric one refuses in words', () => {
+  it('each method answers for itself: coordinates, traces and the geometric method solve the form', () => {
     const { state, k, l, id } = cube();
     const built = run(state, { type: 'add-section', plane: { refs: [k, l, id('B'), id('B1')], form: 'parallel-line' } });
     const asked = run(built, { type: 'set-task-from-section', id: built.scene.sections[0].id });
     const options = getMethodOptions('section', inputOf(asked));
     const reason = (method: string) => options.find((option) => option.method === method)?.reason;
-    expect(reason('coordinate')).toBeUndefined();
     // K and L share the base; BB₁ lies in the planes of the side faces through them.
-    expect(reason('traces')).toBeUndefined();
-    expect(reason('synthetic')).toBe('Геометрический метод строит сечение по трём точкам. Для плоскости, заданной параллельностью, выберите метод следов или координатно-векторный.');
-    expect(options.find((option) => option.method === 'coordinate')?.available).toBe(true);
-    expect(options.find((option) => option.method === 'traces')?.available).toBe(true);
-    expect(options.find((option) => option.method === 'synthetic')?.available).toBe(false);
+    for (const method of ['coordinate', 'traces']) {
+      expect(reason(method), method).toBeUndefined();
+      expect(options.find((option) => option.method === method)?.available, method).toBe(true);
+    }
+    // The geometric method argues this section from its traces and is within the length limit (`sectionLimit.test.ts`).
+    expect(options.find((option) => option.method === 'synthetic')?.available).toBe(true);
+    expect(reason('synthetic')).toBeUndefined();
+    // It locates every corner by the construction and prints the same area as the coordinates.
+    const area = (method: 'coordinate' | 'synthetic') => {
+      const outcome =
+        method === 'synthetic' ? solveSchool('section', inputOf(asked), 'synthetic') : solve('section', { ...inputOf(asked), method });
+      if (!outcome.ok) throw new Error(outcome.error);
+      return outcome.solution.answerTex;
+    };
+    expect(area('synthetic')).toBe(area('coordinate'));
   });
 
   it('names the plane in the question as the field names it', () => {

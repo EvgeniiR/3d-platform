@@ -158,8 +158,9 @@ function expectReachable(named: string[], where: string): void {
   const surfaces = named.filter((kind) => !THIN.has(kind));
   expect(surfaces, `${where}: a press inside the section named ${surfaces.join(', ')}`).toEqual([]);
   const reached = named.filter((kind) => kind === 'section').length;
-  expect(reached, `${where}: the section was caught ${reached} times out of ${named.length}`)
-    .toBeGreaterThanOrEqual(Math.ceil(named.length / 2));
+  expect(reached, `${where}: the section was caught ${reached} times out of ${named.length}`).toBeGreaterThanOrEqual(
+    Math.ceil(named.length / 2),
+  );
 }
 
 test('a section is picked over its whole area — with any fill', async ({ page }, testInfo) => {

@@ -19,7 +19,9 @@ import { parseExact } from '../math/parse';
 import { radIsZero } from '../math/rad';
 import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { addPoint, resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { cssColor, themePalette } from '../scene/palette';
 import { color } from '../ui/themeTokens.testSupport';
 import { solve } from '../solve/solvers';
@@ -132,13 +134,11 @@ const CORPUS: { kind: TaskKind; input: Parameters<typeof solve>[1] }[] = [
 
 const samePoint = (one: V3, two: V3): boolean => vEq(one, two);
 const sameSet = (one: readonly V3[], two: readonly V3[]): boolean =>
-  one.length === two.length
-  && one.every((point) => two.some((other) => samePoint(point, other)))
-  && two.every((point) => one.some((other) => samePoint(point, other)));
-const onLine = (point: V3, through: V3, direction: V3): boolean =>
-  vIsZero(vCross(vSub(point, through), direction));
-const onPlane = (point: V3, plane: { point: V3; normal: V3 }): boolean =>
-  radIsZero(vDot(plane.normal, vSub(point, plane.point)));
+  one.length === two.length &&
+  one.every((point) => two.some((other) => samePoint(point, other))) &&
+  two.every((point) => one.some((other) => samePoint(point, other)));
+const onLine = (point: V3, through: V3, direction: V3): boolean => vIsZero(vCross(vSub(point, through), direction));
+const onPlane = (point: V3, plane: { point: V3; normal: V3 }): boolean => radIsZero(vDot(plane.normal, vSub(point, plane.point)));
 
 /**
  * Does this cue show that very object?
@@ -175,7 +175,7 @@ function accentsShown(kind: TaskKind, field: SlotSpec, input: Parameters<typeof 
   const outcome = solve(kind, input);
   if (!outcome.ok) throw new Error(`${kind}: ${outcome.error}`);
   const chosen = (input.slots[field.key] ?? []).map((point) => point.position);
-  const bodyId = field.target ? input.targets?.[kind] ?? null : null;
+  const bodyId = field.target ? (input.targets?.[kind] ?? null) : null;
   const colors = new Set<FieldAccent>();
   for (const cue of [...outcome.solution.steps.flatMap((step) => step.cues), ...outcome.solution.cues]) {
     // `aux` and `focus` are not accents and never distinguish one object of the question
@@ -216,7 +216,10 @@ describe('the accent of a statement token', () => {
   const cubeState = (): AppState => {
     const start = createInitialState();
     const [a, b] = start.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
-    const [c, d] = start.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id).slice(4);
+    const [c, d] = start.scene.points
+      .filter((point) => point.role === 'vertex')
+      .map((point) => point.id)
+      .slice(4);
     const actions: Action[] = [
       { type: 'set-task-kind', kind: 'angle-lines' },
       { type: 'set-active-slot', key: 'l1' },
@@ -226,8 +229,7 @@ describe('the accent of a statement token', () => {
     ];
     return actions.reduce(reducer, start);
   };
-  const accentOfField = (state: AppState, key: string) =>
-    resolveStatementReference(state, { kind: 'taskField', key }).accent;
+  const accentOfField = (state: AppState, key: string) => resolveStatementReference(state, { kind: 'taskField', key }).accent;
 
   it('waits for the drawing: a filled question alone colours nothing', () => {
     const filled = cubeState();
@@ -240,7 +242,10 @@ describe('the accent of a statement token', () => {
   });
 
   it('is its own object once a step is open in the walkthrough, and none outside it', () => {
-    const shown = reducer(reducer(reducer(cubeState(), { type: 'solve' }), { type: 'enter-walkthrough', solve: true }), { type: 'reveal-next', stepIds: ['coords'] });
+    const shown = reducer(reducer(reducer(cubeState(), { type: 'solve' }), { type: 'enter-walkthrough', solve: true }), {
+      type: 'reveal-next',
+      stepIds: ['coords'],
+    });
     expect(shown.walkthrough).not.toBeNull();
     expect(accentOfField(shown, 'l1')).toBe('a');
     expect(accentOfField(shown, 'l2')).toBe('b');
@@ -252,12 +257,18 @@ describe('the accent of a statement token', () => {
   });
 
   it('leaves together with the solution it belonged to', () => {
-    const shown = reducer(reducer(reducer(cubeState(), { type: 'solve' }), { type: 'enter-walkthrough', solve: true }), { type: 'reveal-next', stepIds: ['coords'] });
+    const shown = reducer(reducer(reducer(cubeState(), { type: 'solve' }), { type: 'enter-walkthrough', solve: true }), {
+      type: 'reveal-next',
+      stepIds: ['coords'],
+    });
     const points = shown.scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
     // Every way back out of a shown solution: choosing another object for a field,
     // changing the kind of the question, and taking the last step back.
     const changed = [
-      [{ type: 'set-active-slot', key: 'l1' }, { type: 'pick-segment', ids: [points[0], points[5]] }],
+      [
+        { type: 'set-active-slot', key: 'l1' },
+        { type: 'pick-segment', ids: [points[0], points[5]] },
+      ],
       [{ type: 'set-task-kind', kind: 'distance-point-line' }],
       [{ type: 'collapse-steps' }],
     ] as Action[][];

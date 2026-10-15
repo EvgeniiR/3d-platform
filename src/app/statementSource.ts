@@ -12,26 +12,16 @@ import { tr } from '../i18n/messages';
  * syntax would diverge at the first edit.
  */
 
-import {
-  statementReferenceNode,
-  statementTextNode,
-  type StatementNode,
-  type StatementReference,
-} from './document';
+import { statementReferenceNode, statementTextNode, type StatementNode, type StatementReference } from './document';
 
 const PLACEHOLDER = /\{(figure|body|field|param|given|point|line|face)(?::([^}]+))?\}/g;
 
-export type CompileOutcome =
-  | { ok: true; nodes: StatementNode[] }
-  | { ok: false; error: string };
+export type CompileOutcome = { ok: true; nodes: StatementNode[] } | { ok: false; error: string };
 
 /**
  * @param resolvePoint a point's name → its id; `null` if there is no such point.
  */
-export function compileStatementTemplate(
-  template: string,
-  resolvePoint: (name: string) => string | null,
-): CompileOutcome {
+export function compileStatementTemplate(template: string, resolvePoint: (name: string) => string | null): CompileOutcome {
   const nodes: StatementNode[] = [];
   let offset = 0;
 
@@ -65,7 +55,7 @@ export function compileStatementTemplate(
       }
     }
 
-    if (!reference) return { ok: false, error: tr("не удалось разобрать ссылку «{{0}}»", [match[0]]) };
+    if (!reference) return { ok: false, error: tr('не удалось разобрать ссылку «{{0}}»', [match[0]]) };
     nodes.push(statementReferenceNode(reference));
     offset = index + match[0].length;
   }

@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
 import { computeFigure } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { defaultParams, getTemplate } from '../model/templates';
 import type { Solid } from './quadric';
 import { edgeKey, frontFaces, occluded, splitByVisibility, visibleEdgeKeys, type Occluders, type VisibleFace } from './visible';
 import { centroid, type Vec } from './vec';
 
 /** What occludes in the scene: a polyhedron and, if there is one, a round solid beside it. */
-function scene(
-  figure: { faces: VisibleFace[]; centre: Vec },
-  solids: readonly Solid[] = [],
-): Occluders {
+function scene(figure: { faces: VisibleFace[]; centre: Vec }, solids: readonly Solid[] = []): Occluders {
   return { faces: figure.faces, centre: figure.centre, solids };
 }
 
@@ -29,9 +27,7 @@ function figureOf(id: string, params: Record<string, string> = {}) {
     ids: [...face.ids],
     corners: face.positions.map((position) => vApprox(position) as Vec),
   }));
-  const centre = centroid(
-    geometry.points.filter((p) => p.role === 'vertex').map((p) => vApprox(p.position) as Vec),
-  );
+  const centre = centroid(geometry.points.filter((p) => p.role === 'vertex').map((p) => vApprox(p.position) as Vec));
   return {
     faces,
     centre,
@@ -49,10 +45,20 @@ describe('what is hidden by the solid', () => {
     const front = frontFaces(cube.faces, cube.centre, eyeAt(2, 2, -40));
     const visible = visibleEdgeKeys(cube.faces, front);
 
-    for (const [a, b] of [['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'A']]) {
+    for (const [a, b] of [
+      ['A', 'B'],
+      ['B', 'C'],
+      ['C', 'D'],
+      ['D', 'A'],
+    ]) {
       expect(visible.has(cube.key(a, b))).toBe(true);
     }
-    for (const [a, b] of [['A1', 'B1'], ['B1', 'C1'], ['C1', 'D1'], ['D1', 'A1']]) {
+    for (const [a, b] of [
+      ['A1', 'B1'],
+      ['B1', 'C1'],
+      ['C1', 'D1'],
+      ['D1', 'A1'],
+    ]) {
       expect(visible.has(cube.key(a, b))).toBe(false);
     }
   });
@@ -62,10 +68,18 @@ describe('what is hidden by the solid', () => {
     const front = frontFaces(cube.faces, cube.centre, eyeAt(-20, -20, -20));
     const visible = visibleEdgeKeys(cube.faces, front);
 
-    for (const [a, b] of [['A', 'B'], ['A', 'D'], ['A', 'A1']]) {
+    for (const [a, b] of [
+      ['A', 'B'],
+      ['A', 'D'],
+      ['A', 'A1'],
+    ]) {
       expect(visible.has(cube.key(a, b))).toBe(true);
     }
-    for (const [a, b] of [['C1', 'B1'], ['C1', 'D1'], ['C1', 'C']]) {
+    for (const [a, b] of [
+      ['C1', 'B1'],
+      ['C1', 'D1'],
+      ['C1', 'C'],
+    ]) {
       expect(visible.has(cube.key(a, b))).toBe(false);
     }
     // The silhouette edges are visible: each has a face turned toward us.
@@ -95,23 +109,14 @@ describe('what is hidden by the solid', () => {
     const eye = eyeAt(-20, -20, -20);
     const a = cube.at('A');
     const c1 = cube.at('C1');
-    const along = (factor: number): Vec => [
-      a[0] + (c1[0] - a[0]) * factor,
-      a[1] + (c1[1] - a[1]) * factor,
-      a[2] + (c1[2] - a[2]) * factor,
-    ];
+    const along = (factor: number): Vec => [a[0] + (c1[0] - a[0]) * factor, a[1] + (c1[1] - a[1]) * factor, a[2] + (c1[2] - a[2]) * factor];
 
     expect(occluded(scene(cube), eye, along(1.5))).toBe(true);
     expect(occluded(scene(cube), eye, along(-0.5))).toBe(false);
   });
 
   it('a segment entering the solid and going behind it is split into a visible and a hidden part', () => {
-    const spans = splitByVisibility(
-      scene(cube),
-      eyeAt(-20, -20, -20),
-      [-2, -2, -2],
-      [6, 6, 6],
-    );
+    const spans = splitByVisibility(scene(cube), eyeAt(-20, -20, -20), [-2, -2, -2], [6, 6, 6]);
 
     expect(spans.map((span) => span.hidden)).toEqual([false, true]);
     expect(spans[0].to).toEqual([0, 0, 0]);
@@ -120,12 +125,7 @@ describe('what is hidden by the solid', () => {
   });
 
   it('a segment across the solid is split into two visible parts and a hidden middle', () => {
-    const spans = splitByVisibility(
-      scene(cube),
-      eyeAt(2, -20, 2),
-      [-2, 2, 2],
-      [6, 2, 2],
-    );
+    const spans = splitByVisibility(scene(cube), eyeAt(2, -20, 2), [-2, 2, 2], [6, 2, 2]);
 
     expect(spans.map((span) => span.hidden)).toEqual([false, true, false]);
     // The boundary runs along the solid's silhouette for this camera, slightly wider than its x=0..4 section.

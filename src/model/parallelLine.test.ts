@@ -5,7 +5,8 @@ import { vApprox, vAdd, vCross, vDot, vEq, vIsZero, vScaleRat, vSub, type V3 } f
 import { rat } from '../math/rational';
 import { computeFigure, type FigureFace } from './figure';
 import { lineThroughBody, type ChordEnd } from './parallelLine';
-import { resolveScene, sceneFromTemplate } from './scene';
+import { resolveScene } from './resolveScene';
+import { sceneFromTemplate } from './sceneTemplate';
 
 /**
  * The chord a line cuts from a convex body, swept over the bodies of the course: every probe
@@ -115,10 +116,15 @@ function checkEnd(w: World, end: ChordEnd, k: V3, d: V3, label: string): void {
     // Strictly between the ends.
     expect(radSign(vDot(vSub(end.at, a), vSub(b, a)))).toBe(1);
     expect(radSign(vDot(vSub(end.at, b), vSub(a, b)))).toBe(1);
-    expect(w.faces.some((f) => f.ids.some((id, i) => {
-      const next = f.ids[(i + 1) % f.ids.length];
-      return (id === end.a && next === end.b) || (id === end.b && next === end.a);
-    })), `${label}: a real edge`).toBe(true);
+    expect(
+      w.faces.some((f) =>
+        f.ids.some((id, i) => {
+          const next = f.ids[(i + 1) % f.ids.length];
+          return (id === end.a && next === end.b) || (id === end.b && next === end.a);
+        }),
+      ),
+      `${label}: a real edge`,
+    ).toBe(true);
   }
   if (end.kind === 'face') {
     const owner = w.faces.find((f) => f.ids.length === end.refs.length && end.refs.every((id) => f.ids.includes(id)));

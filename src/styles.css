@@ -143,8 +143,8 @@
   --radius: 10px;
   --radius-sm: 6px;
   --shadow: 0 1px 2px rgba(16, 32, 56, 0.05), 0 10px 28px rgba(16, 32, 56, 0.06);
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   /*
    * Layer order, bottom to top. Every element that floats over another one takes its
@@ -428,18 +428,40 @@ kbd {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
-.topbar__document, .topbar__navigation, .topbar__save, .topbar__history, .topbar__workspace {
+.topbar__document,
+.topbar__navigation,
+.topbar__save,
+.topbar__history,
+.topbar__workspace {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.topbar__document { border-left: 1px solid var(--border); padding-left: 16px; }
-.topbar__scene { flex: 1 1 280px; min-width: 200px; max-width: 300px; }
-.topbar__scene .text-input { width: 100%; font-weight: 600; min-height: 40px; }
-.topbar__save { flex: 1 0 auto; }
-.topbar__history { border-left: 1px solid var(--border); padding-left: 12px; }
-.topbar__workspace { justify-content: flex-end; }
+.topbar__document {
+  border-left: 1px solid var(--border);
+  padding-left: 16px;
+}
+.topbar__scene {
+  flex: 1 1 280px;
+  min-width: 200px;
+  max-width: 300px;
+}
+.topbar__scene .text-input {
+  width: 100%;
+  font-weight: 600;
+  min-height: 40px;
+}
+.topbar__save {
+  flex: 1 0 auto;
+}
+.topbar__history {
+  border-left: 1px solid var(--border);
+  padding-left: 12px;
+}
+.topbar__workspace {
+  justify-content: flex-end;
+}
 .topbar__issue {
   grid-column: 1 / -1;
   display: flex;
@@ -449,12 +471,18 @@ kbd {
   font-size: var(--fs-secondary);
   overflow-wrap: anywhere;
 }
-.topbar__issue > span { flex: 1 1 260px; }
-.topbar__panel[hidden] { display: none; }
+.topbar__issue > span {
+  flex: 1 1 260px;
+}
+.topbar__panel[hidden] {
+  display: none;
+}
 
 /* "More": the rarely used commands of the document and of the device. On a wide bar it hangs
    under its button; the narrow bar below lets it flow in the bar instead. */
-.topbar__disclosure { position: relative; }
+.topbar__disclosure {
+  position: relative;
+}
 .topbar__panel {
   position: absolute;
   top: calc(100% + 6px);
@@ -469,9 +497,19 @@ kbd {
   border-radius: var(--radius);
   box-shadow: var(--shadow-popover);
 }
-.topbar__panel-group { display: grid; gap: 2px; padding: 6px 0; }
-.topbar__panel-group + .topbar__panel-group { border-top: 1px solid var(--border); }
-.topbar__panel-group--bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.topbar__panel-group {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0;
+}
+.topbar__panel-group + .topbar__panel-group {
+  border-top: 1px solid var(--border);
+}
+.topbar__panel-group--bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .topbar .btn.topbar__item {
   display: flex;
   width: 100%;
@@ -486,7 +524,9 @@ kbd {
   overflow-wrap: anywhere;
   text-align: right;
 }
-.topbar__settings { gap: 8px; }
+.topbar__settings {
+  gap: 8px;
+}
 .topbar__settings-title {
   color: var(--text-decorative);
   font-size: var(--fs-micro);
@@ -675,20 +715,32 @@ kbd {
  * script); where the browser lacks that, the rule does not apply and nothing changes.
  */
 @property --fade-top {
-  syntax: "<length>";
+  syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 @property --fade-bottom {
-  syntax: "<length>";
+  syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 @keyframes scroll-fade {
-  0% { --fade-top: 0px; --fade-bottom: 28px; }
-  2% { --fade-top: 28px; --fade-bottom: 28px; }
-  98% { --fade-top: 28px; --fade-bottom: 28px; }
-  100% { --fade-top: 28px; --fade-bottom: 0px; }
+  0% {
+    --fade-top: 0px;
+    --fade-bottom: 28px;
+  }
+  2% {
+    --fade-top: 28px;
+    --fade-bottom: 28px;
+  }
+  98% {
+    --fade-top: 28px;
+    --fade-bottom: 28px;
+  }
+  100% {
+    --fade-top: 28px;
+    --fade-bottom: 0px;
+  }
 }
 /*
  * A mask makes its element the containing block of fixed descendants, so a dialog opened
@@ -696,12 +748,17 @@ kbd {
  * takes a sticky fade at its foot instead, which touches nothing it holds.
  */
 @keyframes scroll-fade-out {
-  0%, 98% { opacity: 1; }
-  100% { opacity: 0; }
+  0%,
+  98% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 @supports (animation-timeline: scroll()) {
   .column__scroll::after {
-    content: "";
+    content: '';
     position: sticky;
     bottom: 0;
     display: block;
@@ -721,8 +778,20 @@ kbd {
   .help-navigation,
   .toolrail,
   .walkthrough__scroll {
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--text) var(--fade-top), var(--text) calc(100% - var(--fade-bottom)), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, var(--text) var(--fade-top), var(--text) calc(100% - var(--fade-bottom)), transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      var(--text) var(--fade-top),
+      var(--text) calc(100% - var(--fade-bottom)),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      var(--text) var(--fade-top),
+      var(--text) calc(100% - var(--fade-bottom)),
+      transparent 100%
+    );
     animation: scroll-fade linear both;
     animation-timeline: scroll(self block);
   }
@@ -780,7 +849,9 @@ kbd {
   background: var(--panel);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow);
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
 }
 
 .panel-resize__grip::before {
@@ -894,7 +965,7 @@ kbd {
 }
 
 .overview-card > .btn,
-.object-inspector[data-read-only="true"] .btn {
+.object-inspector[data-read-only='true'] .btn {
   min-height: var(--target);
 }
 
@@ -963,7 +1034,7 @@ kbd {
 /*
  * A destructive whole-sketch action stands behind a visible split from the safe one
  * above it — the same «last, behind a separator» idiom the context menu applies to its
- * own destructive entries (`docs/architecture.md`), carried into a static button row
+ * own destructive entries (`docs/architecture/ui.md`), carried into a static button row
  * instead of a menu.
  */
 .overview-actions--destructive {
@@ -991,15 +1062,10 @@ kbd {
   gap: 12px;
 }
 
-.overview-unit__label,
-.overview-unit__statement {
+.overview-unit__label {
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
   font-weight: 550;
-}
-
-.overview-unit__statement {
-  margin: 0;
 }
 
 .overview-unit__row .select {
@@ -1094,15 +1160,27 @@ kbd {
   padding: 12px;
 }
 
-.add-object-panel { flex: 1; }
+.add-object-panel {
+  flex: 1;
+}
 .add-object-panel__footer {
   z-index: 4;
   margin: auto -12px -12px;
 }
-.add-object-panel__submit { width: 100%; }
-.add-object-panel__submit .btn--primary { width: 100%; min-height: var(--target); }
-.panel-disclosure > .btn--row { width: 100%; min-height: var(--target); }
-.action-list > .panel-disclosure { margin-top: 4px; }
+.add-object-panel__submit {
+  width: 100%;
+}
+.add-object-panel__submit .btn--primary {
+  width: 100%;
+  min-height: var(--target);
+}
+.panel-disclosure > .btn--row {
+  width: 100%;
+  min-height: var(--target);
+}
+.action-list > .panel-disclosure {
+  margin-top: 4px;
+}
 .action-list > .panel-disclosure > .btn--row {
   justify-content: space-between;
   background: var(--panel-soft);
@@ -1116,9 +1194,19 @@ kbd {
   border-top: 0;
   border-left: 2px solid var(--border);
 }
-.action-list > .panel-disclosure .action-group__head { justify-content: flex-end; }
-.action-list > div:first-child > .action-group { margin-top: 0; padding-top: 0; border-top: 0; }
-.add-object-panel > .derived-form { padding: 0; border: 0; background: none; }
+.action-list > .panel-disclosure .action-group__head {
+  justify-content: flex-end;
+}
+.action-list > div:first-child > .action-group {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.add-object-panel > .derived-form {
+  padding: 0;
+  border: 0;
+  background: none;
+}
 
 .object-inspector__body > .btn,
 .object-inspector__body .object-action-entry > .btn {
@@ -1295,9 +1383,17 @@ kbd {
   border-left: 1px solid var(--border);
 }
 
-.add-object-panel > .segmented > .segmented__item:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.overview-add { width: 100%; min-height: var(--target); }
-.figure-elements > .btn--row { width: 100%; min-height: var(--target); }
+.add-object-panel > .segmented > .segmented__item:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.overview-add {
+  width: 100%;
+  min-height: var(--target);
+}
+.figure-elements > .btn--row {
+  width: 100%;
+  min-height: var(--target);
+}
 
 .add-object-panel > .segmented > .segmented__item:nth-child(n + 3) {
   border-top: 1px solid var(--border);
@@ -1552,7 +1648,7 @@ kbd {
 
 /* The section heading already identifies its kind. Its plane definition stays close to
    the measurement reveal, with the flex stack owning spacing rather than paragraph margins. */
-.object-inspector[data-inspects="section"] .object-inspector__body > .definition-card {
+.object-inspector[data-inspects='section'] .object-inspector__body > .definition-card {
   margin: 0;
 }
 
@@ -1910,7 +2006,7 @@ kbd {
 
 @media (hover: hover) {
   .statement-token__value:hover,
-.statement-token__remove:hover {
+  .statement-token__remove:hover {
     background: var(--token-press);
     outline: none;
   }
@@ -2065,10 +2161,21 @@ kbd {
   font-size: var(--fs-secondary);
   line-height: 1.3;
 }
-.save-status__line { display: block; color: var(--text); font-weight: 600; }
-.save-status__detail { display: block; color: var(--text-secondary); }
-.save-status__line--warn { color: var(--warn); }
-.save-status__line--danger { color: var(--danger); }
+.save-status__line {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+.save-status__detail {
+  display: block;
+  color: var(--text-secondary);
+}
+.save-status__line--warn {
+  color: var(--warn);
+}
+.save-status__line--danger {
+  color: var(--danger);
+}
 
 /* The sync icon in the scene list: calm, legible from afar, does not compete with the title. */
 .sync-badge {
@@ -2097,47 +2204,6 @@ kbd {
   font-weight: 600;
 }
 
-.account__status {
-  margin: 8px 0;
-  color: var(--text-secondary);
-}
-
-.account__status--pending {
-  color: var(--warn);
-  font-weight: 600;
-}
-
-/* Sign-in providers are equal: the same look, one strip, wrapping by width. */
-/* The ways to sign in are listed in a row, each with its own action. */
-.account__way-in + .account__way-in::before {
-  content: ' · ';
-  color: var(--text-secondary);
-}
-
-/* The switch between signing in and registering: two equal halves of the window's width,
-   each at least the touch target tall, the active one filled like any other segmented control. */
-.segmented.account__mode {
-  display: flex;
-  width: 100%;
-  margin: 4px 0 8px;
-}
-
-.account__mode .segmented__item {
-  flex: 1 1 0;
-  min-height: var(--target);
-  padding: 8px 14px;
-  font-size: var(--fs-body);
-}
-
-/* The sign-in form: fields in a column, actions below them. The divider before the providers is drawn
-   by the button strip itself with a margin — an extra line in a window of two fields only adds noise. */
-.account__form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 16px 0 4px;
-}
-
 /* A secondary action as text: reveal the password change, unlink a provider. Not for
    sign-in/registration — there “Forgot password?” is a button of the same size beside “Sign in”,
    otherwise a teacher seeing the window for the first time does not notice the action (AGENTS.md: at
@@ -2155,18 +2221,6 @@ kbd {
 .link-button:disabled {
   color: var(--text-secondary);
   cursor: default;
-}
-
-.account__providers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0 8px;
-}
-
-.account__providers .btn {
-  min-height: var(--target);
-  flex: 1 1 auto;
 }
 
 .rejected-operations {
@@ -2414,7 +2468,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   display: none;
 }
 
-.scenes-modal__tools,
 .scene-card__actions,
 .export-actions {
   display: flex;
@@ -2427,24 +2480,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   margin-top: 24px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-}
-
-.scenes-modal__search {
-  min-width: min(360px, 100%);
-  min-height: var(--target);
-  flex: 1;
-}
-
-.scenes-section {
-  margin-top: 24px;
-}
-
-.scene-cards {
-  display: grid;
-  gap: 8px;
-  margin: 10px 0;
-  padding: 0;
-  list-style: none;
 }
 
 .scene-card,
@@ -2471,11 +2506,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: var(--fs-secondary);
 }
 
-.scenes-modal__tools button,
 .scene-card button,
 .current-work button,
 .export-actions button,
-.recovery-list > button,
 .library-item {
   min-height: var(--target);
 }
@@ -2496,12 +2529,15 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-height: var(--control-h);
   padding: 6px 12px;
   cursor: pointer;
-  /* Three levels of emphasis (docs/architecture.md, "UI"): the filled primary, this
+  /* Three levels of emphasis (docs/architecture/ui.md): the filled primary, this
      outlined default, and the borderless ghost. The default is the lightest of the two
      bordered looks so that the one primary of a region is the heaviest thing in it. */
   font-weight: 500;
   line-height: 1.2;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
   white-space: nowrap;
 }
 
@@ -2923,12 +2959,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--panel-soft);
 }
 
-.segment-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .segment-inspector {
   display: flex;
   flex-direction: column;
@@ -3056,7 +3086,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .segment-color.is-active {
   border-color: var(--text);
-  box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 2px var(--text);
+  box-shadow:
+    inset 0 0 0 2px var(--panel),
+    0 0 0 2px var(--text);
 }
 
 .segment-inspector__actions {
@@ -3104,15 +3136,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 600;
   background: var(--panel);
   line-height: 1.6;
-}
-
-.chip__main {
-  border: none;
-  background: none;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-  padding: 0;
 }
 
 .chip__remove {
@@ -3235,7 +3258,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   gap: 4px;
 }
 
-.segment-group__toggle,
 .catalog-group__toggle {
   width: 100%;
   min-height: var(--target);
@@ -3256,8 +3278,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 
 @media (hover: hover) {
-  .segment-group__toggle:hover,
-.catalog-group__toggle:hover {
+  .catalog-group__toggle:hover {
     background: var(--panel-soft);
   }
 }
@@ -3574,9 +3595,17 @@ body:has(.modal-backdrop) .storage-warning--actions {
   scrollbar-gutter: stable;
 }
 
-.center-status__text::-webkit-scrollbar { width: 7px; height: 7px; }
-.center-status__text::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
-.center-status__text::-webkit-scrollbar-track { background: var(--panel); }
+.center-status__text::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.center-status__text::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+.center-status__text::-webkit-scrollbar-track {
+  background: var(--panel);
+}
 
 .center-status__text > .status,
 .center-status__text > span > .status {
@@ -3678,9 +3707,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
   .step-remote__counter,
   .step-remote__back,
   .step-remote__answer,
-  .step-remote__exit { display: none; }
+  .step-remote__exit {
+    display: none;
+  }
 
-  .center-status:has(.step-remote) .center-status__text { display: none; }
+  .center-status:has(.step-remote) .center-status__text {
+    display: none;
+  }
 }
 
 .step-remote__counter,
@@ -3774,7 +3807,10 @@ body:has(.modal-backdrop) .storage-warning--actions {
    * a label (see `--rail`), so there is no reason to break inside a word.
    */
   hyphens: manual;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 
 /* The sketch's nine tools do not fit a notebook screen's height at the usual padding. A
@@ -4031,12 +4067,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-top: 0;
 }
 
-.popover__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .display-settings {
   display: grid;
   gap: 9px;
@@ -4123,11 +4153,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding-inline: 6px;
 }
 
-.popover__list .switch {
-  min-height: var(--target);
-  font-size: var(--fs-secondary);
-}
-
 .center-views {
   display: flex;
   flex: 1;
@@ -4189,25 +4214,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   background: var(--panel-soft);
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
-}
-
-.flat-unavailable {
-  position: absolute;
-  z-index: var(--z-flat-unavailable);
-  left: 50%;
-  bottom: 18px;
-  transform: translateX(-50%);
-  width: min(560px, calc(100% - 32px));
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 94%, transparent);
-  box-shadow: var(--shadow-sm);
-  color: var(--text-secondary);
-  text-align: center;
-  font-size: var(--fs-secondary);
-  pointer-events: none;
 }
 
 /* A browser without container queries gets the former behaviour by window width. */
@@ -4344,256 +4350,18 @@ body:has(.modal-backdrop) .storage-warning--actions {
   cursor: pointer;
 }
 
-/* ─────────────────────────── net ─────────────────────────── */
-
-.net-panel,
-.proj-panel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: var(--panel);
-}
-
-/* The flat-drawing canvas: the same device as the scene's — the controls lie over
-   the picture and take no height from it. The drawing's name is not repeated; the
-   tab above the column says it. */
-.flat-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-
-.net-control-group {
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-}
-.net-control-group .btn {
-  padding-inline: 6px;
-}
-.net-control-group .switch {
-  min-height: var(--target);
-  font-size: 12px;
-  gap: 4px;
-}
-
-.flat-stage .canvas-overlay .btn {
-  min-width: 44px;
-}
-
-.flat-stage .net-control-group .btn { min-width: 40px; }
+/* ───────────────────── labels over the scene and status text ───────────────────── */
 
 @container centercol (max-width: 500px) {
   .center-status__text > .status,
-  .center-status__text > span > .status { display: block; }
+  .center-status__text > span > .status {
+    display: block;
+  }
   .center-status__text .status__mode {
     display: inline-block;
     margin-right: 6px;
     vertical-align: baseline;
   }
-}
-
-/*
- * The line weights of a flat drawing are set here, not in the markup: with
- * `vector-effect: non-scaling-stroke` they are screen pixels, and the enlargement must not
- * depend on the current viewing scale. The drawing's size step sets the factor `--flat-line`
- * on the `<svg>` itself; without it everything is as it was.
- */
-.net-svg,
-.proj-svg {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  touch-action: none;
-  user-select: none;
-  cursor: grab;
-  background: var(--panel);
-  --flat-line: 1;
-}
-
-/* In the placement modes the cursor is a cross: a click here creates something. */
-.net-svg--placing,
-.proj-svg--placing {
-  cursor: crosshair;
-}
-
-.net-face,
-.proj-face {
-  fill-opacity: 0.32;
-}
-
-/* A painted face is denser than an ordinary fill: the point of the paint is "this very face", and it
-   must be visible from the last desk. Selection and hover are drawn as an outline on top,
-   so the colour does not compete with them. */
-.net-face--painted,
-.proj-face--painted {
-  fill-opacity: 0.55;
-}
-
-/* The section fill is the same light film as in the 3D scene: the section is seen as a region,
-   but the face under it reads through. It does not accept a click: a flat drawing has no
-   depth by which fills compete in the scene (D-092). */
-.proj-section-fill {
-  fill-opacity: 0.22;
-  stroke: none;
-}
-
-.net-cut {
-  stroke-width: calc(2px * var(--flat-line, 1));
-}
-
-/* A fold is an interior edge of the net: two faces lie on different sides of it. */
-.net-fold {
-  stroke-width: calc(1.25px * var(--flat-line, 1));
-  stroke-dasharray: 7 5;
-  stroke-opacity: 0.75;
-}
-
-.net-drawn,
-.proj-drawn {
-  stroke-width: calc(2.5px * var(--flat-line, 1));
-}
-
-/* A bold line of a flat drawing.
-   The width lives here and not in the element's attribute: a presentation attribute loses
-   to any CSS rule, so “Make the line bold” quietly failed to reach either flat drawing —
-   the line kept its width while the test saw only the attribute itself. The two-class
-   selector outweighs the base rule rather than merely following it, so the width does not
-   depend on where the next rule lands in this file. */
-.net-cut.flat-bold,
-.net-fold.flat-bold,
-.net-drawn.flat-bold,
-.proj-edge.flat-bold,
-.proj-drawn.flat-bold,
-.proj-hidden.flat-bold {
-  stroke-width: calc(4.5px * var(--flat-line, 1));
-}
-
-/* One selection language across WebGL and both SVG views. The outline is kept
-   non-scaling so a selected object remains obvious at every zoom level. */
-.net-face[data-selected='true'],
-.proj-face[data-selected='true'] {
-  stroke: var(--accent);
-  stroke-width: calc(4px * var(--flat-line, 1));
-  stroke-opacity: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.net-cut[data-selected='true'],
-.net-fold[data-selected='true'],
-.net-drawn.is-selected,
-.net-svg [data-circle-id][data-selected='true'],
-.net-svg [data-section-id][data-selected='true'],
-.proj-svg [data-line-a][data-selected='true'] .proj-edge,
-.proj-svg [data-line-a][data-selected='true'] .proj-drawn,
-.proj-svg g[data-section-id][data-selected='true'] .proj-drawn,
-.proj-svg g[data-section-id][data-selected='true'] .proj-hidden,
-.proj-svg [data-circle-id][data-selected='true'] {
-  stroke: var(--accent);
-  stroke-width: calc(5px * var(--flat-line, 1));
-  stroke-opacity: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.net-svg g[data-selected='true'] > circle[data-point-id],
-.proj-svg g[data-selected='true'] > circle[data-point-id] {
-  stroke: var(--accent);
-  stroke-width: calc(5px * var(--flat-line, 1));
-  vector-effect: non-scaling-stroke;
-}
-
-/* Hover from the list is a different conversation than selection: thinner, in the hint colour,
-   and only while the cursor stands on the row. */
-.net-face[data-hovered='true'] {
-  stroke: var(--cue-focus);
-  stroke-width: calc(3px * var(--flat-line, 1));
-  stroke-opacity: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.net-face[data-focused='true'] {
-  stroke: var(--cue-focus);
-  stroke-width: calc(3px * var(--flat-line, 1));
-  stroke-opacity: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.net-cut[data-hovered='true'],
-.net-fold[data-hovered='true'],
-.net-svg [data-circle-id][data-hovered='true'],
-.net-svg [data-section-id][data-hovered='true'],
-.net-svg g[data-hovered='true'] > circle[data-point-id],
-.net-svg g[data-body-id][data-hovered='true'] .net-drawn {
-  stroke: var(--cue-focus);
-  stroke-width: calc(4px * var(--flat-line, 1));
-  stroke-opacity: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.net-cut[data-focused='true'],
-.net-fold[data-focused='true'],
-.net-svg g[data-focused='true'] > circle[data-point-id],
-.net-svg g[data-body-id][data-focused='true'] .net-drawn,
-.proj-svg g[data-body-id][data-focused='true'] .proj-drawn,
-.proj-svg g[data-body-id][data-focused='true'] .proj-hidden {
-  stroke: var(--cue-focus);
-  stroke-width: calc(4px * var(--flat-line, 1));
-  stroke-opacity: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-.net-svg g[data-body-id][data-selected='true'] .net-drawn,
-.proj-svg g[data-body-id][data-selected='true'] .proj-drawn,
-.proj-svg g[data-body-id][data-selected='true'] .proj-hidden {
-  stroke: var(--accent);
-  stroke-width: calc(5px * var(--flat-line, 1));
-  stroke-opacity: 1;
-}
-
-/*
- * A label is legible over a face thanks to a halo in the background colour. The halo width is set
- * in the markup, not here: inside a viewBox «3px» means three drawing units, that is
- * tens of screen pixels, and the labels would paint over the whole drawing.
- */
-.net-name,
-.net-length,
-.net-preview text,
-.proj-name,
-.proj-length,
-.proj-height,
-.proj-angle,
-.proj-preview text {
-  font-family: var(--sans);
-  font-weight: 600;
-  paint-order: stroke;
-  stroke: var(--panel);
-  stroke-linejoin: round;
-}
-
-.net-length,
-.proj-length,
-.proj-height {
-  font-family: var(--mono);
-  font-weight: 500;
-  fill: var(--text-secondary);
-}
-
-.net-empty,
-.net-warning,
-.proj-empty,
-.proj-warning {
-  margin: 0;
-  padding: 12px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-
-.net-warning {
-  background: var(--warn-soft);
-  color: var(--warn);
 }
 
 /*
@@ -4633,582 +4401,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   --sketch-accent-fill: #c0574a;
 }
 
-.sketch-panel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: var(--panel);
-}
-
-.sketch-svg {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  touch-action: none;
-  user-select: none;
-  cursor: grab;
-  /*
-   * Just the paper. The squares used to be painted here as a CSS background sized in
-   * percentages of the element — a texture that neither panned nor zoomed with the
-   * drawing, and had nothing to do with the coordinates “Snap to grid” rounds to. The
-   * grid is now drawn inside the SVG, in the drawing's own coordinates (`ui/sketchGrid.ts`).
-   */
-  background: var(--sketch-paper);
-}
-
-/*
- * The coordinate grid under the drawing. Faint enough that the drawing reads over it
- * without competition — it is squared paper, not part of the schematic — with every
- * fourth line a shade stronger so the eye can count cells without following each one.
- */
-.sketch-grid-line {
-  stroke: color-mix(in srgb, var(--sketch-sepia) 16%, transparent);
-  stroke-width: 1;
-  pointer-events: none;
-}
-
-.sketch-grid-line--major {
-  stroke: color-mix(in srgb, var(--sketch-sepia) 32%, transparent);
-}
-
-.sketch-svg--placing,
-.sketch-svg--blob {
-  cursor: crosshair;
-}
-
-/* “Pan” is a hand: open while the sheet is still, closed while it is being dragged. */
-.sketch-svg--panning {
-  cursor: grab;
-}
-
-.sketch-svg--panning:active {
-  cursor: grabbing;
-}
-
-.sketch-marquee {
-  fill: color-mix(in srgb, var(--accent) 13%, transparent);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 3;
-  pointer-events: none;
-}
-
-.sketch-transform {
-  pointer-events: none;
-}
-
-.sketch-transform__box,
-.sketch-transform__stem {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.4;
-  stroke-dasharray: 4 3;
-}
-
-.sketch-transform__handle {
-  fill: var(--sketch-paper);
-  stroke: var(--accent);
-  stroke-width: 2;
-}
-
-.sketch-transform__handle--rotate {
-  fill: var(--accent-soft);
-}
-
-.sketch-geometry-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-/* The reset sits immediately below two real-height numeric fields. Making its own box the
-   complete target prevents the generic centred pseudo-target from stealing their clicks. */
-.sketch-label-placement > .btn {
-  min-height: var(--target);
-}
-
 .text-input--geometry {
   width: 100%;
   min-width: 0;
-}
-
-.sketch-object-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sketch-object-list .btn {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: left;
-}
-
-.sketch-dot {
-  fill: var(--sketch-dot);
-  stroke: none;
-}
-
-.sketch-dot.is-selected {
-  fill: var(--accent);
-  stroke: var(--accent);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-name {
-  font-family: var(--sans);
-  font-style: italic;
-  font-weight: 600;
-  fill: var(--sketch-ink);
-  paint-order: stroke;
-  stroke: var(--sketch-paper);
-  stroke-linejoin: round;
-}
-
-.sketch-line {
-  stroke: var(--sketch-ink);
-  stroke-width: 2;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-line--dashed {
-  stroke-dasharray: 7 5;
-}
-
-.sketch-line.is-selected {
-  stroke: var(--accent);
-  stroke-width: 3.5;
-}
-
-.sketch-mark {
-  stroke: var(--sketch-ink);
-  stroke-width: 2;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-
-/* A relation mark belongs to the same authored line as the stroke beneath it. When the
-   midpoint or perpendicular foot sits behind a plane, its inside-mask copy must keep the
-   hidden-geometry language instead of vanishing altogether. */
-.sketch-mark--dashed {
-  stroke-dasharray: 4 3;
-  stroke-linecap: butt;
-  opacity: 0.78;
-}
-
-.sketch-perpendicular-mark.is-selected {
-  stroke: var(--accent);
-  stroke-width: 3;
-}
-
-.sketch-blob {
-  fill: var(--sketch-blob);
-  fill-opacity: 0.4;
-  stroke: var(--sketch-sepia);
-  stroke-width: 1.6;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-blob.is-selected {
-  stroke: var(--accent);
-  stroke-width: 3;
-}
-
-.sketch-blob.is-relation-target {
-  stroke: var(--accent);
-  stroke-width: 4;
-  stroke-dasharray: 10 5;
-}
-
-.sketch-relation-picker {
-  z-index: 4;
-}
-
-.sketch-relation-picker__panel {
-  align-items: flex-end;
-}
-
-.sketch-relation-picker__choices {
-  min-width: min(360px, calc(100vw - 32px));
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.sketch-relation-picker__choices legend {
-  margin-bottom: 4px;
-  color: var(--text-secondary);
-  font-size: var(--fs-secondary);
-}
-
-.sketch-relation-picker__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-.sketch-relation-picker__choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--target);
-  cursor: pointer;
-}
-
-.sketch-relation-picker__choice input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-}
-
-.sketch-relation-picker__choice:has(input:focus-visible) {
-  border-radius: var(--radius-sm);
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.sketch-blob--preview {
-  fill-opacity: 0.24;
-  stroke-dasharray: 5 4;
-}
-
-.sketch-blob-label {
-  font-family: var(--sans);
-  font-style: italic;
-  font-weight: 700;
-  fill: var(--sketch-blob-label);
-  paint-order: stroke;
-  stroke: var(--sketch-paper);
-  stroke-linejoin: round;
-}
-
-.sketch-area {
-  fill: color-mix(in srgb, var(--sketch-area) 18%, transparent);
-  stroke: var(--sketch-area-edge);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-area__hatch-line {
-  stroke: var(--sketch-area-edge);
-  stroke-width: 1;
-}
-
-.sketch-area__hatch-line.is-accent {
-  stroke: var(--sketch-accent);
-}
-
-.sketch-area.is-selected {
-  stroke: var(--accent);
-  stroke-width: 3;
-}
-
-.sketch-area.is-accent {
-  stroke: var(--sketch-accent);
-  fill: color-mix(in srgb, var(--sketch-accent) 16%, transparent);
-}
-
-.sketch-area.is-selected.is-accent {
-  stroke: var(--accent);
-}
-
-.sketch-label-text {
-  font-family: var(--sans);
-  font-style: italic;
-  fill: var(--sketch-ink);
-  paint-order: stroke;
-  stroke: var(--sketch-paper);
-  stroke-linejoin: round;
-}
-
-.sketch-label-empty {
-  fill: color-mix(in srgb, var(--sketch-sepia) 12%, transparent);
-  stroke: var(--sketch-sepia);
-  stroke-dasharray: 3 2;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-label-placeholder {
-  font-family: var(--sans);
-  font-style: italic;
-  fill: var(--sketch-sepia);
-  opacity: 0.85;
-  paint-order: stroke;
-  stroke: var(--sketch-paper);
-  stroke-linejoin: round;
-}
-
-/*
- * A free pencil stroke: the same "pencil" palette, but a little thinner than a construction
- * line — it is a hand-drawn mark, not part of the diagram.
- */
-.sketch-stroke {
-  stroke: var(--sketch-ink);
-  stroke-width: 1.8;
-  fill: none;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-stroke--dashed {
-  stroke-dasharray: 7 5;
-}
-
-.sketch-stroke.is-selected {
-  stroke: var(--accent);
-  stroke-width: 3.2;
-}
-
-.sketch-stroke--preview {
-  opacity: 0.75;
-}
-
-.sketch-circle {
-  stroke: var(--sketch-ink);
-  stroke-width: 2;
-  fill: none;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-circle--dashed {
-  stroke-dasharray: 7 5;
-}
-
-.sketch-circle.is-selected {
-  stroke: var(--accent);
-  stroke-width: 3.5;
-}
-
-.sketch-circle--preview {
-  stroke-dasharray: 5 4;
-  opacity: 0.8;
-}
-
-/* The angle arc and the right-angle square are thinner than the lines themselves: a mark over the drawing. */
-.sketch-angle-mark {
-  stroke: var(--sketch-ink);
-  stroke-width: 1.8;
-  fill: none;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-angle-mark.is-selected {
-  stroke: var(--accent);
-  stroke-width: 3;
-}
-
-.sketch-angle-label,
-.sketch-line-caption {
-  font-family: var(--sans);
-  font-style: italic;
-  fill: var(--sketch-ink);
-  paint-order: stroke;
-  stroke: var(--sketch-paper);
-  stroke-linejoin: round;
-}
-
-.sketch-angle-label.is-selected {
-  fill: var(--accent);
-  stroke: var(--sketch-paper);
-}
-
-/*
- * “Highlight with color” is the one second colouring for the whole sketch (`SketchAccent` in
- * `model/types.ts`). The textbook's red, not the interface accent: an underlined segment
- * must read as part of the drawing, not as an object selected in the app — that one is already
- * taken by `var(--accent)`, and two different "selected" on one picture cannot be told apart.
- */
-.sketch-dot.is-accent {
-  fill: var(--sketch-accent);
-}
-
-.sketch-line.is-accent,
-.sketch-stroke.is-accent,
-.sketch-circle.is-accent,
-.sketch-angle-mark.is-accent {
-  stroke: var(--sketch-accent);
-}
-
-.sketch-blob.is-accent {
-  stroke: var(--sketch-accent);
-  fill: var(--sketch-accent-fill);
-}
-
-.sketch-label-text.is-accent,
-.sketch-angle-label.is-accent {
-  fill: var(--sketch-accent);
-}
-
-/* A selection in the app overrides the colour highlight: these are different questions, and "what is currently
-   open in the properties" matters more while the panel is open. */
-.sketch-dot.is-accent.is-selected {
-  fill: var(--accent);
-}
-
-.sketch-line.is-accent.is-selected,
-.sketch-stroke.is-accent.is-selected,
-.sketch-circle.is-accent.is-selected,
-.sketch-angle-mark.is-accent.is-selected,
-.sketch-blob.is-accent.is-selected {
-  stroke: var(--accent);
-}
-
-.sketch-label-text.is-accent.is-selected,
-.sketch-angle-label.is-accent.is-selected {
-  fill: var(--accent);
-}
-
-/**
- * Preview markers for the construction aids on “Sketch” (`ui/sketchSnap.ts`'s own doc
- * comment covers what each snap kind means). Deliberately three visually distinct tiers,
- * not shades of the same mark: `--none`/`--grid` (nothing worth announcing beyond where
- * the coordinate itself will land) stay faint and dashed, so a teacher can tell at a
- * glance that no lock is engaged; `--angle`/`--parallel`/`--extension`/`--align`/`--point`
- * (a real lock) turn solid and full-strength — the same colour the guide and highlighted
- * source line/point use — so a *snapped* result reads as unmistakably different from a
- * merely *close* one, which is the whole point of showing this before the tap commits it.
- */
-.sketch-snap-marker {
-  pointer-events: none;
-}
-
-.sketch-snap-marker--none {
-  fill: none;
-  stroke: color-mix(in srgb, var(--cue-focus) 55%, transparent);
-  stroke-dasharray: 2 2;
-}
-
-.sketch-snap-marker--grid {
-  fill: none;
-  stroke: var(--cue-focus);
-  stroke-dasharray: 3 2;
-}
-
-.sketch-snap-marker--angle,
-.sketch-snap-marker--parallel,
-.sketch-snap-marker--extension,
-.sketch-snap-marker--align,
-.sketch-snap-marker--on-line {
-  fill: var(--accent);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-}
-
-.sketch-snap-marker--point {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2.5;
-}
-
-/** The direction/alignment ray a lock draws — through the line's own start point for a direction lock, or through the other point it is level with for an alignment. Never the final segment itself. */
-.sketch-guide {
-  stroke: var(--accent);
-  stroke-width: 1.2;
-  stroke-dasharray: 6 4;
-  opacity: 0.75;
-  pointer-events: none;
-  vector-effect: non-scaling-stroke;
-}
-
-/** The already-drawn line a new one is about to become parallel to or a continuation of, picked out from the rest. */
-.sketch-guide-source {
-  stroke: var(--accent);
-  stroke-width: 4;
-  opacity: 0.35;
-  pointer-events: none;
-  vector-effect: non-scaling-stroke;
-}
-
-/** The existing point an alignment guide is level with — a halo behind it, the point-shaped counterpart to `.sketch-guide-source`'s highlighted line. */
-.sketch-align-source {
-  fill: var(--accent);
-  opacity: 0.3;
-  pointer-events: none;
-  vector-effect: non-scaling-stroke;
-}
-
-/*
- * The points already gathered by “Angle mark”. The vertex is outlined more densely than the rest: at the third
- * click it matters to see not only "these two are already chosen" but also which of them is the angle.
- */
-.sketch-angle-pick {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.6;
-  stroke-dasharray: 4 3;
-  opacity: 0.8;
-  pointer-events: none;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-angle-pick--vertex {
-  stroke-width: 2.4;
-  stroke-dasharray: none;
-}
-
-/** The segment being drawn right now, following the pointer — not yet a committed line. */
-.sketch-draw-preview {
-  stroke: var(--sketch-ink);
-  stroke-width: 2;
-  stroke-dasharray: 5 4;
-  stroke-linecap: round;
-  opacity: 0.8;
-  pointer-events: none;
-  vector-effect: non-scaling-stroke;
-}
-
-.sketch-preset-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.sketch-preset-item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  text-align: left;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  padding: 10px;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .sketch-preset-item:hover {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-}
-
-.sketch-preset-item__preview {
-  width: 100%;
-  height: 128px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  /* Same warm canvas as the real sketch, so a preview never reads as a different tool. */
-  background: var(--sketch-paper);
-}
-
-.sketch-preset-item__title {
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.sketch-preset-item__note {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
 }
 
 .status {
@@ -5352,106 +4547,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .scene-label--cue-aux,
 .scene-label--cue-focus {
   border-color: color-mix(in srgb, currentColor 35%, var(--panel));
-}
-
-/* ───────────────────────── detached drawing ───────────────────────── */
-
-/*
- * The panel, toolbar and canvas are styled by the same rules as the net — side by side
- * they read as two drawings of one piece of work. Here is only what the net lacks:
- * hidden lines, angle marks and altitude labels.
- */
-
-/*
- * The base list is as wide as its widest entry, up to a limit, and gives way first when the
- * header row runs short of room — beside a drawer — rather than pushing the zoom group over
- * itself. Its entries are names, short by design (“step 4 · ∠ at AB”), so the limit holds
- * them whole.
- */
-.proj-panel .canvas-overlay .select {
-  width: auto;
-  flex: 0 1 auto;
-  min-width: 108px;
-  max-width: 200px;
-}
-
-.proj-panel > .flat-stage > .canvas-overlay > .overlay-group {
-  max-width: 100%;
-}
-
-.proj-edge {
-  stroke-width: calc(2px * var(--flat-line, 1));
-}
-
-/* A hidden edge: covered by the solid, so dashed — as on a technical drawing. */
-.proj-hidden {
-  stroke-width: calc(1.5px * var(--flat-line, 1));
-  stroke-dasharray: 6 5;
-  stroke-opacity: 0.55;
-}
-
-/* The continuation of a line past its ends. Its dash is finer and denser than a hidden
-   line's: one dash pattern may not mean both «closed by the body» and «the line goes on».
-   The width comes from the line itself — a bold line is bold all the way. */
-.proj-continuation {
-  stroke-dasharray: 3.5 3;
-  stroke-opacity: 0.75;
-}
-
-.proj-face {
-  fill-opacity: 0.22;
-}
-
-/* The face for the sake of which the drawing is detached: it alone is seen in true size. */
-.proj-face--base {
-  fill-opacity: 0.42;
-}
-
-.proj-right-angle {
-  stroke-width: calc(1.5px * var(--flat-line, 1));
-  stroke-opacity: 0.8;
-}
-
-.proj-angle {
-  font-family: var(--mono);
-  font-weight: 500;
-  fill: var(--text-secondary);
-}
-
-.proj-height {
-  fill: var(--text-secondary);
-}
-
-.proj-cue {
-  fill-opacity: 0.18;
-  stroke-width: calc(2px * var(--flat-line, 1));
-}
-
-.proj-cue-line {
-  stroke-width: calc(2.5px * var(--flat-line, 1));
-}
-
-.proj-cue-line--dashed {
-  stroke-dasharray: 7 5;
-}
-
-/* A step's angle on the flat drawing: the projected arc over a light sector, as in the scene. */
-.proj-cue-arc {
-  stroke-width: calc(2.2px * var(--flat-line, 1));
-  stroke-linejoin: round;
-}
-
-.proj-cue-sector {
-  fill-opacity: 0.2;
-}
-
-/* The words of a step's cues read over its lines through the same halo as every caption. */
-.proj-cue-label {
-  font-family: var(--sans);
-  font-weight: 650;
-  paint-order: stroke;
-  stroke: var(--panel);
-  stroke-linejoin: round;
 }
 
 /* ────────────────────────── problem and solution ────────────────────────── */
@@ -5646,14 +4741,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text);
 }
 
-.task-formula {
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--panel-soft);
-  overflow-x: auto;
-}
-
 .slots {
   display: flex;
   flex-direction: column;
@@ -5821,12 +4908,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   cursor: pointer;
 }
 
-.slot__hint {
-  margin: 6px 0 0;
-  font-size: var(--fs-secondary);
-  color: var(--accent);
-}
-
 .solve-row {
   position: sticky;
   bottom: 0;
@@ -5914,54 +4995,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: var(--fs-secondary);
 }
 
-/*
- * The row that walks the class through the solution: it stands under the steps and stays
- * at the bottom edge of the column while there is anything below it to scroll.
- *
- * Full-bleed over the section padding on purpose — a pinned strip with transparent side
- * gutters would let the steps slide through its own edges.
- */
-.steps-controls {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  /* With few steps open the content is shorter than the column, and a row left in the flow
-     would stand mid-column and then jump to the bottom edge once the steps overflow. The
-     auto top margin pushes it to the bottom of the (column-filling) solution section, and
-     the bottom margin cancels the section's padding so both places are the same pixel. */
-  margin: auto -12px -14px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/*
- * Both of these are pushed to the right edge, each on its own line when the row wraps.
- * Left flush, the jump control would land exactly under “Next step” — the press the
- * teacher repeats — and “Collapse steps” would take that press at the end of the solution.
- */
-.steps-controls__counter,
-.steps-controls__jump {
-  margin-left: auto;
-}
-
-.steps-controls__counter {
-  font-size: var(--fs-secondary);
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Keeps the place of the reveal button once there is nothing left to reveal. */
-.steps-controls__done {
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
 .steps {
   list-style: none;
   margin: 0;
@@ -5984,7 +5017,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text);
   font: inherit;
   text-align: left;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
 }
 
 @media (hover: hover) {
@@ -6031,12 +5066,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 650;
 }
 
-.step__lines {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .step__closed {
   display: block;
   padding: 7px 10px;
@@ -6045,22 +5074,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text-secondary);
   font-size: var(--fs-secondary);
   font-style: italic;
-}
-
-/*
- * Where a step is read from: under its card, full-size presses that wrap their words
- * instead of widening the column.
- */
-.step__views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.step__views .btn {
-  white-space: normal;
-  text-align: left;
 }
 
 .step__note {
@@ -6073,14 +5086,25 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding-left: 8px;
 }
 
-.column__scroll:has(> .task-panel) { display: flex; flex-direction: column; }
+.column__scroll:has(> .task-panel) {
+  display: flex;
+  flex-direction: column;
+}
 
-.task-panel { flex: 1 0 auto; }
+.task-panel {
+  flex: 1 0 auto;
+}
 
 /* The solution fills what the task panel leaves of the column, so its step row can stand at
-   the column's bottom edge from the first step on (`.steps-controls`). */
-.task-panel > .section:last-child { flex: 1; display: flex; flex-direction: column; }
-.task-panel > .section:last-child > .section__body { flex: 1; }
+   the column's bottom edge from the first step on. */
+.task-panel > .section:last-child {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.task-panel > .section:last-child > .section__body {
+  flex: 1;
+}
 
 .task-panel .btn,
 .task-panel .segmented__item,
@@ -6141,18 +5165,13 @@ body:has(.modal-backdrop) .storage-warning--actions {
   text-align: left;
 }
 
-/* ─────────────────────────── modal windows ─────────────────────────── */
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--backdrop);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  z-index: var(--z-modal);
+/* A line too long even at the smallest fitted size (`Formula`'s `fit`) breaks after its relations
+   and operators instead of scrolling. */
+.formula--block[data-wrap] .katex-display > .katex {
+  white-space: normal;
 }
+
+/* ─────────────────────────── modal windows ─────────────────────────── */
 
 /* An invisible layer that swallows pointer input while a short wait may still turn into a dialog. */
 .busy-shield {
@@ -6160,72 +5179,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   inset: 0;
   z-index: var(--z-modal);
   cursor: progress;
-}
-
-.modal {
-  background: var(--panel);
-  border-radius: 14px;
-  box-shadow: var(--shadow-modal);
-  width: min(560px, 100%);
-  max-height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Only ever focused from script — a dialog opened without a control worth pointing at
-   is announced as a whole, and drawing a ring around the whole card says nothing. */
-.modal:focus {
-  outline: none;
-}
-
-.modal--wide {
-  width: min(760px, 100%);
-}
-
-.modal__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
-}
-
-.modal__header h2 {
-  margin: 0;
-  font-size: 16px;
-}
-
-.modal__close {
-  border: none;
-  background: none;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-  color: var(--text-secondary);
-}
-
-@media (hover: hover) {
-  .modal__close:hover {
-    color: var(--text);
-  }
-}
-
-.modal__body {
-  padding: 16px 18px 20px;
-  overflow-y: auto;
-}
-
-.modal__lead {
-  margin: 0 0 14px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-
-.modal__footer {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
 }
 
 /* Confirmation of losing work: legible from afar, with buttons sized for a finger at the board. */
@@ -6316,15 +5269,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: 13px;
   line-height: 1.45;
   color: var(--text-secondary);
-}
-
-.modal__body section h3 {
-  margin: 18px 0 6px;
-  font-size: 14px;
-}
-
-.modal__body section:first-of-type h3 {
-  margin-top: 0;
 }
 
 /* The tab ribbon for the slide-out panels: there is none on a desktop. */
@@ -6454,7 +5398,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
     .workspace--panel-right .scene-panel .canvas-overlay--top {
       padding-right: calc(8px + var(--drawer-right-inset));
     }
-
   }
 
   /* A closed column does not vanish here but slides past the edge: its content stays
@@ -6504,7 +5447,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
     opacity: 1;
     pointer-events: auto;
   }
-
 }
 
 /* ───────────────────── the solution walkthrough (D-099) ───────────────────── */
@@ -6541,22 +5483,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   display: none;
 }
 
-.walkthrough {
-  grid-column: 3;
-  grid-row: 1;
-  --walkthrough-scale: 1;
-  container: walkthrough / inline-size;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-
 @media (max-width: 1400px) {
   .workspace--walkthrough {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -6575,11 +5501,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
     grid-row: 2;
     grid-column: 1;
   }
-
-  .walkthrough {
-    grid-row: 2;
-    grid-column: 2;
-  }
 }
 
 /* A phone has no room for two columns: the card goes under the drawing. */
@@ -6592,11 +5513,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
   .workspace--walkthrough-collapsed {
     grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .walkthrough {
-    grid-column: 1;
-    grid-row: 3;
   }
 
   /*
@@ -6615,315 +5531,136 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 }
 
-.walkthrough .btn {
-  min-height: var(--target);
-}
-
-.walkthrough__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel-soft);
-}
-
-.walkthrough__heading {
-  margin: 0;
-  color: var(--text-decorative);
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.walkthrough__tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* A step too long for the card scrolls here, inside it; the controls under it stay. */
-.walkthrough__scroll {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 16px 14px;
-  overflow: auto;
-  /* The card keeps the step in focus where it is itself (`WalkthroughCard`), exactly once. */
-  overflow-anchor: none;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--text-decorative) var(--panel);
-}
-
-.walkthrough .statement {
-  margin: 0;
-  font-size: calc(18px * var(--walkthrough-scale));
-  line-height: 1.45;
-}
-
-.walkthrough .solution__question {
-  font-size: var(--fs-secondary);
-}
-
-/* Revealed steps are rows; the one in focus is written out under its row. */
-.walkthrough .steps {
-  gap: 6px;
-}
-
-.walkthrough .step {
-  padding: 6px 11px;
-}
-
-.walkthrough .step__head {
-  margin-bottom: 0;
-}
-
-.walkthrough .step__title {
-  font-size: var(--fs-step-title);
-}
-
-.walkthrough .step.is-current .step__title {
-  font-size: calc(24px * var(--walkthrough-scale));
-  line-height: 1.25;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-
-.walkthrough .step.is-current .step__number {
-  width: calc(24px * var(--walkthrough-scale));
-  height: calc(24px * var(--walkthrough-scale));
-  font-size: calc(14px * var(--walkthrough-scale));
-}
-
-.walkthrough__step {
-  padding: 10px 4px 2px 12px;
-}
-
-.walkthrough__lines {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.walkthrough__lines .formula {
-  /*
-   * The designed size where the card is wide; in a narrow one (a board at 900 px, a phone) the
-   * size follows the card, so that a long line of a proof is whole instead of scrolling
-   * sideways. The 24 is how many times the size a line of the longest proofs is wide, and the
-   * 34 px the card's own padding and border.
-   */
-  font-size: calc(min(23px, (100cqw - 34px) / 24) * var(--walkthrough-scale) * var(--formula-fit, 1));
-}
-
-.walkthrough .step__note {
-  margin: 14px 0 0;
-  padding-left: 12px;
-  border-left-width: 3px;
-  font-size: calc(22px * var(--walkthrough-scale));
-  line-height: 1.4;
-}
-
-.walkthrough .step__closed,
-.walkthrough__closed {
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: calc(20px * var(--walkthrough-scale));
-  font-style: italic;
-}
-
-.walkthrough__views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.walkthrough__views .btn {
-  white-space: normal;
-  text-align: left;
-}
-
-/* The answer stands under the scrolling part, so a long step never pushes it away from the
-   class and from the press that opens it. A tall answer scrolls here rather than eating the card. */
-.walkthrough__answer {
-  flex: none;
-  max-height: 38%;
-  overflow: auto;
-  padding: 8px 16px;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
-}
-
-.walkthrough .answer {
-  font-size: calc(22px * var(--walkthrough-scale));
-}
-
-.walkthrough .answer__value {
-  font-size: inherit;
-}
-
-.walkthrough .answer .formula {
-  font-size: calc(23px * var(--walkthrough-scale));
-}
-
 /* A low window (a 1366 × 768 board) leaves the step above the answer little room: the answer
    is written smaller there, and still larger than the page's own text. */
-@media (max-height: 820px) {
-  .walkthrough .answer .formula {
-    font-size: calc(18px * var(--walkthrough-scale));
-  }
-}
-
-/* What was built while the walkthrough lasted, and the one way back. It stands between the
-   card and its controls, so it is not scrolled away from a long step. */
-.walkthrough__changes {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 8px 16px;
-  border-top: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  font-size: var(--fs-secondary);
-}
-
-.walkthrough__changes-text {
-  min-width: 0;
-  flex: 1 1 14em;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow-wrap: anywhere;
-}
-
-/*
- * Two stable rows, so the controls never jump as labels change: back, the indicator and the
- * next step on the first; the answer and the jump across the steps on the second. A card this
- * narrow (a 1366 screen) has no room for four presses and the indicator in one row.
- */
-.walkthrough__nav {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--panel-soft);
-}
-
-.walkthrough__steps {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.walkthrough__nav .btn {
-  white-space: nowrap;
-}
-
-.walkthrough__progress {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.walkthrough__counter {
-  color: var(--accent-strong);
-  font-size: var(--fs-secondary);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.walkthrough__more-controls {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-/* The step indicator: «●●○○», for the eye only — it takes no press. */
-.walkthrough__dots {
-  display: flex;
-  justify-content: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 100%;
-  pointer-events: none;
-}
-
-.walkthrough__dot {
-  flex: 0 1 11px;
-  aspect-ratio: 1;
-  min-width: 4px;
-  box-sizing: border-box;
-  border: 2px solid var(--text-secondary);
-  border-radius: 50%;
-}
-
-.walkthrough__dot.is-open {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-.walkthrough__dot.is-current {
-  box-shadow: 0 0 0 2px var(--panel-soft), 0 0 0 4px var(--accent);
-}
 
 /* Notebook: keep navigation, title, Save and work state together on the first row. */
 @media (max-width: 1850px) {
-  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 16px; }
-  .topbar__navigation { grid-row: 1; grid-column: 1; }
-  .topbar__document { grid-row: 1; grid-column: 2 / -1; }
-  .topbar__scene { flex-basis: 280px; }
-  .topbar__save { flex: 0 0 auto; }
-  .topbar__history { grid-row: 2; grid-column: 1; border-left: 0; padding-left: 0; }
-  .topbar__workspace { grid-row: 2; grid-column: 2 / -1; }
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px 16px;
+  }
+  .topbar__navigation {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .topbar__document {
+    grid-row: 1;
+    grid-column: 2 / -1;
+  }
+  .topbar__scene {
+    flex-basis: 280px;
+  }
+  .topbar__save {
+    flex: 0 0 auto;
+  }
+  .topbar__history {
+    grid-row: 2;
+    grid-column: 1;
+    border-left: 0;
+    padding-left: 0;
+  }
+  .topbar__workspace {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
 }
 @media (max-width: 1000px) {
-  .topbar { grid-template-columns: minmax(0, 1fr); }
-  .topbar__navigation { grid-column: 1 / -1; }
-  .topbar__document { grid-row: 2; grid-column: 1 / -1; border-left: 0; padding-left: 0; }
-  .topbar__history { grid-row: 3; grid-column: 1; }
-  .topbar__workspace { grid-row: 4; grid-column: 1; flex-wrap: wrap; }
+  .topbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .topbar__navigation {
+    grid-column: 1 / -1;
+  }
+  .topbar__document {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    border-left: 0;
+    padding-left: 0;
+  }
+  .topbar__history {
+    grid-row: 3;
+    grid-column: 1;
+  }
+  .topbar__workspace {
+    grid-row: 4;
+    grid-column: 1;
+    flex-wrap: wrap;
+  }
 }
 @media (max-width: 600px), (max-width: 1000px) and (pointer: coarse) {
-  .topbar { display: flex; flex-direction: column; align-items: stretch; padding: 8px; gap: 8px; }
-  .topbar__document { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
-  .topbar__scene { flex: auto; min-width: 0; max-width: none; }
-  .save-status { min-width: 0; min-height: 0; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 0 6px; }
-  .save-status__detail::before { content: '· '; }
-  .topbar__compact-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .topbar .btn { padding-inline: 8px; }
-  .topbar__compact-actions > .btn .button-icon { display: none; }
-  .topbar__disclosure { display: contents; }
-  .topbar__disclosure > .btn { margin-left: auto; }
+  .topbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px;
+    gap: 8px;
+  }
+  .topbar__document {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .topbar__scene {
+    flex: auto;
+    min-width: 0;
+    max-width: none;
+  }
+  .save-status {
+    min-width: 0;
+    min-height: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0 6px;
+  }
+  .save-status__detail::before {
+    content: '· ';
+  }
+  .topbar__compact-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .topbar .btn {
+    padding-inline: 8px;
+  }
+  .topbar__compact-actions > .btn .button-icon {
+    display: none;
+  }
+  .topbar__disclosure {
+    display: contents;
+  }
+  .topbar__disclosure > .btn {
+    margin-left: auto;
+  }
   /* The panel hangs over the workspace instead of pushing it down: a panel in the flow would
      resize the drawing (and refit its camera) every time the teacher peeks into «Ещё». */
-  .topbar { position: relative; }
+  .topbar {
+    position: relative;
+  }
   .topbar__panel {
-    left: 8px; right: 8px; width: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
     max-height: max(100px, calc(100dvh - var(--topbar-height, 62px) - 16px));
   }
-  .topbar__panel .topbar__history { width: 100%; }
+  .topbar__panel .topbar__history {
+    width: 100%;
+  }
 }
 @media (pointer: coarse) {
-  .topbar .btn, .practice-topbar .btn, .topbar__scene .text-input { min-height: 48px; }
-  .topbar, .practice-topbar { gap: 12px; }
+  .topbar .btn,
+  .practice-topbar .btn,
+  .topbar__scene .text-input {
+    min-height: 48px;
+  }
+  .topbar,
+  .practice-topbar {
+    gap: 12px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -6931,36 +5668,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   .column--right {
     transition: none;
   }
-}
-
-/*
- * The Library window: the collection is the window, everything above it is a thin rail.
- *
- * Picking an exercise is the reason a teacher opens this dialog, so the vertical budget
- * belongs to the list. Destinations, then source and search, then filters — three single
- * rows of the smallest height a touch target allows; the browser takes everything left and
- * scrolls on its own, and cards are laid out as a grid so a wide column carries a row of
- * exercises rather than one.
- */
-.modal:has(.tasks-workspace) {
-  /* Almost the whole viewport: the backdrop's own padding is the 16–24 px inset, and this
-     just stops capping the dialog short of it. A third of a 1920×1080 screen used to go
-     unused, and a 1366×768 laptop fit barely a row and a half of cards. */
-  width: min(1840px, 100%);
-  height: 100%;
-}
-.modal:has(.tasks-workspace) .modal__header {
-  padding: 14px 24px;
-}
-.modal:has(.tasks-workspace) .modal__header h2 {
-  font-size: 21px;
-}
-.modal:has(.tasks-workspace) .modal__body {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0 24px 16px;
 }
 .tasks-workspace {
   display: flex;
@@ -6982,7 +5689,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   flex-shrink: 0;
 }
 /* Every section is a column: rails on top, one scrolling collection underneath. */
-.tasks-workspace > [role="tabpanel"] {
+.tasks-workspace > [role='tabpanel'] {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -6991,11 +5698,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 /* The taskbook nests its toolbar and filters one level deeper, inside `.tasks-library__main`
    beside the rail, so these two answer any depth; the other two panels keep them direct. */
-.tasks-workspace > [role="tabpanel"] .tasks-toolbar,
-.tasks-workspace > [role="tabpanel"] .tasks-filters,
-.tasks-workspace > [role="tabpanel"] > .tasks-tabs,
-.tasks-workspace > [role="tabpanel"] > .tasks-current,
-.tasks-workspace > [role="tabpanel"] > .tasks-publications-heading {
+.tasks-workspace > [role='tabpanel'] .tasks-toolbar,
+.tasks-workspace > [role='tabpanel'] .tasks-filters,
+.tasks-workspace > [role='tabpanel'] > .tasks-tabs,
+.tasks-workspace > [role='tabpanel'] > .tasks-current,
+.tasks-workspace > [role='tabpanel'] > .tasks-publications-heading {
   flex-shrink: 0;
 }
 /*
@@ -7059,7 +5766,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   text-align: left;
   cursor: pointer;
 }
-.tasks-rail__item[aria-current="true"] {
+.tasks-rail__item[aria-current='true'] {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent-strong);
@@ -7074,7 +5781,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: 12px;
   font-weight: 650;
 }
-.tasks-rail__item[aria-current="true"] .tasks-rail__count {
+.tasks-rail__item[aria-current='true'] .tasks-rail__count {
   color: var(--accent-strong);
 }
 .tasks-rail__badge {
@@ -7122,7 +5829,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-weight: 650;
   cursor: pointer;
 }
-.tasks-tabs > button[aria-selected="true"] {
+.tasks-tabs > button[aria-selected='true'] {
   background: var(--panel);
   color: var(--accent);
   border-color: var(--border);
@@ -7139,6 +5846,17 @@ body:has(.modal-backdrop) .storage-warning--actions {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+.tasks-publications-heading {
+  justify-content: space-between;
+  margin: 12px 0;
+}
+.catalog-profile__form {
+  align-items: flex-end;
+}
+.tasks-card-secondary {
+  grid-column: 1 / -1;
+  padding-top: 10px;
 }
 .tasks-toolbar {
   margin: 0 0 8px;
@@ -7164,9 +5882,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .tasks-workspace input,
 .tasks-workspace select,
 .catalog-profile input,
-.catalog-publish-form input,
-.catalog-publish-form textarea,
-.task-comment-form textarea {
+.catalog-publish-form input {
   min-height: 44px;
   font-size: 14px;
 }
@@ -7182,17 +5898,20 @@ body:has(.modal-backdrop) .storage-warning--actions {
   overflow: hidden;
 }
 .tasks-browser__list,
-.tasks-detail,
-.scenes-section {
+.tasks-detail {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
 }
-.tasks-browser__list,
-.scenes-section {
+.tasks-browser__list {
   padding-right: 4px;
 }
 .scenes-section {
+  margin-top: 24px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
   flex: 1;
 }
 .tasks-detail {
@@ -7282,7 +6001,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 /* The whole card opens the preview, so the affordance is a mark, not a line of text. */
 .tasks-result::after {
-  content: "";
+  content: '';
   position: absolute;
   right: 15px;
   top: 17px;
@@ -7293,7 +6012,7 @@ body:has(.modal-backdrop) .storage-warning--actions {
   border-bottom: 0;
   transform: rotate(45deg);
 }
-.tasks-result[aria-pressed="true"] {
+.tasks-result[aria-pressed='true'] {
   border-color: var(--accent-border);
   background: var(--accent-soft);
 }
@@ -7416,10 +6135,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .tasks-scene-card strong {
   font-size: 15px;
 }
-.tasks-card-secondary {
-  grid-column: 1 / -1;
-  padding-top: 10px;
-}
 .tasks-publication-card > .tasks-card-secondary {
   padding: 0;
 }
@@ -7504,10 +6219,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   color: var(--text-secondary);
   font-size: 12px;
 }
-.tasks-publications-heading {
-  justify-content: space-between;
-  margin: 12px 0;
-}
 .tasks-publications-heading p {
   flex: 1 1 200px;
   color: var(--text-secondary);
@@ -7581,9 +6292,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: 16px;
   margin: 0 0 10px;
 }
-.catalog-profile__form {
-  align-items: flex-end;
-}
 .catalog-profile__form label {
   flex: 1 1 180px;
 }
@@ -7638,11 +6346,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
 }
 .task-comment-form {
   margin-top: 18px;
-}
-.task-comment-form textarea,
-.catalog-publish-form textarea {
-  resize: vertical;
-  width: 100%;
 }
 .task-comment-form > .btn,
 .catalog-publish-form > .btn,
@@ -7725,18 +6428,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
 /* A notebook screen: the dialog's own chrome is a third of its height. Trimming it leaves
    the taskbook three cards in view instead of two. */
 @media (max-height: 820px) {
-  .modal-backdrop:has(.tasks-workspace) {
-    padding: 8px 16px;
-  }
-  .modal:has(.tasks-workspace) .modal__header {
-    padding: 8px 24px;
-  }
-  .modal:has(.tasks-workspace) .modal__header h2 {
-    font-size: 18px;
-  }
-  .modal:has(.tasks-workspace) .modal__body {
-    padding-bottom: 8px;
-  }
   .tasks-workspace .tasks-footer {
     margin-top: 6px;
     padding-top: 6px;
@@ -7763,9 +6454,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 }
 @media (max-width: 850px) {
-  .modal:has(.tasks-workspace) .modal__body {
-    padding: 0 16px 16px;
-  }
   .tasks-browser {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -7780,9 +6468,9 @@ body:has(.modal-backdrop) .storage-warning--actions {
    * rail (below) is already the horizontal strip of tabs, and it goes too — a rail a
    * teacher cannot see the list of is not worth the row it stands on.
    */
-  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) .tasks-toolbar,
-  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) .tasks-filters,
-  .tasks-workspace > [role="tabpanel"]:has(.tasks-browser.has-selection) > .tasks-publications-heading {
+  .tasks-workspace > [role='tabpanel']:has(.tasks-browser.has-selection) .tasks-toolbar,
+  .tasks-workspace > [role='tabpanel']:has(.tasks-browser.has-selection) .tasks-filters,
+  .tasks-workspace > [role='tabpanel']:has(.tasks-browser.has-selection) > .tasks-publications-heading {
     display: none;
   }
   .tasks-library:has(.tasks-browser.has-selection) > .tasks-rail {
@@ -7809,9 +6497,6 @@ body:has(.modal-backdrop) .storage-warning--actions {
   }
 }
 @media (max-width: 480px) {
-  .modal-backdrop:has(.tasks-workspace) {
-    padding: 8px;
-  }
   .tasks-footer > div {
     width: 100%;
   }
@@ -7856,85 +6541,236 @@ body:has(.modal-backdrop) .storage-warning--actions {
   font-size: 16px;
 }
 
-.modal__close {
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
+.account .field-error + .modal__lead {
+  margin-top: 10px;
 }
-
-/* Direct account navigation is also a primary touch action. */
-.account > .btn { min-height: 44px; }
-
-/* The buttons of the account forms and of the "letter sent" screens are the window's primary
-   actions: the visible button itself is at least the touch target tall, not only its invisible
-   extension (`.hit-target`). */
-.account__form .btn,
-.account .confirm__actions .btn { min-height: var(--target); }
-
-.account .field-error + .modal__lead { margin-top: 10px; }
-
-/* A borderless ghost button reads as a caption, and "Forgot password?" must be seen as an
-   action by someone opening the window for the first time. */
-.account__form .btn--ghost,
-.account .confirm__actions .btn--ghost,
-.account__providers .btn--ghost { border-color: var(--border-strong); }
 
 .catalog-publish-form textarea,
 .task-comment-form textarea {
+  min-height: 44px;
+  width: 100%;
+  resize: vertical;
   font: inherit;
 }
 
-.save-scene__actions .btn { min-height: 44px; }
+.save-scene__actions .btn {
+  min-height: 44px;
+}
 
 /* A formula-only task names its argument without offering an empty comparison. */
-.solution-method__name { margin: 4px 0 8px; font-weight: 600; }
+.solution-method__name {
+  margin: 4px 0 8px;
+  font-weight: 600;
+}
 
-.task-data-hint { width: 100%; margin-top: 8px; }
+.task-data-hint {
+  width: 100%;
+  margin-top: 8px;
+}
 
 /* Private service analytics: a separate route keeps teacher-work controls out of an
    operational report, while the shared button and target-size tokens retain the same input
    affordances on desktop and an interactive board. */
-.analytics-page { min-height: 100vh; max-width: 1240px; margin: 0 auto; padding: clamp(24px, 5vw, 64px); color: var(--text); background: var(--bg); }
-.analytics-page__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 36px; }
-.analytics-page__header h1 { margin: 0; font-size: clamp(30px, 5vw, 48px); line-height: 1.05; }
-.analytics-page__header p:not(.analytics-page__eyebrow) { max-width: 700px; margin: 12px 0 0; color: var(--text-secondary); font-size: 17px; line-height: 1.5; }
-.analytics-page__eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.analytics-page__period { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
-.analytics-page__period h2 { margin: 0 12px 0 0; font-size: 20px; }
-.analytics-page__period .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-.analytics-page__notice { max-width: 680px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); line-height: 1.5; }
-.analytics-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 0 0 30px; }
-.analytics-card { min-height: 154px; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); display: flex; flex-direction: column; }
-.analytics-page__section-title { margin: 0 0 14px; font-size: 20px; }
-.analytics-card h3 { margin: 0; color: var(--text-secondary); font-size: 15px; font-weight: 600; line-height: 1.35; }
-.analytics-card strong { margin-top: auto; font-size: 36px; line-height: 1; }
-.analytics-card span { margin-top: 8px; color: var(--text-secondary); font-size: 14px; }
-.analytics-card--visitors { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
-.analytics-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
-.analytics-table-wrap table { width: 100%; min-width: 790px; border-collapse: collapse; text-align: right; }
-.analytics-table-wrap caption { padding: 20px; text-align: left; font-size: 20px; font-weight: 700; }
-.analytics-table-wrap th, .analytics-table-wrap td { padding: 13px 16px; border-top: 1px solid var(--border); }
-.analytics-table-wrap thead th { color: var(--text-secondary); font-size: 13px; font-weight: 700; line-height: 1.25; vertical-align: bottom; }
-.analytics-table-wrap th:first-child, .analytics-table-wrap tbody th { text-align: left; }
+.analytics-page {
+  min-height: 100vh;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: clamp(24px, 5vw, 64px);
+  color: var(--text);
+  background: var(--bg);
+}
+.analytics-page__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  margin-bottom: 36px;
+}
+.analytics-page__header h1 {
+  margin: 0;
+  font-size: clamp(30px, 5vw, 48px);
+  line-height: 1.05;
+}
+.analytics-page__header p:not(.analytics-page__eyebrow) {
+  max-width: 700px;
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.analytics-page__eyebrow {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.analytics-page__period {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.analytics-page__period h2 {
+  margin: 0 12px 0 0;
+  font-size: 20px;
+}
+.analytics-page__period .btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.analytics-page__notice {
+  max-width: 680px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  line-height: 1.5;
+}
+.analytics-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin: 0 0 30px;
+}
+.analytics-card {
+  min-height: 154px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+}
+.analytics-page__section-title {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+.analytics-card h3 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.analytics-card strong {
+  margin-top: auto;
+  font-size: 36px;
+  line-height: 1;
+}
+.analytics-card span {
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.analytics-card--visitors {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+.analytics-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.analytics-table-wrap table {
+  width: 100%;
+  min-width: 790px;
+  border-collapse: collapse;
+  text-align: right;
+}
+.analytics-table-wrap caption {
+  padding: 20px;
+  text-align: left;
+  font-size: 20px;
+  font-weight: 700;
+}
+.analytics-table-wrap th,
+.analytics-table-wrap td {
+  padding: 13px 16px;
+  border-top: 1px solid var(--border);
+}
+.analytics-table-wrap thead th {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  vertical-align: bottom;
+}
+.analytics-table-wrap th:first-child,
+.analytics-table-wrap tbody th {
+  text-align: left;
+}
 
 @media (hover: hover) {
   .analytics-table-wrap tbody tr:hover {
     background: color-mix(in srgb, var(--accent) 6%, transparent);
   }
 }
-.analytics-table-wrap tbody td:last-child, .analytics-table-wrap .analytics-table__visitors { font-weight: 700; }
-.analytics-table-wrap--places { margin-top: 24px; }
-.analytics-table-wrap--compare { margin-bottom: 24px; }
-.analytics-table-wrap--compare table { min-width: 560px; }
-.analytics-table-wrap--places table { min-width: 0; }
-.analytics-table-wrap tbody .analytics-places__region th, .analytics-table-wrap tbody .analytics-places__region td { color: var(--text-secondary); font-weight: 400; }
-.analytics-table-wrap tbody .analytics-places__region th { padding-left: 40px; }
-.analytics-table-wrap__note { margin: 0; padding: 14px 20px 18px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
-@media (max-width: 600px) { .analytics-page { padding: 20px 14px; } .analytics-page__header { flex-direction: column; } .analytics-page__header > .btn { width: 100%; } .analytics-cards { grid-template-columns: 1fr; } .analytics-card { min-height: 126px; } .analytics-page__period .btn { flex: 1 1 auto; } }
-@media (pointer: coarse) { .analytics-page .btn { min-height: 48px; } }
+.analytics-table-wrap tbody td:last-child,
+.analytics-table-wrap .analytics-table__visitors {
+  font-weight: 700;
+}
+.analytics-table-wrap--places {
+  margin-top: 24px;
+}
+.analytics-table-wrap--compare {
+  margin-bottom: 24px;
+}
+.analytics-table-wrap--compare table {
+  min-width: 560px;
+}
+.analytics-table-wrap--places table {
+  min-width: 0;
+}
+.analytics-table-wrap tbody .analytics-places__region th,
+.analytics-table-wrap tbody .analytics-places__region td {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.analytics-table-wrap tbody .analytics-places__region th {
+  padding-left: 40px;
+}
+.analytics-table-wrap__note {
+  margin: 0;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .analytics-page {
+    padding: 20px 14px;
+  }
+  .analytics-page__header {
+    flex-direction: column;
+  }
+  .analytics-page__header > .btn {
+    width: 100%;
+  }
+  .analytics-cards {
+    grid-template-columns: 1fr;
+  }
+  .analytics-card {
+    min-height: 126px;
+  }
+  .analytics-page__period .btn {
+    flex: 1 1 auto;
+  }
+}
+@media (pointer: coarse) {
+  .analytics-page .btn {
+    min-height: 48px;
+  }
+}
 
 /* Language names remain visible and touch-accessible in both toolbar compositions. */
-.language-select { min-height: var(--target); width: auto; min-width: max(104px, var(--target)); }
+.language-select {
+  min-height: var(--target);
+  width: auto;
+  min-width: max(104px, var(--target));
+}

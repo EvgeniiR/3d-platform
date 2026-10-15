@@ -36,7 +36,7 @@ export function sameSketchSelection(one: SketchSelection, two: SketchSelection):
  * must not leave a stale selection pointing at nothing — the same rule `liveSelection`
  * applies to the exact model's selection.
  */
-export function liveSketchSelection(selection: SketchSelection | null, sketch: Sketch): SketchSelection | null {
+function liveSketchSelection(selection: SketchSelection | null, sketch: Sketch): SketchSelection | null {
   if (!selection) return null;
   const alive: Record<SketchObjectKind, readonly { id: string }[]> = {
     point: sketch.points,
@@ -71,7 +71,5 @@ export function selectSketchObject(
   if (!selection) return [];
   if (!additive) return [selection];
   const exists = current.some((item) => sameSketchSelection(item, selection));
-  return exists
-    ? current.filter((item) => !sameSketchSelection(item, selection))
-    : [...current, selection];
+  return exists ? current.filter((item) => !sameSketchSelection(item, selection)) : [...current, selection];
 }

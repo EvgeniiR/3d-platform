@@ -41,15 +41,7 @@
  * of “fit” or a new drawing, takes the drawers as they are then.
  */
 
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { drawerCover, NO_COVER, type SideCover } from './drawerCover';
 
 /** The drawing's frame — what goes into the `viewBox` of its SVG. */
@@ -193,9 +185,7 @@ function clearOfControls(
   for (const control of controls) {
     if (ink.right <= control.left || ink.left >= control.right) continue;
     if (ink.bottom <= control.top || ink.top >= control.bottom) continue;
-    const needed = control.side === 'top'
-      ? control.bottom + MARGIN
-      : stage.height - control.top + MARGIN;
+    const needed = control.side === 'top' ? control.bottom + MARGIN : stage.height - control.top + MARGIN;
     if (needed > grown.y) grown = { ...grown, y: needed };
   }
   return grown === side ? null : grown;
@@ -226,9 +216,7 @@ function inkOf(svg: SVGSVGElement, at: ViewBox): ViewBox | null {
   for (const node of decoration) node.style.removeProperty('display');
   if (shown === null) svg.removeAttribute('viewBox');
   else svg.setAttribute('viewBox', shown);
-  return box.width > 0 && box.height > 0
-    ? { x: box.x, y: box.y, w: box.width, h: box.height }
-    : null;
+  return box.width > 0 && box.height > 0 ? { x: box.x, y: box.y, w: box.width, h: box.height } : null;
 }
 
 /** The middle of the drawing: it is what the middle of the canvas gets. */
@@ -284,10 +272,7 @@ export interface FlatView {
  * too while there is no canvas yet and nothing to measure. A change of `content` means a new
  * drawing, and it is shown whole: the earlier scale belonged to the earlier figure.
  */
-export function useFlatView(
-  svgRef: RefObject<SVGSVGElement | null>,
-  content: ViewBox | null,
-): FlatView {
+export function useFlatView(svgRef: RefObject<SVGSVGElement | null>, content: ViewBox | null): FlatView {
   const [box, setBox] = useState<ViewBox | null>(content);
   /** The frame set by the last fit: it shows whether the frame has been touched since. */
   const fitted = useRef<ViewBox | null>(null);
@@ -318,13 +303,7 @@ export function useFlatView(
     if (measured.current.of !== content || measured.current.key !== textKey.current) {
       measured.current = { of: content, ink: inkOf(svg, content), key: textKey.current };
     }
-    const frame = fitFrame(
-      centreOf(content),
-      measured.current.ink ?? content,
-      stage,
-      floatingControls(svg),
-      drawerCover(svg),
-    );
+    const frame = fitFrame(centreOf(content), measured.current.ink ?? content, stage, floatingControls(svg), drawerCover(svg));
     fitted.current = frame;
     setFittedBox(frame);
     setBox(frame);
@@ -356,13 +335,16 @@ export function useFlatView(
   // Each refit runs inside the layout pass the font change started, so React counts the chain
   // as nested updates and abandons the panel past its limit. The chain is cut well before that,
   // and the last frame may be a few percent off the fit of the text it ends with.
-  const remeasure = useCallback((key: number) => {
-    if (textKey.current === key) return;
-    textKey.current = key;
-    if (!sameBox(shown.current, fitted.current) || textRefits.current >= MAX_TEXT_REFITS) return;
-    textRefits.current += 1;
-    place();
-  }, [place]);
+  const remeasure = useCallback(
+    (key: number) => {
+      if (textKey.current === key) return;
+      textKey.current = key;
+      if (!sameBox(shown.current, fitted.current) || textRefits.current >= MAX_TEXT_REFITS) return;
+      textRefits.current += 1;
+      place();
+    },
+    [place],
+  );
 
   return { box, setBox, fit, fitted: fittedBox, remeasure };
 }
@@ -398,15 +380,18 @@ export const MAX_FONT_RAISE = 3;
  * How many screen pixels one unit of the drawing takes at the frame shown: the `meet` scale
  * of the svg's box into its canvas. `null` until the canvas has been measured.
  */
-export function useScreenScale(svgRef: RefObject<SVGSVGElement | null>, box: ViewBox | null): number | null {
+function useScreenScale(svgRef: RefObject<SVGSVGElement | null>, box: ViewBox | null): number | null {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return undefined;
     const read = (): void => {
       const rect = svg.getBoundingClientRect();
-      setSize((current) => (current && Math.abs(current.width - rect.width) < 0.5 && Math.abs(current.height - rect.height) < 0.5
-        ? current : { width: rect.width, height: rect.height }));
+      setSize((current) =>
+        current && Math.abs(current.width - rect.width) < 0.5 && Math.abs(current.height - rect.height) < 0.5
+          ? current
+          : { width: rect.width, height: rect.height },
+      );
     };
     read();
     if (typeof ResizeObserver === 'undefined') return undefined;
@@ -439,12 +424,7 @@ export function readableFont(font: number, ratio: number, screenScale: number | 
  * each other — larger text, a larger frame, a smaller scale, larger text — so both the raise
  * (`MAX_FONT_RAISE`) and the number of refits (`MAX_TEXT_REFITS`) are bounded.
  */
-export function useReadableFont(
-  svgRef: RefObject<SVGSVGElement | null>,
-  view: FlatView,
-  designed: number,
-  ratio: number,
-): number {
+export function useReadableFont(svgRef: RefObject<SVGSVGElement | null>, view: FlatView, designed: number, ratio: number): number {
   // The scale of the fitted frame, not of the one shown: a fit made after a zoom by hand has to
   // see the same text as the fit before it, or the same drawing would be fitted differently
   // from one press of «вписать» to the next.

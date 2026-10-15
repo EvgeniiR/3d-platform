@@ -57,7 +57,7 @@ function byRecency(left: FavoriteEntry, right: FavoriteEntry): number {
   return right.addedAt.localeCompare(left.addedAt) || left.id.localeCompare(right.id);
 }
 
-export function sortedFavorites(entries: readonly FavoriteEntry[]): FavoriteEntry[] {
+function sortedFavorites(entries: readonly FavoriteEntry[]): FavoriteEntry[] {
   return [...entries].sort(byRecency);
 }
 
@@ -66,13 +66,9 @@ export function isFavorite(state: FavoritesState, target: TaskbookTarget): boole
   return state.entries.some((entry) => favoriteKey(entry) === key);
 }
 
-export function favoriteCount(state: FavoritesState): number {
-  return state.entries.length;
-}
-
 export class FavoritesLimitError extends Error {
   constructor() {
-    super(tr("В избранном уже {{0}} задач. Снимите отметку с ненужных, чтобы добавить новые.", [FAVORITES_LIMIT]));
+    super(tr('В избранном уже {{0}} задач. Снимите отметку с ненужных, чтобы добавить новые.', [FAVORITES_LIMIT]));
     this.name = 'FavoritesLimitError';
   }
 }
@@ -84,10 +80,7 @@ export class FavoritesLimitError extends Error {
  * to travel to, and a queue nobody drains would only grow until sign-in and then push a
  * stranger's marks into the first account used on a shared school computer (D-077).
  */
-export function setFavorite(
-  state: FavoritesState, target: TaskbookTarget, favorite: boolean,
-  at: string, queue: boolean,
-): FavoritesState {
+export function setFavorite(state: FavoritesState, target: TaskbookTarget, favorite: boolean, at: string, queue: boolean): FavoritesState {
   const key = favoriteKey(target);
   const marked = isFavorite(state, target);
   if (marked === favorite) return state;
@@ -96,16 +89,13 @@ export function setFavorite(
     ? [{ source: target.source, id: target.id, addedAt: at }, ...state.entries]
     : state.entries.filter((entry) => favoriteKey(entry) !== key);
   const pending = queue
-    ? [...state.pending.filter((change) => favoriteKey(change) !== key),
-      { source: target.source, id: target.id, favorite, at }]
+    ? [...state.pending.filter((change) => favoriteKey(change) !== key), { source: target.source, id: target.id, favorite, at }]
     : state.pending;
   return { entries: sortedFavorites(entries), pending };
 }
 
 /** The account list seen through the changes that have not reached it yet. */
-export function applyPending(
-  entries: readonly FavoriteEntry[], pending: readonly PendingFavorite[],
-): FavoriteEntry[] {
+export function applyPending(entries: readonly FavoriteEntry[], pending: readonly PendingFavorite[]): FavoriteEntry[] {
   const result = new Map(entries.map((entry) => [favoriteKey(entry), entry]));
   for (const change of pending) {
     const key = favoriteKey(change);
@@ -136,7 +126,9 @@ export function settlePending(state: FavoritesState, sent: readonly PendingFavor
  * task for tomorrow's lesson looks for it where they left it, at the top.
  */
 export function partitionByFavorite<T>(
-  items: readonly T[], state: FavoritesState, address: (item: T) => TaskbookTarget,
+  items: readonly T[],
+  state: FavoritesState,
+  address: (item: T) => TaskbookTarget,
 ): { favorites: T[]; rest: T[] } {
   const order = new Map(state.entries.map((entry) => [favoriteKey(entry), entry.addedAt]));
   const favorites: T[] = [];
@@ -155,7 +147,7 @@ export function partitionByFavorite<T>(
 const STORAGE_PREFIX = 'stereometry:favorites:';
 
 /** Device work and every account keep separate lists, like every other stored library. */
-export function favoritesStorageKey(scope: PersistenceScope): string {
+function favoritesStorageKey(scope: PersistenceScope): string {
   return `${STORAGE_PREFIX}${scope}`;
 }
 
@@ -171,8 +163,7 @@ function validEntry(raw: unknown): FavoriteEntry | null {
 function validPending(raw: unknown): PendingFavorite | null {
   const entry = validEntry(raw ? { ...(raw as object), addedAt: (raw as { at?: unknown }).at } : null);
   const favorite = (raw as { favorite?: unknown } | null)?.favorite;
-  return entry && typeof favorite === 'boolean'
-    ? { source: entry.source, id: entry.id, favorite, at: entry.addedAt } : null;
+  return entry && typeof favorite === 'boolean' ? { source: entry.source, id: entry.id, favorite, at: entry.addedAt } : null;
 }
 
 /** One id twice is not a conflict worth reporting: the newer mark wins and the list loads. */
@@ -188,8 +179,12 @@ function dedupe(entries: readonly FavoriteEntry[]): FavoriteEntry[] {
 export function parseFavorites(raw: unknown): FavoritesState {
   if (!raw || typeof raw !== 'object') return emptyFavorites();
   const value = raw as { entries?: unknown; pending?: unknown };
-  const entries = Array.isArray(value.entries) ? value.entries.map(validEntry).filter((entry): entry is FavoriteEntry => entry !== null) : [];
-  const pending = Array.isArray(value.pending) ? value.pending.map(validPending).filter((change): change is PendingFavorite => change !== null) : [];
+  const entries = Array.isArray(value.entries)
+    ? value.entries.map(validEntry).filter((entry): entry is FavoriteEntry => entry !== null)
+    : [];
+  const pending = Array.isArray(value.pending)
+    ? value.pending.map(validPending).filter((change): change is PendingFavorite => change !== null)
+    : [];
   const collapsed = new Map(pending.map((change) => [favoriteKey(change), change]));
   return { entries: dedupe(entries), pending: [...collapsed.values()] };
 }
@@ -201,14 +196,18 @@ export function parseFavorites(raw: unknown): FavoritesState {
 export function readFavorites(scope: PersistenceScope): FavoritesState {
   try {
     return parseFavorites(JSON.parse(localStorage.getItem(favoritesStorageKey(scope)) ?? 'null'));
-  } catch { return emptyFavorites(); }
+  } catch {
+    return emptyFavorites();
+  }
 }
 
 export function writeFavorites(scope: PersistenceScope, state: FavoritesState): void {
   try {
     if (!state.entries.length && !state.pending.length) localStorage.removeItem(favoritesStorageKey(scope));
     else localStorage.setItem(favoritesStorageKey(scope), JSON.stringify(state));
-  } catch { /* The list stays in memory for this session. */ }
+  } catch {
+    /* The list stays in memory for this session. */
+  }
 }
 
 const TRANSFER_PREFIX = 'stereometry:favorites-transfer:';
@@ -221,11 +220,19 @@ const TRANSFER_PREFIX = 'stereometry:favorites-transfer:';
  * untransferred again and raise the same question at every opening.
  */
 export function transferSettled(scope: PersistenceScope): boolean {
-  try { return localStorage.getItem(`${TRANSFER_PREFIX}${scope}`) === '1'; } catch { return false; }
+  try {
+    return localStorage.getItem(`${TRANSFER_PREFIX}${scope}`) === '1';
+  } catch {
+    return false;
+  }
 }
 
 export function settleTransfer(scope: PersistenceScope): void {
-  try { localStorage.setItem(`${TRANSFER_PREFIX}${scope}`, '1'); } catch { /* The question returns next session at worst. */ }
+  try {
+    localStorage.setItem(`${TRANSFER_PREFIX}${scope}`, '1');
+  } catch {
+    /* The question returns next session at worst. */
+  }
 }
 
 /** Marks made before signing in, offered for an explicit transfer and never adopted silently. */

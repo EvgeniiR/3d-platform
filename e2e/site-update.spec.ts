@@ -10,7 +10,7 @@ test('the current build stays quiet; updates can be postponed and a newer deploy
   const notice = page.getByRole('complementary', { name: 'Обновление площадки' });
   await expect(notice).toHaveCount(0);
   let buildId = 'next-build';
-  await page.route('**/version.json', route => route.fulfill({ json: { buildId } }));
+  await page.route('**/version.json', (route) => route.fulfill({ json: { buildId } }));
   const check = async () => {
     const response = page.waitForResponse('**/version.json');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -27,7 +27,7 @@ test('the current build stays quiet; updates can be postponed and a newer deploy
 });
 
 test('reload waits for the current draft and preserves the prepared board', async ({ page }) => {
-  await page.route('**/version.json', route => route.fulfill({ json: { buildId: 'next-build' } }));
+  await page.route('**/version.json', (route) => route.fulfill({ json: { buildId: 'next-build' } }));
   await page.goto('/');
   await waitForScene(page);
   const reload = page.getByRole('button', { name: 'Перезагрузить страницу', exact: true });
@@ -50,7 +50,7 @@ test('reload waits for the current draft and preserves the prepared board', asyn
 });
 
 test('an unavailable manifest does not interrupt lesson preparation', async ({ page }) => {
-  await page.route('**/version.json', route => route.fulfill({ status: 503, body: 'Temporarily unavailable' }));
+  await page.route('**/version.json', (route) => route.fulfill({ status: 503, body: 'Temporarily unavailable' }));
   await page.goto('/');
   await waitForScene(page);
   await expect(page.locator('.site-update')).toHaveCount(0);
@@ -62,10 +62,14 @@ test('storage failure blocks reload and explains how to preserve the task', asyn
   await page.addInitScript(() => {
     Object.defineProperty(window, 'indexedDB', {
       configurable: true,
-      value: { open() { throw new DOMException('blocked', 'InvalidStateError'); } },
+      value: {
+        open() {
+          throw new DOMException('blocked', 'InvalidStateError');
+        },
+      },
     });
   });
-  await page.route('**/version.json', route => route.fulfill({ json: { buildId: 'next-build' } }));
+  await page.route('**/version.json', (route) => route.fulfill({ json: { buildId: 'next-build' } }));
   await page.goto('/');
   await waitForScene(page);
   const notice = page.getByRole('complementary', { name: 'Обновление площадки' });
@@ -79,7 +83,7 @@ test.describe('update notice on the classroom board', () => {
   test.use({ hasTouch: true });
   test('touch controls fit across workspace widths without covering the drawing', async ({ page }) => {
     await useCoarsePointer(page);
-    await page.route('**/version.json', route => route.fulfill({ json: { buildId: 'next-build' } }));
+    await page.route('**/version.json', (route) => route.fulfill({ json: { buildId: 'next-build' } }));
     await page.goto('/');
     await waitForScene(page);
     const notice = page.getByRole('complementary', { name: 'Обновление площадки' });
@@ -92,11 +96,13 @@ test.describe('update notice on the classroom board', () => {
         expect(bounds!.x).toBeGreaterThanOrEqual(0);
         expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
       }
-      await expect.poll(async () => {
-        const banner = await notice.boundingBox();
-        const workspace = await page.locator('main.workspace').boundingBox();
-        return workspace!.y - banner!.y - banner!.height;
-      }).toBeGreaterThanOrEqual(0);
+      await expect
+        .poll(async () => {
+          const banner = await notice.boundingBox();
+          const workspace = await page.locator('main.workspace').boundingBox();
+          return workspace!.y - banner!.y - banner!.height;
+        })
+        .toBeGreaterThanOrEqual(0);
     }
     await notice.getByRole('button', { name: 'Позже', exact: true }).tap();
     await expect(notice).toHaveCount(0);

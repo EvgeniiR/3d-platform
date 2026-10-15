@@ -5,7 +5,8 @@ import { statementText } from '../tasks/statement';
 import { documentDisplayTitle } from './displayTitle';
 import { parseDocument } from './persist';
 import { envelopeDocument } from './document';
-import { copyEnvelopeToAccount, MemorySceneRepository } from './repository';
+import { MemorySceneRepository } from './memoryRepository';
+import { copyEnvelopeToAccount } from './repository';
 import { storedErrorMessage } from '../i18n/storedErrors';
 import { applyDocumentState, createInitialState, reducer, restoreDraftHistory, toDocumentState, toDraftHistoryRecord } from './store';
 
@@ -77,7 +78,11 @@ describe('language-independent lessons', () => {
 
   it('migrates legacy text without guessing whether it was generated or teacher-authored', () => {
     const document = toDocumentState(createInitialState());
-    const legacy = { ...document, version: 19, statement: { mode: 'scene', edited: false, nodes: [{ id: 'teacher-text', kind: 'text', text: 'Моё старое условие' }] } };
+    const legacy = {
+      ...document,
+      version: 19,
+      statement: { mode: 'scene', edited: false, nodes: [{ id: 'teacher-text', kind: 'text', text: 'Моё старое условие' }] },
+    };
     setAppLocale('en');
     const parsed = parseDocument(legacy);
     expect(parsed.ok).toBe(true);

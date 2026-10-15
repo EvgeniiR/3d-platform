@@ -10,7 +10,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialState, reducer, type Action, type AppState } from '../app/store';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { TaskPanel } from './TaskPanel';
 
 let root: Root | null = null;
@@ -81,7 +81,9 @@ describe('the plane field in the task panel', () => {
     const view = await renderPanel(state, dispatched);
     const remove = view.querySelector<HTMLButtonElement>('.slot__chips .chip__remove')!;
     expect(remove.getAttribute('aria-label')).toContain('плоскость');
-    await act(async () => { remove.click(); });
+    await act(async () => {
+      remove.click();
+    });
     expect(dispatched).toEqual([{ type: 'slot-remove-point', key: 'plane', index: 0 }]);
     expect(reducer(state, dispatched[0]).slots.plane).toEqual([]);
   });

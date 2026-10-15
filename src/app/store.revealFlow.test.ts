@@ -1,12 +1,13 @@
+import { buildSolveInput } from './solveInput';
 import { describe, expect, it } from 'vitest';
 import { vApprox } from '../math/vec3';
-import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
-import { resolveScene } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
 import { solve } from '../solve/solvers';
 import type { SolveOutcome } from '../solve/types';
 import { LIBRARY } from '../tasks/library';
 import { questionShape } from './questionScene';
-import { applyDocumentState, createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
+import { applyDocumentState, createInitialState, toDocumentState, type Action, type AppState } from './store';
+import { run } from '../test/storeHarness';
 
 /**
  * The two changes to the reveal flow.
@@ -19,25 +20,9 @@ import { applyDocumentState, createInitialState, reducer, toDocumentState, type 
  * its formulas; with it off, nothing about the reveal changes.
  */
 
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
 /** The explanation the workspace would draw for this state, through the same pipeline. */
 function explain(state: AppState): SolveOutcome {
-  const resolved = resolveScene(state.scene);
-  const figure = computeFigure(state.scene, resolved);
-  const points = toSolvePoints(figure);
-  const { slots, unresolved } = slotsToPoints(state.slots, points, resolved);
-  return solve(state.taskKind, {
-    scene: state.scene,
-    slots,
-    unresolved,
-    allPoints: points,
-    faces: figure.faces.map((face) => face.positions),
-    method: state.solutionMethod,
-    scale: state.scale,
-  });
+  return solve(state.taskKind, { ...buildSolveInput(state), method: state.solutionMethod, scale: state.scale });
 }
 
 function answer(state: AppState): string {
@@ -60,11 +45,13 @@ function exploring(): AppState {
   const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
   const ids = stepIds(solved);
   expect(ids.length).toBeGreaterThanOrEqual(3);
-  const shown = run(solved,
+  const shown = run(
+    solved,
     { type: 'reveal-next', stepIds: ids },
     { type: 'reveal-next', stepIds: ids },
     { type: 'toggle-hide-answer' },
-    { type: 'set-exploring', value: true });
+    { type: 'set-exploring', value: true },
+  );
   expect(shown.exploring).toBe(true);
   return shown;
 }
@@ -116,7 +103,11 @@ describe('“Update answer as you edit”: the answer follows a change of values
     let state = run(start, { type: 'drag-start', id: 'M' });
     const answers = new Set<string>();
     for (let share = 0; share <= 1.0001; share += 0.1) {
-      state = run(state, { type: 'drag-move', id: 'M', at: [0, 1, 2].map((axis) => c[axis] + (c1[axis] - c[axis]) * share) as [number, number, number] });
+      state = run(state, {
+        type: 'drag-move',
+        id: 'M',
+        at: [0, 1, 2].map((axis) => c[axis] + (c1[axis] - c[axis]) * share) as [number, number, number],
+      });
       expectAnswerKept(start, state, `share ${share.toFixed(1)}`);
       const outcome = explain(state);
       if (outcome.ok) answers.add(outcome.solution.answerTex);
@@ -150,8 +141,12 @@ describe('“Update answer as you edit”: the answer follows a change of values
     ];
     for (const [trail, action] of structural) {
       const after = run(start, action);
-      expect(questionShape(after.scene) !== questionShape(start.scene) || after.taskKind !== start.taskKind
-        || JSON.stringify(after.slots) !== JSON.stringify(start.slots), `${trail} is a change of structure`).toBe(true);
+      expect(
+        questionShape(after.scene) !== questionShape(start.scene) ||
+          after.taskKind !== start.taskKind ||
+          JSON.stringify(after.slots) !== JSON.stringify(start.slots),
+        `${trail} is a change of structure`,
+      ).toBe(true);
       expectAnswerHidden(after, trail);
       expect(after.solutionStale, `${trail}: the old answer is marked stale`).toBe(true);
     }
@@ -237,7 +232,7 @@ describe('“Reveal steps in two taps”: a step opens its question before its f
   });
 
   it('opens the question, then the formulas, step after step, while the option is on', () => {
-    const option = run(createInitialState(), { type: 'set-step-reveal', value: 'question' });
+    const option = run(createInitialState(), { type: 'set-presentation', key: 'stepReveal', value: 'question' });
     expect(walk(option, 7)).toEqual([
       [1, 'question', 'first'],
       [1, 'full', 'first'],
@@ -250,12 +245,14 @@ describe('“Reveal steps in two taps”: a step opens its question before its f
   });
 
   it('brings the class back to a waiting step when its formulas open', () => {
-    const waiting = run(createInitialState(),
-      { type: 'set-step-reveal', value: 'question' },
+    const waiting = run(
+      createInitialState(),
+      { type: 'set-presentation', key: 'stepReveal', value: 'question' },
       { type: 'reveal-next', stepIds: THREE },
       { type: 'reveal-next', stepIds: THREE },
       { type: 'reveal-next', stepIds: THREE },
-      { type: 'set-active-step', id: null });
+      { type: 'set-active-step', id: null },
+    );
     expect([waiting.revealed, waiting.revealedStage, waiting.activeStepId]).toEqual([2, 'question', null]);
     const open = run(waiting, { type: 'reveal-next', stepIds: THREE });
     expect([open.revealed, open.revealedStage, open.activeStepId]).toEqual([2, 'full', 'second']);
@@ -263,7 +260,7 @@ describe('“Reveal steps in two taps”: a step opens its question before its f
 
   it('steps back through exactly the states stepping forward went through, in both modes', () => {
     for (const mode of ['full', 'question'] as const) {
-      let state = run(createInitialState(), { type: 'set-step-reveal', value: mode });
+      let state = run(createInitialState(), { type: 'set-presentation', key: 'stepReveal', value: mode });
       const trail = [state];
       // Forward until nothing more opens; every state on the way is recorded.
       for (let press = 0; press < 10; press += 1) {
@@ -288,7 +285,12 @@ describe('“Reveal steps in two taps”: a step opens its question before its f
     const all = run(createInitialState(), { type: 'reveal-all', stepIds: THREE });
     const one = run(all, { type: 'reveal-prev', stepIds: THREE });
     expect([one.revealed, one.revealedStage, one.activeStepId]).toEqual([2, 'full', 'second']);
-    const twoPress = run(createInitialState(), { type: 'set-step-reveal', value: 'question' }, { type: 'reveal-all', stepIds: THREE }, { type: 'reveal-prev', stepIds: THREE });
+    const twoPress = run(
+      createInitialState(),
+      { type: 'set-presentation', key: 'stepReveal', value: 'question' },
+      { type: 'reveal-all', stepIds: THREE },
+      { type: 'reveal-prev', stepIds: THREE },
+    );
     expect([twoPress.revealed, twoPress.revealedStage, twoPress.activeStepId]).toEqual([3, 'question', 'third']);
     // The answer is a separate state: stepping back neither hides nor shows it.
     const shown = run(all, { type: 'toggle-hide-answer' });
@@ -296,9 +298,11 @@ describe('“Reveal steps in two taps”: a step opens its question before its f
   });
 
   it('opens everything in full with “Show all steps” and closes everything with “Collapse steps”', () => {
-    const waiting = run(createInitialState(),
-      { type: 'set-step-reveal', value: 'question' },
-      { type: 'reveal-next', stepIds: THREE });
+    const waiting = run(
+      createInitialState(),
+      { type: 'set-presentation', key: 'stepReveal', value: 'question' },
+      { type: 'reveal-next', stepIds: THREE },
+    );
     const all = run(waiting, { type: 'reveal-all', stepIds: THREE });
     expect([all.revealed, all.revealedStage, all.activeStepId]).toEqual([3, 'full', null]);
     const collapsed = run(waiting, { type: 'collapse-steps' });
@@ -308,52 +312,65 @@ describe('“Reveal steps in two taps”: a step opens its question before its f
   });
 
   it('carries the stage over a recomputed solution', () => {
-    const waiting = run(createInitialState(),
-      { type: 'set-step-reveal', value: 'question' },
-      { type: 'reveal-next', stepIds: THREE });
+    const waiting = run(
+      createInitialState(),
+      { type: 'set-presentation', key: 'stepReveal', value: 'question' },
+      { type: 'reveal-next', stepIds: THREE },
+    );
     const synced = run(waiting, { type: 'sync-step-progress', revealed: 2, activeStepId: 'first', stage: 'question' });
     expect([synced.revealed, synced.revealedStage, synced.activeStepId]).toEqual([2, 'question', 'first']);
     expect(run(synced, { type: 'sync-step-progress', revealed: 2, activeStepId: 'first', stage: 'question' })).toBe(synced);
   });
 
   it('opens a waiting step in full when the option is switched off, and never keeps a stage without a step', () => {
-    const waiting = run(createInitialState(),
-      { type: 'set-step-reveal', value: 'question' },
-      { type: 'reveal-next', stepIds: THREE });
-    const off = run(waiting, { type: 'set-step-reveal', value: 'full' });
+    const waiting = run(
+      createInitialState(),
+      { type: 'set-presentation', key: 'stepReveal', value: 'question' },
+      { type: 'reveal-next', stepIds: THREE },
+    );
+    const off = run(waiting, { type: 'set-presentation', key: 'stepReveal', value: 'full' });
     expect([off.revealed, off.revealedStage]).toEqual([1, 'full']);
     // A stage reported for an empty reveal, or for a lesson that opens steps at once, is
     // not a state the workspace can be in.
     expect(run(waiting, { type: 'sync-step-progress', revealed: 0, activeStepId: null, stage: 'question' }).revealedStage).toBe('full');
-    expect(run(createInitialState(), { type: 'sync-step-progress', revealed: 1, activeStepId: null, stage: 'question' }).revealedStage).toBe('full');
+    expect(
+      run(createInitialState(), { type: 'sync-step-progress', revealed: 1, activeStepId: null, stage: 'question' }).revealedStage,
+    ).toBe('full');
   });
 
   it('is lesson preparation: saved with the document, no undo step, and no effect on a solution', () => {
     const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
-    const option = run(solved, { type: 'set-step-reveal', value: 'question' });
-    expect(option.stepReveal).toBe('question');
+    const option = run(solved, { type: 'set-presentation', key: 'stepReveal', value: 'question' });
+    expect(option.presentation.stepReveal).toBe('question');
     expect(option.revision).toBe(solved.revision + 1);
     expect(option.history).toBe(solved.history);
     expect(option.solved).toBe(true);
-    expect(run(option, { type: 'set-step-reveal', value: 'question' })).toBe(option);
+    expect(run(option, { type: 'set-presentation', key: 'stepReveal', value: 'question' })).toBe(option);
 
     const document = toDocumentState(option);
     expect(document.presentation.stepReveal).toBe('question');
     const reopened = applyDocumentState(createInitialState(), document);
-    expect(reopened.stepReveal).toBe('question');
+    expect(reopened.presentation.stepReveal).toBe('question');
     // The way of opening is prepared; how far the steps were opened is not.
     expect([reopened.revealed, reopened.revealedStage, reopened.solved]).toEqual([0, 'full', false]);
   });
 
   it('composes with the exploration: a change of values keeps a step waiting at its question', () => {
-    const start = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'set-step-reveal', value: 'question' }, { type: 'solve' });
+    const start = run(
+      createInitialState(),
+      { type: 'load-library-task', task: PRISM },
+      { type: 'set-presentation', key: 'stepReveal', value: 'question' },
+      { type: 'solve' },
+    );
     const ids = stepIds(start);
-    const waiting = run(start,
+    const waiting = run(
+      start,
       { type: 'reveal-next', stepIds: ids },
       { type: 'reveal-next', stepIds: ids },
       { type: 'reveal-next', stepIds: ids },
       { type: 'toggle-hide-answer' },
-      { type: 'set-exploring', value: true });
+      { type: 'set-exploring', value: true },
+    );
     expect([waiting.revealed, waiting.revealedStage, waiting.exploring]).toEqual([2, 'question', true]);
     const moved = run(waiting, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
     expectAnswerKept(waiting, moved, 'a change of values at a question');

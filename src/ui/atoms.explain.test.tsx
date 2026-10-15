@@ -24,13 +24,20 @@ afterEach(async () => {
 });
 
 const toggle = () => host.querySelector<HTMLButtonElement>('.explain-toggle');
-const click = async (element: HTMLElement) => act(async () => { element.click(); });
+const click = async (element: HTMLElement) =>
+  act(async () => {
+    element.click();
+  });
 
 describe('ExplainToggle in a section heading', () => {
   it('is a labelled disclosure button that reveals the text by a press and hides it again', async () => {
-    await act(async () => root.render(
-      <Section title="Статья" explanation={['Что делают элементы раздела.']}><p>Содержимое</p></Section>,
-    ));
+    await act(async () =>
+      root.render(
+        <Section title="Статья" explanation={['Что делают элементы раздела.']}>
+          <p>Содержимое</p>
+        </Section>,
+      ),
+    );
     const button = toggle()!;
     expect(button).not.toBeNull();
     // The name says whose explanation it is; the glyph itself is not read.
@@ -55,19 +62,37 @@ describe('ExplainToggle in a section heading', () => {
   });
 
   it('is absent when the section has nothing to explain', async () => {
-    await act(async () => root.render(<Section title="Статья"><p>Содержимое</p></Section>));
+    await act(async () =>
+      root.render(
+        <Section title="Статья">
+          <p>Содержимое</p>
+        </Section>,
+      ),
+    );
     expect(toggle()).toBeNull();
-    await act(async () => root.render(<Section title="Статья" explanation={[null, false, '']}><p>Содержимое</p></Section>));
+    await act(async () =>
+      root.render(
+        <Section title="Статья" explanation={[null, false, '']}>
+          <p>Содержимое</p>
+        </Section>,
+      ),
+    );
     expect(toggle()).toBeNull();
   });
 
   it('keeps a status line visible and explains each section on its own', async () => {
-    await act(async () => root.render(
-      <>
-        <Section title="Первый" hint="Почему недоступно." explanation={['Описание первого.']}><p>a</p></Section>
-        <Section title="Второй" explanation={['Описание второго.']}><p>b</p></Section>
-      </>,
-    ));
+    await act(async () =>
+      root.render(
+        <>
+          <Section title="Первый" hint="Почему недоступно." explanation={['Описание первого.']}>
+            <p>a</p>
+          </Section>
+          <Section title="Второй" explanation={['Описание второго.']}>
+            <p>b</p>
+          </Section>
+        </>,
+      ),
+    );
     // A status is never folded.
     expect(host.textContent).toContain('Почему недоступно.');
     const [first, second] = [...host.querySelectorAll<HTMLButtonElement>('.explain-toggle')];
@@ -78,9 +103,13 @@ describe('ExplainToggle in a section heading', () => {
   });
 
   it('lets a collapsed section drop its toggle together with its body', async () => {
-    await act(async () => root.render(
-      <Section title="Свёрнутый" collapsible defaultOpen={false} explanation={['Описание.']}><p>тело</p></Section>,
-    ));
+    await act(async () =>
+      root.render(
+        <Section title="Свёрнутый" collapsible defaultOpen={false} explanation={['Описание.']}>
+          <p>тело</p>
+        </Section>,
+      ),
+    );
     expect(toggle()).toBeNull();
   });
 });
@@ -97,13 +126,15 @@ describe('ExplainedTitle in the display settings', () => {
 
 describe('Button emphasis', () => {
   it('carries its level as a class: primary, default and ghost', async () => {
-    await act(async () => root.render(
-      <>
-        <Button variant="primary">A</Button>
-        <Button>B</Button>
-        <Button variant="ghost">C</Button>
-      </>,
-    ));
+    await act(async () =>
+      root.render(
+        <>
+          <Button variant="primary">A</Button>
+          <Button>B</Button>
+          <Button variant="ghost">C</Button>
+        </>,
+      ),
+    );
     const classes = [...host.querySelectorAll('button')].map((button) => button.className);
     expect(classes[0]).toContain('btn--primary');
     expect(classes[1]).toContain('btn--default');

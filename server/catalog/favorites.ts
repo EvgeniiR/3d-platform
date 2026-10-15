@@ -23,14 +23,18 @@ function entry(row: FavoriteRow): FavoriteEntry {
 export async function listFavorites(db: Queryable, ownerId: string): Promise<FavoriteEntry[]> {
   const result = await db.query<FavoriteRow>(
     `select source, target_id, added_at from taskbook_favorites where user_id = $1
-     order by added_at desc, target_id desc limit $2`, [ownerId, FAVORITES_LIMIT],
+     order by added_at desc, target_id desc limit $2`,
+    [ownerId, FAVORITES_LIMIT],
   );
   return result.rows.map(entry);
 }
 
-export function favoritesLimitReached(): ApiError {
-  return new ApiError(409, 'favorites-limit',
-    `В избранном уже ${FAVORITES_LIMIT} задач. Снимите отметку с ненужных, чтобы добавить новые.`);
+function favoritesLimitReached(): ApiError {
+  return new ApiError(
+    409,
+    'favorites-limit',
+    `В избранном уже ${FAVORITES_LIMIT} задач. Снимите отметку с ненужных, чтобы добавить новые.`,
+  );
 }
 
 /**
@@ -47,12 +51,15 @@ export async function addFavorite(db: Database, target: TaskbookTarget, ownerId:
       [ownerId, target.source, target.id],
     );
     if (existing.rows[0]) return entry(existing.rows[0]);
-    const counted = await tx.query<{ count: number }>('select count(*)::int as count from taskbook_favorites where user_id = $1', [ownerId]);
+    const counted = await tx.query<{ count: number }>('select count(*)::int as count from taskbook_favorites where user_id = $1', [
+      ownerId,
+    ]);
     if (counted.rows[0].count >= FAVORITES_LIMIT) throw favoritesLimitReached();
     await ensureTarget(tx, target);
     const inserted = await tx.query<FavoriteRow>(
       `insert into taskbook_favorites (user_id, source, target_id) values ($1, $2, $3)
-       returning source, target_id, added_at`, [ownerId, target.source, target.id],
+       returning source, target_id, added_at`,
+      [ownerId, target.source, target.id],
     );
     return entry(inserted.rows[0]);
   });
@@ -66,6 +73,9 @@ export async function addFavorite(db: Database, target: TaskbookTarget, ownerId:
  * can reach through the interface.
  */
 export async function removeFavorite(db: Queryable, target: TaskbookTarget, ownerId: string): Promise<void> {
-  await db.query('delete from taskbook_favorites where user_id = $1 and source = $2 and target_id = $3',
-    [ownerId, target.source, target.id]);
+  await db.query('delete from taskbook_favorites where user_id = $1 and source = $2 and target_id = $3', [
+    ownerId,
+    target.source,
+    target.id,
+  ]);
 }

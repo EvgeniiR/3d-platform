@@ -20,17 +20,13 @@ export interface NativePointerStream {
  * a pan, a blob, a pencil stroke — then runs over a page being highlighted under
  * the hand. `touch-action: none` in CSS does not help: it governs touch gestures
  * only, not the mouse. The WebGL viewport does the same in its `handlePointerDown`
- * (`scene/viewport.ts`), for the same reason. The listener is not passive, so the
+ * (`scene/pointerController.ts`), for the same reason. The listener is not passive, so the
  * call is allowed. One deliberate side effect: a click on the canvas no longer
  * blurs a focused input — the WebGL viewport has always behaved that way too, and
  * every workspace key is already filtered through `isTyping(event.target)` in
  * `App.tsx`, so the field that still holds focus keeps owning its keys.
  */
-export function useNativePointerStream(
-  target: RefObject<SVGSVGElement | null>,
-  active: boolean,
-  handlers: NativePointerStream,
-): void {
+export function useNativePointerStream(target: RefObject<SVGSVGElement | null>, active: boolean, handlers: NativePointerStream): void {
   const current = useRef(handlers);
   current.current = handlers;
 

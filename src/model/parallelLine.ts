@@ -87,11 +87,7 @@ function classify(face: FigureFace, at: V3): ChordEnd {
  * The chord of the body along the line through `through` with direction `direction`.
  * `direction` must not be zero (the caller refuses that in its own words).
  */
-export function lineThroughBody(
-  faces: readonly FigureFace[],
-  through: V3,
-  direction: V3,
-): ChordResult {
+export function lineThroughBody(faces: readonly FigureFace[], through: V3, direction: V3): ChordResult {
   const found: ChordEnd[] = [];
   let unexpressed = false;
   for (const face of faces) {

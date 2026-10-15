@@ -12,13 +12,18 @@ import { planeFromPoints } from '../geometry/section';
 import { displayName } from '../math/format';
 import { vEq, type V3 } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import type { Scene } from '../model/types';
 import { segmentMeetsPlane } from './segmentPlane';
-import { solve, type SolveInput } from './solvers';
-import { answerKey, type Pt } from './types';
+import { solve } from './solvers';
+import { answerKey, type Pt, type SolveInput } from './types';
 
-interface Fixture { scene: Scene; points: Pt[]; faces: V3[][] }
+interface Fixture {
+  scene: Scene;
+  points: Pt[];
+  faces: V3[][];
+}
 
 /** The figure with a midpoint on every edge. */
 function withMidpoints(id: string, params: Record<string, string>): Fixture {
@@ -55,21 +60,24 @@ function cells(fig: Fixture): { plane: Pt[]; from: Pt; to: Pt }[] {
   const pool = fig.points;
   const inFace = (points: Pt[]) => fig.faces.some((face) => points.every((point) => face.some((corner) => vEq(corner, point.position))));
   const triples: Pt[][] = [];
-  for (let i = 0; i < pool.length; i += 1) for (let j = i + 1; j < pool.length; j += 1) for (let k = j + 1; k < pool.length; k += 1) {
-    const triple = [pool[i], pool[j], pool[k]];
-    if (!inFace(triple) && planeFromPoints(triple[0].position, triple[1].position, triple[2].position)) triples.push(triple);
-  }
+  for (let i = 0; i < pool.length; i += 1)
+    for (let j = i + 1; j < pool.length; j += 1)
+      for (let k = j + 1; k < pool.length; k += 1) {
+        const triple = [pool[i], pool[j], pool[k]];
+        if (!inFace(triple) && planeFromPoints(triple[0].position, triple[1].position, triple[2].position)) triples.push(triple);
+      }
   const stride = Math.ceil(triples.length / PLANES);
   const out: { plane: Pt[]; from: Pt; to: Pt }[] = [];
   for (let t = 0; t < triples.length; t += stride) {
     const plane = triples[t];
     const shape = planeFromPoints(plane[0].position, plane[1].position, plane[2].position)!;
     const crossing: { from: Pt; to: Pt }[] = [];
-    for (let i = 0; i < pool.length; i += 1) for (let j = i + 1; j < pool.length; j += 1) {
-      if (inFace([pool[i], pool[j]])) continue;
-      const meeting = segmentMeetsPlane(pool[i].position, pool[j].position, shape);
-      if (meeting.ok && meeting.where === 'inside') crossing.push({ from: pool[i], to: pool[j] });
-    }
+    for (let i = 0; i < pool.length; i += 1)
+      for (let j = i + 1; j < pool.length; j += 1) {
+        if (inFace([pool[i], pool[j]])) continue;
+        const meeting = segmentMeetsPlane(pool[i].position, pool[j].position, shape);
+        if (meeting.ok && meeting.where === 'inside') crossing.push({ from: pool[i], to: pool[j] });
+      }
     // Three segments spread over the list, so that diagonals and chords through midpoints both appear.
     for (const index of new Set([0, Math.floor(crossing.length / 3), Math.floor((2 * crossing.length) / 3)])) {
       if (crossing[index]) out.push({ plane, ...crossing[index] });
@@ -84,21 +92,33 @@ describe('the projection route over a box and a cube', () => {
     const all = cells(fig);
     for (let part = 0; part < PARTS; part += 1) {
       it(`${figure.label}, part ${part + 1} of ${PARTS}: every answered route agrees with the coordinates, projections argue a floor of the cells`, () => {
-        let answered = 0, projected = 0, refused = 0;
+        let answered = 0,
+          projected = 0,
+          refused = 0;
         const mine = all.filter((_, index) => index % PARTS === part);
         for (const cell of mine) {
-          const data: SolveInput = { scene: fig.scene, allPoints: fig.points, faces: fig.faces, targets: {}, slots: { plane: cell.plane, from: [cell.from], to: [cell.to] } };
+          const data: SolveInput = {
+            scene: fig.scene,
+            allPoints: fig.points,
+            faces: fig.faces,
+            targets: {},
+            slots: { plane: cell.plane, from: [cell.from], to: [cell.to] },
+          };
           const label = `${figure.label} (${cell.plane.map((p) => displayName(p.name)).join('')}) ${displayName(cell.from.name)}${displayName(cell.to.name)}`;
           const exact = solve('segment-plane-ratio', { ...data, method: 'coordinate' });
           expect(exact.ok, label).toBe(true);
           if (!exact.ok) continue;
           const school = solve('segment-plane-ratio', { ...data, method: 'synthetic' });
-          if (!school.ok) { refused += 1; continue; }
+          if (!school.ok) {
+            refused += 1;
+            continue;
+          }
           answered += 1;
           expect(answerKey(school.solution), label).toBe(answerKey(exact.solution));
-          const projection = school.solution.route?.kind === 'projection' || school.solution.steps[0].id.startsWith('segment-plane-projection-')
-            ? null
-            : school.solution.routes?.find((route) => route.code.kind === 'projection');
+          const projection =
+            school.solution.route?.kind === 'projection' || school.solution.steps[0].id.startsWith('segment-plane-projection-')
+              ? null
+              : school.solution.routes?.find((route) => route.code.kind === 'projection');
           if (school.solution.steps[0].id.startsWith('segment-plane-projection-')) projected += 1;
           if (projection) {
             projected += 1;
@@ -107,10 +127,12 @@ describe('the projection route over a box and a cube', () => {
             if (chosen.ok) expect(answerKey(chosen.solution), label).toBe(answerKey(exact.solution));
           }
         }
-        console.log(`segment projection sweep ${figure.label} part ${part + 1}: ${mine.length} cells, ${JSON.stringify({ answered, projected, refused })}`);
+        console.log(
+          `segment projection sweep ${figure.label} part ${part + 1}: ${mine.length} cells, ${JSON.stringify({ answered, projected, refused })}`,
+        );
         expect(answered).toBeGreaterThan(0);
         expect(projected / mine.length).toBeGreaterThanOrEqual(FLOOR);
-      }, 60000);
+      });
     }
   }
 });

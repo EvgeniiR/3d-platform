@@ -22,13 +22,14 @@ import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { radAbs } from '../math/rad';
 import { polygonAreaVector } from '../geometry/section';
 import { vDot, vSub } from '../math/vec3';
-import { resolveScene, sceneFromTemplate } from '../model/scene';
+import { resolveScene } from '../model/resolveScene';
+import { sceneFromTemplate } from '../model/sceneTemplate';
 import { SUPPORTED_NGONS } from '../model/templates';
 import { radToNumber } from '../math/rad';
 import { radToTex } from '../math/format';
 import { getMethodOptions } from './methods';
-import { solve, type SolveInput } from './solvers';
-import type { TaskKind } from './types';
+import { solve } from './solvers';
+import type { TaskKind, SolveInput } from './types';
 
 function figureInput(id: string, params: Record<string, string>): SolveInput {
   const built = sceneFromTemplate(id, params);
@@ -55,7 +56,10 @@ function faceSymbols(line: string): string[] {
     let i = open;
     for (; i < line.length; i += 1) {
       if (line[i] === '{') depth += 1;
-      else if (line[i] === '}') { depth -= 1; if (depth === 0) break; }
+      else if (line[i] === '}') {
+        depth -= 1;
+        if (depth === 0) break;
+      }
     }
     symbols.push(line.slice(open + 1, i));
   }
@@ -67,7 +71,7 @@ function faceSymbols(line: string): string[] {
  *
  * A step may state more than one equality — a prism's bases and its lateral ring, a
  * pyramid's equal lateral edges and its equal lateral faces — and the ring, when there is
- * one distinct from the base(s), is always the one printed last: `readSolid` (school.ts)
+ * one distinct from the base(s), is always the one printed last: `readSolid` (solidSchool.ts)
  * and `solvePolyhedronMeasure` (solvers.ts) both build the base's own equality first and
  * only then the lateral one, and a base of exactly one member is filtered out entirely.
  */
@@ -105,7 +109,7 @@ describe('the solution is an argument, not a number with a title', () => {
       // Coordinates, the decomposition or the faces, and the sum: three steps at least.
       expect(steps.length, `${id} ${kind}`).toBeGreaterThanOrEqual(3);
       expect(steps[0].id).toBe('coordinate-frame');
-      expect(steps.some(step => step.id === 'coords' || step.id === 'coordinate-base')).toBe(true);
+      expect(steps.some((step) => ['coords', 'coordinate-base', 'coordinate-box'].includes(step.id))).toBe(true);
       for (const step of steps) {
         expect(step.lines.length, step.id).toBeGreaterThan(0);
         // No step may erase the drawing: an empty cue set means «show nothing».
@@ -141,42 +145,71 @@ describe('the solution is an argument, not a number with a title', () => {
     }
   });
 
-  it('lists one line per face for the surface, and one per pyramid for the volume', () => {
-    const input = figureInput('prism', { n: '6', a: '2', h: '5' });
-    const measures = measuresOfPolyhedron(input.faces ?? []);
-    if (!measures) throw new Error('no measures');
-
-    const surface = solve('solid-surface-area', input);
-    if (!surface.ok) throw new Error(surface.error);
-    const faceSteps = surface.solution.steps.filter(step => step.id.startsWith('polyhedron-face-areas'));
-    const vectorSteps = surface.solution.steps.filter(step => step.id.startsWith('polyhedron-face-vector-'));
-    const areas = new Set(measures.faces.map(face => face.area.tex));
-    expect(areas.size).toBe(2);
-    expect(faceSteps).toHaveLength(areas.size);
-    expect(vectorSteps).toHaveLength(areas.size);
-    const faceLines = faceSteps.flatMap(step => step.lines);
-    expect(faceLines.filter(line => line.includes('\\dfrac{1}{2}\\cdot'))).toHaveLength(areas.size);
-    expect(faceLines.join(' ')).toContain('S_{AA_{1}B_{1}B}');
-    expect(vectorSteps.every(step => step.lines.some(line => line.includes('\\times')))).toBe(true);
-    expect(faceSteps.every(step => step.cues.length > 0)).toBe(true);
-
+  /*
+   * The argument follows the figure. A prism is measured by its base and its height (volume) or
+   * by its base and lateral surface (surface), a pyramid by its base and height, and the faces
+   * are listed one by one only where the figure has no such structure. Every figure of the
+   * sweep is held to it, and the step count is held to what the structure needs.
+   */
+  it.each(FIGURES)('%s %o is measured by the structure of the figure', (id, params) => {
+    const input = figureInput(id, params);
     const volume = solve('solid-volume', input);
-    if (!volume.ok) throw new Error(volume.error);
-    const pieceSteps = volume.solution.steps.filter(step => /^polyhedron-pyramid-\d+$/.test(step.id));
-    const pyramidVectors = volume.solution.steps.filter(step => step.id.startsWith('polyhedron-pyramid-vector-'));
-    const volumes = new Set(measures.pyramids.map(piece => radToTex(piece.volume)));
-    expect(volumes.size).toBe(3);
-    expect(pieceSteps).toHaveLength(volumes.size);
-    expect(pyramidVectors).toHaveLength(volumes.size);
-    expect(pyramidVectors.every(step => step.lines.some(line => line.includes('\\times')))).toBe(true);
-    const pieceLines = pieceSteps.flatMap(step => step.lines);
-    for (const value of volumes) expect(pieceLines.join(' ')).toContain(value);
-    expect(pieceLines).toContain('V_{ABB_{1}C_{1}C} = V_{AEE_{1}F_{1}F} = \\dfrac{10\\sqrt{3}}{3}');
-    expect(pieceSteps.every(step => step.lines.length <= 3)).toBe(true);
-    expect(volume.solution.steps.find(step => step.id === 'polyhedron-pyramids')!.note).toContain('без наложений');
-    // Equal pieces are collected into a multiple rather than listed one by one.
-    const total = volume.solution.steps.find((step) => step.id === 'polyhedron-volume');
-    expect(total?.lines.join(' ')).toContain('2\\cdot');
+    const surface = solve('solid-surface-area', input);
+    if (!volume.ok || !surface.ok) throw new Error('unsolved');
+    const volumeIds = volume.solution.steps.map((step) => step.id);
+    const surfaceIds = surface.solution.steps.map((step) => step.id);
+    if (id === 'octahedron') {
+      // No base to stand on: the generic decomposition into pyramids on the faces.
+      expect(volumeIds).toContain('polyhedron-pyramids');
+      expect(surfaceIds.filter((step) => step.startsWith('polyhedron-face-areas'))).toHaveLength(1);
+      return;
+    }
+    expect(volumeIds.slice(-3), `${id} volume`).toEqual(['polyhedron-base-area', 'polyhedron-height', 'polyhedron-volume']);
+    expect(volumeIds).not.toContain('polyhedron-pyramids');
+    if (id === 'prism' || id === 'box' || id === 'cube') {
+      expect(surfaceIds.slice(-3), `${id} surface`).toEqual(['polyhedron-base-area', 'polyhedron-lateral-surface', 'polyhedron-surface']);
+    } else {
+      // A regular pyramid and a regular tetrahedron: the base once and one lateral face once.
+      const faceSteps = surfaceIds.filter((step) => step.startsWith('polyhedron-face-areas'));
+      expect(faceSteps, `${id} surface`).toHaveLength(id === 'tetrahedron' ? 1 : 2);
+    }
+  });
+
+  it('derives every printed area from an area vector, its squared length and its half', () => {
+    for (const [id, params] of FIGURES) {
+      const input = figureInput(id, params);
+      for (const kind of MEASURES) {
+        const result = solve(kind, input);
+        if (!result.ok) throw new Error(result.error);
+        for (const step of result.solution.steps.filter((candidate) => /^polyhedron-(face-areas|base-area)/.test(candidate.id))) {
+          // The sum of cross products, the vector it equals, its squared length and the half.
+          const vector = step.lines.find((line) => /^\\vec\{u(?:_\{\d+\})?\}=/.test(line));
+          expect(vector, `${id}/${step.id}`).toBeDefined();
+          const square = step.lines.find((line) => line.includes('^{2}&='));
+          expect(square, `${id}/${step.id}`).toBeDefined();
+          expect(
+            step.lines.some((line) => /\\times/.test(line)),
+            `${id}/${step.id}`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('keeps equal faces together only where the figure itself says they are equal', () => {
+    // A general tetrahedron has four faces and the argument measures each of them: two faces of
+    // equal area are not announced equal without being computed.
+    const built = sceneFromTemplate('general-tetrahedron', { baseMode: 'six-edges', a: '4', b: '3', c: '5', d: '4', e: '5', f: '5' });
+    if (!built.ok) throw new Error(built.error);
+    const geometry = computeFigure(built.scene, resolveScene(built.scene));
+    const result = solve('solid-surface-area', {
+      slots: { body: [] },
+      scene: built.scene,
+      faces: geometry.faces.map((face) => face.positions),
+      allPoints: toSolvePoints(geometry),
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.steps.filter((step) => step.id.startsWith('polyhedron-face-areas'))).toHaveLength(4);
   });
 });
 
@@ -193,10 +226,8 @@ describe('the panel and the class are shown the same number', () => {
     // One exact core, two readers: the answer of the solution and the row of the card
     // are the same value written in the two notations the platform has.
     expect(volume.solution.answerTex).toContain(radToTex(measures.volume));
-    expect(Number(panel[0].value.replace(',', '.').split(' ≈ ')[1] ?? panel[0].value))
-      .toBeCloseTo(radToNumber(measures.volume), 4);
-    expect(Number(panel[1].value.replace(',', '.').split(' ≈ ')[1] ?? panel[1].value))
-      .toBeCloseTo(measures.surface.approx, 4);
+    expect(Number(panel[0].value.replace(',', '.').split(' ≈ ')[1] ?? panel[0].value)).toBeCloseTo(radToNumber(measures.volume), 4);
+    expect(Number(panel[1].value.replace(',', '.').split(' ≈ ')[1] ?? panel[1].value)).toBeCloseTo(measures.surface.approx, 4);
     expect(surface.solution.answerTex).toContain(measures.surface.tex);
   });
 
@@ -232,7 +263,17 @@ describe('a figure without a surface is refused, never approximated', () => {
       scene: built.scene,
       faces: [],
       surfaceError: 'Операция доступна только для замкнутого выпуклого многогранника',
-      bodies: [{ id: built.scene.bodies[0].id, label: 'шар', geometry: { kind: 'sphere', center: { x: { terms: [] }, y: { terms: [] }, z: { terms: [] } }, radiusSq: { terms: [{ c: { n: 9n, d: 1n }, r: 1n }] } } }],
+      bodies: [
+        {
+          id: built.scene.bodies[0].id,
+          label: 'шар',
+          geometry: {
+            kind: 'sphere',
+            center: { x: { terms: [] }, y: { terms: [] }, z: { terms: [] } },
+            radiusSq: { terms: [{ c: { n: 9n, d: 1n }, r: 1n }] },
+          },
+        },
+      ],
     });
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.error).toContain('выберите круглое тело');
@@ -285,7 +326,18 @@ describe('the method list follows the chosen object', () => {
       scene: built.scene,
       allPoints: toSolvePoints(geometry),
       targets: { 'solid-surface-area': body.id },
-      bodies: [{ id: body.id, label: 'конус', geometry: { kind: 'cone', base: geometry.points.find((p) => p.name === 'O')!.position, apex: geometry.points.find((p) => p.name === 'S')!.position, radiusSq: { terms: [{ c: { n: 9n, d: 1n }, r: 1n }] } } }],
+      bodies: [
+        {
+          id: body.id,
+          label: 'конус',
+          geometry: {
+            kind: 'cone',
+            base: geometry.points.find((p) => p.name === 'O')!.position,
+            apex: geometry.points.find((p) => p.name === 'S')!.position,
+            radiusSq: { terms: [{ c: { n: 9n, d: 1n }, r: 1n }] },
+          },
+        },
+      ],
     };
     const options = getMethodOptions('solid-surface-area', input);
     const coordinate = options.find((option) => option.method === 'coordinate');
@@ -299,14 +351,16 @@ describe('the method list follows the chosen object', () => {
 /** Every shape a template makes, over a grid of sizes rather than one lucky one. */
 const SWEEP: [string, Record<string, string>][] = [
   ...['1', '3', '7/2', '√2'].map((a): [string, Record<string, string>] => ['cube', { a }]),
-  ...['1', '5'].flatMap((a) => ['2', '√3'].flatMap((b) => ['3', '1/2']
-    .map((c): [string, Record<string, string>] => ['box', { a, b, c }]))),
+  ...['1', '5'].flatMap((a) => ['2', '√3'].flatMap((b) => ['3', '1/2'].map((c): [string, Record<string, string>] => ['box', { a, b, c }]))),
   ...['1', '4', '√6'].map((a): [string, Record<string, string>] => ['tetrahedron', { a }]),
-  ...SUPPORTED_NGONS.flatMap((n) => ['2', '5', '√2'].flatMap((a) => ['1/3', '4', '√3']
-    .flatMap((h): [string, Record<string, string>][] => [
-      ['prism', { n: String(n), a, h }],
-      ['pyramid', { n: String(n), a, h }],
-    ]))),
+  ...SUPPORTED_NGONS.flatMap((n) =>
+    ['2', '5', '√2'].flatMap((a) =>
+      ['1/3', '4', '√3'].flatMap((h): [string, Record<string, string>][] => [
+        ['prism', { n: String(n), a, h }],
+        ['pyramid', { n: String(n), a, h }],
+      ]),
+    ),
+  ),
 ];
 
 /**
@@ -348,32 +402,53 @@ describe('the geometric argument answers exactly what the coordinate one answers
    * because a step whose formulas changed but whose title happened not to would slip past
    * a check that only compared titles.
    *
-   * The cube is excluded on purpose, and `docs/architecture.md` records the exception.
-   * `readSolid`'s cube branch (`src/solve/school.ts`) lists all six faces from one
+   * The cube is excluded on purpose.
+   * `readSolid`'s cube branch (`src/solve/solidSchool.ts`) lists all six faces from one
    * hand-written index array that puts both bases ahead of every lateral face — not
    * derived from the figure's vertex order at all — so where every face is equal and the
    * chain therefore runs over all six, the geometric argument closes it on `AA₁D₁D` and
    * the coordinate one on `A₁B₁C₁D₁`. A box is unaffected: its three pairs group the same
    * way in both orders.
    */
-  it.each(SWEEP.filter(([id]) => id !== 'cube'))('closes the equal-face chain on the same face: %s %o', (id, params) => {
-    const input = figureInput(id, params);
-    const coordinate = solve('solid-surface-area', input);
-    const geometric = solve('solid-surface-area', { ...input, method: 'synthetic' });
-    expect(coordinate.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
-    expect(geometric.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
-    if (!coordinate.ok || !geometric.ok) return;
-    const coordChain = lastFaceChain(coordinate.solution.steps.filter(step => step.id.startsWith('polyhedron-face-areas')).flatMap(step => step.lines));
-    const geometricChain = lastFaceChain(geometric.solution.steps.find((step) => step.title === 'Равные грани')?.lines ?? []);
-    const label = `${id} ${JSON.stringify(params)}`;
-    expect(coordChain.length, label).toBeGreaterThanOrEqual(2);
-    expect(geometricChain.length, label).toBeGreaterThanOrEqual(2);
-    expect(coordChain[0], label).toBe(geometricChain[0]);
-    expect(coordChain[coordChain.length - 1], label).toBe(geometricChain[geometricChain.length - 1]);
-  });
+  /*
+   * A right prism's coordinate surface is 2·S_base + P·H and prints no chain of equal faces; the
+   * pyramids and the tetrahedron still do, and are held to the geometric chain below.
+   */
+  it.each(SWEEP.filter(([id]) => id === 'prism' || id === 'box'))(
+    'writes a right prism as base and lateral surface: %s %o',
+    (id, params) => {
+      const result = solve('solid-surface-area', figureInput(id, params));
+      if (!result.ok) throw new Error(result.error);
+      const lateral = result.solution.steps.find((step) => step.id === 'polyhedron-lateral-surface')!;
+      expect(lateral.lines.join(' ')).toContain('P\\cdot H=');
+      expect(result.solution.steps.some((step) => step.id.startsWith('polyhedron-face-areas'))).toBe(false);
+    },
+  );
+
+  it.each(SWEEP.filter(([id]) => id !== 'cube' && id !== 'prism' && id !== 'box'))(
+    'closes the equal-face chain on the same face: %s %o',
+    (id, params) => {
+      const input = figureInput(id, params);
+      const coordinate = solve('solid-surface-area', input);
+      const geometric = solve('solid-surface-area', { ...input, method: 'synthetic' });
+      expect(coordinate.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
+      expect(geometric.ok, `${id} ${JSON.stringify(params)}`).toBe(true);
+      if (!coordinate.ok || !geometric.ok) return;
+      const coordChain = lastFaceChain(
+        coordinate.solution.steps.filter((step) => step.id.startsWith('polyhedron-face-areas')).flatMap((step) => step.lines),
+      );
+      const geometricChain = lastFaceChain(geometric.solution.steps.find((step) => step.title === 'Равные грани')?.lines ?? []);
+      const label = `${id} ${JSON.stringify(params)}`;
+      expect(coordChain.length, label).toBeGreaterThanOrEqual(2);
+      expect(geometricChain.length, label).toBeGreaterThanOrEqual(2);
+      expect(coordChain[0], label).toBe(geometricChain[0]);
+      expect(coordChain[coordChain.length - 1], label).toBe(geometricChain[geometricChain.length - 1]);
+    },
+  );
 
   it.each(SWEEP.filter(([id]) => id === 'prism' || id === 'pyramid' || id === 'cube'))(
-    'derives rather than lists coordinates: %s %o', (id, params) => {
+    'derives rather than lists coordinates: %s %o',
+    (id, params) => {
       const input = figureInput(id, params);
       for (const kind of MEASURES) {
         const result = solve(kind, { ...input, method: 'synthetic' });
@@ -381,9 +456,9 @@ describe('the geometric argument answers exactly what the coordinate one answers
         const titles = result.solution.steps.map((step) => step.title);
         // Recognising the figure is a step of the proof, not an assumption behind it.
         expect(titles, `${id} ${kind}`).toContain(id === 'pyramid' ? 'Фигура — пирамида' : 'Фигура — призма');
-        expect(titles, `${id} ${kind}`).toContain(kind === 'solid-volume'
-          ? (id === 'pyramid' ? 'Объём пирамиды' : 'Объём призмы')
-          : 'Полная поверхность');
+        expect(titles, `${id} ${kind}`).toContain(
+          kind === 'solid-volume' ? (id === 'pyramid' ? 'Объём пирамиды' : 'Объём призмы') : 'Полная поверхность',
+        );
         // No coordinate listing, and no step from the coordinate solver.
         expect(result.solution.steps.some((step) => step.id === 'coords')).toBe(false);
         for (const step of result.solution.steps) {
@@ -395,7 +470,8 @@ describe('the geometric argument answers exactly what the coordinate one answers
         }
         expect(result.solution.answerTex).not.toMatch(/[А-Яа-яЁё]/);
       }
-    });
+    },
+  );
 
   /*
    * A step a teacher reads top to bottom must earn its place.
@@ -455,7 +531,7 @@ describe('the geometric method refuses rather than approximating', () => {
     expect(geometric.ok, `${id} solid-volume`).toBe(true);
     if (!geometric.ok || !coordinate.ok) return;
     expect(geometric.solution.answerTex).toBe(coordinate.solution.answerTex);
-    expect(geometric.solution.steps.some(step => step.title === 'Две квадратные пирамиды')).toBe(true);
+    expect(geometric.solution.steps.some((step) => step.title === 'Две квадратные пирамиды')).toBe(true);
   });
 
   it.each(OCTAHEDRA)('adds up the faces of %s %o for the total surface', (id, params) => {
@@ -477,8 +553,9 @@ describe('the geometric method refuses rather than approximating', () => {
     // to the bases. Its lateral edge is 5 while its height is still 3.
     const slanted: Scene = {
       ...built.scene,
-      points: built.scene.points.map((point) => (point.def.kind === 'coords' && point.def.z === '3'
-        ? { ...point, def: { ...point.def, x: `${Number(point.def.x) + 4}` } } : point)),
+      points: built.scene.points.map((point) =>
+        point.def.kind === 'coords' && point.def.z === '3' ? { ...point, def: { ...point.def, x: `${Number(point.def.x) + 4}` } } : point,
+      ),
     };
     const geometry = computeFigure(slanted, resolveScene(slanted));
     const input: SolveInput = {
@@ -521,6 +598,6 @@ describe('the geometric method refuses rather than approximating', () => {
     };
     const refused = solve('solid-volume', { ...input, method: 'synthetic' });
     expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.error).toContain('формула объёма');
+    if (!refused.ok) expect(refused.error).toContain('По формулам тела');
   });
 });

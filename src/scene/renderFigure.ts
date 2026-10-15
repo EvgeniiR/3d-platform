@@ -1,0 +1,190 @@
+/**
+ * The drawing record every picture of the figure consumes, and the answers a click on the scene gives.
+ *
+ * `App` assembles one `RenderFigure` (per-object hiding already removed, D-055) and the scene, the net and
+ * the projection read it; this module has no three.js in it, so the state, the panels and the solver-side
+ * actions can name these types without pulling WebGL in (as `view.ts` does for the saved view).
+ */
+
+import type { Vec } from '../geometry/vec';
+
+export interface RenderPoint {
+  /** Circle attachment: its supporting face also carries points beyond the polygon. */
+  faceIds?: readonly string[];
+  id: string;
+  name: string;
+  xyz: [number, number, number];
+  role: 'vertex' | 'aux';
+  /** The exact coordinate notation — «(0; 4; 5/2)». Shown in the label and on hover. */
+  coords: string;
+}
+
+export interface RenderSegment {
+  /** A circle construction may extend beyond its supporting face polygon. */
+  faceIds?: readonly string[];
+  id: string;
+  /** The endpoints' identifiers — a click on the edge uses them to fill in the task statement. */
+  aId: string;
+  bId: string;
+  a: [number, number, number];
+  b: [number, number, number];
+  kind: 'edge' | 'drawn';
+  /** Whether to draw the dashed extension beyond the endpoints and let a click hit it. */
+  extend?: boolean;
+  /** The styling, already parsed: the colour name is turned into a number where the figure is assembled. */
+  color: number;
+  bold?: boolean;
+  /** An arrowhead at end b — the segment is drawn as a vector. */
+  arrow?: boolean;
+}
+
+interface RenderFace {
+  ids: string[];
+  corners: [number, number, number][];
+  /**
+   * The colour a face is filled with, or `undefined` — the ordinary fill.
+   *
+   * It comes and goes together with the fill itself: the «Surface fill» switch says that the
+   * body is not opaque, and an unfilled face has nothing to paint. The section stays filled
+   * all the same — see `RenderSection`: that is the teacher's own mark, not a statement that
+   * the body is opaque.
+   */
+  color?: number;
+}
+
+/**
+ * A circle on a face, already expanded into a closed polyline.
+ *
+ * It gets its visibility from the face as a whole: on a convex body everything lying in the
+ * plane of a face turned toward the viewer is visible, and everything else is hidden by the
+ * body. There is no need to cut the arc into pieces like an arbitrary segment — hence `faceIds`
+ * instead of geometry.
+ */
+export interface RenderCircle {
+  id: string;
+  faceIds: string[];
+  center: [number, number, number];
+  /** The normal of the circle's plane — both the polyline and the projection ellipse are built from it. */
+  normal: [number, number, number];
+  radius: number;
+  color: number;
+  bold?: boolean;
+}
+
+/**
+ * A section by a plane — an already computed polygon.
+ *
+ * The scene stores the plane, not this polygon (D-092): here it arrives ready, like everything
+ * else on the drawing. The outline's visibility is decided by the general rule — the section
+ * lies inside the body, and its far half is hidden exactly as any drawn segment is.
+ */
+export interface RenderSection {
+  id: string;
+  /**
+   * The vertices in section traversal order: the fill is built from them.
+   *
+   * For a round section this is its own polyline: the fill of a disc and the fill of a polygon
+   * are one and the same fan triangulation, and no second code is needed for it.
+   */
+  corners: [number, number, number][];
+  /**
+   * The sides that the section draws itself.
+   *
+   * It does not draw a side already drawn as a segment or running along a figure edge: two
+   * coinciding strokes read as one inexplicably bold line. Which ones those are is decided by
+   * the drawing assembly in `App.tsx`, one for all three drawings.
+   */
+  sides: { a: [number, number, number]; b: [number, number, number] }[];
+  color: number;
+  bold?: boolean;
+  /**
+   * A section of a round body: a circle lying on the surface of that body.
+   *
+   * The general visibility rule does not work here: all points of such a line lie exactly on
+   * the surface, and «inside the body» is false for them — the far half would stay solid.
+   * `hiddenOnOwnSurface` decides, exactly as for the outline of the bases, and the middle of a
+   * piece is given by `arcMidpoint`: for an arc it does not coincide with the middle of the chord.
+   */
+  circle?: {
+    /** The body on whose surface the circle lies; the others hide it in the ordinary way. */
+    bodyId: string;
+    center: Vec;
+    normal: Vec;
+    radius: number;
+    /** Its own copy of the body: the section is visible even when the body itself is removed from the drawing. */
+    solid: RenderSolid;
+  };
+}
+
+/**
+ * A round body in numbers. The shape is the same as the visibility geometry sees it: one record
+ * for both uses, so that drawing and occlusion do not diverge in their understanding of the body.
+ */
+export type RenderSolid =
+  | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
+  | { kind: 'cone'; base: Vec; apex: Vec; radius: number }
+  | { kind: 'sphere'; center: Vec; radius: number };
+
+export interface RenderBody {
+  id: string;
+  solid: RenderSolid;
+  color: number;
+  bold?: boolean;
+}
+
+export interface RenderFigure {
+  points: RenderPoint[];
+  segments: RenderSegment[];
+  faces: RenderFace[];
+  circles: RenderCircle[];
+  sections: RenderSection[];
+  bodies: RenderBody[];
+}
+
+/** What appears on a click: a place and a verbal description — «midpoint of AB», «centre of ABCD». */
+export interface FacePreview {
+  at: [number, number, number];
+  label: string;
+}
+
+export type BodySurface = 'base' | 'top' | 'side' | 'sphere';
+
+export interface BodyPreview extends FacePreview {
+  surface: BodySurface;
+}
+
+/** Exactly where the ray hit the face — enough to place a point there. */
+export interface FacePickHit {
+  corners: [number, number, number][];
+  at: [number, number, number];
+}
+
+export interface BodyPickHit {
+  at: [number, number, number];
+}
+
+/**
+ * Exactly where the click landed: the object under the pointer together with the place on it — as one thing.
+ *
+ * A click knows both, and they must not be separated: a point is placed by the place, and a
+ * place without an object means nothing. A face carries its own corners in the same coordinates
+ * in which the ray hit, from which the fractions are computed, and while the figure is being
+ * unfolded they stay correct even though the face has already moved away from its vertices in the scene.
+ */
+export type ScenePickHit =
+  | ({ kind: 'face'; ids: string[] } & FacePickHit)
+  | ({ kind: 'body'; id: string } & BodyPickHit)
+  | { kind: 'circle'; id: string; at: [number, number, number] }
+  // The section is not included here: `ScenePickHit` is a «place where something can be
+  // put», and nothing is built on a section in this part. Part 2 introduces named vertices and
+  // sides on it — then it will get a place as well.
+  | { kind: 'line'; pointIds: [string, string]; at: [number, number, number] };
+
+/**
+ * What the fixed introduction asks a teacher to press on the drawing.
+ *
+ * A lesson step waits either for a point or for a whole line — the edge an action starts
+ * from, the second line of an intersection. Both are marked the same way: a ring at the
+ * place to press, and, for a line, the line itself lit along its length.
+ */
+export type PracticeTarget = { kind: 'point'; id: string } | { kind: 'line'; a: string; b: string };

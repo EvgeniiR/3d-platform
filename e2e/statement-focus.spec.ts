@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { nextFrames, openFigureEditor, openTaskFields, waitForScene } from './helpers';
+import { libraryButton, nextFrames, openFigureEditor, openTaskFields, waitForScene } from './helpers';
 import type { Page } from '@playwright/test';
 
 async function task(page: Page, kind: string) {
@@ -75,11 +75,14 @@ test('a round-body field focuses its surface without drawing an extra axis cue',
 test('a constructed polyhedron has the same four faces through its task field and its own statement reference', async ({ page }) => {
   const id = 'polyhedron-A+B+C1+D';
   const document = {
-    format: 'stereometry-document', version: 20,
+    format: 'stereometry-document',
+    version: 20,
     scene: { template: { id: 'cube', params: { a: '4' } }, polyhedra: [{ refs: ['C1', 'A', 'D', 'B'] }] },
-    taskKind: 'solid-surface-area', slots: { body: [id] },
+    taskKind: 'solid-surface-area',
+    slots: { body: [id] },
     statement: {
-      mode: 'scene', edited: true,
+      mode: 'scene',
+      edited: true,
       nodes: [
         { id: 't1', kind: 'text', text: 'Find the surface area of ' },
         { id: 'r1', kind: 'reference', reference: { kind: 'taskField', key: 'body' } },
@@ -89,7 +92,7 @@ test('a constructed polyhedron has the same four faces through its task field an
       ],
     },
   };
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await libraryButton(page).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл' }).click();
   await (await chooser).setFiles({ name: 'polyhedron.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) });

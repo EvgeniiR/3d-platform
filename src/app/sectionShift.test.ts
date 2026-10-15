@@ -3,34 +3,16 @@ import { radFromRat, radSqrtRat, radSub } from '../math/rad';
 import { rat, ratEq, type Rat } from '../math/rational';
 import { unitScale } from '../math/dimension';
 import { vDot, vEq } from '../math/vec3';
-import { computeFigure, topologyEdgeKeys, type FigureFace } from '../model/figure';
+import { topologyEdgeKeys } from '../model/figure';
 import { resolveSections, type SectionPolygonGeometry } from '../model/sections';
-import { describeDefinition, describeSection, resolveScene } from '../model/scene';
-import type { Scene } from '../model/types';
+import { resolveScene } from '../model/resolveScene';
+import { describeDefinition, describeSection } from '../model/sceneWording';
 import { objectActions } from './objectActions';
-import {
-  sectionCorners,
-  sectionOfTaskField,
-  sectionPartsState,
-  taskFieldOfSection,
-} from './sectionConstructions';
+import { sectionCorners, sectionOfTaskField, sectionPartsState, taskFieldOfSection } from './sectionConstructions';
 import { nearestStop, planSectionShift, shiftStops, stepShift } from './sectionShift';
-import {
-  canUndo,
-  createInitialState,
-  reducer,
-  SHIFTED_SECTION_TASK,
-  type Action,
-  type AppState,
-} from './store';
-
-function run(state: AppState, ...actions: Action[]): AppState {
-  return actions.reduce(reducer, state);
-}
-
-function facesOf(scene: Scene): FigureFace[] {
-  return computeFigure(scene, resolveScene(scene)).faces;
-}
+import { canUndo, createInitialState, SHIFTED_SECTION_TASK, type AppState } from './store';
+import { facesOf } from '../test/scenes';
+import { run } from '../test/storeHarness';
 
 const text = (stops: readonly Rat[]): string[] => stops.map((stop) => (stop.d === 1n ? `${stop.n}` : `${stop.n}/${stop.d}`));
 
@@ -47,8 +29,7 @@ function polygonOf(state: AppState, id: string): SectionPolygonGeometry {
   return found.geometry;
 }
 
-const shiftOf = (state: AppState, id: string): string | undefined =>
-  state.scene.sections.find((section) => section.id === id)?.shift;
+const shiftOf = (state: AppState, id: string): string | undefined => state.scene.sections.find((section) => section.id === id)?.shift;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -179,7 +160,6 @@ describe('moving a section with the reducer', () => {
     const moved = { ...state, scene: { ...state.scene, sections: [{ ...state.scene.sections[0], shift: '1/4' }] } };
     expect(shiftOf(run(moved, { type: 'set-section-shift', id, shift: '0' }), id)).toBeUndefined();
   });
-
 });
 
 describe('a moved section and its task', () => {
@@ -200,8 +180,9 @@ describe('a moved section and its task', () => {
   it('offers “Find the area of this section” only at 0, and says why not elsewhere', () => {
     const { state, id } = cubeCut();
     const moved = run(state, { type: 'set-section-shift', id, shift: '1/6' });
-    const entry = objectActions({ state: moved, faces: facesOf(moved.scene), projectionBase: null }, { kind: 'section', id })
-      .find((action) => action.id === 'section-area-task');
+    const entry = objectActions({ state: moved, faces: facesOf(moved.scene), projectionBase: null }, { kind: 'section', id }).find(
+      (action) => action.id === 'section-area-task',
+    );
     expect(entry?.disabled).toBe(true);
     expect(entry?.hint).toBe(`${SHIFTED_SECTION_TASK}.`);
     // The reducer asks the same question, so a stale press cannot slip through.
@@ -209,14 +190,18 @@ describe('a moved section and its task', () => {
     expect(pressed.taskKind).toBe(moved.taskKind);
     expect(pressed.message?.text).toBe(SHIFTED_SECTION_TASK);
 
-    const entryAtZero = objectActions({ state, faces: facesOf(state.scene), projectionBase: null }, { kind: 'section', id })
-      .find((action) => action.id === 'section-area-task');
+    const entryAtZero = objectActions({ state, faces: facesOf(state.scene), projectionBase: null }, { kind: 'section', id }).find(
+      (action) => action.id === 'section-area-task',
+    );
     expect(entryAtZero?.disabled).toBeFalsy();
   });
 
   it('meets the figure at both ends of the range as a contact: stated once, drawn, nothing to build', () => {
     const { state, id } = cubeCut();
-    for (const [shift, vertex] of [['-1/3', 'A'], ['2/3', 'C₁']] as const) {
+    for (const [shift, vertex] of [
+      ['-1/3', 'A'],
+      ['2/3', 'C₁'],
+    ] as const) {
       const moved = run(state, { type: 'set-section-shift', id, shift });
       const resolved = resolveScene(moved.scene);
       const found = resolveSections(moved.scene, resolved, facesOf(moved.scene)).find((item) => item.id === id)!;
@@ -257,8 +242,9 @@ describe('the letters of a moved section', () => {
       const at = resolved.byId.get(point.id)?.position;
       expect(polygon.some((corner) => at && vEq(corner, at))).toBe(true);
     }
-    expect(describeDefinition(built.scene, topologyEdgeKeys(facesOf(built.scene)), corners[0].def))
-      .toMatch(/^пересечение [A-D₁]+ с плоскостью, параллельной A₁BD$/);
+    expect(describeDefinition(built.scene, topologyEdgeKeys(facesOf(built.scene)), corners[0].def)).toMatch(
+      /^пересечение [A-D₁]+ с плоскостью, параллельной A₁BD$/,
+    );
     expect(sectionPartsState(built.scene, resolved, facesOf(built.scene), id)).toMatchObject({ built: 6, total: 6, stale: 0 });
 
     // Moved again: the old corners stand where the cut was, and the section says so.
@@ -271,8 +257,9 @@ describe('the letters of a moved section', () => {
     // its own outline again instead of leaving it to lines that are no longer on it.
     const places = sectionCorners(again.scene, again.scene.sections[0], polygonOf(again, id), againResolved);
     expect(places.every((place) => place.pointId === null)).toBe(true);
-    const rebuild = objectActions({ state: again, faces: facesOf(again.scene), projectionBase: null }, { kind: 'section', id })
-      .find((action) => action.id === 'rebuild-section-parts');
+    const rebuild = objectActions({ state: again, faces: facesOf(again.scene), projectionBase: null }, { kind: 'section', id }).find(
+      (action) => action.id === 'rebuild-section-parts',
+    );
     expect(rebuild?.hint).toMatch(/^Плоскость перенесена/);
 
     const rebuilt = run(again, { type: 'rebuild-section-parts', id });

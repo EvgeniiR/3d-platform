@@ -10,9 +10,11 @@ export async function createDocumentArchive(
 ): Promise<DocumentArchive> {
   // A single scoped read avoids page boundaries shifting while the library changes.
   const scenes = await repository.listAllScenes();
-  const previous = scenes.find(scene => scene.documentId === current.documentId);
+  const previous = scenes.find((scene) => scene.documentId === current.documentId);
   return {
-    format: 'stereometry-archive', version: 1, exportedAt: now,
+    format: 'stereometry-archive',
+    version: 1,
+    exportedAt: now,
     draft: envelopeDocument(current, previous, now),
     // The current draft does not become another named scene. An older named revision
     // stays separate: exporting must not silently overwrite a teacher's saved task.

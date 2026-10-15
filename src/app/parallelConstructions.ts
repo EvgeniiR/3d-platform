@@ -28,29 +28,12 @@ import { planeFromPoints } from '../geometry/section';
 import { radIsZero } from '../math/rad';
 import { vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import type { FigureFace } from '../model/figure';
-import {
-  NO_COORDINATES,
-  edgeKeys,
-  planChord,
-  planImage,
-  placePoint,
-  pointStandingAt,
-  positionOf,
-} from '../model/parallelPlans';
+import { NO_COORDINATES, edgeKeys, planChord, planImage, placePoint, pointStandingAt, positionOf } from '../model/parallelPlans';
 import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from '../model/planeRef';
 import { sectionBasePlane } from '../model/sections';
-import {
-  canonicalEdgeKey,
-  describePlane,
-  faceName,
-  faceRefsForDisplay,
-  lineNameForDisplay,
-  planeNames,
-  pointName,
-  sectionPlaneName,
-  segmentId,
-  withSegment,
-} from '../model/scene';
+import { faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from '../model/sceneNames';
+import { canonicalEdgeKey, segmentId, withSegment } from '../model/sceneObjects';
+import { describePlane, sectionPlaneName } from '../model/sceneWording';
 import type { PointDef, ResolvedScene, Scene } from '../model/types';
 import { planSectionParts, sectionShifted } from './sectionConstructions';
 import type { SceneObjectSelection } from './selection';
@@ -86,16 +69,17 @@ function withDrawnSegment(
   if (existing) {
     if (!existing.hidden) return { scene, state: 'standing' };
     return {
-      scene: { ...scene, segments: scene.segments.map((segment) => (segment.id === existing.id ? { ...segment, hidden: undefined } : segment)) },
+      scene: {
+        ...scene,
+        segments: scene.segments.map((segment) => (segment.id === existing.id ? { ...segment, hidden: undefined } : segment)),
+      },
       state: 'restored',
     };
   }
   return { scene: withSegment(scene, edges, a, b, 'drawn'), state: 'drawn' };
 }
 
-const segmentSelection = (a: string, b: string): SceneObjectSelection => (
-  { kind: 'segment', id: segmentId(a, b), pointIds: [a, b] }
-);
+const segmentSelection = (a: string, b: string): SceneObjectSelection => ({ kind: 'segment', id: segmentId(a, b), pointIds: [a, b] });
 
 /** The line's name, in the order the figure names it — «SC», never the order of the clicks. */
 const lineName = (scene: Scene, [a, b]: readonly [string, string]): string => lineNameForDisplay(scene, a, b);
@@ -119,18 +103,19 @@ export function planParallelLine(
   const chord = planChord(scene, resolved, faces, point, line);
   if (!chord.ok) return { ok: false, reason: chord.reason };
   const [first, second] = chord.ends.map((end) => end.id);
-  if (chord.edge) return { ok: false, reason: tr("Эта прямая — ребро {{0}}", [lineNameForDisplay(chord.scene, first, second)]) };
+  if (chord.edge) return { ok: false, reason: tr('Эта прямая — ребро {{0}}', [lineNameForDisplay(chord.scene, first, second)]) };
   const drawnSegment = withDrawnSegment(chord.scene, edgeKeys(faces), first, second);
-  if (drawnSegment.state === 'standing') return { ok: false, reason: tr("Эта прямая уже проведена") };
-  if (drawnSegment.state === 'edge') return { ok: false, reason: tr("Эта прямая — ребро {{0}}", [lineNameForDisplay(chord.scene, first, second)]) };
+  if (drawnSegment.state === 'standing') return { ok: false, reason: tr('Эта прямая уже проведена') };
+  if (drawnSegment.state === 'edge')
+    return { ok: false, reason: tr('Эта прямая — ребро {{0}}', [lineNameForDisplay(chord.scene, first, second)]) };
   const next = drawnSegment.scene;
   const kName = pointName(scene, point);
   const lineText = lineName(scene, line);
   return {
     ok: true,
     scene: next,
-    label: tr("Провести через {{0}} прямую, параллельную {{1}}", [kName, lineText]),
-    message: tr("Прямая через {{0}} параллельно {{1}}: отрезок {{2}}", [kName, lineText, lineNameForDisplay(next, first, second)]),
+    label: tr('Провести через {{0}} прямую, параллельную {{1}}', [kName, lineText]),
+    message: tr('Прямая через {{0}} параллельно {{1}}: отрезок {{2}}', [kName, lineText, lineNameForDisplay(next, first, second)]),
     select: segmentSelection(first, second),
     done: false,
   };
@@ -140,9 +125,7 @@ export function planParallelLine(
 
 /** What is projected. */
 export type ProjectionSubject =
-  | { kind: 'point'; id: string }
-  | { kind: 'segment'; ends: readonly [string, string] }
-  | { kind: 'section'; id: string };
+  { kind: 'point'; id: string } | { kind: 'segment'; ends: readonly [string, string] } | { kind: 'section'; id: string };
 
 /** The plane projected onto: a face of the figure, a plane a task field holds, or the plane of a section. */
 export type ProjectionTarget =
@@ -151,7 +134,9 @@ export type ProjectionTarget =
   | { kind: 'section'; id: string };
 
 /** Refused for a moved section of a round solid: the resolver moves a point-defined plane over the polyhedron. */
-export const MOVED_ROUND_SECTION_TARGET = tr("Верните плоскость сечения на место кнопкой «Вернуть»: перенос сечения круглого тела точкой не задаётся");
+export const MOVED_ROUND_SECTION_TARGET = tr(
+  'Верните плоскость сечения на место кнопкой «Вернуть»: перенос сечения круглого тела точкой не задаётся',
+);
 
 interface TargetPlane {
   /** How a `cross-plane` point is written against this plane. */
@@ -162,11 +147,7 @@ interface TargetPlane {
   name: string;
 }
 
-function targetPlane(
-  scene: Scene,
-  resolved: ResolvedScene,
-  target: ProjectionTarget,
-): TargetPlane | string {
+function targetPlane(scene: Scene, resolved: ResolvedScene, target: ProjectionTarget): TargetPlane | string {
   if (target.kind === 'face') {
     const refs = faceRefsForDisplay(scene, target.refs);
     const positions = refs.map((id) => positionOf(resolved, id));
@@ -176,7 +157,7 @@ function targetPlane(
       const plane = planeFromPoints(corners[0], corners[1], corners[index]);
       if (plane) return { def: { refs }, normal: plane.normal, name: faceName(scene, refs) };
     }
-    return tr("Грань вырождена: все её вершины лежат на одной прямой");
+    return tr('Грань вырождена: все её вершины лежат на одной прямой');
   }
   if (target.kind === 'plane') {
     const ref = target.form === undefined ? { refs: target.refs } : { refs: target.refs, form: target.form };
@@ -199,7 +180,7 @@ function targetPlane(
     };
   }
   const section = scene.sections.find((candidate) => candidate.id === target.id);
-  if (!section) return tr("Такого сечения нет");
+  if (!section) return tr('Такого сечения нет');
   const shifted = sectionShifted(section);
   if (shifted && section.target !== undefined) return MOVED_ROUND_SECTION_TARGET;
   const base = sectionBasePlane(scene, resolved, section);
@@ -216,12 +197,7 @@ function targetPlane(
 }
 
 /** The image of one point, computed in a scene that may already carry earlier images. */
-const imageOf = (
-  scene: Scene,
-  id: string,
-  along: readonly [string, string],
-  plane: TargetPlane,
-) => planImage(scene, id, along, plane.def);
+const imageOf = (scene: Scene, id: string, along: readonly [string, string], plane: TargetPlane) => planImage(scene, id, along, plane.def);
 
 /**
  * The projection of a point, a segment or a section onto a plane along a direction.
@@ -246,22 +222,22 @@ export function planProjection(
   const direction = vSub(end, start);
   const alongText = lineName(scene, along);
   if (vIsZero(direction)) {
-    return fail(tr("Точки {{0}} и {{1}} совпадают: направление не задано", [pointName(scene, along[0]), pointName(scene, along[1])]));
+    return fail(tr('Точки {{0}} и {{1}} совпадают: направление не задано', [pointName(scene, along[0]), pointName(scene, along[1])]));
   }
   const plane = targetPlane(scene, resolved, onto);
   if (typeof plane === 'string') return fail(plane);
   if (radIsZero(vDot(plane.normal, direction))) {
-    return fail(tr("Прямая {{0}} параллельна плоскости {{1}}: проекции вдоль неё нет", [alongText, plane.name]));
+    return fail(tr('Прямая {{0}} параллельна плоскости {{1}}: проекции вдоль неё нет', [alongText, plane.name]));
   }
   const edges = edgeKeys(faces);
-  const phrase = tr("на плоскость {{0}} вдоль {{1}}", [plane.name, alongText]);
+  const phrase = tr('на плоскость {{0}} вдоль {{1}}', [plane.name, alongText]);
 
   if (subject.kind === 'point') {
     const name = pointName(scene, subject.id);
     const image = imageOf(scene, subject.id, along, plane);
     if (!image.ok) return fail(image.reason);
-    if (image.inPlane) return fail(tr("Точка {{0}} лежит в плоскости {{1}}: её проекция — она сама", [name, plane.name]));
-    const label = tr("Спроектировать точку {{0}} {{1}}", [name, phrase]);
+    if (image.inPlane) return fail(tr('Точка {{0}} лежит в плоскости {{1}}: её проекция — она сама', [name, plane.name]));
+    const label = tr('Спроектировать точку {{0}} {{1}}', [name, phrase]);
     const imageName = pointName(image.scene, image.id);
     if (!image.fresh) {
       // The image is a point that already stands there: nothing is built, and the answer is
@@ -271,8 +247,8 @@ export function planProjection(
         scene: image.scene,
         label,
         message: image.byDefinition
-          ? tr("Эта точка уже построена: {{0}}", [imageName])
-          : tr("Проекция точки {{0}} {{1}} — точка {{2}}", [name, phrase, imageName]),
+          ? tr('Эта точка уже построена: {{0}}', [imageName])
+          : tr('Проекция точки {{0}} {{1}} — точка {{2}}', [name, phrase, imageName]),
         select: { kind: 'point', id: image.id },
         done: image.scene === scene,
       };
@@ -281,7 +257,7 @@ export function planProjection(
       ok: true,
       scene: image.scene,
       label,
-      message: tr("Проекция точки {{0}} {{1}}: точка {{2}}", [name, phrase, imageName]),
+      message: tr('Проекция точки {{0}} {{1}}: точка {{2}}', [name, phrase, imageName]),
       select: { kind: 'point', id: image.id },
       done: false,
     };
@@ -290,16 +266,18 @@ export function planProjection(
   if (subject.kind === 'segment') {
     const [a, b] = subject.ends;
     const segmentName = lineNameForDisplay(scene, a, b);
-    const label = tr("Спроектировать отрезок {{0}} {{1}}", [segmentName, phrase]);
+    const label = tr('Спроектировать отрезок {{0}} {{1}}', [segmentName, phrase]);
     const first = imageOf(scene, a, along, plane);
     if (!first.ok) return fail(first.reason);
     const second = imageOf(first.scene, b, along, plane);
     if (!second.ok) return fail(second.reason);
     if (vEq(first.at, second.at)) {
       const standing = pointStandingAt(scene, resolved, first.at);
-      return fail(standing
-        ? tr("Отрезок {{0}} проектируется в точку {{1}}", [segmentName, pointName(scene, standing.id)])
-        : tr("Отрезок {{0}} проектируется в точку: он параллелен прямой {{1}}", [segmentName, alongText]));
+      return fail(
+        standing
+          ? tr('Отрезок {{0}} проектируется в точку {{1}}', [segmentName, pointName(scene, standing.id)])
+          : tr('Отрезок {{0}} проектируется в точку: он параллелен прямой {{1}}', [segmentName, alongText]),
+      );
     }
     const drawn = withDrawnSegment(second.scene, edges, first.id, second.id);
     const next = drawn.scene;
@@ -307,7 +285,7 @@ export function planProjection(
       ok: true,
       scene: next,
       label,
-      message: tr("Проекция отрезка {{0}} {{1}}: отрезок {{2}}", [segmentName, phrase, lineNameForDisplay(next, first.id, second.id)]),
+      message: tr('Проекция отрезка {{0}} {{1}}: отрезок {{2}}', [segmentName, phrase, lineNameForDisplay(next, first.id, second.id)]),
       select: drawn.state === 'edge' ? { kind: 'point', id: first.id } : segmentSelection(first.id, second.id),
       done: next === scene,
     };
@@ -315,12 +293,12 @@ export function planProjection(
 
   // A section: its corners, lettered first when they are not yet.
   const section = scene.sections.find((candidate) => candidate.id === subject.id);
-  if (!section) return fail(tr("Такого сечения нет"));
+  if (!section) return fail(tr('Такого сечения нет'));
   const sectionPlane = sectionBasePlane(scene, resolved, section);
   if (typeof sectionPlane === 'string') return fail(sectionPlane);
   const sectionName = sectionPlaneName(scene, section);
   if (radIsZero(vDot(sectionPlane.normal, direction))) {
-    return fail(tr("Прямая {{0}} параллельна плоскости сечения {{1}}: оно проектируется в отрезок", [alongText, sectionName]));
+    return fail(tr('Прямая {{0}} параллельна плоскости сечения {{1}}: оно проектируется в отрезок', [alongText, sectionName]));
   }
   const parts = planSectionParts(scene, resolved, faces, subject.id);
   if (!parts.ok) return fail(parts.reason);
@@ -333,7 +311,7 @@ export function planProjection(
     images.push({ id: image.id, inPlane: image.inPlane });
   }
   if (images.every((image) => image.inPlane)) {
-    return fail(tr("Сечение {{0}} лежит в плоскости {{1}}: его проекция — оно само", [sectionName, plane.name]));
+    return fail(tr('Сечение {{0}} лежит в плоскости {{1}}: его проекция — оно само', [sectionName, plane.name]));
   }
   for (let index = 0; index < images.length; index += 1) {
     const drawn = withDrawnSegment(next, edges, images[index].id, images[(index + 1) % images.length].id);
@@ -342,8 +320,8 @@ export function planProjection(
   return {
     ok: true,
     scene: next,
-    label: tr("Спроектировать сечение {{0}} {{1}}", [sectionName, phrase]),
-    message: tr("Проекция сечения {{0}} {{1}} построена", [sectionName, phrase]),
+    label: tr('Спроектировать сечение {{0}} {{1}}', [sectionName, phrase]),
+    message: tr('Проекция сечения {{0}} {{1}} построена', [sectionName, phrase]),
     select: { kind: 'point', id: images[0].id },
     done: next === scene,
   };
@@ -378,9 +356,12 @@ export function planSegmentAlong(
   const firstName = lineName(scene, first);
   const secondName = lineName(scene, second);
   const alongName = lineName(scene, along);
-  if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return fail(tr("Выберите две разные прямые"));
-  for (const [x, y, from, to] of [[a, b, pa, pb], [c, d, pc, pd]] as const) {
-    if (vEq(from, to)) return fail(tr("Точки {{0}} и {{1}} совпадают: прямая не задана", [pointName(scene, x), pointName(scene, y)]));
+  if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return fail(tr('Выберите две разные прямые'));
+  for (const [x, y, from, to] of [
+    [a, b, pa, pb],
+    [c, d, pc, pd],
+  ] as const) {
+    if (vEq(from, to)) return fail(tr('Точки {{0}} и {{1}} совпадают: прямая не задана', [pointName(scene, x), pointName(scene, y)]));
   }
   const planeDef: PlaneDef = { form: 'parallel-line', points: [c, d], line: [e, f] };
   const names = planeNames(scene);
@@ -397,20 +378,32 @@ export function planSegmentAlong(
   const planeText = formatPlane(planeDef, names, 'field');
   const meeting = crossPlane(pa, vSub(pb, pa), through.plane);
   if (!meeting.ok) {
-    if (meeting.why === 'inexpressible') return fail(tr("Точку пересечения не удалось выразить точно"));
+    if (meeting.why === 'inexpressible') return fail(tr('Точку пересечения не удалось выразить точно'));
     return radIsZero(vDot(through.plane.normal, vSub(pa, through.plane.point)))
-      ? fail(tr("Прямая {{0}} лежит в плоскости {{1}}: отрезков между этими прямыми, параллельных {{2}}, бесконечно много", [firstName, planeText, alongName]))
-      : fail(tr("Прямая {{0}} параллельна плоскости {{1}}: такого отрезка нет", [firstName, planeText]));
+      ? fail(
+          tr('Прямая {{0}} лежит в плоскости {{1}}: отрезков между этими прямыми, параллельных {{2}}, бесконечно много', [
+            firstName,
+            planeText,
+            alongName,
+          ]),
+        )
+      : fail(tr('Прямая {{0}} параллельна плоскости {{1}}: такого отрезка нет', [firstName, planeText]));
   }
   const p = meeting.at;
   const across = crossLines(p, vSub(pf, pe), pc, vSub(pd, pc));
-  if (!across.ok) return fail(tr("Пересечения нет: {{0}}", [crossFailureText(across.why)]));
+  if (!across.ok) return fail(tr('Пересечения нет: {{0}}', [crossFailureText(across.why)]));
   const q = across.at;
   if (vEq(p, q)) {
     const standing = pointStandingAt(scene, resolved, p);
-    return fail(standing
-      ? tr("Прямые {{0}} и {{1}} пересекаются в точке {{2}}: отрезок вырождается в точку", [firstName, secondName, pointName(scene, standing.id)])
-      : tr("Прямые {{0}} и {{1}} пересекаются: отрезок вырождается в точку", [firstName, secondName]));
+    return fail(
+      standing
+        ? tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}}: отрезок вырождается в точку', [
+            firstName,
+            secondName,
+            pointName(scene, standing.id),
+          ])
+        : tr('Прямые {{0}} и {{1}} пересекаются: отрезок вырождается в точку', [firstName, secondName]),
+    );
   }
   const foot = placePoint(scene, { kind: 'cross-plane', a, b, refs: [c, d, e, f], form: 'parallel-line' }, p);
   if (typeof foot === 'string') return fail(foot);
@@ -422,8 +415,8 @@ export function planSegmentAlong(
   return {
     ok: true,
     scene: next,
-    label: tr("Построить отрезок между {{0}} и {{1}} параллельно {{2}}", [firstName, secondName, alongName]),
-    message: tr("Отрезок {{0}} между {{1}} и {{2}}, параллельный {{3}}", [segmentName, firstName, secondName, alongName]),
+    label: tr('Построить отрезок между {{0}} и {{1}} параллельно {{2}}', [firstName, secondName, alongName]),
+    message: tr('Отрезок {{0}} между {{1}} и {{2}}, параллельный {{3}}', [segmentName, firstName, secondName, alongName]),
     select: drawn.state === 'edge' ? { kind: 'point', id: foot.id } : segmentSelection(foot.id, head.id),
     done: next === scene,
   };

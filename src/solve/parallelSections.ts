@@ -15,10 +15,10 @@ import { radDiv, radIsZero } from '../math/rad';
 import { type V3, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { abbreviatedLabel, abbreviatedName, sectionLabels, vectorTex, type PolygonLabel } from './helpers';
 import { parallelSectionPlanes } from './givenPlane';
-import { faceRefsForDisplay } from '../model/scene';
+import { faceRefsForDisplay } from '../model/sceneNames';
 import { contactPlace } from './sectionKind';
-import type { SolveInput } from './solvers';
-import type { Cue, CueColor, GivenPlane, Pt, SolutionStep } from './types';
+
+import type { Cue, CueColor, GivenPlane, Pt, SolutionStep, SolveInput } from './types';
 
 export interface ParallelSectionPair {
   alpha: GivenPlane;
@@ -36,18 +36,25 @@ export function parallelSectionsGate(input: SolveInput): ParallelSectionPair | s
   const planes = parallelSectionPlanes(input);
   if (typeof planes === 'string') return planes;
   if (!input.faces || input.faces.length === 0) {
-    return input.surfaceError ?? tr("Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин");
+    return input.surfaceError ?? tr('Для сечения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин');
   }
   const [a, b] = input.slots.l1;
   const [c, d] = input.slots.l2;
   const first = `${displayName(a.name)}${displayName(b.name)}`;
   const second = `${displayName(c.name)}${displayName(d.name)}`;
   const polygons: V3[][] = [];
-  for (const [given, of, to] of [[planes.alpha, first, second], [planes.beta, second, first]] as const) {
+  for (const [given, of, to] of [
+    [planes.alpha, first, second],
+    [planes.beta, second, first],
+  ] as const) {
     const cut = crossSection(input.faces, given.plane);
-    if (!cut.ok) return tr("Сечение через {{0}} ∥ {{1}} не строится. {{2}}.", [of, to, cut.error]);
+    if (!cut.ok) return tr('Сечение через {{0}} ∥ {{1}} не строится. {{2}}.', [of, to, cut.error]);
     if (cut.section.kind !== 'polygon') {
-      return tr("Сечение через {{0}} ∥ {{1}} не строится. Плоскость касается многогранника {{2}}.", [of, to, touchedPlace(input, cut.section)]);
+      return tr('Сечение через {{0}} ∥ {{1}} не строится. Плоскость касается многогранника {{2}}.', [
+        of,
+        to,
+        touchedPlace(input, cut.section),
+      ]);
     }
     polygons.push(cut.section.polygon);
   }
@@ -63,8 +70,11 @@ function touchedPlace(input: SolveInput, section: Exclude<SectionResult, { kind:
     const named = section.endpoints.map((end) => (input.allPoints ?? []).find((point) => vEq(point.position, end)));
     if (named.every((point): point is Pt => point !== undefined)) {
       const byId = new Map(named.map((point) => [point.id, point]));
-      const ids = faceRefsForDisplay(input.scene, named.map((point) => point.id));
-      return tr("по ребру {{0}}", [ids.map((id) => displayName((byId.get(id) as Pt).name)).join('')]);
+      const ids = faceRefsForDisplay(
+        input.scene,
+        named.map((point) => point.id),
+      );
+      return tr('по ребру {{0}}', [ids.map((id) => displayName((byId.get(id) as Pt).name)).join('')]);
     }
   }
   return contactPlace(input, section);
@@ -81,7 +91,10 @@ export function retinted(step: SolutionStep, color: CueColor, from: CueColor = '
 }
 
 /** How the plane step of a pair is named; the two normals are told apart by their index. */
-export function pairPlaneStep(given: GivenPlane, second: boolean): { id: string; title: string; pointsNote: string; normal: 'n_1' | 'n_2' } {
+export function pairPlaneStep(
+  given: GivenPlane,
+  second: boolean,
+): { id: string; title: string; pointsNote: string; normal: 'n_1' | 'n_2' } {
   return {
     id: second ? 'beta-cutting-plane' : 'cutting-plane',
     title: pairPlaneTitle(given, second),
@@ -94,7 +107,13 @@ export function pairPlaneStep(given: GivenPlane, second: boolean): { id: string;
 export function pairPlaneTitle(given: GivenPlane, second: boolean): string {
   const [p, q] = given.through;
   const [c, d] = given.lines[0];
-  return tr("Плоскость {{0}} через {{1}}{{2}} параллельно {{3}}{{4}}", [second ? 'β' : 'α', displayName(p.name), displayName(q.name), displayName(c.name), displayName(d.name)]);
+  return tr('Плоскость {{0}} через {{1}}{{2}} параллельно {{3}}{{4}}', [
+    second ? 'β' : 'α',
+    displayName(p.name),
+    displayName(q.name),
+    displayName(c.name),
+    displayName(d.name),
+  ]);
 }
 
 /**
@@ -107,9 +126,16 @@ export function alphaCorners(polygon: readonly V3[], labels: readonly PolygonLab
 }
 
 /** The letters of the two sections, named by the one rule: the second sees the first's corners. */
-export function pairLabels(input: SolveInput, pair: ParallelSectionPair, extra: readonly Pt[] = []): { alpha: PolygonLabel[]; beta: PolygonLabel[] } {
+export function pairLabels(
+  input: SolveInput,
+  pair: ParallelSectionPair,
+  extra: readonly Pt[] = [],
+): { alpha: PolygonLabel[]; beta: PolygonLabel[] } {
   const alpha = sectionLabels(pair.alphaPolygon, input.allPoints);
-  return { alpha, beta: sectionLabels(pair.betaPolygon, [...(input.allPoints ?? []), ...alphaCorners(pair.alphaPolygon, alpha), ...extra]) };
+  return {
+    alpha,
+    beta: sectionLabels(pair.betaPolygon, [...(input.allPoints ?? []), ...alphaCorners(pair.alphaPolygon, alpha), ...extra]),
+  };
 }
 
 /** «Сечения ACD₁ и A₁BC₁ лежат в параллельных плоскостях» — the answer of every method. */
@@ -118,15 +144,20 @@ export function constructedPair(
   betaLabels: readonly PolygonLabel[],
 ): { answerText: string; answerTex: string } {
   return {
-    answerText: tr("Сечения {{0}} и {{1}} лежат в параллельных плоскостях", [abbreviatedLabel(alphaLabels.map((label) => label.display)), abbreviatedLabel(betaLabels.map((label) => label.display))]),
+    answerText: tr('Сечения {{0}} и {{1}} лежат в параллельных плоскостях', [
+      abbreviatedLabel(alphaLabels.map((label) => label.display)),
+      abbreviatedLabel(betaLabels.map((label) => label.display)),
+    ]),
     answerTex: `(${abbreviatedName(alphaLabels.map((label) => label.tex))})\\parallel(${abbreviatedName(betaLabels.map((label) => label.tex))})`,
   };
 }
 
 /** The two polygons of the pair with their corners: the first in the colour `a`, the second in `b`. */
 export function pairCues(
-  alphaPolygon: readonly V3[], alphaLabels: readonly PolygonLabel[],
-  betaPolygon: readonly V3[], betaLabels: readonly PolygonLabel[],
+  alphaPolygon: readonly V3[],
+  alphaLabels: readonly PolygonLabel[],
+  betaPolygon: readonly V3[],
+  betaLabels: readonly PolygonLabel[],
 ): Cue[] {
   const section = (polygon: readonly V3[], labels: readonly PolygonLabel[], color: CueColor): Cue[] => [
     { kind: 'polygon', points: [...polygon], color, filled: true },
@@ -156,12 +187,15 @@ export function parallelPlanesStep(
   const outside = vDot(alphaNormal, vSub(c.position, a.position));
   return {
     id: 'planes-parallel',
-    title: tr("Плоскости параллельны"),
+    title: tr('Плоскости параллельны'),
     lines: [
       proportional ? `\\vec{n_2}=${valueInContextTex(factor, 'factor')}\\cdot\\vec{n_1}` : '\\vec{n_2}\\parallel\\vec{n_1}',
       `\\vec{n_1}\\cdot${vectorTex(a, c)}=${radToTex(outside)}\\ne 0`,
     ],
-    note: tr("Нормали плоскостей пропорциональны, значит, плоскости параллельны или совпадают. Точка {{0}} плоскости β не лежит в α: скалярное произведение не равно нулю, плоскости различны.", [displayName(c.name)]),
+    note: tr(
+      'Нормали плоскостей пропорциональны, значит, плоскости параллельны или совпадают. Точка {{0}} плоскости β не лежит в α: скалярное произведение не равно нулю, плоскости различны.',
+      [displayName(c.name)],
+    ),
     cues: [alphaCue, betaCue, ...polygons],
   };
 }

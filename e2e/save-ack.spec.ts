@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { moreItem, waitForScene } from './helpers';
+import { libraryButton, libraryDialog, moreItem, waitForScene } from './helpers';
 
 for (const switchDocument of [false, true]) {
   test(`late named save preserves a newer library dialog and workspace (switch document: ${switchDocument})`, async ({ page }) => {
@@ -7,7 +7,10 @@ for (const switchDocument of [false, true]) {
     await waitForScene(page);
     await page.getByLabel('Название задачи').fill('Original lesson');
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Сохранить задачу', exact: true }).getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Сохранить задачу', exact: true })
+      .getByRole('button', { name: 'Сохранить', exact: true })
+      .click();
     await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
     await page.getByLabel('Название задачи').fill('Saved while elsewhere');
     // Delay delivery of one real committed save, without holding its IndexedDB locks.
@@ -36,24 +39,29 @@ for (const switchDocument of [false, true]) {
       await expect(page.getByLabel('Название задачи')).toHaveValue('');
       await page.getByLabel('Название задачи').fill('New workspace');
     }
-    await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-    const library = page.getByRole('dialog', { name: 'Библиотека', exact: true });
+    await libraryButton(page).click();
+    const library = libraryDialog(page);
     await library.getByRole('tab', { name: 'Сохранённые задачи', exact: true }).click();
     // The app's in-memory library has not yet received the save acknowledgment.
     if (!switchDocument) await expect(library.locator('.scene-card').filter({ hasText: 'Original lesson' })).toHaveCount(1);
-    await page.evaluate(() => new Promise<void>((resolve) => {
-      // Wait for the refreshed scene's durability read, then for React's next paint.
-      const original = IDBObjectStore.prototype.get;
-      IDBObjectStore.prototype.get = function (key) {
-        const request = original.call(this, key);
-        if (this.name === 'scenes' && this.transaction.mode === 'readonly') {
-          IDBObjectStore.prototype.get = original;
-          request.addEventListener('success', () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), { once: true });
-        }
-        return request;
-      };
-      (window as unknown as { releaseSave: () => void }).releaseSave();
-    }));
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          // Wait for the refreshed scene's durability read, then for React's next paint.
+          const original = IDBObjectStore.prototype.get;
+          IDBObjectStore.prototype.get = function (key) {
+            const request = original.call(this, key);
+            if (this.name === 'scenes' && this.transaction.mode === 'readonly') {
+              IDBObjectStore.prototype.get = original;
+              request.addEventListener('success', () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), {
+                once: true,
+              });
+            }
+            return request;
+          };
+          (window as unknown as { releaseSave: () => void }).releaseSave();
+        }),
+    );
     await expect(library.locator('.scene-card').filter({ hasText: 'Saved while elsewhere' })).toHaveCount(1);
     await expect(library).toBeVisible();
     await library.getByRole('button', { name: 'Закрыть', exact: true }).click();

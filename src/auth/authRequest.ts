@@ -18,7 +18,7 @@ import { CLOUD_API_BASE, cloudConfigured } from '../cloud/config';
 
 /** Sign-in providers. Yandex ID is the working path for networks where Google is unavailable. */
 export const AUTH_PROVIDERS = ['google', 'yandex'] as const;
-export type AuthProvider = typeof AUTH_PROVIDERS[number];
+export type AuthProvider = (typeof AUTH_PROVIDERS)[number];
 
 /**
  * Our "flat" user: exactly what `GET /api/auth/me` returns. The email address is the identity

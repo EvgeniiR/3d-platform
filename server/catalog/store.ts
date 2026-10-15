@@ -1,6 +1,4 @@
-import type {
-  CatalogDetail, CatalogPage, CatalogPublication, CatalogViewResult, PublicProfile,
-} from '../../src/app/catalog';
+import type { CatalogDetail, CatalogPage, CatalogPublication, CatalogViewResult, PublicProfile } from '../../src/app/catalog';
 import type { Database, Queryable } from '../db/database';
 import { ApiError } from '../errors';
 import { sha256 } from '../shares/shareRecord';
@@ -13,11 +11,15 @@ export async function readProfile(db: Queryable, ownerId: string): Promise<Publi
 
 export async function requirePublicName(db: Queryable, ownerId: string): Promise<void> {
   if (!(await readProfile(db, ownerId)).publicName) {
-    throw new ApiError(409, 'profile-required', 'Укажите публичное имя в профиле. Оно будет подписью ко всем вашим публикациям и комментариям.');
+    throw new ApiError(
+      409,
+      'profile-required',
+      'Укажите публичное имя в профиле. Оно будет подписью ко всем вашим публикациям и комментариям.',
+    );
   }
 }
 
-export function publicationNotFound(): ApiError {
+function publicationNotFound(): ApiError {
   return new ApiError(404, 'not-found', 'Такой публикации нет в задачнике.');
 }
 
@@ -35,9 +37,15 @@ interface PublicationRow {
 const COLUMNS = 'c.publication_id, c.title, c.description, u.public_name, c.published_at, c.task_kind, c.template_id, c.views, c.listed';
 function metadata(row: PublicationRow): CatalogPublication {
   return {
-    publicationId: row.publication_id, title: row.title, description: row.description,
-    authorName: row.public_name, publishedAt: row.published_at.toISOString(), taskKind: row.task_kind,
-    templateId: row.template_id, views: row.views, status: row.listed ? 'published' : 'withdrawn',
+    publicationId: row.publication_id,
+    title: row.title,
+    description: row.description,
+    authorName: row.public_name,
+    publishedAt: row.published_at.toISOString(),
+    taskKind: row.task_kind,
+    templateId: row.template_id,
+    views: row.views,
+    status: row.listed ? 'published' : 'withdrawn',
   };
 }
 
@@ -45,7 +53,8 @@ export async function readPublication(db: Queryable, id: string): Promise<Catalo
   const result = await db.query<PublicationRow & { payload: string }>(
     `select ${COLUMNS}, p.payload from catalog_publications c
      left join users u on u.id = c.owner_id join share_payloads p on p.payload_hash = c.payload_hash
-     where c.publication_id = $1`, [id],
+     where c.publication_id = $1`,
+    [id],
   );
   if (!result.rows[0]) throw publicationNotFound();
   const row = result.rows[0];
@@ -61,13 +70,14 @@ export async function listPublications(db: Queryable, query: ParsedCatalogQuery,
        and ($4::text is null or c.template_id = $4)
        and ($5::timestamptz is null or (c.published_at, c.publication_id) < ($5, $6::text))
      order by c.published_at desc, c.publication_id desc limit $7`,
-    [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.at ?? null,
-      query.cursor?.publicationId ?? null, query.limit + 1],
+    [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.at ?? null, query.cursor?.publicationId ?? null, query.limit + 1],
   );
   const publications = result.rows.slice(0, query.limit).map(metadata);
   const last = publications.at(-1);
-  const nextCursor = result.rows.length > query.limit && last
-    ? Buffer.from(JSON.stringify([last.publishedAt, last.publicationId, query.fingerprint])).toString('base64url') : null;
+  const nextCursor =
+    result.rows.length > query.limit && last
+      ? Buffer.from(JSON.stringify([last.publishedAt, last.publicationId, query.fingerprint])).toString('base64url')
+      : null;
   return { publications, nextCursor };
 }
 
@@ -91,13 +101,14 @@ export async function listFavoritePublications(db: Queryable, query: ParsedCatal
        and ($4::text is null or c.template_id = $4)
        and ($5::timestamptz is null or (f.added_at, c.publication_id) < ($5, $6::text))
      order by f.added_at desc, c.publication_id desc limit $7`,
-    [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.at ?? null,
-      query.cursor?.publicationId ?? null, query.limit + 1],
+    [ownerId, query.q, query.taskKind, query.templateId, query.cursor?.at ?? null, query.cursor?.publicationId ?? null, query.limit + 1],
   );
   const rows = result.rows.slice(0, query.limit);
   const last = rows.at(-1);
-  const nextCursor = result.rows.length > query.limit && last
-    ? Buffer.from(JSON.stringify([last.added_at.toISOString(), last.publication_id, query.fingerprint])).toString('base64url') : null;
+  const nextCursor =
+    result.rows.length > query.limit && last
+      ? Buffer.from(JSON.stringify([last.added_at.toISOString(), last.publication_id, query.fingerprint])).toString('base64url')
+      : null;
   return { publications: rows.map(metadata), nextCursor };
 }
 
@@ -109,11 +120,13 @@ export async function publishCatalog(db: Database, ownerId: string, publication:
     const same = async () => {
       const result = await tx.query<{ same: boolean }>(
         `select (owner_id is not distinct from $2 and title = $3 and description = $4 and payload_hash = $5) as same
-         from catalog_publications where publication_id = $1`, [publicationId, ownerId, title, description, payloadHash],
+         from catalog_publications where publication_id = $1`,
+        [publicationId, ownerId, title, description, payloadHash],
       );
       return result.rows[0]?.same;
     };
-    const conflict = () => new ApiError(409, 'publication-exists', 'Адрес уже занят другой публикацией. Повторите публикацию с новым адресом.');
+    const conflict = () =>
+      new ApiError(409, 'publication-exists', 'Адрес уже занят другой публикацией. Повторите публикацию с новым адресом.');
     const existing = await same();
     if (existing === false) throw conflict();
     if (existing === true) return readPublication(tx, publicationId);
@@ -131,7 +144,10 @@ export async function publishCatalog(db: Database, ownerId: string, publication:
 
 export async function setPublicationListed(db: Database, ownerId: string, id: string, listed: boolean): Promise<CatalogDetail> {
   return db.transaction(async (tx) => {
-    const result = await tx.query('update catalog_publications set listed = $3 where publication_id = $1 and owner_id = $2 returning publication_id', [id, ownerId, listed]);
+    const result = await tx.query(
+      'update catalog_publications set listed = $3 where publication_id = $1 and owner_id = $2 returning publication_id',
+      [id, ownerId, listed],
+    );
     if (!result.rowCount) throw publicationNotFound();
     return readPublication(tx, id);
   });
@@ -141,7 +157,8 @@ export async function recordPublicationView(db: Database, id: string, viewerId: 
   return db.transaction(async (tx) => {
     const found = await tx.query<{ owner_id: string | null; views: number; view_day: string }>(
       `select owner_id, views, (now() at time zone 'UTC')::date::text as view_day
-       from catalog_publications where publication_id = $1 for update`, [id],
+       from catalog_publications where publication_id = $1 for update`,
+      [id],
     );
     const row = found.rows[0];
     if (!row) throw publicationNotFound();
@@ -152,7 +169,10 @@ export async function recordPublicationView(db: Database, id: string, viewerId: 
       [id, row.view_day, sha256(`${id}\n${row.view_day}\n${token}`)],
     );
     if (!receipt.rowCount) return { counted: false, views: row.views };
-    const updated = await tx.query<{ views: number }>('update catalog_publications set views = least(views + 1, 9007199254740991) where publication_id = $1 returning views', [id]);
+    const updated = await tx.query<{ views: number }>(
+      'update catalog_publications set views = least(views + 1, 9007199254740991) where publication_id = $1 returning views',
+      [id],
+    );
     return { counted: updated.rows[0].views > row.views, views: updated.rows[0].views };
   });
 }

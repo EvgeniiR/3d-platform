@@ -33,16 +33,22 @@ export type RouteCode =
 /** A canonical string: equal codes give equal keys. Ids are kept in their given order. */
 export function routeKey(code: RouteCode): string {
   switch (code.kind) {
-    case 'plane': return `plane:${code.points.join(',')}${code.via ? `|${code.via.map((s) => s.join(',')).join(';')}` : ''}`;
-    case 'projection': return `projection:${code.points.join(',')}|${code.along.join(',')}`;
-    case 'parallel-plane': return `parallel-plane:${code.along.join(',')}`;
-    case 'traces': return `traces:${code.sections.map((s) => s.join(',')).join(';')}`;
+    case 'plane':
+      return `plane:${code.points.join(',')}${code.via ? `|${code.via.map((s) => s.join(',')).join(';')}` : ''}`;
+    case 'projection':
+      return `projection:${code.points.join(',')}|${code.along.join(',')}`;
+    case 'parallel-plane':
+      return `parallel-plane:${code.along.join(',')}`;
+    case 'traces':
+      return `traces:${code.sections.map((s) => s.join(',')).join(';')}`;
   }
 }
 
 /** What one step of a route is, for the cost. Each step of a shape carries exactly one kind. */
 export type StepKind =
-  | 'given' | 'listing' | 'closing'
+  | 'given'
+  | 'listing'
+  | 'closing'
   | 'trace'
   | 'lemma'
   | 'outside-point'
@@ -59,7 +65,9 @@ export type StepKind =
  */
 export const STEP_WEIGHT: Readonly<Record<StepKind, number>> = {
   // Nothing new.
-  given: 0, listing: 0, closing: 0,
+  given: 0,
+  listing: 0,
+  closing: 0,
   // One line, one reason: a trace through known points, or a parallel to a known line, on a face.
   trace: 1,
   // One elementary theorem: parallelogram, Thales / «пирамида», midline, hourglass,
@@ -114,11 +122,37 @@ export interface RouteOption {
 function carrierRank(option: Pick<RouteOption, 'code' | 'shape'>): number {
   const { code, shape } = option;
   switch (code.kind) {
-    case 'parallel-plane': return 2;
-    case 'projection': return 3;
-    case 'plane': return shape.includes('diagonal-section') ? 1 : 0;
-    case 'traces': return code.sections.length > 0 ? 1 : 0;
+    case 'parallel-plane':
+      return 2;
+    case 'projection':
+      return 3;
+    case 'plane':
+      return shape.includes('diagonal-section') ? 1 : 0;
+    case 'traces':
+      return code.sections.length > 0 ? 1 : 0;
   }
+}
+
+/**
+ * Cost, then fewer auxiliary objects, then fewer steps: the part of the order of routes that
+ * reads nothing but the shape of an argument, so an argument that is not a selectable route
+ * (a shorter school proof of the same angle or distance) is chosen by the same rule.
+ */
+export function compareShapes(a: readonly StepKind[], b: readonly StepKind[], aSteps = a.length, bSteps = b.length): number {
+  return routeCost(a) - routeCost(b) || fewerObjectsThenSteps(a, b, aSteps, bSteps);
+}
+function fewerObjectsThenSteps(a: readonly StepKind[], b: readonly StepKind[], aSteps: number, bSteps: number): number {
+  return auxiliaryObjects(a) - auxiliaryObjects(b) || aSteps - bSteps;
+}
+
+/**
+ * The shape of an argument whose steps are not classified one by one: each printed step is one
+ * elementary theorem, and each point the argument had to build is an auxiliary object. Enough
+ * to choose between two proofs of one angle or distance, which differ in how many theorems they
+ * use and how much they construct.
+ */
+export function argumentShape(steps: number, constructedPoints: number): StepKind[] {
+  return [...Array<StepKind>(steps).fill('lemma'), ...Array<StepKind>(constructedPoints).fill('aux-line')];
 }
 
 /**
@@ -126,11 +160,12 @@ function carrierRank(option: Pick<RouteOption, 'code' | 'shape'>): number {
  * order. The last comparison is the key, so the choice never depends on the producers' order.
  */
 export function compareRoutes(a: RouteOption, b: RouteOption): number {
-  return a.cost - b.cost
-    || auxiliaryObjects(a.shape) - auxiliaryObjects(b.shape)
-    || a.solution.steps.length - b.solution.steps.length
-    || carrierRank(a) - carrierRank(b)
-    || (routeKey(a.code) < routeKey(b.code) ? -1 : routeKey(a.code) > routeKey(b.code) ? 1 : 0);
+  return (
+    a.cost - b.cost ||
+    fewerObjectsThenSteps(a.shape, b.shape, a.solution.steps.length, b.solution.steps.length) ||
+    carrierRank(a) - carrierRank(b) ||
+    (routeKey(a.code) < routeKey(b.code) ? -1 : routeKey(a.code) > routeKey(b.code) ? 1 : 0)
+  );
 }
 
 /** The default route: the minimum of `compareRoutes`. `options` must not be empty. */
@@ -162,15 +197,21 @@ export function chooseRoute(options: readonly RouteOption[], requested?: RouteCo
 
 /** Label helpers for the producers; `names` are the current display names of the points, in order. */
 export const routeLabels = {
-  face: (name: string) => tr("через грань {{0}}", [name]),
-  section: (name: string) => tr("через диагональное сечение {{0}}", [name]),
+  face: (name: string) => tr('через грань {{0}}', [name]),
+  section: (name: string) => tr('через диагональное сечение {{0}}', [name]),
   /** A carrier reached by a trace through other diagonal sections: «через грань ABCD и диагональное сечение ABC₁D₁». */
-  via: (carrier: string, sections: readonly string[]) => tr("{{0}} и {{1}} {{2}}", [carrier, sections.length === 1 ? tr("диагональное сечение") : tr("диагональные сечения"), sections.join(tr(" и "))]),
-  projection: (plane: string, line: string) => tr("параллельным проектированием на грань {{0}} вдоль {{1}}", [plane, line]),
-  parallelPlane: (line: string) => tr("через плоскость, параллельную данной, через {{0}}", [line]),
-  tracesFaces: () => tr("следами по граням"),
-  tracesSection: (name: string) => tr("следами через диагональное сечение {{0}}", [name]),
-  tracesSections: (names: readonly string[]) => (names.length === 1
-    ? tr("следами через диагональное сечение {{0}}", [names[0]])
-    : tr("следами через диагональные сечения {{0}}", [names.join(tr(" и "))])),
+  via: (carrier: string, sections: readonly string[]) =>
+    tr('{{0}} и {{1}} {{2}}', [
+      carrier,
+      sections.length === 1 ? tr('диагональное сечение') : tr('диагональные сечения'),
+      sections.join(tr(' и ')),
+    ]),
+  projection: (plane: string, line: string) => tr('параллельным проектированием на грань {{0}} вдоль {{1}}', [plane, line]),
+  parallelPlane: (line: string) => tr('через плоскость, параллельную данной, через {{0}}', [line]),
+  tracesFaces: () => tr('следами по граням'),
+  tracesSection: (name: string) => tr('следами через диагональное сечение {{0}}', [name]),
+  tracesSections: (names: readonly string[]) =>
+    names.length === 1
+      ? tr('следами через диагональное сечение {{0}}', [names[0]])
+      : tr('следами через диагональные сечения {{0}}', [names.join(tr(' и '))]),
 };

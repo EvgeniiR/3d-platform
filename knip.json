@@ -1,0 +1,6 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["scripts/*.mjs", "src/**/*.test.{ts,tsx}", "server/**/*.test.ts", "e2e/**/*.spec.ts", "playwright*.ts"],
+  "project": ["src/**/*.{ts,tsx}", "server/**/*.ts", "e2e/**/*.ts", "scripts/*.mjs", "*.ts"],
+  "ignoreBinaries": ["ffmpeg"]
+}

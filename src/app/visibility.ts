@@ -24,7 +24,7 @@
  * deliberate exception, and `hiddenObjects` says why where it is made.
  */
 
-import { segmentId } from '../model/scene';
+import { segmentId } from '../model/sceneObjects';
 import type { Scene, SceneBody } from '../model/types';
 import type { StatementState } from './document';
 import type { SceneObjectSelection } from './selection';
@@ -56,7 +56,7 @@ export interface VisibilityInput {
   statement: StatementState;
 }
 
-export const NOTHING_HIDDEN: HiddenObjects = {
+const NOTHING_HIDDEN: HiddenObjects = {
   points: new Set(),
   segments: new Set(),
   circles: new Set(),
@@ -84,21 +84,13 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
       return segment && segment.kind === 'drawn' ? { kind: 'segment', id: segment.id } : null;
     }
     case 'circle':
-      return scene.circles.some((circle) => circle.id === selection.id)
-        ? { kind: 'circle', id: selection.id }
-        : null;
+      return scene.circles.some((circle) => circle.id === selection.id) ? { kind: 'circle', id: selection.id } : null;
     case 'polyhedron':
-      return scene.polyhedra.some((polyhedron) => polyhedron.id === selection.id)
-        ? { kind: 'polyhedron', id: selection.id }
-        : null;
+      return scene.polyhedra.some((polyhedron) => polyhedron.id === selection.id) ? { kind: 'polyhedron', id: selection.id } : null;
     case 'section':
-      return scene.sections.some((section) => section.id === selection.id)
-        ? { kind: 'section', id: selection.id }
-        : null;
+      return scene.sections.some((section) => section.id === selection.id) ? { kind: 'section', id: selection.id } : null;
     case 'body':
-      return scene.bodies.some((body) => body.id === selection.id)
-        ? { kind: 'body', id: selection.id }
-        : null;
+      return scene.bodies.some((body) => body.id === selection.id) ? { kind: 'body', id: selection.id } : null;
     case 'edge':
     case 'face':
       return null;
@@ -184,12 +176,13 @@ export function namedByStatement(input: VisibilityInput, ref: HideableRef): bool
  */
 export function hiddenObjects(input: VisibilityInput): HiddenObjects {
   const scene = input.scene;
-  const anyFlag = scene.points.some((point) => point.hidden)
-    || scene.segments.some((segment) => segment.hidden)
-    || scene.circles.some((circle) => circle.hidden)
-    || scene.polyhedra.some((polyhedron) => polyhedron.hidden)
-    || scene.sections.some((section) => section.hidden)
-    || scene.bodies.some((body) => body.hidden);
+  const anyFlag =
+    scene.points.some((point) => point.hidden) ||
+    scene.segments.some((segment) => segment.hidden) ||
+    scene.circles.some((circle) => circle.hidden) ||
+    scene.polyhedra.some((polyhedron) => polyhedron.hidden) ||
+    scene.sections.some((section) => section.hidden) ||
+    scene.bodies.some((body) => body.hidden);
   if (!anyFlag) return NOTHING_HIDDEN;
   const named = namedByTask(input);
   const take = (ids: readonly { id: string; hidden?: true }[]): Set<string> =>
@@ -224,12 +217,14 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
 /** Is there anything to bring back — the condition “Show all hidden objects” appears under. */
 export function hasHiddenObjects(input: VisibilityInput): boolean {
   const hidden = hiddenObjects(input);
-  return hidden.points.size > 0
-    || hidden.segments.size > 0
-    || hidden.circles.size > 0
-    || hidden.polyhedra.size > 0
-    || hidden.sections.size > 0
-    || hidden.bodies.size > 0;
+  return (
+    hidden.points.size > 0 ||
+    hidden.segments.size > 0 ||
+    hidden.circles.size > 0 ||
+    hidden.polyhedra.size > 0 ||
+    hidden.sections.size > 0 ||
+    hidden.bodies.size > 0
+  );
 }
 
 /** The scene with every hidden flag cleared — what “Show all hidden objects” leaves behind. */
@@ -255,10 +250,7 @@ export function withEverythingShown(scene: Scene): Scene {
 
 /** The scene with one object taken off the drawings, or put back on them. */
 export function withHidden(scene: Scene, ref: HideableRef, hidden: boolean): Scene {
-  const change = <T extends { id: string; hidden?: true }>(
-    item: T,
-    allowed: boolean,
-  ): T => {
+  const change = <T extends { id: string; hidden?: true }>(item: T, allowed: boolean): T => {
     if (item.id !== ref.id || !allowed) return item;
     if (hidden) return item.hidden === true ? item : { ...item, hidden: true };
     if (item.hidden !== true) return item;
@@ -266,7 +258,7 @@ export function withHidden(scene: Scene, ref: HideableRef, hidden: boolean): Sce
     delete next.hidden;
     return next;
   };
-  const replace = <T,>(items: readonly T[], update: (item: T) => T): T[] | null => {
+  const replace = <T>(items: readonly T[], update: (item: T) => T): T[] | null => {
     let changed = false;
     const next = items.map((item) => {
       const result = update(item);

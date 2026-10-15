@@ -6,17 +6,14 @@ import { radToNumber } from '../math/rad';
 import { computeFigure, faceBoundaryEdges, topologyEdgeKeys, type FigureFace } from './figure';
 import { collectCrossings } from './crossings';
 import { segmentClickToPlacement } from './onSegment';
-import { addPoint, canonicalEdgeKey, resolveScene, sceneFromTemplate, segmentId, withSegment } from './scene';
+import { resolveScene } from './resolveScene';
+import { addPoint, canonicalEdgeKey, segmentId, withSegment } from './sceneObjects';
 import type { PointDef, ResolvedScene, Scene } from './types';
-
-function fromTemplate(id: string, params: Record<string, string>): Scene {
-  const built = sceneFromTemplate(id, params);
-  if (!built.ok) throw new Error(built.error);
-  return built.scene;
-}
+import { facesOf } from '../test/scenes';
+import { templateScene } from '../test/scenes';
 
 function cube(): Scene {
-  return fromTemplate('cube', { a: '4' });
+  return templateScene('cube', { a: '4' });
 }
 
 function named(scene: Scene, name: string): string {
@@ -29,10 +26,6 @@ function named(scene: Scene, name: string): string {
 function edgesOf(scene: Scene): Set<string> {
   const resolved = resolveScene(scene);
   return topologyEdgeKeys(computeFigure(scene, resolved).faces);
-}
-
-function facesOf(scene: Scene): readonly FigureFace[] {
-  return computeFigure(scene, resolveScene(scene)).faces;
 }
 
 /** Nothing is off the drawing — what every sweep below works with unless it says otherwise. */
@@ -156,8 +149,7 @@ function expectCandidatesExact(scene: Scene): void {
         expect(onLineExactly(resolved, at as V3, def.a, def.b)).toBe(true);
         expect(onLineExactly(resolved, at as V3, def.c, def.d)).toBe(true);
       } else if (def.kind === 'cross-plane') {
-        const face = computeFigure(scene, resolved).faces
-          .find((candidate) => candidate.ids.join('|') === def.refs.join('|'));
+        const face = computeFigure(scene, resolved).faces.find((candidate) => candidate.ids.join('|') === def.refs.join('|'));
         const plane = face ? planeFromPoints(face.positions[0], face.positions[1], face.positions[2]) : null;
         expect(plane).toBeTruthy();
         expect(radToNumber(vDot((plane as { normal: V3 }).normal, vSub(at as V3, (plane as { point: V3 }).point)))).toBe(0);
@@ -232,12 +224,7 @@ describe('collecting intersection points', () => {
   it('does not call the common end of two segments a find', () => {
     const base = cube();
     const edges = edgesOf(base);
-    const withTwo = withSegment(
-      withSegment(base, edges, named(base, 'A'), named(base, 'B1')),
-      edges,
-      named(base, 'A'),
-      named(base, 'C'),
-    );
+    const withTwo = withSegment(withSegment(base, edges, named(base, 'A'), named(base, 'B1')), edges, named(base, 'A'), named(base, 'C'));
     for (const list of crossingsOf(withTwo).values()) {
       expect(list.some((c) => c.def.kind === 'cross-lines')).toBe(false);
     }
@@ -271,8 +258,7 @@ describe('collecting intersection points', () => {
     expect(edgeCandidates).toHaveLength(1);
     expect(edgeCandidates[0].at).toEqual([34 / 5, 0, 4]);
 
-    const drawnCandidates = (map.get(canonicalEdgeKey(named(base, 'A'), q.id)) ?? [])
-      .filter((c) => c.def.kind === 'cross-lines');
+    const drawnCandidates = (map.get(canonicalEdgeKey(named(base, 'A'), q.id)) ?? []).filter((c) => c.def.kind === 'cross-lines');
     const shared = drawnCandidates.find((c) => c.at[0] === 34 / 5 && c.at[2] === 4);
     expect(shared).toBeDefined();
     // One and the same construction, whichever line it is asked for.
@@ -289,12 +275,7 @@ describe('collecting intersection points', () => {
   it('leaves a line that is off the drawing out of the pass', () => {
     const base = cube();
     const edges = edgesOf(base);
-    const scene = withSegment(
-      withSegment(base, edges, named(base, 'A'), named(base, 'B1')),
-      edges,
-      named(base, 'B'),
-      named(base, 'A1'),
-    );
+    const scene = withSegment(withSegment(base, edges, named(base, 'A'), named(base, 'B1')), edges, named(base, 'B'), named(base, 'A1'));
     const first = canonicalEdgeKey(named(base, 'A'), named(base, 'B1'));
     const second = canonicalEdgeKey(named(base, 'B'), named(base, 'A1'));
     const crossing = (map: ReadonlyMap<string, readonly { def: PointDef }[]>, key: string) =>
@@ -331,10 +312,7 @@ describe('collecting intersection points', () => {
     const withoutCandidates = segmentClickToPlacement(hit, { snap: true });
     expect(withoutCandidates?.spot).toEqual({ kind: 'new', def: { kind: 'on-line', a: a1, b: b1, t: '7/4' } });
 
-    const placement = segmentClickToPlacement(
-      { ...hit, crossings: crossingsOf(scene).get(canonicalEdgeKey(a1, b1)) },
-      { snap: true },
-    );
+    const placement = segmentClickToPlacement({ ...hit, crossings: crossingsOf(scene).get(canonicalEdgeKey(a1, b1)) }, { snap: true });
     expect(placement?.spot).toMatchObject({ kind: 'new', def: { kind: 'cross-lines' } });
     expect(placement?.at).toEqual([34 / 5, 0, 4]);
   });
@@ -345,7 +323,7 @@ describe('collecting intersection points', () => {
    * collecting only on the continuations — which is exactly where the trace method works.
    */
   it('finds where two edges of a regular hexagonal prism meet beyond their ends', () => {
-    const scene = fromTemplate('prism', { n: '6', a: '2', h: '5' });
+    const scene = templateScene('prism', { n: '6', a: '2', h: '5' });
     const map = crossingsOf(scene);
     const candidates = map.get(onLineKey(scene, 'A', 'B')) ?? [];
     const meetings = candidates.filter((candidate) => candidate.def.kind === 'cross-lines');
@@ -357,8 +335,7 @@ describe('collecting intersection points', () => {
     const leg = [0, 1, 2].map((axis) => to[axis] - from[axis]);
     const lengthSq = leg.reduce((sum, value) => sum + value * value, 0);
     for (const meeting of meetings) {
-      const share = [0, 1, 2]
-        .reduce((sum, axis) => sum + (meeting.at[axis] - from[axis]) * leg[axis], 0) / lengthSq;
+      const share = [0, 1, 2].reduce((sum, axis) => sum + (meeting.at[axis] - from[axis]) * leg[axis], 0) / lengthSq;
       expect(share < 0 || share > 1).toBe(true);
     }
   });
@@ -367,21 +344,45 @@ describe('collecting intersection points', () => {
 describe('the shortlist loses nothing', () => {
   const figures: [string, () => Scene][] = [
     ['cube with every diagonal drawn', () => allDiagonals(cube())],
-    ['box with every diagonal drawn', () => allDiagonals(fromTemplate('box', { a: '4', b: '3', c: '5' }))],
-    ['tetrahedron with a web of ratio points', () => ratioWeb(
-      fromTemplate('tetrahedron', { a: '3' }),
-      [['1', '2'], ['1', '3'], ['2', '3'], ['1', '4'], ['3', '4'], ['2', '5']],
-    )],
-    ['hexagonal prism', () => fromTemplate('prism', { n: '6', a: '2', h: '5' })],
-    ['hexagonal prism with a web of ratio points', () => ratioWeb(
-      fromTemplate('prism', { n: '6', a: '2', h: '5' }),
-      [['1', '2'], ['2', '3'], ['1', '4'], ['3', '5'], ['1', '6'], ['5', '2']],
-    )],
-    ['square pyramid with a web of ratio points', () => ratioWeb(
-      fromTemplate('pyramid', { n: '4', a: '4', h: '6' }),
-      [['1', '2'], ['1', '3'], ['2', '5'], ['3', '4'], ['1', '5'], ['4', '5']],
-    )],
-    ['octahedron with every diagonal drawn', () => allDiagonals(fromTemplate('octahedron', { a: '2' }))],
+    ['box with every diagonal drawn', () => allDiagonals(templateScene('box', { a: '4', b: '3', c: '5' }))],
+    [
+      'tetrahedron with a web of ratio points',
+      () =>
+        ratioWeb(templateScene('tetrahedron', { a: '3' }), [
+          ['1', '2'],
+          ['1', '3'],
+          ['2', '3'],
+          ['1', '4'],
+          ['3', '4'],
+          ['2', '5'],
+        ]),
+    ],
+    ['hexagonal prism', () => templateScene('prism', { n: '6', a: '2', h: '5' })],
+    [
+      'hexagonal prism with a web of ratio points',
+      () =>
+        ratioWeb(templateScene('prism', { n: '6', a: '2', h: '5' }), [
+          ['1', '2'],
+          ['2', '3'],
+          ['1', '4'],
+          ['3', '5'],
+          ['1', '6'],
+          ['5', '2'],
+        ]),
+    ],
+    [
+      'square pyramid with a web of ratio points',
+      () =>
+        ratioWeb(templateScene('pyramid', { n: '4', a: '4', h: '6' }), [
+          ['1', '2'],
+          ['1', '3'],
+          ['2', '5'],
+          ['3', '4'],
+          ['1', '5'],
+          ['4', '5'],
+        ]),
+    ],
+    ['octahedron with every diagonal drawn', () => allDiagonals(templateScene('octahedron', { a: '2' }))],
   ];
 
   it.each(figures)('offers exactly what the exhaustive pass finds: %s', (_name, build) => {
@@ -446,7 +447,7 @@ describe('a click inside an edge is out of reach of the candidates beyond it', (
   ];
 
   it.each(library)('keeps every candidate a fifth of a length clear of %s %j', (id, params) => {
-    const scene = fromTemplate(id, params);
+    const scene = templateScene(id, params);
     const resolved = resolveScene(scene);
     const map = collectCrossings(scene, resolved, computeFigure(scene, resolved).faces, DRAWN);
     for (const [key, list] of map) {
@@ -456,8 +457,7 @@ describe('a click inside an edge is out of reach of the candidates beyond it', (
       const leg = [0, 1, 2].map((axis) => to[axis] - from[axis]);
       const lengthSq = leg.reduce((sum, value) => sum + value * value, 0);
       for (const candidate of list) {
-        const t = [0, 1, 2]
-          .reduce((sum, axis) => sum + (candidate.at[axis] - from[axis]) * leg[axis], 0) / lengthSq;
+        const t = [0, 1, 2].reduce((sum, axis) => sum + (candidate.at[axis] - from[axis]) * leg[axis], 0) / lengthSq;
         const outside = t < 0 ? -t : t > 1 ? t - 1 : 0;
         expect(outside === 0 || outside > 0.2, `${id} ${key} at share ${t}`).toBe(true);
       }
@@ -477,7 +477,7 @@ describe('the cost of the eager pass', () => {
    * the loop, would be caught.
    */
   it('stays within its budget on a forty-vertex figure', () => {
-    let scene: Scene = fromTemplate('empty', {});
+    let scene: Scene = templateScene('empty', {});
     let count = 0;
     for (let x = -2; x <= 2; x += 1) {
       for (let y = -3; y <= 4; y += 1) {

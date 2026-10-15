@@ -1,6 +1,18 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { drawerSettled, dragScene, exitWalkthrough, nextFrames, openTaskFields, openWalkthrough, pointLabelAnchors, steadyReading, touchDrag, useCoarsePointer, waitForScene } from './helpers';
+import {
+  drawerSettled,
+  dragScene,
+  exitWalkthrough,
+  nextFrames,
+  openTaskFields,
+  openWalkthrough,
+  pointLabelAnchors,
+  steadyReading,
+  touchDrag,
+  useCoarsePointer,
+  waitForScene,
+} from './helpers';
 
 /**
  * The width handle of the “Problem” panel: drag, keys, reset, limits, memory per
@@ -65,7 +77,9 @@ async function drag(page: Page, dx: number, release = true): Promise<void> {
 }
 
 test.describe('wide layout', () => {
-  test.beforeEach(async ({ page }) => { await open(page, 1920, 1080); });
+  test.beforeEach(async ({ page }) => {
+    await open(page, 1920, 1080);
+  });
 
   test('dragging widens and narrows the panel inside the limits', async ({ page }) => {
     const { min, max } = await limits(page);
@@ -146,8 +160,12 @@ test.describe('wide layout', () => {
     expect(await panelWidth(page)).toBeCloseTo(460, 0);
 
     // The width never travels with the document.
-    const draft = await page.evaluate(() => Object.entries(localStorage)
-      .filter(([key]) => !key.startsWith('panelWidth.')).map(([, value]) => value).join('\n'));
+    const draft = await page.evaluate(() =>
+      Object.entries(localStorage)
+        .filter(([key]) => !key.startsWith('panelWidth.'))
+        .map(([, value]) => value)
+        .join('\n'),
+    );
     expect(draft).not.toContain('630');
   });
 
@@ -175,7 +193,9 @@ test.describe('wide layout', () => {
     const stolen = await page.evaluate(() => {
       const column = document.querySelector('.column--right')!.getBoundingClientRect();
       const probes: [number, number][] = [];
-      for (const control of document.querySelectorAll('.column--right button, .column--right select, .column--right input, .column--right [role="tab"]')) {
+      for (const control of document.querySelectorAll(
+        '.column--right button, .column--right select, .column--right input, .column--right [role="tab"]',
+      )) {
         const box = control.getBoundingClientRect();
         if (box.width === 0 || box.height === 0) continue;
         probes.push([box.left + box.width / 2, box.top + box.height / 2], [box.left + 2, box.top + box.height / 2]);
@@ -193,7 +213,9 @@ test.describe('wide layout', () => {
 });
 
 test.describe('drawer layout', () => {
-  test.beforeEach(async ({ page }) => { await open(page, 1366, 768); });
+  test.beforeEach(async ({ page }) => {
+    await open(page, 1366, 768);
+  });
 
   test('a closed drawer has no handle; an open one widens by drag and by keys', async ({ page }) => {
     await expect(handle(page)).toHaveCount(0);
@@ -221,14 +243,19 @@ test.describe('drawer layout', () => {
     // Nothing jumps while the handle is held.
     expect(shift(await pointLabelAnchors(page), before)).toBeLessThan(0.5);
     await page.mouse.up();
-    await expect.poll(async () => {
-      return shift(await pointLabelAnchors(page), before);
-    }, { message: 'the figure moves into the narrower strip' }).toBeGreaterThan(20);
+    await expect
+      .poll(
+        async () => {
+          return shift(await pointLabelAnchors(page), before);
+        },
+        { message: 'the figure moves into the narrower strip' },
+      )
+      .toBeGreaterThan(20);
   });
 
   test('a camera the teacher moved is never touched by the handle', async ({ page }) => {
     await openDrawer(page);
-    await dragScene(page, [.5, .3], [.63, .37]);
+    await dragScene(page, [0.5, 0.3], [0.63, 0.37]);
     // The orbit eases out over several frames: compare the settled drawings.
     const anchors = () => pointLabelAnchors(page);
     const before = await steadyReading(page, anchors);
@@ -250,7 +277,7 @@ test.describe('drawer layout', () => {
     await expect.poll(() => panelWidth(page)).toBeCloseTo(460, 0);
   });
 
-  test('the walkthrough has no handle: the card takes the panel\'s place and the handle comes back with the problem', async ({ page }) => {
+  test("the walkthrough has no handle: the card takes the panel's place and the handle comes back with the problem", async ({ page }) => {
     await openDrawer(page);
     await drag(page, -100);
     expect(await panelWidth(page)).toBeCloseTo(560, 0);
@@ -272,8 +299,6 @@ test.describe('drawer layout', () => {
     await expect(handle(page)).toHaveCount(1);
     expect(await panelWidth(page)).toBeCloseTo(560, 0);
   });
-
-
 });
 
 test('on a phone-sized window the drawer fills the window and offers no handle', async ({ page }) => {
